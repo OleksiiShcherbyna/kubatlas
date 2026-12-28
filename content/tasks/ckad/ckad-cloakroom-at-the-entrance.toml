@@ -136,7 +136,7 @@ why = "A Middleware needs `average: 10` and `burst: 20`, and a rush has to bring
 kind = "script"
 run = '''
 kubectl -n {{ns}} get middleware -o jsonpath='{range .items[*]}{.spec.rateLimit.average} {.spec.rateLimit.burst}{end}' | xargs
-n=$(seq 80 | xargs -P 20 -I% curl -s -m 5 -o /dev/null -w '%{http_code}\n' -H 'Host: {{app}}.example' http://localhost/house/ | grep -c 429)
+n=$(seq 80 | xargs -P 20 -I@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' -H 'Host: {{app}}.example' http://localhost/house/ | grep -c 429)
 [ $n -gt 0 ] && echo slowed || echo never slowed
 '''
 equals = "10 20\nslowed"

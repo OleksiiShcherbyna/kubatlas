@@ -1,0 +1,161 @@
+id = "cks-footprints-in-the-snow"
+title = "Footprints in the snow"
+topics = ["cks/monitoring-logging-and-runtime-security/investigate-and-identify-phases-of-attack-and-bad-actors-within-the-environment", "cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities"]
+level = "medium"
+minutes = 8
+question = '''
+Tonight somebody in a pod read `/etc/shadow`, the file with the password hashes. Falco noticed. Its log lies on the node in `/opt/course/{{dir}}/falco.log`, but it names only the number of the container, not the pod.
+
+1. Find the one report about a **container** that read `/etc/shadow`, and write the whole line to `alert.log` in the same folder.
+2. Which pod was it? Write it to `pod.txt` as `NAMESPACE/POD`.
+3. Stop it: scale its Deployment to zero. All the others go on working.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D
+kubectl create namespace hillside
+kubectl create namespace valley
+for a in hillside/mittens hillside/{{bad}} valley/scarf valley/lantern; do kubectl -n ${a%/*} create deployment ${a#*/} --image=busybox:1.37 -- sleep infinity; done
+for n in hillside valley; do kubectl -n $n wait --for=condition=Available deployment --all --timeout=120s; done
+id() { kubectl -n $1 get pods -l app=$2 -o jsonpath='{.items[0].status.containerStatuses[0].containerID}' | sed 's|.*//||' | cut -c1-12; }
+kubectl -n hillside get pods -l app={{bad}} -o jsonpath='hillside/{.items[0].metadata.name}' > /opt/kubatlas/{{dir}}-pod
+kubectl -n hillside exec deploy/{{bad}} -- cat /etc/shadow > /dev/null
+cat > $D/falco.log <<L
+02:11:04.120: Notice Unexpected connection to the API server (command=wget container_id=$(id valley scarf))
+02:13:37.881: Warning Sensitive file opened for reading by a program that is not trusted (user=root command=cat /etc/shadow file=/etc/shadow container_id=$(id hillside {{bad}}))
+02:14:02.007: Notice A shell was started in a container (user=root command=sh container_id=$(id valley lantern))
+02:15:50.300: Warning Sensitive file opened for reading by a program that is not trusted (user=root command=sshd -D file=/etc/shadow container_id=host)
+02:16:12.555: Notice Unexpected connection to the API server (command=wget container_id=$(id hillside mittens))
+L
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+grep shadow falco.log | grep -v container_id=host | tee alert.log
+c=$(sed 's/.*container_id=\(.*\))/\1/' alert.log)
+kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.containerStatuses[*].containerID}{"\n"}{end}' \
+  | grep $c | cut -d' ' -f1 | tee pod.txt
+kubectl -n hillside get pods --show-labels
+kubectl -n hillside scale deployment {{bad}} --replicas=0
+'''
+explanation = '''
+Falco sits next to the kernel and there sees processes and containers, but no pods at first. Normally it asks the container runtime and adds `k8s.pod.name` and `k8s.ns.name`. If that fails, only the number is left, the first twelve characters. The full one stands in the pod under `status.containerStatuses[].containerID`. Directly on the node it is quicker with `crictl ps`, which shows number and pod side by side.
+
+Not every report is an attack. `sshd` on the node has to read `/etc/shadow` when somebody signs in. `cat` in a container that serves web pages has no reason to.
+
+Scale down, do not delete: a deleted pod comes back at once, for the Deployment sees to that. And note what you need **before** you stop it: afterwards the container with its processes and files is gone. If more is at stake, one first cuts it off with a NetworkPolicy and looks at it at leisure.
+
+**At the exam:** exactly this way round: Falco or a log gives a number, `crictl ps | grep NUMBER` gives the pod, then `kubectl scale`.
+'''
+hints = [
+  "Two lines name `/etc/shadow`. In one of them `container_id` is `host`, and that is the node itself.",
+  "`sudo crictl ps | grep NUMBER`, or have `containerID` shown for all pods with `kubectl get pods -A -o jsonpath=...`.",
+  "The name of the Deployment is in the label `app` of the pod: `kubectl get pods -A --show-labels`.",
+]
+
+[params]
+dir = { choice = ["first-snow", "fresh-snow", "deep-snow"] }
+bad = { choice = ["sledge", "snowman", "icicle"] }
+
+[[check]]
+name = "The right report is kept"
+points = 3
+why = "`alert.log` must hold just one line: the container that read `/etc/shadow`."
+kind = "script"
+run = '''
+cat /opt/course/{{dir}}/alert.log | grep -c . ; grep -c '^02:13:37' /opt/course/{{dir}}/alert.log
+'''
+equals = "1\n1"
+
+[[check]]
+name = "The pod has a name"
+points = 3
+why = "`pod.txt` must hold `NAMESPACE/POD`, just as it was called before it was stopped."
+kind = "script"
+run = '''
+[ "$(tr -d ' \n' < /opt/course/{{dir}}/pod.txt)" = "$(cat /opt/kubatlas/{{dir}}-pod)" ] && echo found || echo "not this one"
+'''
+equals = "found"
+
+[[check]]
+name = "Only the culprit is stopped"
+points = 3
+why = "Its Deployment needs zero replicas, all the others keep one."
+kind = "script"
+run = '''
+kubectl get deployments -n hillside -o jsonpath='{range .items[*]}{.metadata.name}={.spec.replicas} {.status.readyReplicas}{"\n"}{end}' | grep -v '^{{bad}}=0 *$' | sed 's/^{{bad}}=.*/still running/'; kubectl get deployments -n valley -o jsonpath='{range .items[*]}{.metadata.name}={.spec.replicas} {.status.readyReplicas}{"\n"}{end}' | sort
+'''
+equals = "mittens=1 1\nlantern=1 1\nscarf=1 1"
+
+[[doc]]
+label = "Falco, default rules"
+url = "https://falco.org/docs/reference/rules/default-rules/"
+
+[[doc]]
+label = "Debugging Kubernetes nodes with crictl"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "falco-sensitive-file-read"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Следы на снегу"
+question = '''
+Этой ночью кто-то в поде прочитал `/etc/shadow`, файл с хешами паролей. Falco заметил. Его журнал лежит на узле, `/opt/course/{{dir}}/falco.log`, но назван в нём только номер контейнера, а не под.
+
+1. Найдите единственное сообщение о **контейнере**, который читал `/etc/shadow`, и запишите всю строку в `alert.log` в той же папке.
+2. Какой это был под? Запишите его в `pod.txt` как `NAMESPACE/POD`.
+3. Остановите его: уменьшите его Deployment до нуля. Все остальные продолжают работать.
+'''
+explanation = '''
+Falco сидит рядом с ядром и видит там процессы и контейнеры, а подов сначала не видит. Обычно он спрашивает среду выполнения контейнеров и дописывает `k8s.pod.name` и `k8s.ns.name`. Если не вышло, остаётся только номер, первые двенадцать знаков. Полный стоит у пода в `status.containerStatuses[].containerID`. На самом узле быстрее `crictl ps`: он показывает номер и под рядом.
+
+Не каждое сообщение это атака. `sshd` на узле обязан читать `/etc/shadow`, когда кто-то входит. А `cat` в контейнере, который раздаёт страницы, делать этого незачем.
+
+Уменьшайте, а не удаляйте: удалённый под тут же вернётся, об этом позаботится Deployment. И запишите всё нужное **до** остановки: потом контейнера с его процессами и файлами не будет. Если дело серьёзное, под сначала отрезают через NetworkPolicy и спокойно рассматривают.
+
+**На экзамене:** именно в таком порядке: Falco или журнал даёт номер, `crictl ps | grep NUMBER` даёт под, потом `kubectl scale`.
+'''
+hints = [
+  "`/etc/shadow` есть в двух строках. В одной `container_id` это `host`, то есть сам узел.",
+  "`sudo crictl ps | grep NUMBER` или покажите `containerID` всех подов через `kubectl get pods -A -o jsonpath=...`.",
+  "Имя Deployment стоит в метке `app` у пода: `kubectl get pods -A --show-labels`.",
+]
+checks = [
+  ["Нужное сообщение сохранено", "В `alert.log` должна быть ровно одна строка: о контейнере, который читал `/etc/shadow`."],
+  ["У пода есть имя", "В `pod.txt` должно быть `NAMESPACE/POD`, как он назывался до остановки."],
+  ["Остановлен только виновник", "У его Deployment ноль реплик, у всех остальных по одной."],
+]
+
+[translation.uk]
+title = "Сліди на снігу"
+question = '''
+Цієї ночі хтось у поді прочитав `/etc/shadow`, файл із хешами паролів. Falco помітив. Його журнал лежить на вузлі, `/opt/course/{{dir}}/falco.log`, але названо в ньому лише номер контейнера, а не под.
+
+1. Знайдіть єдине повідомлення про **контейнер**, який читав `/etc/shadow`, і запишіть увесь рядок в `alert.log` у тій самій теці.
+2. Який це був под? Запишіть його в `pod.txt` як `NAMESPACE/POD`.
+3. Зупиніть його: зменште його Deployment до нуля. Усі інші працюють далі.
+'''
+explanation = '''
+Falco сидить поруч із ядром і бачить там процеси й контейнери, а подів спершу не бачить. Зазвичай він питає середовище виконання контейнерів і дописує `k8s.pod.name` та `k8s.ns.name`. Якщо не вийшло, лишається тільки номер, перші дванадцять знаків. Повний стоїть у пода в `status.containerStatuses[].containerID`. На самому вузлі швидше `crictl ps`: він показує номер і под поруч.
+
+Не кожне повідомлення це атака. `sshd` на вузлі мусить читати `/etc/shadow`, коли хтось входить. А `cat` у контейнері, який роздає сторінки, робити цього немає чого.
+
+Зменшуйте, а не видаляйте: видалений под одразу повернеться, про це подбає Deployment. І запишіть усе потрібне **до** зупинки: потім контейнера з його процесами й файлами не буде. Якщо справа серйозна, под спершу відрізають через NetworkPolicy і спокійно розглядають.
+
+**На іспиті:** саме в такому порядку: Falco або журнал дає номер, `crictl ps | grep NUMBER` дає под, потім `kubectl scale`.
+'''
+hints = [
+  "`/etc/shadow` є у двох рядках. В одному `container_id` це `host`, тобто сам вузол.",
+  "`sudo crictl ps | grep NUMBER` або покажіть `containerID` усіх подів через `kubectl get pods -A -o jsonpath=...`.",
+  "Ім’я Deployment стоїть у мітці `app` пода: `kubectl get pods -A --show-labels`.",
+]
+checks = [
+  ["Потрібне повідомлення збережено", "В `alert.log` має бути рівно один рядок: про контейнер, який читав `/etc/shadow`."],
+  ["Под має ім’я", "У `pod.txt` має бути `NAMESPACE/POD`, як він називався до зупинки."],
+  ["Зупинено лише винуватця", "Його Deployment має нуль реплік, усі інші по одній."],
+]

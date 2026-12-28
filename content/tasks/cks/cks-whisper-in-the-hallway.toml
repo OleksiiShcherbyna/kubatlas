@@ -1,0 +1,275 @@
+id = "cks-whisper-in-the-hallway"
+title = "Whispering in the hallway"
+topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption", "cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques"]
+level = "hard"
+minutes = 11
+question = '''
+The pods in the namespace `{{ns}}` talk to each other in plain text, and anybody on the network can listen. The cluster has a service mesh, Istio: a proxy beside every program does the encrypting.
+
+1. **A proxy for everyone:** take the namespace `{{ns}}` into the mesh by means of a label. The pods of `{{app}}`, which already run, must have their `istio-proxy` as well.
+2. **Encrypted only:** with the PeerAuthentication `default` the namespace accepts connections with mutual TLS only (`STRICT`).
+3. **Family only:** with the AuthorizationPolicy `deny-external` all requests that do **not** come from `{{ns}}` are refused (`DENY`). It holds for all pods of the namespace.
+
+The lab has the kinds of Istio and the sidecars, but no real proxy. What counts are the objects. `kubectl explain authorizationpolicy.spec --recursive` helps.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: peerauthentications.security.istio.io}
+spec:
+  group: security.istio.io
+  scope: Namespaced
+  names: {plural: peerauthentications, singular: peerauthentication, kind: PeerAuthentication, shortNames: [pa]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            description: "Which connections the pods accept."
+            properties:
+              mtls: {type: object, properties: {mode: {type: string, enum: [UNSET, DISABLE, PERMISSIVE, STRICT], description: "PERMISSIVE takes both, STRICT only encrypted connections."} } }
+              selector: {type: object, description: "The pods this holds for. Without it: all in the namespace.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: authorizationpolicies.security.istio.io}
+spec:
+  group: security.istio.io
+  scope: Namespaced
+  names: {plural: authorizationpolicies, singular: authorizationpolicy, kind: AuthorizationPolicy, shortNames: [ap]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            description: "Who may talk to the pods."
+            properties:
+              action: {type: string, enum: [ALLOW, DENY, AUDIT, CUSTOM], description: "What happens to a request that one of the rules fits. Default: ALLOW."}
+              rules:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    from:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          source:
+                            type: object
+                            properties:
+                              namespaces: {type: array, items: {type: string} }
+                              notNamespaces: {type: array, items: {type: string} }
+                              principals: {type: array, items: {type: string} }
+                              notPrincipals: {type: array, items: {type: string} }
+                    to:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          operation: {type: object, properties: {methods: {type: array, items: {type: string} }, paths: {type: array, items: {type: string} }, ports: {type: array, items: {type: string} } } }
+                    when: {type: array, items: {type: object, x-kubernetes-preserve-unknown-fields: true} }
+              selector: {type: object, description: "The pods this holds for. Without it: all in the namespace.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: istio-sidecar-injector}
+spec:
+  matchConstraints:
+    resourceRules: [{apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}]
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        Object{spec: Object.spec{containers: [Object.spec.containers{name: "istio-proxy", image: "busybox:1.37", command: ["sleep", "infinity"]}]}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: istio-sidecar-injector}
+spec:
+  policyName: istio-sidecar-injector
+  matchResources: {namespaceSelector: {matchLabels: {istio-injection: enabled}}}
+YAML
+kubectl wait --for=condition=Established crd/peerauthentications.security.istio.io crd/authorizationpolicies.security.istio.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 --replicas=2 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl label namespace {{ns}} istio-injection=enabled
+sleep 2
+kubectl -n {{ns}} rollout restart deployment {{app}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} get pods
+
+kubectl apply -f - <<'YAML'
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ns}}
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-external
+  namespace: {{ns}}
+spec:
+  action: DENY
+  rules:
+  - from:
+    - source:
+        notNamespaces: ["{{ns}}"]
+YAML
+'''
+explanation = '''
+The label works through admission: whenever a pod is **created**, a second container is written into it. So the label changes nothing about running pods, they have to be replaced. In newer versions of Istio you may also see `istio.io/rev=...` instead of `istio-injection=enabled`.
+
+With mutual TLS both sides show a certificate. From that Istio knows not only that nobody is listening, but also **who** is calling: the ServiceAccount and the namespace. `PERMISSIVE` accepts plain text as well and is meant only for moving in. Then you switch to `STRICT`.
+
+The third object builds on that. `notNamespaces` can only be judged if the caller has an identity. Whoever comes without TLS has none, does not belong to `{{ns}}` and is refused too. `DENY` is always looked at before `ALLOW`.
+
+A NetworkPolicy does not become superfluous by this: it works in the kernel, even if somebody gets round the proxy. Cilium can encrypt between the nodes without any sidecars, with WireGuard.
+
+**At the exam:** the line of the curriculum is called "pod-to-pod encryption (Cilium, Istio)". Know the label, `STRICT` and how to look: does the pod have two containers?
+'''
+hints = [
+  "The label belongs on the namespace: `istio-injection=enabled`. After that `kubectl -n {{ns}} rollout restart deployment {{app}}`.",
+  "Both objects have `apiVersion: security.istio.io/v1`. In the PeerAuthentication there is only `mtls.mode`.",
+  "In the AuthorizationPolicy: `action: DENY` and `rules[].from[].source.notNamespaces`. Leave out `selector`, then it holds for all.",
+]
+
+[params]
+ns = { choice = ["treasury", "embassy", "observatory"] }
+app = { choice = ["archive", "cipher", "dispatch"] }
+
+[[check]]
+name = "Every pod has its proxy"
+points = 4
+why = "The namespace needs the label, and all running pods of `{{app}}` need the container `istio-proxy`."
+kind = "script"
+run = '''
+kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.istio-injection}'; echo
+kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o json | python3 -c '
+import sys, json
+print({"istio-proxy" in [c["name"] for c in p["spec"]["containers"]] for p in json.load(sys.stdin)["items"] if "deletionTimestamp" not in p["metadata"]})'
+'''
+equals = "enabled\n{True}"
+
+[[check]]
+name = "Plain text is not accepted"
+points = 3
+why = "One PeerAuthentication called `default` with `STRICT`, for the whole namespace."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get peerauthentication -o jsonpath='{range .items[*]}{.metadata.name} {.spec.mtls.mode} [{.spec.selector}]{end}'
+'''
+equals = "default STRICT []"
+
+[[check]]
+name = "Strangers are refused"
+points = 3
+why = "`DENY` for everything that does not come from `{{ns}}`, without a `selector`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get authorizationpolicy deny-external -o jsonpath='{.spec.action} {.spec.rules} [{.spec.selector}]'
+'''
+equals = "DENY [{\"from\":[{\"source\":{\"notNamespaces\":[\"{{ns}}\"]}}]}] []"
+
+[[doc]]
+label = "Istio, PeerAuthentication"
+url = "https://istio.io/latest/docs/reference/config/security/peer_authentication/"
+
+[[doc]]
+label = "Istio, AuthorizationPolicy"
+url = "https://istio.io/latest/docs/reference/config/security/authorization-policy/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "istio-sidecar-injection-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Шёпот в коридоре"
+question = '''
+Поды в пространстве имён `{{ns}}` разговаривают открытым текстом, и любой в сети может подслушать. В кластере есть service mesh, Istio: рядом с каждой программой работает прокси, он и шифрует.
+
+1. **Прокси каждому:** возьмите пространство имён `{{ns}}` в сеть Istio с помощью метки. У подов `{{app}}`, которые уже работают, тоже должен появиться `istio-proxy`.
+2. **Только шифрованное:** с PeerAuthentication `default` пространство имён принимает соединения только со взаимным TLS (`STRICT`).
+3. **Только свои:** с AuthorizationPolicy `deny-external` всем запросам **не** из `{{ns}}` отказывают (`DENY`). Действует она на все поды пространства имён.
+
+В лаборатории есть типы Istio и sidecar, но настоящего прокси нет. Важны сами объекты. Поможет `kubectl explain authorizationpolicy.spec --recursive`.
+'''
+explanation = '''
+Метка действует через admission: при **создании** пода в него вписывают второй контейнер. Поэтому с работающими подами метка ничего не делает, их нужно заменить. В новых версиях Istio вместо `istio-injection=enabled` встречается `istio.io/rev=...`.
+
+При взаимном TLS сертификат показывают обе стороны. Так Istio знает не только то, что никто не слушает, но и **кто** обращается: ServiceAccount и пространство имён. `PERMISSIVE` принимает и открытый текст, он нужен лишь на время переезда. Потом переключают на `STRICT`.
+
+На этом держится и третий объект. О `notNamespaces` можно судить, только если известно, кто обращается. Кто пришёл без TLS, тот без имени, к `{{ns}}` не относится и тоже получит отказ. `DENY` всегда проверяют раньше `ALLOW`.
+
+NetworkPolicy от этого не становится лишней: она работает в ядре, даже если прокси обошли. А Cilium умеет шифровать между узлами вообще без sidecar, через WireGuard.
+
+**На экзамене:** в программе это «pod-to-pod encryption (Cilium, Istio)». Знайте метку, `STRICT` и как проверить: два ли в поде контейнера?
+'''
+hints = [
+  "Метку ставят на пространство имён: `istio-injection=enabled`. Потом `kubectl -n {{ns}} rollout restart deployment {{app}}`.",
+  "У обоих объектов `apiVersion: security.istio.io/v1`. В PeerAuthentication нужен только `mtls.mode`.",
+  "В AuthorizationPolicy: `action: DENY` и `rules[].from[].source.notNamespaces`. Без `selector` она действует на всех.",
+]
+checks = [
+  ["У каждого пода свой прокси", "Пространству имён нужна метка, а всем работающим подам `{{app}}` контейнер `istio-proxy`."],
+  ["Открытый текст не принимают", "Один PeerAuthentication с именем `default` и `STRICT`, на всё пространство имён."],
+  ["Чужим отказано", "`DENY` для всего, что не из `{{ns}}`, без `selector`."],
+]
+
+[translation.uk]
+title = "Шепіт у коридорі"
+question = '''
+Поди в просторі імен `{{ns}}` розмовляють відкритим текстом, і будь-хто в мережі може підслухати. У кластері є service mesh, Istio: поруч із кожною програмою працює проксі, він і шифрує.
+
+1. **Проксі кожному:** візьміть простір імен `{{ns}}` у мережу Istio за допомогою мітки. Поди `{{app}}`, які вже працюють, теж повинні мати `istio-proxy`.
+2. **Лише шифроване:** з PeerAuthentication `default` простір імен приймає з’єднання тільки із взаємним TLS (`STRICT`).
+3. **Лише свої:** з AuthorizationPolicy `deny-external` усім запитам **не** з `{{ns}}` відмовляють (`DENY`). Діє вона на всі поди простору імен.
+
+У лабораторії є типи Istio і sidecar, але справжнього проксі немає. Важать самі об’єкти. Допоможе `kubectl explain authorizationpolicy.spec --recursive`.
+'''
+explanation = '''
+Мітка діє через admission: під час **створення** пода в нього вписують другий контейнер. Тому з подами, що працюють, мітка нічого не робить, їх треба замінити. У нових версіях Istio замість `istio-injection=enabled` трапляється `istio.io/rev=...`.
+
+За взаємного TLS сертифікат показують обидві сторони. Так Istio знає не лише те, що ніхто не слухає, а й **хто** звертається: ServiceAccount і простір імен. `PERMISSIVE` приймає й відкритий текст, він потрібен лише на час переїзду. Потім перемикають на `STRICT`.
+
+На цьому тримається і третій об’єкт. Про `notNamespaces` можна судити, лише якщо відомо, хто звертається. Хто прийшов без TLS, той без імені, до `{{ns}}` не належить і теж отримає відмову. `DENY` завжди перевіряють раніше за `ALLOW`.
+
+NetworkPolicy від цього не стає зайвою: вона працює в ядрі, навіть якщо проксі обійшли. А Cilium уміє шифрувати між вузлами взагалі без sidecar, через WireGuard.
+
+**На іспиті:** у програмі це «pod-to-pod encryption (Cilium, Istio)». Знайте мітку, `STRICT` і як перевірити: чи два в поді контейнери?
+'''
+hints = [
+  "Мітку ставлять на простір імен: `istio-injection=enabled`. Потім `kubectl -n {{ns}} rollout restart deployment {{app}}`.",
+  "Обидва об’єкти мають `apiVersion: security.istio.io/v1`. У PeerAuthentication потрібен лише `mtls.mode`.",
+  "В AuthorizationPolicy: `action: DENY` і `rules[].from[].source.notNamespaces`. Без `selector` вона діє на всіх.",
+]
+checks = [
+  ["Кожен под має свій проксі", "Простір імен потребує мітки, а всі поди `{{app}}`, що працюють, контейнера `istio-proxy`."],
+  ["Відкритого тексту не приймають", "Один PeerAuthentication з ім’ям `default` і `STRICT`, на весь простір імен."],
+  ["Чужим відмовлено", "`DENY` для всього, що не з `{{ns}}`, без `selector`."],
+]

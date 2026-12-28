@@ -97,7 +97,9 @@ points = 3
 why = "New pods get it from the ServiceAccount. In the Deployment itself there must be nothing about it."
 kind = "script"
 run = '''
-kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[?(!@.metadata.deletionTimestamp)]}{.spec.imagePullSecrets[*].name}{"\n"}{end}' | sort -u
+kubectl -n {{ns}} get pods -l app={{app}} -o json | python3 -c '
+import sys, json
+print(*sorted({s["name"] for p in json.load(sys.stdin)["items"] if "deletionTimestamp" not in p["metadata"] for s in p["spec"].get("imagePullSecrets", [])}))'
 kubectl -n {{ns}} get deployment {{app}} -o jsonpath='[{.spec.template.spec.imagePullSecrets}]'
 '''
 equals = "warehouse-pass\n[]"

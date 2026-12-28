@@ -1,0 +1,314 @@
+id = "cks-four-bells-in-the-night"
+title = "Four bells in the night"
+topics = ["cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities", "cks/monitoring-logging-and-runtime-security/detect-threats-within-physical-infrastructure-apps-networks-data-users-and-workloads"]
+level = "hard"
+minutes = 12
+question = '''
+Somebody got into a container last night, and Falco kept silent. The rules lie in `/opt/course/{{dir}}/rules.yaml`, a recording of the night in `night.jsonl` beside it. Play it back:
+
+`falco -r rules.yaml -e night.jsonl`
+
+Correct the four rules. They are to report only what happens **in containers**; what the administrators do on the node itself is no concern of theirs.
+
+1. `Shell Test` is to be called `Detect Shell`, react to newly started processes (`spawned_process`) and report as `WARNING`.
+2. `Read Sensitive File` is to watch over `/etc/shadow` and report as `CRITICAL`.
+3. `Mining Pool` is to look for port `{{pool}}` and report as `WARNING`.
+4. `Package Manager in Container` is to know `apk`, `apt-get` and `yum` and report as `ERROR`.
+
+Then put the finished file into the ConfigMap `falco-custom-rules` in the namespace `falco`, under the key `custom-rules.yaml`.
+
+The lab has only a small stand-in for `falco`. It knows the words that occur in this file, and reads recordings instead of the kernel.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D
+kubectl create namespace falco
+cat > /usr/local/bin/falco <<'PY'
+#!/usr/bin/env python3
+# A small stand-in for Falco: it reads rules and settings in the same form and plays back a recorded night.
+import sys, re, yaml, json
+a = sys.argv[1:]; rules, events, conf = [], None, {}
+while a:
+    k = a.pop(0)
+    if k in ("-r", "--rules"): rules.append(a.pop(0))
+    elif k in ("-c", "--config"): conf = yaml.safe_load(open(a.pop(0))) or {}
+    elif k in ("-e", "--capture"): events = a.pop(0)
+    else: sys.exit("usage: falco [-c falco.yaml] -r RULES [-r MORE] -e RECORDING")
+if not rules or not events: sys.exit("usage: falco [-c falco.yaml] -r RULES [-r MORE] -e RECORDING")
+macro, lists, known = {"spawned_process": "evt.type = execve", "open_read": "evt.type in (open, openat)", "outbound": "evt.type = connect", "container": "container.id != host"}, {}, {}
+for f in rules:
+    for r in yaml.safe_load(open(f)) or []:
+        if "macro" in r: macro[r["macro"]] = r["condition"]
+        elif "list" in r: lists[r["list"]] = r["items"]
+        elif "override" in r:
+            if r["rule"] not in known: sys.exit(f'{f}: there is no rule "{r["rule"]}" to override')
+            for k, how in r["override"].items(): known[r["rule"]][k] = r[k] if how == "replace" else known[r["rule"]][k] + r[k]
+        else:
+            miss = [k for k in ("rule", "desc", "condition", "output", "priority") if k not in r]
+            if miss: sys.exit(f'{f}: rule "{r.get("rule")}" lacks {", ".join(miss)}')
+            known[r["rule"]] = dict(r)
+LEVELS = "EMERGENCY ALERT CRITICAL ERROR WARNING NOTICE INFORMATIONAL DEBUG".split()
+def holds(text, e):
+    t = re.findall(r'"[^"]*"|\'[^\']*\'|!=|>=|<=|[()=,<>]|[^\s()=,<>!]+', str(text)); p = [0]
+    look = lambda: t[p[0]] if p[0] < len(t) else None
+    def take():
+        p[0] += 1
+        return t[p[0] - 1]
+    clean = lambda w: w.strip("\"'")
+    def either():
+        v = both()
+        while look() == "or": take(); w = both(); v = v or w
+        return v
+    def both():
+        v = one()
+        while look() == "and": take(); w = one(); v = v and w
+        return v
+    def one():
+        w = take()
+        if w == "not": return not one()
+        if w == "(":
+            v = either()
+            if take() != ")": sys.exit("a bracket is missing in: " + str(text))
+            return v
+        if look() in ("=", "!=", "in", "contains", "startswith", "endswith", "pmatch"):
+            op = take(); have = str(e.get(w, ""))
+            if op in ("in", "pmatch"):
+                take(); items = []
+                while look() != ")":
+                    x = take()
+                    if x != ",": items += [str(i) for i in lists.get(x, [clean(x)])]
+                take()
+                return have in items if op == "in" else any(have.startswith(i) for i in items)
+            want = clean(take())
+            return {"=": have == want, "!=": have != want, "contains": want in have, "startswith": have.startswith(want), "endswith": have.endswith(want)}[op]
+        if w in macro: return holds(macro[w], e)
+        sys.exit(f'unknown word "{w}" in: {text}')
+    v = either()
+    if look() is not None: sys.exit(f'cannot read "{look()}" in: {text}')
+    return v
+floor = str(conf.get("priority", "debug")).upper()
+for line in open(events):
+    e = json.loads(line)
+    for r in known.values():
+        level = str(r["priority"]).upper()
+        level = "INFORMATIONAL" if level == "INFO" else level
+        if level not in LEVELS: sys.exit(f'rule "{r["rule"]}": no such priority: {r["priority"]}')
+        if r.get("enabled", True) and holds(r["condition"], e) and LEVELS.index(level) <= LEVELS.index(floor if floor in LEVELS else "DEBUG"):
+            said = re.sub(r"%([\w.]+)", lambda m: str(e.get(m[1], "<NA>")), str(r["output"]).strip())
+            when = e["evt.time"]
+            print(json.dumps({"time": when, "rule": r["rule"], "priority": level.capitalize(), "output": said}) if conf.get("json_output") else f"{when}: {level.capitalize()} {said}")
+PY
+chmod 755 /usr/local/bin/falco
+cat > $D/night.jsonl <<'J'
+{"evt.time": "01:12:09", "evt.type": "execve", "container.id": "4f1e", "container.name": "web", "user.name": "root", "proc.name": "bash", "proc.cmdline": "bash -i"}
+{"evt.time": "01:12:31", "evt.type": "execve", "container.id": "host", "container.name": "host", "user.name": "ubuntu", "proc.name": "bash", "proc.cmdline": "bash"}
+{"evt.time": "01:13:02", "evt.type": "openat", "container.id": "4f1e", "container.name": "web", "user.name": "root", "proc.name": "cat", "proc.cmdline": "cat /etc/shadow", "fd.name": "/etc/shadow"}
+{"evt.time": "01:13:20", "evt.type": "openat", "container.id": "77ab", "container.name": "mail", "user.name": "mail", "proc.name": "postfix", "proc.cmdline": "postfix", "fd.name": "/etc/hostname"}
+{"evt.time": "01:14:40", "evt.type": "execve", "container.id": "4f1e", "container.name": "web", "user.name": "root", "proc.name": "apk", "proc.cmdline": "apk add xmrig"}
+{"evt.time": "01:14:41", "evt.type": "execve", "container.id": "host", "container.name": "host", "user.name": "root", "proc.name": "apt-get", "proc.cmdline": "apt-get update"}
+{"evt.time": "01:15:55", "evt.type": "connect", "container.id": "4f1e", "container.name": "web", "user.name": "root", "proc.name": "xmrig", "proc.cmdline": "xmrig -o pool", "fd.rport": "3333"}
+{"evt.time": "01:16:10", "evt.type": "connect", "container.id": "77ab", "container.name": "mail", "user.name": "mail", "proc.name": "postfix", "proc.cmdline": "postfix", "fd.rport": "8080"}
+{"evt.time": "02:40:00", "evt.type": "execve", "container.id": "77ab", "container.name": "mail", "user.name": "mail", "proc.name": "postfix", "proc.cmdline": "postfix reload"}
+J
+sed -i 's/"3333"/"{{pool}}"/' $D/night.jsonl
+cat > $D/rules.yaml <<'YAML'
+- list: package_managers
+  items: [disabled_pkg_mgr]
+
+- rule: Shell Test
+  desc: Somebody opened a shell in a container
+  condition: never_match and container and proc.name in (bash, sh)
+  output: Shell in a container (user=%user.name container=%container.name command=%proc.cmdline)
+  priority: INFO
+  tags: [container, shell]
+
+- rule: Read Sensitive File
+  desc: Somebody read the password hashes
+  condition: open_read and fd.name = /etc/hostname
+  output: Sensitive file read (user=%user.name command=%proc.cmdline file=%fd.name)
+  priority: INFO
+  tags: [filesystem]
+
+- rule: Mining Pool
+  desc: A container called a mining pool
+  condition: outbound and container and fd.rport = 8080
+  output: Connection to a mining pool (container=%container.name command=%proc.cmdline port=%fd.rport)
+  priority: NOTICE
+  tags: [network]
+
+- rule: Package Manager in Container
+  desc: Something is being installed in a running container
+  condition: spawned_process and proc.name in (package_managers)
+  output: Package manager in a container (container=%container.name command=%proc.cmdline)
+  priority: DEBUG
+  tags: [process]
+YAML
+chmod -R a+rwX $D
+'''
+cleanup = '''
+rm -f /usr/local/bin/falco
+'''
+solution = '''
+cd /opt/course/{{dir}}
+falco -r rules.yaml -e night.jsonl || true
+sed -i -e 's/disabled_pkg_mgr/apk, apt-get, yum/' \
+  -e '/rule: Shell Test/,/tags/ {s/Shell Test/Detect Shell/; s/never_match/spawned_process/; s/priority: .*/priority: WARNING/}' \
+  -e '/rule: Read Sensitive/,/tags/ {s#open_read and#open_read and container and#; s#/etc/hostname#/etc/shadow#; s/priority: .*/priority: CRITICAL/}' \
+  -e '/rule: Mining/,/tags/ {s/8080/{{pool}}/; s/priority: .*/priority: WARNING/}' \
+  -e '/rule: Package/,/tags/ {s/spawned_process and/spawned_process and container and/; s/priority: .*/priority: ERROR/}' rules.yaml
+falco -r rules.yaml -e night.jsonl
+kubectl -n falco create configmap falco-custom-rules --from-file=custom-rules.yaml=rules.yaml
+'''
+explanation = '''
+A rule consists of five parts: `rule`, `desc`, `condition`, `output` and `priority`. The condition is built from fields such as `proc.name` and `fd.name`, and from macros, which are named pieces of a condition. `spawned_process` stands for "a program was started", `container` for "not on the node itself". `lists` keep long enumerations in one place.
+
+A rule that never fires is the most dangerous one: nobody notices it. So test each one, by doing exactly what it is meant to catch, or with a recording as here. And the opposite is almost as bad: a rule that rings ten times an hour is soon switched off.
+
+Read the four reports one after another and you see an attack in phases: a shell, a look at the passwords, tools fetched, mining begun. Each one alone could be a coincidence, together they are a story.
+
+Your own rules belong in `/etc/falco/falco_rules.local.yaml` or in `rules.d`, not in the file that comes with Falco: that one is overwritten with every update.
+
+**At the exam:** you are often asked to change the `output`. The fields are listed by `falco --list`. Test with `falco -r FILE -M 30`, which ends after 30 seconds.
+'''
+hints = [
+  "Begin by playing it back: the first message says which word Falco does not know.",
+  "`container` in a condition means \"in a container\". Two of the four rules lack it: compare what is reported from the host.",
+  "Four lines have to remain: 01:12:09 Warning, 01:13:02 Critical, 01:14:40 Error, 01:15:55 Warning. Then `kubectl -n falco create configmap ... --from-file=custom-rules.yaml=rules.yaml`.",
+]
+
+[params]
+dir = { choice = ["watchtower", "bell-tower", "guardhouse"] }
+pool = { choice = ["3333", "4444", "14444"] }
+
+[[check]]
+name = "Four bells, no more and no fewer"
+points = 4
+why = "The recording has to give just four reports with the right levels, and none from the node itself."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}; falco -r rules.yaml -e night.jsonl 2>&1 | awk '{print $1, $2}'
+'''
+equals = "01:12:09: Warning\n01:13:02: Critical\n01:14:40: Error\n01:15:55: Warning"
+
+[[check]]
+name = "The rules are whole"
+points = 3
+why = "Four rules under the names asked for, each still with `desc`, `condition`, `output` and `tags`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+r = {x["rule"]: x for x in yaml.safe_load(open("/opt/course/{{dir}}/rules.yaml")) if "rule" in x}
+print(*sorted(r), sep=", ")
+print(all(all(k in x for k in ("desc", "condition", "output", "tags")) for x in r.values()))
+PY
+'''
+equals = "Detect Shell, Mining Pool, Package Manager in Container, Read Sensitive File\nTrue"
+
+[[check]]
+name = "Falco gets the new rules"
+points = 2
+why = "The ConfigMap `falco-custom-rules` has to hold the same as the file, under `custom-rules.yaml`."
+kind = "script"
+run = '''
+kubectl -n falco get configmap falco-custom-rules -o json | python3 -c '
+import sys, json
+d = json.load(sys.stdin)["data"]
+print(*d, d.get("custom-rules.yaml", "").strip() == open("/opt/course/{{dir}}/rules.yaml").read().strip())'
+'''
+equals = "custom-rules.yaml True"
+
+[[doc]]
+label = "Falco, basic elements of rules"
+url = "https://falco.org/docs/concepts/rules/basic-elements/"
+
+[[doc]]
+label = "Falco, supported fields"
+url = "https://falco.org/docs/reference/rules/supported-fields/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q07"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Четыре звонка за ночь"
+question = '''
+Прошлой ночью кто-то забрался в контейнер, а Falco промолчал. Правила лежат в `/opt/course/{{dir}}/rules.yaml`, рядом запись той ночи, `night.jsonl`. Прокрутите её:
+
+`falco -r rules.yaml -e night.jsonl`
+
+Исправьте четыре правила. Сообщать они должны только о том, что происходит **в контейнерах**. Что делают администраторы на самом узле, их не касается.
+
+1. `Shell Test` должно называться `Detect Shell`, замечать запуск процессов (`spawned_process`) и сообщать как `WARNING`.
+2. `Read Sensitive File` должно следить за `/etc/shadow` и сообщать как `CRITICAL`.
+3. `Mining Pool` должно искать порт `{{pool}}` и сообщать как `WARNING`.
+4. `Package Manager in Container` должно знать `apk`, `apt-get` и `yum` и сообщать как `ERROR`.
+
+Готовый файл положите в ConfigMap `falco-custom-rules` в пространстве имён `falco`, под ключом `custom-rules.yaml`.
+
+В лаборатории вместо `falco` маленькая замена. Она знает слова, которые есть в этом файле, и читает записи, а не ядро.
+'''
+explanation = '''
+Правило состоит из пяти частей: `rule`, `desc`, `condition`, `output` и `priority`. Условие собирают из полей, таких как `proc.name` и `fd.name`, и макросов, то есть кусков условия с именем. `spawned_process` значит «запустили программу», `container` значит «не на самом узле». Длинные перечисления держат в одном месте, в `lists`.
+
+Самое опасное правило то, которое никогда не срабатывает: этого никто не замечает. Поэтому каждое проверяют: делают ровно то, что оно должно поймать, или берут запись, как здесь. Обратное почти так же плохо: правило, которое звонит десять раз в час, скоро выключат.
+
+Прочтите четыре сообщения подряд, и увидите атаку по шагам: оболочка, взгляд на пароли, свои инструменты, добыча монет. Каждое по отдельности могло быть случайностью, вместе это история.
+
+Свои правила кладут в `/etc/falco/falco_rules.local.yaml` или в `rules.d`, а не в файл, который приходит с Falco: его перезапишет первое же обновление.
+
+**На экзамене:** часто просят поменять `output`. Поля перечислит `falco --list`. Проверяйте через `falco -r FILE -M 30`, он сам закончит через 30 секунд.
+'''
+hints = [
+  "Начните с прокрутки: первое же сообщение скажет, какого слова Falco не знает.",
+  "`container` в условии значит «в контейнере». В двух правилах из четырёх его нет: посмотрите, что сообщают с самого узла.",
+  "Остаться должны четыре строки: 01:12:09 Warning, 01:13:02 Critical, 01:14:40 Error, 01:15:55 Warning. Затем `kubectl -n falco create configmap ... --from-file=custom-rules.yaml=rules.yaml`.",
+]
+checks = [
+  ["Четыре звонка, не больше и не меньше", "Запись должна дать ровно четыре сообщения нужных уровней, и ни одного с самого узла."],
+  ["Правила целы", "Четыре правила с нужными именами, и у каждого по-прежнему есть `desc`, `condition`, `output` и `tags`."],
+  ["Falco получит новые правила", "В ConfigMap `falco-custom-rules` под ключом `custom-rules.yaml` должно лежать то же, что в файле."],
+]
+
+[translation.uk]
+title = "Чотири дзвінки за ніч"
+question = '''
+Минулої ночі хтось заліз у контейнер, а Falco промовчав. Правила лежать у `/opt/course/{{dir}}/rules.yaml`, поруч запис тієї ночі, `night.jsonl`. Прокрутіть його:
+
+`falco -r rules.yaml -e night.jsonl`
+
+Виправте чотири правила. Повідомляти вони мають лише про те, що відбувається **в контейнерах**. Що роблять адміністратори на самому вузлі, їх не стосується.
+
+1. `Shell Test` має називатися `Detect Shell`, помічати запуск процесів (`spawned_process`) і повідомляти як `WARNING`.
+2. `Read Sensitive File` має стежити за `/etc/shadow` і повідомляти як `CRITICAL`.
+3. `Mining Pool` має шукати порт `{{pool}}` і повідомляти як `WARNING`.
+4. `Package Manager in Container` має знати `apk`, `apt-get` і `yum` та повідомляти як `ERROR`.
+
+Готовий файл покладіть у ConfigMap `falco-custom-rules` у просторі імен `falco`, під ключем `custom-rules.yaml`.
+
+У лабораторії замість `falco` маленька заміна. Вона знає слова, які є в цьому файлі, і читає записи, а не ядро.
+'''
+explanation = '''
+Правило складається з п’яти частин: `rule`, `desc`, `condition`, `output` і `priority`. Умову збирають із полів, як-от `proc.name` і `fd.name`, та макросів, тобто шматків умови з ім’ям. `spawned_process` означає «запустили програму», `container` означає «не на самому вузлі». Довгі переліки тримають в одному місці, у `lists`.
+
+Найнебезпечніше правило те, яке ніколи не спрацьовує: цього ніхто не помічає. Тому кожне перевіряють: роблять рівно те, що воно має зловити, або беруть запис, як тут. Протилежне майже таке саме погане: правило, яке дзвонить десять разів на годину, скоро вимкнуть.
+
+Прочитайте чотири повідомлення поспіль, і побачите атаку крок за кроком: оболонка, погляд на паролі, свої інструменти, видобуток монет. Кожне окремо могло бути випадковістю, разом це історія.
+
+Свої правила кладуть у `/etc/falco/falco_rules.local.yaml` або в `rules.d`, а не у файл, який приходить із Falco: його перезапише перше ж оновлення.
+
+**На іспиті:** часто просять змінити `output`. Поля перелічить `falco --list`. Перевіряйте через `falco -r FILE -M 30`, він сам закінчить через 30 секунд.
+'''
+hints = [
+  "Почніть із прокручування: перше ж повідомлення скаже, якого слова Falco не знає.",
+  "`container` в умові означає «в контейнері». У двох правилах із чотирьох його немає: подивіться, що повідомляють із самого вузла.",
+  "Лишитися мають чотири рядки: 01:12:09 Warning, 01:13:02 Critical, 01:14:40 Error, 01:15:55 Warning. Потім `kubectl -n falco create configmap ... --from-file=custom-rules.yaml=rules.yaml`.",
+]
+checks = [
+  ["Чотири дзвінки, не більше й не менше", "Запис має дати рівно чотири повідомлення потрібних рівнів, і жодного з самого вузла."],
+  ["Правила цілі", "Чотири правила з потрібними іменами, і кожне й далі має `desc`, `condition`, `output` і `tags`."],
+  ["Falco отримає нові правила", "У ConfigMap `falco-custom-rules` під ключем `custom-rules.yaml` має лежати те саме, що у файлі."],
+]
