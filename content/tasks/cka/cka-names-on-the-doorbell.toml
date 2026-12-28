@@ -1,0 +1,204 @@
+id = "cka-names-on-the-doorbell"
+title = "Names on the doorbell"
+topics = ["cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources", "ckad/services-and-networking/use-ingress-rules-to-expose-applications"]
+level = "easy"
+minutes = 7
+question = '''
+Two tenants in the namespace `{{ns}}` share one front door. Create the Ingress `doorbell` there, so that under the host `{{host}}`:
+
+- `/menu` and everything below it leads to the Service `{{two}}`,
+- everything else leads to the Service `{{one}}`.
+
+Both paths are of the type `Prefix`. Name the IngressClass that exists in the cluster explicitly. Each Service has its own port, look it up.
+
+Try it on the node: `curl -H 'Host: {{host}}' http://localhost/menu/`
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{one}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{one}}}}
+  template:
+    metadata: {labels: {app: {{one}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'the {{one}}' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"the {{one}} $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{one}}, namespace: {{ns}}}
+spec: {selector: {app: {{one}}}, ports: [{name: http, port: 80, targetPort: 80}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{two}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{two}}}}
+  template:
+    metadata: {labels: {app: {{two}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'the {{two}}' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"the {{two}} $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{two}}, namespace: {{ns}}}
+spec: {selector: {app: {{two}}}, ports: [{name: http, port: 8080, targetPort: 80}]}
+YAML
+kubectl -n {{ns}} rollout status deployment {{one}} --timeout=120s
+kubectl -n {{ns}} rollout status deployment {{two}} --timeout=120s
+'''
+solution = '''
+kubectl get ingressclass
+kubectl -n {{ns}} create ingress doorbell --class=traefik \
+  --rule='{{host}}/*={{one}}:80' \
+  --rule='{{host}}/menu*={{two}}:8080'
+kubectl -n {{ns}} describe ingress doorbell
+sleep 3
+curl -s -H 'Host: {{host}}' http://localhost/
+curl -s -H 'Host: {{host}}' http://localhost/menu/
+'''
+explanation = '''
+An Ingress is only a slip of paper with rules. Something has to read it: a controller, such as Traefik, HAProxy or a cloud's own. Which one is meant is said by `ingressClassName`. Without a controller the Ingress exists, has no address, and nothing happens.
+
+With `Prefix` the comparison goes by whole parts of the path: `/menu` fits `/menu/today`, but not `/menus`. If several paths fit, the longest wins, so the order in the file does not matter.
+
+The Ingress lies in the same namespace as its Services. It cannot reach across the border.
+
+**At the exam:** `kubectl create ingress` saves you from writing YAML. The star at the end of a path makes the type `Prefix`, without it the type is `Exact`.
+'''
+hints = [
+  "`kubectl get ingressclass` and `kubectl -n {{ns}} get service` tell you the class and the ports.",
+  "`kubectl create ingress --help` has examples. One `--rule` looks like this: `HOST/PATH*=SERVICE:PORT`.",
+  "You need two rules with the same host: `/*` and `/menu*`.",
+]
+
+[params]
+ns = { choice = ["house-seven", "courtyard", "stairwell"] }
+one = { choice = ["dentist", "notary", "tailor"] }
+two = { choice = ["piano-teacher", "watchmaker", "translator"] }
+host = { choice = ["house.example", "door.example", "bell.example"] }
+
+[[check]]
+name = "Class, host and paths"
+points = 2
+why = "The class is `traefik`, the host `{{host}}`, both paths have the type `Prefix`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get ingress doorbell -o jsonpath='{.spec.ingressClassName} {range .spec.rules[*]}{.host} {range .http.paths[*]}{.path}:{.pathType} {end}{end}' | tr ' ' '\n' | sort -u | xargs
+'''
+equals = "/:Prefix /menu:Prefix {{host}} traefik"
+
+[[check]]
+name = "The door leads to the first tenant"
+points = 3
+why = "`/` has to be answered by `{{one}}`."
+kind = "script"
+run = '''
+curl -s -m 5 -H 'Host: {{host}}' http://localhost/
+'''
+equals = "the {{one}}"
+
+[[check]]
+name = "/menu leads to the second"
+points = 3
+why = "`/menu/` has to be answered by `{{two}}`. Its Service has another port."
+kind = "script"
+run = '''
+curl -s -m 5 -H 'Host: {{host}}' http://localhost/menu/
+'''
+equals = "the {{two}} menu"
+
+[[doc]]
+label = "Ingress"
+url = "https://kubernetes.io/docs/concepts/services-networking/ingress/"
+
+[[doc]]
+label = "Ingress Controllers"
+url = "https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "ingress-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Имена на домофоне"
+question = '''
+У двух жильцов в пространстве имён `{{ns}}` общая входная дверь. Создайте там Ingress `doorbell`, чтобы на хосте `{{host}}`:
+
+- `/menu` и всё, что ниже, вело в Service `{{two}}`,
+- всё остальное вело в Service `{{one}}`.
+
+У обоих путей тип `Prefix`. IngressClass, который есть в кластере, укажите явно. Порты у Service разные, посмотрите сами.
+
+Проверьте на узле: `curl -H 'Host: {{host}}' http://localhost/menu/`
+'''
+explanation = '''
+Ingress это всего лишь записка с правилами. Кто-то должен её прочитать: контроллер, например Traefik, HAProxy или собственный контроллер облака. Какой именно, говорит `ingressClassName`. Без контроллера Ingress есть, адреса у него нет, и ничего не происходит.
+
+При `Prefix` путь сравнивают целыми частями: `/menu` подходит для `/menu/today`, но не для `/menus`. Если подходит несколько путей, побеждает самый длинный, поэтому порядок в файле не важен.
+
+Ingress лежит в том же пространстве имён, что и его Service. Через границу он не дотянется.
+
+**На экзамене:** `kubectl create ingress` избавит от YAML. Звёздочка в конце пути даёт тип `Prefix`, без неё получится `Exact`.
+'''
+hints = [
+  "Класс и порты подскажут `kubectl get ingressclass` и `kubectl -n {{ns}} get service`.",
+  "Примеры есть в `kubectl create ingress --help`. Одно `--rule` выглядит так: `HOST/PATH*=SERVICE:PORT`.",
+  "Нужны два правила с одним хостом: `/*` и `/menu*`.",
+]
+checks = [
+  ["Класс, хост и пути", "Класс `traefik`, хост `{{host}}`, у обоих путей тип `Prefix`."],
+  ["Дверь ведёт к первому жильцу", "На `/` должен отвечать `{{one}}`."],
+  ["/menu ведёт ко второму", "На `/menu/` должен отвечать `{{two}}`. У его Service другой порт."],
+]
+
+[translation.uk]
+title = "Імена на домофоні"
+question = '''
+Двоє мешканців у просторі імен `{{ns}}` мають спільні вхідні двері. Створіть там Ingress `doorbell`, щоб на хості `{{host}}`:
+
+- `/menu` і все, що нижче, вело в Service `{{two}}`,
+- усе інше вело в Service `{{one}}`.
+
+Обидва шляхи мають тип `Prefix`. IngressClass, який є в кластері, вкажіть явно. Порти в Service різні, подивіться самі.
+
+Перевірте на вузлі: `curl -H 'Host: {{host}}' http://localhost/menu/`
+'''
+explanation = '''
+Ingress це лише записка з правилами. Хтось має її прочитати: контролер, наприклад Traefik, HAProxy або власний контролер хмари. Який саме, каже `ingressClassName`. Без контролера Ingress є, адреси він не має, і нічого не відбувається.
+
+За `Prefix` шлях порівнюють цілими частинами: `/menu` підходить для `/menu/today`, але не для `/menus`. Якщо підходить кілька шляхів, перемагає найдовший, тому порядок у файлі не важить.
+
+Ingress лежить у тому самому просторі імен, що й його Service. Через межу він не дотягнеться.
+
+**На іспиті:** `kubectl create ingress` позбавить від YAML. Зірочка в кінці шляху дає тип `Prefix`, без неї вийде `Exact`.
+'''
+hints = [
+  "Клас і порти підкажуть `kubectl get ingressclass` і `kubectl -n {{ns}} get service`.",
+  "Приклади є в `kubectl create ingress --help`. Одне `--rule` має такий вигляд: `HOST/PATH*=SERVICE:PORT`.",
+  "Потрібні два правила з одним хостом: `/*` і `/menu*`.",
+]
+checks = [
+  ["Клас, хост і шляхи", "Клас `traefik`, хост `{{host}}`, обидва шляхи мають тип `Prefix`."],
+  ["Двері ведуть до першого мешканця", "На `/` має відповідати `{{one}}`."],
+  ["/menu веде до другого", "На `/menu/` має відповідати `{{two}}`. Його Service має інший порт."],
+]

@@ -1,0 +1,186 @@
+id = "cks-bread-with-a-seal"
+title = "Bread with a seal"
+topics = ["cks/supply-chain-security/secure-your-supply-chain"]
+level = "medium"
+minutes = 9
+question = '''
+In the namespace `{{ns}}` nobody knows exactly which images are running. Three things have to be put in order:
+
+1. The Deployment `{{one}}` names its image by a tag, and a tag can be moved. Let it use the checked image by its **digest**. The full name lies on the node in `/opt/course/{{ns}}/approved.txt`.
+2. The Deployment `{{two}}` runs with `busybox:latest`. Give it the version `1.37`. The image is already on the node and need not be fetched every time.
+3. The CronJob `night-stock` takes whatever lies on the node and never asks the registry. It has to ask **every time**, so that nobody can use a protected image just because somebody else has fetched it before.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+d=$(k3s ctr -n k8s.io images ls name==docker.io/library/busybox:1.37 | awk 'NR == 2 {print $3}')
+k3s ctr -n k8s.io images tag docker.io/library/busybox:1.37 docker.io/library/busybox@$d >/dev/null 2>&1 || true
+echo "docker.io/library/busybox@$d" > /opt/course/{{ns}}/approved.txt
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{one}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{one}}}}
+  template:
+    metadata: {labels: {app: {{one}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: main, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{two}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{two}}}}
+  template:
+    metadata: {labels: {app: {{two}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: main, image: "busybox:latest", command: [sleep, infinity]}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: night-stock, namespace: {{ns}}}
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers: [{name: main, image: "busybox:1.37", imagePullPolicy: Never, command: [date]}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{one}} --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} set image deployment/{{one}} main=$(cat /opt/course/{{ns}}/approved.txt)
+kubectl -n {{ns}} set image deployment/{{two}} main=busybox:1.37
+kubectl -n {{ns}} patch deployment {{two}} -p '{"spec": {"template": {"spec": {"containers": [
+  {"name": "main", "imagePullPolicy": "IfNotPresent"}]}}}}'
+kubectl -n {{ns}} patch cronjob night-stock -p '{"spec": {"jobTemplate": {"spec": {"template": {"spec":
+  {"containers": [{"name": "main", "imagePullPolicy": "Always"}]}}}}}}'
+kubectl -n {{ns}} rollout status deployment {{one}} --timeout=120s
+kubectl -n {{ns}} rollout status deployment {{two}} --timeout=120s
+'''
+explanation = '''
+A tag is a label that can be stuck on another box at any time. A digest is the fingerprint of the content: if one byte changes, the digest is a different one. Whoever pins it runs tomorrow what was checked today. `latest` is the opposite of that. It does not even mean "the newest", it is only the name that is used when nobody gives one.
+
+`imagePullPolicy` depends on it. With `latest` the default is `Always`, with any other tag and with a digest `IfNotPresent`. Beware: the default is entered **when the object is created**. Whoever changes the tag later keeps the old value.
+
+`Always` does not mean fetching everything anew. The node asks the registry for the digest and proves that it may have the image. Only missing layers are loaded. If several teams share a node, that question is the lock on the door. The admission plugin `AlwaysPullImages` does this for the whole cluster.
+
+**At the exam:** you find the digest of a running container in `status.containerStatuses[].imageID`.
+'''
+hints = [
+  "`kubectl -n {{ns}} set image deployment/{{one}} main=...` takes the whole line from `approved.txt`.",
+  "After the change of the tag look at `imagePullPolicy` of `{{two}}`: it is still `Always` from the time of `latest`.",
+  "In the CronJob the container lies deep: `spec.jobTemplate.spec.template.spec.containers[0]`. `kubectl edit` is quicker than thinking.",
+]
+
+[params]
+ns = { choice = ["granary", "mill", "pantry"] }
+one = { choice = ["loaf", "bagel", "pretzel"] }
+two = { choice = ["butter", "jam", "honey"] }
+
+[[check]]
+name = "{{one}} runs with the sealed image"
+points = 3
+why = "The image has to be named as `busybox@sha256:...` from the file, and the new pod must run."
+kind = "script"
+run = '''
+i=$(kubectl -n {{ns}} get deployment {{one}} -o jsonpath='{.spec.template.spec.containers[0].image}'); w=$(cat /opt/course/{{ns}}/approved.txt)
+[ "${i##*@}" = "${w##*@}" ] && [ "$i" != "${i#*busybox@}" ] && echo sealed || echo "$i"
+kubectl -n {{ns}} get deployment {{one}} -o jsonpath='{.status.updatedReplicas} {.status.availableReplicas}'
+'''
+equals = "sealed\n1 1"
+
+[[check]]
+name = "{{two}} has a version"
+points = 2
+why = "The image has to be `busybox:1.37`, and the new pod must run."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment {{two}} -o jsonpath='{.spec.template.spec.containers[0].image} {.status.updatedReplicas} {.status.availableReplicas}'
+'''
+equals = "busybox:1.37 1 1"
+
+[[check]]
+name = "The night shift asks every time"
+points = 2
+why = "`imagePullPolicy` of the CronJob must be `Always`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get cronjob night-stock -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].imagePullPolicy}'
+'''
+equals = "Always"
+
+[[doc]]
+label = "Images"
+url = "https://kubernetes.io/docs/concepts/containers/images/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q08"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Хлеб с печатью"
+question = '''
+В пространстве имён `{{ns}}` никто точно не знает, какие образы работают. Порядок нужно навести в трёх местах:
+
+1. Deployment `{{one}}` называет образ по тегу, а тег можно переставить. Пусть берёт проверенный образ по **digest**. Полное имя лежит на узле в `/opt/course/{{ns}}/approved.txt`.
+2. Deployment `{{two}}` работает с `busybox:latest`. Дайте ему версию `1.37`. Образ уже есть на узле, и каждый раз спрашивать о нём незачем.
+3. CronJob `night-stock` берёт то, что лежит на узле, и никогда не спрашивает реестр. Он должен спрашивать **каждый раз**, чтобы закрытый образ не достался кому попало лишь потому, что его раньше скачал другой.
+'''
+explanation = '''
+Тег это наклейка, её в любой момент можно переклеить на другую коробку. Digest это отпечаток содержимого: изменится один байт, и он будет другим. Кто закрепил digest, тот завтра запустит то же, что проверил сегодня. `latest` полная противоположность. Он даже не значит «самый новый», это просто имя, которое берут, когда никакого не назвали.
+
+От этого зависит и `imagePullPolicy`. Для `latest` по умолчанию `Always`, для любого другого тега и для digest `IfNotPresent`. Но осторожно: значение вписывают **при создании объекта**. Поменяете тег потом, останется старое.
+
+`Always` не значит качать всё заново. Узел спрашивает у реестра digest и доказывает, что имеет право на образ. Скачиваются только недостающие слои. Если узел делят несколько команд, этот вопрос и есть замок на двери. Для всего кластера то же делает admission-плагин `AlwaysPullImages`.
+
+**На экзамене:** digest работающего контейнера стоит в `status.containerStatuses[].imageID`.
+'''
+hints = [
+  "`kubectl -n {{ns}} set image deployment/{{one}} main=...` принимает целую строку из `approved.txt`.",
+  "Сменив тег, взгляните на `imagePullPolicy` у `{{two}}`: там со времён `latest` осталось `Always`.",
+  "В CronJob контейнер спрятан глубоко: `spec.jobTemplate.spec.template.spec.containers[0]`. Проще всего `kubectl edit`.",
+]
+checks = [
+  ["{{one}} работает с образом под печатью", "Образ должен называться `busybox@sha256:...`, как в файле, и новый под должен работать."],
+  ["У {{two}} есть версия", "Образ должен быть `busybox:1.37`, и новый под должен работать."],
+  ["Ночная смена спрашивает каждый раз", "У CronJob должно быть `imagePullPolicy: Always`."],
+]
+
+[translation.uk]
+title = "Хліб із печаткою"
+question = '''
+У просторі імен `{{ns}}` ніхто точно не знає, які образи працюють. Лад треба навести в трьох місцях:
+
+1. Deployment `{{one}}` називає образ за тегом, а тег можна переставити. Нехай бере перевірений образ за **digest**. Повне ім’я лежить на вузлі в `/opt/course/{{ns}}/approved.txt`.
+2. Deployment `{{two}}` працює з `busybox:latest`. Дайте йому версію `1.37`. Образ уже є на вузлі, і щоразу питати про нього немає потреби.
+3. CronJob `night-stock` бере те, що лежить на вузлі, і ніколи не питає реєстр. Він має питати **щоразу**, щоб закритий образ не дістався будь-кому лише тому, що раніше його завантажив інший.
+'''
+explanation = '''
+Тег це наліпка, її будь-коли можна переклеїти на іншу коробку. Digest це відбиток вмісту: зміниться один байт, і він буде іншим. Хто закріпив digest, той завтра запустить те саме, що перевірив сьогодні. `latest` повна протилежність. Він навіть не означає «найновіший», це просто ім’я, яке беруть, коли жодного не назвали.
+
+Від цього залежить і `imagePullPolicy`. Для `latest` за замовчуванням `Always`, для будь-якого іншого тега й для digest `IfNotPresent`. Але обережно: значення вписують **під час створення об’єкта**. Зміните тег потім, залишиться старе.
+
+`Always` не означає завантажувати все заново. Вузол питає в реєстру digest і доводить, що має право на образ. Завантажуються лише шари, яких бракує. Якщо вузол ділять кілька команд, це питання і є замком на дверях. Для всього кластера те саме робить admission-плагін `AlwaysPullImages`.
+
+**На іспиті:** digest контейнера, що працює, стоїть у `status.containerStatuses[].imageID`.
+'''
+hints = [
+  "`kubectl -n {{ns}} set image deployment/{{one}} main=...` приймає цілий рядок з `approved.txt`.",
+  "Змінивши тег, гляньте на `imagePullPolicy` у `{{two}}`: там із часів `latest` лишилося `Always`.",
+  "У CronJob контейнер захований глибоко: `spec.jobTemplate.spec.template.spec.containers[0]`. Найпростіше `kubectl edit`.",
+]
+checks = [
+  ["{{one}} працює з образом під печаткою", "Образ має називатися `busybox@sha256:...`, як у файлі, і новий под має працювати."],
+  ["{{two}} має версію", "Образ має бути `busybox:1.37`, і новий под має працювати."],
+  ["Нічна зміна питає щоразу", "CronJob повинен мати `imagePullPolicy: Always`."],
+]

@@ -1,0 +1,223 @@
+id = "ckad-cloakroom-at-the-entrance"
+title = "The cloakroom at the entrance"
+topics = ["ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes", "ckad/services-and-networking/use-ingress-rules-to-expose-applications"]
+level = "hard"
+minutes = 12
+question = '''
+The controller at the entrance of the cluster has brought kinds of its own along: `IngressRoute` and `Middleware`. They can do more than an Ingress. Find out about them with `kubectl explain`.
+
+Open the Service `{{app}}` in the namespace `{{ns}}` under the host `{{app}}.example`, with the IngressRoute `{{app}}` on the entry point `web`:
+
+1. **Coats off:** outside everything lies under `/house`, but the program knows nothing of that. `/house/menu/` has to reach it as `/menu/`.
+2. **One by one:** 10 requests per second on average and a rush of 20 at the most. Whoever pushes gets a 429.
+3. **Staff only:** below `/house/admin` a name and password are asked for. The entry for `{{user}}` lies ready in `/opt/course/{{ns}}/users`. It belongs in the Secret `staff` under the key `users`. The password for trying is `curtain-up`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+echo "{{user}}:$(openssl passwd -apr1 -salt cloakroom curtain-up)" > /opt/course/{{ns}}/users
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'curtain up' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"curtain up $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{name: http, port: 80, targetPort: 80}]}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl api-resources --api-group=traefik.io
+kubectl explain middleware.spec.rateLimit
+kubectl -n {{ns}} create secret generic staff --from-file=users=/opt/course/{{ns}}/users
+
+kubectl apply -f - <<'YAML'
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: coat-off, namespace: {{ns}}}
+spec:
+  stripPrefix: {prefixes: [/house]}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: one-by-one, namespace: {{ns}}}
+spec:
+  rateLimit: {average: 10, burst: 20}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: staff-only, namespace: {{ns}}}
+spec:
+  basicAuth: {secret: staff}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  entryPoints: [web]
+  routes:
+  - kind: Rule
+    match: Host(`{{app}}.example`) && PathPrefix(`/house`)
+    middlewares: [{name: one-by-one}, {name: coat-off}]
+    services: [{name: {{app}}, port: 80}]
+  - kind: Rule
+    match: Host(`{{app}}.example`) && PathPrefix(`/house/admin`)
+    middlewares: [{name: staff-only}, {name: coat-off}]
+    services: [{name: {{app}}, port: 80}]
+YAML
+sleep 4
+curl -s -H 'Host: {{app}}.example' http://localhost/house/
+curl -s -u {{user}}:curtain-up -H 'Host: {{app}}.example' http://localhost/house/admin/
+'''
+explanation = '''
+Additional kinds in the cluster look strange only at first glance. `kubectl api-resources` lists them, `kubectl explain` knows their fields, and `get`, `apply` and `describe` work as always. That is just what the line about "resources that extend Kubernetes" in the exam means.
+
+An IngressRoute has routes with a condition in `match`, and a chain of Middlewares. The request passes through the chain in its order. Of several routes that fit, the longer condition wins, which is why `/house/admin` needs no exception in the first one.
+
+Rate limiting works like a bucket: `burst` is how much fits in, `average` how fast it refills. It is counted per visitor and per instance of the proxy; with three instances it is three times as much.
+
+HAProxy or others do the same with annotations such as `haproxy.org/rate-limit-requests`. The idea remains, the spelling does not. That is the price of everything that goes beyond the common API.
+
+**At the exam:** for an unknown kind: `kubectl explain KIND --recursive | less`, then look at an object that already exists.
+'''
+hints = [
+  "Three Middlewares: `stripPrefix.prefixes`, `rateLimit.average` with `burst`, and `basicAuth.secret`.",
+  "Two routes in one IngressRoute: ``Host(`{{app}}.example`) && PathPrefix(`/house`)`` and the same with `/house/admin`.",
+  "Each route needs `kind: Rule`, `match`, `middlewares` and `services` with `name` and `port`. Both have to take the prefix off.",
+]
+
+[params]
+ns = { choice = ["theatre", "opera", "concert-hall"] }
+app = { choice = ["stage", "programme", "box-office"] }
+user = { choice = ["usher", "director", "prompter"] }
+
+[[check]]
+name = "The coat stays at the entrance"
+points = 3
+why = "`/house/menu/` must reach the program as `/menu/`, and without `/house` there is a 404."
+kind = "script"
+run = '''
+sleep 2; curl -s -m 5 -H 'Host: {{app}}.example' http://localhost/house/menu/
+curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: {{app}}.example' http://localhost/menu/
+'''
+equals = "curtain up menu\n404"
+
+[[check]]
+name = "Only the staff gets behind the curtain"
+points = 3
+why = "`/house/admin/` has to demand a password and accept the right one."
+kind = "script"
+run = '''
+c() { curl -s -m 5 -o /dev/null -w '%{http_code} ' -H 'Host: {{app}}.example' "$@" http://localhost/house/admin/; }
+c; c -u {{user}}:wrong; c -u {{user}}:curtain-up
+'''
+equals = "401 401 200 "
+
+[[check]]
+name = "Pushing does not help"
+points = 3
+why = "A Middleware needs `average: 10` and `burst: 20`, and a rush has to bring a 429."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get middleware -o jsonpath='{range .items[*]}{.spec.rateLimit.average} {.spec.rateLimit.burst}{end}' | xargs
+n=$(seq 80 | xargs -P 20 -I% curl -s -m 5 -o /dev/null -w '%{http_code}\n' -H 'Host: {{app}}.example' http://localhost/house/ | grep -c 429)
+[ $n -gt 0 ] && echo slowed || echo never slowed
+'''
+equals = "10 20\nslowed"
+
+[[doc]]
+label = "Custom Resources"
+url = "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/"
+
+[[doc]]
+label = "Traefik, Kubernetes CRD"
+url = "https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/http/ingressroute/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "traefik-ingressroute-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Гардероб у входа"
+question = '''
+Контроллер у входа в кластер принёс с собой собственные типы: `IngressRoute` и `Middleware`. Они умеют больше, чем Ingress. Расспросите о них `kubectl explain`.
+
+Откройте Service `{{app}}` в пространстве имён `{{ns}}` на хосте `{{app}}.example`, через IngressRoute `{{app}}` на entry point `web`:
+
+1. **Пальто снять:** снаружи всё лежит под `/house`, но программа об этом не знает. `/house/menu/` должен доходить до неё как `/menu/`.
+2. **По одному:** в среднем 10 запросов в секунду, а разом не больше 20. Кто напирает, получает 429.
+3. **Только для своих:** ниже `/house/admin` спрашивают имя и пароль. Запись для `{{user}}` готова и лежит в `/opt/course/{{ns}}/users`. Её место в Secret `staff` под ключом `users`. Пароль для пробы `curtain-up`.
+'''
+explanation = '''
+Дополнительные типы в кластере кажутся чужими только сначала. `kubectl api-resources` их перечислит, `kubectl explain` знает их поля, а `get`, `apply` и `describe` работают как всегда. Именно это и значит строка программы экзамена про ресурсы, расширяющие Kubernetes.
+
+В IngressRoute есть маршруты с условием в `match` и цепочка из Middleware. Запрос проходит её по порядку. Если подходит несколько маршрутов, побеждает более длинное условие, поэтому в первом не нужно исключение для `/house/admin`.
+
+Ограничение работает как ведро: `burst` это сколько в него помещается, `average` как быстро оно наполняется. Считают по каждому посетителю и в каждом экземпляре прокси: три экземпляра пропустят втрое больше.
+
+HAProxy и другие делают то же аннотациями, например `haproxy.org/rate-limit-requests`. Мысль та же, запись другая. Такова цена всего, что выходит за общий API.
+
+**На экзамене:** встретился незнакомый тип: `kubectl explain KIND --recursive | less`, а потом посмотрите на готовый объект.
+'''
+hints = [
+  "Три Middleware: `stripPrefix.prefixes`, `rateLimit.average` с `burst` и `basicAuth.secret`.",
+  "Два маршрута в одном IngressRoute: ``Host(`{{app}}.example`) && PathPrefix(`/house`)`` и такой же с `/house/admin`.",
+  "Каждому маршруту нужны `kind: Rule`, `match`, `middlewares` и `services` с `name` и `port`. Снимать приставку должны оба.",
+]
+checks = [
+  ["Пальто осталось у входа", "`/house/menu/` должен доходить до программы как `/menu/`, а без `/house` ответ 404."],
+  ["За кулисы только свои", "`/house/admin/` должен требовать пароль и принимать верный."],
+  ["Напирать бесполезно", "Нужен Middleware с `average: 10` и `burst: 20`, а толпа должна получить 429."],
+]
+
+[translation.uk]
+title = "Гардероб біля входу"
+question = '''
+Контролер біля входу в кластер приніс із собою власні типи: `IngressRoute` і `Middleware`. Вони вміють більше, ніж Ingress. Розпитайте про них `kubectl explain`.
+
+Відкрийте Service `{{app}}` у просторі імен `{{ns}}` на хості `{{app}}.example`, через IngressRoute `{{app}}` на entry point `web`:
+
+1. **Пальто зняти:** ззовні все лежить під `/house`, але програма про це не знає. `/house/menu/` має доходити до неї як `/menu/`.
+2. **По одному:** у середньому 10 запитів на секунду, а разом не більше ніж 20. Хто напирає, отримує 429.
+3. **Лише для своїх:** нижче `/house/admin` питають ім’я та пароль. Запис для `{{user}}` готовий і лежить у `/opt/course/{{ns}}/users`. Його місце в Secret `staff` під ключем `users`. Пароль для проби `curtain-up`.
+'''
+explanation = '''
+Додаткові типи в кластері здаються чужими лише спочатку. `kubectl api-resources` їх перелічить, `kubectl explain` знає їхні поля, а `get`, `apply` і `describe` працюють як завжди. Саме це й означає рядок програми іспиту про ресурси, що розширюють Kubernetes.
+
+В IngressRoute є маршрути з умовою в `match` і ланцюжок із Middleware. Запит проходить його по порядку. Якщо підходить кілька маршрутів, перемагає довша умова, тому в першому не потрібен виняток для `/house/admin`.
+
+Обмеження працює як відро: `burst` це скільки в нього вміщається, `average` як швидко воно наповнюється. Рахують за кожним відвідувачем і в кожному екземплярі проксі: три екземпляри пропустять утричі більше.
+
+HAProxy та інші роблять те саме анотаціями, наприклад `haproxy.org/rate-limit-requests`. Думка та сама, запис інший. Така ціна всього, що виходить за спільний API.
+
+**На іспиті:** трапився незнайомий тип: `kubectl explain KIND --recursive | less`, а потім подивіться на готовий об’єкт.
+'''
+hints = [
+  "Три Middleware: `stripPrefix.prefixes`, `rateLimit.average` з `burst` і `basicAuth.secret`.",
+  "Два маршрути в одному IngressRoute: ``Host(`{{app}}.example`) && PathPrefix(`/house`)`` і такий самий із `/house/admin`.",
+  "Кожен маршрут потребує `kind: Rule`, `match`, `middlewares` і `services` з `name` та `port`. Знімати префікс мають обидва.",
+]
+checks = [
+  ["Пальто лишилося біля входу", "`/house/menu/` має доходити до програми як `/menu/`, а без `/house` відповідь 404."],
+  ["За лаштунки лише свої", "`/house/admin/` має вимагати пароль і приймати правильний."],
+  ["Напирати марно", "Потрібен Middleware з `average: 10` і `burst: 20`, а натовп має отримати 429."],
+]

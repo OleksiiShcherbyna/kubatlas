@@ -1,0 +1,242 @@
+id = "ckad-regulars-at-the-counter"
+title = "Regulars at the counter"
+topics = ["ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes", "ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies"]
+level = "hard"
+minutes = 12
+question = '''
+In the namespace `{{ns}}` the IngressRoute `{{app}}` leads everyone who asks for `{{app}}.example` to the Service `{{app}}-v1`. A new version, `{{app}}-v2`, is ready. Every program keeps the shopping basket of its visitors in its own memory.
+
+1. **A small share:** 20 of 100 new visitors get to `{{app}}-v2`, the others to `{{app}}-v1`.
+2. **Regulars:** whoever was sent somewhere once stays there. A cookie called `regular` takes care of that, otherwise the basket is empty at the next click.
+3. **Calls from another page:** the scripts from `https://app.example` may use `GET`, `POST` and `OPTIONS` here (CORS). Other origins may not.
+
+The kinds `TraefikService` (with `weighted`) and `Middleware` (with `headers`) will help you. Look up their fields with `kubectl explain`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}-v1, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}-v1}}
+  template:
+    metadata: {labels: {app: {{app}}-v1}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'first' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"first $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}-v1, namespace: {{ns}}}
+spec: {selector: {app: {{app}}-v1}, ports: [{name: http, port: 80, targetPort: 80}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}-v2, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}-v2}}
+  template:
+    metadata: {labels: {app: {{app}}-v2}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'second' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"second $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}-v2, namespace: {{ns}}}
+spec: {selector: {app: {{app}}-v2}, ports: [{name: http, port: 80, targetPort: 80}]}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  entryPoints: [web]
+  routes:
+  - kind: Rule
+    match: Host(`{{app}}.example`)
+    services: [{name: {{app}}-v1, port: 80}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}}-v1 --timeout=120s
+kubectl -n {{ns}} rollout status deployment {{app}}-v2 --timeout=120s
+'''
+solution = '''
+kubectl explain traefikservice.spec.weighted.sticky.cookie
+kubectl explain middleware.spec.headers | grep -i access
+
+kubectl apply -f - <<'YAML'
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  weighted:
+    services:
+    - {name: {{app}}-v1, port: 80, weight: 80}
+    - {name: {{app}}-v2, port: 80, weight: 20}
+    sticky:
+      cookie: {name: regular, httpOnly: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: cors, namespace: {{ns}}}
+spec:
+  headers:
+    accessControlAllowOriginList: ["https://app.example"]
+    accessControlAllowMethods: [GET, POST, OPTIONS]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  entryPoints: [web]
+  routes:
+  - kind: Rule
+    match: Host(`{{app}}.example`)
+    middlewares: [{name: cors}]
+    services: [{kind: TraefikService, name: {{app}}}]
+YAML
+sleep 4
+for i in $(seq 20); do curl -s -H 'Host: {{app}}.example' http://localhost/; done | sort | uniq -c
+curl -si -H 'Host: {{app}}.example' -H 'Origin: https://app.example' http://localhost/ | grep -iE 'cookie|access'
+'''
+explanation = '''
+The shares alone are dangerous as soon as a program remembers something. The visitor puts a thing in the basket with the old version and asks the new one to pay. So the first assignment is remembered in a cookie. Other proxies offer the source address for that (HAProxy: `load-balance: source`), but behind the router of a big company a thousand people have the same one. For long connections one prefers `leastconn`: the next visitor goes where the fewest are waiting.
+
+It is better if the program does not remember anything itself but puts the basket into a database. Then any pod can serve anyone, and all this is not needed.
+
+CORS is enforced by the **browser**, not by the server. The headers only say whose scripts may read the answer. `curl` does not care about them, so they are no protection for the program itself. And `*` means: everyone in the whole wide web.
+
+**At the exam:** the proxy may be a different one. What counts is finding your way: which kinds are there, what does `explain` say, what does an existing object look like.
+'''
+hints = [
+  "A `TraefikService` stands between the route and the two Services: `spec.weighted.services` with `weight`, and beside it `sticky.cookie.name`.",
+  "In the IngressRoute the service is then of `kind: TraefikService`, and it needs no `port`.",
+  "For CORS: a Middleware with `headers.accessControlAllowOriginList` and `headers.accessControlAllowMethods`, listed under `middlewares` of the route.",
+]
+
+[params]
+ns = { choice = ["pharmacy", "library", "post-office"] }
+app = { choice = ["counter", "desk", "window"] }
+
+[[check]]
+name = "New visitors are shared out"
+points = 3
+why = "About 20 of 100 requests without a cookie have to go to `{{app}}-v2`."
+kind = "script"
+run = '''
+n=$(for i in $(seq 50); do curl -s -m 5 -H 'Host: {{app}}.example' http://localhost/; done | grep -c second)
+[ $n -ge 8 ] && [ $n -le 12 ] && echo "as agreed" || echo "$n of 50"
+'''
+equals = "as agreed"
+
+[[check]]
+name = "Regulars stay where they are"
+points = 3
+why = "The first answer has to set the cookie `regular`, and with it one always gets to the same version."
+kind = "script"
+run = '''
+j=$(mktemp); for i in 1 2 3 4 5 6; do rm -f $j; curl -s -m 5 -c $j -o /dev/null -H 'Host: {{app}}.example' http://localhost/; c=$(awk '$6 == "regular" {print $6 "=" $7}' $j)
+[ -n "$c" ] || { echo "no cookie"; break; }
+for k in $(seq 8); do curl -s -m 5 -H "Cookie: $c" -H 'Host: {{app}}.example' http://localhost/; done | sort -u | wc -l; done | sort -u | xargs; rm -f $j
+'''
+equals = "1"
+
+[[check]]
+name = "Only the one page may call"
+points = 3
+why = "`https://app.example` gets the header `Access-Control-Allow-Origin`, other origins do not."
+kind = "script"
+run = '''
+o() { curl -si -m 5 -X OPTIONS -H "Origin: $1" -H 'Access-Control-Request-Method: POST' -H 'Host: {{app}}.example' http://localhost/ | tr -d '\r' | grep -i '^access-control-allow-origin' | sed 's/.*: //'; }
+echo "[$(o https://app.example)] [$(o https://evil.example)]"
+'''
+equals = "[https://app.example] []"
+
+[[doc]]
+label = "Custom Resources"
+url = "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/"
+
+[[doc]]
+label = "Traefik, TraefikService"
+url = "https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/http/traefikservice/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "haproxy-canary-ingress-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Постоянные клиенты у стойки"
+question = '''
+В пространстве имён `{{ns}}` IngressRoute `{{app}}` ведёт всех, кто спрашивает `{{app}}.example`, в Service `{{app}}-v1`. Готова новая версия, `{{app}}-v2`. Корзину покупателя каждая программа держит в собственной памяти.
+
+1. **Небольшая доля:** из 100 новых посетителей 20 попадают в `{{app}}-v2`, остальные в `{{app}}-v1`.
+2. **Постоянные клиенты:** кого куда направили в первый раз, тот там и остаётся. За этим следит cookie с именем `regular`, иначе при следующем щелчке корзина окажется пустой.
+3. **Обращения с другой страницы:** скриптам с `https://app.example` можно пользоваться здесь `GET`, `POST` и `OPTIONS` (CORS). Другим нельзя.
+
+Помогут типы `TraefikService` (с `weighted`) и `Middleware` (с `headers`). Их поля посмотрите через `kubectl explain`.
+'''
+explanation = '''
+Одни только доли опасны, если программа что-то помнит. Человек кладёт вещь в корзину у старой версии, а платить приходит к новой. Поэтому первое назначение запоминают в cookie. Другие прокси предлагают для этого адрес посетителя (у HAProxy это `load-balance: source`), но за маршрутизатором большой фирмы один адрес на тысячу человек. А для долгих соединений лучше `leastconn`: следующий идёт туда, где ждут меньше всего.
+
+Ещё лучше, если программа ничего не помнит сама, а кладёт корзину в базу данных. Тогда любой под обслужит любого, и всё это не нужно.
+
+За CORS следит **браузер**, а не сервер. Заголовки лишь говорят, чьи скрипты могут прочитать ответ. `curl` на них не смотрит, так что саму программу они не защищают. А `*` значит: кто угодно во всей сети.
+
+**На экзамене:** прокси может оказаться другим. Важно уметь разобраться: какие есть типы, что говорит `explain`, как выглядит готовый объект.
+'''
+hints = [
+  "Между маршрутом и двумя Service стоит `TraefikService`: `spec.weighted.services` с `weight`, а рядом `sticky.cookie.name`.",
+  "В IngressRoute тогда указывают сервис с `kind: TraefikService`, и `port` ему не нужен.",
+  "Для CORS: Middleware с `headers.accessControlAllowOriginList` и `headers.accessControlAllowMethods`, названный в `middlewares` маршрута.",
+]
+checks = [
+  ["Новых посетителей делят", "Примерно 20 из 100 запросов без cookie должны попадать в `{{app}}-v2`."],
+  ["Постоянные остаются на месте", "Первый ответ должен ставить cookie `regular`, и с ней попадают всегда в одну версию."],
+  ["Обращаться может только одна страница", "`https://app.example` получает заголовок `Access-Control-Allow-Origin`, другие нет."],
+]
+
+[translation.uk]
+title = "Постійні клієнти біля стійки"
+question = '''
+У просторі імен `{{ns}}` IngressRoute `{{app}}` веде всіх, хто питає `{{app}}.example`, у Service `{{app}}-v1`. Готова нова версія, `{{app}}-v2`. Кошик покупця кожна програма тримає у власній пам’яті.
+
+1. **Невелика частка:** зі 100 нових відвідувачів 20 потрапляють у `{{app}}-v2`, решта в `{{app}}-v1`.
+2. **Постійні клієнти:** кого куди направили вперше, той там і лишається. За цим стежить cookie з ім’ям `regular`, інакше після наступного клацання кошик виявиться порожнім.
+3. **Звернення з іншої сторінки:** скриптам із `https://app.example` можна користуватися тут `GET`, `POST` і `OPTIONS` (CORS). Іншим не можна.
+
+Допоможуть типи `TraefikService` (з `weighted`) і `Middleware` (з `headers`). Їхні поля подивіться через `kubectl explain`.
+'''
+explanation = '''
+Самі лише частки небезпечні, якщо програма щось пам’ятає. Людина кладе річ у кошик у старої версії, а платити приходить до нової. Тому перше призначення запам’ятовують у cookie. Інші проксі пропонують для цього адресу відвідувача (у HAProxy це `load-balance: source`), але за маршрутизатором великої фірми одна адреса на тисячу людей. А для довгих з’єднань краще `leastconn`: наступний іде туди, де чекають найменше.
+
+Ще краще, якщо програма нічого не пам’ятає сама, а кладе кошик у базу даних. Тоді будь-який под обслужить будь-кого, і все це не потрібно.
+
+За CORS стежить **браузер**, а не сервер. Заголовки лише кажуть, чиї скрипти можуть прочитати відповідь. `curl` на них не зважає, тож саму програму вони не захищають. А `*` означає: хто завгодно в усій мережі.
+
+**На іспиті:** проксі може виявитися іншим. Важливо вміти розібратися: які є типи, що каже `explain`, який вигляд має готовий об’єкт.
+'''
+hints = [
+  "Між маршрутом і двома Service стоїть `TraefikService`: `spec.weighted.services` з `weight`, а поруч `sticky.cookie.name`.",
+  "В IngressRoute тоді вказують сервіс із `kind: TraefikService`, і `port` йому не потрібен.",
+  "Для CORS: Middleware з `headers.accessControlAllowOriginList` і `headers.accessControlAllowMethods`, названий у `middlewares` маршруту.",
+]
+checks = [
+  ["Нових відвідувачів ділять", "Приблизно 20 зі 100 запитів без cookie мають потрапляти в `{{app}}-v2`."],
+  ["Постійні лишаються на місці", "Перша відповідь має ставити cookie `regular`, і з нею потрапляють завжди в одну версію."],
+  ["Звертатися може лише одна сторінка", "`https://app.example` отримує заголовок `Access-Control-Allow-Origin`, інші ні."],
+]

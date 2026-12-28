@@ -1,0 +1,190 @@
+id = "cks-pass-for-the-warehouse"
+title = "A pass for the warehouse"
+topics = ["cks/supply-chain-security/secure-your-supply-chain", "cks/cluster-hardening/exercise-caution-in-using-service-accounts-e-g-disable-defaults-minimize-permissions-on-newly-created-ones", "ckad/application-environment-configuration-and-security/create-consume-secrets"]
+level = "medium"
+minutes = 8
+question = '''
+The company has a new registry for its images, `registry.company.example`. The pods in the namespace `{{ns}}` still show the pass for the old one.
+
+1. Create the Secret `warehouse-pass` for the new registry: user `ci-bot`, e-mail `ci@company.example`. The password lies on the node in `/opt/course/{{ns}}/password`.
+2. The ServiceAccount `{{sa}}` has to hand out this pass instead of `stale-pass`.
+3. The pods of the Deployment `{{app}}` have to carry it too. Do not write anything about it into the Deployment.
+4. After that the Secret `stale-pass` can go.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+echo "s3cr3t-$(tr -dc a-z0-9 </dev/urandom | head -c 10)" > /opt/course/{{ns}}/password
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create secret docker-registry stale-pass --docker-server=old.company.example --docker-username=gone --docker-password=expired
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: {{sa}}, namespace: {{ns}}}
+imagePullSecrets: [{name: stale-pass}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      serviceAccountName: {{sa}}
+      terminationGracePeriodSeconds: 1
+      containers: [{name: main, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} create secret docker-registry warehouse-pass \
+  --docker-server=registry.company.example --docker-username=ci-bot \
+  --docker-password="$(cat /opt/course/{{ns}}/password)" --docker-email=ci@company.example
+kubectl -n {{ns}} patch serviceaccount {{sa}} --type=merge -p '{"imagePullSecrets": [{"name": "warehouse-pass"}]}'
+kubectl -n {{ns}} rollout restart deployment {{app}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} delete secret stale-pass
+'''
+explanation = '''
+The pass can hang on the pod or on the ServiceAccount. On the ServiceAccount it is written once and every pod gets it, whoever forgets it in a manifest included. When a pod is **created**, Kubernetes copies the entry into its `imagePullSecrets`. That is why running pods do not notice a change until they are replaced.
+
+The Secret has a type of its own, `kubernetes.io/dockerconfigjson`, and its content is the file that `docker login` writes. It has to lie in the same namespace as the pods.
+
+`base64` is not encryption. Whoever may read Secrets here has the password of the registry. So use an account that can only read, and only for this one project.
+
+**At the exam:** `kubectl create secret docker-registry --help` has the example you need. Mind the namespace.
+'''
+hints = [
+  "`kubectl -n {{ns}} create secret docker-registry warehouse-pass` with `--docker-server`, `--docker-username`, `--docker-password` and `--docker-email`.",
+  "`imagePullSecrets` stands directly at the top of the ServiceAccount, not under `spec`. `kubectl -n {{ns}} edit sa {{sa}}`.",
+  "Pods get the entry only when they are created: `kubectl -n {{ns}} rollout restart deployment {{app}}`.",
+]
+
+[params]
+ns = { choice = ["loading-bay", "depot", "wharf"] }
+sa = { choice = ["courier", "forklift", "dispatcher"] }
+app = { choice = ["pallets", "crates", "barrels"] }
+
+[[check]]
+name = "The pass is made out correctly"
+points = 3
+why = "Type `kubernetes.io/dockerconfigjson`, registry, user and password as given."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get secret warehouse-pass -o jsonpath='{.type}{"\n"}{.data.\.dockerconfigjson}' | { read t; echo $t; base64 -d; } | python3 -c '
+import sys, json, base64
+print(sys.stdin.readline().strip())
+for host, a in json.load(sys.stdin)["auths"].items():
+    user, word = base64.b64decode(a["auth"]).decode().split(":", 1)
+    print(host, user, "right" if word == open("/opt/course/{{ns}}/password").read().strip() else "wrong password")'
+'''
+equals = "kubernetes.io/dockerconfigjson\nregistry.company.example ci-bot right"
+
+[[check]]
+name = "The ServiceAccount hands it out"
+points = 2
+why = "`{{sa}}` may only name `warehouse-pass`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get serviceaccount {{sa}} -o jsonpath='{.imagePullSecrets[*].name}'
+'''
+equals = "warehouse-pass"
+
+[[check]]
+name = "The pods carry it"
+points = 3
+why = "New pods get it from the ServiceAccount. In the Deployment itself there must be nothing about it."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[?(!@.metadata.deletionTimestamp)]}{.spec.imagePullSecrets[*].name}{"\n"}{end}' | sort -u
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='[{.spec.template.spec.imagePullSecrets}]'
+'''
+equals = "warehouse-pass\n[]"
+
+[[check]]
+name = "The old pass is gone"
+points = 1
+why = "Delete the Secret `stale-pass`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get secret stale-pass --ignore-not-found -o name | wc -l | tr -d ' '
+'''
+equals = "0"
+
+[[doc]]
+label = "Pull an Image from a Private Registry"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/"
+
+[[doc]]
+label = "Add ImagePullSecrets to a service account"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#add-imagepullsecrets-to-a-service-account"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q46"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Пропуск на склад"
+question = '''
+У компании новый реестр образов, `registry.company.example`. Поды в пространстве имён `{{ns}}` всё ещё показывают пропуск от старого.
+
+1. Создайте Secret `warehouse-pass` для нового реестра: пользователь `ci-bot`, почта `ci@company.example`. Пароль лежит на узле в `/opt/course/{{ns}}/password`.
+2. ServiceAccount `{{sa}}` должен выдавать этот пропуск вместо `stale-pass`.
+3. Он должен быть и у подов Deployment `{{app}}`. В сам Deployment ничего об этом не пишите.
+4. После этого Secret `stale-pass` можно убрать.
+'''
+explanation = '''
+Пропуск можно повесить на под или на ServiceAccount. У ServiceAccount его пишут один раз, и получает его каждый под, даже если в манифесте о нём забыли. Kubernetes переносит запись в `imagePullSecrets` пода, когда под **создаётся**. Поэтому работающие поды не замечают перемены, пока их не заменят.
+
+У такого Secret собственный тип, `kubernetes.io/dockerconfigjson`, а внутри файл, который пишет `docker login`. Лежать он должен в том же пространстве имён, что и поды.
+
+`base64` это не шифрование. Кто может читать здесь Secret, у того есть пароль от реестра. Поэтому берите учётную запись, которой можно только читать, и только этот проект.
+
+**На экзамене:** нужный пример есть в `kubectl create secret docker-registry --help`. Не забудьте пространство имён.
+'''
+hints = [
+  "`kubectl -n {{ns}} create secret docker-registry warehouse-pass` с `--docker-server`, `--docker-username`, `--docker-password` и `--docker-email`.",
+  "`imagePullSecrets` стоит у ServiceAccount на верхнем уровне, а не в `spec`. `kubectl -n {{ns}} edit sa {{sa}}`.",
+  "Поды получают запись только при создании: `kubectl -n {{ns}} rollout restart deployment {{app}}`.",
+]
+checks = [
+  ["Пропуск выписан верно", "Тип `kubernetes.io/dockerconfigjson`, реестр, пользователь и пароль как в задании."],
+  ["ServiceAccount его выдаёт", "У `{{sa}}` должен быть указан только `warehouse-pass`."],
+  ["У подов он есть", "Новые поды получают его от ServiceAccount. В самом Deployment о нём ничего быть не должно."],
+  ["Старого пропуска нет", "Удалите Secret `stale-pass`."],
+]
+
+[translation.uk]
+title = "Перепустка на склад"
+question = '''
+Компанія має новий реєстр образів, `registry.company.example`. Поди в просторі імен `{{ns}}` досі показують перепустку від старого.
+
+1. Створіть Secret `warehouse-pass` для нового реєстру: користувач `ci-bot`, пошта `ci@company.example`. Пароль лежить на вузлі в `/opt/course/{{ns}}/password`.
+2. ServiceAccount `{{sa}}` має видавати цю перепустку замість `stale-pass`.
+3. Вона має бути і в подів Deployment `{{app}}`. У сам Deployment нічого про це не пишіть.
+4. Після цього Secret `stale-pass` можна прибрати.
+'''
+explanation = '''
+Перепустку можна повісити на под або на ServiceAccount. У ServiceAccount її пишуть один раз, і отримує її кожен под, навіть якщо в маніфесті про неї забули. Kubernetes переносить запис у `imagePullSecrets` пода, коли под **створюється**. Тому поди, що працюють, не помічають зміни, доки їх не замінять.
+
+Такий Secret має власний тип, `kubernetes.io/dockerconfigjson`, а всередині файл, який пише `docker login`. Лежати він має в тому самому просторі імен, що й поди.
+
+`base64` це не шифрування. Хто може читати тут Secret, той має пароль від реєстру. Тому беріть обліковий запис, якому можна лише читати, і лише цей проєкт.
+
+**На іспиті:** потрібний приклад є в `kubectl create secret docker-registry --help`. Не забудьте простір імен.
+'''
+hints = [
+  "`kubectl -n {{ns}} create secret docker-registry warehouse-pass` з `--docker-server`, `--docker-username`, `--docker-password` і `--docker-email`.",
+  "`imagePullSecrets` стоїть у ServiceAccount на верхньому рівні, а не в `spec`. `kubectl -n {{ns}} edit sa {{sa}}`.",
+  "Поди отримують запис лише під час створення: `kubectl -n {{ns}} rollout restart deployment {{app}}`.",
+]
+checks = [
+  ["Перепустку виписано правильно", "Тип `kubernetes.io/dockerconfigjson`, реєстр, користувач і пароль як у завданні."],
+  ["ServiceAccount її видає", "У `{{sa}}` має бути вказано лише `warehouse-pass`."],
+  ["Поди її мають", "Нові поди отримують її від ServiceAccount. У самому Deployment про неї нічого не повинно бути."],
+  ["Старої перепустки немає", "Видаліть Secret `stale-pass`."],
+]

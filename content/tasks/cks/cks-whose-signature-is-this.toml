@@ -1,0 +1,203 @@
+id = "cks-whose-signature-is-this"
+title = "Whose signature is this?"
+topics = ["cks/cluster-setup/verify-platform-binaries-before-deploying", "cks/supply-chain-security/understand-your-supply-chain"]
+level = "hard"
+minutes = 11
+question = '''
+A parcel with programs for a new node has arrived in `/opt/course/{{dir}}`: `kubelet`, `kube-proxy` and `kubectl`. Three mirrors have each supplied a list of checksums, `SHA256SUMS`, with a signature `SHA256SUMS.sig`. Only one signature was made with our key. The public part of it is `cosign.pub`.
+
+1. Which mirror is genuine? Write the name of its folder to `trusted.txt`.
+2. Which program does not match the genuine list? Write its name to `forged.txt`.
+3. In future the cluster itself is to check signatures. The policy in `policy.yaml` only warns and lets everybody pass. Images from `registry.company.example` may only get in with **our** signature: set the mode to `enforce` and replace the `static` authority with our public key (`key.data`).
+
+Cosign is not installed here, but its signature is quite an ordinary one: `openssl` can check it. The `.sig` files are in base64.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D; cd $D
+for f in kubelet kube-proxy kubectl; do head -c 60000 /dev/urandom > $f; done
+t=$(mktemp -d)
+openssl ecparam -name prime256v1 -genkey -noout -out $t/ours
+openssl ecparam -name prime256v1 -genkey -noout -out $t/theirs
+openssl ec -in $t/ours -pubout -out cosign.pub 2>/dev/null
+for m in mirror-a mirror-b mirror-c; do
+  mkdir -p $m; sha256sum kubelet kube-proxy kubectl > $m/SHA256SUMS
+  k=$t/theirs; [ $m = {{good}} ] && k=$t/ours
+  openssl dgst -sha256 -sign $k $m/SHA256SUMS | base64 -w0 > $m/SHA256SUMS.sig
+done
+echo "a little extra" >> {{broken}}
+for m in mirror-a mirror-b mirror-c; do [ $m = {{good}} ] || sed -i "s/^[0-9a-f]*  {{broken}}\$/$(sha256sum {{broken}} | cut -d' ' -f1)  {{broken}}/" $m/SHA256SUMS; done
+rm -r $t
+cat > policy.yaml <<'YAML'
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: only-with-our-signature
+spec:
+  mode: warn
+  images:
+  - glob: "registry.company.example/**"
+  authorities:
+  - name: anybody
+    static:
+      action: pass
+YAML
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# With cosign: cosign verify-blob --key cosign.pub --signature DIR/SHA256SUMS.sig DIR/SHA256SUMS
+for m in mirror-*; do
+  base64 -d $m/SHA256SUMS.sig > /tmp/sig
+  openssl dgst -sha256 -verify cosign.pub -signature /tmp/sig $m/SHA256SUMS > /dev/null 2>&1 && echo $m
+done | tee trusted.txt
+sha256sum -c $(cat trusted.txt)/SHA256SUMS 2>/dev/null | awk -F: '/FAILED/ {print $1}' | tee forged.txt
+
+cat > policy.yaml <<YAML
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: only-with-our-signature
+spec:
+  mode: enforce
+  images:
+  - glob: "registry.company.example/**"
+  authorities:
+  - name: ours
+    key:
+      data: |
+$(sed 's/^/        /' cosign.pub)
+YAML
+'''
+explanation = '''
+A checksum proves that a file arrived undamaged. It does not prove who it came from: whoever swaps the program can swap the list next to it as well. That is exactly what two mirrors did here, and with their lists everything looks fine. Only a signature ties the list to a person who has the private key. So the order is: first the signature, then the checksum.
+
+`cosign verify-blob --key cosign.pub --signature SHA256SUMS.sig SHA256SUMS` does in one line what is done by hand here. For images there is `cosign verify --key cosign.pub IMAGE`; the signature then lies in the registry beside the image.
+
+In the policy `static: {action: pass}` means that anything counts as signed. It is meant for exceptions. And `warn` only talks. Both together feel like security and are none.
+
+**At the exam:** for platform binaries it is usually only the checksum: `sha512sum kubelet`, and compare with the value from the release page.
+'''
+hints = [
+  "`base64 -d mirror-a/SHA256SUMS.sig > /tmp/sig`, then `openssl dgst -sha256 -verify cosign.pub -signature /tmp/sig mirror-a/SHA256SUMS`.",
+  "`sha256sum -c FILE` compares everything on a list. Take the list of the genuine mirror and stand in the folder with the programs.",
+  "In the policy the authority needs `key:` and in it `data: |` with the whole content of `cosign.pub`, indented.",
+]
+
+[params]
+dir = { choice = ["delivery", "parcel", "shipment"] }
+good = { choice = ["mirror-a", "mirror-b", "mirror-c"] }
+broken = { choice = ["kubelet", "kube-proxy", "kubectl"] }
+
+[[check]]
+name = "The genuine mirror"
+points = 3
+why = "`trusted.txt` must hold only the name of the folder whose signature fits `cosign.pub`."
+kind = "script"
+run = '''
+tr -d ' \n' < /opt/course/{{dir}}/trusted.txt
+'''
+equals = "{{good}}"
+
+[[check]]
+name = "The forged program"
+points = 3
+why = "`forged.txt` must hold only the name that does not fit the genuine list."
+kind = "script"
+run = '''
+tr -d ' \n' < /opt/course/{{dir}}/forged.txt
+'''
+equals = "{{broken}}"
+
+[[check]]
+name = "The policy insists on our key"
+points = 3
+why = "The mode is `enforce`, the only authority has our key in `key.data`, and `static` is gone."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}; python3 -c '
+import yaml
+p = yaml.safe_load(open("policy.yaml")); s = p["spec"]
+print(p["kind"], s.get("mode"), *[i["glob"] for i in s["images"]])
+a = s["authorities"]
+same = lambda t: "".join(str(t).split())
+print("our key" if len(a) == 1 and "static" not in a[0] and same(a[0].get("key", {}).get("data")) == same(open("cosign.pub").read()) else "anybody")'
+'''
+equals = "ClusterImagePolicy enforce registry.company.example/**\nour key"
+
+[[doc]]
+label = "Verify Signed Kubernetes Artifacts"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/verify-signed-artifacts/"
+
+[[doc]]
+label = "Sigstore policy-controller"
+url = "https://docs.sigstore.dev/policy-controller/overview/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q44"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Чья это подпись?"
+question = '''
+В `/opt/course/{{dir}}` пришла посылка с программами для нового узла: `kubelet`, `kube-proxy` и `kubectl`. Три зеркала прислали каждое свой список контрольных сумм `SHA256SUMS` и подпись к нему `SHA256SUMS.sig`. Нашим ключом сделана только одна подпись. Открытая часть ключа лежит в `cosign.pub`.
+
+1. Какое зеркало настоящее? Запишите имя его папки в `trusted.txt`.
+2. Какая программа не сходится с настоящим списком? Запишите её имя в `forged.txt`.
+3. Дальше подписи должен проверять сам кластер. Политика в `policy.yaml` пока лишь предупреждает и пропускает всех. Образы из `registry.company.example` должны проходить только с **нашей** подписью: поставьте режим `enforce` и замените `static` на наш открытый ключ (`key.data`).
+
+Cosign здесь не установлен, но подпись у него самая обычная, её проверит и `openssl`. Файлы `.sig` записаны в base64.
+'''
+explanation = '''
+Контрольная сумма доказывает, что файл дошёл целым. От кого он, она не доказывает: кто подменил программу, подменит и список рядом с ней. Два зеркала так и сделали, и по их спискам всё в порядке. Только подпись связывает список с тем, у кого есть закрытый ключ. Поэтому порядок такой: сначала подпись, потом сумма.
+
+`cosign verify-blob --key cosign.pub --signature SHA256SUMS.sig SHA256SUMS` делает одной строкой то, что здесь сделано руками. Для образов есть `cosign verify --key cosign.pub IMAGE`, подпись тогда лежит в реестре рядом с образом.
+
+В политике `static: {action: pass}` значит, что подписанным считается что угодно. Это задумано для исключений. А `warn` только говорит. Вместе они похожи на защиту, но её нет.
+
+**На экзамене:** для программ платформы обычно хватает суммы: `sha512sum kubelet` и сравнить со страницей выпуска.
+'''
+hints = [
+  "`base64 -d mirror-a/SHA256SUMS.sig > /tmp/sig`, затем `openssl dgst -sha256 -verify cosign.pub -signature /tmp/sig mirror-a/SHA256SUMS`.",
+  "`sha256sum -c FILE` сверяет всё по списку. Возьмите список настоящего зеркала и встаньте в папку с программами.",
+  "В политике нужен `key:`, а в нём `data: |` и всё содержимое `cosign.pub` с отступом.",
+]
+checks = [
+  ["Настоящее зеркало", "В `trusted.txt` должно быть только имя папки, чья подпись подходит к `cosign.pub`."],
+  ["Поддельная программа", "В `forged.txt` должно быть только имя, которое не сходится с настоящим списком."],
+  ["Политика требует наш ключ", "Режим `enforce`, единственный authority содержит наш ключ в `key.data`, а `static` убран."],
+]
+
+[translation.uk]
+title = "Чий це підпис?"
+question = '''
+У `/opt/course/{{dir}}` прийшла посилка з програмами для нового вузла: `kubelet`, `kube-proxy` і `kubectl`. Три дзеркала надіслали кожне свій список контрольних сум `SHA256SUMS` і підпис до нього `SHA256SUMS.sig`. Нашим ключем зроблено лише один підпис. Відкрита частина ключа лежить у `cosign.pub`.
+
+1. Яке дзеркало справжнє? Запишіть ім’я його теки в `trusted.txt`.
+2. Яка програма не сходиться зі справжнім списком? Запишіть її ім’я в `forged.txt`.
+3. Далі підписи має перевіряти сам кластер. Політика в `policy.yaml` поки лише попереджає і пропускає всіх. Образи з `registry.company.example` мають проходити тільки з **нашим** підписом: поставте режим `enforce` і замініть `static` на наш відкритий ключ (`key.data`).
+
+Cosign тут не встановлено, але підпис у нього звичайнісінький, його перевірить і `openssl`. Файли `.sig` записані в base64.
+'''
+explanation = '''
+Контрольна сума доводить, що файл дійшов цілим. Від кого він, вона не доводить: хто підмінив програму, підмінить і список поруч із нею. Два дзеркала так і зробили, і за їхніми списками все гаразд. Лише підпис пов’язує список із тим, хто має закритий ключ. Тому порядок такий: спершу підпис, потім сума.
+
+`cosign verify-blob --key cosign.pub --signature SHA256SUMS.sig SHA256SUMS` робить одним рядком те, що тут зроблено руками. Для образів є `cosign verify --key cosign.pub IMAGE`, підпис тоді лежить у реєстрі поруч з образом.
+
+У політиці `static: {action: pass}` означає, що підписаним вважається що завгодно. Це задумано для винятків. А `warn` лише говорить. Разом вони схожі на захист, але його немає.
+
+**На іспиті:** для програм платформи зазвичай вистачає суми: `sha512sum kubelet` і порівняти зі сторінкою випуску.
+'''
+hints = [
+  "`base64 -d mirror-a/SHA256SUMS.sig > /tmp/sig`, потім `openssl dgst -sha256 -verify cosign.pub -signature /tmp/sig mirror-a/SHA256SUMS`.",
+  "`sha256sum -c FILE` звіряє все за списком. Візьміть список справжнього дзеркала і станьте в теку з програмами.",
+  "У політиці потрібен `key:`, а в ньому `data: |` і весь вміст `cosign.pub` з відступом.",
+]
+checks = [
+  ["Справжнє дзеркало", "У `trusted.txt` має бути лише ім’я теки, чий підпис підходить до `cosign.pub`."],
+  ["Підроблена програма", "У `forged.txt` має бути лише ім’я, яке не сходиться зі справжнім списком."],
+  ["Політика вимагає наш ключ", "Режим `enforce`, єдиний authority містить наш ключ у `key.data`, а `static` прибрано."],
+]

@@ -1,0 +1,200 @@
+id = "cks-customs-that-waves-through"
+title = "Customs that wave everything through"
+topics = ["cks/supply-chain-security/perform-static-analysis-of-user-workloads-and-container-images", "cks/supply-chain-security/secure-your-supply-chain"]
+level = "medium"
+minutes = 9
+question = '''
+Before every release the script `/opt/course/{{dir}}/gate.sh` looks through the image with Trivy. It has never stopped anything yet, not even images with well-known holes.
+
+1. The auditors want to know which scanner is at work. Write the output of `trivy --version` to `scanner.txt` in the same folder. The old content goes.
+2. Repair `gate.sh`: it is to look for holes of the levels `HIGH` and `CRITICAL` and to **fail** as soon as it finds one. The image goes on coming as the first argument.
+3. Send all images from `images.txt` through the repaired gate. Write those that are stopped to `rejected.txt`, one per line.
+
+The lab has no internet, so `trivy` here is a small stand-in with the same flags.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+printf '%s\n' shop-web:3.2 {{risky}} shop-logo:5.0 {{bad}} > /opt/course/{{dir}}/images.txt
+echo STALE-TRIVY-REPORT > /opt/course/{{dir}}/scanner.txt
+cat > /opt/course/{{dir}}/gate.sh <<'SH'
+#!/usr/bin/env bash
+# Runs before every release: gate.sh IMAGE. If it fails, the image stays outside.
+set -euo pipefail
+IMAGE="${1:?which image?}"
+trivy image --severity LOW --exit-code 0 "$IMAGE"
+SH
+cat > /usr/local/bin/trivy <<'SH'
+#!/usr/bin/env python3
+# A small stand-in for Trivy with a tiny list of known holes. It understands the same flags.
+import sys
+known = {
+    "shop-web:3.2": [("CVE-2025-1101", "LOW"), ("CVE-2025-1102", "MEDIUM")],
+    "{{risky}}": [("CVE-2025-2201", "HIGH"), ("CVE-2025-2202", "LOW")],
+    "shop-logo:5.0": [],
+    "{{bad}}": [("CVE-2025-3301", "CRITICAL"), ("CVE-2025-3302", "HIGH")],
+}
+args, levels, code, rest = sys.argv[1:], None, 0, []
+if "--version" in args or args[:1] == ["version"]:
+    print("Version: 0.67.2"); sys.exit()
+args = [p for a in args for p in (a.split("=", 1) if a.startswith("--") else [a])]
+while args:
+    a = args.pop(0)
+    if a in ("--severity", "-s"): levels = args.pop(0).upper().split(",")
+    elif a == "--exit-code": code = int(args.pop(0))
+    elif a in ("--format", "-f", "--output", "-o", "--scanners"): args.pop(0)
+    elif a.startswith("-"): pass
+    else: rest.append(a)
+if len(rest) != 2 or rest[0] not in ("image", "i"): sys.exit("usage: trivy image [--severity HIGH,CRITICAL] [--exit-code 1] IMAGE")
+if rest[1] not in known: sys.exit("unable to find the image " + rest[1])
+found = [h for h in known[rest[1]] if not levels or h[1] in levels]
+print(f"{rest[1]}\nTotal: {len(found)}")
+for name, level in found: print(f"  {name}  {level}")
+sys.exit(code if found else 0)
+SH
+chmod 755 /usr/local/bin/trivy /opt/course/{{dir}}/gate.sh
+chmod a+rw /opt/course/{{dir}}/*
+'''
+cleanup = '''
+rm -f /usr/local/bin/trivy
+'''
+solution = '''
+cd /opt/course/{{dir}}
+trivy --version > scanner.txt
+sed -i 's/--severity LOW --exit-code 0/--severity HIGH,CRITICAL --exit-code 1/' gate.sh
+for i in $(cat images.txt); do ./gate.sh $i > /dev/null || echo $i; done > rejected.txt
+cat rejected.txt
+'''
+explanation = '''
+A scanner finds things, but it does not stop anything by itself: Trivy ends with `0` even if the list is long. Only `--exit-code 1` turns the report into a gate, because every build system understands a failed command.
+
+`set -e` in the script matters as well. Without it the script would go on after the failure, and the last command would decide about success. A pipe such as `trivy ... | tee report` needs `pipefail` in addition, otherwise `tee` hides the failure.
+
+Which levels stop a release is a decision, not a law. With `--ignore-unfixed` you leave out those for which there is no repair yet. An exception belongs in `.trivyignore`, with a reason and a date.
+
+And: an image without holes today can have some tomorrow, without anyone touching it. So what is already running has to be looked through again and again.
+
+**At the exam:** typical is "find all pods whose images have CRITICAL holes and delete them". A loop over the images saves time.
+'''
+hints = [
+  "`trivy image --help` in real life, and here: `--severity` takes a list with commas, `--exit-code` the number for \"found something\".",
+  "Try the gate by hand: `./gate.sh shop-web:3.2; echo $?` should give 0, for a bad image 1.",
+  "`for i in $(cat images.txt); do ./gate.sh $i > /dev/null || echo $i; done`",
+]
+
+[params]
+dir = { choice = ["customs", "border-post", "checkpoint"] }
+bad = { choice = ["shop-mail:2.0", "shop-pay:4.1", "shop-search:1.8"] }
+risky = { choice = ["shop-cart:1.9", "shop-stock:3.3", "shop-chat:0.7"] }
+
+[[check]]
+name = "The gate stops the right ones"
+points = 4
+why = "It has to fail for `HIGH` and `CRITICAL` and only for them, and it must still need an image as argument."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}; for i in $(cat images.txt); do bash gate.sh $i >/dev/null 2>&1 && echo pass || echo stop; done | xargs
+bash gate.sh >/dev/null 2>&1 && echo "takes nothing" || echo "wants an image"
+'''
+equals = "pass stop pass stop\nwants an image"
+
+[[check]]
+name = "The list of the rejected"
+points = 2
+why = "`rejected.txt` must hold exactly the images that are stopped."
+kind = "script"
+run = '''
+sort /opt/course/{{dir}}/rejected.txt | xargs | tr ' ' '\n' | sort -u | diff - <(printf '%s\n' '{{bad}}' '{{risky}}' | sort) >/dev/null && echo right || echo wrong
+'''
+equals = "right"
+
+[[check]]
+name = "The scanner is on record"
+points = 1
+why = "`scanner.txt` has to hold the output of `trivy --version` and nothing else."
+kind = "script"
+run = '''
+cat /opt/course/{{dir}}/scanner.txt
+'''
+equals = "Version: 0.67.2"
+
+[[doc]]
+label = "Trivy, scanning a container image"
+url = "https://trivy.dev/latest/docs/target/container_image/"
+
+[[doc]]
+label = "Cloud Native Security and Kubernetes"
+url = "https://kubernetes.io/docs/concepts/security/cloud-native-security/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q10"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Таможня, которая пропускает всё"
+question = '''
+Перед каждым выпуском скрипт `/opt/course/{{dir}}/gate.sh` просматривает образ с помощью Trivy. Он ещё ни разу никого не остановил, даже образы с известными дырами.
+
+1. Аудиторы хотят знать, каким сканером вы пользуетесь. Запишите вывод `trivy --version` в `scanner.txt` в той же папке. Старое содержимое уберите.
+2. Исправьте `gate.sh`: пусть ищет дыры уровней `HIGH` и `CRITICAL` и **завершается с ошибкой**, как только найдёт хоть одну. Образ по-прежнему приходит первым аргументом.
+3. Проведите через исправленный скрипт все образы из `images.txt`. Те, что не прошли, запишите в `rejected.txt`, по одному в строке.
+
+Интернета в лаборатории нет, поэтому `trivy` здесь маленькая замена с теми же флагами.
+'''
+explanation = '''
+Сканер находит, но сам ничего не останавливает: Trivy завершается с `0`, даже если список длинный. Воротами отчёт делает только `--exit-code 1`, потому что неудачную команду понимает любая система сборки.
+
+Важно и `set -e` в скрипте. Без него он пошёл бы после неудачи дальше, и об успехе судили бы по последней команде. А конвейеру вроде `trivy ... | tee report` нужен ещё `pipefail`, иначе `tee` спрячет ошибку.
+
+Какие уровни останавливают выпуск, решаете вы, это не закон. С `--ignore-unfixed` можно пропустить те, для которых ещё нет исправления. Исключению место в `.trivyignore`, с причиной и датой.
+
+И ещё: в образе, чистом сегодня, завтра могут найтись дыры, хотя его никто не трогал. Поэтому то, что уже работает, проверяют снова и снова.
+
+**На экзамене:** обычно просят найти поды, в чьих образах есть CRITICAL, и удалить их. Цикл по образам сбережёт время.
+'''
+hints = [
+  "В жизни поможет `trivy image --help`, а здесь: `--severity` принимает список через запятую, `--exit-code` число на случай находки.",
+  "Испытайте руками: `./gate.sh shop-web:3.2; echo $?` должно дать 0, а для плохого образа 1.",
+  "`for i in $(cat images.txt); do ./gate.sh $i > /dev/null || echo $i; done`",
+]
+checks = [
+  ["Останавливает кого нужно", "Скрипт должен падать при `HIGH` и `CRITICAL` и только при них, и по-прежнему требовать образ аргументом."],
+  ["Список отвергнутых", "В `rejected.txt` должны быть ровно те образы, которые не прошли."],
+  ["Сканер записан", "В `scanner.txt` должен быть вывод `trivy --version` и ничего больше."],
+]
+
+[translation.uk]
+title = "Митниця, яка пропускає все"
+question = '''
+Перед кожним випуском скрипт `/opt/course/{{dir}}/gate.sh` переглядає образ за допомогою Trivy. Він ще жодного разу нікого не зупинив, навіть образи з відомими дірками.
+
+1. Аудитори хочуть знати, яким сканером ви користуєтеся. Запишіть вивід `trivy --version` у `scanner.txt` у тій самій теці. Старий вміст приберіть.
+2. Виправте `gate.sh`: нехай шукає дірки рівнів `HIGH` і `CRITICAL` та **завершується з помилкою**, щойно знайде хоч одну. Образ і далі приходить першим аргументом.
+3. Проведіть через виправлений скрипт усі образи з `images.txt`. Ті, що не пройшли, запишіть у `rejected.txt`, по одному в рядку.
+
+Інтернету в лабораторії немає, тому `trivy` тут маленька заміна з тими самими прапорцями.
+'''
+explanation = '''
+Сканер знаходить, але сам нічого не зупиняє: Trivy завершується з `0`, навіть якщо список довгий. Воротами звіт робить лише `--exit-code 1`, бо невдалу команду розуміє будь-яка система збірки.
+
+Важить і `set -e` у скрипті. Без нього він пішов би після невдачі далі, і про успіх судили б за останньою командою. А конвеєру на кшталт `trivy ... | tee report` потрібен ще `pipefail`, інакше `tee` сховає помилку.
+
+Які рівні зупиняють випуск, вирішуєте ви, це не закон. Із `--ignore-unfixed` можна пропустити ті, для яких ще немає виправлення. Винятку місце в `.trivyignore`, з причиною та датою.
+
+І ще: в образі, чистому сьогодні, завтра можуть знайтися дірки, хоча його ніхто не чіпав. Тому те, що вже працює, перевіряють знову і знову.
+
+**На іспиті:** зазвичай просять знайти поди, в чиїх образах є CRITICAL, і видалити їх. Цикл по образах заощадить час.
+'''
+hints = [
+  "У житті допоможе `trivy image --help`, а тут: `--severity` приймає список через кому, `--exit-code` число на випадок знахідки.",
+  "Спробуйте руками: `./gate.sh shop-web:3.2; echo $?` має дати 0, а для поганого образу 1.",
+  "`for i in $(cat images.txt); do ./gate.sh $i > /dev/null || echo $i; done`",
+]
+checks = [
+  ["Зупиняє кого треба", "Скрипт має падати за `HIGH` і `CRITICAL` і лише за них, і далі вимагати образ аргументом."],
+  ["Список відхилених", "У `rejected.txt` мають бути рівно ті образи, які не пройшли."],
+  ["Сканер записано", "У `scanner.txt` має бути вивід `trivy --version` і нічого більше."],
+]

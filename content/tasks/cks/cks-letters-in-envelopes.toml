@@ -1,0 +1,274 @@
+id = "cks-letters-in-envelopes"
+title = "Letters belong in envelopes"
+topics = ["cks/cluster-setup/properly-set-up-ingress-objects-with-tls", "ckad/services-and-networking/use-ingress-rules-to-expose-applications", "cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources"]
+level = "hard"
+minutes = 12
+question = '''
+The Ingress `{{app}}` in the namespace `{{ns}}` carries confidential things in plain text over the network. The certificate for `{{host}}` and its key lie in `/opt/course/{{ns}}/` (`tls.crt` and `tls.key`).
+
+1. Put both into the Secret `{{app}}-tls`, of the type `kubernetes.io/tls`.
+2. The Ingress `{{app}}` has to encrypt the host `{{host}}` with it.
+3. Whoever comes over `http` is sent on to `https`, permanently.
+4. Nothing older than TLS 1.3 is accepted for this host.
+
+For the last two items the controller, Traefik, has kinds of its own: a `Middleware` with `redirectScheme` and a `TLSOption`. An Ingress names them in annotations as `NAMESPACE-NAME@kubernetescrd`:
+
+- `traefik.ingress.kubernetes.io/router.middlewares`
+- `traefik.ingress.kubernetes.io/router.tls.options`
+- `traefik.ingress.kubernetes.io/router.entrypoints` (`web` is port 80, `websecure` is port 443)
+
+You may create a second Ingress for port 80.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+cd /opt/course/{{ns}}
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout tls.key -out tls.crt -subj /CN={{host}} -addext subjectAltName=DNS:{{host}} 2>/dev/null
+chmod a+r tls.key
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'for your eyes only' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"for your eyes only $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{name: http, port: 80, targetPort: 80}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: {{host}}
+    http:
+      paths:
+      - {path: /, pathType: Prefix, backend: {service: {name: {{app}}, port: {number: 80}}}}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} create secret tls {{app}}-tls \
+  --cert=/opt/course/{{ns}}/tls.crt --key=/opt/course/{{ns}}/tls.key
+
+kubectl apply -f - <<'YAML'
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata: {name: modern, namespace: {{ns}}}
+spec:
+  minVersion: VersionTLS13
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: to-https, namespace: {{ns}}}
+spec:
+  redirectScheme: {scheme: https, permanent: true}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls.options: {{ns}}-modern@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+  - hosts: ["{{host}}"]
+    secretName: {{app}}-tls
+  rules:
+  - host: {{host}}
+    http:
+      paths:
+      - {path: /, pathType: Prefix, backend: {service: {name: {{app}}, port: {number: 80}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{app}}-plain
+  namespace: {{ns}}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: {{ns}}-to-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: {{host}}
+    http:
+      paths:
+      - {path: /, pathType: Prefix, backend: {service: {name: {{app}}, port: {number: 80}}}}
+YAML
+sleep 4
+curl -s --cacert /opt/course/{{ns}}/tls.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/
+curl -sI -H 'Host: {{host}}' http://localhost/ | head -3
+'''
+explanation = '''
+The first two items are plain Kubernetes and the same everywhere. The certificate has to be valid for the host in the rule, and the Secret lies in the same namespace as the Ingress. If something does not fit, most controllers quietly present a certificate of their own, and the browser complains. So look at what is really presented: `curl -v` or `openssl s_client -connect localhost:443 -servername {{host}}`.
+
+Redirection and TLS versions do not occur in the Ingress API. Every controller has its own way, usually annotations. The Gateway API has at least taken in the redirection, as the filter `RequestRedirect`.
+
+A redirection alone is not enough protection: the first request still goes out in plain text. For that there is HSTS, a header by which the browser remembers to ask only for `https`.
+
+**At the exam:** learn `kubectl create secret tls NAME --cert=... --key=...` and the four lines of `spec.tls`. Use `curl --resolve` if the name is not in DNS.
+'''
+hints = [
+  "`kubectl -n {{ns}} create secret tls {{app}}-tls --cert=... --key=...`, and in the Ingress `spec.tls` with `hosts` and `secretName`.",
+  "`kubectl explain middleware.spec.redirectScheme` and `kubectl explain tlsoption.spec` show the fields. The version is called `VersionTLS13`.",
+  "The Middleware belongs to the Ingress for `web`, the TLSOption to the one for `websecure`. Two Ingress objects for the same host are fine.",
+]
+
+[params]
+ns = { choice = ["law-office", "clinic", "bank-branch"] }
+app = { choice = ["letters", "records", "accounts"] }
+host = { choice = ["private.example", "secure.example", "confidential.example"] }
+
+[[check]]
+name = "The Ingress has its certificate"
+points = 2
+why = "`spec.tls` needs the host and `{{app}}-tls`, and the Secret the type `kubernetes.io/tls`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get ingress {{app}} -o jsonpath='{.spec.tls[*].hosts[*]} {.spec.tls[*].secretName}'; echo
+kubectl -n {{ns}} get secret {{app}}-tls -o jsonpath='{.type}'
+'''
+equals = "{{host}} {{app}}-tls\nkubernetes.io/tls"
+
+[[check]]
+name = "It answers in an envelope"
+points = 3
+why = "Over `https` the page must come with the certificate from the file."
+kind = "script"
+run = '''
+curl -s -m 5 --cacert /opt/course/{{ns}}/tls.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/
+'''
+equals = "for your eyes only"
+
+[[check]]
+name = "Port 80 sends you on"
+points = 2
+why = "`http://{{host}}/` has to answer with a permanent redirection to `https`."
+kind = "script"
+run = '''
+curl -s -m 5 -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: {{host}}' http://localhost/ | sed 's/^308/301/'
+'''
+equals = "301 https://{{host}}/"
+
+[[check]]
+name = "Old versions are turned away"
+points = 2
+why = "With TLS 1.2 no connection may come about, with 1.3 it must."
+kind = "script"
+run = '''
+t() { curl -sk -m 5 -o /dev/null $1 --resolve {{host}}:443:127.0.0.1 https://{{host}}/ && echo yes || echo no; }
+echo "1.2: $(t '--tls-max 1.2')"; echo "1.3: $(t --tlsv1.3)"
+'''
+equals = "1.2: no\n1.3: yes"
+
+[[doc]]
+label = "Ingress, TLS"
+url = "https://kubernetes.io/docs/concepts/services-networking/ingress/#tls"
+
+[[doc]]
+label = "TLS Secrets"
+url = "https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-tls-ingress"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Письма кладут в конверты"
+question = '''
+Ingress `{{app}}` в пространстве имён `{{ns}}` гонит секретные вещи по сети открытым текстом. Сертификат для `{{host}}` и ключ к нему лежат в `/opt/course/{{ns}}/` (`tls.crt` и `tls.key`).
+
+1. Положите их в Secret `{{app}}-tls` типа `kubernetes.io/tls`.
+2. Ingress `{{app}}` должен шифровать им хост `{{host}}`.
+3. Всех, кто пришёл по `http`, нужно насовсем отправлять на `https`.
+4. Ничего старше TLS 1.3 для этого хоста не принимать.
+
+Для последних двух пунктов у контроллера, Traefik, есть собственные типы: `Middleware` с `redirectScheme` и `TLSOption`. Ingress называет их в аннотациях как `NAMESPACE-NAME@kubernetescrd`:
+
+- `traefik.ingress.kubernetes.io/router.middlewares`
+- `traefik.ingress.kubernetes.io/router.tls.options`
+- `traefik.ingress.kubernetes.io/router.entrypoints` (`web` это порт 80, `websecure` порт 443)
+
+Для порта 80 можно создать второй Ingress.
+'''
+explanation = '''
+Первые два пункта это обычный Kubernetes, везде одинаковый. Сертификат должен быть выписан на хост из правила, а Secret лежать в том же пространстве имён, что и Ingress. Если что-то не сходится, большинство контроллеров молча показывают собственный сертификат, и браузер ругается. Поэтому смотрите, что показывают на самом деле: `curl -v` или `openssl s_client -connect localhost:443 -servername {{host}}`.
+
+Перенаправления и версий TLS в Ingress API нет. У каждого контроллера свой способ, обычно аннотации. Gateway API хотя бы перенаправление взял к себе: это фильтр `RequestRedirect`.
+
+Одного перенаправления мало: первый запрос всё равно уходит открытым. Для этого есть HSTS, заголовок, по которому браузер запоминает, что сюда ходят только по `https`.
+
+**На экзамене:** выучите `kubectl create secret tls NAME --cert=... --key=...` и четыре строки `spec.tls`. Если имени нет в DNS, поможет `curl --resolve`.
+'''
+hints = [
+  "`kubectl -n {{ns}} create secret tls {{app}}-tls --cert=... --key=...`, а в Ingress `spec.tls` с `hosts` и `secretName`.",
+  "Поля покажут `kubectl explain middleware.spec.redirectScheme` и `kubectl explain tlsoption.spec`. Версия называется `VersionTLS13`.",
+  "Middleware относится к Ingress для `web`, TLSOption к Ingress для `websecure`. Два Ingress на один хост это нормально.",
+]
+checks = [
+  ["У Ingress есть сертификат", "В `spec.tls` нужны хост и `{{app}}-tls`, а у Secret тип `kubernetes.io/tls`."],
+  ["Отвечает в конверте", "По `https` страница должна приходить с сертификатом из файла."],
+  ["Порт 80 отправляет дальше", "`http://{{host}}/` должен отвечать постоянным перенаправлением на `https`."],
+  ["Старым версиям отказано", "По TLS 1.2 соединения быть не должно, по 1.3 должно."],
+]
+
+[translation.uk]
+title = "Листи кладуть у конверти"
+question = '''
+Ingress `{{app}}` у просторі імен `{{ns}}` жене секретні речі мережею відкритим текстом. Сертифікат для `{{host}}` і ключ до нього лежать у `/opt/course/{{ns}}/` (`tls.crt` і `tls.key`).
+
+1. Покладіть їх у Secret `{{app}}-tls` типу `kubernetes.io/tls`.
+2. Ingress `{{app}}` має шифрувати ним хост `{{host}}`.
+3. Усіх, хто прийшов через `http`, треба назавжди відправляти на `https`.
+4. Нічого старішого за TLS 1.3 для цього хоста не приймати.
+
+Для останніх двох пунктів контролер, Traefik, має власні типи: `Middleware` з `redirectScheme` і `TLSOption`. Ingress називає їх в анотаціях як `NAMESPACE-NAME@kubernetescrd`:
+
+- `traefik.ingress.kubernetes.io/router.middlewares`
+- `traefik.ingress.kubernetes.io/router.tls.options`
+- `traefik.ingress.kubernetes.io/router.entrypoints` (`web` це порт 80, `websecure` порт 443)
+
+Для порту 80 можна створити другий Ingress.
+'''
+explanation = '''
+Перші два пункти це звичайний Kubernetes, усюди однаковий. Сертифікат має бути виписаний на хост із правила, а Secret лежати в тому самому просторі імен, що й Ingress. Якщо щось не сходиться, більшість контролерів мовчки показують власний сертифікат, і браузер лається. Тому дивіться, що показують насправді: `curl -v` або `openssl s_client -connect localhost:443 -servername {{host}}`.
+
+Перенаправлення й версій TLS в Ingress API немає. Кожен контролер має свій спосіб, зазвичай анотації. Gateway API принаймні перенаправлення взяв до себе: це фільтр `RequestRedirect`.
+
+Самого перенаправлення мало: перший запит усе одно йде відкритим. Для цього є HSTS, заголовок, за яким браузер запам’ятовує, що сюди ходять лише через `https`.
+
+**На іспиті:** вивчіть `kubectl create secret tls NAME --cert=... --key=...` і чотири рядки `spec.tls`. Якщо імені немає в DNS, допоможе `curl --resolve`.
+'''
+hints = [
+  "`kubectl -n {{ns}} create secret tls {{app}}-tls --cert=... --key=...`, а в Ingress `spec.tls` із `hosts` і `secretName`.",
+  "Поля покажуть `kubectl explain middleware.spec.redirectScheme` і `kubectl explain tlsoption.spec`. Версія називається `VersionTLS13`.",
+  "Middleware стосується Ingress для `web`, TLSOption Ingress для `websecure`. Два Ingress на один хост це нормально.",
+]
+checks = [
+  ["Ingress має сертифікат", "У `spec.tls` потрібні хост і `{{app}}-tls`, а в Secret тип `kubernetes.io/tls`."],
+  ["Відповідає в конверті", "Через `https` сторінка має приходити із сертифікатом із файлу."],
+  ["Порт 80 відправляє далі", "`http://{{host}}/` має відповідати постійним перенаправленням на `https`."],
+  ["Старим версіям відмовлено", "Через TLS 1.2 з’єднання бути не повинно, через 1.3 має бути."],
+]
