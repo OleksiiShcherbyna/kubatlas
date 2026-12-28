@@ -215,6 +215,7 @@ impl App {
     }
 
     pub fn view(&self) -> View<'_> {
+        crate::load_font();
         // What has room depends on how wide the window is.
         responsive(move |size| self.window(size.width)).into()
     }

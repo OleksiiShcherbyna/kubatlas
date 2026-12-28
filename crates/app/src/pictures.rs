@@ -230,3 +230,53 @@ fn icon() {
         &Path::new(&out).join("icon.png"),
     );
 }
+
+/// How long the pages take: `cargo test --release -p kubatlas speed -- --ignored --nocapture`
+#[test]
+#[ignore = "measures; run by hand"]
+fn speed() {
+    let mut t = Instant::now();
+    let mut lap = |what: &str| {
+        println!("{what:<28}{:>9.2?}", t.elapsed());
+        t = Instant::now();
+    };
+    drop(iced::advanced::graphics::text::font_system().read());
+    lap("fonts of the system");
+    crate::load_font();
+    lap("our fonts");
+    let mut app = App::with(Library::built_in().expect("tasks"));
+    lap("tasks");
+    crate::smooth::keep_still(true);
+    use iced::advanced::renderer::Headless;
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    let made = iced::Renderer::new(crate::FONT, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let size = Size::new(1360.0, 860.0);
+    let mut pages = |app: &mut App, name: &str| {
+        app.frame = Instant::now() + Duration::from_secs(5);
+        let mut cache = Cache::default();
+        let mut laps = Vec::new();
+        for _ in 0..12 {
+            let start = Instant::now();
+            let view = app.view();
+            let viewed = start.elapsed();
+            let ui = UserInterface::build(view, size, cache, &mut renderer);
+            laps.push((viewed, start.elapsed()));
+            cache = ui.into_cache();
+        }
+        let again = laps[1..].iter().map(|l| l.1).min().unwrap_or_default();
+        println!("{name:<12} first {:>9.2?}  again {again:>9.2?}", laps[0].1);
+    };
+    for (name, page) in [
+        ("practice", Page::Practice),
+        ("exam", Page::ExamIntro),
+        ("settings", Page::Settings),
+    ] {
+        drop(app.update(Message::Go(page)));
+        pages(&mut app, name);
+    }
+    drop(app.update(Message::Exam("kcna".into())));
+    pages(&mut app, "kcna list");
+    drop(app.update(Message::Open("cka-quiet-storefront".into())));
+    pages(&mut app, "task");
+}

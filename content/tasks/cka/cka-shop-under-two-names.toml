@@ -63,7 +63,11 @@ kubectl -n {{ns}} patch service {{app}} -p '{"spec": {"type": "ClusterIP", "sess
 kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
 
 kubectl -n {{ns}}-cafe patch service {{alias}} -p '{"spec": {"externalName": "{{app}}.{{ns}}.svc.cluster.local"}}'
-kubectl -n {{ns}}-cafe exec waiter -- wget -qO- -T 5 http://{{alias}}
+# The nodes need a moment to learn the new way.
+for i in 1 2 3 4 5; do
+  kubectl -n {{ns}}-cafe exec waiter -- wget -qO- -T 3 http://{{alias}} && break
+  sleep 2
+done
 '''
 explanation = '''
 A Service of type `NodePort` is a `ClusterIP` with an additional open port on every node. Whoever does not need that port takes it away: the fewer doors, the better.
@@ -114,7 +118,11 @@ why = "`{{alias}}` must stay an `ExternalName` and lead to the complete name of 
 kind = "script"
 run = '''
 kubectl -n {{ns}}-cafe get service {{alias}} -o jsonpath='{.spec.type}{"\n"}'
-kubectl -n {{ns}}-cafe exec waiter -- wget -qO- -T 5 http://{{alias}} | cut -d' ' -f1-2
+for i in 1 2 3; do
+  a=$(kubectl -n {{ns}}-cafe exec waiter -- wget -qO- -T 3 http://{{alias}} 2>/dev/null) && break
+  sleep 1
+done
+echo "$a" | cut -d' ' -f1-2
 '''
 equals = "ExternalName\nfresh bread"
 

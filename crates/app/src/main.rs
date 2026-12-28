@@ -62,7 +62,9 @@ fn load_font() {
 }
 
 fn main() -> iced::Result {
-    load_font();
+    // The search through the fonts of the system takes a quarter of a second. Meanwhile the window
+    // opens; the first page waits for the fonts.
+    std::thread::spawn(load_font);
     iced::application(App::boot, App::update, App::view)
         .title("Kubatlas")
         .theme(App::theme)

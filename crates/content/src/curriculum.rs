@@ -89,7 +89,7 @@ impl Curriculum {
     #[must_use]
     pub fn official() -> Self {
         // Read by a test on every build, so this cannot fail for a user.
-        toml::from_str(include_str!("../../../content/curriculum.toml"))
+        crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/curriculum")))
             .unwrap_or(Self { exams: Vec::new() })
     }
 

@@ -40,7 +40,13 @@ fn files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> {
     Ok(())
 }
 
-include!(concat!(env!("OUT_DIR"), "/built_in.rs"));
+/// Reads what `build.rs` has packed.
+pub(crate) fn unpack<T: serde::de::DeserializeOwned>(packed: &[u8]) -> Result<T> {
+    let broken = |e: String| Error::format(Path::new("the tasks of the program"), e);
+    let json =
+        miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| broken(e.to_string()))?;
+    serde_json::from_slice(&json).map_err(|e| broken(e.to_string()))
+}
 
 impl Library {
     /// The tasks that are part of the program.
@@ -48,11 +54,7 @@ impl Library {
     /// # Errors
     /// One of them is damaged, which a test makes sure of on every build.
     pub fn built_in() -> Result<Self> {
-        let mut tasks = BUILT_IN
-            .iter()
-            .map(|(path, text)| toml::from_str(text).map_err(|e| Error::format(Path::new(path), e)))
-            .collect::<Result<Vec<Task>>>()?;
-        tasks.sort_by(|a, b| a.id.cmp(&b.id));
+        let tasks = unpack(include_bytes!(concat!(env!("OUT_DIR"), "/tasks")))?;
         Ok(Self { tasks })
     }
 
