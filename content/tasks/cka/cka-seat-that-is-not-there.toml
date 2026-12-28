@@ -35,6 +35,10 @@ spec:
         command: [sleep, infinity]
         resources: {requests: {cpu: "{{cpu}}", memory: 16Mi}}
 YAML
+for i in $(seq 60); do
+  [ "$(kubectl -n {{ns}} get pods -o jsonpath='{.items[*].status.conditions[?(@.type=="PodScheduled")].reason}')" = "Unschedulable Unschedulable" ] && break
+  sleep 1
+done
 '''
 solution = '''
 # The scheduler says itself what it misses.

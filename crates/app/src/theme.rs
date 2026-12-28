@@ -115,6 +115,8 @@ pub const TITLE: f32 = 26.0;
 
 /// The corners of everything that has corners.
 pub const RADIUS: f32 = 10.0;
+/// Of whole cards.
+pub const ROUND: f32 = 14.0;
 
 /// Every distance is one of these.
 pub const TIGHT: f32 = 4.0;
@@ -210,6 +212,8 @@ pub enum Look {
     Quiet,
     /// The chosen one of several, in a [`crate::smooth::choice`].
     Chosen,
+    /// A card one can choose; the frame around the chosen one is drawn by what holds them all.
+    Card,
     /// What cannot be undone.
     Danger,
     /// Only words, in the colour of the accent.
@@ -259,6 +263,8 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
         Look::Answer => (c.panel, c.text, c.line),
         // The mark behind the chosen one is drawn by what holds them all.
         Look::Chosen => (none, c.accent, none),
+        Look::Card if over || down => (c.hover, c.text, with_alpha(c.accent, 0.35)),
+        Look::Card => (c.panel, c.text, c.line),
         Look::Danger if over => (with_alpha(c.bad, 0.28), c.text, with_alpha(c.bad, 0.7)),
         Look::Danger => (with_alpha(c.bad, 0.15), c.bad, with_alpha(c.bad, 0.5)),
         Look::Link if over => (none, c.text, none),

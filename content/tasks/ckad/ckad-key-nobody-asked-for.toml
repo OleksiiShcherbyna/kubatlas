@@ -90,7 +90,7 @@ kind = "script"
 run = '''
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1 || { echo "not ready"; exit; }
 kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.serviceAccountName}{"\n"}'
-kubectl -n {{ns}} exec deployment/{{app}} -- sh -c 'test -e /var/run/secrets/kubernetes.io/serviceaccount/token && echo token || echo "no token"'
+kubectl -n {{ns}} exec "$(kubectl -n {{ns}} get pods -l app={{app}} --sort-by=.metadata.creationTimestamp -o name | tail -1)" -- sh -c 'test -e /var/run/secrets/kubernetes.io/serviceaccount/token && echo token || echo "no token"'
 '''
 equals = "{{sa}}\nno token"
 

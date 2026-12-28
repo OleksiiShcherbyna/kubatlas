@@ -8,6 +8,7 @@ use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{
     Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer,
 };
+use iced::widget::canvas;
 use iced::{
     Background, Border, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size,
     Theme, Vector, border, touch, window,
@@ -393,6 +394,7 @@ pub struct Choice<'a, Message> {
     content: Element<'a, Message>,
     colors: Colors,
     chosen: Option<usize>,
+    framed: bool,
 }
 
 /// `content` is the row or the column itself: its children are what can be chosen.
@@ -405,10 +407,17 @@ pub fn choice<'a, Message>(
         content: content.into(),
         colors,
         chosen,
+        framed: false,
     }
 }
 
 impl<Message> Choice<'_, Message> {
+    /// A frame around the chosen one instead of a ground behind it.
+    pub fn framed(mut self) -> Self {
+        self.framed = true;
+        self
+    }
+
     /// The place of the chosen one, from the corner of the whole.
     fn place(&self, layout: Layout<'_>) -> Option<Rectangle> {
         let corner = layout.bounds().position();
@@ -504,10 +513,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        if let Some(place) = self.place(layout) {
+        let place = self.place(layout).map(|place| {
             let glide = tree.state.downcast_ref::<Glide<Rectangle>>();
             let corner = layout.bounds().position();
-            let place = glide.get(place) + Vector::new(corner.x, corner.y);
+            glide.get(place) + Vector::new(corner.x, corner.y)
+        });
+        if let (Some(place), false) = (place, self.framed) {
             let back = theme::chosen(self.colors);
             fill(renderer, place, back, border::rounded(theme::RADIUS));
         }
@@ -521,6 +532,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
             cursor,
             viewport,
         );
+        if let (Some(place), true) = (place, self.framed) {
+            let edge = border::rounded(theme::ROUND)
+                .width(2)
+                .color(self.colors.accent);
+            // In a layer of its own, for it lies over the cards.
+            renderer.with_layer(*viewport, |renderer| {
+                fill(renderer, place, Color::TRANSPARENT, edge);
+            });
+        }
     }
 
     fn mouse_interaction(
@@ -539,6 +559,79 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
 impl<'a, Message: 'a> From<Choice<'a, Message>> for Element<'a, Message> {
     fn from(choice: Choice<'a, Message>) -> Self {
         Self::new(choice)
+    }
+}
+
+/// How far one is, drawn around the outline of the logo: a hexagon that fills from the top.
+pub struct Ring {
+    pub share: f32,
+    pub back: Color,
+    pub tone: Color,
+}
+
+#[derive(Default)]
+pub struct RingState(Glide<f32>);
+
+impl Ring {
+    /// The outline as far as `share` goes.
+    fn outline(share: f32, center: Point, radius: f32) -> canvas::Path {
+        let corner = |i: usize| {
+            let angle = (i as f32 * 60.0 - 90.0).to_radians();
+            center + Vector::new(angle.cos() * radius, angle.sin() * radius)
+        };
+        canvas::Path::new(|path| {
+            path.move_to(corner(0));
+            let sides = share.clamp(0.0, 1.0) * 6.0;
+            for i in 0..sides.ceil() as usize {
+                let part = (sides - i as f32).min(1.0);
+                let (from, to) = (corner(i), corner(i + 1));
+                path.line_to(from + (to - from) * part);
+            }
+            if share >= 1.0 {
+                path.close();
+            }
+        })
+    }
+}
+
+impl<Message> canvas::Program<Message> for Ring {
+    type State = RingState;
+
+    fn update(
+        &self,
+        state: &mut RingState,
+        event: &Event,
+        _: Rectangle,
+        _: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        let moving = state.0.step(self.share, frame(event)?, CALM);
+        moving.then(canvas::Action::request_redraw)
+    }
+
+    fn draw(
+        &self,
+        state: &RingState,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut drawing = canvas::Frame::new(renderer, bounds.size());
+        let center = drawing.center();
+        let radius = bounds.width.min(bounds.height) / 2.0 - 3.0;
+        let line = |color| canvas::Stroke {
+            style: canvas::Style::Solid(color),
+            width: 4.0,
+            line_cap: canvas::LineCap::Round,
+            line_join: canvas::LineJoin::Round,
+            ..canvas::Stroke::default()
+        };
+        drawing.stroke(&Self::outline(1.0, center, radius), line(self.back));
+        let share = state.0.get(self.share);
+        if share > 0.0 {
+            drawing.stroke(&Self::outline(share, center, radius), line(self.tone));
+        }
+        vec![drawing.into_geometry()]
     }
 }
 

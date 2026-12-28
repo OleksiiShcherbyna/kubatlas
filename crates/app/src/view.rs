@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use iced::widget::{
-    canvas, column, container, markdown, mouse_area, opaque, row, rule, scrollable, space, stack,
-    text as fragment,
+    canvas, column, container, markdown, mouse_area, opaque, responsive, row, rule, scrollable,
+    space, stack, text as fragment, tooltip,
 };
 use iced::{Center, Color, Element, Fill, Length, Shrink, border, padding};
 use kubatlas_content::{Domain, Exam, ExamKind, Kind, Language, Level, Status, Task as Exercise};
@@ -15,7 +15,7 @@ use kubatlas_lab::Step;
 use crate::app::{App, LabState, Message, Page, Phase, Sitting, Stage, Tab, Work};
 use crate::icon::{Icon, icon};
 use crate::logo::Logo;
-use crate::smooth::{self, arrive, choice, meter};
+use crate::smooth::{self, Ring, arrive, choice, meter};
 use crate::theme::{
     self, BODY, Colors, FAR, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE,
 };
@@ -87,13 +87,14 @@ pub fn segments<'a>(
     let plain = names
         .into_iter()
         .map(|(name, message)| (None, name, message));
-    tabs(c, chosen, plain)
+    tabs(c, chosen, false, plain)
 }
 
-/// The same with a drawing before some of the names.
+/// The same with a drawing before the names. Where it is narrow only the chosen one has its name.
 fn tabs<'a>(
     c: Colors,
     chosen: Option<usize>,
+    narrow: bool,
     names: impl IntoIterator<Item = (Option<Icon>, &'a str, Message)>,
 ) -> View<'a> {
     let mut line = row![].spacing(2);
@@ -106,13 +107,24 @@ fn tabs<'a>(
         let ink = theme::paint(c, look, true, false, false).text;
         let mut inside = row![].spacing(NEAR).align_y(Center);
         if let Some(which) = which {
-            inside = inside.push(icon(which, ink, 16.0));
+            // As high as a line of text, so that a tab without words is no lower.
+            inside = inside.push(container(icon(which, ink, 16.0)).center_y(20));
         }
-        line = line.push(
-            smooth::press(c, look, inside.push(text(name).size(BODY)))
-                .padding([6, 14])
-                .on_press(message),
-        );
+        if which.is_none() || !narrow || chosen == Some(i) {
+            inside = inside.push(text(name).size(BODY));
+        }
+        let button = smooth::press(c, look, inside)
+            .padding([6, 14])
+            .on_press(message);
+        if which.is_some() && narrow && chosen != Some(i) {
+            let words = container(small(name, c.text))
+                .padding([5, 10])
+                .style(theme::card(c));
+            let tip = tooltip(button, words, tooltip::Position::Bottom).gap(NEAR);
+            line = line.push(tip);
+            continue;
+        }
+        line = line.push(button);
     }
     container(choice(c, chosen, line))
         .padding(3)
@@ -203,17 +215,25 @@ impl App {
     }
 
     pub fn view(&self) -> View<'_> {
+        // What has room depends on how wide the window is.
+        responsive(move |size| self.window(size.width)).into()
+    }
+
+    fn window(&self, width: f32) -> View<'_> {
         theme::set_face(self.language);
         let c = self.colors();
         let page = match self.page {
             Page::Practice => self.practice(),
-            Page::Task => self.bench(),
+            Page::Task => self.bench(width),
             Page::ExamIntro => self.exam_intro(),
             Page::Exam => self.sitting(),
             Page::Progress => self.history(),
             Page::Settings => self.settings(),
         };
-        let mut window = column![self.header(), rule::horizontal(1).style(theme::line(c)),];
+        let mut window = column![
+            self.header(width),
+            rule::horizontal(1).style(theme::line(c)),
+        ];
         if let Some(notice) = &self.notice {
             window = window.push(
                 container(
@@ -239,7 +259,7 @@ impl App {
         }
     }
 
-    fn header(&self) -> View<'_> {
+    fn header(&self, width: f32) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let mut left = row![
             canvas(Logo { tile: false }).width(28).height(28),
@@ -264,6 +284,7 @@ impl App {
             left = left.push(space::horizontal().width(NEAR)).push(tabs(
                 c,
                 Some(here),
+                width < 1140.0,
                 pages.map(|(which, name, page)| (Some(which), name, Message::Go(page))),
             ));
         }
@@ -277,7 +298,7 @@ impl App {
             row![
                 left,
                 space::horizontal(),
-                self.lab_pill(),
+                self.lab_pill(width < 1280.0),
                 segments(c, language, codes),
             ]
             .spacing(ROOM)
@@ -288,7 +309,7 @@ impl App {
         .into()
     }
 
-    fn lab_pill(&self) -> View<'_> {
+    fn lab_pill(&self, narrow: bool) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let (tone, state) = match self.lab_state {
             LabState::Unknown => (c.faint, "…"),
@@ -298,9 +319,11 @@ impl App {
             LabState::Running => (c.good, w.lab_on),
             LabState::Busy(_) => (c.warn, w.lab_busy),
         };
-        let mut pill = row![dot(tone, 8.0), small(w.lab, c.soft), small(state, c.text)]
-            .spacing(NEAR)
-            .align_y(Center);
+        let mut pill = row![dot(tone, 8.0)].spacing(NEAR).align_y(Center);
+        if !narrow {
+            pill = pill.push(small(w.lab, c.soft));
+        }
+        pill = pill.push(small(state, c.text));
         if self.lab_state == LabState::Running && !self.sitting_now() && !self.busy {
             pill = pill.push(
                 smooth::press(
@@ -321,65 +344,52 @@ impl App {
 
     fn practice(&self) -> View<'_> {
         let c = self.colors();
-        let mut list = column![].spacing(TIGHT);
+        let mut cards = row![].spacing(GAP);
         for exam in &self.curriculum.exams {
-            list = list.push(self.exam_entry(exam));
+            cards = cards.push(self.exam_card(exam));
         }
         let here = self.curriculum.exams.iter().position(|e| e.id == self.exam);
+        let mut content = column![choice(c, here, cards).framed()].spacing(WIDE + NEAR);
         // What all this is made for, so that one can see whether it is up to date.
-        let mut about = column![small(
-            concat!("Kubatlas ", env!("CARGO_PKG_VERSION")),
-            c.soft
-        )]
-        .spacing(TIGHT);
-        if let Some(version) = self.current_exam().and_then(|e| e.kubernetes.as_ref()) {
-            let words = format!("{} Kubernetes {version}", self.words().made_for);
-            about = about.push(small(words, c.faint));
+        let mut about = concat!("Kubatlas ", env!("CARGO_PKG_VERSION")).to_owned();
+        if let Some(exam) = self.current_exam() {
+            content = content.push(self.practice_head(exam));
+            for domain in &exam.domains {
+                content = content.push(self.domain(exam, domain));
+            }
+            if let Some(version) = &exam.kubernetes {
+                about.push_str(&format!(". {} Kubernetes {version}", self.words().made_for));
+            }
         }
-        let side = container(column![
-            choice(c, here, list),
-            space::vertical(),
-            container(about).padding([0.0, GAP])
-        ])
-        .width(280)
-        .height(Fill)
-        .padding(ROOM)
-        .style(theme::panel(c));
-        let Some(exam) = self.current_exam() else {
-            return side.into();
-        };
-        let mut content = column![self.practice_head(exam)].spacing(WIDE);
-        for domain in &exam.domains {
-            content = content.push(self.domain(exam, domain));
-        }
-        row![
-            side,
-            rule::vertical(1).style(theme::line(c)),
-            page(c, 920.0, content)
-        ]
-        .into()
+        page(c, 1080.0, content.push(small(about, c.faint)))
     }
 
-    /// One of the exams on the left, with how much of it is done.
-    fn exam_entry<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+    /// One of the exams, with how much of it is done.
+    fn exam_card<'a>(&'a self, exam: &'a Exam) -> View<'a> {
         let c = self.colors();
         let (all, solved) = self.standing(&exam.id);
         let here = exam.id == self.exam;
-        let look = if here { Look::Chosen } else { Look::Quiet };
         let share = solved as f32 / all.max(1) as f32;
+        let ring = canvas(Ring {
+            share,
+            back: c.line,
+            tone: c.accent,
+        });
+        let percent = small(format!("{:.0}", share * 100.0), c.soft);
+        let ring = stack![
+            ring.width(48).height(48),
+            container(percent).center(48).padding(0)
+        ];
+        let ink = if here { c.accent } else { c.text };
         let words = column![
-            row![
-                strong(&exam.short, BODY),
-                space::horizontal(),
-                small(format!("{solved} / {all}"), c.soft)
-            ]
-            .align_y(Center),
-            small(&exam.name, c.soft),
-            meter(share, c.line, c.accent, 4.0),
+            strong(&exam.short, LARGE).color(ink),
+            small(format!("{solved} / {all}"), c.soft)
         ]
-        .spacing(6);
-        smooth::press(c, look, words)
-            .padding([GAP, GAP])
+        .spacing(2);
+        let inside = row![ring, words].spacing(GAP).align_y(Center);
+        smooth::press(c, Look::Card, inside)
+            .padding(GAP)
+            .radius(theme::ROUND)
             .width(Fill)
             .on_press(Message::Exam(exam.id.clone()))
             .into()
@@ -512,7 +522,7 @@ impl App {
 
     // ---- One task --------------------------------------------------------------------------
 
-    fn bench(&self) -> View<'_> {
+    fn bench(&self, width: f32) -> View<'_> {
         let Some(work) = &self.work else {
             return space().into();
         };
@@ -563,6 +573,7 @@ impl App {
             left = left.push(tabs(
                 c,
                 here,
+                width < 1300.0,
                 names.map(|(which, tab, name)| (Some(which), name, Message::Tab(tab))),
             ));
         }

@@ -71,7 +71,7 @@ words! {
     lab_look: "Check again", "Перевірити ще раз", "Проверить ещё раз";
     step_machine: "Linux server", "Сервер Linux", "Сервер Linux";
     step_kubernetes: "Kubernetes", "Kubernetes", "Kubernetes";
-    step_settling: "The cluster wakes up", "Кластер прокидається", "Кластер просыпается";
+    step_settling: "The cluster starts", "Кластер запускається", "Кластер запускается";
     shell_ended: "The terminal has been closed.", "Термінал закрито.", "Терминал закрыт.";
     shell_open: "Open it again", "Відкрити знову", "Открыть снова";
     exam: "Practice exam", "Пробний іспит", "Пробный экзамен";

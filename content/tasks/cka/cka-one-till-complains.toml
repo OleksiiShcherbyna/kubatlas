@@ -68,7 +68,8 @@ kubectl -n {{ns}} patch deployment archive -p '{"spec": {"template": {"spec": {
      "volumeMounts": [{"name": "logs", "mountPath": "{{folder}}"}]}
   ]}}}}'
 kubectl -n {{ns}} rollout status deployment archive --timeout=120s
-kubectl -n {{ns}} logs deployment/archive -c log
+# The old pod may still be on its way out, so the newest one is asked.
+kubectl -n {{ns}} logs "$(kubectl -n {{ns}} get pods -l app=archive --sort-by=.metadata.creationTimestamp -o name | tail -1)" -c log
 '''
 explanation = '''
 `kubectl logs` shows one container. With `-l`, `--all-containers` and `--prefix` you ask a whole group at once and still see who said what.
@@ -113,7 +114,9 @@ name = "The log of the archive can be read from outside"
 points = 3
 why = "The container `log` must print `{{file}}`. Both containers need the same volume at `{{folder}}`."
 kind = "script"
-run = "kubectl -n {{ns}} logs deployment/archive -c log --tail=5 2>&1 || true"
+run = '''
+kubectl -n {{ns}} logs "$(kubectl -n {{ns}} get pods -l app=archive --sort-by=.metadata.creationTimestamp -o name | tail -1)" -c log --tail=5 2>&1 || true
+'''
 contains = ["archived"]
 
 [[check]]

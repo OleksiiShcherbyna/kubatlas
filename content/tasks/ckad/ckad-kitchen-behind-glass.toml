@@ -85,7 +85,7 @@ why = "A pod must be running with the user `{{uid}}` and be able to write `/tmp/
 kind = "script"
 run = '''
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1 || { echo "not ready"; exit; }
-kubectl -n {{ns}} exec deployment/{{app}} -- sh -c 'id -u; test -s /tmp/stamp && echo writes || echo "no stamp"'
+kubectl -n {{ns}} exec "$(kubectl -n {{ns}} get pods -l app={{app}} --sort-by=.metadata.creationTimestamp -o name | tail -1)" -- sh -c 'id -u; test -s /tmp/stamp && echo writes || echo "no stamp"'
 '''
 equals = "{{uid}}\nwrites"
 

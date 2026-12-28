@@ -1,0 +1,53 @@
+id = "kcsa-the-sealed-envelope"
+title = "The sealed envelope"
+topics = ["kcsa/platform-security/connectivity", "kcsa/platform-security/pki", "cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources"]
+level = "medium"
+minutes = 1
+question = "A bank insists that TLS is opened only inside its own pod and not by the HAProxy ingress controller on the way. Which annotation is needed, and what is lost by it?"
+explanation = "With `haproxy.org/ssl-passthrough: \"true\"` the controller hands the sealed envelope on. It sees only the name of the host from the TLS greeting, so it cannot route by path or change headers, and the certificate has to lie in the pod. The usual way is termination: the controller opens TLS and holds the certificate in a Secret."
+
+[[choice]]
+text = "`ssl-passthrough`; the controller can no longer route by path"
+correct = true
+
+[[choice]]
+text = "`ssl-redirect`; the certificate is sent without encryption"
+
+[[choice]]
+text = "`ssl-passthrough`; the traffic is no longer encrypted"
+
+[[choice]]
+text = "`ssl-certificate`; the pod can no longer answer"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "haproxy-ssl-passthrough-mcq"
+license = "Apache-2.0"
+changes = "The subject was kept; the question, the answers and the explanation were written anew and translated."
+
+[[doc]]
+label = "Ingress annotations"
+url = "https://www.haproxy.com/documentation/kubernetes-ingress/community/configuration-reference/ingress/"
+
+[translation.ru]
+title = "Запечатанный конверт"
+question = "Банк настаивает: TLS должен вскрываться только внутри его собственного пода, а не ingress-контроллером HAProxy по дороге. Какая аннотация нужна и что при этом теряется?"
+explanation = "С `haproxy.org/ssl-passthrough: \"true\"` контроллер передаёт запечатанный конверт дальше. Он видит только имя хоста из приветствия TLS, поэтому не может выбирать маршрут по пути или менять заголовки, а сертификат должен лежать в поде. Обычно делают иначе: TLS вскрывает контроллер, и сертификат хранится в Secret."
+choices = [
+  "`ssl-passthrough`; контроллер больше не выбирает маршрут по пути",
+  "`ssl-redirect`; сертификат передаётся без шифрования",
+  "`ssl-passthrough`; трафик больше не зашифрован",
+  "`ssl-certificate`; под больше не может отвечать",
+]
+
+[translation.uk]
+title = "Запечатаний конверт"
+question = "Банк наполягає: TLS має розкриватися лише всередині його власного пода, а не ingress-контролером HAProxy дорогою. Яка анотація потрібна і що при цьому втрачається?"
+explanation = "Із `haproxy.org/ssl-passthrough: \"true\"` контролер передає запечатаний конверт далі. Він бачить лише ім’я хоста з вітання TLS, тому не може вибирати маршрут за шляхом чи змінювати заголовки, а сертифікат має лежати в поді. Зазвичай роблять інакше: TLS розкриває контролер, і сертифікат зберігається в Secret."
+choices = [
+  "`ssl-passthrough`; контролер більше не вибирає маршрут за шляхом",
+  "`ssl-redirect`; сертифікат передається без шифрування",
+  "`ssl-passthrough`; трафік більше не зашифрований",
+  "`ssl-certificate`; под більше не може відповідати",
+]

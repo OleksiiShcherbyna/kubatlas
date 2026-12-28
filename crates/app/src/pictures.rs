@@ -32,6 +32,16 @@ fn page(app: &mut App, name: &str) {
     shoot(app.view(), &app.theme(), Size::new(1360.0, 860.0), &path);
 }
 
+/// The same page in the smallest window, a middling and a large one.
+fn sizes(app: &mut App, name: &str) {
+    app.frame = Instant::now() + Duration::from_secs(5);
+    let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    for (width, height) in [(960.0, 620.0), (1080.0, 760.0), (1920.0, 1080.0)] {
+        let path = Path::new(&out).join(format!("{name}-{width}"));
+        shoot(app.view(), &app.theme(), Size::new(width, height), &path);
+    }
+}
+
 fn with_terminal(app: &mut App) {
     app.lab_state = LabState::Running;
     let script = r##"
@@ -102,6 +112,7 @@ fn pictures(language: Language, dark: bool) {
         app.page = Page::Practice;
         app.lab_state = LabState::Running;
         page(&mut app, &name("practice"));
+        sizes(&mut app, &name("practice"));
 
         with_terminal(&mut app);
         app.work = Some(Work::new(&storefront, &seed, language));
@@ -109,6 +120,7 @@ fn pictures(language: Language, dark: bool) {
         let work = app.work.as_mut().expect("just opened");
         work.stage = Stage::Working;
         page(&mut app, &name("task"));
+        sizes(&mut app, &name("task"));
 
         let work = app.work.as_mut().expect("just opened");
         let verdicts = [
@@ -135,6 +147,7 @@ fn pictures(language: Language, dark: bool) {
         });
         work.tab = Tab::Result;
         page(&mut app, &name("result"));
+        sizes(&mut app, &name("result"));
 
         let work = app.work.as_mut().expect("just opened");
         work.tab = Tab::Hints;
@@ -144,6 +157,7 @@ fn pictures(language: Language, dark: bool) {
 
         app.lab_state = LabState::Busy(kubatlas_lab::Step::Kubernetes);
         page(&mut app, &name("making"));
+        sizes(&mut app, &name("making"));
         app.lab_state = LabState::Absent;
 
         app.page = Page::ExamIntro;
@@ -152,6 +166,7 @@ fn pictures(language: Language, dark: bool) {
         drop(app.update(Message::Begin));
         drop(app.update(Message::ExamReady(Ok(()))));
         page(&mut app, &name("sitting"));
+        sizes(&mut app, &name("sitting"));
         drop(app.update(Message::Finish(true)));
         page(&mut app, &name("asking"));
         drop(app.update(Message::Grade));
@@ -177,15 +192,18 @@ fn pictures(language: Language, dark: bool) {
         let reports = reports.collect();
         drop(app.update(Message::Graded(Ok(reports))));
         page(&mut app, &name("score"));
+        sizes(&mut app, &name("score"));
         app.page = Page::Progress;
         page(&mut app, &name("progress"));
         app.page = Page::Settings;
         page(&mut app, &name("settings"));
+        sizes(&mut app, &name("settings"));
 
         drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
         drop(app.update(Message::Pick(0)));
         drop(app.update(Message::Answer));
         page(&mut app, &name("question"));
+        sizes(&mut app, &name("question"));
     }
 }
 

@@ -1,0 +1,53 @@
+id = "kcsa-the-back-door-of-the-node"
+title = "The back door of the node"
+topics = ["kcsa/kubernetes-cluster-component-security/kubelet", "kcsa/kubernetes-threat-model/access-to-sensitive-data", "cks/cluster-hardening/restrict-access-to-kubernetes-api"]
+level = "medium"
+minutes = 1
+question = "The kubelet listens on port 10250 and can run commands in the containers of its node. Which entry in its configuration makes sure that callers without credentials are refused?"
+explanation = "`authentication.anonymous.enabled: false` turns callers without credentials away. It should go together with `authorization.mode: Webhook`: then the kubelet asks the API server whether the caller may do this. Whoever gets past the kubelet needs neither RBAC nor the API server to reach the containers."
+
+[[choice]]
+text = "`authentication.anonymous.enabled: false`"
+correct = true
+
+[[choice]]
+text = "`authorization.mode: AlwaysAllow`"
+
+[[choice]]
+text = "`readOnlyPort: 10255`"
+
+[[choice]]
+text = "`protectKernelDefaults: true`"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-mcq-kubelet-auth"
+license = "Apache-2.0"
+changes = "The subject was kept; the question, the answers and the explanation were written anew and translated."
+
+[[doc]]
+label = "Kubelet authentication/authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/"
+
+[translation.ru]
+title = "Чёрный ход узла"
+question = "Kubelet слушает порт 10250 и умеет выполнять команды в контейнерах своего узла. Какая запись в его конфигурации гарантирует, что тем, кто пришёл без учётных данных, откажут?"
+explanation = "`authentication.anonymous.enabled: false` отклоняет запросы без учётных данных. Вместе с ней нужна `authorization.mode: Webhook`: тогда kubelet спрашивает у API-сервера, разрешено ли это тому, кто обратился. Тому, кто прошёл через kubelet, для доступа к контейнерам не нужны ни RBAC, ни API-сервер."
+choices = [
+  "`authentication.anonymous.enabled: false`",
+  "`authorization.mode: AlwaysAllow`",
+  "`readOnlyPort: 10255`",
+  "`protectKernelDefaults: true`",
+]
+
+[translation.uk]
+title = "Чорний хід вузла"
+question = "Kubelet слухає порт 10250 і вміє виконувати команди в контейнерах свого вузла. Який запис у його конфігурації гарантує, що тим, хто прийшов без облікових даних, відмовлять?"
+explanation = "`authentication.anonymous.enabled: false` відхиляє запити без облікових даних. Разом із ним потрібен `authorization.mode: Webhook`: тоді kubelet питає в API-сервера, чи дозволено це тому, хто звернувся. Тому, хто пройшов через kubelet, для доступу до контейнерів не потрібні ні RBAC, ні API-сервер."
+choices = [
+  "`authentication.anonymous.enabled: false`",
+  "`authorization.mode: AlwaysAllow`",
+  "`readOnlyPort: 10255`",
+  "`protectKernelDefaults: true`",
+]

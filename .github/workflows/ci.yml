@@ -72,6 +72,6 @@ jobs:
           for i in $(seq 30); do multipass list >/dev/null 2>&1 && break; sleep 2; done
           multipass list || sudo chmod a+w /var/snap/multipass/common/multipass_socket
           sudo iptables -I FORWARD -j DROP
-          ~/.local/bin/kubatlas-cli up
+          ~/.local/bin/kubatlas-cli up > up.log 2>&1 || { cat up.log; echo "::error title=up::$(tail -c 1500 up.log | tr '\n' ' ')"; exit 1; }
           multipass list
           ~/.local/bin/kubatlas-cli verify cka-

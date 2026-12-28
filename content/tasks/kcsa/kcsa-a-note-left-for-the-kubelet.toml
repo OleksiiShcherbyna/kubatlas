@@ -1,0 +1,53 @@
+id = "kcsa-a-note-left-for-the-kubelet"
+title = "A note left for the kubelet"
+topics = ["kcsa/kubernetes-threat-model/persistence", "kcsa/kubernetes-cluster-component-security/kubelet", "cka/troubleshooting/troubleshoot-cluster-components"]
+level = "medium"
+minutes = 1
+question = "After a break-in you delete a suspicious pod with `kubectl`, and seconds later it is there again. No controller owns it, and its name ends with the name of the node. Where does it come from?"
+explanation = "The kubelet starts every manifest in its folder, usually `/etc/kubernetes/manifests`, without asking the API server. What you see with `kubectl` is only a mirror. To get rid of the pod the file on the node has to go. The control plane of kubeadm lives in this folder too, which makes write access to it so dangerous."
+
+[[choice]]
+text = "From a file in the manifest folder of the kubelet"
+correct = true
+
+[[choice]]
+text = "From a Deployment in a hidden namespace"
+
+[[choice]]
+text = "From the cache of the image registry"
+
+[[choice]]
+text = "From a finalizer on the pod"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "static-pods-mcq"
+license = "Apache-2.0"
+changes = "The subject was kept; the question, the answers and the explanation were written anew and translated."
+
+[[doc]]
+label = "Create static Pods"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/"
+
+[translation.ru]
+title = "Записка для kubelet"
+question = "После взлома вы удаляете подозрительный под через `kubectl`, а через несколько секунд он снова на месте. Контроллера у него нет, а имя заканчивается именем узла. Откуда он берётся?"
+explanation = "Kubelet запускает каждый манифест из своей папки, обычно `/etc/kubernetes/manifests`, и не спрашивает API-сервер. В `kubectl` вы видите только отражение. Чтобы избавиться от пода, нужно убрать файл на узле. В этой же папке живёт управляющая плоскость kubeadm, поэтому право записи в неё так опасно."
+choices = [
+  "Из файла в папке манифестов kubelet",
+  "Из Deployment в скрытом пространстве имён",
+  "Из кеша реестра образов",
+  "Из-за finalizer на самом поде",
+]
+
+[translation.uk]
+title = "Записка для kubelet"
+question = "Після зламу ви видаляєте підозрілий под через `kubectl`, а за кілька секунд він знову на місці. Контролера він не має, а його назва закінчується назвою вузла. Звідки він береться?"
+explanation = "Kubelet запускає кожен маніфест зі своєї папки, зазвичай `/etc/kubernetes/manifests`, і не питає API-сервер. У `kubectl` ви бачите лише відображення. Щоб позбутися пода, треба прибрати файл на вузлі. У цій самій папці живе площина управління kubeadm, тому право запису до неї таке небезпечне."
+choices = [
+  "З файлу в папці маніфестів kubelet",
+  "З Deployment у прихованому просторі імен",
+  "З кешу реєстру образів",
+  "Через finalizer на самому поді",
+]
