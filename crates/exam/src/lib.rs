@@ -33,7 +33,20 @@ fn places(setup: &str) -> BTreeSet<String> {
     named.chain(folders).collect()
 }
 
-/// The same, but only what is called like that at every attempt.
+/// The namespaces a setup makes.
+#[must_use]
+pub fn namespaces(setup: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    for command in ["create namespace ", "create ns "] {
+        for (at, _) in setup.match_indices(command) {
+            let rest = &setup[at + command.len()..];
+            all.extend(rest.split_whitespace().next().map(str::to_owned));
+        }
+    }
+    all
+}
+
+/// Of what a setup makes, only that which is called the same at every attempt.
 fn fixed_places(task: &Task) -> BTreeSet<String> {
     let mut all = places(&task.setup);
     all.retain(|p| !p.contains('{'));

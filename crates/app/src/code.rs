@@ -1,0 +1,371 @@
+//! Commands with colours: a small reader for the shell and for the YAML and JSON inside it.
+
+use iced::Color;
+use kubatlas_content::is_note;
+
+use crate::theme::Colors;
+
+/// What a piece of code is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Plain,
+    /// The program that is run.
+    Command,
+    /// What it is told to do first: `get`, `create`.
+    Word,
+    /// `--namespace`, `-n`.
+    Flag,
+    Text,
+    Note,
+    /// `$node`.
+    Value,
+    /// The name of a field in YAML.
+    Key,
+    Number,
+    /// `|`, `&&`, brackets.
+    Sign,
+}
+
+impl Kind {
+    pub fn color(self, c: Colors) -> Color {
+        let k = c.code;
+        match self {
+            Self::Plain => k.plain,
+            Self::Command | Self::Key => k.command,
+            Self::Word => k.word,
+            Self::Flag => k.flag,
+            Self::Text => k.text,
+            Self::Note => k.note,
+            Self::Value | Self::Number => k.value,
+            Self::Sign => k.sign,
+        }
+    }
+}
+
+/// One step of a solution: what it is for, and its commands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub note: String,
+    pub code: String,
+    pub lines: Vec<Vec<(Kind, String)>>,
+}
+
+/// Where the reader is at the end of a line.
+#[derive(Debug, Clone, Default)]
+struct Inside {
+    /// In quotes of this kind.
+    quote: Option<char>,
+    /// In a text that ends with a line of just this word.
+    until: Option<String>,
+    /// The last line ended with a backslash, so this one goes on with the same command.
+    goes_on: bool,
+}
+
+/// Takes a solution apart at its empty lines, but not within a text or quotes.
+pub fn steps(solution: &str) -> Vec<Step> {
+    let mut all = Vec::new();
+    let mut inside = Inside::default();
+    let (mut raw, mut lines) = (Vec::new(), Vec::new());
+    let mut close = |raw: &mut Vec<&str>, lines: &mut Vec<Vec<(Kind, String)>>| {
+        // What is said before the first command is about all of them.
+        let notes = raw.iter().take_while(|l| is_note(l)).count();
+        let note = raw[..notes]
+            .iter()
+            .map(|l| l.trim_start_matches(['#', ' ']))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !raw.is_empty() {
+            all.push(Step {
+                note,
+                code: raw[notes..].join("\n"),
+                lines: lines.split_off(notes),
+            });
+        }
+        raw.clear();
+        lines.clear();
+    };
+    for line in solution.trim().lines() {
+        let free = inside.quote.is_none() && inside.until.is_none() && !inside.goes_on;
+        if free && line.trim().is_empty() {
+            close(&mut raw, &mut lines);
+            continue;
+        }
+        raw.push(line);
+        lines.push(read(line, &mut inside));
+    }
+    close(&mut raw, &mut lines);
+    all
+}
+
+fn push(out: &mut Vec<(Kind, String)>, kind: Kind, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    match out.last_mut() {
+        Some((last, words)) if *last == kind => words.push_str(text),
+        _ => out.push((kind, text.to_owned())),
+    }
+}
+
+fn read(line: &str, inside: &mut Inside) -> Vec<(Kind, String)> {
+    let mut out = Vec::new();
+    if let Some(end) = &inside.until {
+        if line.trim() == end {
+            push(&mut out, Kind::Sign, line);
+            inside.until = None;
+        } else {
+            yaml(line, &mut out);
+        }
+        return out;
+    }
+    shell(line, inside, &mut out);
+    out
+}
+
+/// A line of YAML, or of JSON, which is nearly the same.
+fn yaml(line: &str, out: &mut Vec<(Kind, String)>) {
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        let end = match first {
+            '#' if out.last().is_none_or(|(_, t)| t.ends_with(' ')) => {
+                push(out, Kind::Note, rest);
+                return;
+            }
+            '"' | '\'' => {
+                let close = rest[1..].find(first).map_or(rest.len(), |i| i + 2);
+                let key = rest[close..].starts_with(':');
+                let kind = if key { Kind::Key } else { Kind::Text };
+                push(out, kind, &rest[..close]);
+                rest = &rest[close..];
+                continue;
+            }
+            _ if first.is_whitespace() || "{}[],:|>".contains(first) => {
+                let kind = if first.is_whitespace() {
+                    Kind::Plain
+                } else {
+                    Kind::Sign
+                };
+                push(out, kind, &rest[..first.len_utf8()]);
+                rest = &rest[first.len_utf8()..];
+                continue;
+            }
+            _ => word_end(rest),
+        };
+        let word = &rest[..end];
+        let after = &rest[end..];
+        let kind = if after.starts_with(": ") || after == ":" {
+            Kind::Key
+        } else if word == "-" {
+            Kind::Sign
+        } else if word.parse::<f64>().is_ok() || ["true", "false", "null"].contains(&word) {
+            Kind::Number
+        } else {
+            Kind::Text
+        };
+        push(out, kind, word);
+        rest = after;
+    }
+}
+
+/// Where a plain word of YAML ends: a colon belongs to it unless a space comes after.
+fn word_end(rest: &str) -> usize {
+    let mut chars = rest.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let colon = c == ':' && chars.peek().is_none_or(|(_, next)| next.is_whitespace());
+        if i > 0 && (c.is_whitespace() || "{}[],".contains(c) || colon) {
+            return i;
+        }
+    }
+    rest.len()
+}
+
+const PROGRAMS_WITH_WORDS: [&str; 9] = [
+    "kubectl",
+    "k",
+    "helm",
+    "kubeadm",
+    "etcdctl",
+    "etcdutl",
+    "systemctl",
+    "crictl",
+    "k3s",
+];
+
+fn shell(line: &str, inside: &mut Inside, out: &mut Vec<(Kind, String)>) {
+    // Whether the next word is a program, or what a program is told to do.
+    let (mut program, mut order) = (!inside.goes_on, false);
+    // The word after `-n` belongs to it: `kubectl -n shop get pods`.
+    let mut belongs = false;
+    let mut rest = line;
+    let mut until = None;
+    while !rest.is_empty() {
+        if let Some(quote) = inside.quote {
+            let end = close_of(rest, quote);
+            push(out, Kind::Text, &rest[..end.unwrap_or(rest.len())]);
+            let Some(end) = end else {
+                inside.goes_on = false;
+                return;
+            };
+            inside.quote = None;
+            rest = &rest[end..];
+            continue;
+        }
+        let first = rest.chars().next().unwrap_or(' ');
+        let size = first.len_utf8();
+        if first.is_whitespace() {
+            push(out, Kind::Plain, &rest[..size]);
+            rest = &rest[size..];
+        } else if first == '#' && out.last().is_none_or(|(_, t)| t.ends_with(' ')) {
+            push(out, Kind::Note, rest);
+            break;
+        } else if first == '"' || first == '\'' {
+            push(out, Kind::Text, &rest[..size]);
+            inside.quote = Some(first);
+            rest = &rest[size..];
+        } else if first == '$' {
+            let end = value_end(rest);
+            push(out, Kind::Value, &rest[..end]);
+            // What stands in `$( )` is a command again.
+            program = end == 2 && rest.starts_with("$(");
+            rest = &rest[end..];
+        } else if let Some(end) = heredoc(rest) {
+            let word = rest[..end].trim_start_matches(['<', '-', ' ']);
+            until = Some(word.trim_matches(['\'', '"']).to_owned());
+            push(out, Kind::Sign, &rest[..end]);
+            rest = &rest[end..];
+        } else if "|&;(){}<>".contains(first) {
+            push(out, Kind::Sign, &rest[..size]);
+            program = !"<>})".contains(first);
+            rest = &rest[size..];
+        } else if first == '\\' && rest.len() == 1 {
+            push(out, Kind::Sign, rest);
+            break;
+        } else {
+            let end = rest
+                .char_indices()
+                .find(|(i, c)| *i > 0 && (c.is_whitespace() || "\"'$|&;(){}<>".contains(*c)))
+                .map_or(rest.len(), |(i, _)| i);
+            let word = &rest[..end];
+            let kind = if word.starts_with('-') {
+                Kind::Flag
+            } else if program && word.contains('=') {
+                // A variable is set; the program comes after it, if any.
+                Kind::Value
+            } else if program {
+                order = PROGRAMS_WITH_WORDS.contains(&word);
+                program = false;
+                Kind::Command
+            } else if belongs {
+                Kind::Plain
+            } else if order {
+                order = false;
+                Kind::Word
+            } else if word.parse::<f64>().is_ok() {
+                Kind::Number
+            } else {
+                Kind::Plain
+            };
+            belongs = ["-n", "--namespace", "--context", "--kubeconfig"].contains(&word);
+            match word.split_once('=').filter(|_| kind == Kind::Flag) {
+                Some((flag, value)) => {
+                    push(out, Kind::Flag, flag);
+                    push(out, Kind::Sign, "=");
+                    push(out, Kind::Plain, value);
+                }
+                None => push(out, kind, word),
+            }
+            rest = &rest[end..];
+        }
+    }
+    inside.goes_on = line.ends_with('\\');
+    inside.until = until;
+}
+
+/// Where these quotes end, just behind the closing one.
+fn close_of(text: &str, quote: char) -> Option<usize> {
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quote == '"' => escaped = true,
+            c if c == quote => return Some(i + c.len_utf8()),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn value_end(rest: &str) -> usize {
+    let after = &rest[1..];
+    match after.chars().next() {
+        Some('(') => 2,
+        Some('{') => after.find('}').map_or(rest.len(), |i| i + 2),
+        _ => {
+            let end = after.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            (end.unwrap_or(after.len()) + 1).max(1)
+        }
+    }
+}
+
+/// `<<'YAML'` at the start of this.
+fn heredoc(rest: &str) -> Option<usize> {
+    let word = rest.strip_prefix("<<")?.trim_start_matches(['-', ' ']);
+    let before = rest.len() - word.len();
+    let len = word
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '\'' && c != '"')
+        .unwrap_or(word.len());
+    (len > 0).then_some(before + len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(line: &str) -> Vec<(Kind, String)> {
+        read(line, &mut Inside::default())
+    }
+
+    #[test]
+    fn a_command_is_told_apart() {
+        let got = kinds("kubectl -n shop get pods --sort-by=.x | grep \"a b\" > $out # why");
+        let of = |kind| -> Vec<&str> {
+            let ours = got.iter().filter(|(k, _)| *k == kind);
+            ours.map(|(_, text)| text.trim()).collect()
+        };
+        assert_eq!(of(Kind::Command), ["kubectl", "grep"]);
+        assert_eq!(of(Kind::Word), ["get"]);
+        assert_eq!(of(Kind::Flag), ["-n", "--sort-by"]);
+        assert_eq!(of(Kind::Text), ["\"a b\""]);
+        assert_eq!(of(Kind::Value), ["$out"]);
+        assert_eq!(of(Kind::Note), ["# why"]);
+    }
+
+    #[test]
+    fn yaml_in_a_command_is_read_as_yaml() {
+        let all = steps(
+            "# Make it.\nkubectl apply -f - <<'YAML'\nkind: Pod\n\nspec: {port: 80}\nYAML\n\nkubectl get pods",
+        );
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert_eq!(all[0].note, "Make it.");
+        assert!(all[0].code.starts_with("kubectl apply") && all[0].code.ends_with("YAML"));
+        assert_eq!(all[0].lines[1][0], (Kind::Key, "kind".into()));
+        assert!(all[0].lines[3].contains(&(Kind::Number, "80".into())));
+        assert_eq!(all[1].lines[0][0], (Kind::Command, "kubectl".into()));
+    }
+
+    /// Whatever a solution looks like: nothing is lost and nothing is added.
+    #[test]
+    fn every_solution_comes_out_as_it_went_in() {
+        for task in kubatlas_content::Library::built_in().unwrap().tasks {
+            for step in steps(&task.solution) {
+                let again: Vec<String> = step
+                    .lines
+                    .iter()
+                    .map(|line| line.iter().map(|(_, text)| text.as_str()).collect())
+                    .collect();
+                assert_eq!(again.join("\n"), step.code, "{}", task.id);
+                assert!(!step.code.contains("\t"), "{}", task.id);
+            }
+        }
+    }
+}

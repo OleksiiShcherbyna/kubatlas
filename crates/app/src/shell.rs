@@ -35,7 +35,7 @@ pub enum Message {
     Paste(Option<String>),
 }
 
-const FONT: Font = Font::MONOSPACE;
+const FONT: Font = crate::MONO;
 
 fn rgb(c: iced::Color) -> Rgb {
     let [r, g, b, _] = c.into_rgba8();

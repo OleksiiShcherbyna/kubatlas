@@ -261,6 +261,11 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
                 || t.choices.len() != task.choices.len(),
             format!("the hints, checks or answers in {code} are not those of the original"),
         );
+        let notes = task.solution.lines().filter(|l| crate::task::is_note(l));
+        say(
+            t.notes.len() != notes.count(),
+            format!("the notes in the solution are not all there in {code}"),
+        );
         say(
             t.explanation.trim().is_empty(),
             format!("no explanation in {code}"),

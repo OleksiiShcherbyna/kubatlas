@@ -15,7 +15,6 @@ use crate::view::View;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    Practice,
     Exam,
     Progress,
     Settings,
@@ -35,15 +34,16 @@ pub enum Icon {
     Start,
     Check,
     Power,
-    Open,
     Sun,
     Moon,
+    Copy,
+    Terminal,
+    Close,
 }
 
 impl Icon {
     fn file(self) -> &'static [u8] {
         match self {
-            Self::Practice => include_bytes!("../assets/icons/dumbbell.svg"),
             Self::Exam => include_bytes!("../assets/icons/timer.svg"),
             Self::Progress => include_bytes!("../assets/icons/chart-column.svg"),
             Self::Settings => include_bytes!("../assets/icons/settings.svg"),
@@ -63,9 +63,11 @@ impl Icon {
             Self::Start => include_bytes!("../assets/icons/play.svg"),
             Self::Check => include_bytes!("../assets/icons/check.svg"),
             Self::Power => include_bytes!("../assets/icons/power.svg"),
-            Self::Open => include_bytes!("../assets/icons/chevron-down.svg"),
             Self::Sun => include_bytes!("../assets/icons/sun.svg"),
             Self::Moon => include_bytes!("../assets/icons/moon.svg"),
+            Self::Copy => include_bytes!("../assets/icons/copy.svg"),
+            Self::Terminal => include_bytes!("../assets/icons/terminal.svg"),
+            Self::Close => include_bytes!("../assets/icons/x.svg"),
         }
     }
 }
@@ -107,15 +109,15 @@ impl Icon {
             Self::Again => (-turned, (0.0, 0.0), 1.0),
             Self::Exam | Self::Moon => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
             Self::Flag => (swing(2.0) * 0.05, (0.0, 0.0), 1.0),
-            Self::Practice => (-away * 0.07, (0.0, -away * 0.16), 1.0),
             Self::Progress | Self::Lab => (0.0, (0.0, -away * 0.18), 1.0),
             Self::Back => (0.0, (-away * 0.25, 0.0), 1.0),
             Self::Forward | Self::Next | Self::Start => (0.0, (away * 0.25, 0.0), 1.0),
             Self::Link => (0.0, (away * 0.15, -away * 0.15), 1.0),
             Self::Wrong => (0.0, (swing(2.5) * 0.18, 0.0), 1.0),
-            Self::Open => (0.0, (0.0, away * 0.2), 1.0),
             Self::Hint => (swing(1.5) * 0.03, (0.0, 0.0), 1.0 + away * 0.25),
-            Self::Right | Self::Check | Self::Begun => (0.0, (0.0, 0.0), 1.0 + away * 0.18),
+            Self::Right | Self::Check | Self::Begun | Self::Copy | Self::Terminal | Self::Close => {
+                (0.0, (0.0, 0.0), 1.0 + away * 0.18)
+            }
             // These two stay calm: what they do is weighty enough.
             Self::Random | Self::Power | Self::Untouched => return REST,
         };
@@ -341,8 +343,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawn {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 20] = [
-        Icon::Practice,
+    const ALL: [Icon; 22] = [
         Icon::Exam,
         Icon::Progress,
         Icon::Settings,
@@ -362,6 +363,9 @@ mod tests {
         Icon::Start,
         Icon::Check,
         Icon::Power,
+        Icon::Copy,
+        Icon::Terminal,
+        Icon::Close,
     ];
 
     #[test]

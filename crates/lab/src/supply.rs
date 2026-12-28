@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 /// A folder with the files of a lab. `cargo xtask lab` makes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Supply(PathBuf);
@@ -20,6 +22,22 @@ impl Supply {
     pub const VERSION: &str = "version";
     /// The checksums of all of them.
     pub const SUMS: &str = "SHA256SUMS";
+
+    /// Where Multipass is published.
+    pub const MULTIPASS: &str = "https://github.com/canonical/multipass/releases/download/v1.17.2";
+    /// Its installers: what they are called here, there, and their checksums.
+    pub const INSTALLERS: [(&str, &str, &str); 2] = [
+        (
+            "multipass.pkg",
+            "multipass-1.17.2%2Bmac-Darwin.pkg",
+            "87bea28b67857eda23d61a5c5133dfd08da6bd082002d44585aa02bbb46dff0a",
+        ),
+        (
+            "multipass.msi",
+            "multipass-1.17.2%2Bwin-win64.msi",
+            "f4e5e1c0055d3a8c87db14b28681a4980f131013c8ca6a751b28a4a956b0b837",
+        ),
+    ];
 
     /// The files in this folder, if they are there and for the Kubernetes of this program.
     #[must_use]
@@ -47,6 +65,49 @@ impl Supply {
             .find_map(Self::at)
     }
 
+    /// Downloads Kubernetes and its images to this computer. They stay here, so the next lab is
+    /// made without the internet and much sooner. `None` when that does not work.
+    pub(crate) fn gather() -> Option<Self> {
+        let folder = Self::home()?;
+        std::fs::create_dir_all(&folder).ok()?;
+        let arch = match std::env::consts::ARCH {
+            "aarch64" => "arm64",
+            "x86_64" => "amd64",
+            _ => return None,
+        };
+        let from = format!(
+            "{}/{}",
+            crate::cluster::RELEASES,
+            crate::K3S.replace('+', "%2B")
+        );
+        let get = |file: &str, to: &str| -> Option<()> {
+            let part = folder.join(format!("{to}.part"));
+            let url = format!("{from}/{file}");
+            let args = ["-fsSL", "--retry", "3", "-o", part.to_str()?, &url];
+            let out =
+                crate::run("curl", &args, "", std::time::Duration::from_secs(15 * 60)).ok()?;
+            // In one step: half a file is never taken for a whole one.
+            (out.code == 0).then(|| std::fs::rename(&part, folder.join(to)).ok())?
+        };
+        let k3s = if arch == "arm64" { "k3s-arm64" } else { "k3s" };
+        let system = format!("k3s-airgap-images-{arch}.tar.zst");
+        std::thread::scope(|scope| {
+            let images = scope.spawn(|| get(&system, Self::SYSTEM));
+            get(&format!("sha256sum-{arch}.txt"), "sums.txt")?;
+            get(k3s, Self::K3S)?;
+            images.join().ok()?
+        })?;
+        let theirs = std::fs::read_to_string(folder.join("sums.txt")).ok()?;
+        let mut ours = String::new();
+        for (file, name) in [(k3s, Self::K3S), (&system, Self::SYSTEM)] {
+            let sum = crate::cluster::sum_of(&theirs, file)?;
+            ours += &format!("{sum}  {name}\n");
+        }
+        std::fs::write(folder.join(Self::VERSION), crate::K3S).ok()?;
+        std::fs::write(folder.join(Self::SUMS), ours).ok()?;
+        Self::at(folder)
+    }
+
     /// One of the files, if it is there.
     #[must_use]
     pub fn file(&self, name: &str) -> Option<PathBuf> {
@@ -62,6 +123,34 @@ impl Supply {
         ["multipass.pkg", "multipass.msi"]
             .into_iter()
             .find_map(|name| self.file(name))
+    }
+
+    /// Downloads that installer. `None` when that does not work or it is not what it should be.
+    #[must_use]
+    pub fn fetch_installer() -> Option<PathBuf> {
+        let (name, file, wanted) = Self::INSTALLERS
+            .into_iter()
+            .find(|(name, ..)| name.ends_with(if cfg!(windows) { "msi" } else { "pkg" }))
+            .filter(|_| cfg!(any(windows, target_os = "macos")))?;
+        let folder = dirs::cache_dir()?.join("kubatlas");
+        std::fs::create_dir_all(&folder).ok()?;
+        let path = folder.join(name);
+        let right = || {
+            let bytes = std::fs::read(&path).ok()?;
+            let sum: String = Sha256::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            (sum == wanted).then(|| path.clone())
+        };
+        if let Some(path) = right() {
+            return Some(path);
+        }
+        let url = format!("{}/{file}", Self::MULTIPASS);
+        let args = ["-fsSL", "--retry", "3", "-o", path.to_str()?, &url];
+        let time = std::time::Duration::from_secs(15 * 60);
+        let out = crate::run("curl", &args, "", time).ok()?;
+        if out.code == 0 { right() } else { None }
     }
 
     /// What is written about their checksums.

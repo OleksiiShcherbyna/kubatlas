@@ -104,8 +104,46 @@ fn command(rule: &Rule) -> String {
             quote(port)
         ),
         Rule::File { path, .. } => format!("cat {}", quote(path)),
-        Rule::Script { run, .. } => run.clone(),
+        Rule::Script { run, .. } => brisk(run),
     }
+}
+
+/// The number at the start, and what comes after it.
+fn number(text: &str) -> Option<(u32, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    Some((text[..end].parse().ok()?, &text[end..]))
+}
+
+/// A check does not wait long by itself: whoever pressed the button wants to see something. What
+/// is not ready yet is looked at again, and in between the window shows how far it is.
+fn brisk(run: &str) -> String {
+    const LIMIT: u32 = 3;
+    let mut out = String::with_capacity(run.len());
+    for line in run.split_inclusive('\n') {
+        let word = if line.contains("--timeout=") {
+            "--timeout="
+        } else if line.contains("sleep 1") {
+            "$(seq "
+        } else {
+            out.push_str(line);
+            continue;
+        };
+        let mut parts = line.split(word);
+        out.push_str(parts.next().unwrap_or_default());
+        for part in parts {
+            out.push_str(word);
+            match number(part) {
+                Some((n, rest)) => {
+                    out.push_str(&n.min(LIMIT).to_string());
+                    out.push_str(rest);
+                }
+                None => out.push_str(part),
+            }
+        }
+    }
+    out
 }
 
 /// One script for all checks. They run side by side; each writes to files of its own, and hex
@@ -164,6 +202,16 @@ mod tests {
     #[test]
     fn a_quote_cannot_be_broken_out_of() {
         assert_eq!(quote("a'b"), r"'a'\''b'");
+    }
+
+    #[test]
+    fn no_check_waits_long() {
+        assert_eq!(
+            brisk(
+                "a --timeout=40s; b\nseq 50\nfor i in $(seq 15); do sleep 1; done\nc --timeout=2s"
+            ),
+            "a --timeout=3s; b\nseq 50\nfor i in $(seq 3); do sleep 1; done\nc --timeout=2s"
+        );
     }
 
     #[test]

@@ -215,9 +215,11 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
             if lab.supply().is_some() {
                 println!("From the files that came with the program.");
             }
+            let start = Instant::now();
             lab.up(&mut |step| {
                 println!(
-                    "{}",
+                    "{:>4.0} s  {}",
+                    start.elapsed().as_secs_f32(),
                     match step {
                         Step::Machine => "The machine…",
                         Step::Kubernetes => "Kubernetes…",

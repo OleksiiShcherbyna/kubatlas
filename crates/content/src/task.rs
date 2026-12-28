@@ -141,6 +141,16 @@ pub struct Translation {
     /// The name of each check and why it matters, in the order of the original.
     #[serde(default)]
     pub checks: Vec<(String, String)>,
+    /// What the notes in the solution say, in the order of the original.
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+/// Whether a line of a solution is a note in words. A command that is only shown stands further
+/// in: `#   kubectl …`.
+#[must_use]
+pub fn is_note(line: &str) -> bool {
+    line.strip_prefix("# ").is_some_and(|l| !l.starts_with(' '))
 }
 
 /// The language a task is shown in. The exam itself is held in English.
@@ -400,6 +410,7 @@ impl Task {
             for text in [&mut t.title, &mut t.question, &mut t.explanation]
                 .into_iter()
                 .chain(&mut t.hints)
+                .chain(&mut t.notes)
                 .chain(t.checks.iter_mut().flat_map(|(name, why)| [name, why]))
             {
                 *text = fill(text, values);
@@ -430,6 +441,22 @@ impl Task {
         task
     }
 
+    /// The solution with its notes in this language.
+    #[must_use]
+    pub fn solution_in(&self, language: Language) -> String {
+        let ours = self.translation.get(language.code());
+        let mut notes = ours.into_iter().flat_map(|t| &t.notes);
+        let line = |line: &str| match is_note(line).then(|| notes.next()).flatten() {
+            Some(note) => format!("# {note}"),
+            None => line.to_owned(),
+        };
+        self.solution
+            .lines()
+            .map(line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// The words of the task in a language, or in English where it is missing.
     #[must_use]
     pub fn words(&self, language: Language) -> Translation {
@@ -447,6 +474,7 @@ impl Task {
                     .iter()
                     .map(|c| (c.name.clone(), c.why.clone()))
                     .collect(),
+                notes: Vec::new(),
             })
     }
 }

@@ -109,6 +109,14 @@ impl Progress {
         record.peeked |= record.best < 100;
     }
 
+    /// Earlier versions counted every task of a practice exam as tried, also those nobody had
+    /// touched. What was only ever looked at when an exam ended is taken out again.
+    pub fn tidy(&mut self) {
+        let ends: Vec<u64> = self.exams.iter().map(|e| e.finished).collect();
+        self.tasks
+            .retain(|_, t| t.tries != 1 || t.best >= 100 || t.peeked || !ends.contains(&t.last));
+    }
+
     /// Solved, whether or not the solution was looked at.
     #[must_use]
     pub fn solved(&self, task: &str) -> bool {
@@ -180,6 +188,25 @@ mod tests {
         assert_eq!((p.tasks["a"].best, p.tasks["a"].tries), (100, 3));
         assert!(p.solved("a") && !p.solved("b"));
         assert!(!p.tasks["a"].peeked && p.tasks["b"].peeked);
+    }
+
+    #[test]
+    fn tasks_nobody_touched_in_an_exam_are_forgotten() {
+        let mut p = Progress::default();
+        for (task, percent, at) in [("untouched", 12, 9), ("solved", 100, 9), ("tried", 40, 5)] {
+            p.checked(task, percent, at);
+        }
+        p.exams.push(ExamRecord {
+            exam: "cka".into(),
+            seed: "x".into(),
+            finished: 9,
+            took: 1,
+            percent: 6,
+            passed: false,
+            domains: BTreeMap::new(),
+        });
+        p.tidy();
+        assert_eq!(p.tasks.keys().collect::<Vec<_>>(), ["solved", "tried"]);
     }
 
     #[test]

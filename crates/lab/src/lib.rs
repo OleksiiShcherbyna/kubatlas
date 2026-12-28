@@ -142,11 +142,24 @@ impl<H: Host> Lab<H> {
     /// # Errors
     /// The machine cannot be made, or Kubernetes does not come up.
     pub fn up(&self, tell: &mut dyn FnMut(Step)) -> Result<()> {
+        let mut gathered = None;
         match self.host.state()? {
             State::Absent => {
                 tell(Step::Machine);
                 let image = self.supply.as_ref().and_then(|s| s.file(Supply::UBUNTU));
-                self.host.create(image.as_deref())?;
+                if self.supply.is_none() {
+                    // Kubernetes comes while the machine is being made. What cannot be had like
+                    // that the machine gets by itself.
+                    let made = std::thread::scope(|scope| {
+                        let files = scope.spawn(|| self.host.gather());
+                        let made = self.host.create(image.as_deref());
+                        gathered = files.join().ok().flatten();
+                        made
+                    });
+                    made?;
+                } else {
+                    self.host.create(image.as_deref())?;
+                }
             }
             State::Stopped => {
                 tell(Step::Machine);
@@ -156,7 +169,7 @@ impl<H: Host> Lab<H> {
             State::Running => self.check_ours()?,
         }
         tell(Step::Kubernetes);
-        self.install()?;
+        self.install(self.supply.as_ref().or(gathered.as_ref()))?;
         tell(Step::Settling);
         self.settle()?;
         tell(Step::Ready);
@@ -215,6 +228,23 @@ impl<H: Host> Lab<H> {
             self.add(setup, cleanup)?;
         }
         Ok(())
+    }
+
+    /// Deletes namespaces, so that a setup that stopped halfway can begin anew.
+    ///
+    /// # Errors
+    /// They do not go.
+    pub fn forget(&self, namespaces: &[String]) -> Result<()> {
+        if namespaces.is_empty() {
+            return Ok(());
+        }
+        let names: Vec<String> = namespaces.iter().map(|n| cluster::quote(n)).collect();
+        let script = format!(
+            "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n\
+             kubectl delete namespace --ignore-not-found --timeout=100s {}",
+            names.join(" ")
+        );
+        self.must(&script, Duration::from_secs(120)).map(|_| ())
     }
 
     /// Prepares one more task beside those that are there.
@@ -314,13 +344,9 @@ mod tests {
                     ""
                 }
             };
-            let stdout = script.lines().map(|line| {
-                if line.contains("--- kubatlas ---") {
-                    "--- kubatlas ---\n".to_owned()
-                } else {
-                    format!("{}\n", part(line))
-                }
-            });
+            // Questions stand in brackets, one in a line.
+            let asked = script.lines().filter(|line| line.starts_with("( "));
+            let stdout = asked.map(|line| format!("{}\n--- kubatlas ---\n", part(line)));
             Ok(Output {
                 code: 0,
                 stdout: stdout.collect(),
@@ -374,11 +400,12 @@ mod tests {
         lab.prepare("echo setup", "rm -f 'a file'").unwrap();
         let seen = lab.host().seen.lock().unwrap();
         assert!(seen[0].starts_with("test -f"));
+        let first = &seen[1];
+        assert!(first.contains("bash /var/lib/kubatlas-cleanup"), "{first}");
         let clean = &seen[seen.len() - 3];
         assert!(clean.contains("kubectl delete") && clean.contains("'namespace/market'"));
         assert!(!clean.contains("kube-system"), "{clean}");
         // What the last task left is taken away first, what this one leaves is noted.
-        assert!(clean.find("kubatlas-cleanup") < clean.find("kubectl delete"));
         let noted = &seen[seen.len() - 2];
         assert!(noted.contains("rm -f") && noted.contains(">> /var/lib/kubatlas-cleanup"));
         assert_eq!(seen[seen.len() - 1], "echo setup");

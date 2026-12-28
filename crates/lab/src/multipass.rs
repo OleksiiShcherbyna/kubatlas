@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::cluster::{NODE, quote};
 use crate::run::run_with;
-use crate::{Error, Host, MARK, Output, Result, Shell, State, run};
+use crate::{Error, Host, MARK, Output, Result, Shell, State, Supply, run};
 
 /// What a new machine sets up by itself. The editors, `jq` and `tmux` are part of Ubuntu's image.
 fn first_start() -> String {
@@ -16,8 +16,25 @@ hostname: {NODE}
 write_files:
   - path: {MARK}
     content: Made by Kubatlas for practice.
+  # Nothing but the prompt when the terminal opens.
+  - path: /etc/skel/.hushlogin
+    content: \"\"
+package_update: false
+package_upgrade: false
+bootcmd:
+  # A machine for practice has no use for them, and they take the processor when it starts.
+  - systemctl mask --now snapd.service snapd.socket snapd.seeded.service unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer motd-news.timer man-db.timer 2>/dev/null || true
+runcmd:
+  - touch /home/ubuntu/.hushlogin
 "
     )
+}
+
+/// Half of the processor, but not more than four parts of it. It is only used while the cluster
+/// works.
+fn cores() -> usize {
+    let all = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+    (all / 2).clamp(2, 4)
 }
 
 /// Where a file waits on the machine until it is there whole.
@@ -157,7 +174,7 @@ impl Multipass {
                 "--name",
                 &self.name,
                 "--cpus",
-                "2",
+                &cores().to_string(),
                 "--memory",
                 "3G",
                 "--disk",
@@ -196,6 +213,10 @@ fn state_in(list: &str, name: &str) -> State {
 impl Host for Multipass {
     fn state(&self) -> Result<State> {
         Ok(state_in(&self.list()?, &self.name))
+    }
+
+    fn gather(&self) -> Option<Supply> {
+        Supply::gather()
     }
 
     fn noted(&self) -> bool {
@@ -241,7 +262,9 @@ impl Host for Multipass {
         // `exec` loses parts of a long input on some systems, `transfer` does not. It gets the
         // open file: where Multipass comes as a snap it may not look into every folder itself.
         // It cannot write as root, so the file is moved to its place afterwards.
-        let part = format!("{}:{PART}", self.name);
+        let name = Path::new(to).file_name().unwrap_or_default();
+        let waiting = format!("{PART}-{}", name.to_string_lossy());
+        let part = format!("{}:{waiting}", self.name);
         let out = run_with(
             &program(),
             &["transfer", "-", &part],
@@ -251,7 +274,7 @@ impl Host for Multipass {
         if out.code != 0 {
             return Err(Error::Failed(out.last_words()));
         }
-        let place = format!("mv {PART} {to} && chown root:root {to}", to = quote(to));
+        let place = format!("mv {waiting} {to} && chown root:root {to}", to = quote(to));
         let out = self.exec(&place, Duration::from_secs(5 * 60))?;
         if out.code == 0 {
             Ok(())

@@ -15,7 +15,6 @@ use crate::Outcome;
 
 const UBUNTU: &str = "https://cloud-images.ubuntu.com/releases/noble/release-20261213";
 const REGISTRY: &str = "https://registry-1.docker.io/v2";
-const MULTIPASS: &str = "https://github.com/canonical/multipass/releases/download/v1.17.2";
 /// What the finished tasks start.
 const IMAGES: [(&str, &str); 1] = [("library/busybox", "1.37")];
 
@@ -193,22 +192,19 @@ pub fn make(folder: &Path, only: Option<&str>) -> Outcome {
         let to = folder.join(Supply::UBUNTU);
         fetch(&format!("{UBUNTU}/{file}"), &to, &listed(&sums, &file)?)?;
         names.push(Supply::UBUNTU);
+        let [mac, windows] = Supply::INSTALLERS;
         let installer = match std::env::consts::OS {
-            "macos" => Some((
-                "multipass.pkg",
-                "multipass-1.17.2%2Bmac-Darwin.pkg",
-                "87bea28b67857eda23d61a5c5133dfd08da6bd082002d44585aa02bbb46dff0a",
-            )),
-            "windows" => Some((
-                "multipass.msi",
-                "multipass-1.17.2%2Bwin-win64.msi",
-                "f4e5e1c0055d3a8c87db14b28681a4980f131013c8ca6a751b28a4a956b0b837",
-            )),
+            "macos" => Some(mac),
+            "windows" => Some(windows),
             // On Linux it is one command of the system.
             _ => None,
         };
         if let Some((name, file, sum)) = installer {
-            fetch(&format!("{MULTIPASS}/{file}"), &folder.join(name), sum)?;
+            fetch(
+                &format!("{}/{file}", Supply::MULTIPASS),
+                &folder.join(name),
+                sum,
+            )?;
             names.push(name);
         }
     }

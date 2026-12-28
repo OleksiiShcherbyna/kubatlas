@@ -1,13 +1,13 @@
 //! The page with the settings.
 
-use iced::widget::{column, container, row, rule, toggler};
+use iced::widget::{column, row, toggler};
 use iced::{Center, Fill};
 use kubatlas_content::Language;
 
 use crate::app::{App, LabState, Message, Sure, Update};
 use crate::smooth::{self, meter};
-use crate::theme::{self, BODY, FAR, GAP, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
-use crate::view::{View, page, press, segments, small, strong, text};
+use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
+use crate::view::{View, loud, name_of, page, press, section, segments, small, strong, text};
 
 /// Where the source is.
 const HOME: &str = "https://github.com/OleksiiShcherbyna/kubatlas";
@@ -16,36 +16,29 @@ impl App {
     pub fn settings(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let content = column![
-            strong(w.settings, TITLE),
+            loud(w.settings, TITLE),
             self.section(w.look, self.look_settings()),
             self.section(w.practice, self.practice_settings()),
             self.section(w.lab, self.lab_settings()),
             self.section(w.version, self.version_settings()),
         ]
-        .spacing(FAR);
-        page(c, 760.0, content)
+        .spacing(ROOM);
+        page(c, 820.0, content)
     }
 
-    /// A heading and a card with one line for each setting.
+    /// A card with one line for each setting.
     fn section<'a>(&self, name: &'a str, lines: Vec<View<'a>>) -> View<'a> {
         let c = self.colors();
-        let mut list = column![];
-        for (i, line) in lines.into_iter().enumerate() {
-            if i > 0 {
-                list = list.push(rule::horizontal(1).style(theme::line(c)));
-            }
-            list = list.push(container(line).padding([GAP, ROOM]));
-        }
-        column![
-            strong(name, BODY),
-            container(list).width(Fill).style(theme::card(c))
-        ]
-        .spacing(NEAR)
-        .into()
+        section(c, name, column(lines).spacing(20))
     }
 
     /// What it is on the left, and what changes it on the right.
-    fn line<'a>(&self, name: &'a str, why: &'a str, control: impl Into<View<'a>>) -> View<'a> {
+    fn line<'a>(
+        &self,
+        name: impl iced::widget::text::IntoFragment<'a>,
+        why: &'a str,
+        control: impl Into<View<'a>>,
+    ) -> View<'a> {
         let c = self.colors();
         let mut words = column![text(name).size(BODY)].spacing(TIGHT).width(Fill);
         if !why.is_empty() {
@@ -76,18 +69,14 @@ impl App {
             return self.line(name, w.really, answers.spacing(NEAR));
         }
         let ask = possible.then_some(Message::Ask(Some(what)));
-        self.line(name, why, press(c, Look::Plain, w.delete, ask))
+        self.line(name, why, press(c, Look::Danger, w.delete, ask))
     }
 
     fn look_settings(&self) -> Vec<View<'_>> {
         let (c, w) = (self.colors(), self.words());
         let settings = &self.progress.settings;
         let language = Language::ALL.iter().position(|l| *l == self.language);
-        let languages = Language::ALL.map(|l| match l {
-            Language::English => ("English", Message::Language(l)),
-            Language::Ukrainian => ("Українська", Message::Language(l)),
-            Language::Russian => ("Русский", Message::Language(l)),
-        });
+        let languages = Language::ALL.map(|l| (name_of(l), Message::Language(l)));
         let day = [
             (w.day, Message::Theme(false)),
             (w.night, Message::Theme(true)),
@@ -123,13 +112,15 @@ impl App {
 
     fn lab_settings(&self) -> Vec<View<'_>> {
         let (c, w) = (self.colors(), self.words());
-        let (state, name, message) = match self.lab_state {
-            LabState::Unknown => ("…", w.lab_look, Some(Message::LabLook)),
-            LabState::Missing => (w.lab_missing, w.lab_get, Some(Message::LabInstall)),
-            LabState::Absent => (w.lab_none, w.lab_make, Some(Message::LabUp)),
-            LabState::Stopped => (w.lab_off, w.lab_start, Some(Message::LabUp)),
-            LabState::Running => (w.lab_on, w.lab_stop, Some(Message::LabStop)),
-            LabState::Busy(_) => (w.lab_busy, w.lab_make, None),
+        let state = format!("{}: {}", w.lab, self.lab_words().1);
+        let (name, message) = match self.lab_state {
+            LabState::Unknown => (w.lab_look, Some(Message::LabLook)),
+            LabState::Missing => (w.lab_get, Some(Message::LabInstall)),
+            LabState::Absent => (w.lab_make, Some(Message::LabUp)),
+            LabState::Stopped => (w.lab_start, Some(Message::LabUp)),
+            LabState::Running => (w.lab_stop, Some(Message::LabStop)),
+            LabState::Busy(_) => (w.lab_make, None),
+            LabState::Leaving | LabState::Going => (w.lab_start, None),
         };
         let message = message.filter(|_| !self.busy && !self.installing);
         let files = if self.lab_inside() {
@@ -139,6 +130,7 @@ impl App {
         };
         let there = matches!(self.lab_state, LabState::Stopped | LabState::Running);
         vec![
+            small(w.lab_why, c.soft).into(),
             self.line(state, files, press(c, Look::Plain, name, message)),
             self.dangerous(
                 w.delete_lab,

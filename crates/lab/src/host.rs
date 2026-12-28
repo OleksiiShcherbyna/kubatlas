@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::{Output, Result, State};
+use crate::{Output, Result, State, Supply};
 
 /// A machine the lab can be made on.
 pub trait Host: Send + Sync {
@@ -35,6 +35,10 @@ pub trait Host: Send + Sync {
     /// Whether it is known on this side that Kubatlas made it, without asking the machine.
     fn noted(&self) -> bool {
         false
+    }
+    /// Fetches the files for a new one to this computer, while it is being made.
+    fn gather(&self) -> Option<Supply> {
+        None
     }
     /// How long to wait before a silent machine is asked again.
     fn pause(&self) -> Duration {

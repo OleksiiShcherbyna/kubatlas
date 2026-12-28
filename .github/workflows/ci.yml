@@ -91,6 +91,7 @@ jobs:
           sudo iptables -I FORWARD -j DROP
           ~/.local/bin/kubatlas-cli up > up.log 2>&1 || { cat up.log; echo "::error title=up::$(tail -c 1500 up.log | tr '\n' ' ')"; exit 1; }
           multipass list
+          echo "::notice title=up::$(tr '\n' ' ' < up.log)"
       # Deleted, half deleted, switched off: the lab can always be made again under its name.
       - run: |
           lab() { ~/.local/bin/kubatlas-cli "$@" > lab.log 2>&1 || { echo "::error title=lab $*::$(tail -c 1500 lab.log | tr '\n' ' ')"; exit 1; }; }
@@ -104,7 +105,11 @@ jobs:
           rm -f ~/.local/share/kubatlas/made-kubatlas
           multipass delete kubatlas
           lab up
+          echo "::notice title=anew::$(tr '\n' ' ' < lab.log)"
           lab down
           lab up
-          lab start cka-quiet-storefront
+          echo "::notice title=again::$(tr '\n' ' ' < lab.log)"
+          a=$(date +%s); lab start cka-quiet-storefront; b=$(date +%s)
+          ~/.local/bin/kubatlas-cli check cka-quiet-storefront || true
+          echo "::notice title=task::start $((b-a)) s, check $(($(date +%s)-b)) s"
       - run: ~/.local/bin/kubatlas-cli verify cka-

@@ -20,7 +20,7 @@ const DOWNLOAD: &str = "/var/lib/kubatlas-download";
 const CLEANUP: &str = "/var/lib/kubatlas-cleanup";
 /// Images that Kubernetes takes in at its start.
 const IMAGES: &str = "/var/lib/rancher/k3s/agent/images";
-const RELEASES: &str = "https://github.com/k3s-io/k3s/releases/download";
+pub(crate) const RELEASES: &str = "https://github.com/k3s-io/k3s/releases/download";
 /// What a new cluster runs and a task may need at once.
 const SYSTEM: [&str; 4] = [
     "coredns",
@@ -113,6 +113,12 @@ const KEEP_KINDS: [&str; 12] = [
     "nodemetrics",
 ];
 
+/// Asks for the kinds of things without a namespace and for those with one.
+const KINDS: [&str; 2] = [
+    "kubectl api-resources --namespaced=false --verbs=list,delete -o name",
+    "kubectl api-resources --namespaced=true --verbs=list,delete -o name",
+];
+
 /// Separates the answers of several commands that went over in one go.
 const NEXT: &str = "--- kubatlas ---";
 
@@ -135,7 +141,7 @@ fn build_for(machine: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The checksum of a file in a list as `sha256sum` writes it.
-fn sum_of<'a>(list: &'a str, file: &str) -> Option<&'a str> {
+pub(crate) fn sum_of<'a>(list: &'a str, file: &str) -> Option<&'a str> {
     list.lines().find_map(|line| {
         let (sum, name) = line.split_once(' ')?;
         (name.trim_start_matches([' ', '*']) == file).then_some(sum)
@@ -287,11 +293,22 @@ impl<H: Host> Lab<H> {
 
     /// Asks several things in one go. A question without an answer gives an empty one.
     fn ask<const N: usize>(&self, questions: [&str; N]) -> Result<[String; N]> {
-        let mut script = format!("export KUBECONFIG={KUBECONFIG}\n");
-        for question in questions {
-            script.push_str(&format!("{question} 2>/dev/null\necho; echo '{NEXT}'\n"));
+        self.ask_after("", questions)
+    }
+
+    /// The same, but this is done first. The questions themselves are asked side by side.
+    fn ask_after<const N: usize>(&self, first: &str, questions: [&str; N]) -> Result<[String; N]> {
+        let mut script = format!(
+            "export KUBECONFIG={KUBECONFIG}\n{first}\nd=$(mktemp -d)\ntrap 'rm -rf \"$d\"' EXIT\n"
+        );
+        for (i, question) in questions.iter().enumerate() {
+            script.push_str(&format!("( {question} ) >$d/{i} 2>/dev/null &\n"));
         }
-        let out = self.must(&script, Duration::from_secs(60))?;
+        script.push_str("wait\n");
+        for i in 0..N {
+            script.push_str(&format!("cat $d/{i}; echo; echo '{NEXT}'\n"));
+        }
+        let out = self.must(&script, Duration::from_secs(180))?;
         let mut answers = out.split(NEXT).map(|a| a.trim().to_owned());
         Ok(std::array::from_fn(|_| answers.next().unwrap_or_default()))
     }
@@ -300,6 +317,32 @@ impl<H: Host> Lab<H> {
     fn bring(&self, from: &Path, name: &str, to: &str, sums: &str) -> Result<()> {
         self.host().put(from, to)?;
         self.check_sum(to, name, sums)
+    }
+
+    /// Copies Kubernetes and its images, side by side.
+    fn bring_all(&self, supply: &Supply) -> Result<()> {
+        let k3s = supply
+            .file(Supply::K3S)
+            .ok_or(Error::Failed("no k3s".into()))?;
+        let sums = supply.sums();
+        let mut all = vec![(k3s, Supply::K3S, format!("{DOWNLOAD}/k3s"))];
+        for name in [Supply::SYSTEM, Supply::TASKS] {
+            if let Some(images) = supply.file(name) {
+                // Kubernetes takes in what lies in this folder when it starts.
+                all.push((images, name, format!("{IMAGES}/{name}")));
+            }
+        }
+        std::thread::scope(|scope| {
+            let sums = &sums;
+            let ways: Vec<_> = all
+                .iter()
+                .map(|(from, name, to)| scope.spawn(move || self.bring(from, name, to, sums)))
+                .collect();
+            ways.into_iter().try_for_each(|way| {
+                way.join()
+                    .unwrap_or_else(|_| Err(Error::Failed("the copy broke off".into())))
+            })
+        })
     }
 
     /// Removes a file on the machine that is not what the list of checksums says.
@@ -313,7 +356,7 @@ impl<H: Host> Lab<H> {
     }
 
     /// Installs Kubernetes, or another version of it, and starts it.
-    pub(crate) fn install(&self) -> Result<()> {
+    pub(crate) fn install(&self, supply: Option<&Supply>) -> Result<()> {
         let [version, machine] = self.ask(["k3s --version", "uname -m"])?;
         if !version.contains(K3S) {
             let (file, sums) = build_for(&machine)
@@ -322,24 +365,7 @@ impl<H: Host> Lab<H> {
                 &[format!("mkdir -p {DOWNLOAD} {IMAGES}")],
                 Duration::from_secs(20),
             )?;
-            let brought = self
-                .supply
-                .as_ref()
-                .and_then(|s| Some((s, s.file(Supply::K3S)?)));
-            if let Some((supply, k3s)) = brought {
-                self.bring(
-                    &k3s,
-                    Supply::K3S,
-                    &format!("{DOWNLOAD}/k3s"),
-                    &supply.sums(),
-                )?;
-                for name in [Supply::SYSTEM, Supply::TASKS] {
-                    if let Some(images) = supply.file(name) {
-                        // Kubernetes takes in what lies in this folder when it starts.
-                        self.bring(&images, name, &format!("{IMAGES}/{name}"), &supply.sums())?;
-                    }
-                }
-            } else {
+            if !supply.is_some_and(|s| self.bring_all(s).is_ok()) {
                 let from = format!("{RELEASES}/{}", K3S.replace('+', "%2B"));
                 let get = "curl -fsSL --retry 5 --retry-all-errors";
                 let sums =
@@ -436,13 +462,15 @@ impl<H: Host> Lab<H> {
 
     /// What is in the cluster, and the taints of the node.
     fn inventory(&self) -> Result<(Inventory, String)> {
-        let [cluster, namespaced] = self.ask([
-            "kubectl api-resources --namespaced=false --verbs=list,delete -o name",
-            "kubectl api-resources --namespaced=true --verbs=list,delete -o name",
-        ])?;
+        let [cluster, namespaced] = self.ask(KINDS)?;
+        self.inventory_of(&cluster, &namespaced)
+    }
+
+    /// The same, when the kinds are known: those without a namespace and those with one.
+    fn inventory_of(&self, cluster: &str, namespaced: &str) -> Result<(Inventory, String)> {
         let [cluster, default, taints] = self.ask([
-            &format!("kubectl get {} -o name", quote(&kinds(&cluster))),
-            &format!("kubectl get {} -n default -o name", quote(&kinds(&namespaced))),
+            &format!("kubectl get {} -o name", quote(&kinds(cluster))),
+            &format!("kubectl get {} -n default -o name", quote(&kinds(namespaced))),
             &format!(
                 r#"kubectl get node {NODE} -o jsonpath='{{range .spec.taints[*]}}{{.key}}{{"\n"}}{{end}}'"#
             ),
@@ -465,19 +493,20 @@ impl<H: Host> Lab<H> {
 
     /// Takes away everything that was not there when the lab was new.
     pub(crate) fn clean(&self) -> Result<()> {
-        let [known] = self.ask([&format!("cat {BASELINE}")])?;
+        // Before anything is counted, for it takes away some of what would be counted. A failure
+        // there must not keep the rest from being cleaned.
+        let tasks = format!(
+            "if [ -f {CLEANUP} ] && [ -s {BASELINE} ]; then \
+             timeout 100 bash {CLEANUP} >/dev/null 2>&1 || true; rm -f {CLEANUP}; fi"
+        );
+        let [known, cluster, namespaced] =
+            self.ask_after(&tasks, [&format!("cat {BASELINE}"), KINDS[0], KINDS[1]])?;
         let first = Inventory::from_text(&known);
         // Without the list a reset would delete the cluster itself.
         if !first.cluster.contains("namespace/kube-system") {
             return Err(Error::Failed("no record of the new cluster".into()));
         }
-        // Before anything is counted, for it takes away some of what would be counted. A failure
-        // there must not keep the rest from being cleaned.
-        let tasks = format!(
-            "if [ -f {CLEANUP} ]; then bash {CLEANUP} >/dev/null 2>&1 || true; rm -f {CLEANUP}; fi"
-        );
-        self.commands(&[tasks], Duration::from_secs(120))?;
-        let (now, taints) = self.inventory()?;
+        let (now, taints) = self.inventory_of(&cluster, &namespaced)?;
         let mut commands = removal(&first, &now);
         commands.extend(node_repair(&taints));
         commands.push("mkdir -p /opt/course".into());

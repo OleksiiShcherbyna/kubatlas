@@ -18,7 +18,7 @@ fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, p
     // What pops up is already there.
     crate::smooth::keep_still(true);
     let settings = iced::Settings {
-        default_font: crate::FONT,
+        default_font: crate::ONEST,
         ..iced::Settings::default()
     };
     let mut ui = iced_test::Simulator::with_size(settings, size, view);
@@ -34,7 +34,7 @@ fn page(app: &mut App, name: &str) {
     shoot(
         app.view(),
         &crate::theme::theme(app.dark),
-        Size::new(1360.0, 860.0),
+        Size::new(1400.0, 880.0),
         &path,
     );
 }
@@ -137,6 +137,8 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.page = Page::Task;
         let work = app.work.as_mut().expect("just opened");
         work.stage = Stage::Working;
+        work.began = Some(100);
+        app.now = 243;
         page(&mut app, &name("task"));
         sizes(&mut app, &name("task"));
 
@@ -168,6 +170,24 @@ fn pictures(code: &str, language: Language, dark: bool) {
         sizes(&mut app, &name("result"));
 
         let work = app.work.as_mut().expect("just opened");
+        work.stage = Stage::Checking;
+        page(&mut app, &name("looking"));
+        let work = app.work.as_mut().expect("just opened");
+        work.stage = Stage::Working;
+        work.before.clone_from(&work.report);
+        page(&mut app, &name("untouched"));
+        let work = app.work.as_mut().expect("just opened");
+        work.report = None;
+        work.tab = Tab::Solution;
+        work.solution_shown = true;
+        page(&mut app, &name("solution"));
+        sizes(&mut app, &name("solution"));
+        app.lab_card = true;
+        page(&mut app, &name("cluster"));
+        app.lab_card = false;
+        let work = app.work.as_mut().expect("just opened");
+        work.stage = Stage::Fresh;
+        work.began = None;
         work.tab = Tab::Hints;
         work.hints = 2;
         app.lab_state = LabState::Absent;
@@ -281,9 +301,9 @@ fn speed() {
     crate::smooth::keep_still(true);
     use iced::advanced::renderer::Headless;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
-    let made = iced::Renderer::new(crate::FONT, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
-    let size = Size::new(1360.0, 860.0);
+    let size = Size::new(1400.0, 880.0);
     let mut pages = |app: &mut App, name: &str| {
         app.frame = Instant::now() + Duration::from_secs(5);
         let mut cache = Cache::default();
@@ -313,66 +333,48 @@ fn speed() {
     pages(&mut app, "task");
 }
 
-/// The practice page with hands on it: a part is closed and opened, and one level is chosen.
-#[test]
-fn a_part_folds_and_a_level_is_chosen() {
+fn found(app: &App, title: &str) -> bool {
+    let size = Size::new(1400.0, 6000.0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+    ui.find(title).is_ok()
+}
+
+fn click(app: &App, title: &str) -> Message {
+    let size = Size::new(1400.0, 6000.0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+    ui.click(title).unwrap_or_else(|_| panic!("{title}"));
+    ui.into_messages().next().expect("a message")
+}
+
+fn fresh() -> App {
     crate::load_font();
     crate::smooth::keep_still(false);
     let mut app = App::with(Library::built_in().expect("tasks"));
     app.frame = Instant::now() + Duration::from_secs(5);
-    let size = Size::new(1360.0, 3000.0);
-    let first = "An auditor comes to visit";
-    let part = "25% of the exam";
-    let fold = {
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        ui.find(first).expect("it is open at first");
-        ui.click(part).expect("the heading");
-        ui.into_messages().next().expect("a message")
-    };
-    drop(app.update(fold.clone()));
-    {
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        assert!(ui.find(first).is_err(), "it is closed");
-    }
-    drop(app.update(fold));
-    let easy = {
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        ui.find(first).expect("it is open again");
-        ui.click("Easy").expect("the level");
-        ui.into_messages().next().expect("a message")
-    };
-    drop(app.update(easy));
-    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-    assert!(ui.find(first).is_err(), "this one is not easy");
+    app
 }
 
-/// A piece of the map shows its part alone, and a search looks through the titles.
+/// A topic is shown alone, a level is chosen, and a search looks through the titles.
 #[test]
-fn the_map_and_the_search_narrow_the_list() {
-    crate::load_font();
-    let mut app = App::with(Library::built_in().expect("tasks"));
-    app.frame = Instant::now() + Duration::from_secs(5);
-    let shown = |app: &App, title: &str| {
-        let size = Size::new(1360.0, 6000.0);
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        ui.find(title).is_ok()
-    };
+fn topics_levels_and_the_search_narrow_the_list() {
+    let mut app = fresh();
     let (audit, shop) = (
         "An auditor comes to visit",
         "The storefront nobody can reach",
     );
-    assert!(shown(&app, audit) && shown(&app, shop));
-    let press = {
-        let size = Size::new(1360.0, 6000.0);
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        ui.click("30%").expect("the piece of the map");
-        ui.into_messages().next().expect("a message")
-    };
-    drop(app.update(press.clone()));
-    assert!(!shown(&app, audit) && shown(&app, shop));
-    drop(app.update(press));
+    assert!(found(&app, audit) && found(&app, shop));
+    let topic = click(&app, "30%");
+    drop(app.update(topic.clone()));
+    assert!(!found(&app, audit) && found(&app, shop));
+    drop(app.update(topic));
+    assert!(found(&app, audit), "pressed once more, all are back");
+    let easy = click(&app, "Easy");
+    drop(app.update(easy));
+    assert!(!found(&app, audit), "this one is not easy");
+    let all = click(&app, "All");
+    drop(app.update(all));
     drop(app.update(Message::Find(" AUDITOR comes".into())));
-    assert!(shown(&app, audit) && !shown(&app, shop));
+    assert!(found(&app, audit) && !found(&app, shop));
     drop(app.update(Message::Exam("ckad".into())));
     assert!(
         app.find.is_empty(),
@@ -380,49 +382,18 @@ fn the_map_and_the_search_narrow_the_list() {
     );
 }
 
-/// What is under a heading that is closed moves up in many small steps and then stops.
+/// Start works however far the cluster is, and says what comes first.
 #[test]
-fn a_list_folds_softly() {
-    use iced::advanced::widget::operation::{self, Operation};
-    use iced::advanced::{clipboard, renderer::Headless};
-    use iced::{Event, mouse, window};
-    use iced_test::runtime::user_interface::{Cache, UserInterface};
-    use iced_test::selector::Selector;
-    crate::load_font();
-    crate::smooth::keep_still(false);
-    let made = iced::Renderer::new(crate::FONT, 16.0.into(), None);
-    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
-    let start = Instant::now();
-    let mut cache = Cache::default();
-    let mut places = Vec::new();
-    for ms in (0..400).step_by(16) {
-        let rows = iced::widget::column![iced::widget::space().height(200)];
-        let open = ms == 0;
-        let list =
-            iced::widget::column![crate::smooth::fold(open, rows), crate::view::text("below")];
-        let view: Element<'_, Message> = list.into();
-        let mut ui = UserInterface::build(view, Size::new(300.0, 600.0), cache, &mut renderer);
-        let frame = Event::Window(window::Event::RedrawRequested(
-            start + Duration::from_millis(ms),
-        ));
-        drop(ui.update(
-            &[frame],
-            mouse::Cursor::Unavailable,
-            &mut renderer,
-            &mut clipboard::Null,
-            &mut Vec::new(),
-        ));
-        let mut find = Selector::find("below");
-        ui.operate(&renderer, &mut operation::black_box(&mut find));
-        let operation::Outcome::Some(Some(found)) = find.finish() else {
-            panic!("the text is gone");
-        };
-        places.push(iced_test::selector::Bounded::bounds(&found).y);
-        cache = ui.into_cache();
+fn one_button_starts_a_task_in_every_state() {
+    let mut app = fresh();
+    drop(app.update(Message::Open("cka-quiet-storefront".into())));
+    for state in [
+        LabState::Missing,
+        LabState::Absent,
+        LabState::Stopped,
+        LabState::Running,
+    ] {
+        app.lab_state = state;
+        assert!(matches!(click(&app, "Start"), Message::Start), "{state:?}");
     }
-    assert_eq!(places.first(), Some(&200.0));
-    assert_eq!(places.last(), Some(&0.0));
-    assert!(places.windows(2).all(|two| two[1] <= two[0]), "{places:?}");
-    let between = places.iter().filter(|y| **y > 0.0 && **y < 200.0);
-    assert!(between.count() >= 8, "{places:?}");
 }

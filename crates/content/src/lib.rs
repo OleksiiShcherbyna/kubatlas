@@ -13,7 +13,7 @@ pub use curriculum::{Competency, Curriculum, Domain, Exam, ExamKind};
 pub use library::{Library, Problem};
 pub use params::{Param, Seed, Values, fill};
 pub use task::{
-    Check, Choice, Doc, Kind, Language, Level, Matcher, Rule, Source, Task, Translation,
+    Check, Choice, Doc, Kind, Language, Level, Matcher, Rule, Source, Task, Translation, is_note,
 };
 
 /// What can go wrong while reading tasks.

@@ -19,8 +19,6 @@ use crate::theme::{self, Colors, Look, Paint};
 
 /// How long a colour or a mark is on its way.
 const QUICK: Duration = Duration::from_millis(170);
-/// How long something folds.
-const FOLDING: Duration = Duration::from_millis(240);
 /// How long a bar grows.
 const CALM: Duration = Duration::from_millis(550);
 
@@ -83,6 +81,7 @@ impl Between for Paint {
             back: self.back.between(to.back, t),
             text: self.text.between(to.text, t),
             edge: self.edge.between(to.edge, t),
+            lift: self.lift.between(to.lift, t),
         }
     }
 }
@@ -170,6 +169,7 @@ pub struct Press<'a, Message> {
     message: Option<Message>,
     padding: Padding,
     width: Length,
+    height: Length,
     radius: f32,
 }
 
@@ -190,9 +190,10 @@ pub fn press<'a, Message>(
         colors,
         look,
         message: None,
-        padding: Padding::from([9, 16]),
+        padding: Padding::from([10, 18]),
         width: Length::Shrink,
-        radius: theme::RADIUS,
+        height: Length::Shrink,
+        radius: theme::ROUND,
     }
 }
 
@@ -204,6 +205,11 @@ impl<Message> Press<'_, Message> {
 
     pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
         self.padding = padding.into();
+        self
+    }
+
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.height = height.into();
         self
     }
 
@@ -241,7 +247,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(self.width, Length::Shrink)
+        Size::new(self.width, self.height)
     }
 
     fn layout(
@@ -250,7 +256,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::padded(limits, self.width, Length::Shrink, self.padding, |limits| {
+        layout::padded(limits, self.width, self.height, self.padding, |limits| {
             let content = self.content.as_widget_mut();
             content.layout(&mut tree.children[0], renderer, limits)
         })
@@ -358,7 +364,24 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
             width: if paint.edge.a > 0.0 { 1.0 } else { 0.0 },
             radius: border::radius(self.radius),
         };
-        fill(renderer, layout.bounds(), paint.back, edge);
+        let shadow = self.colors.shadow;
+        let quad = renderer::Quad {
+            bounds: layout.bounds(),
+            border: edge,
+            shadow: iced::Shadow {
+                color: shadow.scale_alpha(if self.look == Look::Card {
+                    0.45 + 0.55 * paint.lift
+                } else {
+                    paint.lift
+                }),
+                offset: Vector::new(0.0, 2.0 + 6.0 * paint.lift),
+                blur_radius: 12.0 + 14.0 * paint.lift,
+            },
+            ..renderer::Quad::default()
+        };
+        if paint.back.a > 0.0 || paint.edge.a > 0.0 {
+            renderer.fill_quad(quad, Background::Color(paint.back));
+        }
         if let Some(inner) = layout.children().next() {
             let style = renderer::Style {
                 text_color: paint.text,
@@ -401,10 +424,12 @@ impl<'a, Message: Clone + 'a> From<Press<'a, Message>> for Element<'a, Message> 
 /// What shows which one is chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// A block behind it.
-    Block,
-    /// A line under it.
-    Line,
+    /// A light pill in a hollow.
+    Pill,
+    /// A pill in the colour of the text, with the words cut out of it.
+    Page,
+    /// A soft field behind a line of a list.
+    Field,
 }
 
 /// A row or a column in which a mark glides to the chosen one.
@@ -532,19 +557,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
             glide.get(place) + Vector::new(corner.x, corner.y)
         });
         let c = self.colors;
-        match (place, self.mark) {
-            (Some(place), Mark::Block) => {
-                fill(renderer, place, c.raised, border::rounded(theme::RADIUS));
-            }
-            (Some(place), Mark::Line) => {
-                let line = Rectangle {
-                    y: place.y + place.height - 2.0,
-                    height: 2.0,
-                    ..place
-                };
-                fill(renderer, line, c.hue.bar, Border::default());
-            }
-            (None, _) => {}
+        if let Some(place) = place {
+            let (back, radius) = match self.mark {
+                Mark::Pill => (c.panel, theme::ROUND),
+                Mark::Page => (c.text, theme::ROUND),
+                Mark::Field => (c.hue.wash, theme::RADIUS),
+            };
+            fill(renderer, place, back, border::rounded(radius));
         }
         let content = self.content.as_widget();
         content.draw(
@@ -701,204 +720,157 @@ impl<'a, Message: 'a> From<Meter> for Element<'a, Message> {
     }
 }
 
-/// Something under a heading that opens and closes.
-pub struct Fold<'a, Message> {
-    content: Element<'a, Message>,
-    open: bool,
+/// A share as a ring that closes. What stands in it is put over it.
+pub struct Ring {
+    /// From 0 to 1; `None` turns, for work without a known end.
+    pub share: Option<f32>,
+    pub back: Color,
+    pub tone: Color,
+    pub thick: f32,
 }
 
-pub fn fold<'a, Message>(
-    open: bool,
-    content: impl Into<Element<'a, Message>>,
-) -> Fold<'a, Message> {
-    Fold {
-        content: content.into(),
-        open,
-    }
+#[derive(Debug, Default)]
+pub struct RingState {
+    share: Glide<f32>,
+    since: Option<Instant>,
+    turn: f32,
 }
 
-impl<Message> Fold<'_, Message> {
-    fn aim(&self) -> f32 {
-        f32::from(u8::from(self.open))
-    }
-}
-
-/// What is folded away is not under the pointer either.
-fn within(cursor: mouse::Cursor, bounds: Rectangle) -> mouse::Cursor {
-    if cursor.is_over(bounds) {
-        cursor
-    } else {
-        mouse::Cursor::Unavailable
-    }
-}
-
-impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<Glide<f32>>()
-    }
-
-    fn state(&self) -> tree::State {
-        tree::State::new(Glide::<f32>::default())
-    }
-
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> Size<Length> {
-        Size::new(self.content.as_widget().size().width, Length::Shrink)
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        let t = tree.state.downcast_ref::<Glide<f32>>().get(self.aim());
-        let content = self.content.as_widget_mut();
-        let inside = content.layout(&mut tree.children[0], renderer, limits);
-        let size = inside.size();
-        layout::Node::with_children(Size::new(size.width, size.height * t), vec![inside])
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        if let (true, Some(inner)) = (self.open, layout.children().next()) {
-            let content = self.content.as_widget_mut();
-            content.operate(&mut tree.children[0], inner, renderer, operation);
-        }
-    }
+impl<Message> canvas::Program<Message> for Ring {
+    type State = RingState;
 
     fn update(
-        &mut self,
-        tree: &mut Tree,
+        &self,
+        state: &mut RingState,
         event: &Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        let glide = tree.state.downcast_mut::<Glide<f32>>();
-        if let Some(at) = frame(event) {
-            let before = glide.get(self.aim());
-            if glide.step(self.aim(), at, FOLDING) {
-                shell.request_redraw();
-            }
-            if glide.get(before) != before {
-                shell.invalidate_layout();
-            }
-        }
-        if let (true, Some(inner)) = (glide.get(self.aim()) > 0.0, layout.children().next()) {
-            let content = self.content.as_widget_mut();
-            content.update(
-                &mut tree.children[0],
-                event,
-                inner,
-                within(cursor, layout.bounds()),
-                renderer,
-                clipboard,
-                shell,
-                viewport,
-            );
-        }
+        _: Rectangle,
+        _: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        let at = frame(event)?;
+        let moving = if let Some(share) = self.share {
+            // It closes from nothing when it comes.
+            state
+                .share
+                .now
+                .get_or_insert(if still() { share } else { 0.0 });
+            state.share.step(share, at, CALM)
+        } else {
+            let since = *state.since.get_or_insert(at);
+            state.turn = (at.saturating_duration_since(since).as_secs_f32() / 1.1).fract();
+            !still()
+        };
+        moving.then(canvas::Action::request_redraw)
     }
 
     fn draw(
         &self,
-        tree: &Tree,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        let t = tree.state.downcast_ref::<Glide<f32>>().get(self.aim());
-        let bounds = layout.bounds();
-        let (Some(inner), Some(seen)) = (layout.children().next(), bounds.intersection(viewport))
-        else {
-            return;
-        };
-        let content = self.content.as_widget();
-        let cursor = within(cursor, bounds);
-        let inside = |renderer: &mut Renderer| {
-            content.draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                inner,
-                cursor,
-                &seen,
-            );
-        };
-        if t >= 1.0 {
-            inside(renderer);
-        } else if t > 0.0 {
-            renderer.with_layer(seen, inside);
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
+        state: &RingState,
         renderer: &Renderer,
-    ) -> mouse::Interaction {
-        let Some(inner) = layout.children().next() else {
-            return mouse::Interaction::default();
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        let mut drawing = canvas::Frame::new(renderer, bounds.size());
+        let middle = drawing.center();
+        let radius = (bounds.width.min(bounds.height) - self.thick) / 2.0;
+        let line = |color| {
+            canvas::Stroke::default()
+                .with_width(self.thick)
+                .with_color(color)
+                .with_line_cap(canvas::LineCap::Round)
         };
-        let cursor = within(cursor, layout.bounds());
-        let content = self.content.as_widget();
-        content.mouse_interaction(&tree.children[0], inner, cursor, viewport, renderer)
-    }
-}
-
-impl<'a, Message: 'a> From<Fold<'a, Message>> for Element<'a, Message> {
-    fn from(fold: Fold<'a, Message>) -> Self {
-        Self::new(fold)
-    }
-}
-
-/// A piece of the map of an exam: a small square for each task, coloured when it is solved.
-pub struct Cells {
-    /// Of each one, in the order they are listed.
-    pub colors: Vec<Color>,
-    /// From 0 to 1 while they come, one after another.
-    pub shown: f32,
-}
-
-/// Between two squares.
-const SEAM: f32 = 3.0;
-
-/// The largest squares of which `count` have room there, and how many go in one line.
-fn fitting(count: usize, room: Size) -> (f32, usize) {
-    let mut side = 12.0;
-    loop {
-        let line = ((room.width + SEAM) / (side + SEAM)).max(1.0) as usize;
-        let lines = ((room.height + SEAM) / (side + SEAM)) as usize;
-        if line * lines >= count || side <= 2.0 {
-            return (side, line);
+        drawing.stroke(&canvas::Path::circle(middle, radius), line(self.back));
+        let (from, share) = match self.share {
+            Some(share) => (0.0, state.share.get(if still() { share } else { 0.0 })),
+            None => (state.turn, 0.28),
+        };
+        if share > 0.0 {
+            let start = from * TAU - FRAC_PI_2;
+            let arc = canvas::Path::new(|p| {
+                p.arc(canvas::path::Arc {
+                    center: middle,
+                    radius,
+                    start_angle: iced::Radians(start),
+                    end_angle: iced::Radians(start + TAU * share.min(0.9999)),
+                });
+            });
+            drawing.stroke(&arc, line(self.tone));
         }
-        side -= 0.5;
+        vec![drawing.into_geometry()]
     }
 }
 
-impl<Message> canvas::Program<Message> for Cells {
+/// The drawing on a cover: the wheel of a ship as a chart shows it, with seven spokes, larger than
+/// the cover and at its right edge.
+pub struct Wheel {
+    /// From 0 to 1 while the page comes: it turns into its place.
+    pub t: f32,
+    pub ink: Color,
+}
+
+impl<Message> canvas::Program<Message> for Wheel {
+    type State = ();
+
+    fn draw(
+        &self,
+        (): &(),
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        const SPOKES: usize = 7;
+        let mut drawing = canvas::Frame::new(renderer, bounds.size());
+        let size = bounds.height;
+        let middle = Point::new(bounds.width - size * 0.42, size * 0.62);
+        let turn = (1.0 - self.t) * 0.5 - std::f32::consts::FRAC_PI_2;
+        let at = |i: usize, by: f32| {
+            let a = turn + std::f32::consts::TAU * i as f32 / SPOKES as f32;
+            middle + Vector::new(a.cos() * by, a.sin() * by)
+        };
+        let line = |alpha: f32, width: f32| {
+            canvas::Stroke::default()
+                .with_width(width)
+                .with_color(self.ink.scale_alpha(alpha))
+                .with_line_join(canvas::LineJoin::Round)
+        };
+        for (n, by) in [0.3, 0.52, 0.76, 1.02, 1.3].into_iter().enumerate() {
+            let ring = canvas::Path::new(|p| {
+                p.move_to(at(0, size * by));
+                for i in 1..SPOKES {
+                    p.line_to(at(i, size * by));
+                }
+                p.close();
+            });
+            drawing.stroke(&ring, line(0.20 - 0.03 * n as f32, 1.5));
+            if n == 1 {
+                drawing.fill(&ring, self.ink.scale_alpha(0.05));
+            }
+        }
+        for i in 0..SPOKES {
+            let spoke = canvas::Path::line(at(i, size * 0.3), at(i, size * 1.3));
+            drawing.stroke(&spoke, line(0.10, 1.5));
+            drawing.fill(
+                &canvas::Path::circle(at(i, size * 0.76), 3.5),
+                self.ink.scale_alpha(0.28),
+            );
+        }
+        vec![drawing.into_geometry()]
+    }
+}
+
+/// The practice exams as columns, the oldest at the left, with a line at the pass mark.
+pub struct Columns {
+    /// Percent, and the colour of the column.
+    pub all: Vec<(f32, Color)>,
+    pub mark: f32,
+    pub line: Color,
+    pub back: Color,
+    pub t: f32,
+}
+
+impl<Message> canvas::Program<Message> for Columns {
     type State = ();
 
     fn draw(
@@ -910,19 +882,35 @@ impl<Message> canvas::Program<Message> for Cells {
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut drawing = canvas::Frame::new(renderer, bounds.size());
-        let all = self.colors.len();
-        let (side, line) = fitting(all, bounds.size());
-        for (i, color) in self.colors.iter().enumerate() {
-            let turn = 0.6 * i as f32 / all as f32;
-            let seen = ((self.shown - turn) / 0.4).clamp(0.0, 1.0);
-            let at = |n: usize| n as f32 * (side + SEAM);
-            let cell = canvas::Path::rounded_rectangle(
-                Point::new(at(i % line), at(i / line)),
-                Size::new(side, side),
-                border::radius(2),
+        let count = self.all.len().max(8) as f32;
+        let gap = 8.0;
+        let wide = ((bounds.width + gap) / count - gap).clamp(3.0, 44.0);
+        let round = border::radius((wide / 2.0).min(8.0));
+        for (i, (percent, tone)) in self.all.iter().enumerate() {
+            let x = i as f32 * (wide + gap);
+            let whole = Size::new(wide, bounds.height);
+            let track = canvas::Path::rounded_rectangle(Point::new(x, 0.0), whole, round);
+            drawing.fill(&track, self.back);
+            let high = (bounds.height * percent / 100.0 * self.t).max(6.0);
+            let column = canvas::Path::rounded_rectangle(
+                Point::new(x, bounds.height - high),
+                Size::new(wide, high),
+                round,
             );
-            drawing.fill(&cell, theme::with_alpha(*color, color.a * seen));
+            drawing.fill(&column, *tone);
         }
+        let y = bounds.height * (1.0 - self.mark / 100.0);
+        let dashes = canvas::Stroke {
+            line_dash: canvas::LineDash {
+                segments: &[5.0, 5.0],
+                offset: 0,
+            },
+            ..canvas::Stroke::default()
+                .with_width(1.5)
+                .with_color(self.line)
+        };
+        let line = canvas::Path::line(Point::new(0.0, y), Point::new(bounds.width, y));
+        drawing.stroke(&line, dashes);
         vec![drawing.into_geometry()]
     }
 }
@@ -1069,18 +1057,6 @@ impl<'a, Message: 'a> From<Arrive<'a, Message>> for Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_square_has_room() {
-        for count in [0, 1, 7, 33, 74] {
-            for width in [40.0, 90.0, 260.0] {
-                let (side, line) = fitting(count, Size::new(width, 57.0));
-                let lines = count.div_ceil(line) as f32;
-                assert!(lines * (side + SEAM) - SEAM <= 57.0, "{count} in {width}");
-                assert!(line as f32 * (side + SEAM) - SEAM <= width.max(side));
-            }
-        }
-    }
 
     #[test]
     fn the_first_value_is_simply_there_and_the_next_one_glides() {
