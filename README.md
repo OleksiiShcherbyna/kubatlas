@@ -1,55 +1,99 @@
+<div align="center">
+
+<img src="assets/icon-256.png" width="128" alt="">
+
 # Kubatlas
 
-Practice for the Kubernetes exams: CKA, CKAD, CKS, KCNA and KCSA. You work in a real cluster on your own computer, and Kubatlas checks whether what you did **works**.
+**Prepare for the Kubernetes exams in a real cluster on your own computer.**
 
-> **Early days.** The core and the first tasks are here; the window is being built. There is no release yet.
+CKA · CKAD · CKS · KCNA · KCSA
 
-## What makes it different
+[![CI](https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2a9d8f)](LICENSE)
+![Kubernetes 1.37](https://img.shields.io/badge/Kubernetes-1.37-2a9d8f)
+![Written in Rust](https://img.shields.io/badge/written%20in-Rust-2a9d8f)
 
-- **A real cluster.** Kubernetes 1.37, the version of the current exams, on a small Linux server of its own. Kubatlas never touches a cluster it did not make.
-- **Checks that look at the result.** A Service has to answer, a network policy has to block, an autoscaler has to know the load. Text in a file is not enough.
-- **Never the same twice.** Names and numbers change with every attempt, so you learn the idea and not the answer.
-- **A reason for every mistake.** What was expected, what was found, and where to look.
-- **Answers stay out of the lab.** Solutions and checks are never copied to the server you work on.
-- **The official curriculum.** Practice exams follow its domains and weights.
-- **Three languages:** English, Українська, Русский.
+English · Українська · Русский
+
+</div>
+
+![A task with the result of its check on the left and a terminal on the right](docs/pictures/check.png)
+
+Something is broken, and there is a terminal. You find out why, you mend it, and you press **Check**. Kubatlas does not compare your answer with a text: it asks the cluster whether things **work** now. If they do not, it says what it expected, what it found and where to look.
+
+## Why Kubatlas
+
+- **A real cluster, one button away.** Kubernetes 1.37 on a small Linux server of its own. Kubatlas never touches a cluster it did not make.
+- **Checks that look at the result.** The Service has to answer. The network policy has to block. The robot must not be able to read secrets any more.
+- **A new task every time.** Names and numbers change with each attempt, so you learn the idea and not the answer.
+- **Hints one at a time.** A question first, a direction next. The solution comes with an explanation of why it is right.
+- **Practice exams.** Drawn by the official weights of the domains, against the clock, without hints, with a score for each domain.
+- **Honest secrets.** Solutions and checks are never copied to the server you work on.
+- **Light on your computer.** One native program written in Rust. No browser, no Docker, no account. It draws only when something changes.
+
+| Every domain of the curriculum | Time runs as at the exam |
+|---|---|
+| ![The list of tasks by domain](docs/pictures/practice.png) | ![A practice exam](docs/pictures/sitting.png) |
+| **A score for each domain** | **Light colours, and three languages** |
+| ![The score of a practice exam](docs/pictures/score.png) | ![A task in Ukrainian in light colours](docs/pictures/light.png) |
+
+## Start
+
+> **Early days.** There is no release to download yet, so Kubatlas is built from its source. That is three lines.
+
+You need [Rust](https://rustup.rs) and [Multipass](https://canonical.com/multipass/install), which runs the server for the cluster. The lab takes 2 CPUs, 3 GB of memory and up to 15 GB of disk.
+
+```bash
+git clone https://github.com/OleksiiShcherbyna/kubatlas
+cd kubatlas
+cargo run --release -p kubatlas
+```
+
+Open a task, press **Make the lab** and wait a few minutes the first time. After that a task is ready in seconds.
 
 ## Tasks
 
 | | Now | |
 |---|---|---|
-| Written for Kubatlas | 8 | CKA, all five domains, in three languages, solved on a live cluster by every build |
-| Taken over, being rewritten | 375 | from kube-forge and KubeKosh; for practice only, never drawn for an exam |
+| Written for Kubatlas | 8 | CKA, all five domains, three languages. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| Taken over, being rewritten | 375 | From kube-forge and KubeKosh, for all five exams, in English. Tick “Also show tasks that are being rewritten”. They are for practice only and are never drawn for an exam. |
+
+Some tasks count for CKAD and CKS as well. More are on the way.
 
 Kubatlas has no questions from the real exams, and none are accepted: publishing them breaks the agreement every candidate signs.
 
-## Try it from the command line
+## From the command line
 
-You need [Rust](https://rustup.rs) and [Multipass](https://canonical.com/multipass/install). The lab takes 2 CPUs, 3 GB of memory and up to 15 GB of disk.
+Everything but the window works in a terminal too:
 
 ```bash
-git clone https://github.com/OleksiiShcherbyna/kubatlas && cd kubatlas
 alias kubatlas='cargo run -q -p kubatlas-cli --'
 
-kubatlas up                          # make the lab; the first time takes a few minutes
+kubatlas up                          # make the lab
 kubatlas start cka-quiet-storefront  # prepare a task
 kubatlas shell                       # work on it
 kubatlas check cka-quiet-storefront  # see how you did
 kubatlas down                        # switch the lab off
+kubatlas remove --yes                # delete the lab
 ```
 
 ## How it is built
 
 | Crate | What it does |
 |---|---|
-| `content` | the format of tasks, the curriculum, the values drawn for each attempt, the importers |
+| `app` | the window |
+| `content` | the format of tasks, the curriculum, the values drawn for each attempt |
 | `lab` | the server and the cluster on it |
 | `grader` | checks a solution, all checks in one round trip |
 | `exam` | draws a practice exam by the official weights, keeps the time, adds up the score |
 | `store` | progress and history |
 | `cli` | all of it from the command line |
 
-A task is one TOML file. [Look at one](content/tasks/cka/cka-quiet-storefront.toml), and run `kubatlas lint` after a change.
+The terminal is that of [Tessarum](https://github.com/OleksiiShcherbyna/tessarum).
+
+## Add a task
+
+A task is one TOML file. [Look at one](content/tasks/cka/cka-quiet-storefront.toml), change it, and run `kubatlas lint`, then `kubatlas verify` with its name. Good first steps: finish a task that is being rewritten, or correct a translation.
 
 ## Thanks
 

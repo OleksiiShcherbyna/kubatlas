@@ -1,0 +1,206 @@
+//! The pages as pictures, to look at by eye, for the README and for the icon.
+//!
+//! `PICTURES=/tmp/k cargo test -p kubatlas -- --ignored`
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use iced::{Element, Fill, Size, Theme};
+use kubatlas_content::{Language, Library, Seed};
+use kubatlas_grader::{Outcome, Report, Verdict};
+use kubatlas_lab::Shell;
+
+use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
+use crate::shell::Terminal;
+
+fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, path: &Path) {
+    crate::load_font();
+    let settings = iced::Settings {
+        default_font: crate::FONT,
+        ..iced::Settings::default()
+    };
+    let mut ui = iced_test::Simulator::with_size(settings, size, view);
+    let shot = ui.snapshot(theme).expect("draw");
+    assert!(shot.matches_image(path).expect("write"));
+}
+
+fn page(app: &mut App, name: &str) {
+    // Everything has arrived.
+    app.frame = Instant::now() + Duration::from_secs(5);
+    let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    let path = Path::new(&out).join(name);
+    shoot(app.view(), &app.theme(), Size::new(1360.0, 860.0), &path);
+}
+
+fn with_terminal(app: &mut App) {
+    app.lab_state = LabState::Running;
+    let script = r##"
+p() { printf '\033[32mubuntu@controlplane\033[0m:\033[34m~\033[0m$ %s\n' "$1"; }
+p 'k -n bazaar get pods --show-labels'
+printf 'NAME                       READY   STATUS    RESTARTS   AGE   LABELS\n'
+printf 'counter-6d8f7c9b54-4kqzt   1/1     Running   0          2m    app=counter,tier=web\n'
+printf 'counter-6d8f7c9b54-xw9rp   1/1     Running   0          2m    app=counter,tier=web\n'
+p 'k -n bazaar get endpointslices'
+printf 'NAME            ADDRESSTYPE   PORTS     ENDPOINTS   AGE\n'
+printf 'counter-7hk2d   IPv4          \033[33m<unset>\033[0m   \033[33m<unset>\033[0m     2m\n'
+p 'k -n bazaar describe service counter | grep Selector'
+printf 'Selector:          app=counter,tier=\033[31mfrontend\033[0m\n'
+p 'k -n bazaar edit service counter'
+printf 'service/counter edited\n'
+printf '\033[32mubuntu@controlplane\033[0m:\033[34m~\033[0m$ '
+sleep 30"##;
+    let shell = Shell {
+        program: "sh".into(),
+        args: vec!["-c".into(), script.into()],
+    };
+    let mut terminal = Terminal::open(1, shell).expect("a shell");
+    drop(
+        terminal.update(crate::shell::Message::Event(term_ui::Message::Resize {
+            cols: 90,
+            rows: 42,
+        })),
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    drop(terminal.update(crate::shell::Message::Redraw(1)));
+    app.terminal = Some(terminal);
+}
+
+/// One test for each language, so that they are drawn side by side.
+#[test]
+#[ignore = "writes files; run by hand"]
+fn english() {
+    pictures(Language::English, true);
+}
+
+#[test]
+#[ignore = "writes files; run by hand"]
+fn ukrainian() {
+    pictures(Language::Ukrainian, false);
+}
+
+#[test]
+#[ignore = "writes files; run by hand"]
+fn russian() {
+    pictures(Language::Russian, true);
+}
+
+fn pictures(language: Language, dark: bool) {
+    let library = Library::built_in().expect("tasks");
+    let seed = Seed("atlas".into());
+    let storefront = library
+        .get("cka-quiet-storefront")
+        .expect("the task")
+        .clone();
+    let mut app = App::with(library);
+    {
+        let name = |what: &str| format!("{}-{what}.png", language.code());
+        app.language = language;
+        app.dark = dark;
+        app.exam = "cka".into();
+        app.progress.checked("cka-friday-release", 100, 1);
+        app.progress.checked("cka-crowded-team", 60, 1);
+        app.page = Page::Practice;
+        app.lab_state = LabState::Running;
+        page(&mut app, &name("practice"));
+
+        with_terminal(&mut app);
+        app.work = Some(Work::new(&storefront, &seed, language));
+        app.page = Page::Task;
+        let work = app.work.as_mut().expect("just opened");
+        work.stage = Stage::Working;
+        page(&mut app, &name("task"));
+
+        let work = app.work.as_mut().expect("just opened");
+        let verdicts = [
+            Verdict::Passed,
+            Verdict::Failed {
+                wanted: "an answer with \"Welcome to the shop\"".into(),
+                found: "curl: (7) Failed to connect to 10.43.71.8 port 8000".into(),
+                why: String::new(),
+            },
+            Verdict::Passed,
+        ];
+        work.report = Some(Report {
+            outcomes: work
+                .task
+                .checks
+                .iter()
+                .zip(verdicts)
+                .map(|(check, verdict)| Outcome {
+                    name: check.name.clone(),
+                    points: check.points,
+                    verdict,
+                })
+                .collect(),
+        });
+        work.tab = Tab::Result;
+        page(&mut app, &name("result"));
+
+        let work = app.work.as_mut().expect("just opened");
+        work.tab = Tab::Hints;
+        work.hints = 2;
+        app.lab_state = LabState::Absent;
+        page(&mut app, &name("hints"));
+
+        app.page = Page::ExamIntro;
+        page(&mut app, &name("exam"));
+        app.lab_state = LabState::Running;
+        drop(app.update(Message::Begin));
+        drop(app.update(Message::ExamReady(Ok(()))));
+        page(&mut app, &name("sitting"));
+        drop(app.update(Message::Finish(true)));
+        page(&mut app, &name("asking"));
+        drop(app.update(Message::Grade));
+        let sitting = app.sitting.as_ref().expect("begun");
+        let reports = sitting.works.iter().enumerate().map(|(i, w)| {
+            Some(Report {
+                outcomes: w
+                    .task
+                    .checks
+                    .iter()
+                    .map(|check| Outcome {
+                        name: check.name.clone(),
+                        points: check.points,
+                        verdict: if i == 2 && check.points == 3 {
+                            Verdict::Unknown("x".into())
+                        } else {
+                            Verdict::Passed
+                        },
+                    })
+                    .collect(),
+            })
+        });
+        let reports = reports.collect();
+        drop(app.update(Message::Graded(Ok(reports))));
+        page(&mut app, &name("score"));
+        app.page = Page::Progress;
+        page(&mut app, &name("progress"));
+
+        drop(app.update(Message::Open("kf-kcna-control-plane-state-store".into())));
+        drop(app.update(Message::Pick(0)));
+        drop(app.update(Message::Answer));
+        page(&mut app, &name("question"));
+    }
+}
+
+#[test]
+#[ignore = "writes a file; run by hand"]
+fn icon() {
+    let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    let logo = iced::widget::canvas(crate::logo::Logo { tile: true })
+        .width(Fill)
+        .height(Fill);
+    let clear = Theme::custom(
+        "Clear",
+        iced::theme::Palette {
+            background: iced::Color::TRANSPARENT,
+            ..iced::theme::Palette::DARK
+        },
+    );
+    shoot(
+        logo,
+        &clear,
+        Size::new(512.0, 512.0),
+        &Path::new(&out).join("icon.png"),
+    );
+}
