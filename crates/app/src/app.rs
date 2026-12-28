@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use iced::widget::markdown;
 use iced::{Animation, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
-    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Task as Exercise, Translation,
+    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Subject, Task as Exercise,
+    Translation,
 };
 use kubatlas_exam::{Clock, Points, Score, draw, namespaces, score, sit};
 use kubatlas_grader::{Report, grade, grade_before, grade_telling};
@@ -655,6 +656,17 @@ impl App {
         }
     }
 
+    /// The subject that is chosen: the one of the exam.
+    pub fn subject(&self) -> Option<&Subject> {
+        self.curriculum.subject_of(&self.exam)
+    }
+
+    /// The exams of this subject.
+    pub fn exams(&self) -> impl Iterator<Item = &Exam> {
+        let subject = self.subject().map_or("", |s| s.id.as_str());
+        self.curriculum.exams_of(subject)
+    }
+
     /// The exam that is chosen.
     pub fn current_exam(&self) -> Option<&Exam> {
         self.curriculum.exam(&self.exam)
@@ -779,8 +791,10 @@ impl App {
 
     /// Reads the tips for the exam that is chosen, in the language of the window.
     fn read_tips(&mut self) {
-        let words = crate::tips::of(&self.exam, self.language);
-        self.tips = markdown::parse(&apart(&words)).collect();
+        let exam = self.current_exam();
+        let words = exam.and_then(|e| e.tips.get(self.language.code()));
+        let words = words.map(|w| apart(w)).unwrap_or_default();
+        self.tips = markdown::parse(&words).collect();
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {

@@ -91,23 +91,25 @@ impl App {
             self.actions(work)
         ]
         .spacing(ROOM);
-        column![head, self.beside_terminal(brief.into())]
+        column![head, self.beside_terminal(brief.into(), size)]
             .spacing(ROOM)
-            .padding(padding::horizontal(ROOM).bottom(ROOM))
+            .padding(padding::right(ROOM).bottom(ROOM))
             .into()
     }
 
     /// Two cards side by side: the words, and the terminal.
-    pub fn beside_terminal<'a>(&'a self, left: View<'a>) -> View<'a> {
+    pub fn beside_terminal<'a>(&'a self, left: View<'a>, size: Size) -> View<'a> {
         let c = self.colors();
+        // In a small window the words need their half.
+        let share = if size.width < 1000.0 { 50 } else { 44 };
         row![
             container(left)
                 .padding(padding::all(20).right(NEAR))
-                .width(Length::FillPortion(44))
+                .width(Length::FillPortion(share))
                 .height(Fill)
                 .style(theme::card(c)),
             container(self.lab_side())
-                .width(Length::FillPortion(56))
+                .width(Length::FillPortion(100 - share))
                 .height(Fill),
         ]
         .spacing(ROOM)

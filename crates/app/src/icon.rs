@@ -39,9 +39,30 @@ pub enum Icon {
     Copy,
     Terminal,
     Close,
+    Book,
+    Layers,
+    Flask,
+    Shield,
+    Question,
+    Cloud,
+    Code,
+    Find,
 }
 
 impl Icon {
+    /// The drawing the curriculum names for an exam.
+    pub fn named(name: &str) -> Self {
+        match name {
+            "layers" => Self::Layers,
+            "flask" => Self::Flask,
+            "shield" => Self::Shield,
+            "question" => Self::Question,
+            "cloud" => Self::Cloud,
+            "code" => Self::Code,
+            _ => Self::Book,
+        }
+    }
+
     fn file(self) -> &'static [u8] {
         match self {
             Self::Exam => include_bytes!("../assets/icons/timer.svg"),
@@ -68,6 +89,14 @@ impl Icon {
             Self::Copy => include_bytes!("../assets/icons/copy.svg"),
             Self::Terminal => include_bytes!("../assets/icons/terminal.svg"),
             Self::Close => include_bytes!("../assets/icons/x.svg"),
+            Self::Book => include_bytes!("../assets/icons/book-open.svg"),
+            Self::Layers => include_bytes!("../assets/icons/layers.svg"),
+            Self::Flask => include_bytes!("../assets/icons/flask-conical.svg"),
+            Self::Shield => include_bytes!("../assets/icons/shield-check.svg"),
+            Self::Question => include_bytes!("../assets/icons/circle-question-mark.svg"),
+            Self::Cloud => include_bytes!("../assets/icons/cloud.svg"),
+            Self::Code => include_bytes!("../assets/icons/code.svg"),
+            Self::Find => include_bytes!("../assets/icons/search.svg"),
         }
     }
 }
@@ -107,7 +136,7 @@ impl Icon {
         let (turn, shift, scale) = match self {
             Self::Settings | Self::Sun => (turned, (0.0, 0.0), 1.0),
             Self::Again => (-turned, (0.0, 0.0), 1.0),
-            Self::Exam | Self::Moon => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
+            Self::Exam | Self::Moon | Self::Flask => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
             Self::Flag => (swing(2.0) * 0.05, (0.0, 0.0), 1.0),
             Self::Progress | Self::Lab => (0.0, (0.0, -away * 0.18), 1.0),
             Self::Back => (0.0, (-away * 0.25, 0.0), 1.0),
@@ -115,9 +144,19 @@ impl Icon {
             Self::Link => (0.0, (away * 0.15, -away * 0.15), 1.0),
             Self::Wrong => (0.0, (swing(2.5) * 0.18, 0.0), 1.0),
             Self::Hint => (swing(1.5) * 0.03, (0.0, 0.0), 1.0 + away * 0.25),
-            Self::Right | Self::Check | Self::Begun | Self::Copy | Self::Terminal | Self::Close => {
-                (0.0, (0.0, 0.0), 1.0 + away * 0.18)
-            }
+            Self::Book
+            | Self::Layers
+            | Self::Shield
+            | Self::Question
+            | Self::Cloud
+            | Self::Code
+            | Self::Find
+            | Self::Right
+            | Self::Check
+            | Self::Begun
+            | Self::Copy
+            | Self::Terminal
+            | Self::Close => (0.0, (0.0, 0.0), 1.0 + away * 0.18),
             // These two stay calm: what they do is weighty enough.
             Self::Random | Self::Power | Self::Untouched => return REST,
         };

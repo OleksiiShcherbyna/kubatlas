@@ -439,10 +439,8 @@ impl<'a, Message: Clone + 'a> From<Press<'a, Message>> for Element<'a, Message> 
 /// What shows which one is chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// A light pill in a hollow.
+    /// A pill in the colour of the accent, in a hollow.
     Pill,
-    /// A pill in the colour of the text, with the words cut out of it.
-    Page,
     /// A soft field behind a line of a list.
     Field,
 }
@@ -574,8 +572,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
         let c = self.colors;
         if let Some(place) = place {
             let (back, radius) = match self.mark {
-                Mark::Pill => (c.panel, theme::ROUND),
-                Mark::Page => (c.text, theme::ROUND),
+                Mark::Pill => (c.hue.fill, theme::ROUND),
                 Mark::Field => (c.hue.wash, theme::RADIUS),
             };
             fill(renderer, place, back, border::rounded(radius));
@@ -821,12 +818,13 @@ impl<Message> canvas::Program<Message> for Ring {
     }
 }
 
-/// The drawing on a cover: the wheel of a ship as a chart shows it, with seven spokes, larger than
-/// the cover and at its right edge.
+/// The wheel of a ship at the right of a cover, with its handles. It turns into its place.
 pub struct Wheel {
-    /// From 0 to 1 while the page comes: it turns into its place.
+    /// From 0 to 1 while the page comes.
     pub t: f32,
     pub ink: Color,
+    /// Leaves room at the right for the ring with the numbers.
+    pub aside: bool,
 }
 
 impl<Message> canvas::Program<Message> for Wheel {
@@ -840,43 +838,89 @@ impl<Message> canvas::Program<Message> for Wheel {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        const SPOKES: usize = 7;
+        const SPOKES: usize = 8;
         let mut drawing = canvas::Frame::new(renderer, bounds.size());
         let size = bounds.height;
-        let middle = Point::new(bounds.width - size * 0.42, size * 0.62);
-        let turn = (1.0 - self.t) * 0.5 - std::f32::consts::FRAC_PI_2;
+        let from_right = if self.aside { 1.55 } else { 0.72 };
+        let middle = Point::new(bounds.width - size * from_right, size * 0.56);
+        let turn = (1.0 - self.t) * 0.6 + 0.2;
         let at = |i: usize, by: f32| {
             let a = turn + std::f32::consts::TAU * i as f32 / SPOKES as f32;
-            middle + Vector::new(a.cos() * by, a.sin() * by)
+            middle + Vector::new(a.cos() * by, a.sin() * by) * size
         };
-        let line = |alpha: f32, width: f32| {
+        let line = |width: f32| {
             canvas::Stroke::default()
-                .with_width(width)
-                .with_color(self.ink.scale_alpha(alpha))
-                .with_line_join(canvas::LineJoin::Round)
+                .with_width(width * size)
+                .with_color(self.ink)
+                .with_line_cap(canvas::LineCap::Round)
         };
-        for (n, by) in [0.3, 0.52, 0.76, 1.02, 1.3].into_iter().enumerate() {
-            let ring = canvas::Path::new(|p| {
-                p.move_to(at(0, size * by));
-                for i in 1..SPOKES {
-                    p.line_to(at(i, size * by));
-                }
-                p.close();
-            });
-            drawing.stroke(&ring, line(0.20 - 0.03 * n as f32, 1.5));
-            if n == 1 {
-                drawing.fill(&ring, self.ink.scale_alpha(0.05));
-            }
-        }
+        drawing.stroke(&canvas::Path::circle(middle, size * 0.44), line(0.075));
+        drawing.stroke(&canvas::Path::circle(middle, size * 0.13), line(0.055));
         for i in 0..SPOKES {
-            let spoke = canvas::Path::line(at(i, size * 0.3), at(i, size * 1.3));
-            drawing.stroke(&spoke, line(0.10, 1.5));
-            drawing.fill(
-                &canvas::Path::circle(at(i, size * 0.76), 3.5),
-                self.ink.scale_alpha(0.28),
-            );
+            drawing.stroke(&canvas::Path::line(at(i, 0.18), at(i, 0.39)), line(0.035));
+            drawing.stroke(&canvas::Path::line(at(i, 0.52), at(i, 0.64)), line(0.06));
         }
         vec![drawing.into_geometry()]
+    }
+}
+
+/// Soft hills at the lower edge of the window, behind everything. They are drawn once for each
+/// size and theme.
+pub struct Hills {
+    pub ground: Color,
+    pub tones: [Color; 2],
+}
+
+#[derive(Default)]
+pub struct HillsState {
+    drawn: canvas::Cache,
+    tones: std::cell::Cell<Option<[Color; 2]>>,
+}
+
+impl<Message> canvas::Program<Message> for Hills {
+    type State = HillsState;
+
+    fn draw(
+        &self,
+        state: &HillsState,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        if state.tones.replace(Some(self.tones)) != Some(self.tones) {
+            state.drawn.clear();
+        }
+        let drawn = state.drawn.draw(renderer, bounds.size(), |frame| {
+            let (w, h) = (bounds.width, bounds.height);
+            let [green, blue] = self.tones;
+            // Where it begins at the left, where it ends at the right, how high it swings, and
+            // its colour.
+            for (left, right, swing, tone) in [
+                (0.62, 0.90, 0.16, blue),
+                (0.70, 1.02, 0.12, green),
+                (0.86, 0.94, -0.10, green),
+            ] {
+                let hill = canvas::Path::new(|p| {
+                    p.move_to(Point::new(0.0, h * left));
+                    p.bezier_curve_to(
+                        Point::new(w * 0.18, h * (left - swing)),
+                        Point::new(w * 0.42, h * (right + swing)),
+                        Point::new(w, h * right),
+                    );
+                    p.line_to(Point::new(w, h));
+                    p.line_to(Point::new(0.0, h));
+                    p.close();
+                });
+                // Clear at the crest, and lost further down.
+                let top = h * (left.min(right) - 0.08);
+                let light = canvas::gradient::Linear::new(Point::new(0.0, top), Point::new(0.0, h))
+                    .add_stop(0.0, tone)
+                    .add_stop(1.0, self.ground);
+                frame.fill(&hill, light);
+            }
+        });
+        vec![drawn]
     }
 }
 

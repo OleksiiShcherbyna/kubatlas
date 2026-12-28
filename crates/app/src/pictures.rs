@@ -255,6 +255,13 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
 
+        with_a_language(&mut app);
+        app.page = Page::Practice;
+        app.exam = "cka".into();
+        page(&mut app, &name("subjects"));
+        app.exam = "rust-basics".into();
+        page(&mut app, &name("language"));
+        app.curriculum = kubatlas_content::Curriculum::official();
         app.exam = "kcna".into();
         drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
         drop(app.update(Message::Pick(0)));
@@ -412,6 +419,42 @@ fn topics_levels_and_the_search_narrow_the_list() {
         app.find.is_empty(),
         "another exam begins with the whole list"
     );
+}
+
+/// Something else to learn, only for the tests.
+fn with_a_language(app: &mut App) {
+    use kubatlas_content::{Place, Subject};
+    app.curriculum.subjects.push(Subject {
+        id: "rust".into(),
+        name: "Rust".into(),
+        lab: Place::Nothing,
+    });
+    let mut exam = app.curriculum.exam("kcna").expect("an exam").clone();
+    exam.id = "rust-basics".into();
+    exam.subject = "rust".into();
+    exam.short = "Basics".into();
+    exam.name = "The first steps in Rust".into();
+    exam.icon = "code".into();
+    exam.version = Some("1.95".into());
+    app.curriculum.exams.push(exam);
+}
+
+/// A second subject brings its own exams, and what belongs to the first one is not shown with it.
+#[test]
+fn another_subject_has_its_own_exams() {
+    let mut app = fresh();
+    assert!(!found(&app, "Rust"), "with one there is nothing to choose");
+    with_a_language(&mut app);
+    assert!(found(&app, "Kubernetes") && found(&app, "Cluster"));
+    assert!(!found(&app, "Basics"));
+    let go = click(&app, "Rust");
+    drop(app.update(go));
+    assert!(found(&app, "Basics") && !found(&app, "CKA"));
+    assert!(!found(&app, "Cluster"), "it needs none");
+    drop(app.update(Message::Go(Page::ExamIntro)));
+    let back = click(&app, "Kubernetes");
+    drop(app.update(back));
+    assert_eq!((app.page, app.exam.as_str()), (Page::ExamIntro, "cka"));
 }
 
 /// Start works however far the cluster is, and says what comes first.

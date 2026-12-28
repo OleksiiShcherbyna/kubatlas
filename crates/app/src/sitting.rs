@@ -21,10 +21,9 @@ use crate::words;
 impl App {
     pub fn exam_intro(&self, size: Size) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let exams = &self.curriculum.exams;
-        let here = exams.iter().position(|e| e.id == self.exam);
-        let names = exams
-            .iter()
+        let here = self.exams().position(|e| e.id == self.exam);
+        let names = self
+            .exams()
             .map(|e| (e.short.as_str(), Message::ExamFor(e.id.clone())));
         let picks = container(segments(c, here, names)).center_x(Fill);
         let mut content = column![].spacing(ROOM);
@@ -44,25 +43,17 @@ impl App {
 
     fn exam_cover<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let white = Color::WHITE;
-        let quiet = Color {
-            a: 0.88,
-            ..Color::WHITE
-        };
         let title = column![
-            loud(format!("{} {}", w.exam, exam.short), 32.0).color(white),
-            text(&exam.name).size(BODY).color(quiet),
+            loud(format!("{} {}", w.exam, exam.short), 32.0),
+            text(&exam.name).size(BODY).color(c.soft),
         ]
         .spacing(TIGHT);
         if count == 0 {
-            let none = text(w.exam_none).size(BODY).color(white);
+            let none = text(w.exam_none).size(BODY);
             return self.cover(exam, column![title, none].spacing(ROOM), 32.0);
         }
         let fact = |number: String, name: &'a str| {
-            column![
-                loud(number, 38.0).color(white),
-                text(name).size(14.0).color(quiet)
-            ]
+            column![loud(number, 38.0), text(name).size(14.0).color(c.soft)]
         };
         let facts = row![
             fact(count.to_string(), words::tasks(self.language, count)),
@@ -86,20 +77,20 @@ impl App {
             _ => (self.lab_words().1, false),
         };
         let begin = (ready && !self.busy).then_some(Message::Begin);
-        let button = press_with(c, Look::OnCover, Icon::Start, w.exam_start, begin);
+        let button = press_with(c, Look::Primary, Icon::Start, w.exam_start, begin);
         let mut words = column![
             title,
             facts,
             row![
                 button,
-                container(text(note).size(14.0).color(quiet)).max_width(520)
+                container(text(note).size(14.0).color(c.soft)).max_width(520)
             ]
             .spacing(ROOM)
             .align_y(Center),
         ]
         .spacing(WIDE);
         if count < exam.length {
-            words = words.push(small(w.exam_short, quiet));
+            words = words.push(small(w.exam_short, c.soft));
         }
         let cover = self.cover(exam, words, 32.0);
         let below: View<'a> = match self.lab_state {
@@ -221,7 +212,7 @@ impl App {
         let words = container(self.soft(c.panel, words)).height(Fill);
         let side = column![words, foot].spacing(ROOM);
         let below: View<'_> = match work.task.kind() {
-            Kind::Task => self.beside_terminal(side.into()),
+            Kind::Task => self.beside_terminal(side.into(), size),
             Kind::Question => {
                 let card = container(side)
                     .padding(padding::all(WIDE).right(NEAR))

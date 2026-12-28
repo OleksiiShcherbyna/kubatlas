@@ -19,7 +19,6 @@ mod shell;
 mod sitting;
 mod smooth;
 mod theme;
-mod tips;
 mod view;
 mod words;
 

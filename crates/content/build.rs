@@ -40,7 +40,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     put("tasks", serde_json::to_vec(&tasks)?)?;
-    let curriculum = read(&content.join("curriculum.toml"))?;
+    let mut curriculum = read(&content.join("curriculum.toml"))?;
+    let tips = content.join("tips");
+    println!("cargo::rerun-if-changed={}", tips.display());
+    for exam in curriculum["exam"].as_array_mut().into_iter().flatten() {
+        // Those of the subject come first where there is something to do by hand.
+        let hands_on = exam["kind"].as_str() == Some("tasks");
+        let names = [&exam["subject"], &exam["id"]].map(|n| n.as_str().unwrap_or("").to_owned());
+        let mut all = toml::Table::new();
+        for language in ["en", "uk", "ru"] {
+            let mut words = String::new();
+            for name in names.iter().skip(usize::from(!hands_on)) {
+                let file = tips.join(format!("{name}.{language}.md"));
+                println!("cargo::rerun-if-changed={}", file.display());
+                words += &std::fs::read_to_string(&file)
+                    .map_err(|e| format!("{}: {e}", file.display()))?;
+            }
+            all.insert(language.into(), words.into());
+        }
+        if let Some(exam) = exam.as_table_mut() {
+            exam.insert("tips".into(), all.into());
+        }
+    }
     put("curriculum", serde_json::to_vec(&curriculum)?)?;
     Ok(())
 }

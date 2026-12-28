@@ -16,6 +16,7 @@ macro_rules! words {
 
 words! {
     practice: "Tasks", "Завдання", "Задания";
+    exam_page: "Exam", "Іспит", "Экзамен";
     progress: "Progress", "Прогрес", "Прогресс";
     day: "Light", "Світла", "Светлая";
     night: "Dark", "Темна", "Тёмная";

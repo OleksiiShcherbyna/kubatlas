@@ -57,6 +57,8 @@ pub struct Code {
 pub struct Colors {
     /// Behind everything.
     pub ground: Color,
+    /// The soft hills at the lower edge of the window.
+    pub waves: [Color; 2],
     /// Of a card.
     pub panel: Color,
     /// A hollow in it: a track, a quiet button.
@@ -72,6 +74,8 @@ pub struct Colors {
     pub shadow: Color,
     /// The words on a filled button.
     pub on_accent: Color,
+    /// A quiet button on a cover.
+    pub glass: Color,
     /// The one colour of everything that can be pressed.
     pub hue: Hue,
     pub accent: Color,
@@ -82,103 +86,114 @@ pub struct Colors {
     pub signs: [Hue; 3],
     /// One for each exam, in the order they are shown.
     pub exams: [Hue; 5],
+    /// Their covers, from corner to corner.
+    pub covers: [[Color; 2]; 5],
     pub code: Code,
 }
 
-/// The covers of the exams, from corner to corner. White can be read on all of them.
-pub const COVERS: [[Color; 2]; 5] = [
-    [hex(0x2440b8), hex(0x3d68ee)],
-    [hex(0x075a63), hex(0x0d7f7c)],
-    [hex(0x95204a), hex(0xcc3d58)],
-    [hex(0x4c2fa3), hex(0x7a55d8)],
-    [hex(0x7d3f06), hex(0xae5c0c)],
-];
-
 const NIGHT: [Hue; 5] = [
-    hue(0x222e58, 0x4169e8, 0x6d8eff, 0xa9bcff),
-    hue(0x14383d, 0x0d7f7c, 0x35b5ad, 0x74dcd3),
-    hue(0x44233a, 0xc93a58, 0xf06d89, 0xffa9b9),
+    hue(0x1b3a2b, 0x24803f, 0x47bd68, 0x8ce5a5),
+    hue(0x14393d, 0x0d7f7c, 0x35b5ad, 0x74dcd3),
+    hue(0x222f5a, 0x4169e8, 0x6d8eff, 0xa9bcff),
     hue(0x33295a, 0x7852d6, 0x9d80ee, 0xc6b4ff),
     hue(0x3b2e22, 0xa9590b, 0xe0913c, 0xf6be82),
 ];
 
 const DAY: [Hue; 5] = [
-    hue(0xe4eaff, 0x2f55d4, 0x4a72f2, 0x2746b4),
+    hue(0xe2f4e4, 0x25793a, 0x35994c, 0x1b6030),
     hue(0xdcf2f0, 0x0a6d6c, 0x12938e, 0x075a59),
-    hue(0xfde7ec, 0xb92f50, 0xdc4a69, 0x97203f),
+    hue(0xe4eaff, 0x2f55d4, 0x4a72f2, 0x2746b4),
     hue(0xeee8fd, 0x6240bd, 0x8461e0, 0x5232a3),
     hue(0xfbecdb, 0x9a4f08, 0xc96f15, 0x7f4006),
 ];
 
 pub const DARK: Colors = Colors {
-    ground: hex(0x0e1221),
-    panel: hex(0x181e33),
-    raised: hex(0x262e49),
-    hover: hex(0x20273f),
-    line: hex(0x2c3553),
-    mark: hex(0x66718f),
-    text: hex(0xf0f2fa),
-    soft: hex(0xbcc4da),
-    faint: hex(0xa4aec8),
+    ground: hex(0x0f1518),
+    waves: [hex(0x14251f), hex(0x142230)],
+    panel: hex(0x182125),
+    raised: hex(0x263237),
+    hover: hex(0x1f2a2e),
+    line: hex(0x2d3a40),
+    mark: hex(0x6b7c84),
+    text: hex(0xf0f5f3),
+    soft: hex(0xbccac9),
+    faint: hex(0xa6b6b6),
     shadow: veil(0x000000, 0.45),
     on_accent: hex(0xffffff),
+    glass: veil(0xffffff, 0.12),
     hue: NIGHT[0],
     accent: NIGHT[0].ink,
-    good: hex(0x7fe0a8),
+    good: hex(0x8ce5a5),
     warn: hex(0xffcf70),
     bad: hex(0xffaca2),
     signs: [
-        hue(0x173b34, 0x18805a, 0x35c083, 0x7fe0a8),
+        NIGHT[0],
         hue(0x3d3424, 0x946108, 0xf0b23c, 0xffcf70),
         hue(0x452734, 0xc9403a, 0xf5776b, 0xffaca2),
     ],
     exams: NIGHT,
+    covers: [
+        [hex(0x1d3f68), hex(0x1f5c3c)],
+        [hex(0x0f4a55), hex(0x1b5d48)],
+        [hex(0x2b3a80), hex(0x1c5074)],
+        [hex(0x40307c), hex(0x5c3265)],
+        [hex(0x583a16), hex(0x634a1e)],
+    ],
     code: Code {
-        back: hex(0x0f1424),
-        plain: hex(0xe3e8f6),
-        command: hex(0x8fb2ff),
+        back: hex(0x10181b),
+        plain: hex(0xe3ecea),
+        command: hex(0x8fc0ff),
         word: hex(0xd3a8ff),
         flag: hex(0xffc777),
         text: hex(0x9ee6a8),
         value: hex(0xff9f8f),
-        note: hex(0x97a2bf),
-        sign: hex(0x9eabc9),
+        note: hex(0x97a8a9),
+        sign: hex(0x9eb0b1),
     },
 };
 
 pub const LIGHT: Colors = Colors {
-    ground: hex(0xe9edf6),
+    ground: hex(0xf3f4fa),
+    waves: [hex(0xe0f1e3), hex(0xe2eafb)],
     panel: hex(0xffffff),
-    raised: hex(0xeaeef7),
-    hover: hex(0xf3f5fb),
-    line: hex(0xd9dfec),
-    mark: hex(0x8f99b2),
-    text: hex(0x141a31),
-    soft: hex(0x434c68),
-    faint: hex(0x535c78),
-    shadow: veil(0x26345e, 0.16),
+    raised: hex(0xebedf4),
+    hover: hex(0xf4f6fa),
+    line: hex(0xe2e5ee),
+    mark: hex(0x8f98ab),
+    text: hex(0x14202b),
+    soft: hex(0x434e5e),
+    faint: hex(0x535e6e),
+    shadow: veil(0x2b3a5e, 0.15),
     on_accent: hex(0xffffff),
+    glass: veil(0xffffff, 0.72),
     hue: DAY[0],
     accent: DAY[0].ink,
-    good: hex(0x0c6041),
+    good: hex(0x1b6030),
     warn: hex(0x7a4b00),
     bad: hex(0xa3251f),
     signs: [
-        hue(0xddf4e8, 0x137a54, 0x1fa872, 0x0c6041),
+        DAY[0],
         hue(0xfdf0d3, 0x8a5700, 0xc97f00, 0x7a4b00),
         hue(0xfde8e5, 0xbd332b, 0xe2564c, 0xa3251f),
     ],
     exams: DAY,
+    covers: [
+        [hex(0xb0cffc), hex(0xcbf0c6)],
+        [hex(0xa9e4e6), hex(0xcff2d6)],
+        [hex(0xbccaff), hex(0xc9e8ff)],
+        [hex(0xd5c9ff), hex(0xf5d8f3)],
+        [hex(0xffdcae), hex(0xffedcb)],
+    ],
     code: Code {
-        back: hex(0xf3f5fc),
-        plain: hex(0x1c2440),
+        back: hex(0xf4f6fb),
+        plain: hex(0x1b2733),
         command: hex(0x2146c7),
         word: hex(0x7a2fb5),
         flag: hex(0x9a4a00),
         text: hex(0x0d6b45),
         value: hex(0xb3283f),
-        note: hex(0x5a6480),
-        sign: hex(0x58627f),
+        note: hex(0x5a6575),
+        sign: hex(0x586374),
     },
 };
 
@@ -213,8 +228,8 @@ pub const ROOM: f32 = 16.0;
 pub const WIDE: f32 = 24.0;
 
 /// The ground of the terminal, dark on light pages too, and what is selected in it.
-pub const TERMINAL: Color = hex(0x141a2e);
-pub const SELECTED: Color = hex(0x33447a);
+pub const TERMINAL: Color = hex(0x10191c);
+pub const SELECTED: Color = hex(0x2c4a53);
 
 pub const fn colors(dark: bool) -> Colors {
     if dark { DARK } else { LIGHT }
@@ -294,7 +309,6 @@ pub fn cover([from, to]: [Color; 2]) -> impl Fn(&Theme) -> container::Style {
         container::Style {
             background: Some(slope.into()),
             border: border::rounded(CARD),
-            text_color: Some(Color::WHITE),
             ..container::Style::default()
         }
     }
@@ -320,7 +334,7 @@ pub fn entry(c: Colors) -> impl Fn(&Theme, text_input::Status) -> text_input::St
         let edge = match status {
             text_input::Status::Focused { .. } => c.hue.bar,
             text_input::Status::Hovered => c.mark,
-            _ => c.panel,
+            _ => c.line,
         };
         text_input::Style {
             background: c.panel.into(),
@@ -355,18 +369,18 @@ pub enum Look {
     Primary,
     /// Anything else.
     Plain,
-    /// The same on a coloured cover: white.
-    OnCover,
-    /// The same on a cover, but not the main thing.
+    /// Something else to do on a cover.
     Glass,
     /// Nothing but its text until the pointer is on it.
     Quiet,
     /// The chosen one of several, in a [`crate::smooth::choice`].
     Chosen,
-    /// The chosen page: its mark is dark by day and light at night.
-    Here,
+    /// The same on a pill in the colour of the accent.
+    Lit,
     /// Only words: one of several that are not chosen.
     Word,
+    /// The line of a list to go on with.
+    Next,
     /// What cannot be undone.
     Danger,
     /// Only words, in the colour of the accent.
@@ -395,25 +409,22 @@ pub struct Paint {
 
 pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
     let none = Color::TRANSPARENT;
-    let white = Color::WHITE;
     let [good, _, bad] = c.signs;
     let near = over || down;
     let lift = match (look, on && over && !down) {
-        (Look::Primary | Look::OnCover | Look::Card, true) => 1.0,
+        (Look::Primary | Look::Card, true) => 1.0,
         (Look::Answer | Look::Danger, true) => 0.5,
         _ => 0.0,
     };
     let (back, text, edge) = match look {
         Look::Primary if !on => (c.raised, c.faint, none),
-        Look::Primary if near => (c.exams[0].fill, c.on_accent, none),
+        Look::Primary if near => (mix(c.hue.fill, Color::BLACK, 0.14), c.on_accent, none),
         Look::Primary => (c.hue.fill, c.on_accent, none),
-        Look::OnCover if !on => (with_alpha(white, 0.55), COVERS[0][0], none),
-        Look::OnCover => (white, hex(0x141a31), none),
-        Look::Glass if near => (with_alpha(white, 0.26), white, none),
-        Look::Glass => (with_alpha(white, 0.14), white, none),
+        Look::Glass if near => (with_alpha(c.glass, c.glass.a * 1.35), c.text, none),
+        Look::Glass => (c.glass, c.text, none),
         Look::Right => (good.wash, c.text, good.bar),
         Look::Wrong => (bad.wash, c.text, bad.bar),
-        Look::Picked => (c.hue.wash, c.text, c.hue.bar),
+        Look::Picked => (c.exams[2].wash, c.text, c.exams[2].bar),
         Look::Card => (c.panel, c.text, none),
         Look::Answer if !on => (c.panel, c.faint, c.line),
         Look::Answer if near => (c.hover, c.text, c.hue.bar),
@@ -423,7 +434,7 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
         Look::Plain => (c.raised, c.text, none),
         // The mark of the chosen one is drawn by what holds them all.
         Look::Chosen => (none, c.text, none),
-        Look::Here => (none, c.panel, none),
+        Look::Lit => (none, c.on_accent, none),
         Look::Word if near => (none, c.text, none),
         Look::Word => (none, c.soft, none),
         Look::Danger if !on => (c.raised, c.faint, none),
@@ -431,6 +442,8 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
         Look::Danger => (bad.wash, bad.ink, none),
         Look::Link if over => (none, c.text, none),
         Look::Link => (none, c.accent, none),
+        Look::Next if near => (c.raised, c.text, none),
+        Look::Next => (c.hue.wash, c.text, none),
         Look::Quiet if !on => (none, c.faint, none),
         Look::Quiet if near => (c.hover, c.text, none),
         Look::Quiet => (none, c.soft, none),
@@ -480,7 +493,8 @@ mod tests {
     fn every_text_can_be_read() {
         for c in [DARK, LIGHT] {
             let words = [c.text, c.soft, c.faint, c.accent];
-            let grounds = [c.ground, c.panel, c.raised, c.hover];
+            let [low, high] = c.waves;
+            let grounds = [c.ground, c.panel, c.raised, c.hover, low, high];
             let all = c.signs.into_iter().chain(c.exams);
             for back in grounds.into_iter().chain(all.clone().map(|h| h.wash)) {
                 let inks = all.clone().map(|h| h.ink);
@@ -494,10 +508,17 @@ mod tests {
                 assert!(contrast(hue.bar, c.panel) >= 2.9, "{hue:?}");
             }
         }
-        assert!(contrast(DARK.text, TERMINAL) >= 9.0);
-        for color in COVERS.into_iter().flatten() {
-            assert!(contrast(Color::WHITE, color) >= 4.5, "{color:?}");
+        for c in [DARK, LIGHT] {
+            for (colors, hue) in c.covers.into_iter().zip(c.exams) {
+                for back in colors {
+                    for text in [c.text, c.soft, hue.ink] {
+                        let got = contrast(text, back);
+                        assert!(got >= 4.5, "{text:?} on {back:?}: {got}");
+                    }
+                }
+            }
         }
+        assert!(contrast(DARK.text, TERMINAL) >= 9.0);
         for k in [DARK.code, LIGHT.code] {
             for ink in [
                 k.plain, k.command, k.word, k.flag, k.text, k.value, k.note, k.sign,

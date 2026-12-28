@@ -37,7 +37,7 @@ impl App {
         .spacing(ROOM);
 
         let mut exams = row![].spacing(NEAR);
-        for exam in &self.curriculum.exams {
+        for exam in self.exams() {
             let (all, done) = self.standing(&exam.id);
             let hue = self.tone(&exam.id);
             let share = done as f32 / all.max(1) as f32;

@@ -5,7 +5,7 @@ use iced::widget::{
     space, stack, text as fragment, tooltip,
 };
 use iced::{Center, Color, Element, Fill, Shrink, Size, border, padding};
-use kubatlas_content::{Exam, Language, Level, Task as Exercise};
+use kubatlas_content::{Exam, Language, Level, Place, Task as Exercise};
 
 use crate::app::{App, LabState, Message, Page, Phase};
 use crate::code::Step;
@@ -18,6 +18,9 @@ use crate::theme::{
 
 /// How high the bar at the top is.
 const TOP: f32 = 64.0;
+/// How wide the pages at the left are, with their names and without.
+const RAIL: f32 = 118.0;
+const SLIM_RAIL: f32 = 68.0;
 /// Room for the buttons of the window, which macOS puts into that bar. The pictures are drawn
 /// with it on every system.
 const BUTTONS: f32 = if cfg!(any(target_os = "macos", test)) {
@@ -99,7 +102,7 @@ pub fn segments<'a>(
     for (i, (name, message)) in names.into_iter().enumerate() {
         let words = text(name).size(14.0).wrapping(fragment::Wrapping::None);
         let (look, words) = if chosen == Some(i) {
-            (Look::Chosen, words.font(theme::STRONG))
+            (Look::Lit, words.font(theme::STRONG))
         } else {
             (Look::Word, words)
         };
@@ -271,9 +274,11 @@ impl App {
         theme::colors(self.dark)
     }
 
-    /// Which one of the exams this is, and its colour.
+    /// Which one of the exams of its subject this is: its colour depends on it.
     pub fn place_of(&self, exam: &str) -> usize {
-        let place = self.curriculum.exams.iter().position(|e| e.id == exam);
+        let subject = self.curriculum.subject_of(exam).map_or("", |s| &s.id);
+        let mut ours = self.curriculum.exams_of(subject);
+        let place = ours.position(|e| e.id == exam);
         place.unwrap_or(0)
     }
 
@@ -301,22 +306,20 @@ impl App {
 
     /// Something on the cover of an exam.
     pub fn cover<'a>(&self, exam: &Exam, content: impl Into<View<'a>>, room: f32) -> View<'a> {
-        let wheel = canvas(smooth::Wheel {
-            t: self.arrived(),
-            ink: Color::WHITE,
-        });
         // The colours of the exam before flow into those of this one.
-        let mut colors = theme::COVERS[self.place_of(&exam.id) % 5];
-        for (i, other) in theme::COVERS.into_iter().enumerate() {
+        let covers = self.colors().covers;
+        let mut colors = covers[self.place_of(&exam.id) % 5];
+        for (i, other) in self.curriculum.exams.iter().enumerate() {
             let left = self.open_cover_of(i);
-            if i != self.place_of(&exam.id) && left > 0.0 {
-                for (color, before) in colors.iter_mut().zip(other) {
+            if other.id != exam.id && left > 0.0 {
+                let before = covers[self.place_of(&other.id) % 5];
+                for (color, before) in colors.iter_mut().zip(before) {
                     *color = theme::mix(*color, before, left);
                 }
             }
         }
         // What lies in it says how large it is; the drawing fills what there is.
-        let under = container(wheel.width(Fill).height(Fill))
+        let under = container(self.emblem(exam, self.arrived(), 1.0))
             .width(Fill)
             .height(Fill)
             .clip(true)
@@ -324,6 +327,21 @@ impl App {
         stack![container(content).padding(room).width(Fill)]
             .push_under(under)
             .into()
+    }
+
+    /// The drawing on the covers of a subject. `seen` says how much of it is there.
+    pub fn emblem<'a>(&self, exam: &Exam, t: f32, seen: f32) -> View<'a> {
+        let ink = theme::with_alpha(Color::WHITE, if self.dark { 0.10 } else { 0.42 } * seen);
+        // On the page of the exam there is no ring beside it.
+        let aside = self.page == Page::Practice;
+        match exam.subject.as_str() {
+            "kubernetes" => canvas(smooth::Wheel { t, ink, aside })
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            // A new subject has a plain cover until it gets a drawing of its own.
+            _ => space().into(),
+        }
     }
 
     pub fn view(&self) -> View<'_> {
@@ -334,7 +352,15 @@ impl App {
 
     fn window(&self, size: Size) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let inside = Size::new(size.width, size.height - TOP);
+        // During an exam there is nowhere else to go.
+        let rail = if self.sitting_now() {
+            0.0
+        } else if size.width < 1160.0 {
+            SLIM_RAIL
+        } else {
+            RAIL
+        };
+        let inside = Size::new(size.width - rail, size.height - TOP);
         let page = match self.page {
             Page::Practice => self.practice(inside),
             Page::Task => self.bench(inside),
@@ -343,7 +369,7 @@ impl App {
             Page::Progress => self.history(),
             Page::Settings => self.settings(),
         };
-        let mut window = column![self.top(size.width)];
+        let mut window = column![];
         if let Some(notice) = &self.notice {
             let bad = c.signs[2];
             let line = row![
@@ -356,11 +382,21 @@ impl App {
             let line = container(line)
                 .padding(padding::all(NEAR).left(ROOM))
                 .style(theme::field(bad.wash, CARD));
-            window = window.push(container(line).padding(padding::horizontal(ROOM).bottom(GAP)));
+            window = window.push(container(line).padding(padding::right(ROOM).bottom(GAP)));
         }
         let page = arrive(self.arrived(), self.way, c.ground, page);
         let window = window.push(container(page).height(Fill));
-        let window = container(window).style(theme::plain(c.ground));
+        let mut below = row![];
+        if rail > 0.0 {
+            below = below.push(self.rail(rail, size.height));
+        }
+        let window = column![self.top(size.width, rail), below.push(window)];
+        let hills = canvas(smooth::Hills {
+            ground: c.ground,
+            tones: c.waves,
+        });
+        let ground = container(hills.width(Fill).height(Fill)).style(theme::plain(c.ground));
+        let window = stack![ground, window];
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking));
         if asking && self.page == Page::Exam {
             stack![window, self.finish_question()].into()
@@ -373,49 +409,96 @@ impl App {
         }
     }
 
-    /// The bar at the top: where one is, and how the cluster is doing.
-    fn top(&self, width: f32) -> View<'_> {
+    /// The pages at the left, and how much of the subject is done.
+    fn rail(&self, wide: f32, height: f32) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let slim = wide < RAIL;
+        let pages = [
+            (Icon::Book, w.practice, Page::Practice),
+            (Icon::Exam, w.exam_page, Page::ExamIntro),
+            (Icon::Progress, w.progress, Page::Progress),
+            (Icon::Settings, w.settings, Page::Settings),
+        ];
+        let here = match self.page {
+            Page::Practice | Page::Task => 0,
+            Page::ExamIntro | Page::Exam => 1,
+            Page::Progress => 2,
+            Page::Settings => 3,
+        };
+        let mut list = column![].spacing(if slim { NEAR } else { GAP });
+        for (i, (which, name, page)) in pages.into_iter().enumerate() {
+            let ink = if i == here { c.accent } else { c.soft };
+            let mut inside = column![icon(which, ink, 24.0)].spacing(6).align_x(Center);
+            if !slim {
+                let words = small(name, ink).wrapping(fragment::Wrapping::None);
+                inside = inside.push(if i == here {
+                    words.font(theme::STRONG)
+                } else {
+                    words
+                });
+            }
+            let look = if i == here { Look::Chosen } else { Look::Word };
+            let button = smooth::press(c, look, container(inside).center_x(Fill))
+                .padding([13, 0])
+                .radius(ROOM)
+                .width(Fill)
+                .on_press(Message::Go(page));
+            list = list.push(if slim {
+                explained(c, button, name, tooltip::Position::Right)
+            } else {
+                button.into()
+            });
+        }
+        let mut rail = column![choice(c, Some(here), Mark::Field, list), space::vertical()]
+            .padding(padding::all(GAP).top(NEAR).bottom(WIDE))
+            .align_x(Center)
+            .width(wide);
+        if height >= 600.0 {
+            // Each task counts once, however many exams it is good for.
+            let ours: Vec<_> = self.exams().map(|e| e.id.as_str()).collect();
+            let of_ours = |t: &&Exercise| t.exams().any(|e| ours.contains(&e));
+            let tasks: Vec<_> = self.library.tasks.iter().filter(of_ours).collect();
+            let done = tasks.iter().filter(|t| self.progress.solved(&t.id)).count();
+            let share = done as f32 / tasks.len().max(1) as f32;
+            let percent = strong(format!("{:.0}%", share * 100.0), SMALL);
+            let size = if slim { 46.0 } else { 58.0 };
+            let ring = ring(Some(share), [c.panel, c.hue.bar], size, 5.0, percent);
+            let words = format!("{}: {done} / {}", w.tasks_solved, tasks.len());
+            rail = rail.push(explained(c, ring, words, tooltip::Position::Right));
+        }
+        rail.height(Fill).into()
+    }
+
+    /// The bar at the top: what is learned, and how the cluster is doing.
+    fn top(&self, width: f32, rail: f32) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let mut name = row![canvas(Logo { tile: false }).width(28).height(28)]
             .spacing(NEAR)
             .align_y(Center);
-        if width >= 1080.0 {
-            name = name.push(loud("Kubatlas", LARGE));
+        name = name.push(loud("Kubatlas", LARGE));
+        // With one subject there is nothing to choose.
+        if self.curriculum.subjects.len() > 1 && !self.sitting_now() {
+            let here = self.subject().map(|s| s.id.as_str());
+            let subjects = &self.curriculum.subjects;
+            let place = subjects.iter().position(|s| Some(s.id.as_str()) == here);
+            let names = subjects.iter().filter_map(|s| {
+                let first = self.curriculum.exams_of(&s.id).next()?.id.clone();
+                let go = if self.page == Page::ExamIntro {
+                    Message::ExamFor(first)
+                } else {
+                    Message::Exam(first)
+                };
+                Some((s.name.as_str(), go))
+            });
+            name = name
+                .push(space().width(NEAR))
+                .push(segments(c, place, names));
         }
-        let pages = [
-            (w.practice, Page::Practice),
-            (w.exam, Page::ExamIntro),
-            (w.progress, Page::Progress),
-        ];
-        let here = match self.page {
-            Page::Practice | Page::Task => Some(0),
-            Page::ExamIntro | Page::Exam => Some(1),
-            Page::Progress => Some(2),
-            Page::Settings => None,
-        };
         let middle: View<'_> = if self.sitting_now() {
-            // During an exam there is nowhere else to go.
             let short = self.sitting.as_ref().map_or("", |s| s.exam.as_str());
             strong(format!("{} {}", w.exam, short.to_uppercase()), BODY).into()
         } else {
-            let mut line = row![].spacing(2);
-            for (i, (name, page)) in pages.into_iter().enumerate() {
-                let look = if here == Some(i) {
-                    Look::Here
-                } else {
-                    Look::Word
-                };
-                let words = strong(name, BODY).wrapping(fragment::Wrapping::None);
-                line = line.push(
-                    smooth::press(c, look, words)
-                        .padding([9, 18])
-                        .on_press(Message::Go(page)),
-                );
-            }
-            container(choice(c, here, Mark::Page, line))
-                .padding(4)
-                .style(theme::field(c.panel, theme::ROUND))
-                .into()
+            space().into()
         };
         let sky = if self.dark { Icon::Sun } else { Icon::Moon };
         let look = if self.languages {
@@ -427,26 +510,17 @@ impl App {
         let tongue = smooth::press(c, look, container(tongue).center_x(18).center_y(18))
             .padding(10)
             .on_press(Message::Languages);
-        let free = !self.sitting_now();
         let below = tooltip::Position::Bottom;
-        let mut right = row![self.lab_chip(width >= 1080.0)]
-            .spacing(TIGHT)
-            .align_y(Center);
+        let mut right = row![].spacing(TIGHT).align_y(Center);
+        if self.subject().is_some_and(|s| s.lab == Place::Cluster) {
+            right = right.push(self.lab_chip(width >= 1080.0));
+        }
         right = right.push(explained(c, tongue, w.language, below));
         right = right.push(round(c, Look::Quiet, sky, Some(Message::Theme(!self.dark))));
-        if free {
-            let look = if self.page == Page::Settings {
-                Look::Picked
-            } else {
-                Look::Quiet
-            };
-            let gear = round(c, look, Icon::Settings, Some(Message::Go(Page::Settings)));
-            right = right.push(explained(c, gear, w.settings, below));
-        }
         // The middle stays in the middle whatever stands beside it.
         let bar = row![
             container(name)
-                .padding(padding::left(BUTTONS))
+                .padding(padding::left(rail.max(BUTTONS)))
                 .width(Fill)
                 .align_y(Center),
             middle,
@@ -585,11 +659,12 @@ impl App {
             inline_code_font: theme::CODE,
             code_block_font: theme::CODE,
             inline_code_highlight: markdown::Highlight {
-                background: c.hue.wash.into(),
+                // Not green: in an answer that would say it is right.
+                background: c.raised.into(),
                 border: border::rounded(6),
             },
             inline_code_padding: padding::left(2).right(2),
-            inline_code_color: c.accent,
+            inline_code_color: c.text,
             link_color: c.accent,
         };
         let mut settings = markdown::Settings::with_text_size(BODY + 1.0, style);

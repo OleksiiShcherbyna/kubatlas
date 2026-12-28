@@ -1,14 +1,14 @@
 //! The first page: the exams as covers, their topics and their tasks.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{canvas, column, container, row, scrollable, space, stack, text_input, tooltip};
+use iced::widget::{column, container, row, scrollable, space, stack, text_input, tooltip};
 use iced::{Center, Color, Fill, Length, Size, padding};
 use kubatlas_content::{Domain, Exam, ExamKind, Level, Task as Exercise};
 
 use crate::app::{App, Filter, LIST, Message};
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, Mark, choice, meter};
-use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
+use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
 use crate::view::{
     View, disc, effort, explained, loud, press, press_with, ring, segments, small, strong, text,
 };
@@ -28,7 +28,7 @@ impl App {
         .spacing(ROOM);
         column![self.covers(low, slim), below]
             .spacing(ROOM)
-            .padding(padding::horizontal(ROOM))
+            .padding(padding::right(ROOM))
             .into()
     }
 
@@ -37,23 +37,18 @@ impl App {
     fn covers(&self, low: bool, slim: bool) -> View<'_> {
         let height = if low { 148.0 } else { 176.0 };
         let mut line = row![].spacing(GAP).height(height);
-        for (i, exam) in self.curriculum.exams.iter().enumerate() {
+        for exam in self.exams() {
+            let all = &self.curriculum.exams;
+            let i = all.iter().position(|e| e.id == exam.id).unwrap_or(0);
             let open = self.open_cover_of(i);
             let part = 1300.0 + 3300.0 * open;
-            let card = self.cover_of(exam, i, open, low, slim);
+            let card = self.cover_of(exam, open, low, slim);
             line = line.push(container(card).width(Length::FillPortion(part as u16)));
         }
         line.into()
     }
 
-    fn cover_of<'a>(
-        &'a self,
-        exam: &'a Exam,
-        place: usize,
-        open: f32,
-        low: bool,
-        slim: bool,
-    ) -> View<'a> {
+    fn cover_of<'a>(&'a self, exam: &'a Exam, open: f32, low: bool, slim: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let hue = self.tone(&exam.id);
         let (all, solved) = self.standing(&exam.id);
@@ -69,14 +64,11 @@ impl App {
             .width(Fill)
             .height(Fill)
             .on_press(choose);
-        let wheel = canvas(smooth::Wheel {
-            t: open.min(self.arrived()),
-            ink: theme::with_alpha(Color::WHITE, open),
-        });
         // It comes out of the colour of a card.
-        let colors = theme::COVERS[place % 5].map(|color| theme::mix(c.panel, color, open));
+        let colors =
+            c.covers[self.place_of(&exam.id) % 5].map(|color| theme::mix(c.panel, color, open));
         let color: View<'_> = if open > 0.0 {
-            container(wheel.width(Fill).height(Fill))
+            container(self.emblem(exam, open.min(self.arrived()), open))
                 .width(Fill)
                 .height(Fill)
                 .clip(true)
@@ -86,7 +78,7 @@ impl App {
             space().into()
         };
         let name = loud(&exam.short, if slim { 21.0 } else { 24.0 })
-            .color(theme::mix(hue.ink, Color::WHITE, open))
+            .color(theme::mix(hue.ink, c.text, open))
             .wrapping(Wrapping::None);
         let closed: View<'_> = if gone > 0.0 {
             let ink = |color| theme::with_alpha(color, gone);
@@ -98,8 +90,19 @@ impl App {
                 space().height(if slim { 30 } else { 34 }),
                 small(kind, ink(c.soft)).wrapping(Wrapping::None),
                 space::vertical(),
-                small(format!("{solved} / {all}"), ink(c.soft)).wrapping(Wrapping::None),
-                space().height(6),
+                row![
+                    disc(
+                        ink(hue.wash),
+                        34.0,
+                        icon(Icon::named(&exam.icon), ink(hue.ink), 18.0)
+                    ),
+                    strong(format!("{solved} / {all}"), 14.0)
+                        .color(ink(c.text))
+                        .wrapping(Wrapping::None),
+                ]
+                .spacing(NEAR)
+                .align_y(Center),
+                space().height(GAP),
                 meter(share, ink(c.raised), ink(hue.bar), 6.0),
             ]
             .into()
@@ -124,10 +127,12 @@ impl App {
     /// What an open cover shows. `come` says how much of it is seen already.
     fn cover_inside<'a>(&'a self, exam: &'a Exam, come: f32, low: bool, slim: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let white = |a: f32| theme::with_alpha(Color::WHITE, a * come);
+        let hue = self.tone(&exam.id);
+        let seen = |color: Color| theme::with_alpha(color, color.a * come);
         let mut facts = exam.name.clone();
-        if let Some(version) = exam.kubernetes.as_ref().filter(|_| !slim) {
-            facts.push_str(&format!(", Kubernetes {version}"));
+        if let Some(version) = exam.version.as_ref().filter(|_| !slim) {
+            let subject = self.subject().map_or("", |s| s.name.as_str());
+            facts.push_str(&format!(", {subject} {version}"));
         }
         let button = |look, which, name: Option<&'a str>, message| {
             let ink = theme::paint(c, look, true, false, false).text;
@@ -149,7 +154,7 @@ impl App {
             let first = !self.progress.tasks.contains_key(&task.id) && solved == 0;
             let name = if first { w.exam_start } else { w.go_on };
             let go = Message::Open(task.id.clone());
-            let go = button(Look::OnCover, Icon::Start, Some(name), go);
+            let go = button(Look::Primary, Icon::Start, Some(name), go);
             buttons = buttons.push(explained(c, go, self.title(task), below));
         }
         let random = match exam.kind {
@@ -166,7 +171,7 @@ impl App {
             space().height(34),
             text(facts)
                 .size(14.0)
-                .color(white(0.88))
+                .color(seen(c.soft))
                 .wrapping(Wrapping::None),
             space::vertical(),
             buttons,
@@ -175,11 +180,17 @@ impl App {
         let size = if low { 92.0 } else { 116.0 };
         let share = solved as f32 / all.max(1) as f32;
         let number = column![
-            loud(solved.to_string(), if low { 24.0 } else { 30.0 }).color(white(1.0)),
-            small(format!("/ {all}"), white(0.88)),
+            loud(solved.to_string(), if low { 24.0 } else { 30.0 }).color(seen(c.text)),
+            small(format!("/ {all}"), seen(c.soft)),
         ]
         .align_x(Center);
-        let gauge = ring(Some(share), [white(0.22), white(1.0)], size, 9.0, number);
+        let gauge = ring(
+            Some(share),
+            [seen(c.glass), seen(hue.bar)],
+            size,
+            9.0,
+            number,
+        );
         row![container(words).clip(true).height(Fill), gauge]
             .align_y(Center)
             .spacing(ROOM)
@@ -247,8 +258,9 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         let mut groups = column![].spacing(ROOM);
         let mut any = false;
+        let next = self.ahead().map(|t| t.id.as_str());
         for domain in &exam.domains {
-            if let Some(group) = self.group(exam, domain) {
+            if let Some(group) = self.group(exam, domain, next) {
                 any = true;
                 groups = groups.push(group);
             }
@@ -259,19 +271,19 @@ impl App {
         }
         // It scrolls with the list, so that in a low window it takes nothing away from it.
         let groups = column![].push(self.repeat_card()).push(groups).spacing(GAP);
-        let groups = scrollable(
-            container(groups).padding(padding::right(ROOM).bottom(WIDE).top(TIGHT).left(TIGHT)),
-        )
-        .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new().width(8).scroller_width(6),
-        ))
-        .id(LIST)
-        .style(theme::scroll(c))
-        .height(Fill);
-        column![self.filters(slim), self.soft(c.ground, groups)]
-            .spacing(GAP)
+        let groups = scrollable(container(groups).padding(padding::right(ROOM).bottom(ROOM)))
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(8).scroller_width(6),
+            ))
+            .id(LIST)
+            .style(theme::scroll(c))
+            .height(Fill);
+        let inside = column![self.filters(slim), self.soft(c.panel, groups)].spacing(GAP);
+        let card = container(inside)
+            .padding(padding::all(GAP).right(TIGHT).bottom(0))
             .width(Fill)
-            .into()
+            .style(theme::card(c));
+        container(card).padding(padding::bottom(ROOM)).into()
     }
 
     fn filters(&self, slim: bool) -> View<'_> {
@@ -289,14 +301,16 @@ impl App {
             .on_input(Message::Find)
             .font(theme::TEXT)
             .size(14.0)
-            .padding([10, 16])
+            .padding(padding::vertical(10).left(40).right(16))
             .style(theme::entry(c));
+        let sign = container(icon(Icon::Find, c.faint, 16.0)).padding(padding::left(15));
+        let find = stack![find, sign.center_y(Fill)];
         row![
             segments(c, here, names),
             container(container(find).max_width(if slim { 170 } else { 280 })).align_right(Fill),
         ]
         .spacing(GAP)
-        .padding(padding::right(ROOM))
+        .padding(padding::right(GAP))
         .align_y(Center)
         .into()
     }
@@ -346,7 +360,7 @@ impl App {
         let card = container(line)
             .padding([GAP, ROOM])
             .width(Fill)
-            .style(theme::card(c));
+            .style(theme::field(c.hover, ROOM));
         Some(card.into())
     }
 
@@ -370,7 +384,12 @@ impl App {
     }
 
     /// One topic with its tasks, or nothing when none of them is wanted now.
-    fn group<'a>(&'a self, exam: &'a Exam, domain: &'a Domain) -> Option<View<'a>> {
+    fn group<'a>(
+        &'a self,
+        exam: &'a Exam,
+        domain: &'a Domain,
+        next: Option<&str>,
+    ) -> Option<View<'a>> {
         let c = self.colors();
         if self.part.as_ref().is_some_and(|p| *p != domain.id) {
             return None;
@@ -388,46 +407,53 @@ impl App {
             return None;
         }
         let head = row![
-            strong(domain.title(self.language), LARGE),
+            strong(domain.title(self.language), 17.0),
             small(tasks.len().to_string(), c.soft)
         ]
         .spacing(NEAR)
         .align_y(Center);
-        let mut rows = column![].spacing(2);
-        for task in tasks {
-            rows = rows.push(self.task_row(task));
+        let mut rows = column![];
+        for (i, task) in tasks.into_iter().enumerate() {
+            if i > 0 {
+                let line = container(space()).width(Fill).height(1);
+                let line = line.style(theme::plain(c.line));
+                rows = rows.push(container(line).padding(padding::horizontal(GAP)));
+            }
+            rows = rows.push(self.task_row(task, next == Some(&task.id)));
         }
-        let card = container(rows).padding(6).width(Fill).style(theme::card(c));
         Some(
-            column![container(head).padding(padding::left(TIGHT)), card]
+            column![container(head).padding(padding::left(GAP)), rows]
                 .spacing(NEAR)
                 .into(),
         )
     }
 
-    fn task_row<'a>(&'a self, task: &'a Exercise) -> View<'a> {
+    /// `next` is the one the button on the cover starts.
+    fn task_row<'a>(&'a self, task: &'a Exercise, next: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let [good, warn, _] = c.signs;
+        let empty = theme::with_alpha(c.mark, 0.35);
         let mark = match self.progress.tasks.get(&task.id) {
             Some(r) if r.best >= 100 => disc(good.wash, 28.0, icon(Icon::Check, good.ink, 16.0)),
             Some(r) if r.tries > 0 => {
                 let share = r.best as f32 / 100.0;
                 ring(Some(share), [warn.wash, warn.bar], 28.0, 3.5, space())
             }
-            _ => ring(Some(0.0), [c.raised, c.raised], 28.0, 3.5, space()),
+            _ => ring(Some(0.0), [empty, empty], 28.0, 3.0, space()),
         };
-        let line = row![
-            mark,
-            text(self.title(task)).size(BODY).width(Fill),
-            effort(c, task.level, w.level(task.level)),
-            small(format!("{} {}", task.minutes, w.minutes), c.soft)
-                .size(SMALL)
-                .width(52)
-                .align_x(iced::alignment::Horizontal::Right),
-        ]
-        .spacing(GAP)
-        .align_y(Center);
-        smooth::press(c, Look::Quiet, line)
+        let play = next.then(|| disc(c.hue.fill, 26.0, icon(Icon::Start, c.on_accent, 13.0)));
+        let line = row![mark, text(self.title(task)).size(BODY).width(Fill)]
+            .push(play)
+            .push(effort(c, task.level, w.level(task.level)))
+            .push(
+                small(format!("{} {}", task.minutes, w.minutes), c.soft)
+                    .size(SMALL)
+                    .width(52)
+                    .align_x(iced::alignment::Horizontal::Right),
+            )
+            .spacing(GAP)
+            .align_y(Center);
+        smooth::press(c, if next { Look::Next } else { Look::Quiet }, line)
             .padding([9.0, GAP])
             .radius(theme::RADIUS + 2.0)
             .width(Fill)

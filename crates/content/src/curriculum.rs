@@ -6,12 +6,38 @@ use serde::Deserialize;
 
 use crate::Language;
 
-/// All exams.
+/// Everything that can be learned.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Curriculum {
     /// In the order they are shown.
+    #[serde(rename = "subject")]
+    pub subjects: Vec<Subject>,
+    /// In the order they are shown.
     #[serde(rename = "exam")]
     pub exams: Vec<Exam>,
+}
+
+/// Something to learn: Kubernetes, or a programming language.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Subject {
+    /// `kubernetes`.
+    pub id: String,
+    /// The name of it, the same in every language.
+    pub name: String,
+    /// Where its hands-on tasks are done.
+    #[serde(default)]
+    pub lab: Place,
+}
+
+/// What the hands-on tasks of a subject need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// Nothing: the subject has only questions.
+    #[default]
+    Nothing,
+    /// The virtual machine with Kubernetes.
+    Cluster,
 }
 
 /// What an exam consists of.
@@ -29,6 +55,11 @@ pub enum ExamKind {
 pub struct Exam {
     /// `cka`.
     pub id: String,
+    /// The subject it belongs to.
+    pub subject: String,
+    /// The drawing on its card.
+    #[serde(default)]
+    pub icon: String,
     /// `CKA`.
     pub short: String,
     /// The full name.
@@ -43,7 +74,10 @@ pub struct Exam {
     pub length: usize,
     /// The version the exam runs, where it has one.
     #[serde(default)]
-    pub kubernetes: Option<String>,
+    pub version: Option<String>,
+    /// What is good to know before it, as Markdown, by language code.
+    #[serde(default)]
+    pub tips: BTreeMap<String, String>,
     /// Domains with their weights, which add up to 100.
     #[serde(rename = "domain")]
     pub domains: Vec<Domain>,
@@ -89,8 +123,24 @@ impl Curriculum {
     #[must_use]
     pub fn official() -> Self {
         // Read by a test on every build, so this cannot fail for a user.
-        crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/curriculum")))
-            .unwrap_or(Self { exams: Vec::new() })
+        crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/curriculum"))).unwrap_or(
+            Self {
+                subjects: Vec::new(),
+                exams: Vec::new(),
+            },
+        )
+    }
+
+    /// The subject an exam belongs to.
+    #[must_use]
+    pub fn subject_of(&self, exam: &str) -> Option<&Subject> {
+        let exam = self.exam(exam)?;
+        self.subjects.iter().find(|s| s.id == exam.subject)
+    }
+
+    /// The exams of a subject.
+    pub fn exams_of<'a>(&'a self, subject: &'a str) -> impl Iterator<Item = &'a Exam> {
+        self.exams.iter().filter(move |e| e.subject == subject)
     }
 
     /// The exam with this id.
@@ -119,10 +169,16 @@ mod tests {
     #[test]
     fn the_official_weights_add_up() {
         let all = Curriculum::official();
-        assert_eq!(all.exams.len(), 5);
+        for subject in &all.subjects {
+            // As many covers have room in a row.
+            let exams = all.exams_of(&subject.id).count();
+            assert!((1..=5).contains(&exams), "{}: {exams}", subject.id);
+        }
         for exam in &all.exams {
             let sum: u32 = exam.domains.iter().map(|d| d.weight).sum();
             assert_eq!(sum, 100, "{}", exam.id);
+            assert!(all.subject_of(&exam.id).is_some(), "{}", exam.id);
+            assert_eq!(exam.tips.len(), 3, "{}", exam.id);
             for domain in &exam.domains {
                 assert!(!domain.competencies.is_empty(), "{}", domain.id);
                 assert_eq!(domain.translation.len(), 2, "{}", domain.id);
@@ -143,5 +199,22 @@ mod tests {
         assert_eq!((exam.short.as_str(), domain.weight), ("CKA", 30));
         assert!(all.find("cka/troubleshooting").is_none());
         assert!(all.find("cka/troubleshooting/nothing").is_none());
+    }
+
+    /// A command that is there in one language is there in the others too.
+    #[test]
+    fn every_exam_has_the_same_tips_in_each_language() {
+        for exam in Curriculum::official().exams {
+            let code = |language: Language| {
+                let words = &exam.tips[language.code()];
+                assert!(words.lines().count() >= 5, "{}", exam.id);
+                assert!(!words.contains(['\u{2013}', '\u{2014}']), "{}", exam.id);
+                let parts = words.split('`').skip(1).step_by(2);
+                parts.map(String::from).collect::<Vec<_>>()
+            };
+            let english = code(Language::English);
+            assert_eq!(english, code(Language::Ukrainian));
+            assert_eq!(english, code(Language::Russian));
+        }
     }
 }
