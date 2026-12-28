@@ -1,0 +1,233 @@
+id = "cka-worker-stays-inside"
+title = "The worker stays inside"
+topics = [
+  "cka/services-networking/define-and-enforce-network-policies",
+  "ckad/services-and-networking/demonstrate-basic-understanding-of-networkpolicies",
+]
+level = "hard"
+minutes = 9
+question = '''
+The pod `worker` in the namespace `{{ns}}` opens files that strangers send us. If one of them turns out to be malicious, it must not be able to send anything out.
+
+Create the NetworkPolicy `{{policy}}` in `{{ns}}` for the pods with the label `role=worker`. From these pods only two ways may lead out:
+
+- to pods with the label `role=db` in the same namespace, TCP port `{{port}}`;
+- to the DNS of the cluster: the pods with the label `k8s-app=kube-dns` in the namespace `kube-system`, port `53`, both UDP and TCP.
+
+Everything else that leaves `worker` is to be blocked. Other pods must notice nothing.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create namespace elsewhere
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: db, namespace: {{ns}}, labels: {role: db}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: db, image: "busybox:1.37", command: [sh, -c, "mkdir /www; httpd -p 9000 -h /www; exec httpd -f -p {{port}} -h /www"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db, namespace: {{ns}}}
+spec: {selector: {role: db}, ports: [{name: data, port: {{port}}}, {name: admin, port: 9000}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: worker, namespace: {{ns}}, labels: {role: worker}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: worker, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: clerk, namespace: {{ns}}, labels: {role: clerk}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: clerk, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: stranger, namespace: elsewhere, labels: {app: stranger}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: stranger, image: "busybox:1.37", command: [sh, -c, "mkdir /www; exec httpd -f -p 8080 -h /www"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: stranger, namespace: elsewhere}
+spec: {selector: {app: stranger}, ports: [{port: 8080}]}
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
+kubectl -n elsewhere wait --for=condition=Ready pod --all --timeout=150s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{policy}}
+  namespace: {{ns}}
+spec:
+  podSelector:
+    matchLabels:
+      role: worker
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          role: db
+    ports:
+    - protocol: TCP
+      port: {{port}}
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+YAML
+kubectl -n {{ns}} exec worker -- nc -z -w 3 db {{port}} && echo "the database answers"
+'''
+explanation = '''
+As soon as a policy with `Egress` selects a pod, everything that leaves it is blocked except what is listed. DNS is the part people forget. Without it `worker` cannot find the name `db`, and it looks as if the rule for the database were wrong.
+
+Mind the small dash. `namespaceSelector` and `podSelector` in **one** entry of `to` mean "these pods in that namespace". As two entries they mean "that whole namespace, or these pods here", which is a much wider door.
+
+**At the exam:** every namespace has the label `kubernetes.io/metadata.name` with its own name, so you need not add one.
+'''
+hints = [
+  "You need `policyTypes: [Egress]` and two entries under `egress`, each with its own `to` and `ports`.",
+  "To pick pods in another namespace, put `namespaceSelector` and `podSelector` into the same entry of `to`.",
+  "If the database cannot be reached by its name but can be by its address, the rule for DNS is missing something.",
+]
+
+[params]
+ns = { choice = ["uploads", "intake", "mailroom"] }
+policy = { choice = ["worker-egress", "stay-inside", "two-ways-out"] }
+port = { choice = ["5432", "3306", "6379"] }
+
+[[check]]
+name = "The worker reaches the database by its name"
+points = 3
+why = "Either the rule for `role=db` on port `{{port}}` is wrong, or DNS is blocked and the name cannot be found."
+kind = "traffic"
+from = "worker"
+namespace = "{{ns}}"
+host = "db.{{ns}}.svc.cluster.local"
+port = "{{port}}"
+allowed = true
+
+[[check]]
+name = "Nothing goes from the worker to other namespaces"
+points = 3
+why = "The policy must select `role=worker` and have the type `Egress`. An empty `to` or a `namespaceSelector: {}` lets everything out."
+kind = "script"
+run = '''
+ip=$(kubectl -n elsewhere get pod stranger -o jsonpath='{.status.podIP}')
+kubectl -n {{ns}} exec worker -- sh -c "nc -z -w 3 $ip 8080 && echo open || echo closed" 2>/dev/null
+'''
+equals = "closed"
+
+[[check]]
+name = "Of the database only the one port is open to the worker"
+points = 1
+why = "The rule for the database needs `ports` with TCP `{{port}}`."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pod db -o jsonpath='{.status.podIP}')
+kubectl -n {{ns}} exec worker -- sh -c "nc -z -w 3 $ip 9000 && echo open || echo closed" 2>/dev/null
+'''
+equals = "closed"
+
+[[check]]
+name = "Other pods notice nothing"
+points = 1
+why = "The policy selects more pods than `role=worker`."
+kind = "traffic"
+from = "clerk"
+namespace = "{{ns}}"
+host = "stranger.elsewhere.svc.cluster.local"
+port = "8080"
+allowed = true
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "networkpolicy-egress"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Работник никуда не выходит"
+question = '''
+Под `worker` в пространстве имён `{{ns}}` открывает файлы, которые присылают незнакомые люди. Если среди них окажется вредоносный, он не должен ничего отправить наружу.
+
+Создайте в `{{ns}}` NetworkPolicy `{{policy}}` для подов с меткой `role=worker`. Наружу из них должны вести только два пути:
+
+- к подам с меткой `role=db` в том же пространстве имён, TCP-порт `{{port}}`;
+- к DNS кластера: это поды с меткой `k8s-app=kube-dns` в пространстве имён `kube-system`, порт `53`, и UDP, и TCP.
+
+Всё остальное, что исходит от `worker`, нужно заблокировать. Другие поды ничего не должны заметить.
+'''
+explanation = '''
+Как только под попал под политику с `Egress`, блокируется всё, что из него исходит, кроме перечисленного. Чаще всего забывают про DNS. Без него `worker` не найдёт имя `db`, и покажется, будто ошибка в правиле для базы.
+
+Следите за маленьким дефисом. `namespaceSelector` и `podSelector` в **одном** элементе `to` означают «эти поды в том пространстве имён». Два отдельных элемента означают «всё то пространство или эти поды здесь», а это дверь куда шире.
+
+**На экзамене:** у каждого пространства имён уже есть метка `kubernetes.io/metadata.name` с его именем, свою добавлять не нужно.
+'''
+hints = [
+  "Нужны `policyTypes: [Egress]` и два элемента в `egress`, у каждого свои `to` и `ports`.",
+  "Чтобы выбрать поды в другом пространстве имён, поместите `namespaceSelector` и `podSelector` в один элемент `to`.",
+  "Если по адресу база доступна, а по имени нет, чего-то не хватает в правиле для DNS.",
+]
+checks = [
+  ["Работник достаёт до базы по имени", "Либо неверно правило для `role=db` и порта `{{port}}`, либо закрыт DNS и имя не находится."],
+  ["От работника ничего не уходит в другие пространства имён", "Политика должна выбирать `role=worker` и иметь тип `Egress`. Пустой `to` или `namespaceSelector: {}` выпускают всё."],
+  ["У базы работнику открыт только один порт", "В правиле для базы нужны `ports` с TCP `{{port}}`."],
+  ["Другие поды ничего не заметили", "Политика выбирает не только `role=worker`."],
+]
+
+[translation.uk]
+title = "Працівник нікуди не виходить"
+question = '''
+Под `worker` у просторі імен `{{ns}}` відкриває файли, які надсилають незнайомі люди. Якщо серед них трапиться шкідливий, він не повинен нічого відправити назовні.
+
+Створіть у `{{ns}}` NetworkPolicy `{{policy}}` для подів із міткою `role=worker`. Назовні з них мають вести лише два шляхи:
+
+- до подів із міткою `role=db` у тому самому просторі імен, TCP-порт `{{port}}`;
+- до DNS кластера: це поди з міткою `k8s-app=kube-dns` у просторі імен `kube-system`, порт `53`, і UDP, і TCP.
+
+Усе інше, що виходить від `worker`, треба заблокувати. Інші поди нічого не мають помітити.
+'''
+explanation = '''
+Щойно под потрапив під політику з `Egress`, блокується все, що з нього виходить, крім переліченого. Найчастіше забувають про DNS. Без нього `worker` не знайде ім’я `db`, і здаватиметься, ніби помилка в правилі для бази.
+
+Стежте за маленьким дефісом. `namespaceSelector` і `podSelector` в **одному** елементі `to` означають «ці поди в тому просторі імен». Два окремі елементи означають «увесь той простір або ці поди тут», а це двері значно ширші.
+
+**На іспиті:** кожен простір імен уже має мітку `kubernetes.io/metadata.name` зі своєю назвою, власну додавати не треба.
+'''
+hints = [
+  "Потрібні `policyTypes: [Egress]` і два елементи в `egress`, кожен зі своїми `to` і `ports`.",
+  "Щоб вибрати поди в іншому просторі імен, помістіть `namespaceSelector` і `podSelector` в один елемент `to`.",
+  "Якщо за адресою база доступна, а за ім’ям ні, чогось бракує в правилі для DNS.",
+]
+checks = [
+  ["Працівник дістається бази за ім’ям", "Або хибне правило для `role=db` і порту `{{port}}`, або закрито DNS і ім’я не знаходиться."],
+  ["Від працівника нічого не йде в інші простори імен", "Політика має вибирати `role=worker` і мати тип `Egress`. Порожній `to` або `namespaceSelector: {}` випускають усе."],
+  ["У бази працівникові відкрито лише один порт", "У правилі для бази потрібні `ports` із TCP `{{port}}`."],
+  ["Інші поди нічого не помітили", "Політика вибирає не лише `role=worker`."],
+]

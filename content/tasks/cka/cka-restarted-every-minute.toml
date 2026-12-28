@@ -1,0 +1,207 @@
+id = "cka-restarted-every-minute"
+title = "Restarted every minute"
+topics = [
+  "cka/troubleshooting/troubleshoot-clusters-and-nodes",
+  "ckad/application-observability-and-maintenance/implement-probes-and-health-checks",
+  "ckad/application-observability-and-maintenance/debugging-in-kubernetes",
+]
+level = "medium"
+minutes = 8
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` has never served a single visitor. First its container could not be created at all. Somebody guessed at the settings, gave up and went home.
+
+Get it going:
+
+- The program greets its visitors with the text it takes from the ConfigMap `{{app}}-settings`. The text must be `{{text}}`.
+- Other programs read the same ConfigMap. You may add to it, but the entries that are there must stay as they are.
+- Once it starts, it must not be restarted over and over. The program answers its health check at `/healthz`. The liveness probe has to stay and has to work.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create configmap {{app}}-settings --from-literal=GREETNG='{{text}}' --from-literal=currency=EUR
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo fine > /www/healthz; echo "$GREETING" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        env:
+        - name: GREETING
+          valueFrom: {configMapKeyRef: {name: {{app}}-settings, key: GREETING}}
+        ports: [{containerPort: 8080}]
+        livenessProbe:
+          httpGet: {path: /health, port: 8080}
+          initialDelaySeconds: 2
+          periodSeconds: 3
+          failureThreshold: 2
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}}
+spec: {selector: {app: {{app}}}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+'''
+solution = '''
+# CreateContainerConfigError: the events name the missing key.
+kubectl -n {{ns}} get pods
+kubectl -n {{ns}} describe pods | tail -5
+kubectl -n {{ns}} get configmap {{app}}-settings -o yaml
+
+# The key is misspelt. Others may use it, so the right one is added beside it.
+kubectl -n {{ns}} patch configmap {{app}}-settings -p '{"data": {"GREETING": "{{text}}"}}'
+
+# Now it starts, but the probe asks for a page that is not there.
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/path", "value": "/healthz"}
+]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+There were two faults, and the second could only be seen after the first was gone.
+
+`CreateContainerConfigError` means that Kubernetes could not put the container together: a ConfigMap, a Secret or a key in one is missing. The program has not even started, so there are no logs, and the events name the key.
+
+After that the program ran, but the kubelet killed it again and again, because the liveness probe asked for `/health` and got the answer 404. In the logs of the program there is nothing wrong. Again it is the events that speak: `Liveness probe failed`.
+
+A liveness probe is a sharp tool. If it asks the wrong question, it kills healthy programs. Taking it away would have stopped the restarts too, and with it the help on the day the program really hangs.
+
+**At the exam:** mend one thing, look again, mend the next.
+'''
+hints = [
+  "The container has not started yet, so there are no logs. Look at the events: `kubectl -n {{ns}} describe pod`.",
+  "Compare the name of the key that the Deployment asks for with the keys in the ConfigMap, letter by letter.",
+  "When the pod runs but the number of its restarts grows, look at the events again and compare the probe with the question.",
+]
+
+[params]
+ns = { choice = ["museum", "gallery", "theatre"] }
+app = { choice = ["entrance", "foyer", "cloakroom"] }
+text = { choice = ["Tickets are at the desk", "We are open until six", "Children enter free"] }
+
+[[check]]
+name = "Visitors are greeted"
+points = 3
+why = "The Service `{{app}}` must answer with the text from the ConfigMap."
+kind = "http"
+service = "{{app}}"
+namespace = "{{ns}}"
+port = "80"
+contains = "{{text}}"
+
+[[check]]
+name = "The probe asks the right question"
+points = 3
+why = "The liveness probe must stay, and its path must be `/healthz` on port `8080`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].livenessProbe.httpGet.path} {.spec.template.spec.containers[0].livenessProbe.httpGet.port}"
+equals = "/healthz 8080"
+
+[[check]]
+name = "The old entries are still there"
+points = 1
+why = "An entry of the ConfigMap was renamed, changed or removed, and other programs read it."
+kind = "field"
+resource = "configmap/{{app}}-settings"
+namespace = "{{ns}}"
+path = "{.data.GREETNG}, {.data.currency}"
+equals = "{{text}}, EUR"
+
+[[check]]
+name = "The Deployment runs"
+points = 1
+why = "The current pod is not ready. Look at its status and its events."
+kind = "ready"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+replicas = "1"
+
+[[doc]]
+label = "Configure Liveness, Readiness and Startup Probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q24"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Перезапуск каждую минуту"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` ещё не обслужил ни одного посетителя. Сначала его контейнер вообще не создавался. Кто-то поменял настройки наугад, сдался и ушёл домой.
+
+Запустите его:
+
+- Программа приветствует посетителей текстом из ConfigMap `{{app}}-settings`. Текст должен быть таким: `{{text}}`.
+- Тот же ConfigMap читают и другие программы. Добавлять в него можно, но записи, которые там есть, должны остаться прежними.
+- После запуска программа не должна перезапускаться снова и снова. На проверку здоровья она отвечает по пути `/healthz`. Проверка liveness должна остаться и должна работать.
+'''
+explanation = '''
+Ошибок было две, и вторую стало видно только после того, как исчезла первая.
+
+`CreateContainerConfigError` означает, что Kubernetes не смог собрать контейнер: нет ConfigMap, Secret или ключа в них. Программа даже не запускалась, логов у неё нет, а нужный ключ назван в событиях.
+
+Потом программа заработала, но kubelet раз за разом её завершал: проверка liveness спрашивала `/health` и получала ответ 404. В логах самой программы всё в порядке. Говорят снова события: `Liveness probe failed`.
+
+Проверка liveness инструмент острый. Если она задаёт не тот вопрос, она убивает здоровые программы. Без неё перезапуски тоже прекратились бы, но не стало бы и помощи в тот день, когда программа зависнет по-настоящему.
+
+**На экзамене:** исправьте одно, посмотрите снова, исправьте следующее.
+'''
+hints = [
+  "Контейнер ещё не запускался, поэтому логов нет. Посмотрите на события: `kubectl -n {{ns}} describe pod`.",
+  "Сравните имя ключа, который просит Deployment, с ключами в ConfigMap буква за буквой.",
+  "Если под работает, но число перезапусков растёт, снова посмотрите на события и сравните проверку с условием.",
+]
+checks = [
+  ["Посетителей приветствуют", "Service `{{app}}` должен отвечать текстом из ConfigMap."],
+  ["Проверка задаёт правильный вопрос", "Проверка liveness должна остаться, а её путь должен быть `/healthz` на порту `8080`."],
+  ["Старые записи на месте", "Запись в ConfigMap переименовали, изменили или удалили, а её читают другие программы."],
+  ["Deployment работает", "Текущий под не готов. Посмотрите на его статус и события."],
+]
+
+[translation.uk]
+title = "Перезапуск щохвилини"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` ще не обслужив жодного відвідувача. Спочатку його контейнер узагалі не створювався. Хтось змінив налаштування навмання, здався й пішов додому.
+
+Запустіть його:
+
+- Програма вітає відвідувачів текстом із ConfigMap `{{app}}-settings`. Текст має бути таким: `{{text}}`.
+- Той самий ConfigMap читають й інші програми. Додавати до нього можна, але записи, які там є, мають лишитися такими самими.
+- Після запуску програма не повинна перезапускатися знову й знову. На перевірку здоров’я вона відповідає за шляхом `/healthz`. Перевірка liveness має лишитися й має працювати.
+'''
+explanation = '''
+Помилок було дві, і другу стало видно лише після того, як зникла перша.
+
+`CreateContainerConfigError` означає, що Kubernetes не зміг зібрати контейнер: немає ConfigMap, Secret або ключа в них. Програма навіть не запускалася, логів вона не має, а потрібний ключ названо в подіях.
+
+Потім програма запрацювала, але kubelet раз у раз її завершував: перевірка liveness питала `/health` і отримувала відповідь 404. У логах самої програми все гаразд. Говорять знову події: `Liveness probe failed`.
+
+Перевірка liveness інструмент гострий. Якщо вона ставить не те запитання, вона вбиває здорові програми. Без неї перезапуски теж припинилися б, але не стало б і допомоги того дня, коли програма зависне по-справжньому.
+
+**На іспиті:** виправте одне, подивіться знову, виправте наступне.
+'''
+hints = [
+  "Контейнер ще не запускався, тому логів немає. Подивіться на події: `kubectl -n {{ns}} describe pod`.",
+  "Порівняйте назву ключа, який просить Deployment, із ключами в ConfigMap літера за літерою.",
+  "Якщо под працює, але кількість перезапусків зростає, знову подивіться на події та порівняйте перевірку з умовою.",
+]
+checks = [
+  ["Відвідувачів вітають", "Service `{{app}}` має відповідати текстом із ConfigMap."],
+  ["Перевірка ставить правильне запитання", "Перевірка liveness має лишитися, а її шлях має бути `/healthz` на порту `8080`."],
+  ["Старі записи на місці", "Запис у ConfigMap перейменували, змінили або видалили, а його читають інші програми."],
+  ["Deployment працює", "Поточний под не готовий. Подивіться на його статус і події."],
+]

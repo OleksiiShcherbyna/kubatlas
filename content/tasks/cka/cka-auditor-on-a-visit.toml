@@ -1,0 +1,173 @@
+id = "cka-auditor-on-a-visit"
+title = "An auditor comes to visit"
+topics = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control"]
+level = "medium"
+minutes = 7
+question = '''
+An auditor will spend a week with us. They may look at the building, but not into everyone's drawers.
+
+They work as the ServiceAccount `{{sa}}` in the namespace `visitors`.
+
+1. Create the ClusterRole `{{role}}`: `get`, `list` and `watch` for nodes, PersistentVolumes and StorageClasses. Give it to the auditor for the whole cluster with the ClusterRoleBinding `{{role}}`.
+2. In the namespace `{{ns}}`, and only there, the auditor may also look at pods and other ordinary objects. Use the ClusterRole `view`, which every cluster has, and the RoleBinding `{{role}}`.
+'''
+setup = '''
+set -e
+kubectl create namespace visitors
+kubectl create namespace {{ns}}
+kubectl -n visitors create serviceaccount {{sa}}
+'''
+solution = '''
+kubectl create clusterrole {{role}} --verb=get,list,watch \
+  --resource=nodes,persistentvolumes,storageclasses.storage.k8s.io
+kubectl create clusterrolebinding {{role}} --clusterrole={{role}} --serviceaccount=visitors:{{sa}}
+
+kubectl -n {{ns}} create rolebinding {{role}} --clusterrole=view --serviceaccount=visitors:{{sa}}
+
+kubectl auth can-i list nodes --as=system:serviceaccount:visitors:{{sa}}
+kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:visitors:{{sa}}
+'''
+explanation = '''
+Nodes, PersistentVolumes and StorageClasses live outside of namespaces. Only a **ClusterRole** with a **ClusterRoleBinding** gives access to them.
+
+The second half shows the most useful pair of all: a **ClusterRole** given with a **RoleBinding**. The list of rights is written once, and the binding decides that it counts in one namespace only. The ClusterRole `view` is a good choice for guests, because it leaves out Secrets.
+
+**At the exam:** ask yourself two questions. Does the object live in a namespace? Where should the right count? The first decides about the role, the second about the binding.
+'''
+hints = [
+  "Which of the objects in the task do not belong to any namespace? `kubectl api-resources --namespaced=false` lists them.",
+  "A RoleBinding may refer to a ClusterRole. Then its rights count only in the namespace of the binding.",
+  "StorageClasses belong to the API group `storage.k8s.io`, so write `storageclasses.storage.k8s.io`.",
+]
+
+[params]
+ns = { choice = ["payroll", "orders", "returns"] }
+sa = { choice = ["auditor", "inspector", "examiner"] }
+role = { choice = ["site-tour", "building-plan", "guest-pass"] }
+
+[[check]]
+name = "The auditor sees the nodes"
+points = 2
+why = "The ClusterRole must allow `list` on nodes, and a ClusterRoleBinding must give it to `visitors:{{sa}}`."
+kind = "access"
+who = "system:serviceaccount:visitors:{{sa}}"
+verb = "list"
+resource = "nodes"
+allowed = true
+
+[[check]]
+name = "The auditor sees the StorageClasses"
+points = 1
+why = "StorageClasses are in the API group `storage.k8s.io`, not in the core group."
+kind = "access"
+who = "system:serviceaccount:visitors:{{sa}}"
+verb = "watch"
+resource = "storageclasses.storage.k8s.io"
+allowed = true
+
+[[check]]
+name = "The auditor sees the pods in the one namespace"
+points = 2
+why = "A RoleBinding in `{{ns}}` must give the ClusterRole `view` to the auditor."
+kind = "access"
+who = "system:serviceaccount:visitors:{{sa}}"
+verb = "list"
+resource = "pods"
+namespace = "{{ns}}"
+allowed = true
+
+[[check]]
+name = "The RoleBinding uses the ClusterRole view"
+points = 1
+why = "The RoleBinding `{{role}}` in `{{ns}}` must refer to the ClusterRole `view`."
+kind = "field"
+resource = "rolebinding/{{role}}"
+namespace = "{{ns}}"
+path = "{.roleRef.kind}/{.roleRef.name}"
+equals = "ClusterRole/view"
+
+[[check]]
+name = "Tour only: nothing elsewhere, nothing secret"
+points = 2
+why = "The auditor has the guest pass, and with it more than was asked: pods of other namespaces, Secrets, or the right to change nodes."
+kind = "script"
+run = '''
+who=system:serviceaccount:visitors:{{sa}}
+kubectl get clusterrolebinding {{role}} -o name
+kubectl auth can-i list pods --all-namespaces --as=$who
+kubectl auth can-i get secrets -n {{ns}} --as=$who
+kubectl auth can-i delete nodes --as=$who 2>/dev/null
+true
+'''
+equals = "clusterrolebinding.rbac.authorization.k8s.io/{{role}}\nno\nno\nno"
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "rbac-clusterrole"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "К нам едет аудитор"
+question = '''
+Аудитор проведёт у нас неделю. Осмотреть здание можно, заглядывать в чужие ящики нельзя.
+
+Аудитор работает под именем ServiceAccount `{{sa}}` в пространстве имён `visitors`.
+
+1. Создайте ClusterRole `{{role}}`: `get`, `list` и `watch` для узлов, PersistentVolume и StorageClass. Назначьте её аудитору на весь кластер через ClusterRoleBinding `{{role}}`.
+2. В пространстве имён `{{ns}}`, и только там, аудитору можно смотреть ещё и поды с другими обычными объектами. Возьмите ClusterRole `view`, которая есть в любом кластере, и RoleBinding `{{role}}`.
+'''
+explanation = '''
+Узлы, PersistentVolume и StorageClass живут вне пространств имён. Доступ к ним даёт только **ClusterRole** вместе с **ClusterRoleBinding**.
+
+Во второй половине задания самая полезная пара: **ClusterRole**, назначенная через **RoleBinding**. Список прав написан один раз, а привязка решает, что действует он только в одном пространстве. ClusterRole `view` хорошо подходит для гостей: Secret в неё не входят.
+
+**На экзамене:** задайте себе два вопроса. Живёт ли объект в пространстве имён? Где должно действовать право? Первый ответ подскажет роль, второй привязку.
+'''
+hints = [
+  "Какие объекты из задания не принадлежат ни одному пространству имён? Их покажет `kubectl api-resources --namespaced=false`.",
+  "RoleBinding может ссылаться на ClusterRole. Тогда права действуют только в пространстве имён самой привязки.",
+  "StorageClass относится к группе API `storage.k8s.io`, поэтому пишите `storageclasses.storage.k8s.io`.",
+]
+checks = [
+  ["Аудитор видит узлы", "ClusterRole должна разрешать `list` для узлов, а ClusterRoleBinding должен назначать её `visitors:{{sa}}`."],
+  ["Аудитор видит StorageClass", "StorageClass находится в группе API `storage.k8s.io`, а не в основной."],
+  ["Аудитор видит поды в одном пространстве имён", "RoleBinding в `{{ns}}` должен назначать аудитору ClusterRole `view`."],
+  ["RoleBinding использует ClusterRole view", "RoleBinding `{{role}}` в `{{ns}}` должен ссылаться на ClusterRole `view`."],
+  ["Только экскурсия: ничего чужого и ничего секретного", "Пропуск есть, но разрешает он больше, чем нужно: поды в других пространствах, Secret или изменение узлов."],
+]
+
+[translation.uk]
+title = "До нас їде аудитор"
+question = '''
+Аудитор проведе в нас тиждень. Оглянути будівлю можна, зазирати в чужі шухляди ні.
+
+Аудитор працює під іменем ServiceAccount `{{sa}}` у просторі імен `visitors`.
+
+1. Створіть ClusterRole `{{role}}`: `get`, `list` і `watch` для вузлів, PersistentVolume і StorageClass. Призначте її аудиторові на весь кластер через ClusterRoleBinding `{{role}}`.
+2. У просторі імен `{{ns}}`, і лише там, аудиторові можна дивитися ще й поди з іншими звичайними об’єктами. Візьміть ClusterRole `view`, яка є в кожному кластері, і RoleBinding `{{role}}`.
+'''
+explanation = '''
+Вузли, PersistentVolume і StorageClass живуть поза просторами імен. Доступ до них дає лише **ClusterRole** разом із **ClusterRoleBinding**.
+
+У другій половині завдання найкорисніша пара: **ClusterRole**, призначена через **RoleBinding**. Список прав написано один раз, а прив’язка вирішує, що діє він лише в одному просторі. ClusterRole `view` добре підходить для гостей: Secret до неї не входять.
+
+**На іспиті:** поставте собі два запитання. Чи живе об’єкт у просторі імен? Де має діяти право? Перша відповідь підкаже роль, друга прив’язку.
+'''
+hints = [
+  "Які об’єкти із завдання не належать жодному простору імен? Їх покаже `kubectl api-resources --namespaced=false`.",
+  "RoleBinding може посилатися на ClusterRole. Тоді права діють лише в просторі імен самої прив’язки.",
+  "StorageClass належить до групи API `storage.k8s.io`, тому пишіть `storageclasses.storage.k8s.io`.",
+]
+checks = [
+  ["Аудитор бачить вузли", "ClusterRole має дозволяти `list` для вузлів, а ClusterRoleBinding має призначати її `visitors:{{sa}}`."],
+  ["Аудитор бачить StorageClass", "StorageClass міститься в групі API `storage.k8s.io`, а не в основній."],
+  ["Аудитор бачить поди в одному просторі імен", "RoleBinding у `{{ns}}` має призначати аудиторові ClusterRole `view`."],
+  ["RoleBinding використовує ClusterRole view", "RoleBinding `{{role}}` у `{{ns}}` має посилатися на ClusterRole `view`."],
+  ["Лише екскурсія: нічого чужого й нічого таємного", "Перепустка є, але дозволяє вона більше, ніж треба: поди в інших просторах, Secret або зміну вузлів."],
+]

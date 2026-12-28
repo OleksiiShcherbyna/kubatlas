@@ -152,7 +152,6 @@ mod system {
 
 #[cfg(windows)]
 mod system {
-    use std::fs;
     use std::process::Command;
 
     use super::*;

@@ -1,0 +1,205 @@
+id = "cka-door-to-the-street"
+title = "A door to the street"
+topics = [
+  "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints",
+  "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services",
+]
+level = "medium"
+minutes = 6
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` runs, but there is no way in. Its containers have two named ports: `web` for customers and `office` for the staff.
+
+1. Create the Service `{{app}}`, which opens port `{{port}}` on every node and leads to the port `web`. Inside the cluster it listens on port `80`. Refer to the container port **by its name**: the team wants to change the number later. The port `office` must stay closed.
+2. The pods have to find each other one by one. Create the headless Service `{{app}}-peers` for the port `web` of the same pods: its name in DNS must give the address of every pod instead of one common address.
+
+Do not change the Deployment.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sh, -c, "mkdir /www /back; echo 'open for customers' > /www/index.html; echo 'staff only' > /back/index.html; httpd -p 9090 -h /back; exec httpd -f -p {{inner}} -h /www"]
+        ports:
+        - {name: web, containerPort: {{inner}}}
+        - {name: office, containerPort: 9090}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+'''
+solution = '''
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].ports}{"\n"}'
+
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  type: NodePort
+  selector:
+    app: {{app}}
+  ports:
+  - name: web
+    port: 80
+    targetPort: web
+    nodePort: {{port}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{app}}-peers
+  namespace: {{ns}}
+spec:
+  clusterIP: None
+  selector:
+    app: {{app}}
+  ports:
+  - name: web
+    port: 80
+    targetPort: web
+YAML
+kubectl -n {{ns}} get endpointslices
+'''
+explanation = '''
+Three numbers are easy to mix up here. `nodePort` is open on every node, `port` belongs to the address of the Service, and `targetPort` is where the container listens. `targetPort` may be a name, and then it follows the container when the number changes.
+
+A Service with `clusterIP: None` has no address of its own. DNS answers with the addresses of all ready pods, which is what databases and other clusters of equals need.
+
+**At the exam:** `kubectl expose` cannot set `nodePort`. Let it write the YAML with `--dry-run=client -o yaml`, add the line and apply it.
+'''
+hints = [
+  "`kubectl -n {{ns}} expose deployment {{app}} --type=NodePort --port=80 --target-port=web --dry-run=client -o yaml` gives you nearly everything.",
+  "`nodePort` stands beside `port` and `targetPort`.",
+  "A headless Service has `clusterIP: None`. This can only be set when the Service is created.",
+]
+
+[params]
+ns = { choice = ["bakery", "florist", "bookshop"] }
+app = { choice = ["counter", "till", "window"] }
+port = { min = 30100, max = 30999 }
+inner = { choice = ["8080", "8088", "8800"] }
+
+[[check]]
+name = "Customers get in through the node"
+points = 3
+why = "Port `{{port}}` of the node must lead to the port `web` of the pods."
+kind = "script"
+run = '''
+ip=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+curl -fsS --max-time 5 "http://${ip%% *}:{{port}}/"
+'''
+contains = ["open for customers"]
+
+[[check]]
+name = "The Service uses the name of the port"
+points = 2
+why = "`targetPort` must be `web`, the type `NodePort`, and there must be one port only: the staff port stays closed."
+kind = "field"
+resource = "service/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.type} {.spec.ports[*].port} {.spec.ports[*].targetPort}"
+equals = "NodePort 80 web"
+
+[[check]]
+name = "DNS gives the address of every pod"
+points = 3
+why = "The Service `{{app}}-peers` needs `clusterIP: None` and the same selector as the Deployment."
+kind = "script"
+run = '''
+dns=$(kubectl -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}')
+pod=$(kubectl -n {{ns}} get pods -l app={{app}} -o jsonpath='{.items[0].metadata.name}')
+kubectl -n {{ns}} exec "$pod" -- nslookup -type=a {{app}}-peers.{{ns}}.svc.cluster.local "$dns" | grep -A1 '^Name' | grep -c '^Address' || true
+'''
+equals = "3"
+
+[[check]]
+name = "The peers use the port web"
+points = 1
+why = "The headless Service must lead to the port `web` by its name."
+kind = "field"
+resource = "service/{{app}}-peers"
+namespace = "{{ns}}"
+path = "{.spec.clusterIP} {.spec.ports[*].targetPort}"
+equals = "None web"
+
+[[doc]]
+label = "Service"
+url = "https://kubernetes.io/docs/concepts/services-networking/service/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q43"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Дверь на улицу"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` работает, но попасть к нему нельзя. У контейнеров два порта с именами: `web` для покупателей и `office` для сотрудников.
+
+1. Создайте Service `{{app}}`, который открывает порт `{{port}}` на каждом узле и ведёт на порт `web`. Внутри кластера он слушает порт `80`. Порт контейнера укажите **по имени**: команда хочет потом сменить номер. Порт `office` должен остаться закрытым.
+2. Подам нужно находить друг друга поодиночке. Создайте для порта `web` тех же подов headless Service `{{app}}-peers`: его имя в DNS должно давать адрес каждого пода, а не один общий.
+
+Deployment не меняйте.
+'''
+explanation = '''
+Здесь легко перепутать три номера. `nodePort` открыт на каждом узле, `port` относится к адресу самого Service, а на `targetPort` слушает контейнер. В `targetPort` можно написать имя, и тогда при смене номера ничего исправлять не придётся.
+
+У Service с `clusterIP: None` нет собственного адреса. DNS отвечает адресами всех готовых подов. Это нужно базам данных и другим системам, где все участники равны.
+
+**На экзамене:** `kubectl expose` не умеет задавать `nodePort`. Пусть он напишет YAML с `--dry-run=client -o yaml`, а вы добавите строку и примените его.
+'''
+hints = [
+  "`kubectl -n {{ns}} expose deployment {{app}} --type=NodePort --port=80 --target-port=web --dry-run=client -o yaml` даёт почти всё, что нужно.",
+  "`nodePort` пишут рядом с `port` и `targetPort`.",
+  "У headless Service указано `clusterIP: None`. Задать это можно только при создании.",
+]
+checks = [
+  ["Покупатели заходят через узел", "Порт `{{port}}` узла должен вести на порт `web` подов."],
+  ["Service использует имя порта", "Нужны `targetPort` со значением `web`, тип `NodePort` и всего один порт: служебный остаётся закрытым."],
+  ["DNS даёт адрес каждого пода", "Сервису `{{app}}-peers` нужны `clusterIP: None` и тот же селектор, что у Deployment."],
+  ["Для соседей указан порт web", "Headless Service должен вести на порт `web` по имени."],
+]
+
+[translation.uk]
+title = "Двері на вулицю"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` працює, але потрапити до нього не можна. Контейнери мають два порти з назвами: `web` для покупців і `office` для працівників.
+
+1. Створіть Service `{{app}}`, який відкриває порт `{{port}}` на кожному вузлі й веде на порт `web`. Усередині кластера він слухає порт `80`. Порт контейнера вкажіть **за назвою**: команда хоче згодом змінити номер. Порт `office` має лишитися закритим.
+2. Подам треба знаходити одне одного поодинці. Створіть для порту `web` тих самих подів headless Service `{{app}}-peers`: його ім’я в DNS має давати адресу кожного пода, а не одну спільну.
+
+Deployment не змінюйте.
+'''
+explanation = '''
+Тут легко переплутати три номери. `nodePort` відкритий на кожному вузлі, `port` належить адресі самого Service, а на `targetPort` слухає контейнер. У `targetPort` можна написати назву, і тоді після зміни номера нічого не доведеться виправляти.
+
+Service із `clusterIP: None` не має власної адреси. DNS відповідає адресами всіх готових подів. Це потрібно базам даних та іншим системам, де всі учасники рівні.
+
+**На іспиті:** `kubectl expose` не вміє задавати `nodePort`. Хай він напише YAML із `--dry-run=client -o yaml`, а ви додасте рядок і застосуєте його.
+'''
+hints = [
+  "`kubectl -n {{ns}} expose deployment {{app}} --type=NodePort --port=80 --target-port=web --dry-run=client -o yaml` дає майже все, що треба.",
+  "`nodePort` пишуть поруч із `port` і `targetPort`.",
+  "У headless Service вказано `clusterIP: None`. Задати це можна лише під час створення.",
+]
+checks = [
+  ["Покупці заходять через вузол", "Порт `{{port}}` вузла має вести на порт `web` подів."],
+  ["Service використовує назву порту", "Потрібні `targetPort` зі значенням `web`, тип `NodePort` і лише один порт: службовий лишається закритим."],
+  ["DNS дає адресу кожного пода", "Сервісу `{{app}}-peers` потрібні `clusterIP: None` і той самий селектор, що в Deployment."],
+  ["Для сусідів указано порт web", "Headless Service має вести на порт `web` за назвою."],
+]

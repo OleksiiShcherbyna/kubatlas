@@ -1,0 +1,197 @@
+id = "cka-diary-that-forgets"
+title = "The diary that forgets everything"
+topics = [
+  "cka/storage/implement-storage-classes-and-dynamic-volume-provisioning",
+  "cka/storage/manage-persistent-volumes-and-persistent-volume-claims",
+  "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes",
+]
+level = "medium"
+minutes = 8
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` writes a diary to `/data`. After every restart the diary is empty again.
+
+1. Create the StorageClass `{{class}}` with the provisioner `rancher.io/local-path`. A volume is to be made only when a pod needs it, and it must stay when its claim is deleted.
+2. Create the PersistentVolumeClaim `{{app}}-data` in `{{ns}}`: this class, access mode `ReadWriteOnce`, `{{size}}Mi`.
+3. Change the Deployment so that `/data` lies on this claim.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: writer
+        image: busybox:1.37
+        command: [sh, -c, "while true; do echo \"dear diary, it is $(date)\" >> /data/diary.txt; sleep 2; done"]
+        volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, emptyDir: {}}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+'''
+cleanup = "rm -rf /var/lib/rancher/k3s/storage/pvc-*_{{ns}}_{{app}}-data"
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{class}}
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{app}}-data
+  namespace: {{ns}}
+spec:
+  storageClassName: {{class}}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{size}}Mi
+YAML
+
+# In an editor: kubectl -n {{ns}} edit deployment {{app}}
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/volumes/0",
+   "value": {"name": "data", "persistentVolumeClaim": {"claimName": "{{app}}-data"}}}
+]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} get pvc
+'''
+explanation = '''
+An `emptyDir` lives as long as its pod. Every new pod starts with an empty one, and that is why the diary forgot everything.
+
+With `WaitForFirstConsumer` the claim stays `Pending` until a pod uses it. This is no error: the volume is made on the node where the pod will run, and not somewhere it cannot go. `Retain` keeps the volume and its data after the claim is gone. The default for made-to-order volumes is `Delete`.
+
+**At the exam:** the fields of a StorageClass are at the top level, not under `spec`, and they cannot be changed later. After a mistake delete the class and create it again.
+'''
+hints = [
+  "Two fields of the StorageClass answer the two wishes: `volumeBindingMode` and `reclaimPolicy`.",
+  "The claim stays `Pending` until the Deployment uses it. That is what `WaitForFirstConsumer` means.",
+  "In the Deployment only the volume changes: `persistentVolumeClaim` with `claimName` instead of `emptyDir`. The mount can stay.",
+]
+
+[params]
+ns = { choice = ["journal", "chronicle", "memoirs"] }
+app = { choice = ["diary", "logbook", "notebook"] }
+class = { choice = ["keep-local", "on-demand", "steady"] }
+size = { choice = ["100", "150", "200"] }
+
+[[check]]
+name = "The class does what was asked"
+points = 2
+why = "Look at `provisioner`, `reclaimPolicy` and `volumeBindingMode` of the StorageClass `{{class}}`."
+kind = "field"
+resource = "storageclass/{{class}}"
+path = "{.provisioner} {.reclaimPolicy} {.volumeBindingMode}"
+equals = "rancher.io/local-path Retain WaitForFirstConsumer"
+
+[[check]]
+name = "The claim has its volume"
+points = 2
+why = "The claim is bound once a pod uses it. Compare the class, the access mode and the size."
+kind = "field"
+resource = "persistentvolumeclaim/{{app}}-data"
+namespace = "{{ns}}"
+path = "{.status.phase} {.spec.storageClassName} {.spec.accessModes[0]} {.spec.resources.requests.storage}"
+equals = "Bound {{class}} ReadWriteOnce {{size}}Mi"
+
+[[check]]
+name = "The diary is written to the volume"
+points = 3
+why = "The Deployment must mount the claim `{{app}}-data` at `/data`."
+kind = "script"
+run = '''
+volume=$(kubectl -n {{ns}} get pvc {{app}}-data -o jsonpath='{.spec.volumeName}')
+[ -n "$volume" ] || { echo "no volume yet"; exit; }
+place=$(kubectl get pv "$volume" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
+[ -n "$place" ] && grep -q 'dear diary' "$place/diary.txt" 2>/dev/null && echo written || echo "nothing in the volume"
+'''
+equals = "written"
+
+[[check]]
+name = "The Deployment runs"
+points = 1
+why = "The new pod does not start. `kubectl -n {{ns}} describe pod` says why."
+kind = "ready"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+replicas = "1"
+
+[[doc]]
+label = "Storage Classes"
+url = "https://kubernetes.io/docs/concepts/storage/storage-classes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q07"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Дневник, который всё забывает"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` ведёт дневник в `/data`. После каждого перезапуска дневник снова пуст.
+
+1. Создайте StorageClass `{{class}}` с поставщиком `rancher.io/local-path`. Том должен создаваться только тогда, когда он понадобился поду, и оставаться после удаления заявки.
+2. Создайте в `{{ns}}` заявку (PersistentVolumeClaim) `{{app}}-data`: этот класс, режим доступа `ReadWriteOnce`, размер `{{size}}Mi`.
+3. Измените Deployment так, чтобы `/data` находился на этой заявке.
+'''
+explanation = '''
+`emptyDir` живёт столько же, сколько его под. Каждый новый под начинает с пустого, поэтому дневник всё и забывал.
+
+При `WaitForFirstConsumer` заявка остаётся в статусе `Pending`, пока её не использует под. Это не ошибка: том создаётся на том узле, где под будет работать, а не там, куда ему не попасть. `Retain` сохраняет том с данными и после удаления заявки. По умолчанию для томов, созданных по требованию, действует `Delete`.
+
+**На экзамене:** поля StorageClass находятся на верхнем уровне, а не в `spec`, и изменить их потом нельзя. Если ошиблись, удалите класс и создайте заново.
+'''
+hints = [
+  "На два пожелания отвечают два поля StorageClass: `volumeBindingMode` и `reclaimPolicy`.",
+  "Заявка будет `Pending`, пока ею не воспользуется Deployment. Именно это и означает `WaitForFirstConsumer`.",
+  "В Deployment меняется только том: `persistentVolumeClaim` с `claimName` вместо `emptyDir`. Точку монтирования можно не трогать.",
+]
+checks = [
+  ["Класс делает то, что просили", "Посмотрите на `provisioner`, `reclaimPolicy` и `volumeBindingMode` у StorageClass `{{class}}`."],
+  ["У заявки есть том", "Заявка получает том, когда её использует под. Сверьте класс, режим доступа и размер."],
+  ["Дневник пишется на том", "Deployment должен монтировать заявку `{{app}}-data` в `/data`."],
+  ["Deployment работает", "Новый под не запускается. Причину покажет `kubectl -n {{ns}} describe pod`."],
+]
+
+[translation.uk]
+title = "Щоденник, який усе забуває"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` веде щоденник у `/data`. Після кожного перезапуску щоденник знову порожній.
+
+1. Створіть StorageClass `{{class}}` із постачальником `rancher.io/local-path`. Том має створюватися лише тоді, коли він знадобився поду, і лишатися після видалення заявки.
+2. Створіть у `{{ns}}` заявку (PersistentVolumeClaim) `{{app}}-data`: цей клас, режим доступу `ReadWriteOnce`, розмір `{{size}}Mi`.
+3. Змініть Deployment так, щоб `/data` був на цій заявці.
+'''
+explanation = '''
+`emptyDir` живе стільки ж, скільки його под. Кожен новий под починає з порожнього, тому щоденник усе й забував.
+
+За `WaitForFirstConsumer` заявка лишається у статусі `Pending`, доки її не використає под. Це не помилка: том створюється на тому вузлі, де под працюватиме, а не там, куди йому не потрапити. `Retain` зберігає том із даними й після видалення заявки. Типово для томів, створених на вимогу, діє `Delete`.
+
+**На іспиті:** поля StorageClass розташовані на верхньому рівні, а не в `spec`, і змінити їх потім не можна. Якщо помилилися, видаліть клас і створіть знову.
+'''
+hints = [
+  "На два побажання відповідають два поля StorageClass: `volumeBindingMode` і `reclaimPolicy`.",
+  "Заявка буде `Pending`, доки нею не скористається Deployment. Саме це й означає `WaitForFirstConsumer`.",
+  "У Deployment змінюється лише том: `persistentVolumeClaim` із `claimName` замість `emptyDir`. Точку монтування можна не чіпати.",
+]
+checks = [
+  ["Клас робить те, що просили", "Подивіться на `provisioner`, `reclaimPolicy` і `volumeBindingMode` у StorageClass `{{class}}`."],
+  ["Заявка має том", "Заявка отримує том, коли її використовує под. Звірте клас, режим доступу й розмір."],
+  ["Щоденник пишеться на том", "Deployment має монтувати заявку `{{app}}-data` у `/data`."],
+  ["Deployment працює", "Новий под не запускається. Причину покаже `kubectl -n {{ns}} describe pod`."],
+]

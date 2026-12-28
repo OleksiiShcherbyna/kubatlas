@@ -1,0 +1,220 @@
+id = "cka-same-shop-new-city"
+title = "The same shop in a new city"
+topics = [
+  "cka/cluster-architecture-installation-configuration/use-helm-and-kustomize-to-install-cluster-components",
+  "ckad/application-deployment/kustomize",
+]
+level = "medium"
+minutes = 9
+question = '''
+The shop opens in a second city. Nobody wants to copy its manifests: a copy is out of date by the evening.
+
+The manifests are in `/opt/kubatlas/shop/base` and are used by the first shop. **Do not change them.** Make a Kustomize overlay in `/opt/kubatlas/shop/overlays/{{city}}` with these differences:
+
+- everything goes to the namespace `{{city}}`, which is there already;
+- the Deployment `shop` has `{{count}}` replicas;
+- the setting `TEXT` in the ConfigMap `greeting` is `{{text}}`.
+
+Then apply the overlay to the cluster.
+'''
+setup = '''
+set -e
+kubectl create namespace {{city}}
+mkdir -p /opt/kubatlas/shop/base /opt/kubatlas/shop/overlays
+cat > /opt/kubatlas/shop/base/kustomization.yaml <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- deployment.yaml
+- service.yaml
+configMapGenerator:
+- name: greeting
+  literals:
+  - TEXT=Welcome to the first shop
+YAML
+cat > /opt/kubatlas/shop/base/service.yaml <<'YAML'
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+spec:
+  selector:
+    app: shop
+  ports:
+  - port: 80
+    targetPort: 8080
+YAML
+cat > /opt/kubatlas/shop/base/deployment.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo "$TEXT" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        envFrom:
+        - configMapRef:
+            name: greeting
+YAML
+(cd /opt/kubatlas/shop/base && cat *.yaml | sha256sum) > /opt/kubatlas/base.sum
+chmod -R a+rwX /opt/kubatlas/shop
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+mkdir -p /opt/kubatlas/shop/overlays/{{city}}
+cat > /opt/kubatlas/shop/overlays/{{city}}/kustomization.yaml <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: {{city}}
+resources:
+- ../../base
+replicas:
+- name: shop
+  count: {{count}}
+configMapGenerator:
+- name: greeting
+  behavior: merge
+  literals:
+  - TEXT={{text}}
+YAML
+
+# Look first, then apply.
+kubectl kustomize /opt/kubatlas/shop/overlays/{{city}}
+kubectl apply -k /opt/kubatlas/shop/overlays/{{city}}
+kubectl -n {{city}} rollout status deployment shop --timeout=120s
+'''
+explanation = '''
+An overlay holds only the differences and takes the rest from the base. When the base gets a new image tomorrow, both cities get it.
+
+The ConfigMap comes from a generator, so its name ends in a hash of what is in it, and Kustomize puts the full name into the Deployment. Change the text and the name changes, and with it the pod template: the pods are replaced without a `rollout restart`. `behavior: merge` says that the overlay changes the ConfigMap of the base and does not make another one of the same name.
+
+**At the exam:** `kubectl kustomize FOLDER` prints the result without touching the cluster, and `kubectl diff -k FOLDER` shows what would change.
+'''
+hints = [
+  "An overlay is a folder with a `kustomization.yaml` that lists the base under `resources`, as a relative path.",
+  "`namespace:` and `replicas:` are fields of `kustomization.yaml`. You need no patches for them.",
+  "The base makes the ConfigMap with `configMapGenerator`. The overlay needs a generator of the same name with `behavior: merge`.",
+]
+
+[params]
+city = { choice = ["lisbon", "krakow", "bergen"] }
+count = { choice = ["2", "3"] }
+text = { choice = ["Good to see you", "Come in, it is warm here", "Fresh bread until noon"] }
+
+[[check]]
+name = "The new shop greets in its own words"
+points = 3
+why = "The Service `shop` in `{{city}}` must answer with the new `TEXT`. Look at `kubectl kustomize` and at the logs of the pods."
+kind = "http"
+service = "shop"
+namespace = "{{city}}"
+port = "80"
+contains = "{{text}}"
+
+[[check]]
+name = "Enough replicas are at work"
+points = 2
+why = "The overlay must set `{{count}}` replicas for the Deployment `shop`."
+kind = "ready"
+resource = "deployment/shop"
+namespace = "{{city}}"
+replicas = "{{count}}"
+
+[[check]]
+name = "The cluster is what the overlay says"
+points = 2
+why = "`kubectl diff -k` still finds differences or cannot read the overlay. Put every change into the overlay and apply it."
+kind = "script"
+run = "kubectl diff -k /opt/kubatlas/shop/overlays/{{city}} >/dev/null 2>&1 && echo same || echo different"
+equals = "same"
+
+[[check]]
+name = "The base is as it was, and there is an overlay"
+points = 1
+why = "The first shop uses the files in `base` too. The differences belong into the overlay."
+kind = "script"
+run = '''
+test -e /opt/kubatlas/shop/overlays/{{city}}/kustomization.yaml || { echo no overlay; exit; }
+cd /opt/kubatlas/shop/base && cat *.yaml | sha256sum | cmp -s - /opt/kubatlas/base.sum && echo untouched || echo changed
+'''
+equals = "untouched"
+
+[[doc]]
+label = "Declarative Management of Kubernetes Objects Using Kustomize"
+url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/"
+
+[translation.ru]
+title = "Тот же магазин в новом городе"
+question = '''
+Магазин открывается во втором городе. Копировать манифесты никто не хочет: копия устареет к вечеру.
+
+Манифесты лежат в `/opt/kubatlas/shop/base`, по ним работает первый магазин. **Не меняйте их.** Создайте в `/opt/kubatlas/shop/overlays/{{city}}` слой Kustomize (overlay) с такими отличиями:
+
+- всё попадает в пространство имён `{{city}}`, оно уже есть;
+- у Deployment `shop` `{{count}}` реплики;
+- настройка `TEXT` в ConfigMap `greeting` равна `{{text}}`.
+
+Затем примените этот слой к кластеру.
+'''
+explanation = '''
+В слое записаны только отличия, остальное берётся из основы. Если завтра в основе появится новый образ, его получат оба города.
+
+ConfigMap создаёт генератор, поэтому его имя заканчивается хешем содержимого, а Kustomize сам подставляет полное имя в Deployment. Изменится текст, изменится и имя, а с ним шаблон пода: поды заменятся без `rollout restart`. `behavior: merge` означает, что слой меняет ConfigMap из основы, а не создаёт ещё один с тем же именем.
+
+**На экзамене:** `kubectl kustomize ПАПКА` печатает результат, не трогая кластер, а `kubectl diff -k ПАПКА` показывает, что изменится.
+'''
+hints = [
+  "Слоем называют папку с файлом `kustomization.yaml`, в котором основа указана в `resources` относительным путём.",
+  "`namespace:` и `replicas:` можно написать прямо в `kustomization.yaml`. Патчи для них не нужны.",
+  "Основа создаёт ConfigMap через `configMapGenerator`. В слое нужен генератор с тем же именем и `behavior: merge`.",
+]
+checks = [
+  ["Новый магазин здоровается по-своему", "Service `shop` в `{{city}}` должен отвечать новым `TEXT`. Посмотрите на вывод `kubectl kustomize` и на логи подов."],
+  ["Работает нужное число реплик", "В слое должно быть указано, что у Deployment `shop` `{{count}}` реплики."],
+  ["В кластере то, что написано в слое", "`kubectl diff -k` всё ещё находит отличия или не может прочитать слой. Внесите все изменения в слой и примените его."],
+  ["Основа не тронута, и слой создан", "Файлами из `base` пользуется и первый магазин. Место отличий в слое."],
+]
+
+[translation.uk]
+title = "Та сама крамниця в новому місті"
+question = '''
+Крамниця відкривається в другому місті. Копіювати маніфести ніхто не хоче: копія застаріє до вечора.
+
+Маніфести лежать у `/opt/kubatlas/shop/base`, за ними працює перша крамниця. **Не змінюйте їх.** Створіть у `/opt/kubatlas/shop/overlays/{{city}}` шар Kustomize (overlay) з такими відмінностями:
+
+- усе потрапляє до простору імен `{{city}}`, він уже є;
+- у Deployment `shop` `{{count}}` репліки;
+- налаштування `TEXT` у ConfigMap `greeting` дорівнює `{{text}}`.
+
+Потім застосуйте цей шар до кластера.
+'''
+explanation = '''
+У шарі записано лише відмінності, решта береться з основи. Якщо завтра в основі з’явиться новий образ, його отримають обидва міста.
+
+ConfigMap створює генератор, тому його назва закінчується хешем вмісту, а Kustomize сам підставляє повну назву в Deployment. Зміниться текст, зміниться й назва, а з нею шаблон пода: поди заміняться без `rollout restart`. `behavior: merge` означає, що шар змінює ConfigMap з основи, а не створює ще один із тією самою назвою.
+
+**На іспиті:** `kubectl kustomize ПАПКА` друкує результат, не чіпаючи кластера, а `kubectl diff -k ПАПКА` показує, що зміниться.
+'''
+hints = [
+  "Шаром називають папку з файлом `kustomization.yaml`, у якому основу вказано в `resources` відносним шляхом.",
+  "`namespace:` і `replicas:` можна написати просто в `kustomization.yaml`. Патчі для них не потрібні.",
+  "Основа створює ConfigMap через `configMapGenerator`. У шарі потрібен генератор із тією самою назвою та `behavior: merge`.",
+]
+checks = [
+  ["Нова крамниця вітається по-своєму", "Service `shop` у `{{city}}` має відповідати новим `TEXT`. Подивіться на вивід `kubectl kustomize` і на логи подів."],
+  ["Працює потрібна кількість реплік", "У шарі має бути вказано, що Deployment `shop` має `{{count}}` репліки."],
+  ["У кластері те, що написано в шарі", "`kubectl diff -k` досі знаходить відмінності або не може прочитати шар. Внесіть усі зміни в шар і застосуйте його."],
+  ["Основу не змінено, і шар створено", "Файлами з `base` користується й перша крамниця. Місце відмінностей у шарі."],
+]

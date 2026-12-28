@@ -1,0 +1,168 @@
+id = "cka-seat-that-is-not-there"
+title = "Waiting for a seat that is not there"
+topics = [
+  "cka/troubleshooting/troubleshoot-clusters-and-nodes",
+  "cka/workloads-scheduling/configure-pod-admission-and-scheduling",
+]
+level = "medium"
+minutes = 6
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` was brought over from another cluster an hour ago. Its two pods have been `Pending` ever since.
+
+Find out what keeps them waiting and mend the Deployment, so that both replicas run. There may be more than one reason.
+
+- The program needs `{{cpu}}m` of CPU, as its authors say. Request exactly that. The memory request is right.
+- The node belongs to somebody else: **do not change it**, not even its labels.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      nodeSelector: {disk: {{disk}}}
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sleep, infinity]
+        resources: {requests: {cpu: "{{cpu}}", memory: 16Mi}}
+YAML
+'''
+solution = '''
+# The scheduler says itself what it misses.
+kubectl -n {{ns}} describe pods | grep -A3 Events
+kubectl get nodes --show-labels
+
+# No node has this label, and "{{cpu}}" without an "m" means {{cpu}} whole processors.
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "remove", "path": "/spec/template/spec/nodeSelector"},
+  {"op": "replace", "path": "/spec/template/spec/containers/0/resources/requests/cpu", "value": "{{cpu}}m"}
+]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+A pod that is `Pending` has no node yet, so it has no logs either. The answer is in its events: the scheduler writes down for how many nodes each requirement failed.
+
+Here two things were wrong. The label `disk={{disk}}` came from the old cluster, and no node has it here. And `cpu: "{{cpu}}"` asks for {{cpu}} whole processors. One processor is `1000m`, so a small `m` was missing.
+
+The scheduler names only the first obstacle it meets on each node. When one is out of the way the next may show up, so look at the events again after every change.
+
+**At the exam:** for `Pending` look at the events, for `CrashLoopBackOff` at the logs with `--previous`, for `ImagePullBackOff` at the name of the image.
+'''
+hints = [
+  "A pod without a node has no logs. What do the events in `kubectl -n {{ns}} describe pod` say?",
+  "Compare the `nodeSelector` of the pods with `kubectl get nodes --show-labels`.",
+  "Look at the unit of the CPU request, and at how much CPU the node has: `kubectl describe node`.",
+]
+
+[params]
+ns = { choice = ["moving", "relocation", "arrivals"] }
+app = { choice = ["ferry", "carrier", "porter"] }
+disk = { choice = ["nvme", "ssd", "fast"] }
+cpu = { choice = ["50", "60", "80"] }
+
+[[check]]
+name = "Both replicas run"
+points = 4
+why = "`kubectl -n {{ns}} describe pod` tells what the scheduler still misses."
+kind = "ready"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "The requests are what the program needs"
+points = 2
+why = "Request `{{cpu}}m` of CPU and leave the memory at `16Mi`. Without a request the pods would run too, but nothing would be kept free for them."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory}"
+equals = "{{cpu}}m 16Mi"
+
+[[check]]
+name = "The node is as it was"
+points = 1
+why = "The node got the label `disk`. Take it off again and change the Deployment instead."
+kind = "script"
+run = "kubectl get nodes --show-labels --no-headers | grep -c 'disk=' || true"
+equals = "0"
+
+[[doc]]
+label = "Debug Pods"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "pending-pod-debug-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "В ожидании места, которого нет"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` час назад перенесли из другого кластера. С тех пор оба его пода в статусе `Pending`.
+
+Выясните, чего они ждут, и исправьте Deployment, чтобы обе реплики заработали. Причин может быть несколько.
+
+- Авторы программы говорят, что ей нужно `{{cpu}}m` процессора. Запросите ровно столько. Запрос памяти верный.
+- Узел чужой: **не меняйте его**, даже метки.
+'''
+explanation = '''
+У пода в статусе `Pending` ещё нет узла, а значит, нет и логов. Ответ в его событиях: планировщик записывает, на скольких узлах не выполнилось каждое требование.
+
+Ошибок здесь две. Метка `disk={{disk}}` осталась от старого кластера, тут её нет ни у одного узла. А `cpu: "{{cpu}}"` просит {{cpu}} целых процессоров. Один процессор равен `1000m`, так что не хватало маленькой буквы `m`.
+
+Для каждого узла планировщик называет только первое препятствие. Уберёте одно, может показаться следующее, поэтому после каждого изменения снова смотрите на события.
+
+**На экзамене:** при `Pending` смотрите события, при `CrashLoopBackOff` логи с `--previous`, при `ImagePullBackOff` имя образа.
+'''
+hints = [
+  "У пода без узла нет логов. Что говорят события в `kubectl -n {{ns}} describe pod`?",
+  "Сравните `nodeSelector` подов с выводом `kubectl get nodes --show-labels`.",
+  "Посмотрите на единицу измерения в запросе процессора и на то, сколько процессоров есть у узла: `kubectl describe node`.",
+]
+checks = [
+  ["Обе реплики работают", "`kubectl -n {{ns}} describe pod` подскажет, чего ещё не хватает планировщику."],
+  ["Запрошено столько, сколько нужно программе", "Запросите `{{cpu}}m` процессора, а память оставьте `16Mi`. Без запроса поды тоже заработают, но место для них никто не придержит."],
+  ["Узел остался прежним", "Узлу добавили метку `disk`. Снимите её и измените Deployment."],
+]
+
+[translation.uk]
+title = "В очікуванні місця, якого немає"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` годину тому перенесли з іншого кластера. Відтоді обидва його поди у статусі `Pending`.
+
+З’ясуйте, чого вони чекають, і виправте Deployment, щоб обидві репліки запрацювали. Причин може бути кілька.
+
+- Автори програми кажуть, що їй потрібно `{{cpu}}m` процесора. Запросіть рівно стільки. Запит пам’яті правильний.
+- Вузол чужий: **не змінюйте його**, навіть мітки.
+'''
+explanation = '''
+Под у статусі `Pending` ще не має вузла, а отже, не має й логів. Відповідь у його подіях: планувальник записує, на скількох вузлах не виконалася кожна вимога.
+
+Помилок тут дві. Мітка `disk={{disk}}` лишилася від старого кластера, тут її не має жоден вузол. А `cpu: "{{cpu}}"` просить {{cpu}} цілих процесорів. Один процесор дорівнює `1000m`, тож бракувало маленької літери `m`.
+
+Для кожного вузла планувальник називає лише першу перешкоду. Приберете одну, може з’явитися наступна, тому після кожної зміни знову дивіться на події.
+
+**На іспиті:** за `Pending` дивіться події, за `CrashLoopBackOff` логи з `--previous`, за `ImagePullBackOff` назву образу.
+'''
+hints = [
+  "Под без вузла не має логів. Що кажуть події в `kubectl -n {{ns}} describe pod`?",
+  "Порівняйте `nodeSelector` подів із виводом `kubectl get nodes --show-labels`.",
+  "Подивіться на одиницю виміру в запиті процесора й на те, скільки процесорів має вузол: `kubectl describe node`.",
+]
+checks = [
+  ["Обидві репліки працюють", "`kubectl -n {{ns}} describe pod` підкаже, чого ще бракує планувальникові."],
+  ["Запитано стільки, скільки треба програмі", "Запросіть `{{cpu}}m` процесора, а пам’ять лишіть `16Mi`. Без запиту поди теж запрацюють, але місця для них ніхто не притримає."],
+  ["Вузол лишився таким, як був", "Вузлові додали мітку `disk`. Зніміть її та змініть Deployment."],
+]

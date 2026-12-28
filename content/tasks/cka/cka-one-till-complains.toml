@@ -1,0 +1,199 @@
+id = "cka-one-till-complains"
+title = "One of the tills complains"
+topics = [
+  "cka/troubleshooting/manage-and-evaluate-container-output-streams",
+  "ckad/application-observability-and-maintenance/utilize-container-logs",
+  "ckad/application-design-and-build/understand-multi-container-pod-design-patterns",
+]
+level = "medium"
+minutes = 9
+question = '''
+A customer could not pay, and nobody knows at which till. All pods in the namespace `{{ns}}` are green.
+
+1. One of the pods with the label `app=till` writes errors. Find it and write its name to `/opt/kubatlas/answer/pod.txt`.
+2. Save every line of its logs that contains `ERROR`, and no other lines, to `/opt/kubatlas/answer/errors.txt`.
+3. The Deployment `archive` in the same namespace keeps its log in the file `{{file}}` inside the container, so `kubectl logs` shows nothing. Add a second container named `log` with the image `busybox:1.37` that prints this file as it grows. Do not change what the first container does.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas/answer
+chmod 777 /opt/kubatlas/answer
+kubectl create namespace {{ns}}
+for n in 1 2 3 4; do
+  say='echo "INFO paid by card"; echo "WARN paper is running low"'
+  [ "till-$n" != "{{pod}}" ] || say='echo "INFO paid by card"; echo "ERROR payment {{code}} refused: no answer from the bank"; echo "WARN paper is running low"; echo "ERROR payment {{code}} given up after 3 attempts"'
+  kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: till-$n, labels: {app: till}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - {name: screen, image: "busybox:1.37", command: [sh, -c, "echo INFO screen is on; exec sleep infinity"]}
+  - {name: cashier, image: "busybox:1.37", command: [sh, -c, '$say; exec sleep infinity']}
+YAML
+done
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: archive}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: archive}}
+  template:
+    metadata: {labels: {app: archive}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: archive
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p $(dirname {{file}}); n=0; while true; do n=$((n+1)); echo \"receipt $n archived\" >> {{file}}; sleep 2; done"]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+# Two containers in each pod: ask all of them, and let every line say where it comes from.
+kubectl -n {{ns}} logs -l app=till --all-containers --prefix | grep ERROR
+
+echo {{pod}} > /opt/kubatlas/answer/pod.txt
+kubectl -n {{ns}} logs {{pod}} --all-containers | grep ERROR > /opt/kubatlas/answer/errors.txt
+
+# Both containers share a volume; the second one follows the file.
+kubectl -n {{ns}} patch deployment archive -p '{"spec": {"template": {"spec": {
+  "volumes": [{"name": "logs", "emptyDir": {}}],
+  "containers": [
+    {"name": "archive", "volumeMounts": [{"name": "logs", "mountPath": "{{folder}}"}]},
+    {"name": "log", "image": "busybox:1.37", "command": ["tail", "-n", "+1", "-F", "{{file}}"],
+     "volumeMounts": [{"name": "logs", "mountPath": "{{folder}}"}]}
+  ]}}}}'
+kubectl -n {{ns}} rollout status deployment archive --timeout=120s
+kubectl -n {{ns}} logs deployment/archive -c log
+'''
+explanation = '''
+`kubectl logs` shows one container. With `-l`, `--all-containers` and `--prefix` you ask a whole group at once and still see who said what.
+
+Kubernetes collects only what a program writes to its standard output. A file inside a container is invisible from outside. A second container in the same pod can read it if both mount the same `emptyDir`, and `tail -F` waits patiently even if the file does not exist yet.
+
+A helper of this kind is called a sidecar. It may also be written under `initContainers` with `restartPolicy: Always`: then it starts before the program and stops after it.
+
+**At the exam:** when a file with an answer is asked for, look into it with `cat` before you go on. An empty file brings no points.
+'''
+hints = [
+  "`kubectl logs` can ask many pods at once: try `-l app=till --all-containers --prefix`.",
+  "`grep ERROR > FILE` keeps only the lines you want.",
+  "Two containers of a pod see the same file only through a common volume, for example an `emptyDir` mounted at `{{folder}}` in both.",
+]
+
+[params]
+ns = { choice = ["checkout", "supermarket", "kiosk"] }
+pod = { choice = ["till-2", "till-3", "till-4"] }
+code = { min = 1000, max = 9999 }
+folder = { choice = ["/var/archive"] }
+file = { choice = ["/var/archive/today.log"] }
+
+[[check]]
+name = "The right till was found"
+points = 2
+why = "Each pod has two containers. Look at the logs of both."
+kind = "script"
+run = "cat /opt/kubatlas/answer/pod.txt | tr -d '[:space:]'"
+equals = "{{pod}}"
+
+[[check]]
+name = "The errors are saved, and nothing else"
+points = 2
+why = "The file must contain both lines with `ERROR` and no others."
+kind = "file"
+path = "/opt/kubatlas/answer/errors.txt"
+equals = "ERROR payment {{code}} refused: no answer from the bank\nERROR payment {{code}} given up after 3 attempts"
+
+[[check]]
+name = "The log of the archive can be read from outside"
+points = 3
+why = "The container `log` must print `{{file}}`. Both containers need the same volume at `{{folder}}`."
+kind = "script"
+run = "kubectl -n {{ns}} logs deployment/archive -c log --tail=5 2>&1 || true"
+contains = ["archived"]
+
+[[check]]
+name = "The archive goes on working"
+points = 1
+why = "The new pod of the Deployment `archive` is not ready, or the command of its first container was changed."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment archive --timeout=20s >/dev/null 2>&1 || { echo "not ready"; exit; }
+kubectl -n {{ns}} get deployment archive -o jsonpath='{.spec.template.spec.containers[?(@.name=="archive")].command[2]}' | grep -q '>> {{file}}' && echo works || echo "another command"
+'''
+equals = "works"
+
+[[doc]]
+label = "Logging Architecture"
+url = "https://kubernetes.io/docs/concepts/cluster-administration/logging/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q59"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Одна из касс жалуется"
+question = '''
+Покупатель не смог заплатить, и никто не знает, на какой кассе. Все поды в пространстве имён `{{ns}}` зелёные.
+
+1. Один из подов с меткой `app=till` пишет об ошибках. Найдите его и запишите его имя в `/opt/kubatlas/answer/pod.txt`.
+2. Сохраните все строки его логов, в которых есть `ERROR`, и только их, в `/opt/kubatlas/answer/errors.txt`.
+3. Deployment `archive` в том же пространстве имён ведёт журнал в файле `{{file}}` внутри контейнера, поэтому `kubectl logs` ничего не показывает. Добавьте второй контейнер по имени `log` с образом `busybox:1.37`, который выводит этот файл по мере роста. Работу первого контейнера не меняйте.
+'''
+explanation = '''
+`kubectl logs` показывает один контейнер. С `-l`, `--all-containers` и `--prefix` можно спросить сразу целую группу и всё равно видеть, кто что сказал.
+
+Kubernetes собирает только то, что программа пишет в стандартный вывод. Файл внутри контейнера снаружи не виден. Прочитать его может второй контейнер того же пода, если оба смонтировали один `emptyDir`, а `tail -F` терпеливо подождёт, даже если файла ещё нет.
+
+Такого помощника называют sidecar. Его можно описать и в `initContainers` с `restartPolicy: Always`: тогда он запустится раньше программы и остановится после неё.
+
+**На экзамене:** если ответ просят записать в файл, загляните в него через `cat`, прежде чем идти дальше. За пустой файл баллов не дают.
+'''
+hints = [
+  "`kubectl logs` умеет спрашивать много подов сразу: попробуйте `-l app=till --all-containers --prefix`.",
+  "`grep ERROR > ФАЙЛ` оставит только нужные строки.",
+  "Два контейнера пода видят один файл только через общий том, например `emptyDir`, смонтированный у обоих в `{{folder}}`.",
+]
+checks = [
+  ["Нужная касса найдена", "В каждом поде два контейнера. Посмотрите логи обоих."],
+  ["Ошибки сохранены, и ничего лишнего", "В файле должны быть обе строки с `ERROR` и никаких других."],
+  ["Журнал архива виден снаружи", "Контейнер `log` должен выводить `{{file}}`. Обоим контейнерам нужен один и тот же том в `{{folder}}`."],
+  ["Архив продолжает работать", "Новый под Deployment `archive` не готов, или у первого контейнера изменили команду."],
+]
+
+[translation.uk]
+title = "Одна з кас скаржиться"
+question = '''
+Покупець не зміг заплатити, і ніхто не знає, на якій касі. Усі поди у просторі імен `{{ns}}` зелені.
+
+1. Один із подів із міткою `app=till` пише про помилки. Знайдіть його й запишіть його назву в `/opt/kubatlas/answer/pod.txt`.
+2. Збережіть усі рядки його логів, у яких є `ERROR`, і лише їх, у `/opt/kubatlas/answer/errors.txt`.
+3. Deployment `archive` у тому самому просторі імен веде журнал у файлі `{{file}}` всередині контейнера, тому `kubectl logs` нічого не показує. Додайте другий контейнер із назвою `log` та образом `busybox:1.37`, який виводить цей файл, поки той росте. Роботу першого контейнера не змінюйте.
+'''
+explanation = '''
+`kubectl logs` показує один контейнер. З `-l`, `--all-containers` і `--prefix` можна спитати одразу цілу групу й усе одно бачити, хто що сказав.
+
+Kubernetes збирає лише те, що програма пише у стандартний вивід. Файл усередині контейнера ззовні не видно. Прочитати його може другий контейнер того самого пода, якщо обидва змонтували один `emptyDir`, а `tail -F` терпляче зачекає, навіть якщо файлу ще немає.
+
+Такого помічника називають sidecar. Його можна описати й у `initContainers` із `restartPolicy: Always`: тоді він запуститься раніше за програму й зупиниться після неї.
+
+**На іспиті:** якщо відповідь просять записати у файл, зазирніть у нього через `cat`, перш ніж іти далі. За порожній файл балів не дають.
+'''
+hints = [
+  "`kubectl logs` уміє питати багато подів одразу: спробуйте `-l app=till --all-containers --prefix`.",
+  "`grep ERROR > ФАЙЛ` залишить лише потрібні рядки.",
+  "Два контейнери пода бачать один файл лише через спільний том, наприклад `emptyDir`, змонтований в обох у `{{folder}}`.",
+]
+checks = [
+  ["Потрібну касу знайдено", "У кожному поді два контейнери. Подивіться логи обох."],
+  ["Помилки збережено, і нічого зайвого", "У файлі мають бути обидва рядки з `ERROR` і жодних інших."],
+  ["Журнал архіву видно ззовні", "Контейнер `log` має виводити `{{file}}`. Обом контейнерам потрібен той самий том у `{{folder}}`."],
+  ["Архів працює далі", "Новий под Deployment `archive` не готовий, або першому контейнерові змінили команду."],
+]
