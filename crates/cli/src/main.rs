@@ -125,6 +125,10 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
             }
         }
     }
+    if std::env::var_os("GITHUB_ACTIONS").is_some() && !bad.is_empty() {
+        // An annotation can be read without signing in, a log cannot.
+        println!("::warning title={prefix} do not work::{}", bad.join("%0A"));
+    }
     println!(
         "\n{good} work, {} do not, {skipped} cannot be tried yet",
         bad.len()
