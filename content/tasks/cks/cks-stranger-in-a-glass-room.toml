@@ -1,0 +1,158 @@
+id = "cks-stranger-in-a-glass-room"
+title = "A stranger in a glass room"
+topics = ["cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques"]
+level = "medium"
+minutes = 7
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` runs code that somebody from outside sent in. It is to run in a room of its own.
+
+1. Create the RuntimeClass `{{class}}`. For each pod the room itself takes `20m` of CPU and `24Mi` of memory, and the scheduler has to count that in.
+2. The pods of `{{app}}` have to use this class. The Deployment `ours` stays as it is.
+
+In a real cluster the handler would be `runsc` (gVisor) or `kata`. The lab has neither, so use the handler that is there: `runc`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} create deployment ours --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: {{class}}
+handler: runc
+overhead:
+  podFixed: {cpu: 20m, memory: 24Mi}
+YAML
+kubectl -n {{ns}} patch deployment {{app}} --type=merge -p '{"spec": {"template": {"spec": {"runtimeClassName": "{{class}}"}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} get pods -o custom-columns=NAME:.metadata.name,CLASS:.spec.runtimeClassName,OVERHEAD:.spec.overhead
+'''
+explanation = '''
+Containers of one node share one kernel. A flaw in it leads from any container to all the others. gVisor puts a kernel of its own in between, Kata a small virtual machine. Both cost some speed, so they are for the code you do not trust, not for everything.
+
+A RuntimeClass connects two names: the one that pods use and the `handler`, a name from the configuration of containerd **on the node**. If the handler is not known there, the pod is accepted and then hangs with `FailedCreatePodSandBox`. If only some nodes have it, add `scheduling.nodeSelector` to the class, and its pods go to the right ones by themselves.
+
+`overhead` is easily overlooked. A virtual machine needs memory before the program has taken any. Without the entry the node is fuller than the scheduler believes.
+
+**At the exam:** the handler is given in the question. Prove the result: with gVisor `kubectl exec POD -- dmesg` shows its own start messages.
+'''
+hints = [
+  "RuntimeClass belongs to the whole cluster and has no `spec`. `kubectl explain runtimeclass` shows what stands directly at the top.",
+  "`handler: runc`, and beside it `overhead.podFixed` with `cpu` and `memory`.",
+  "In the Deployment one line under `spec.template.spec` is enough: `runtimeClassName: {{class}}`.",
+]
+
+[params]
+ns = { choice = ["visitors", "waiting-room", "foreign-code"] }
+app = { choice = ["stranger", "plugin", "guest-script"] }
+class = { choice = ["glass-room", "sandbox", "quarantine"] }
+
+[[check]]
+name = "The class is there"
+points = 3
+why = "The handler is `runc`, and `overhead.podFixed` has `cpu: 20m` and `memory: 24Mi`."
+kind = "script"
+run = '''
+kubectl get runtimeclass {{class}} -o jsonpath='{.handler} {.overhead.podFixed.cpu} {.overhead.podFixed.memory}'
+'''
+equals = "runc 20m 24Mi"
+
+[[check]]
+name = "The stranger runs in it"
+points = 4
+why = "Every running pod of `{{app}}` must carry the class. Kubernetes adds the overhead by itself."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.runtimeClassName} {.spec.overhead.memory}{"\n"}{end}' | sort -u
+'''
+equals = "{{class}} 24Mi"
+
+[[check]]
+name = "Our own program was left alone"
+points = 1
+why = "The Deployment `ours` needs no class."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment ours -o jsonpath='[{.spec.template.spec.runtimeClassName}]'
+'''
+equals = "[]"
+
+[[doc]]
+label = "Runtime Class"
+url = "https://kubernetes.io/docs/concepts/containers/runtime-class/"
+
+[[doc]]
+label = "Pod Overhead"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-runtime-class"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Чужой в стеклянной комнате"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` выполняет код, который прислал кто-то со стороны. Пусть работает в отдельной комнате.
+
+1. Создайте RuntimeClass `{{class}}`. На каждый под сама комната берёт `20m` процессора и `24Mi` памяти, и планировщик должен это учитывать.
+2. Поды `{{app}}` должны использовать этот класс. Deployment `ours` остаётся как есть.
+
+В настоящем кластере обработчиком был бы `runsc` (gVisor) или `kata`. В лаборатории их нет, поэтому возьмите тот, что есть: `runc`.
+'''
+explanation = '''
+У контейнеров одного узла общее ядро. Ошибка в нём ведёт из любого контейнера ко всем остальным. gVisor ставит между ними собственное ядро, Kata маленькую виртуальную машину. И то и другое стоит скорости, поэтому это для кода, которому вы не доверяете, а не для всего подряд.
+
+RuntimeClass связывает два имени: то, которым пользуются поды, и `handler`, имя из настроек containerd **на узле**. Если там такого обработчика нет, под примут, но он зависнет с `FailedCreatePodSandBox`. Если он есть лишь на части узлов, добавьте в класс `scheduling.nodeSelector`, и поды сами попадут куда надо.
+
+Про `overhead` легко забыть. Виртуальной машине нужна память ещё до того, как её займёт программа. Без этой записи узел заполнен сильнее, чем думает планировщик.
+
+**На экзамене:** обработчик назван в задании. Проверьте результат: с gVisor `kubectl exec POD -- dmesg` покажет его собственные сообщения о запуске.
+'''
+hints = [
+  "RuntimeClass принадлежит всему кластеру, и `spec` у него нет. Что стоит на верхнем уровне, покажет `kubectl explain runtimeclass`.",
+  "`handler: runc`, а рядом `overhead.podFixed` с `cpu` и `memory`.",
+  "В Deployment хватит одной строки в `spec.template.spec`: `runtimeClassName: {{class}}`.",
+]
+checks = [
+  ["Класс создан", "Обработчик `runc`, а в `overhead.podFixed` стоят `cpu: 20m` и `memory: 24Mi`."],
+  ["Чужой работает в нём", "У каждого работающего пода `{{app}}` должен быть этот класс. Overhead Kubernetes добавит сам."],
+  ["Нашу программу не тронули", "Deployment `ours` класс не нужен."],
+]
+
+[translation.uk]
+title = "Чужий у скляній кімнаті"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` виконує код, який надіслав хтось збоку. Нехай працює в окремій кімнаті.
+
+1. Створіть RuntimeClass `{{class}}`. На кожен под сама кімната бере `20m` процесора й `24Mi` пам’яті, і планувальник має це враховувати.
+2. Поди `{{app}}` мають використовувати цей клас. Deployment `ours` лишається як є.
+
+У справжньому кластері обробником був би `runsc` (gVisor) або `kata`. У лабораторії їх немає, тож візьміть той, що є: `runc`.
+'''
+explanation = '''
+Контейнери одного вузла мають спільне ядро. Помилка в ньому веде з будь-якого контейнера до всіх інших. gVisor ставить між ними власне ядро, Kata маленьку віртуальну машину. І те й інше коштує швидкості, тому це для коду, якому ви не довіряєте, а не для всього поспіль.
+
+RuntimeClass пов’язує два імені: те, яким користуються поди, і `handler`, ім’я з налаштувань containerd **на вузлі**. Якщо там такого обробника немає, под приймуть, але він зависне з `FailedCreatePodSandBox`. Якщо він є лише на частині вузлів, додайте в клас `scheduling.nodeSelector`, і поди самі потраплять куди треба.
+
+Про `overhead` легко забути. Віртуальній машині потрібна пам’ять ще до того, як її займе програма. Без цього запису вузол заповнений більше, ніж думає планувальник.
+
+**На іспиті:** обробник названо в завданні. Перевірте результат: із gVisor `kubectl exec POD -- dmesg` покаже його власні повідомлення про запуск.
+'''
+hints = [
+  "RuntimeClass належить усьому кластеру, і `spec` він не має. Що стоїть на верхньому рівні, покаже `kubectl explain runtimeclass`.",
+  "`handler: runc`, а поруч `overhead.podFixed` з `cpu` і `memory`.",
+  "У Deployment вистачить одного рядка в `spec.template.spec`: `runtimeClassName: {{class}}`.",
+]
+checks = [
+  ["Клас створено", "Обробник `runc`, а в `overhead.podFixed` стоять `cpu: 20m` і `memory: 24Mi`."],
+  ["Чужий працює в ньому", "Кожен робочий под `{{app}}` повинен мати цей клас. Overhead Kubernetes додасть сам."],
+  ["Нашу програму не чіпали", "Deployment `ours` класу не потребує."],
+]

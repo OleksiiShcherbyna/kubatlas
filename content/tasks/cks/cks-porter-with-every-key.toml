@@ -1,0 +1,199 @@
+id = "cks-porter-with-every-key"
+title = "A porter with every key"
+topics = ["cks/system-hardening/minimize-host-os-footprint", "cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp"]
+level = "medium"
+minutes = 9
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` only hands out one page, but it sees every process of the node, sits in its network and may do almost anything there.
+
+Change the Deployment so that:
+
+1. **The house is out of sight:** the pod shares neither the processes nor the network of the node.
+2. **No root:** it runs as user `{{uid}}`, and what it writes to its volume belongs to the group `{{uid}}`.
+3. **One key only:** it gives up all capabilities and gets back only `NET_BIND_SERVICE`.
+
+It must go on answering on port `8088`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      hostPID: true
+      hostNetwork: true
+      securityContext: {runAsUser: 0, fsGroup: 0}
+      volumes: [{name: book, emptyDir: {}}]
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sh, -c, "echo welcome > /book/index.html; exec httpd -f -p 8088 -h /book"]
+        volumeMounts: [{name: book, mountPath: /book}]
+        securityContext:
+          capabilities: {drop: [NET_RAW], add: [SYS_ADMIN]}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "remove", "path": "/spec/template/spec/hostPID"},
+  {"op": "remove", "path": "/spec/template/spec/hostNetwork"},
+  {"op": "replace", "path": "/spec/template/spec/securityContext",
+   "value": {"runAsUser": {{uid}}, "runAsNonRoot": true, "fsGroup": {{uid}}}},
+  {"op": "replace", "path": "/spec/template/spec/containers/0/securityContext",
+   "value": {"allowPrivilegeEscalation": false,
+             "capabilities": {"drop": ["ALL"], "add": ["NET_BIND_SERVICE"]}}}]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'id; ls -ln /book; ps | wc -l'
+'''
+explanation = '''
+`hostPID` lets a container see, and as root also stop, every process of the node. `hostNetwork` puts it past all NetworkPolicies and in reach of whatever listens on `localhost` of the node. Hardly any program needs either.
+
+`fsGroup` is the part that is often forgotten. A program that is no longer root cannot write to a volume that belongs to root. With `fsGroup` the volume is handed over to the group when it is mounted.
+
+Capabilities are root cut into slices. `SYS_ADMIN` is nearly the whole cake. Drop `ALL` and give back what is really missing: that is a list anyone can read. Forbidding single ones means you have to know them all.
+
+**At the exam:** `runAsUser` and `fsGroup` can stand at the pod, `capabilities` only at the container. `kubectl explain pod.spec.securityContext` tells you which belongs where.
+'''
+hints = [
+  "`kubectl -n {{ns}} edit deployment {{app}}`: two lines of the first item stand directly under `spec.template.spec`.",
+  "`runAsUser` and `fsGroup` belong in the `securityContext` of the pod, `capabilities` in that of the container.",
+  "`capabilities: {drop: [\"ALL\"], add: [\"NET_BIND_SERVICE\"]}`, and nothing else in the list.",
+]
+
+[params]
+ns = { choice = ["reception", "front-desk", "night-shift"] }
+app = { choice = ["porter", "doorman", "concierge"] }
+uid = { choice = ["2000", "3000", "4100"] }
+
+[[check]]
+name = "The pod keeps to itself"
+points = 3
+why = "`hostPID`, `hostNetwork` and `hostIPC` must not be `true`."
+kind = "script"
+run = '''
+p=$(kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o name | head -1)
+kubectl -n {{ns}} get $p -o jsonpath='{.spec.hostPID}{.spec.hostNetwork}{.spec.hostIPC}' | grep -q true && echo shared || echo own
+'''
+equals = "own"
+
+[[check]]
+name = "User and group are {{uid}}"
+points = 3
+why = "The process must run as `{{uid}}`, and its files must belong to the group `{{uid}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'echo "$(id -u) $(stat -c %g /book/index.html)"'
+'''
+equals = "{{uid}} {{uid}}"
+
+[[check]]
+name = "One capability is left"
+points = 3
+why = "Drop `ALL`, add `NET_BIND_SERVICE` and nothing more."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'grep CapBnd /proc/1/status | tr -d "\t "'
+'''
+equals = "CapBnd:0000000000000400"
+
+[[check]]
+name = "The page is still there"
+points = 1
+why = "On port `8088` the pod has to answer with `welcome`."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}')
+curl -s -m 5 http://$ip:8088/
+'''
+equals = "welcome"
+
+[[doc]]
+label = "Configure a Security Context for a Pod or Container"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[[doc]]
+label = "Pod Security Standards"
+url = "https://kubernetes.io/docs/concepts/security/pod-security-standards/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q33"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Портье со всеми ключами"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` всего лишь отдаёт одну страницу. При этом он видит все процессы узла, сидит в его сети и может там почти всё.
+
+Измените Deployment так, чтобы:
+
+1. **Дом был не виден:** под не делит с узлом ни процессы, ни сеть.
+2. **Без root:** он работает от пользователя `{{uid}}`, а всё, что пишет в свой том, принадлежит группе `{{uid}}`.
+3. **Один ключ:** он отдаёт все capabilities и получает обратно только `NET_BIND_SERVICE`.
+
+Отвечать на порту `8088` он должен по-прежнему.
+'''
+explanation = '''
+С `hostPID` контейнер видит каждый процесс узла, а от root может и остановить его. С `hostNetwork` он обходит все NetworkPolicy и достаёт до всего, что слушает `localhost` узла. Почти ни одной программе это не нужно.
+
+Чаще всего забывают про `fsGroup`. Программа, которая больше не root, не может писать в том, принадлежащий root. С `fsGroup` том при подключении передают группе.
+
+Capabilities это root, нарезанный на куски. `SYS_ADMIN` почти весь пирог. Уберите `ALL` и верните то, чего действительно не хватает: такой список прочтёт любой. А чтобы запрещать по одной, нужно знать их все.
+
+**На экзамене:** `runAsUser` и `fsGroup` можно указать у пода, `capabilities` только у контейнера. Что куда относится, подскажет `kubectl explain pod.spec.securityContext`.
+'''
+hints = [
+  "`kubectl -n {{ns}} edit deployment {{app}}`: две строки для первого пункта стоят прямо в `spec.template.spec`.",
+  "`runAsUser` и `fsGroup` место в `securityContext` пода, `capabilities` в `securityContext` контейнера.",
+  "`capabilities: {drop: [\"ALL\"], add: [\"NET_BIND_SERVICE\"]}`, и больше ничего в списке.",
+]
+checks = [
+  ["Под живёт сам по себе", "`hostPID`, `hostNetwork` и `hostIPC` не должны быть `true`."],
+  ["Пользователь и группа {{uid}}", "Процесс должен работать от `{{uid}}`, а его файлы принадлежать группе `{{uid}}`."],
+  ["Осталась одна capability", "Уберите `ALL`, добавьте `NET_BIND_SERVICE` и ничего больше."],
+  ["Страница на месте", "На порту `8088` под должен отвечать `welcome`."],
+]
+
+[translation.uk]
+title = "Портьє з усіма ключами"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` лише віддає одну сторінку. Водночас він бачить усі процеси вузла, сидить у його мережі й може там майже все.
+
+Змініть Deployment так, щоб:
+
+1. **Будинку не було видно:** под не ділить із вузлом ні процесів, ні мережі.
+2. **Без root:** він працює від користувача `{{uid}}`, а все, що пише у свій том, належить групі `{{uid}}`.
+3. **Один ключ:** він віддає всі capabilities і отримує назад лише `NET_BIND_SERVICE`.
+
+Відповідати на порту `8088` він має й далі.
+'''
+explanation = '''
+З `hostPID` контейнер бачить кожен процес вузла, а від root може й зупинити його. З `hostNetwork` він обходить усі NetworkPolicy і дістає до всього, що слухає `localhost` вузла. Майже жодній програмі це не потрібно.
+
+Найчастіше забувають про `fsGroup`. Програма, яка більше не root, не може писати в том, що належить root. З `fsGroup` том під час під’єднання передають групі.
+
+Capabilities це root, порізаний на шматки. `SYS_ADMIN` майже весь пиріг. Приберіть `ALL` і поверніть те, чого справді бракує: такий список прочитає будь-хто. А щоб забороняти по одній, треба знати їх усі.
+
+**На іспиті:** `runAsUser` і `fsGroup` можна вказати в пода, `capabilities` лише в контейнера. Що куди належить, підкаже `kubectl explain pod.spec.securityContext`.
+'''
+hints = [
+  "`kubectl -n {{ns}} edit deployment {{app}}`: два рядки для першого пункту стоять просто в `spec.template.spec`.",
+  "`runAsUser` і `fsGroup` місце в `securityContext` пода, `capabilities` у `securityContext` контейнера.",
+  "`capabilities: {drop: [\"ALL\"], add: [\"NET_BIND_SERVICE\"]}`, і більше нічого в списку.",
+]
+checks = [
+  ["Под живе сам по собі", "`hostPID`, `hostNetwork` і `hostIPC` не мають бути `true`."],
+  ["Користувач і група {{uid}}", "Процес має працювати від `{{uid}}`, а його файли належати групі `{{uid}}`."],
+  ["Лишилася одна capability", "Приберіть `ALL`, додайте `NET_BIND_SERVICE` і нічого більше."],
+  ["Сторінка на місці", "На порту `8088` под має відповідати `welcome`."],
+]

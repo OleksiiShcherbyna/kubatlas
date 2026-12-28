@@ -85,7 +85,7 @@ why = "Pods, their logs, EndpointSlices, ConfigMaps and the Secret `{{secret}}` 
 kind = "script"
 run = '''
 can() { kubectl -n {{ns}} auth can-i "$@" --as=system:serviceaccount:{{ns}}:{{sa}} 2>/dev/null; }
-for q in "list pods" "get pods/log" "list endpointslices.discovery.k8s.io" "create configmaps" "update configmaps" "get secrets/{{secret}}"; do
+for q in "list pods" "get pods --subresource=log" "list endpointslices.discovery.k8s.io" "create configmaps" "update configmaps" "get secrets/{{secret}}"; do
   [ "$(can $q)" = yes ] || echo "refused: $q"
 done
 echo done
@@ -99,7 +99,7 @@ why = "No commands in pods, no deleting, no other Secrets, and nothing outside o
 kind = "script"
 run = '''
 can() { kubectl -n {{ns}} auth can-i "$@" --as=system:serviceaccount:{{ns}}:{{sa}} 2>/dev/null; }
-for q in "create pods/exec" "get pods/exec" "create pods" "delete pods" "delete configmaps" "list secrets" "get secrets/payroll" "delete secrets/{{secret}}" "delete endpointslices.discovery.k8s.io" "list deployments.apps"; do
+for q in "create pods --subresource=exec" "get pods --subresource=exec" "create pods" "delete pods" "delete configmaps" "list secrets" "get secrets/payroll" "delete secrets/{{secret}}" "delete endpointslices.discovery.k8s.io" "list deployments.apps"; do
   [ "$(can $q)" = yes ] && echo "allowed: $q"
 done
 echo done

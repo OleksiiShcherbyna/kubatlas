@@ -1,0 +1,177 @@
+id = "cks-hands-off-the-guest-book"
+title = "Hands off the guest book"
+topics = ["cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp"]
+level = "hard"
+minutes = 9
+question = '''
+The program `{{app}}` in the namespace `{{ns}}` may read its guest book under `/book`, but it must not write in it, not even as root. A ready AppArmor profile lies on the node at `/opt/course/{{ns}}/profile`.
+
+1. Install the profile on the node as `/etc/apparmor.d/guest-book-{{app}}` and load it, so that it is enforced.
+2. The pods of the Deployment `{{app}}` have to run under this profile. Use the field in the `securityContext`, not the old annotation.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/profile <<'P'
+#include <tunables/global>
+profile guest-book-{{app}} flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  file,
+  network,
+  capability,
+  deny /book/** w,
+}
+P
+chmod -R a+rwX /opt/course/{{ns}}
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      securityContext: {appArmorProfile: {type: Unconfined}}
+      volumes: [{name: book, emptyDir: {}}]
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        volumeMounts: [{name: book, mountPath: /book}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+cleanup = '''
+[ -f /etc/apparmor.d/guest-book-{{app}} ] && apparmor_parser -R /etc/apparmor.d/guest-book-{{app}}; rm -f /etc/apparmor.d/guest-book-{{app}}
+'''
+solution = '''
+sudo cp /opt/course/{{ns}}/profile /etc/apparmor.d/guest-book-{{app}}
+sudo apparmor_parser -r /etc/apparmor.d/guest-book-{{app}}
+sudo aa-status | grep guest-book-{{app}}
+
+kubectl -n {{ns}} patch deployment {{app}} --type=merge -p '{"spec": {"template": {"spec": {
+  "securityContext": {"appArmorProfile": {"type": "Localhost",
+    "localhostProfile": "guest-book-{{app}}"}}}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} exec deploy/{{app}} -- touch /book/scribble || echo "refused, as it should be"
+'''
+explanation = '''
+AppArmor is a fence around a program that the kernel itself watches over. Root inside the container does not get past it either. Whoever only sets file permissions relies on nobody being root.
+
+The profile has to be known to the kernel of **that** node on which the pod starts. If it is missing, the pod stays in `Blocked` or reports `CreateContainerError`. Kubernetes does not spread profiles by itself; with several nodes you do it with a DaemonSet or with the tool that sets up the machines.
+
+There are three types: `RuntimeDefault` is the profile of the container runtime and a good start for everything, `Localhost` names one of your own, and `Unconfined` is no fence at all. What counts is the **name in the profile** after the word `profile`, not the name of the file.
+
+**At the exam:** load it with `apparmor_parser`, look for it with `aa-status`, and then set `appArmorProfile`. On the right node, please: read the question for its name.
+'''
+hints = [
+  "The first item happens on the node, with `sudo`. `apparmor_parser -r FILE` loads a profile, or loads it anew.",
+  "The name you need stands in the first line of the profile itself: `grep ^profile /opt/course/{{ns}}/profile`.",
+  "`securityContext: {appArmorProfile: {type: Localhost, localhostProfile: NAME}}`, for the pod or for the container.",
+]
+
+[params]
+ns = { choice = ["guest-house", "old-mill", "lighthouse"] }
+app = { choice = ["scribe", "clerk", "chronicler"] }
+
+[[check]]
+name = "The profile is loaded on the node"
+points = 3
+why = "Under `/etc/apparmor.d/guest-book-{{app}}`, and enforced: `aa-status` has to list it."
+kind = "script"
+run = '''
+grep -q '^guest-book-{{app}} (enforce)' /sys/kernel/security/apparmor/profiles && [ -f /etc/apparmor.d/guest-book-{{app}} ] && echo loaded || echo missing
+'''
+equals = "loaded"
+
+[[check]]
+name = "The program runs under the profile"
+points = 3
+why = "`appArmorProfile` must be of the type `Localhost` with the name of the profile."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /proc/1/attr/current
+'''
+equals = "guest-book-{{app}} (enforce)"
+
+[[check]]
+name = "The book is closed, the rest is open"
+points = 3
+why = "Writing under `/book` must fail, elsewhere it must work."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'touch /book/x 2>/dev/null && echo book written || echo book closed; touch /tmp/x && echo rest open'
+'''
+equals = "book closed\nrest open"
+
+[[doc]]
+label = "Restrict a Container's Access to Resources with AppArmor"
+url = "https://kubernetes.io/docs/tutorials/security/apparmor/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-apparmor-profile"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Книгу не трогать"
+question = '''
+Программа `{{app}}` в пространстве имён `{{ns}}` может читать свою гостевую книгу в `/book`, но писать в неё не должна, даже от root. Готовый профиль AppArmor лежит на узле: `/opt/course/{{ns}}/profile`.
+
+1. Установите профиль на узле как `/etc/apparmor.d/guest-book-{{app}}` и загрузите его, чтобы он действовал.
+2. Поды Deployment `{{app}}` должны работать под этим профилем. Используйте поле в `securityContext`, а не старую аннотацию.
+'''
+explanation = '''
+AppArmor это ограда вокруг программы, за которой следит само ядро. Root внутри контейнера её тоже не перелезет. А тот, кто настроил только права на файлы, надеется, что root никто не станет.
+
+Профиль должен быть известен ядру **того** узла, на котором запускается под. Если его там нет, под остаётся в `Blocked` или сообщает `CreateContainerError`. Сам Kubernetes профили не раздаёт: если узлов несколько, это делает DaemonSet или инструмент, которым настраивают машины.
+
+Типов три: `RuntimeDefault` это профиль среды выполнения контейнеров и хорошее начало для всего, `Localhost` называет ваш собственный, а `Unconfined` значит, что ограды нет. Важно **имя внутри профиля**, после слова `profile`, а не имя файла.
+
+**На экзамене:** загрузите через `apparmor_parser`, найдите в `aa-status`, потом укажите `appArmorProfile`. И на нужном узле: его имя написано в задании.
+'''
+hints = [
+  "Первый пункт выполняется на узле, с `sudo`. `apparmor_parser -r FILE` загружает профиль или загружает его заново.",
+  "Нужное имя стоит в самом профиле: `grep ^profile /opt/course/{{ns}}/profile`.",
+  "`securityContext: {appArmorProfile: {type: Localhost, localhostProfile: NAME}}`, у пода или у контейнера.",
+]
+checks = [
+  ["Профиль загружен на узле", "Он лежит в `/etc/apparmor.d/guest-book-{{app}}` и действует: его показывает `aa-status`."],
+  ["Программа работает под профилем", "В `appArmorProfile` нужен тип `Localhost` и имя профиля."],
+  ["Книга закрыта, остальное открыто", "Запись в `/book` должна не получиться, а в другие места получиться."],
+]
+
+[translation.uk]
+title = "Книгу не чіпати"
+question = '''
+Програма `{{app}}` у просторі імен `{{ns}}` може читати свою гостьову книгу в `/book`, але писати в неї не повинна, навіть від root. Готовий профіль AppArmor лежить на вузлі: `/opt/course/{{ns}}/profile`.
+
+1. Установіть профіль на вузлі як `/etc/apparmor.d/guest-book-{{app}}` і завантажте його, щоб він діяв.
+2. Поди Deployment `{{app}}` мають працювати під цим профілем. Використайте поле в `securityContext`, а не стару анотацію.
+'''
+explanation = '''
+AppArmor це огорожа навколо програми, за якою стежить саме ядро. Root усередині контейнера її теж не перелізе. А той, хто налаштував лише права на файли, сподівається, що root ніхто не стане.
+
+Профіль має бути відомий ядру **того** вузла, на якому запускається под. Якщо його там немає, под лишається в `Blocked` або повідомляє `CreateContainerError`. Сам Kubernetes профілів не роздає: якщо вузлів кілька, це робить DaemonSet або інструмент, яким налаштовують машини.
+
+Типів три: `RuntimeDefault` це профіль середовища виконання контейнерів і добрий початок для всього, `Localhost` називає ваш власний, а `Unconfined` означає, що огорожі немає. Важить **ім’я всередині профілю**, після слова `profile`, а не ім’я файлу.
+
+**На іспиті:** завантажте через `apparmor_parser`, знайдіть в `aa-status`, потім укажіть `appArmorProfile`. І на потрібному вузлі: його назва є в завданні.
+'''
+hints = [
+  "Перший пункт виконують на вузлі, з `sudo`. `apparmor_parser -r FILE` завантажує профіль або завантажує його заново.",
+  "Потрібне ім’я стоїть у самому профілі: `grep ^profile /opt/course/{{ns}}/profile`.",
+  "`securityContext: {appArmorProfile: {type: Localhost, localhostProfile: NAME}}`, у пода або в контейнера.",
+]
+checks = [
+  ["Профіль завантажено на вузлі", "Він лежить у `/etc/apparmor.d/guest-book-{{app}}` і діє: його показує `aa-status`."],
+  ["Програма працює під профілем", "В `appArmorProfile` потрібен тип `Localhost` та ім’я профілю."],
+  ["Книга закрита, решта відкрита", "Запис у `/book` має не вдатися, а в інші місця вдатися."],
+]

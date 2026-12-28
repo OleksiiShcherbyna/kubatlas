@@ -1,0 +1,182 @@
+id = "cks-warning-before-the-fine"
+title = "First a warning, then a fine"
+topics = ["cks/minimize-microservice-vulnerabilities/use-appropriate-pod-security-standards"]
+level = "medium"
+minutes = 8
+question = '''
+In the namespace `{{ns}}` anything goes so far. It is to become stricter in two steps: from today on the rules of `baseline` hold, and `restricted` is announced for later.
+
+1. **Before you change anything:** find out which Deployment breaks `baseline`. Write its name to `/opt/course/{{ns}}-violator.txt`.
+2. **Label the namespace:** pods that break `baseline` are refused, by the rules of Kubernetes `v1.37`. Whatever breaks `restricted` still gets in, but the user sees a warning, and it goes into the audit log.
+3. **Scale the offender to zero.** The others go on running.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/audit=baseline
+kubectl -n {{ns}} create deployment baker --image=busybox:1.37 -- sleep infinity
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{bad}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{bad}}}}
+  template:
+    metadata: {labels: {app: {{bad}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      volumes: [{name: yard, hostPath: {path: /etc}}]
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        securityContext: {privileged: true}
+        volumeMounts: [{name: yard, mountPath: /yard}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Available deployment --all --timeout=120s
+'''
+solution = '''
+# Who would be in the way?
+kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=baseline
+echo {{bad}} > /opt/course/{{ns}}-violator.txt
+kubectl label --overwrite namespace {{ns}} \
+  pod-security.kubernetes.io/enforce=baseline \
+  pod-security.kubernetes.io/enforce-version=v1.37 \
+  pod-security.kubernetes.io/warn=restricted \
+  pod-security.kubernetes.io/audit=restricted
+kubectl -n {{ns}} scale deployment {{bad}} --replicas=0
+'''
+explanation = '''
+The labels of Pod Security Admission have three modes. `enforce` refuses, `warn` speaks to whoever types the command, `audit` writes into the audit log. Set together, they make a gentle way: enforce today what already holds, and warn of what comes next.
+
+One thing surprises many: `enforce` looks only at **pods that are being created**. What runs goes on running, and a Deployment is accepted although its pods are not. The trouble starts at the next restart, at night, as it always does. That is why you ask first: `--dry-run=server` on the label lists everything in the namespace that would break the rule.
+
+`enforce-version` ties the rules to one version. Without it an update of the cluster may bring stricter rules along.
+
+**At the exam:** learn the pattern `pod-security.kubernetes.io/MODE=LEVEL`. If a Deployment has no pods afterwards, look into the events of its ReplicaSet.
+'''
+hints = [
+  "`kubectl label --dry-run=server --overwrite namespace {{ns}} ...` changes nothing and names those who would break the new rule.",
+  "You need four labels: `enforce`, `enforce-version`, `warn` and `audit`, each behind `pod-security.kubernetes.io/`.",
+  "`--overwrite` is necessary, because two of the labels are there already with other values.",
+]
+
+[params]
+ns = { choice = ["old-town", "riverside", "north-gate"] }
+bad = { choice = ["digger", "crane", "bulldozer"] }
+
+[[check]]
+name = "The offender was found"
+points = 2
+why = "In the file there must be only the name of the Deployment that breaks `baseline`."
+kind = "script"
+run = '''
+tr -d ' \n' < /opt/course/{{ns}}-violator.txt
+'''
+equals = "{{bad}}"
+
+[[check]]
+name = "The four labels are right"
+points = 4
+why = "`enforce=baseline`, `enforce-version=v1.37`, `warn=restricted`, `audit=restricted`."
+kind = "script"
+run = '''
+kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels}' | tr ',' '\n' | tr -d '{}"' | grep pod-security | sed 's|pod-security.kubernetes.io/||' | grep -E '^(enforce|enforce-version|warn|audit):' | sort | xargs
+'''
+equals = "audit:restricted enforce-version:v1.37 enforce:baseline warn:restricted"
+
+[[check]]
+name = "It refuses and it warns"
+points = 3
+why = "A privileged pod must be refused, a plain one gets in with a warning."
+kind = "script"
+run = '''
+kubectl -n {{ns}} run try --image=busybox:1.37 --dry-run=server --privileged >/dev/null 2>&1 && echo "privileged allowed" || echo "privileged refused"
+kubectl -n {{ns}} run try --image=busybox:1.37 --dry-run=server 2>&1 | grep -c 'would violate PodSecurity "restricted'
+'''
+equals = "privileged refused\n1"
+
+[[check]]
+name = "The offender rests, the baker works"
+points = 1
+why = "`{{bad}}` needs zero replicas, and `baker` must still run."
+kind = "script"
+run = '''
+echo "$(kubectl -n {{ns}} get pods -l app={{bad}} --no-headers 2>/dev/null | grep -vc Terminating) $(kubectl -n {{ns}} get deployment baker -o jsonpath='{.status.readyReplicas}')"
+'''
+equals = "0 1"
+
+[[doc]]
+label = "Pod Security Admission"
+url = "https://kubernetes.io/docs/concepts/security/pod-security-admission/"
+
+[[doc]]
+label = "Enforce Pod Security Standards with Namespace Labels"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q26"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Сначала предупреждение, потом штраф"
+question = '''
+В пространстве имён `{{ns}}` пока можно всё. Строже станет в два шага: с сегодняшнего дня действуют правила `baseline`, а `restricted` объявляют на будущее.
+
+1. **Прежде чем что-то менять:** узнайте, какой Deployment нарушает `baseline`. Запишите его имя в `/opt/course/{{ns}}-violator.txt`.
+2. **Поставьте метки:** поды, нарушающие `baseline`, отклоняются, по правилам Kubernetes `v1.37`. Нарушители `restricted` пока проходят, но пользователь видит предупреждение, а в журнал аудита попадает запись.
+3. **Уменьшите нарушителя до нуля реплик.** Остальные продолжают работать.
+'''
+explanation = '''
+У меток Pod Security Admission три режима. `enforce` отклоняет, `warn` обращается к тому, кто набрал команду, `audit` пишет в журнал аудита. Вместе они дают мягкий путь: сегодня требуйте то, что уже соблюдают, и предупреждайте о том, что будет дальше.
+
+Многих удивляет одно: `enforce` смотрит только на поды, которые **создаются**. Что работает, продолжает работать, а Deployment примут, даже если его поды не пройдут. Неприятности начнутся при следующем перезапуске, ночью, как водится. Поэтому сначала спрашивают: метка с `--dry-run=server` перечислит всех, кто нарушит правило.
+
+`enforce-version` привязывает правила к одной версии. Без неё обновление кластера может принести правила построже.
+
+**На экзамене:** запомните образец `pod-security.kubernetes.io/MODE=LEVEL`. Если после этого у Deployment нет подов, смотрите события его ReplicaSet.
+'''
+hints = [
+  "`kubectl label --dry-run=server --overwrite namespace {{ns}} ...` ничего не меняет, но называет тех, кто нарушит новое правило.",
+  "Нужны четыре метки: `enforce`, `enforce-version`, `warn` и `audit`, каждая после `pod-security.kubernetes.io/`.",
+  "Без `--overwrite` не обойтись: две метки уже стоят, но с другими значениями.",
+]
+checks = [
+  ["Нарушитель найден", "В файле должно быть только имя Deployment, который нарушает `baseline`."],
+  ["Четыре метки верны", "`enforce=baseline`, `enforce-version=v1.37`, `warn=restricted`, `audit=restricted`."],
+  ["Отклоняет и предупреждает", "Привилегированный под должен получить отказ, обычный проходит с предупреждением."],
+  ["Нарушитель отдыхает, пекарь работает", "У `{{bad}}` должно быть ноль реплик, а `baker` по-прежнему работает."],
+]
+
+[translation.uk]
+title = "Спершу попередження, потім штраф"
+question = '''
+У просторі імен `{{ns}}` поки що можна все. Суворіше стане у два кроки: від сьогодні діють правила `baseline`, а `restricted` оголошують на майбутнє.
+
+1. **Перш ніж щось міняти:** дізнайтеся, який Deployment порушує `baseline`. Запишіть його ім’я в `/opt/course/{{ns}}-violator.txt`.
+2. **Поставте мітки:** поди, що порушують `baseline`, відхиляються, за правилами Kubernetes `v1.37`. Порушники `restricted` поки проходять, але користувач бачить попередження, а в журнал аудиту потрапляє запис.
+3. **Зменште порушника до нуля реплік.** Решта працює далі.
+'''
+explanation = '''
+Мітки Pod Security Admission мають три режими. `enforce` відхиляє, `warn` звертається до того, хто набрав команду, `audit` пише в журнал аудиту. Разом вони дають м’який шлях: сьогодні вимагайте того, чого вже дотримуються, і попереджайте про те, що буде далі.
+
+Багатьох дивує одне: `enforce` дивиться лише на поди, які **створюються**. Що працює, працює й далі, а Deployment приймуть, навіть якщо його поди не пройдуть. Прикрощі почнуться під час наступного перезапуску, вночі, як водиться. Тому спершу питають: мітка з `--dry-run=server` перелічить усіх, хто порушить правило.
+
+`enforce-version` прив’язує правила до однієї версії. Без неї оновлення кластера може принести суворіші правила.
+
+**На іспиті:** запам’ятайте взірець `pod-security.kubernetes.io/MODE=LEVEL`. Якщо після цього Deployment не має подів, дивіться події його ReplicaSet.
+'''
+hints = [
+  "`kubectl label --dry-run=server --overwrite namespace {{ns}} ...` нічого не змінює, але називає тих, хто порушить нове правило.",
+  "Потрібні чотири мітки: `enforce`, `enforce-version`, `warn` і `audit`, кожна після `pod-security.kubernetes.io/`.",
+  "Без `--overwrite` не обійтися: дві мітки вже стоять, але з іншими значеннями.",
+]
+checks = [
+  ["Порушника знайдено", "У файлі має бути лише ім’я Deployment, який порушує `baseline`."],
+  ["Чотири мітки правильні", "`enforce=baseline`, `enforce-version=v1.37`, `warn=restricted`, `audit=restricted`."],
+  ["Відхиляє й попереджає", "Привілейований под має отримати відмову, звичайний проходить із попередженням."],
+  ["Порушник відпочиває, пекар працює", "`{{bad}}` повинен мати нуль реплік, а `baker` працювати й далі."],
+]
