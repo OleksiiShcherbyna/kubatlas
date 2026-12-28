@@ -49,7 +49,7 @@ It fetches the program and everything its cluster needs, about 1 GB. After that 
 
 **Nothing else to prepare.** The cluster runs in [Multipass](https://canonical.com/multipass), a free program from Canonical. If you do not have it, Kubatlas downloads its installer, checks it and opens it when you start your first task. Your system asks for the password once, and the rest happens by itself.
 
-**Your computer** needs 3 GB of free memory and up to 15 GB of disk space.
+**Your computer** needs 3 GB of free memory and up to 15 GB of disk space. On Windows Home, Multipass also needs [VirtualBox](https://www.virtualbox.org), because that edition has no Hyper-V.
 
 ## How it works
 
@@ -69,7 +69,7 @@ Names and numbers change with every attempt, so you learn the idea and not the a
 
 | | |
 |---|---|
-| **82 practical tasks** | 51 count for CKA, 48 for CKAD and 34 for CKS. Every build solves all of them on a live cluster: the checks must fail before the solution and pass after it. |
+| **88 practical tasks** | 51 count for CKA, 48 for CKAD and 40 for CKS. Every build solves all of them on a live cluster: the checks must fail before the solution and pass after it. |
 | **143 questions** | 74 for KCNA and 69 for KCSA. Some also help with CKA, CKAD and CKS. |
 | **The whole curriculum** | Every line of the official curriculum has at least one task or question, and every topic shows its share of the points. |
 
@@ -106,6 +106,10 @@ Right or wrong, you learn why, and a link leads to the documentation. The answer
 <p align="center">
   <img src="docs/pictures/question.png" width="940" alt="A question with its explanation">
 </p>
+
+## What went wrong comes back
+
+A task that did not work out waits for you on the first page. Once you get it right it returns after a day, and once more after a week. Then it has stuck.
 
 ## See how far you are
 

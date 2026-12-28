@@ -63,6 +63,58 @@ jobs:
       - run: target/debug/kubatlas-cli up --here
       - run: target/debug/kubatlas-cli exam ${{ matrix.exam }} --here
 
+  # A computer without Multipass: Kubatlas fetches the installer, and once it has run the program
+  # finds Multipass, although it was open all the while and knows only the old PATH.
+  no-multipass:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: cargo build -p kubatlas-cli --locked
+      - name: There is none yet
+        run: '! target/debug/kubatlas-cli state'
+      - run: target/debug/kubatlas-cli installer | tee where.txt
+      - if: runner.os == 'macOS'
+        run: sudo installer -pkg "$(cat where.txt)" -target /
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = (Get-Content where.txt).Trim()
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$file`"", '/qn', '/norestart', '/l*v', 'msi.log' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { Get-Content msi.log -Tail 60; "::error title=msi::$($p.ExitCode)"; exit 1 }
+      - name: Now it is found
+        run: |
+          for i in $(seq 40); do
+            said=$(target/debug/kubatlas-cli state 2>&1) && break
+            sleep 3
+          done
+          echo "::notice title=${{ matrix.os }}::$said"
+          [ "$said" = Absent ]
+
+  # A whole practice exam through the window itself: its buttons are pressed, its threads work in
+  # a real cluster, and its result has to be right.
+  window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
+      - run: cargo test -p kubatlas --locked --no-run && cargo build -p kubatlas-cli --locked
+      - run: sudo install -D /dev/null /etc/kubatlas/lab
+      - run: target/debug/kubatlas-cli up --here
+      - run: |
+          cargo test -p kubatlas --locked -- --ignored --exact live::a_whole_exam --nocapture 2>&1 | tee exam.log
+          code=${PIPESTATUS[0]}
+          echo "::notice title=window::$(grep -E '^(window|thread|  )' exam.log | tail -c 3000 | tr '\n' ' ')"
+          exit $code
+
   # What a learner does: installs with one line, presses one button, and a lab is made from the
   # files that came along.
   one-button:

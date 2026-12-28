@@ -13,7 +13,11 @@ use kubatlas_content::{
 };
 use kubatlas_exam::{Clock, Points, Score, draw, namespaces, score, sit};
 use kubatlas_grader::{Report, grade, grade_before, grade_telling};
-use kubatlas_lab::{Host, Lab, Multipass, State, Step, Supply};
+#[cfg(test)]
+use kubatlas_lab::Local as Machine;
+#[cfg(not(test))]
+use kubatlas_lab::Multipass as Machine;
+use kubatlas_lab::{Host, Lab, State, Step, Supply};
 use kubatlas_store::{ExamRecord, Progress, Store};
 use kubatlas_update::Release;
 use tokio::sync::mpsc::Sender;
@@ -324,7 +328,7 @@ pub struct App {
     pub dark: bool,
     pub page: Page,
     pub exam: String,
-    lab: Arc<Lab<Multipass>>,
+    lab: Arc<Lab<Machine>>,
     pub lab_state: LabState,
     pub terminal: Option<Terminal>,
     terminals: u64,
@@ -373,6 +377,8 @@ pub struct App {
 pub enum Filter {
     All,
     ToDo,
+    /// What went wrong and is to be done once more.
+    Again,
     Only(Level),
 }
 
@@ -381,6 +387,8 @@ pub enum Filter {
 pub enum Message {
     Go(Page),
     Filter(Filter),
+    /// The first of what is to be done once more.
+    Repeat,
     /// Shows this part of the exam alone, or all of them again.
     Part(Option<String>),
     Find(String),
@@ -472,16 +480,29 @@ pub enum Message {
 
 /// Runs something slow on a thread of its own. It may tell as much as it wants along the way.
 fn on_thread(work: impl FnOnce(&Sender<Message>) + Send + 'static) -> Task<Message> {
-    // A test must never reach the cluster of whoever runs it.
-    if cfg!(test) {
-        return Task::none();
+    // A test must never reach the cluster of whoever runs it. Only the one that sits a whole exam
+    // on a machine made for it listens here.
+    #[cfg(test)]
+    {
+        let live = LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(tell) = live {
+            std::thread::spawn(move || work(&tell));
+        }
+        Task::none()
     }
-    let (tell, told) = tokio::sync::mpsc::channel(8);
-    std::thread::spawn(move || work(&tell));
-    Task::stream(iced::futures::stream::unfold(told, |mut told| async {
-        told.recv().await.map(|message| (message, told))
-    }))
+    #[cfg(not(test))]
+    {
+        let (tell, told) = tokio::sync::mpsc::channel(8);
+        std::thread::spawn(move || work(&tell));
+        Task::stream(iced::futures::stream::unfold(told, |mut told| async {
+            told.recv().await.map(|message| (message, told))
+        }))
+    }
 }
+
+/// Where threads report to in the test on a machine of its own.
+#[cfg(test)]
+pub static LIVE: std::sync::Mutex<Option<Sender<Message>>> = std::sync::Mutex::new(None);
 
 /// Tells the window something; when the window is gone, nobody needs to know.
 fn say(tell: &Sender<Message>, message: Message) {
@@ -584,7 +605,7 @@ impl App {
             dark: true,
             page: Page::Practice,
             exam: "cka".into(),
-            lab: Arc::new(Lab::new(Multipass::default()).with(Supply::found())),
+            lab: Arc::new(Lab::new(machine()).with(Supply::found())),
             lab_state: LabState::Unknown,
             terminal: None,
             terminals: 0,
@@ -809,6 +830,14 @@ impl App {
                 self.arrive_within(BELOW);
                 return to_the_top();
             }
+            Message::Repeat => {
+                self.filter = Filter::Again;
+                self.part = None;
+                self.find.clear();
+                if let Some(id) = self.to_repeat().first().map(|t| t.id.clone()) {
+                    return self.update(Message::Open(id));
+                }
+            }
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);
@@ -974,6 +1003,11 @@ impl App {
 
     /// Another question of the same exam, drawn at random.
     pub fn another(&self, work: &Work) -> Option<String> {
+        if self.filter == Filter::Again
+            && let Some(next) = self.ahead().filter(|t| t.kind() == Kind::Question)
+        {
+            return Some(next.id.clone());
+        }
         let exam = work.task.topics.first()?.split('/').next()?;
         self.any(exam, Some(Kind::Question), Some(&work.task.id))
     }
@@ -1651,14 +1685,20 @@ fn to_the_top() -> Task<Message> {
 /// The list of tasks.
 pub const LIST: &str = "tasks";
 
+fn machine() -> Machine {
+    // For tests this is a type with nothing in it, for the program it is not.
+    #[allow(clippy::default_constructed_unit_structs)]
+    Machine::default()
+}
+
 fn find_lab() -> LabState {
-    match Multipass::default().state() {
+    match machine().state() {
         Ok(State::Absent) => LabState::Absent,
         Ok(State::Stopped) => LabState::Stopped,
         Ok(State::Running) => LabState::Running,
         Err(kubatlas_lab::Error::Missing(_)) => LabState::Missing,
         // Multipass is there but busy, for example just after the computer was started.
-        Err(_) => match Multipass::default().state() {
+        Err(_) => match machine().state() {
             Ok(State::Running) => LabState::Running,
             Ok(State::Stopped) => LabState::Stopped,
             Ok(State::Absent) => LabState::Absent,

@@ -9,7 +9,9 @@ use crate::app::{App, Filter, LIST, Message};
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, Mark, choice, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
-use crate::view::{View, disc, effort, explained, loud, ring, segments, small, strong, text};
+use crate::view::{
+    View, disc, effort, explained, loud, press, press_with, ring, segments, small, strong, text,
+};
 
 impl App {
     pub fn practice(&self, size: Size) -> View<'_> {
@@ -52,7 +54,7 @@ impl App {
         low: bool,
         slim: bool,
     ) -> View<'a> {
-        let c = self.colors();
+        let (c, w) = (self.colors(), self.words());
         let hue = self.tone(&exam.id);
         let (all, solved) = self.standing(&exam.id);
         let share = solved as f32 / all.max(1) as f32;
@@ -88,7 +90,13 @@ impl App {
             .wrapping(Wrapping::None);
         let closed: View<'_> = if gone > 0.0 {
             let ink = |color| theme::with_alpha(color, gone);
+            let kind = match exam.kind {
+                ExamKind::Tasks => w.kind_tasks,
+                ExamKind::Questions => w.kind_questions,
+            };
             column![
+                space().height(if slim { 30 } else { 34 }),
+                small(kind, ink(c.soft)).wrapping(Wrapping::None),
                 space::vertical(),
                 small(format!("{solved} / {all}"), ink(c.soft)).wrapping(Wrapping::None),
                 space().height(6),
@@ -249,6 +257,8 @@ impl App {
             let none = text(w.nothing_here).size(BODY).color(c.soft);
             groups = groups.push(container(none).center_x(Fill).padding(WIDE * 2.0));
         }
+        // It scrolls with the list, so that in a low window it takes nothing away from it.
+        let groups = column![].push(self.repeat_card()).push(groups).spacing(GAP);
         let groups = scrollable(
             container(groups).padding(padding::right(ROOM).bottom(WIDE).top(TIGHT).left(TIGHT)),
         )
@@ -300,6 +310,46 @@ impl App {
         tasks
     }
 
+    /// What went wrong in the chosen exam and is due once more, the longest waiting first.
+    pub fn to_repeat(&self) -> Vec<&Exercise> {
+        let due = |t: &&Exercise| self.progress.to_repeat(&t.id, self.now);
+        let mut tasks: Vec<&Exercise> = self.library.of(&self.exam).filter(due).collect();
+        tasks.sort_by_key(|t| self.progress.tasks.get(&t.id).map(|r| r.last));
+        tasks
+    }
+
+    /// Says that something is to be done once more, and starts it.
+    fn repeat_card(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let count = self.to_repeat().len();
+        let only = self.filter == Filter::Again;
+        if count == 0 && !only {
+            return None;
+        }
+        let warn = c.signs[1];
+        let words = column![
+            strong(format!("{}: {count}", w.repeat_due), BODY),
+            small(w.repeat_why, c.soft),
+        ]
+        .width(Fill);
+        let filter = if only { Filter::All } else { Filter::Again };
+        let name = if only { w.repeat_all } else { w.repeat_show };
+        let go = (count > 0).then_some(Message::Repeat);
+        let line = row![
+            disc(warn.wash, 38.0, icon(Icon::Again, warn.ink, 18.0)),
+            words,
+            press(c, Look::Plain, name, Some(Message::Filter(filter))),
+            press_with(c, Look::Primary, Icon::Start, w.repeat, go),
+        ]
+        .spacing(GAP)
+        .align_y(Center);
+        let card = container(line)
+            .padding([GAP, ROOM])
+            .width(Fill)
+            .style(theme::card(c));
+        Some(card.into())
+    }
+
     /// What to go on with: a task that was begun, or else the next one that is not solved.
     pub fn ahead(&self) -> Option<&Exercise> {
         let exam = self.current_exam()?;
@@ -309,6 +359,12 @@ impl App {
             .filter(|t| !self.progress.solved(&t.id) && t.needs.is_empty())
             .filter(|t| self.page != crate::app::Page::Task || now != Some(&t.id))
             .collect();
+        if self.filter == Filter::Again {
+            let mut again = self.to_repeat().into_iter();
+            if let Some(next) = again.find(|t| now != Some(&t.id)) {
+                return Some(next);
+            }
+        }
         let begun = |t: &&&Exercise| self.progress.tasks.contains_key(&t.id);
         open.iter().find(begun).or(open.first()).copied()
     }
@@ -324,6 +380,7 @@ impl App {
         tasks.retain(|t| match self.filter {
             Filter::All => true,
             Filter::ToDo => !self.progress.solved(&t.id),
+            Filter::Again => self.progress.to_repeat(&t.id, self.now),
             Filter::Only(level) => t.level == level,
         });
         tasks.retain(|t| self.title(t).to_lowercase().contains(&wanted));

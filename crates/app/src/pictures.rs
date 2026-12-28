@@ -336,25 +336,54 @@ fn speed() {
     pages(&mut app, "task");
 }
 
-fn found(app: &App, title: &str) -> bool {
+pub fn found(app: &App, title: &str) -> bool {
     let size = Size::new(1400.0, 6000.0);
     let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
     ui.find(title).is_ok()
 }
 
-fn click(app: &App, title: &str) -> Message {
+pub fn click(app: &App, title: &str) -> Message {
     let size = Size::new(1400.0, 6000.0);
     let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
     ui.click(title).unwrap_or_else(|_| panic!("{title}"));
     ui.into_messages().next().expect("a message")
 }
 
-fn fresh() -> App {
+pub fn fresh() -> App {
     crate::load_font();
     crate::smooth::keep_still(false);
     let mut app = App::with(Library::built_in().expect("tasks"));
     app.frame = Instant::now() + Duration::from_secs(5);
     app
+}
+
+/// What went wrong is offered once more, one after the other, and then the list is as before.
+#[test]
+fn what_went_wrong_is_offered_again() {
+    let mut app = fresh();
+    assert!(!found(&app, "Repeat"), "nothing went wrong yet");
+    let now = app.now;
+    app.progress.checked("cka-crowded-team", 60, now - 20);
+    app.progress.checked("cka-quiet-storefront", 0, now - 90);
+    app.progress
+        .checked("kcna-memory-of-the-cluster", 0, now - 90);
+    assert!(found(&app, "Time to repeat: 2"), "only those of this exam");
+    let show = click(&app, "Show");
+    drop(app.update(show));
+    assert!(!found(&app, "An auditor comes to visit"));
+    assert!(found(&app, "All tasks"));
+    let repeat = click(&app, "Repeat");
+    drop(app.update(repeat));
+    let id = |app: &App| app.work.as_ref().map(|w| w.task.id.clone());
+    assert_eq!(id(&app).as_deref(), Some("cka-quiet-storefront"));
+    assert_eq!(app.ahead().map(|t| t.id.as_str()), Some("cka-crowded-team"));
+    app.progress.checked("cka-crowded-team", 100, now);
+    app.progress.checked("cka-quiet-storefront", 100, now);
+    app.page = Page::Practice;
+    assert!(found(&app, "Time to repeat: 0"));
+    let all = click(&app, "All tasks");
+    drop(app.update(all));
+    assert!(!found(&app, "Repeat") && found(&app, "An auditor comes to visit"));
 }
 
 /// A topic is shown alone, a level is chosen, and a search looks through the titles.
@@ -496,6 +525,25 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
             "answered",
             on,
             vec![question(), Message::Pick(0), Message::Answer],
+        ),
+        (
+            "wrong",
+            on,
+            vec![question(), Message::Pick(1), Message::Answer],
+        ),
+        (
+            "repeat",
+            on,
+            vec![
+                Message::Exam("kcna".into()),
+                question(),
+                Message::Pick(0),
+                Message::Answer,
+                Message::Retry,
+                Message::Pick(1),
+                Message::Answer,
+                Message::Go(Page::Practice),
+            ],
         ),
         ("exam", on, go(Page::ExamIntro)),
         ("exam off", LabState::Stopped, go(Page::ExamIntro)),

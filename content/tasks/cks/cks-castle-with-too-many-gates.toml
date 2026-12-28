@@ -1,0 +1,254 @@
+id = "cks-castle-with-too-many-gates"
+title = "A castle with too many gates"
+topics = ["cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/cluster-setup/use-cis-benchmark-to-review-the-security-configuration-of-kubernetes-components"]
+level = "hard"
+minutes = 12
+question = '''
+Whoever reaches the API server of the cluster `{{dir}}` may do anything there, even without a name. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster. Close the gates in `manifests/kube-apiserver.yaml`:
+
+1. **No strangers.** Requests without a name may only ask how the server is: `/livez`, `/readyz` and `/healthz`. Write that into `auth/config.yaml` (an `AuthenticationConfiguration`) and let the server use the file. The flag `--anonymous-auth` has to go then.
+2. **Everyone is checked.** Rights are decided by `Node` and `RBAC`, by nothing else.
+3. **Every node minds its own business.** Switch on the admission plugin `NodeRestriction`. The plugins that are already there stay.
+4. **No old keys.** The list of fixed tokens (`--token-auth-file`) goes, and `--profiling` is switched off.
+
+The server runs in a container: it has to be able to see the new file.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D/auth $D/manifests
+echo 'k7Qz-old-key,{{guest}},1001,"system:masters"' > $D/tokens.csv
+cat > $D/auth/config.yaml <<'YAML'
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+YAML
+cat > $D/manifests/kube-apiserver.yaml <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-apiserver
+  namespace: kube-system
+  labels: {component: kube-apiserver, tier: control-plane}
+spec:
+  hostNetwork: true
+  priorityClassName: system-node-critical
+  containers:
+  - name: kube-apiserver
+    image: registry.k8s.io/kube-apiserver:v1.37.4
+    command:
+    - kube-apiserver
+    - --advertise-address=10.0.0.4
+    - --anonymous-auth=true
+    - --authorization-mode=AlwaysAllow
+    - --client-ca-file=/etc/kubernetes/pki/ca.crt
+    - --enable-admission-plugins=AlwaysPullImages
+    - --etcd-servers=https://127.0.0.1:2379
+    - --secure-port=6443
+    - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt
+    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key
+    - --token-auth-file=/etc/kubernetes/pki/tokens.csv
+    volumeMounts:
+    - name: pki
+      mountPath: /etc/kubernetes/pki
+      readOnly: true
+  volumes:
+  - name: pki
+    hostPath: {path: /etc/kubernetes/pki, type: DirectoryOrCreate}
+YAML
+chmod -R a+rwX $D
+'''
+solution = '''
+# Who has no name may only ask after the health of the server.
+cd /opt/course/{{dir}}
+cat > auth/config.yaml <<'YAML'
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+anonymous:
+  enabled: true
+  conditions:
+  - path: /livez
+  - path: /readyz
+  - path: /healthz
+YAML
+# The flags: two go, two change, two are new.
+sed -i -e '/--anonymous-auth=/d' -e '/--token-auth-file=/d' \
+  -e 's|--authorization-mode=.*|--authorization-mode=Node,RBAC|' \
+  -e 's|--enable-admission-plugins=.*|&,NodeRestriction|' \
+  -e 's|^    - --advertise-address.*|&\
+    - --authentication-config=/etc/kubernetes/auth/config.yaml\
+    - --profiling=false|' manifests/kube-apiserver.yaml
+# The container has to see the new folder.
+sed -i -e 's|^    volumeMounts:|&\
+    - {name: auth, mountPath: /etc/kubernetes/auth, readOnly: true}|' \
+  -e 's|^  volumes:|&\
+  - {name: auth, hostPath: {path: /etc/kubernetes/auth, type: Directory}}|' manifests/kube-apiserver.yaml
+'''
+explanation = '''
+A request passes three gates one after the other: **who are you** (authentication), **may you do that** (authorization) and **is it in order** (admission). `AlwaysAllow` leaves the second one open, and then the first is worth nothing either.
+
+Whoever shows no key does not fail at the first gate: they become `system:anonymous`. `--anonymous-auth=false` forbids that altogether, but then the probes of the kubelet on `/livez` get a `401` too, and the server is restarted again and again. The file solves both: strangers yes, but only for these paths. File and flag exclude each other.
+
+`NodeRestriction` keeps a kubelet from changing other nodes and pods that do not run on it. It only works together with the mode `Node`.
+
+Fixed tokens lie on the disk in plain text, never expire, and can only be withdrawn by a restart. Use certificates, OIDC or ServiceAccounts.
+
+**At the exam:** copy the manifest somewhere else first, not into `/etc/kubernetes/manifests`. If the server does not come back: `crictl ps -a`, `crictl logs` and `/var/log/pods`.
+'''
+hints = [
+  "In `auth/config.yaml` you need `anonymous:` with `enabled: true` and under `conditions` one `path` each.",
+  "The flags are `--authentication-config=/etc/kubernetes/auth/config.yaml`, `--authorization-mode=Node,RBAC` and `--profiling=false`. Plugins are listed with commas.",
+  "The file needs a `hostPath` volume for `/etc/kubernetes/auth` and a `volumeMount` at the same place.",
+]
+
+[params]
+dir = { choice = ["granite", "basalt", "marble"] }
+guest = { choice = ["bruno", "hilda", "oskar"] }
+
+[[check]]
+name = "Strangers only learn how the server is"
+points = 4
+why = "The file must allow anonymous requests for just the three paths, and the server has to use it instead of `--anonymous-auth`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+D = "/opt/course/{{dir}}"
+a = (yaml.safe_load(open(D + "/auth/config.yaml")) or {}).get("anonymous") or {}
+box = yaml.safe_load(open(D + "/manifests/kube-apiserver.yaml"))["spec"]["containers"][0]
+flags = dict((x[2:].split("=", 1) + ["true"])[:2] for x in box["command"] + box.get("args", []) if x.startswith("--"))
+print(a.get("enabled"), *sorted(c.get("path", "?") for c in a.get("conditions") or []))
+print(flags.get("authentication-config"), "anonymous-auth" in flags)
+PY
+'''
+equals = "True /healthz /livez /readyz\n/etc/kubernetes/auth/config.yaml False"
+
+[[check]]
+name = "Every right is checked"
+points = 3
+why = "`--authorization-mode` names `Node` and `RBAC` only, `NodeRestriction` is on, and `AlwaysPullImages` stayed."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+box = yaml.safe_load(open("/opt/course/{{dir}}/manifests/kube-apiserver.yaml"))["spec"]["containers"][0]
+flags = dict((x[2:].split("=", 1) + ["true"])[:2] for x in box["command"] + box.get("args", []) if x.startswith("--"))
+print(*sorted(flags.get("authorization-mode", "none").split(",")))
+print(*sorted(flags.get("enable-admission-plugins", "none").split(",")))
+PY
+'''
+equals = "Node RBAC\nAlwaysPullImages NodeRestriction"
+
+[[check]]
+name = "No old keys, no look inside"
+points = 2
+why = "`--token-auth-file` must be gone and `--profiling` must be `false`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+box = yaml.safe_load(open("/opt/course/{{dir}}/manifests/kube-apiserver.yaml"))["spec"]["containers"][0]
+flags = dict((x[2:].split("=", 1) + ["true"])[:2] for x in box["command"] + box.get("args", []) if x.startswith("--"))
+print("token-auth-file" in flags, flags.get("profiling"))
+PY
+'''
+equals = "False false"
+
+[[check]]
+name = "The server can read the file"
+points = 2
+why = "It needs a volume with the folder `/etc/kubernetes/auth`, mounted at the same place. The keys in `pki` must stay visible."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+pod = yaml.safe_load(open("/opt/course/{{dir}}/manifests/kube-apiserver.yaml"))["spec"]
+host = {v["name"]: v.get("hostPath", {}).get("path", "?").rstrip("/") for v in pod["volumes"]}
+def seen(path):
+    for m in pod["containers"][0]["volumeMounts"]:
+        to = m["mountPath"].rstrip("/")
+        if (path == to or path.startswith(to + "/")) and host.get(m["name"]) == to:
+            return True
+    return False
+print(seen("/etc/kubernetes/auth/config.yaml"), seen("/etc/kubernetes/pki/ca.crt"))
+PY
+'''
+equals = "True True"
+
+[[doc]]
+label = "Authenticating: anonymous requests"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests"
+
+[[doc]]
+label = "kube-apiserver"
+url = "https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/"
+
+[translation.ru]
+title = "Замок, в котором слишком много ворот"
+question = '''
+Любой, кто доберётся до API-сервера кластера `{{dir}}`, может делать там что угодно, даже не назвавшись. Папка `/opt/course/{{dir}}` на узле это `/etc/kubernetes` того кластера. Закройте ворота в `manifests/kube-apiserver.yaml`:
+
+1. **Никаких незнакомцев.** Запросы без имени могут только спросить, как дела у сервера: `/livez`, `/readyz` и `/healthz`. Запишите это в `auth/config.yaml` (объект `AuthenticationConfiguration`) и укажите файл серверу. Флаг `--anonymous-auth` тогда нужно убрать.
+2. **Проверяют каждого.** Права решают `Node` и `RBAC`, и больше ничего.
+3. **Узел занимается только своими делами.** Включите плагин допуска `NodeRestriction`. Плагины, которые уже есть, остаются.
+4. **Никаких старых ключей.** Список постоянных токенов (`--token-auth-file`) убираем, `--profiling` выключаем.
+
+Сервер работает в контейнере, и новый файл должен быть ему виден.
+'''
+explanation = '''
+Запрос проходит трое ворот подряд: **кто вы** (аутентификация), **можно ли вам это** (авторизация) и **всё ли в порядке** (допуск). `AlwaysAllow` оставляет открытыми вторые, и тогда от первых тоже нет толку.
+
+Кто не показал ключ, у первых ворот не остаётся: он становится `system:anonymous`. `--anonymous-auth=false` запрещает это совсем, но тогда и пробы kubelet на `/livez` получают `401`, и сервер перезапускается снова и снова. Файл решает обе задачи: незнакомцам можно, но только на эти пути. Файл и флаг исключают друг друга.
+
+`NodeRestriction` не даёт kubelet менять чужие узлы и поды, которые работают не на нём. Действует он только вместе с режимом `Node`.
+
+Постоянные токены лежат на диске открытым текстом, никогда не истекают, а отозвать их можно только перезапуском. Берите сертификаты, OIDC или ServiceAccount.
+
+**На экзамене:** сначала скопируйте манифест в другое место, но не в `/etc/kubernetes/manifests`. Если сервер не вернулся: `crictl ps -a`, `crictl logs` и `/var/log/pods`.
+'''
+hints = [
+  "В `auth/config.yaml` нужен раздел `anonymous:` с `enabled: true`, а в `conditions` по одному `path` на каждый путь.",
+  "Флаги: `--authentication-config=/etc/kubernetes/auth/config.yaml`, `--authorization-mode=Node,RBAC` и `--profiling=false`. Плагины перечисляют через запятую.",
+  "Файлу нужен том `hostPath` для `/etc/kubernetes/auth` и `volumeMount` в том же месте.",
+]
+checks = [
+  ["Незнакомцы узнают только о здоровье сервера", "Файл должен разрешать запросы без имени ровно на три пути, а сервер должен брать его вместо `--anonymous-auth`."],
+  ["Проверяется каждое право", "В `--authorization-mode` только `Node` и `RBAC`, `NodeRestriction` включён, `AlwaysPullImages` остался."],
+  ["Ни старых ключей, ни взгляда внутрь", "`--token-auth-file` нужно убрать, а `--profiling` должен быть `false`."],
+  ["Сервер может прочитать файл", "Нужен том с папкой `/etc/kubernetes/auth`, подключённый в том же месте. Ключи в `pki` должны остаться видны."],
+]
+notes = ["Кто не назвался, может спросить только о здоровье сервера.", "Флаги: два уходят, два меняются, два новых.", "Контейнер должен видеть новую папку."]
+
+[translation.uk]
+title = "Замок, у якому забагато брам"
+question = '''
+Кожен, хто дістанеться API-сервера кластера `{{dir}}`, може робити там що завгодно, навіть не назвавшись. Тека `/opt/course/{{dir}}` на вузлі це `/etc/kubernetes` того кластера. Зачиніть брами в `manifests/kube-apiserver.yaml`:
+
+1. **Жодних незнайомців.** Запити без імені можуть лише спитати, як справи в сервера: `/livez`, `/readyz` і `/healthz`. Запишіть це в `auth/config.yaml` (об’єкт `AuthenticationConfiguration`) і вкажіть файл серверу. Прапорець `--anonymous-auth` тоді треба прибрати.
+2. **Перевіряють кожного.** Права вирішують `Node` і `RBAC`, і більше ніщо.
+3. **Вузол займається лише своїми справами.** Увімкніть плагін допуску `NodeRestriction`. Плагіни, які вже є, залишаються.
+4. **Жодних старих ключів.** Список постійних токенів (`--token-auth-file`) прибираємо, `--profiling` вимикаємо.
+
+Сервер працює в контейнері, і новий файл має бути йому видимий.
+'''
+explanation = '''
+Запит проходить три брами поспіль: **хто ви** (автентифікація), **чи можна вам це** (авторизація) і **чи все гаразд** (допуск). `AlwaysAllow` залишає відчиненою другу, і тоді з першої теж немає користі.
+
+Хто не показав ключа, біля першої брами не залишається: він стає `system:anonymous`. `--anonymous-auth=false` забороняє це зовсім, але тоді й проби kubelet на `/livez` отримують `401`, і сервер перезапускається знову й знову. Файл розв’язує обидві задачі: незнайомцям можна, але тільки на ці шляхи. Файл і прапорець виключають одне одного.
+
+`NodeRestriction` не дає kubelet змінювати чужі вузли й поди, які працюють не на ньому. Діє він лише разом із режимом `Node`.
+
+Постійні токени лежать на диску відкритим текстом, ніколи не спливають, а відкликати їх можна лише перезапуском. Беріть сертифікати, OIDC або ServiceAccount.
+
+**На іспиті:** спершу скопіюйте маніфест в інше місце, але не в `/etc/kubernetes/manifests`. Якщо сервер не повернувся: `crictl ps -a`, `crictl logs` і `/var/log/pods`.
+'''
+hints = [
+  "У `auth/config.yaml` потрібен розділ `anonymous:` з `enabled: true`, а в `conditions` по одному `path` на кожен шлях.",
+  "Прапорці: `--authentication-config=/etc/kubernetes/auth/config.yaml`, `--authorization-mode=Node,RBAC` і `--profiling=false`. Плагіни перелічують через кому.",
+  "Файлу потрібен том `hostPath` для `/etc/kubernetes/auth` і `volumeMount` у тому самому місці.",
+]
+checks = [
+  ["Незнайомці дізнаються лише про здоров’я сервера", "Файл має дозволяти запити без імені рівно на три шляхи, а сервер має брати його замість `--anonymous-auth`."],
+  ["Перевіряється кожне право", "У `--authorization-mode` лише `Node` і `RBAC`, `NodeRestriction` увімкнено, `AlwaysPullImages` залишився."],
+  ["Ні старих ключів, ні погляду всередину", "`--token-auth-file` треба прибрати, а `--profiling` має бути `false`."],
+  ["Сервер може прочитати файл", "Потрібен том із текою `/etc/kubernetes/auth`, підключений у тому самому місці. Ключі в `pki` мають лишитися видимими."],
+]
+notes = ["Хто не назвався, може спитати лише про здоров’я сервера.", "Прапорці: два йдуть, два змінюються, два нові.", "Контейнер має бачити нову теку."]

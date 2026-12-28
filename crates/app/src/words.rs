@@ -23,6 +23,13 @@ words! {
     all: "All", "Усі", "Все";
     to_do: "To do", "Лишилося", "Осталось";
     go_on: "Continue", "Продовжити", "Продолжить";
+    kind_tasks: "Practice", "Практика", "Практика";
+    kind_questions: "Questions", "Питання", "Вопросы";
+    repeat_due: "Time to repeat", "Час повторити", "Пора повторить";
+    repeat_why: "What did not work out comes back until it sticks.", "Що не вийшло, повертається, доки не запам’ятається.", "Что не получилось, возвращается, пока не запомнится.";
+    repeat: "Repeat", "Повторити", "Повторить";
+    repeat_show: "Show", "Показати", "Показать";
+    repeat_all: "All tasks", "Усі завдання", "Все задания";
     find: "Search", "Пошук", "Поиск";
     nothing_here: "Nothing of this kind here.", "Таких тут немає.", "Таких здесь нет.";
     easy: "Easy", "Легке", "Лёгкое";

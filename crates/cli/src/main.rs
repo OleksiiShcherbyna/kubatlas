@@ -24,6 +24,8 @@ Kubatlas: practice for the Kubernetes exams
 For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
+  installer                   fetch the installer of Multipass and say where it lies
+  state                       whether Multipass answers, and whether there is a lab
   exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster
 
   --here                      the lab is this machine, which is thrown away afterwards
@@ -289,6 +291,11 @@ fn main_with(mut args: Vec<String>) -> Outcome {
             println!("{}\n\n{}", task.solution, task.explanation);
         }
         "lint" => return lint(),
+        "installer" => {
+            let file = Supply::fetch_installer().ok_or("the installer cannot be had")?;
+            println!("{}", file.display());
+        }
+        "state" => println!("{:?}", Multipass::default().state()?),
         _ if here.is_some() => return on(Local, &args),
         _ => return on(Multipass::default(), &args),
     }

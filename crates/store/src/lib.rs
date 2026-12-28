@@ -30,6 +30,39 @@ pub struct TaskRecord {
     pub last: u64,
     /// The solution was looked at before it was solved.
     pub peeked: bool,
+    /// When it is to be done once more, in seconds since 1970. Zero: never.
+    pub due: u64,
+    /// How often it has gone well since it went wrong.
+    pub steady: u8,
+}
+
+/// What went wrong comes again a day after it went well, and once more a week after that.
+const PAUSES: [u64; 2] = [24 * 60 * 60, 7 * 24 * 60 * 60];
+
+impl TaskRecord {
+    /// Whether it is time to do it once more.
+    #[must_use]
+    pub fn to_repeat(&self, now: u64) -> bool {
+        // Earlier versions did not write down when. What never went well is due in any case.
+        (self.due > 0 && self.due <= now) || (self.tries > 0 && self.best < 100)
+    }
+
+    fn plan(&mut self, percent: u32, now: u64) {
+        if percent < 100 {
+            (self.due, self.steady) = (now.max(1), 0);
+            return;
+        }
+        // Right at the first go, and without the solution: nothing to repeat.
+        let wrong_before = self.due > 0 || (self.best < 100 && (self.peeked || self.tries > 0));
+        // Done again before its time it proves nothing yet.
+        let early = self.steady > 0 && self.due > now;
+        if !wrong_before || early {
+            return;
+        }
+        let pause = PAUSES.get(usize::from(self.steady));
+        self.due = pause.map_or(0, |pause| now + pause);
+        self.steady = if self.due > 0 { self.steady + 1 } else { 0 };
+    }
 }
 
 /// A finished practice exam.
@@ -98,6 +131,7 @@ impl Progress {
     /// Takes down a check of a task.
     pub fn checked(&mut self, task: &str, percent: u32, now: u64) {
         let record = self.tasks.entry(task.to_owned()).or_default();
+        record.plan(percent, now);
         record.tries += 1;
         record.best = record.best.max(percent);
         record.last = now;
@@ -115,6 +149,12 @@ impl Progress {
         let ends: Vec<u64> = self.exams.iter().map(|e| e.finished).collect();
         self.tasks
             .retain(|_, t| t.tries != 1 || t.best >= 100 || t.peeked || !ends.contains(&t.last));
+    }
+
+    /// Whether it went wrong and it is time to do it once more.
+    #[must_use]
+    pub fn to_repeat(&self, task: &str, now: u64) -> bool {
+        self.tasks.get(task).is_some_and(|t| t.to_repeat(now))
     }
 
     /// Solved, whether or not the solution was looked at.
@@ -188,6 +228,32 @@ mod tests {
         assert_eq!((p.tasks["a"].best, p.tasks["a"].tries), (100, 3));
         assert!(p.solved("a") && !p.solved("b"));
         assert!(!p.tasks["a"].peeked && p.tasks["b"].peeked);
+    }
+
+    #[test]
+    fn what_went_wrong_comes_again_until_it_sticks() {
+        const DAY: u64 = 24 * 60 * 60;
+        let mut p = Progress::default();
+        p.checked("at once", 100, 10);
+        assert!(!p.to_repeat("at once", 1000 * DAY));
+        p.checked("a", 50, 10);
+        assert!(p.to_repeat("a", 10));
+        p.checked("a", 100, 20);
+        assert!(!p.to_repeat("a", 21) && p.to_repeat("a", 20 + DAY));
+        // Too early: the day stays as it was.
+        p.checked("a", 100, 30);
+        assert!(p.to_repeat("a", 20 + DAY));
+        p.checked("a", 100, 2 * DAY);
+        assert!(!p.to_repeat("a", 3 * DAY) && p.to_repeat("a", 9 * DAY));
+        p.checked("a", 100, 9 * DAY);
+        assert!(!p.to_repeat("a", 1000 * DAY));
+        p.checked("a", 0, 1000 * DAY);
+        assert!(p.to_repeat("a", 1000 * DAY));
+        // Solved after a look at the solution: once more tomorrow, without it.
+        p.peeked("b");
+        assert!(!p.to_repeat("b", 10));
+        p.checked("b", 100, 10);
+        assert!(p.to_repeat("b", 10 + DAY));
     }
 
     #[test]

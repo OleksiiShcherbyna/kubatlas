@@ -1,0 +1,207 @@
+id = "cks-lodger-in-the-attic"
+title = "A lodger in the attic"
+topics = ["cks/system-hardening/minimize-host-os-footprint", "cks/system-hardening/using-least-privilege-identity-and-access-management", "cks/monitoring-logging-and-runtime-security/detect-threats-within-physical-infrastructure-apps-networks-data-users-and-workloads"]
+level = "medium"
+minutes = 8
+question = '''
+Something on the node listens on port `{{port}}`, and nobody in the team knows what it is. Kubernetes has nothing to do with it: it runs directly on the node.
+
+1. Find out which program that is, and write the full path of its file into `/opt/course/lodger-{{port}}/program.txt`.
+2. Stop it so that it does not come back, neither at once nor after a restart of the node.
+3. Delete the file of the program.
+4. The intruder has also made an account for themselves, `{{user}}`. Lock its password and give it the shell `/usr/sbin/nologin`. Do not delete the account: its files are still needed as evidence.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/lodger-{{port}}
+cat > /usr/local/bin/{{unit}} <<'P'
+#!/usr/bin/python3
+import http.server
+class Lodger(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"still here\n")
+    def log_message(self, *_):
+        pass
+http.server.HTTPServer(("127.0.0.1", {{port}}), Lodger).serve_forever()
+P
+chmod 755 /usr/local/bin/{{unit}}
+cat > /etc/systemd/system/{{unit}}.service <<'U'
+[Unit]
+Description=System helper
+[Service]
+ExecStart=/usr/local/bin/{{unit}}
+Restart=always
+RestartSec=1
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload
+systemctl enable --now {{unit}}.service
+id {{user}} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {{user}}
+echo "{{user}}:$(tr -dc A-Za-z0-9 </dev/urandom | head -c 24)" | chpasswd
+echo "0 3 * * * collect" > /home/{{user}}/plan.txt
+chmod -R a+rwX /opt/course/lodger-{{port}}
+for i in $(seq 20); do curl -s -m 2 http://127.0.0.1:{{port}}/ && break; sleep 0.5; done
+'''
+cleanup = '''
+systemctl disable --now {{unit}}.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/{{unit}}.service /usr/local/bin/{{unit}}
+systemctl daemon-reload || true
+userdel --remove {{user}} >/dev/null 2>&1 || true
+'''
+solution = '''
+# Who listens there, and which service does it belong to?
+sudo ss -tlnp 'sport = :{{port}}'
+pid=$(sudo ss -tlnpH 'sport = :{{port}}' | sed 's/.*pid=\([0-9]*\).*/\1/')
+systemctl status $pid --no-pager | head -12
+echo /usr/local/bin/{{unit}} > /opt/course/lodger-{{port}}/program.txt
+# Stopping the service, not the process: that one would come back.
+sudo systemctl disable --now {{unit}}.service
+sudo rm /usr/local/bin/{{unit}}
+# The account stays, but nobody gets in with it.
+sudo usermod --lock --shell /usr/sbin/nologin {{user}}
+getent passwd {{user}}
+'''
+explanation = '''
+`ss -tlnp` shows every open port with the process behind it; without `sudo` the process is missing. The process here is only called `python3`. The number leads on: `systemctl status PID` names the service it belongs to, and there stands the file.
+
+`kill` is not enough. The service says `Restart=always`, and a second later the lodger is back. `disable --now` does both at once: it stops now, and it does not start with the node any more. Only then is it worth deleting the file.
+
+An account is locked in two steps. `usermod --lock` closes the password, but a key in `~/.ssh/authorized_keys` would still work. With the shell `nologin` that way is shut too.
+
+A node of a cluster should run the kubelet, the container runtime and hardly anything else. Every further service is one more door to all pods on it.
+
+**At the exam:** `ss -tlnp` or `lsof -i :PORT` for ports, `systemctl list-units --type=service --state=running` for services, `apt remove` if the program came as a package.
+'''
+hints = [
+  "`sudo ss -tlnp | grep {{port}}` shows the number of the process.",
+  "`systemctl status NUMBER` names the service and the file. If you only end the process, it is started again at once.",
+  "`sudo systemctl disable --now NAME` and `sudo usermod --lock --shell /usr/sbin/nologin {{user}}`.",
+]
+
+[params]
+port = { choice = ["8931", "9177", "7413"] }
+unit = { choice = ["font-cache-helper", "disk-report", "time-keeper"] }
+user = { choice = ["backup2", "svc-print", "sysmon"] }
+
+[[check]]
+name = "The program has a name"
+points = 2
+why = "`program.txt` has to hold the full path of the file that listened on port `{{port}}`."
+kind = "script"
+run = '''
+[ "$(tr -d ' \r\n' < /opt/course/lodger-{{port}}/program.txt)" = /usr/local/bin/{{unit}} ] && echo right || echo "not this one"
+'''
+equals = "right"
+
+[[check]]
+name = "The attic is quiet"
+points = 3
+why = "Nothing may listen on port `{{port}}` any more, and the service must neither run nor start with the node."
+kind = "script"
+run = '''
+curl -s -m 3 -o /dev/null http://127.0.0.1:{{port}}/ && echo "still answers" || echo quiet
+systemctl is-active --quiet {{unit}}.service && echo running || echo stopped
+systemctl is-enabled --quiet {{unit}}.service 2>/dev/null && echo "starts with the node" || echo "does not start"
+'''
+equals = "quiet\nstopped\ndoes not start"
+
+[[check]]
+name = "The program is deleted"
+points = 1
+why = "The file from step 1 must be gone."
+kind = "script"
+run = '''
+[ -e /usr/local/bin/{{unit}} ] && echo "still there" || echo gone
+'''
+equals = "gone"
+
+[[check]]
+name = "The account is locked, but still there"
+points = 3
+why = "`{{user}}` needs a locked password and the shell `/usr/sbin/nologin`. Its files stay."
+kind = "script"
+run = '''
+getent passwd {{user}} | cut -d: -f7
+passwd -S {{user}} | awk '{print substr($2, 1, 1)}'
+[ -s /home/{{user}}/plan.txt ] && echo "evidence kept" || echo "evidence lost"
+'''
+equals = "/usr/sbin/nologin\nL\nevidence kept"
+
+[[doc]]
+label = "Ports and Protocols"
+url = "https://kubernetes.io/docs/reference/networking/ports-and-protocols/"
+
+[[doc]]
+label = "Securing a Cluster"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/"
+
+[translation.ru]
+title = "Жилец на чердаке"
+question = '''
+На узле что-то слушает порт `{{port}}`, и в команде никто не знает, что это. Kubernetes тут ни при чём: программа работает прямо на узле.
+
+1. Выясните, что это за программа, и запишите полный путь к её файлу в `/opt/course/lodger-{{port}}/program.txt`.
+2. Остановите её так, чтобы она не вернулась ни сразу, ни после перезапуска узла.
+3. Удалите файл программы.
+4. Взломщик завёл себе и учётную запись, `{{user}}`. Заблокируйте её пароль и поставьте ей оболочку `/usr/sbin/nologin`. Саму запись не удаляйте: её файлы ещё понадобятся как улики.
+'''
+explanation = '''
+`ss -tlnp` показывает каждый открытый порт и процесс за ним; без `sudo` процесса не видно. Здесь процесс называется просто `python3`. Дальше ведёт его номер: `systemctl status PID` назовёт службу, к которой он относится, а там указан и файл.
+
+Одного `kill` мало. В службе стоит `Restart=always`, и через секунду жилец вернётся. `disable --now` делает сразу два дела: останавливает сейчас и не даёт запуститься вместе с узлом. Только после этого есть смысл удалять файл.
+
+Учётную запись запирают в два шага. `usermod --lock` закрывает пароль, но ключ в `~/.ssh/authorized_keys` продолжал бы работать. С оболочкой `nologin` закрыт и этот путь.
+
+На узле кластера должны работать kubelet, среда контейнеров и почти ничего больше. Каждая лишняя служба это ещё одна дверь ко всем подам на нём.
+
+**На экзамене:** `ss -tlnp` или `lsof -i :ПОРТ` для портов, `systemctl list-units --type=service --state=running` для служб, `apt remove`, если программа пришла пакетом.
+'''
+hints = [
+  "`sudo ss -tlnp | grep {{port}}` покажет номер процесса.",
+  "`systemctl status НОМЕР` назовёт службу и файл. Если завершить только процесс, он тут же запустится снова.",
+  "`sudo systemctl disable --now ИМЯ` и `sudo usermod --lock --shell /usr/sbin/nologin {{user}}`.",
+]
+checks = [
+  ["Программа названа", "В `program.txt` должен быть полный путь к файлу, который слушал порт `{{port}}`."],
+  ["На чердаке тихо", "Порт `{{port}}` больше никто не должен слушать, а служба не должна ни работать, ни запускаться вместе с узлом."],
+  ["Программа удалена", "Файла из первого пункта быть не должно."],
+  ["Запись заблокирована, но на месте", "У `{{user}}` должен быть заблокирован пароль и стоять оболочка `/usr/sbin/nologin`. Файлы остаются."],
+]
+notes = ["Кто там слушает и к какой службе относится?", "Останавливаем службу, а не процесс: он бы вернулся.", "Запись остаётся, но войти с ней нельзя."]
+
+[translation.uk]
+title = "Мешканець на горищі"
+question = '''
+На вузлі щось слухає порт `{{port}}`, і в команді ніхто не знає, що це. Kubernetes тут ні до чого: програма працює прямо на вузлі.
+
+1. З’ясуйте, що це за програма, і запишіть повний шлях до її файлу в `/opt/course/lodger-{{port}}/program.txt`.
+2. Зупиніть її так, щоб вона не повернулася ні одразу, ні після перезапуску вузла.
+3. Видаліть файл програми.
+4. Зловмисник завів собі й обліковий запис, `{{user}}`. Заблокуйте його пароль і поставте йому оболонку `/usr/sbin/nologin`. Сам запис не видаляйте: його файли ще знадобляться як докази.
+'''
+explanation = '''
+`ss -tlnp` показує кожен відкритий порт і процес за ним; без `sudo` процесу не видно. Тут процес називається просто `python3`. Далі веде його номер: `systemctl status PID` назве службу, до якої він належить, а там указано й файл.
+
+Самого `kill` замало. У службі стоїть `Restart=always`, і за секунду мешканець повернеться. `disable --now` робить одразу дві справи: зупиняє зараз і не дає запуститися разом із вузлом. Лише після цього є сенс видаляти файл.
+
+Обліковий запис замикають у два кроки. `usermod --lock` закриває пароль, але ключ у `~/.ssh/authorized_keys` працював би далі. З оболонкою `nologin` закрито і цей шлях.
+
+На вузлі кластера мають працювати kubelet, середовище контейнерів і майже нічого більше. Кожна зайва служба це ще одні двері до всіх подів на ньому.
+
+**На іспиті:** `ss -tlnp` або `lsof -i :ПОРТ` для портів, `systemctl list-units --type=service --state=running` для служб, `apt remove`, якщо програма прийшла пакетом.
+'''
+hints = [
+  "`sudo ss -tlnp | grep {{port}}` покаже номер процесу.",
+  "`systemctl status НОМЕР` назве службу і файл. Якщо завершити лише процес, він одразу запуститься знову.",
+  "`sudo systemctl disable --now ІМ’Я` і `sudo usermod --lock --shell /usr/sbin/nologin {{user}}`.",
+]
+checks = [
+  ["Програму названо", "У `program.txt` має бути повний шлях до файлу, який слухав порт `{{port}}`."],
+  ["На горищі тихо", "Порт `{{port}}` більше ніхто не має слухати, а служба не повинна ні працювати, ні запускатися разом із вузлом."],
+  ["Програму видалено", "Файлу з першого пункту бути не повинно."],
+  ["Запис заблоковано, але він на місці", "`{{user}}` має мати заблокований пароль і оболонку `/usr/sbin/nologin`. Файли лишаються."],
+]
+notes = ["Хто там слухає і до якої служби належить?", "Зупиняємо службу, а не процес: він би повернувся.", "Запис лишається, але ввійти з ним не можна."]

@@ -8,6 +8,8 @@ mod bench;
 mod code;
 mod history;
 mod icon;
+#[cfg(test)]
+mod live;
 mod logo;
 #[cfg(test)]
 mod pictures;

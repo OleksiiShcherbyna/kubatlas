@@ -1,0 +1,210 @@
+id = "cks-side-door-of-the-node"
+title = "The side door of the node"
+topics = ["cks/cluster-setup/use-cis-benchmark-to-review-the-security-configuration-of-kubernetes-components", "cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/system-hardening/minimize-external-access-to-the-network"]
+level = "medium"
+minutes = 8
+question = '''
+The API server is well guarded, but the kubelet of the node `{{dir}}` has a door of its own, and it stands open. The auditor ran `kube-bench` and left the result in `/opt/course/{{dir}}/report.txt`. The settings of the kubelet lie beside it in `config.yaml`.
+
+1. Put right everything that says `[FAIL]` in the report. What says `[WARN]` is for another day: leave it as it is.
+2. Everything else in `config.yaml` stays, above all the file with the certificate authority.
+
+This is a copy. You do not have to touch the kubelet of the lab itself.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D
+cat > $D/config.yaml <<'YAML'
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authentication:
+  anonymous:
+    enabled: true
+  webhook:
+    enabled: false
+  x509:
+    clientCAFile: /etc/kubernetes/pki/ca.crt
+authorization:
+  mode: AlwaysAllow
+clusterDNS: ["10.96.0.10"]
+clusterDomain: cluster.local
+eventRecordQPS: 5
+maxPods: {{pods}}
+readOnlyPort: 10255
+rotateCertificates: true
+YAML
+cat > $D/report.txt <<'T'
+[INFO] 4 Worker Node Security Configuration
+[INFO] 4.1 Worker Node Configuration Files
+[FAIL] 4.1.9 If the kubelet config.yaml configuration file is being used validate permissions set to 600 or more restrictive
+[PASS] 4.1.10 Ensure that the kubelet config.yaml configuration file ownership is set to root:root
+[INFO] 4.2 Kubelet
+[FAIL] 4.2.1 Ensure that the --anonymous-auth argument is set to false
+[FAIL] 4.2.2 Ensure that the --authorization-mode argument is not set to AlwaysAllow
+[PASS] 4.2.3 Ensure that the --client-ca-file argument is set as appropriate
+[FAIL] 4.2.4 Verify that if defined, the --read-only-port argument is set to 0
+[WARN] 4.2.8 Ensure that the eventRecordQPS argument is set to a level which ensures appropriate event capture
+[PASS] 4.2.10 Ensure that the --rotate-certificates argument is not set to false
+T
+chmod a+rwX $D; chown root:root $D/config.yaml; chmod 644 $D/config.yaml $D/report.txt
+'''
+solution = '''
+# What has to be done stands in the report.
+cd /opt/course/{{dir}}
+grep FAIL report.txt
+# Nobody without a name, and the API server is asked about every right.
+sudo sed -i -e '/anonymous:/{n;s/true/false/}' -e '/webhook:/{n;s/false/true/}' \
+  -e 's/mode: AlwaysAllow/mode: Webhook/' -e 's/^readOnlyPort: .*/readOnlyPort: 0/' config.yaml
+# The file itself is for root alone.
+sudo chmod 600 config.yaml
+sudo cat config.yaml
+'''
+explanation = '''
+The kubelet has an API of its own on port `10250`. Whoever may use it can run commands in every pod of the node, and nothing of it is seen in the audit log of the API server. With `AlwaysAllow` and `anonymous` one line of `curl` is enough.
+
+- `anonymous.enabled: false`: who shows no key gets a `401`.
+- `webhook.enabled: true` and `mode: Webhook`: the kubelet asks the API server who that is and whether they may do it. The answer comes from RBAC, from the resource `nodes/proxy` and its relatives. The two belong together: without the first one, tokens of ServiceAccounts are not recognised.
+- `readOnlyPort: 0`: the old port `10255` needs no key at all and tells which pods run here and with what variables.
+
+On a real node a change only counts after `systemctl restart kubelet`.
+
+**At the exam:** `kube-bench run --targets node` also prints under *Remediations* what to do for each number. Repeat the run at the end, and wait until `kubectl get nodes` says `Ready` again.
+'''
+hints = [
+  "`grep FAIL report.txt` shows four lines. The report talks of arguments, in the file the same settings have names of their own.",
+  "`authentication.anonymous.enabled`, `authentication.webhook.enabled`, `authorization.mode` and `readOnlyPort` are the fields.",
+  "The file belongs to root: open it with `sudo vim`, and at the end `sudo chmod 600 config.yaml`.",
+]
+
+[params]
+dir = { choice = ["harbor-node", "meadow-node", "summit-node"] }
+pods = { choice = ["90", "110", "150"] }
+
+[[check]]
+name = "Nobody gets in without a name"
+points = 2
+why = "`authentication.anonymous.enabled` must be `false`."
+kind = "script"
+run = '''
+python3 -c '
+import yaml
+c = yaml.safe_load(open("/opt/course/{{dir}}/config.yaml"))
+print(c["authentication"]["anonymous"]["enabled"])'
+'''
+equals = "False"
+
+[[check]]
+name = "The API server decides"
+points = 3
+why = "`authorization.mode` must be `Webhook`, and `authentication.webhook.enabled` must be `true`."
+kind = "script"
+run = '''
+python3 -c '
+import yaml
+c = yaml.safe_load(open("/opt/course/{{dir}}/config.yaml"))
+print(c["authorization"]["mode"], c["authentication"]["webhook"]["enabled"])'
+'''
+equals = "Webhook True"
+
+[[check]]
+name = "The port without a lock is shut"
+points = 2
+why = "`readOnlyPort` must be `0`."
+kind = "script"
+run = '''
+python3 -c '
+import yaml
+print(yaml.safe_load(open("/opt/course/{{dir}}/config.yaml")).get("readOnlyPort", 0))'
+'''
+equals = "0"
+
+[[check]]
+name = "The file is for root alone, the rest is as before"
+points = 2
+why = "Rights `600`, owner `root`. The certificate authority, `maxPods` and `eventRecordQPS` stay as they were."
+kind = "script"
+run = '''
+f=/opt/course/{{dir}}/config.yaml
+stat -c '%a %U' $f
+python3 -c '
+import yaml
+c = yaml.safe_load(open("'$f'"))
+print(c["authentication"]["x509"]["clientCAFile"], c["maxPods"], c["eventRecordQPS"], c["rotateCertificates"])'
+'''
+equals = "600 root\n/etc/kubernetes/pki/ca.crt {{pods}} 5 True"
+
+[[doc]]
+label = "Kubelet authentication and authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/"
+
+[[doc]]
+label = "Kubelet Configuration (v1beta1)"
+url = "https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/"
+
+[translation.ru]
+title = "Боковая дверь узла"
+question = '''
+API-сервер охраняют хорошо, но у kubelet на узле `{{dir}}` есть своя дверь, и она открыта. Аудитор запустил `kube-bench` и оставил результат в `/opt/course/{{dir}}/report.txt`. Рядом, в `config.yaml`, лежат настройки kubelet.
+
+1. Исправьте всё, что в отчёте отмечено `[FAIL]`. То, что отмечено `[WARN]`, оставьте как есть, до этого дойдёт очередь позже.
+2. Остальное в `config.yaml` не меняется, прежде всего файл центра сертификации.
+
+Это копия. Kubelet самой лаборатории трогать не нужно.
+'''
+explanation = '''
+У kubelet есть собственный API на порту `10250`. Кому он доступен, тот может выполнять команды в любом поде узла, и в журнале аудита API-сервера этого не видно. При `AlwaysAllow` и `anonymous` хватает одной строки `curl`.
+
+- `anonymous.enabled: false`: кто не показал ключ, получает `401`.
+- `webhook.enabled: true` и `mode: Webhook`: kubelet спрашивает у API-сервера, кто это и можно ли ему. Ответ даёт RBAC, ресурс `nodes/proxy` и его родственники. Эти две настройки нужны вместе: без первой токены ServiceAccount не распознаются.
+- `readOnlyPort: 0`: старому порту `10255` ключ вообще не нужен, и он рассказывает, какие поды здесь работают и с какими переменными.
+
+На настоящем узле изменение действует только после `systemctl restart kubelet`.
+
+**На экзамене:** `kube-bench run --targets node` печатает в разделе *Remediations*, что делать с каждым номером. В конце повторите проверку и дождитесь, пока `kubectl get nodes` снова покажет `Ready`.
+'''
+hints = [
+  "`grep FAIL report.txt` покажет четыре строки. В отчёте говорится об аргументах, а в файле у тех же настроек свои имена.",
+  "Нужны поля `authentication.anonymous.enabled`, `authentication.webhook.enabled`, `authorization.mode` и `readOnlyPort`.",
+  "Файл принадлежит root: откройте его через `sudo vim`, а в конце `sudo chmod 600 config.yaml`.",
+]
+checks = [
+  ["Без имени никто не войдёт", "`authentication.anonymous.enabled` должно быть `false`."],
+  ["Решает API-сервер", "`authorization.mode` должно быть `Webhook`, а `authentication.webhook.enabled` должно быть `true`."],
+  ["Порт без замка закрыт", "`readOnlyPort` должен быть `0`."],
+  ["Файл только для root, остальное как было", "Права `600`, владелец `root`. Центр сертификации, `maxPods` и `eventRecordQPS` остались прежними."],
+]
+notes = ["Что нужно сделать, написано в отчёте.", "Никого без имени, а о каждом праве спрашиваем API-сервер.", "Сам файл только для root."]
+
+[translation.uk]
+title = "Бічні двері вузла"
+question = '''
+API-сервер охороняють добре, але kubelet на вузлі `{{dir}}` має власні двері, і вони відчинені. Аудитор запустив `kube-bench` і залишив результат у `/opt/course/{{dir}}/report.txt`. Поруч, у `config.yaml`, лежать налаштування kubelet.
+
+1. Виправте все, що у звіті позначено `[FAIL]`. Те, що позначено `[WARN]`, залиште як є, до цього дійде черга пізніше.
+2. Решта в `config.yaml` не змінюється, насамперед файл центру сертифікації.
+
+Це копія. Kubelet самої лабораторії чіпати не треба.
+'''
+explanation = '''
+Kubelet має власний API на порту `10250`. Кому він доступний, той може виконувати команди в будь-якому поді вузла, і в журналі аудиту API-сервера цього не видно. З `AlwaysAllow` і `anonymous` вистачає одного рядка `curl`.
+
+- `anonymous.enabled: false`: хто не показав ключа, отримує `401`.
+- `webhook.enabled: true` і `mode: Webhook`: kubelet питає в API-сервера, хто це і чи можна йому. Відповідь дає RBAC, ресурс `nodes/proxy` і його родичі. Ці два налаштування потрібні разом: без першого токени ServiceAccount не розпізнаються.
+- `readOnlyPort: 0`: старому порту `10255` ключ узагалі не потрібен, і він розповідає, які поди тут працюють і з якими змінними.
+
+На справжньому вузлі зміна діє лише після `systemctl restart kubelet`.
+
+**На іспиті:** `kube-bench run --targets node` друкує в розділі *Remediations*, що робити з кожним номером. Наприкінці повторіть перевірку й дочекайтеся, доки `kubectl get nodes` знову покаже `Ready`.
+'''
+hints = [
+  "`grep FAIL report.txt` покаже чотири рядки. У звіті йдеться про аргументи, а у файлі ті самі налаштування мають свої імена.",
+  "Потрібні поля `authentication.anonymous.enabled`, `authentication.webhook.enabled`, `authorization.mode` і `readOnlyPort`.",
+  "Файл належить root: відкрийте його через `sudo vim`, а наприкінці `sudo chmod 600 config.yaml`.",
+]
+checks = [
+  ["Без імені ніхто не ввійде", "`authentication.anonymous.enabled` має бути `false`."],
+  ["Вирішує API-сервер", "`authorization.mode` має бути `Webhook`, а `authentication.webhook.enabled` має бути `true`."],
+  ["Порт без замка зачинено", "`readOnlyPort` має бути `0`."],
+  ["Файл лише для root, решта як була", "Права `600`, власник `root`. Центр сертифікації, `maxPods` і `eventRecordQPS` лишилися такими, як були."],
+]
+notes = ["Що треба зробити, написано у звіті.", "Нікого без імені, а про кожне право питаємо API-сервер.", "Сам файл лише для root."]

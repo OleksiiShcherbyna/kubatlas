@@ -60,6 +60,8 @@ fn program() -> String {
         "/usr/local/bin/multipass",
         "/opt/homebrew/bin/multipass",
         "/snap/bin/multipass",
+        // A program that was open while Multipass was installed still has the old `PATH`.
+        r"C:\Program Files\Multipass\bin\multipass.exe",
     ]
     .into_iter()
     .find(|p| std::path::Path::new(p).exists())

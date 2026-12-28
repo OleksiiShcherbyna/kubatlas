@@ -1039,7 +1039,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Arrive<'_, Message> {
         });
         renderer.with_layer(bounds, |renderer| {
             // Only a breath of it: with more, every change would look like a flash.
-            let veil = self.ground.scale_alpha((1.0 - self.t) * 0.22);
+            let veil = self.ground.scale_alpha((1.0 - self.t) * 0.15);
             fill(renderer, bounds, veil, Border::default());
         });
     }

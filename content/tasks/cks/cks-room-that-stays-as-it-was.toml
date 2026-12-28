@@ -1,0 +1,246 @@
+id = "cks-room-that-stays-as-it-was"
+title = "A room that stays as it was"
+topics = ["cks/monitoring-logging-and-runtime-security/ensure-immutability-of-containers-at-runtime", "cks/minimize-microservice-vulnerabilities/use-appropriate-pod-security-standards"]
+level = "hard"
+minutes = 11
+question = '''
+Whoever breaks into a container likes to leave something behind: a tool, a script, a changed program. In the namespace `{{ns}}` a container is to stay exactly as its image was built.
+
+1. The Deployment `{{app}}` writes the time into `/var/log/stamp` every few seconds. Make the root file system of its container read-only. The program has to go on writing: put an `emptyDir` with a limit of `{{size}}Mi` where it needs one, and nowhere else.
+2. The Deployment `workbench` runs with full privileges, and nobody needs it any more. Set it to zero replicas.
+3. Create the ValidatingAdmissionPolicy `frozen-{{ns}}` with a binding of the same name. In the namespace `{{ns}}`, and only there, it refuses every new pod in which a container has no `readOnlyRootFilesystem: true`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /var/log || exit 1; while true; do date > /var/log/stamp || exit 1; sleep 3; done"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workbench, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: workbench}}
+  template:
+    metadata: {labels: {app: workbench}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        securityContext: {privileged: true, readOnlyRootFilesystem: true}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} rollout status deployment workbench --timeout=120s
+'''
+cleanup = '''
+kubectl delete validatingadmissionpolicybinding,validatingadmissionpolicy frozen-{{ns}} --ignore-not-found
+'''
+solution = '''
+# The root is locked, only the one folder can be written to.
+kubectl -n {{ns}} patch deployment {{app}} --type=strategic -p '
+spec:
+  template:
+    spec:
+      volumes:
+      - name: log
+        emptyDir: {sizeLimit: {{size}}Mi}
+      containers:
+      - name: main
+        securityContext: {readOnlyRootFilesystem: true}
+        volumeMounts:
+        - {name: log, mountPath: /var/log}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} scale deployment workbench --replicas=0
+# From now on the API server asks every new pod.
+kubectl apply -f - <<'YAML'
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: frozen-{{ns}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+  validations:
+  - expression: >-
+      object.spec.containers.all(c, has(c.securityContext) &&
+      has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem)
+    message: "every container needs readOnlyRootFilesystem: true"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: frozen-{{ns}}
+spec:
+  policyName: frozen-{{ns}}
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: {{ns}}}
+YAML
+'''
+explanation = '''
+With `readOnlyRootFilesystem: true` nobody can lay a new program beside the old one, not even root. What a program really has to write goes into a volume, and with `sizeLimit` nobody can fill the disk of the node with it.
+
+A privileged container is a different matter. `workbench` has a read-only root as well, but with all capabilities one can simply mount it anew as writable. **Immutable** therefore always means both: read-only and not privileged.
+
+The Deployment shows how you want it, the policy sees to it that it stays so. It asks when a pod is **created**, so running pods are not touched. The policy says what is checked, the binding says where. Without a binding nothing happens at all.
+
+If a Deployment is refused by the policy, you do not see it at the Deployment: it only has too few replicas. The reason stands with the ReplicaSet, `kubectl describe rs`.
+
+**At the exam:** in CEL ask with `has()` before you use a field that may be missing. Otherwise the rule breaks with an error instead of answering.
+'''
+hints = [
+  "The program writes to `/var/log`. That is where the `emptyDir` belongs: `volumes` with `emptyDir: {sizeLimit: {{size}}Mi}` and a `volumeMount`.",
+  "The rule: `object.spec.containers.all(c, has(c.securityContext) && has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem)`.",
+  "In the binding: `matchResources.namespaceSelector.matchLabels` with `kubernetes.io/metadata.name: {{ns}}`, and `validationActions: [Deny]`. Try it: `kubectl -n {{ns}} run x --image=busybox:1.37 --dry-run=server`.",
+]
+
+[params]
+ns = { choice = ["museum", "archive-room", "gallery"] }
+app = { choice = ["guard-book", "tower-clock", "logkeeper"] }
+size = { choice = ["8", "16", "32"] }
+
+[[check]]
+name = "Nothing can be left behind"
+points = 3
+why = "The container of `{{app}}` must not be able to write to its root, and `/var/log` is an `emptyDir` with a limit of `{{size}}Mi`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'touch /etc/x 2>/dev/null && echo "can write to /etc" || echo locked'
+kubectl -n {{ns}} get deployment {{app}} -o json | python3 -c '
+import sys, json
+s = json.load(sys.stdin)["spec"]["template"]["spec"]
+v = {x["name"]: x.get("emptyDir", {}).get("sizeLimit") for x in s.get("volumes", [])}
+print(*[m["mountPath"].rstrip("/") + "=" + str(v.get(m["name"])) for m in s["containers"][0].get("volumeMounts", [])])'
+'''
+equals = "locked\n/var/log={{size}}Mi"
+
+[[check]]
+name = "The clock goes on"
+points = 2
+why = "`{{app}}` must be running and still write the time into `/var/log/stamp`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'a=$(cat /var/log/stamp); sleep 4; b=$(cat /var/log/stamp); [ -n "$b" ] && [ "$a" != "$b" ] && echo ticks || echo stopped'
+'''
+equals = "ticks"
+
+[[check]]
+name = "The workbench is cleared"
+points = 1
+why = "`workbench` needs zero replicas. The Deployment itself stays."
+kind = "field"
+resource = "deployment/workbench"
+namespace = "{{ns}}"
+path = "{.spec.replicas}"
+equals = "0"
+
+[[check]]
+name = "The API server sees to it"
+points = 4
+why = "In `{{ns}}` a pod with a writable root must be refused by `frozen-{{ns}}`, one without must get in. Other namespaces notice nothing."
+kind = "script"
+run = '''
+try() { kubectl -n $1 create --dry-run=server -f - 2>&1 <<YAML | grep -q "$4" && echo "$5" || echo "not so: $5"
+{apiVersion: v1, kind: Pod, metadata: {name: probe-room}, spec: {containers: [{name: a, image: "busybox:1.37", securityContext: {readOnlyRootFilesystem: true}}, {name: b, image: "busybox:1.37"$2}]$3}}
+YAML
+}
+try {{ns}} '' '' 'frozen-{{ns}}' 'without: refused'
+try {{ns}} ', securityContext: {readOnlyRootFilesystem: false}' '' 'frozen-{{ns}}' 'switched off: refused'
+try {{ns}} ', securityContext: {readOnlyRootFilesystem: true}' '' 'created' 'read-only: let in'
+try default '' '' 'created' 'elsewhere: let in'
+'''
+equals = "without: refused\nswitched off: refused\nread-only: let in\nelsewhere: let in"
+
+[[doc]]
+label = "Configure a Security Context for a Pod or Container"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[[doc]]
+label = "Validating Admission Policy"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/"
+
+[translation.ru]
+title = "Комната, в которой ничего не меняется"
+question = '''
+Кто пробрался в контейнер, любит что-нибудь там оставить: инструмент, скрипт, подменённую программу. В пространстве имён `{{ns}}` контейнер должен оставаться ровно таким, каким собран его образ.
+
+1. Deployment `{{app}}` каждые несколько секунд пишет время в `/var/log/stamp`. Сделайте корневую файловую систему его контейнера доступной только для чтения. Программа должна писать и дальше: дайте ей `emptyDir` с пределом `{{size}}Mi` там, где он нужен, и больше нигде.
+2. Deployment `workbench` работает с полными привилегиями, и он уже никому не нужен. Поставьте ему ноль реплик.
+3. Создайте ValidatingAdmissionPolicy `frozen-{{ns}}` и привязку с тем же именем. В пространстве имён `{{ns}}`, и только там, она отклоняет каждый новый под, если хотя бы у одного контейнера нет `readOnlyRootFilesystem: true`.
+'''
+explanation = '''
+С `readOnlyRootFilesystem: true` рядом со старой программой не положишь новую, даже если ты root. То, что программе действительно нужно записывать, идёт в том, а `sizeLimit` не даст забить им диск узла.
+
+Привилегированный контейнер дело другое. У `workbench` корень тоже только для чтения, но со всеми capabilities его можно просто перемонтировать с правом записи. Поэтому **неизменяемый** всегда означает сразу два условия: только для чтения и без привилегий.
+
+Deployment показывает, как должно быть, а политика следит, чтобы так и осталось. Она спрашивает, когда под **создаётся**, поэтому работающие поды не затрагивает. Политика говорит, что проверять, привязка говорит, где. Без привязки не происходит вообще ничего.
+
+Если политика отклонила поды Deployment, по самому Deployment этого не видно: у него просто не хватает реплик. Причина написана у ReplicaSet, `kubectl describe rs`.
+
+**На экзамене:** в CEL сначала спрашивайте `has()`, если поля может не быть. Иначе правило падает с ошибкой вместо ответа.
+'''
+hints = [
+  "Программа пишет в `/var/log`. Туда и нужен `emptyDir`: `volumes` с `emptyDir: {sizeLimit: {{size}}Mi}` и `volumeMount`.",
+  "Правило: `object.spec.containers.all(c, has(c.securityContext) && has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem)`.",
+  "В привязке: `matchResources.namespaceSelector.matchLabels` с `kubernetes.io/metadata.name: {{ns}}` и `validationActions: [Deny]`. Проверьте: `kubectl -n {{ns}} run x --image=busybox:1.37 --dry-run=server`.",
+]
+checks = [
+  ["Ничего не оставить", "Контейнер `{{app}}` не должен писать в свой корень, а `/var/log` это `emptyDir` с пределом `{{size}}Mi`."],
+  ["Часы идут", "`{{app}}` должен работать и по-прежнему писать время в `/var/log/stamp`."],
+  ["Верстак убран", "У `workbench` должно быть ноль реплик. Сам Deployment остаётся."],
+  ["За этим следит API-сервер", "В `{{ns}}` под с доступным для записи корнем должен быть отклонён политикой `frozen-{{ns}}`, а под без него должен пройти. Остальные пространства имён ничего не замечают."],
+]
+notes = ["Корень заперт, писать можно только в одну папку.", "Отныне API-сервер спрашивает каждый новый под."]
+
+[translation.uk]
+title = "Кімната, у якій нічого не змінюється"
+question = '''
+Хто пробрався в контейнер, любить щось там залишити: інструмент, скрипт, підмінену програму. У просторі імен `{{ns}}` контейнер має лишатися рівно таким, яким зібрано його образ.
+
+1. Deployment `{{app}}` кожні кілька секунд пише час у `/var/log/stamp`. Зробіть кореневу файлову систему його контейнера доступною лише для читання. Програма має писати й далі: дайте їй `emptyDir` з межею `{{size}}Mi` там, де він потрібен, і більше ніде.
+2. Deployment `workbench` працює з повними привілеями, і він уже нікому не потрібен. Поставте йому нуль реплік.
+3. Створіть ValidatingAdmissionPolicy `frozen-{{ns}}` і прив’язку з тим самим іменем. У просторі імен `{{ns}}`, і лише там, вона відхиляє кожен новий под, якщо хоча б один контейнер не має `readOnlyRootFilesystem: true`.
+'''
+explanation = '''
+З `readOnlyRootFilesystem: true` поруч зі старою програмою не покладеш нову, навіть якщо ти root. Те, що програмі справді треба записувати, іде в том, а `sizeLimit` не дасть забити ним диск вузла.
+
+Привілейований контейнер інша справа. У `workbench` корінь теж лише для читання, але з усіма capabilities його можна просто перемонтувати з правом запису. Тому **незмінний** завжди означає одразу дві умови: лише для читання і без привілеїв.
+
+Deployment показує, як має бути, а політика стежить, щоб так і лишилося. Вона питає, коли под **створюється**, тому поди, що працюють, не зачіпає. Політика каже, що перевіряти, прив’язка каже, де. Без прив’язки не відбувається взагалі нічого.
+
+Якщо політика відхилила поди Deployment, на самому Deployment цього не видно: йому просто бракує реплік. Причину написано в ReplicaSet, `kubectl describe rs`.
+
+**На іспиті:** у CEL спершу питайте `has()`, якщо поля може не бути. Інакше правило падає з помилкою замість відповіді.
+'''
+hints = [
+  "Програма пише в `/var/log`. Туди й потрібен `emptyDir`: `volumes` з `emptyDir: {sizeLimit: {{size}}Mi}` і `volumeMount`.",
+  "Правило: `object.spec.containers.all(c, has(c.securityContext) && has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem)`.",
+  "У прив’язці: `matchResources.namespaceSelector.matchLabels` з `kubernetes.io/metadata.name: {{ns}}` і `validationActions: [Deny]`. Перевірте: `kubectl -n {{ns}} run x --image=busybox:1.37 --dry-run=server`.",
+]
+checks = [
+  ["Нічого не залишити", "Контейнер `{{app}}` не має писати у свій корінь, а `/var/log` це `emptyDir` з межею `{{size}}Mi`."],
+  ["Годинник іде", "`{{app}}` має працювати й далі писати час у `/var/log/stamp`."],
+  ["Верстат прибрано", "`workbench` має мати нуль реплік. Сам Deployment лишається."],
+  ["За цим стежить API-сервер", "У `{{ns}}` под із доступним для запису коренем має бути відхилений політикою `frozen-{{ns}}`, а под без нього має пройти. Решта просторів імен нічого не помічає."],
+]
+notes = ["Корінь замкнено, писати можна лише в одну теку.", "Відтепер API-сервер питає кожен новий под."]

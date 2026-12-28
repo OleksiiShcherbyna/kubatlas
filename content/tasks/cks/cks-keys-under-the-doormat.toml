@@ -1,0 +1,176 @@
+id = "cks-keys-under-the-doormat"
+title = "Keys under the doormat"
+topics = ["cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure"]
+level = "medium"
+minutes = 8
+question = '''
+Somebody wanted to make things easy in the namespace `{{ns}}`. Now everyone who knows the address of the API server can read there.
+
+1. Whoever has **no name** (`system:anonymous`) can look at pods and ConfigMaps in `{{ns}}`. Find the binding that allows it, and delete it.
+2. Whoever has **any name at all** can read the Secrets of `{{ns}}`. Take that away. The ServiceAccount `{{sa}}` works with them every day and has to keep the right to `get` and `list` Secrets.
+3. Write the names of both bindings into `/opt/course/{{ns}}/bindings.txt`, one per line.
+
+The bindings that come with Kubernetes and begin with `system:` stay as they are.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount {{sa}}
+kubectl -n {{ns}} create serviceaccount visitor
+kubectl -n {{ns}} create secret generic guest-list --from-literal=vip=yes
+kubectl -n {{ns}} create role secret-reader --verb=get,list --resource=secrets
+kubectl -n {{ns}} create role menu-reader --verb=get --resource=configmaps
+kubectl -n {{ns}} create rolebinding {{role}} --role=secret-reader --serviceaccount={{ns}}:{{sa}} --group=system:authenticated
+kubectl -n {{ns}} create rolebinding menu --role=menu-reader --serviceaccount={{ns}}:visitor
+kubectl create clusterrolebinding {{ns}}-{{open}} --clusterrole=view --group=system:unauthenticated
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+kubectl delete clusterrolebinding {{ns}}-{{open}} --ignore-not-found
+'''
+solution = '''
+# All bindings that name one of the two groups for everybody.
+kubectl get clusterrolebindings,rolebindings -A -o wide | grep -E 'system:(un)?authenticated|system:anonymous'
+# Strangers lose their view of everything.
+kubectl delete clusterrolebinding {{ns}}-{{open}}
+# In the other one only the group goes, the ServiceAccount stays.
+kubectl -n {{ns}} patch rolebinding {{role}} --type=merge \
+  -p '{"subjects": [{"kind": "ServiceAccount", "name": "{{sa}}", "namespace": "{{ns}}"}]}'
+printf '%s\n' {{ns}}-{{open}} {{role}} > /opt/course/{{ns}}/bindings.txt
+# Now nobody may do it any more, except for the one.
+kubectl -n {{ns}} auth can-i list pods --as=system:anonymous --as-group=system:unauthenticated || true
+kubectl -n {{ns}} auth can-i list secrets --as=system:serviceaccount:{{ns}}:{{sa}}
+'''
+explanation = '''
+Two groups nobody ever joins on purpose: `system:unauthenticated` is everyone without a key, `system:authenticated` everyone with one, so each ServiceAccount of each namespace too. Whoever binds a role to `system:authenticated` gives it to every pod in the cluster.
+
+The first binding was a ClusterRoleBinding. It does not turn up in `kubectl -n {{ns}} get rolebindings`, and yet it works in the namespace, as it does in all the others. That is why you always look in both lists.
+
+Some bindings to these groups come with Kubernetes, for example `system:public-info-viewer`: they show the version and the health of the server. They are harmless and are created anew at every start.
+
+**At the exam:** `kubectl auth can-i --list --as=NAME --as-group=GROUP -n NAMESPACE` shows at once what somebody may do. Check at the end both sides: what must be gone and what must still work.
+'''
+hints = [
+  "`kubectl get clusterrolebindings,rolebindings -A -o wide` shows the groups too. Look for `system:unauthenticated` and `system:authenticated`.",
+  "One of the bindings holds for the whole cluster. The other one also names the ServiceAccount: do not delete it, take only the group out with `kubectl -n {{ns}} edit rolebinding {{role}}`.",
+  "Try it: `kubectl -n {{ns}} auth can-i list secrets --as=nobody --as-group=system:authenticated`.",
+]
+
+[params]
+ns = { choice = ["guest-house", "seaside-inn", "mountain-hut"] }
+sa = { choice = ["housekeeper", "receptionist", "bookkeeper"] }
+role = { choice = ["house-keys", "spare-keys", "key-cabinet"] }
+open = { choice = ["welcome", "come-on-in", "easy-start"] }
+
+[[check]]
+name = "Strangers see nothing"
+points = 3
+why = "Without a name nobody may read pods or ConfigMaps in `{{ns}}`."
+kind = "script"
+run = '''
+for q in "list pods" "get configmaps" "list services"; do kubectl -n {{ns}} auth can-i $q --as=system:anonymous --as-group=system:unauthenticated 2>/dev/null; done | sort | uniq -c | xargs
+'''
+equals = "3 no"
+
+[[check]]
+name = "A name alone opens no Secrets"
+points = 3
+why = "The group `system:authenticated` must no longer be able to read Secrets in `{{ns}}`."
+kind = "script"
+run = '''
+for who in anna system:serviceaccount:default:default system:serviceaccount:{{ns}}:visitor; do for v in get list; do kubectl -n {{ns}} auth can-i $v secrets --as=$who --as-group=system:authenticated 2>/dev/null; done; done | sort | uniq -c | xargs
+'''
+equals = "6 no"
+
+[[check]]
+name = "Who works there still can"
+points = 2
+why = "`{{sa}}` needs `get` and `list` for Secrets, and `visitor` still reads ConfigMaps."
+kind = "script"
+run = '''
+n={{ns}}; as=system:serviceaccount:$n
+echo $(kubectl -n $n auth can-i get secrets --as=$as:{{sa}}) $(kubectl -n $n auth can-i list secrets --as=$as:{{sa}}) $(kubectl -n $n auth can-i get configmaps --as=$as:visitor)
+'''
+equals = "yes yes yes"
+
+[[check]]
+name = "Both bindings are written down"
+points = 2
+why = "`bindings.txt` has to hold the two names, one per line."
+kind = "script"
+run = '''
+names=$(tr -d ' \r' < /opt/course/{{ns}}/bindings.txt | sed 's|.*/||' | grep . | sort | xargs)
+[ "$names" = "$(printf '%s\n' {{ns}}-{{open}} {{role}} | sort | xargs)" ] && echo both || echo "found: ${names:-nothing}"
+'''
+equals = "both"
+
+[[doc]]
+label = "Using RBAC Authorization: default roles and role bindings"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings"
+
+[translation.ru]
+title = "Ключи под ковриком"
+question = '''
+В пространстве имён `{{ns}}` кто-то хотел сделать как проще. Теперь там может читать каждый, кто знает адрес API-сервера.
+
+1. Тот, у кого **нет имени** (`system:anonymous`), видит в `{{ns}}` поды и ConfigMap. Найдите привязку, которая это разрешает, и удалите её.
+2. Тот, у кого есть **хоть какое-то имя**, может читать Secret в `{{ns}}`. Заберите это право. ServiceAccount `{{sa}}` работает с ними каждый день, и у него права `get` и `list` на Secret должны остаться.
+3. Запишите имена обеих привязок в `/opt/course/{{ns}}/bindings.txt`, по одному в строке.
+
+Привязки, которые идут вместе с Kubernetes и начинаются с `system:`, не трогайте.
+'''
+explanation = '''
+Есть две группы, в которые никто не вступает нарочно. `system:unauthenticated` это все без ключа, `system:authenticated` все с ключом, а значит, и каждый ServiceAccount каждого пространства имён. Кто привязывает роль к `system:authenticated`, отдаёт её каждому поду кластера.
+
+Первая привязка была ClusterRoleBinding. В `kubectl -n {{ns}} get rolebindings` её не видно, но в этом пространстве имён она действует, как и во всех остальных. Поэтому всегда смотрите оба списка.
+
+Некоторые привязки к этим группам идут вместе с Kubernetes, например `system:public-info-viewer`: по ним видно версию и здоровье сервера. Они безвредны и создаются заново при каждом запуске.
+
+**На экзамене:** `kubectl auth can-i --list --as=ИМЯ --as-group=ГРУППА -n ПРОСТРАНСТВО` сразу покажет, что кому можно. В конце проверьте обе стороны: чего больше нельзя и что должно работать.
+'''
+hints = [
+  "`kubectl get clusterrolebindings,rolebindings -A -o wide` показывает и группы. Ищите `system:unauthenticated` и `system:authenticated`.",
+  "Одна из привязок действует на весь кластер. Во второй указан и ServiceAccount: не удаляйте её, а уберите только группу через `kubectl -n {{ns}} edit rolebinding {{role}}`.",
+  "Проверьте: `kubectl -n {{ns}} auth can-i list secrets --as=nobody --as-group=system:authenticated`.",
+]
+checks = [
+  ["Незнакомцы ничего не видят", "Без имени никто не должен читать поды и ConfigMap в `{{ns}}`."],
+  ["Одного имени для Secret мало", "Группа `system:authenticated` больше не должна читать Secret в `{{ns}}`."],
+  ["Кто там работает, тот может и дальше", "`{{sa}}` нужны `get` и `list` для Secret, а `visitor` по-прежнему читает ConfigMap."],
+  ["Обе привязки записаны", "В `bindings.txt` должны быть два имени, по одному в строке."],
+]
+notes = ["Все привязки, где указана одна из двух групп для всех.", "Незнакомцы больше ничего не видят.", "Во второй привязке уходит только группа, ServiceAccount остаётся.", "Теперь никому нельзя, кроме одного."]
+
+[translation.uk]
+title = "Ключі під килимком"
+question = '''
+У просторі імен `{{ns}}` хтось хотів зробити якнайпростіше. Тепер там може читати кожен, хто знає адресу API-сервера.
+
+1. Той, хто **не має імені** (`system:anonymous`), бачить у `{{ns}}` поди й ConfigMap. Знайдіть прив’язку, яка це дозволяє, і видаліть її.
+2. Той, хто має **хоч якесь ім’я**, може читати Secret у `{{ns}}`. Заберіть це право. ServiceAccount `{{sa}}` працює з ними щодня, і його права `get` і `list` на Secret мають лишитися.
+3. Запишіть імена обох прив’язок у `/opt/course/{{ns}}/bindings.txt`, по одному в рядку.
+
+Прив’язки, які йдуть разом із Kubernetes і починаються з `system:`, не чіпайте.
+'''
+explanation = '''
+Є дві групи, до яких ніхто не вступає навмисно. `system:unauthenticated` це всі без ключа, `system:authenticated` усі з ключем, а отже, і кожен ServiceAccount кожного простору імен. Хто прив’язує роль до `system:authenticated`, віддає її кожному поду кластера.
+
+Перша прив’язка була ClusterRoleBinding. У `kubectl -n {{ns}} get rolebindings` її не видно, але в цьому просторі імен вона діє, як і в усіх інших. Тому завжди дивіться обидва списки.
+
+Деякі прив’язки до цих груп ідуть разом із Kubernetes, наприклад `system:public-info-viewer`: за ними видно версію та здоров’я сервера. Вони безпечні й створюються заново під час кожного запуску.
+
+**На іспиті:** `kubectl auth can-i --list --as=ІМ’Я --as-group=ГРУПА -n ПРОСТІР` одразу покаже, що кому можна. Наприкінці перевірте обидва боки: чого більше не можна і що має працювати.
+'''
+hints = [
+  "`kubectl get clusterrolebindings,rolebindings -A -o wide` показує й групи. Шукайте `system:unauthenticated` і `system:authenticated`.",
+  "Одна з прив’язок діє на весь кластер. У другій вказано й ServiceAccount: не видаляйте її, а приберіть лише групу через `kubectl -n {{ns}} edit rolebinding {{role}}`.",
+  "Перевірте: `kubectl -n {{ns}} auth can-i list secrets --as=nobody --as-group=system:authenticated`.",
+]
+checks = [
+  ["Незнайомці нічого не бачать", "Без імені ніхто не має читати поди й ConfigMap у `{{ns}}`."],
+  ["Самого імені для Secret замало", "Група `system:authenticated` більше не має читати Secret у `{{ns}}`."],
+  ["Хто там працює, той може й далі", "`{{sa}}` потрібні `get` і `list` для Secret, а `visitor` і далі читає ConfigMap."],
+  ["Обидві прив’язки записано", "У `bindings.txt` мають бути два імені, по одному в рядку."],
+]
+notes = ["Усі прив’язки, де вказано одну з двох груп для всіх.", "Незнайомці більше нічого не бачать.", "У другій прив’язці йде лише група, ServiceAccount лишається.", "Тепер нікому не можна, крім одного."]
