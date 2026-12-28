@@ -1,0 +1,47 @@
+id = "kk-static-pods-mcq"
+title = "Static Pods in Kubernetes"
+topics = ["cka/troubleshooting/troubleshoot-cluster-components"]
+level = "medium"
+minutes = 2
+status = "imported"
+question = """
+## Static Pods in Kubernetes
+
+A cluster administrator wants to run a monitoring agent on every node without relying on the Kubernetes scheduler or API server. The agent must start automatically even if the API server is unavailable.
+
+Which approach should they use, and where should the manifest be placed?"""
+explanation = "Static Pods are managed directly by the kubelet daemon on a specific node, **without the API server scheduling them**. The kubelet watches a directory (e.g., `/etc/kubernetes/manifests/`) and automatically creates any pods defined there — even if the API server is down. They are ideal for bootstrapping control-plane components (etcd, kube-apiserver, etc.) and for workloads that must survive API server failures. DaemonSets are managed by the scheduler/API server and won't work if the API server is unavailable. There is no `node-placement: static` annotation."
+hints = [
+    """
+**What makes a pod 'static'?.** Static pods are defined as YAML files on the node's filesystem. The kubelet monitors the staticPodPath directory and reconciles the pods itself — no scheduler, no API server required.
+
+```bash
+ls /etc/kubernetes/manifests/ 2>/dev/null || echo 'Static pod dir may differ per distro'
+```""",
+    """
+**Identifying static pods in the cluster.** Static pods always have the node name appended to their pod name (e.g., `kube-apiserver-controlplane`). You can also look at the pod's ownerReferences — static pods have no ownerReference.
+
+```bash
+kubectl get pods -n kube-system
+```""",
+]
+
+[[choice]]
+text = "Create a DaemonSet — the scheduler places one pod per node automatically"
+
+[[choice]]
+text = "Create a Static Pod by placing a manifest in the kubelet's static pod directory (typically `/etc/kubernetes/manifests/`)"
+correct = true
+
+[[choice]]
+text = "Use a CronJob with `--concurrencyPolicy=Forbid` to schedule one pod per node"
+
+[[choice]]
+text = "Annotate a Deployment with `node-placement: static` to pin it to every node"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "static-pods-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

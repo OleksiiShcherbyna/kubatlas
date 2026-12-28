@@ -1,0 +1,75 @@
+id = "kf-cks-dockerfile-hardening-checklist"
+title = "Dockerfile Hardening Checklist"
+topics = ["cks/supply-chain-security/minimize-base-image-footprint"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Supply Chain Ticket: SUP-148 — Dockerfile Standard Specifies Root User
+
+The Dockerfile hardening guide at `/opt/course/kf-df-{{tag}}.md` mistakenly instructs teams to run containers as `USER root`.
+
+- **Guide path:** `/opt/course/kf-df-{{tag}}.md`
+
+**Acceptance criteria:**
+- Update the guideline to require `USER 1000` and remove `USER root`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-df-{{tag}}.md
+# Dockerfile Hardening Standard
+
+- Pin base image tags by digest
+- Multi-stage build to strip compilers
+- Run as USER root
+- Avoid COPY . . without .dockerignore
+- Drop SUID/SGID binaries
+EOF
+"""
+solution = """
+# 1. Inspect current Dockerfile hardening guide
+cat /opt/course/kf-df-{{tag}}.md
+
+# 2. Enforce non-root runtime user USER 1000
+sed -i.bak 's/USER root/USER 1000/' /opt/course/kf-df-{{tag}}.md && rm -f /opt/course/kf-df-{{tag}}.md.bak
+
+# 3. Verify updated standard
+grep -n "USER" /opt/course/kf-df-{{tag}}.md || true"""
+explanation = "**Root cause & fix:** Instructing builds to ship with `USER root` violates container least privilege. Switching the baseline to `USER 1000` ensures images default to non-root execution."
+hints = ["Replace `USER root` with `USER 1000` in `/opt/course/kf-df-{{tag}}.md`."]
+
+[params.tag]
+prefix = "df"
+
+[[check]]
+name = "Specifies USER 1000"
+points = 4
+kind = "file"
+path = "/opt/course/kf-df-{{tag}}.md"
+contains = ["USER 1000"]
+
+[[check]]
+name = "/opt/course/kf-df-{{tag}}.md is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-df-{{tag}}.md')" -ge 5 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "USER root removed"
+points = 1
+kind = "file"
+path = "/opt/course/kf-df-{{tag}}.md"
+lacks = ["USER root"]
+
+[[doc]]
+label = "Trivy Docs"
+url = "https://aquasecurity.github.io/trivy/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q48"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,111 @@
+id = "kk-cks-tls-ingress"
+title = "Secure Ingress with TLS"
+topics = ["cks/cluster-setup/properly-set-up-ingress-objects-with-tls"]
+level = "hard"
+minutes = 7
+status = "imported"
+question = """
+## Secure Ingress with TLS
+
+Exposing applications over HTTPS requires a TLS certificate stored as a Kubernetes Secret of type `kubernetes.io/tls`. The Ingress controller uses this secret to terminate TLS connections.
+
+**Your task:**
+
+1. A self-signed TLS certificate has been pre-generated at `/tmp/tls.crt` and `/tmp/tls.key`.
+2. A deployment `tls-app` and service `tls-svc` are already running.
+3. Create a **TLS Secret** named `app-tls` from the cert files.
+4. Create an **Ingress** named `tls-ingress` that:
+   - Routes traffic for host `secure.lab.local` to service `tls-svc` on port `80`
+   - Terminates TLS using the secret `app-tls`"""
+setup = """
+{ openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /tmp/tls.key -out /tmp/tls.crt -subj '/CN=secure.lab.local' 2>/dev/null
+} || true
+{ kubectl create deployment tls-app --image=nginx:alpine --replicas=1 2>/dev/null || true
+} || true
+{ kubectl expose deployment tls-app --name=tls-svc --port=80 --target-port=80 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete ingress tls-ingress --ignore-not-found
+} || true
+{ kubectl delete secret app-tls --ignore-not-found
+} || true
+{ kubectl delete svc tls-svc --ignore-not-found
+} || true
+{ kubectl delete deployment tls-app --ignore-not-found
+} || true
+{ rm -f /tmp/tls.crt /tmp/tls.key
+} || true"""
+hints = [
+    """
+**Create the TLS Secret.** Use `kubectl create secret tls` with `--cert` and `--key` flags pointing to the pre-generated files.
+
+```bash
+kubectl create secret tls app-tls --cert=/tmp/tls.crt --key=/tmp/tls.key
+```""",
+    """
+**Create the TLS Ingress.** Add a `spec.tls[]` block referencing the secret name alongside `spec.rules[]`.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tls-ingress
+spec:
+  tls:
+  - hosts:
+    - secure.lab.local
+    secretName: app-tls
+  rules:
+  - host: secure.lab.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: tls-svc
+            port:
+              number: 80
+EOF
+```""",
+]
+
+[[check]]
+name = "Secret 'app-tls' is of type kubernetes.io/tls"
+points = 1
+kind = "field"
+resource = "secret/app-tls"
+path = "{.type}"
+equals = "kubernetes.io/tls"
+
+[[check]]
+name = "Ingress 'tls-ingress' exists"
+points = 1
+kind = "field"
+resource = "ingress/tls-ingress"
+path = "{.metadata.name}"
+equals = "tls-ingress"
+
+[[check]]
+name = "Ingress uses TLS secret 'app-tls'"
+points = 1
+kind = "field"
+resource = "ingress/tls-ingress"
+path = "{.spec.tls[0].secretName}"
+equals = "app-tls"
+
+[[check]]
+name = "Ingress routes host secure.lab.local"
+points = 1
+kind = "field"
+resource = "ingress/tls-ingress"
+path = "{.spec.rules[0].host}"
+equals = "secure.lab.local"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-tls-ingress"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

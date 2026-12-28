@@ -1,0 +1,86 @@
+id = "kk-istio-authorizationpolicy-deny-task"
+title = "Deny External Traffic with AuthorizationPolicy"
+topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption"]
+level = "hard"
+minutes = 7
+status = "imported"
+needs = ["istio"]
+question = """
+## Deny External Traffic with AuthorizationPolicy
+
+Istio `AuthorizationPolicy` provides fine-grained access control between services. A common pattern is to allow only in-mesh traffic (services with an Istio-issued identity) to reach sensitive workloads.
+
+**Your task:**
+
+Create an `AuthorizationPolicy` named `deny-external` in the `secure-ns` namespace that:
+- **Denies all requests** that do **not** originate from within the `secure-ns` namespace
+- Uses `action: DENY` with a source `notNamespaces` rule matching anything outside `secure-ns`
+
+The policy must apply to **all workloads** in `secure-ns` (no selector).
+
+```bash
+# Verify:
+kubectl get authorizationpolicy deny-external -n secure-ns -o jsonpath='{.spec.action}'
+```"""
+setup = """
+{ kubectl create namespace secure-ns 2>/dev/null || true
+} || true
+{ kubectl delete authorizationpolicy deny-external -n secure-ns --ignore-not-found
+} || true"""
+cleanup = """
+{ kubectl delete authorizationpolicy deny-external -n secure-ns --ignore-not-found
+} || true
+{ kubectl delete namespace secure-ns --ignore-not-found
+} || true"""
+hints = ["""
+**AuthorizationPolicy with DENY action.** Use action: DENY with a rules[].from[].source.notNamespaces field. This denies any request whose source namespace is not in the allow-list.
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-external
+  namespace: secure-ns
+spec:
+  action: DENY
+  rules:
+  - from:
+    - source:
+        notNamespaces: ["secure-ns"]
+EOF
+```"""]
+
+[[check]]
+name = "AuthorizationPolicy deny-external exists in secure-ns"
+points = 1
+kind = "field"
+resource = "authorizationpolicy/deny-external"
+namespace = "secure-ns"
+path = "{.metadata.name}"
+equals = "deny-external"
+
+[[check]]
+name = "action is DENY"
+points = 1
+kind = "field"
+resource = "authorizationpolicy/deny-external"
+namespace = "secure-ns"
+path = "{.spec.action}"
+equals = "DENY"
+
+[[check]]
+name = "notNamespaces rule references secure-ns"
+points = 1
+kind = "field"
+resource = "authorizationpolicy/deny-external"
+namespace = "secure-ns"
+path = "{.spec.rules[0].from[0].source.notNamespaces[0]}"
+equals = "secure-ns"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "istio-authorizationpolicy-deny-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,62 @@
+id = "kk-delete-by-label-basics"
+title = "Bulk Deletion by Label"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+## Bulk Deletion by Label
+
+You can use label selectors (`-l`) to perform bulk operations on resources.
+
+**Your task:**
+
+There are 5 pods running in the default namespace. Delete **only** the pods that have the label `env=dev`. Leave the `env=prod` pods running.
+
+```bash
+# Verify which pods are left:
+kubectl get pods --show-labels
+```"""
+setup = """
+{ kubectl run dev-1 --image=nginx:alpine -l env=dev
+} || true
+{ kubectl run dev-2 --image=nginx:alpine -l env=dev
+} || true
+{ kubectl run dev-3 --image=nginx:alpine -l env=dev
+} || true
+{ kubectl run prod-1 --image=nginx:alpine -l env=prod
+} || true
+{ kubectl run prod-2 --image=nginx:alpine -l env=prod
+} || true"""
+cleanup = """
+{ kubectl delete pods -l env=dev --ignore-not-found --grace-period=0 --force
+} || true
+{ kubectl delete pods -l env=prod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Delete with selector.** Use `kubectl delete pods` with the `-l` flag.
+
+```bash
+kubectl delete pods -l env=dev
+```"""]
+
+[[check]]
+name = "No 'env=dev' pods exist"
+points = 1
+kind = "script"
+run = "kubectl get pods -l env=dev --no-headers 2>/dev/null | wc -l | tr -d ' '"
+equals = "0"
+
+[[check]]
+name = "Prod pods are still running"
+points = 1
+kind = "script"
+run = "kubectl get pods -l env=prod --no-headers 2>/dev/null | wc -l | tr -d ' '"
+equals = "2"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "delete-by-label-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,69 @@
+id = "kf-cks-export-security-namespace-inventory"
+title = "Export Security Namespace Inventory"
+topics = ["cks/monitoring-logging-and-runtime-security/detect-threats-within-physical-infrastructure-apps-networks-data-users-and-workloads"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Audit Ticket: OPS-155 — Export Cluster Namespace Security Inventory
+
+Export a live listing of all namespaces (with labels) to `/opt/course/kf-inv-{{tag}}.txt` for PSA coverage verification.
+
+- **Output file:** `/opt/course/kf-inv-{{tag}}.txt`
+
+**Acceptance criteria:**
+- Overwrite `/opt/course/kf-inv-{{tag}}.txt` with `kubectl get namespaces --show-labels` including `kube-system`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-inv-{{tag}}.txt
+# STALE-NS-INVENTORY
+EOF
+"""
+solution = """
+# 1. Inspect stale file
+cat /opt/course/kf-inv-{{tag}}.txt
+
+# 2. Export live namespace inventory with labels
+kubectl get namespaces --show-labels > /opt/course/kf-inv-{{tag}}.txt
+
+# 3. Verify kube-system is listed
+grep -n "kube-system" /opt/course/kf-inv-{{tag}}.txt || true"""
+explanation = "**Root cause & fix:** `/opt/course/kf-inv-{{tag}}.txt` held only a placeholder comment. Exporting live namespaces with labels gives auditors accurate visibility into Pod Security Admission coverage."
+hints = ["Run `kubectl get namespaces --show-labels > /opt/course/kf-inv-{{tag}}.txt`."]
+
+[params.tag]
+prefix = "inv"
+
+[[check]]
+name = "Contains kube-system"
+points = 4
+kind = "file"
+path = "/opt/course/kf-inv-{{tag}}.txt"
+contains = ["kube-system"]
+
+[[check]]
+name = "/opt/course/kf-inv-{{tag}}.txt is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-inv-{{tag}}.txt')" -ge 2 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "Stale marker removed"
+points = 1
+kind = "file"
+path = "/opt/course/kf-inv-{{tag}}.txt"
+lacks = ["STALE-NS-INVENTORY"]
+
+[[doc]]
+label = "Kubernetes Auditing"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q55"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,97 @@
+id = "kk-istio-circuit-breaker-task"
+title = "Configure Circuit Breaker with DestinationRule"
+topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption"]
+level = "hard"
+minutes = 7
+status = "imported"
+needs = ["istio"]
+question = """
+## Configure Circuit Breaker with DestinationRule
+
+Istio implements circuit breaking via the `outlierDetection` field in a `DestinationRule`. When a host starts returning errors, Istio ejects it from the load-balancing pool for a penalty period, protecting upstream callers.
+
+**Your task:**
+
+Create a `DestinationRule` named `payments` in the `istio-lab` namespace for the host `payments` with the following outlier detection settings:
+- Eject a host after **3** consecutive 5xx errors (`consecutiveGatewayErrors: 3`)
+- Scan for unhealthy hosts every **10s** (`interval: 10s`)
+- Keep ejected hosts out for **30s** (`baseEjectionTime: 30s`)
+- Allow up to **50%** of hosts to be ejected simultaneously (`maxEjectionPercent: 50`)
+
+```bash
+# Verify:
+kubectl get destinationrule payments -n istio-lab -o jsonpath='{.spec.trafficPolicy.outlierDetection.consecutiveGatewayErrors}'
+```"""
+setup = """
+{ kubectl create namespace istio-lab 2>/dev/null || true
+} || true
+{ kubectl delete destinationrule payments -n istio-lab --ignore-not-found
+} || true"""
+cleanup = """
+{ kubectl delete destinationrule payments -n istio-lab --ignore-not-found
+} || true
+{ kubectl delete namespace istio-lab --ignore-not-found
+} || true"""
+hints = ["""
+**DestinationRule outlierDetection structure.** Place outlierDetection under spec.trafficPolicy. All four fields must be present for full circuit breaker behaviour.
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: payments
+  namespace: istio-lab
+spec:
+  host: payments
+  trafficPolicy:
+    outlierDetection:
+      consecutiveGatewayErrors: 3
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+EOF
+```"""]
+
+[[check]]
+name = "DestinationRule payments exists in istio-lab"
+points = 1
+kind = "field"
+resource = "destinationrule/payments"
+namespace = "istio-lab"
+path = "{.metadata.name}"
+equals = "payments"
+
+[[check]]
+name = "consecutiveGatewayErrors is 3"
+points = 1
+kind = "field"
+resource = "destinationrule/payments"
+namespace = "istio-lab"
+path = "{.spec.trafficPolicy.outlierDetection.consecutiveGatewayErrors}"
+equals = "3"
+
+[[check]]
+name = "baseEjectionTime is 30s"
+points = 1
+kind = "field"
+resource = "destinationrule/payments"
+namespace = "istio-lab"
+path = "{.spec.trafficPolicy.outlierDetection.baseEjectionTime}"
+equals = "30s"
+
+[[check]]
+name = "maxEjectionPercent is 50"
+points = 1
+kind = "field"
+resource = "destinationrule/payments"
+namespace = "istio-lab"
+path = "{.spec.trafficPolicy.outlierDetection.maxEjectionPercent}"
+equals = "50"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "istio-circuit-breaker-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

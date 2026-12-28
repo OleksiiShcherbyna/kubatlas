@@ -1,0 +1,121 @@
+id = "kf-ckad-scheduled-cronjob"
+title = "Scheduled CronJob"
+topics = ["ckad/application-design-and-build/choose-and-use-the-right-workload-resource"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+# CronJob Schedule Drift Ticket
+
+Operations reported that CronJob **`{{cron}}`** in namespace **`{{namespace}}`** (manifest: **`/opt/course/ckad-q07-{{cron}}.yaml`**) is running on an outdated yearly schedule instead of the agreed window.
+
+## Acceptance Criteria
+- Update CronJob **`{{cron}}`** in namespace **`{{namespace}}`** to schedule **`{{schedule}}`**.
+- Keep the existing `jobTemplate`, `concurrencyPolicy`, and container settings intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create ns {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/ckad-q07-{{cron}}.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{cron}}
+  namespace: {{namespace}}
+  labels:
+    app.kubernetes.io/component: scheduler
+spec:
+  schedule: "0 0 1 1 *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: runner
+              image: busybox:1.37
+              command: ["sh", "-c", "date && echo tick"]
+              resources:
+                requests: { cpu: "20m", memory: "32Mi" }
+EOF
+kubectl apply -f /opt/course/ckad-q07-{{cron}}.yaml
+"""
+solution = '''
+kubectl -n {{namespace}} get cronjob {{cron}} -o yaml
+sed -i.bak 's|schedule: "0 0 1 1 \*"|schedule: "{{schedule}}"|' /opt/course/ckad-q07-{{cron}}.yaml && rm -f /opt/course/ckad-q07-{{cron}}.yaml.bak
+kubectl apply -f /opt/course/ckad-q07-{{cron}}.yaml
+kubectl -n {{namespace}} get cronjob {{cron}} -o jsonpath='{.spec.schedule}''''
+explanation = """
+### 1. Diagnose / inspect
+
+### 2. Apply surgical fix
+
+### 3. Verify
+
+**Root cause & fix:** CronJob `{{cron}}` was pinned to the stale yearly schedule `0 0 1 1 *`. Updating `spec.schedule` in place to `{{schedule}}` and re-applying aligns the job cadence with operations policy."""
+hints = [
+    "Check `spec.schedule` via `kubectl -n {{namespace}} get cronjob {{cron}}`.",
+    "---",
+    "Update only the `schedule:` line in `/opt/course/ckad-q07-{{cron}}.yaml` and re-apply.",
+]
+
+[params.cron]
+prefix = "nightly"
+
+[params.namespace]
+choice = [
+    "cron-ns",
+    "sched-lab",
+]
+
+[params.schedule]
+choice = [
+    "0 * * * *",
+    "*/15 * * * *",
+    "0 2 * * *",
+]
+
+[[check]]
+name = "CronJob schedule updated"
+points = 4
+kind = "field"
+resource = "cronjob/{{cron}}"
+namespace = "{{namespace}}"
+path = "{.spec.schedule}"
+equals = "{{schedule}}"
+
+[[check]]
+name = "Stale yearly schedule removed from manifest"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q07-{{cron}}.yaml"
+lacks = ["0 0 1 1 *"]
+
+[[check]]
+name = "Manifest keeps full CronJob spec"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q07-{{cron}}.yaml"
+contains = ["kind: CronJob"]
+
+[[check]]
+name = "/opt/course/ckad-q07-{{cron}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/ckad-q07-{{cron}}.yaml')" -ge 15 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "CronJobs"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q07"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

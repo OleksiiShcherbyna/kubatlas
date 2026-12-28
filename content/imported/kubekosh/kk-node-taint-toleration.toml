@@ -1,0 +1,79 @@
+id = "kk-node-taint-toleration"
+title = "Taints and Tolerations"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "medium"
+minutes = 7
+status = "imported"
+question = """
+## Taints and Tolerations
+
+Taints allow a node to **repel** pods. A toleration on a pod allows it to be scheduled onto a tainted node.
+
+The node `k8s-lab` has been tainted with `env=gpu:NoSchedule`.
+
+**Your task:**
+
+Create a Pod named `gpu-pod` using `nginx:alpine` that tolerates the taint `env=gpu:NoSchedule` so it can be scheduled on this node.
+
+```bash
+kubectl describe node k8s-lab | grep -A5 Taints
+```"""
+setup = """
+{ kubectl taint nodes k8s-lab env=gpu:NoSchedule --overwrite=true 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl taint nodes k8s-lab env=gpu:NoSchedule- 2>/dev/null || true
+} || true
+{ kubectl delete pod gpu-pod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Toleration structure.** Add a `tolerations` block under `spec`. Match `key`, `operator`, `value`, and `effect` to the node taint.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gpu-pod
+spec:
+  tolerations:
+  - key: "env"
+    operator: "Equal"
+    value: "gpu"
+    effect: "NoSchedule"
+  containers:
+  - name: app
+    image: nginx:alpine
+EOF
+```"""]
+
+[[check]]
+name = "Node has taint env=gpu:NoSchedule"
+points = 1
+kind = "field"
+resource = "node/k8s-lab"
+path = "{.spec.taints[*].key}"
+contains = ["env"]
+
+[[check]]
+name = "Pod 'gpu-pod' has toleration for key 'env'"
+points = 1
+kind = "field"
+resource = "pod/gpu-pod"
+path = "{.spec.tolerations[*].key}"
+contains = ["env"]
+
+[[check]]
+name = "Pod 'gpu-pod' toleration effect is NoSchedule"
+points = 1
+kind = "field"
+resource = "pod/gpu-pod"
+path = "{.spec.tolerations[*].effect}"
+contains = ["NoSchedule"]
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "node-taint-toleration"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

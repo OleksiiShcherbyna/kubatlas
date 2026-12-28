@@ -1,0 +1,39 @@
+id = "kk-daemonset-mcq"
+title = "Understanding DaemonSets"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 2
+status = "imported"
+question = """
+## Understanding DaemonSets
+
+Your team wants to deploy a **log collector agent** that must run on **every node** in the cluster, including any nodes added in the future.
+
+Which Kubernetes resource is the best fit?"""
+explanation = "A **DaemonSet** guarantees that exactly one copy of a pod runs on every (or selected) node. As nodes are added to the cluster, the DaemonSet controller automatically schedules the pod on them; when nodes are removed, the pods are garbage-collected. Classic use cases: log shippers (Fluentd, Filebeat), monitoring agents (Prometheus Node Exporter), and CNI plugins. A Deployment with fixed replicas does NOT guarantee one-pod-per-node coverage."
+hints = ["""
+**When to use a DaemonSet.** DaemonSets are ideal for cluster-level infrastructure: log collection, metrics agents, node monitoring, and CNI/CSI plugins that need to run on every node.
+
+```bash
+kubectl explain daemonset.spec
+```"""]
+
+[[choice]]
+text = "A `Deployment` with `replicas` set to the number of nodes"
+
+[[choice]]
+text = "A `StatefulSet` with `replicas` matching the node count"
+
+[[choice]]
+text = "A `DaemonSet`, which automatically places one pod per node and adapts as nodes join or leave"
+correct = true
+
+[[choice]]
+text = "A `CronJob` that runs `kubectl create pod` on each node every minute"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "daemonset-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

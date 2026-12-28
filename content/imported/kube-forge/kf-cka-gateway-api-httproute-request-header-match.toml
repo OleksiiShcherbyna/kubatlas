@@ -1,0 +1,106 @@
+id = "kf-cka-gateway-api-httproute-request-header-match"
+title = "Gateway API HTTPRoute Request Header Match"
+topics = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "hard"
+minutes = 7
+status = "imported"
+question = """
+### Change Ticket: NET-250 — Attach Canary Header Route to Production Gateway
+
+The header-based canary route `HTTPRoute/{{route}}` in namespace `{{namespace}}` is still bound to `staging-gw` instead of `forge-gw`.
+
+- **Namespace:** `{{namespace}}`
+- **HTTPRoute:** `{{route}}`
+- **Required Gateway:** `forge-gw`
+- **Staged manifest:** `/opt/course/cka-q50-route-hdr.yaml`
+
+**Acceptance criteria:**
+- `HTTPRoute/{{route}}` attaches to parent Gateway `forge-gw` while keeping its `x-env: canary` header match intact.
+- `staging-gw` is removed from `/opt/course/cka-q50-route-hdr.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q50-route-hdr.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{route}}
+  namespace: {{namespace}}
+spec:
+  parentRefs:
+    - name: staging-gw
+  rules:
+    - matches:
+        - headers:
+            - name: x-env
+              value: canary
+      backendRefs:
+        - name: api-canary
+          port: 80
+EOF
+kubectl apply -f /opt/course/cka-q50-route-hdr.yaml || true
+"""
+solution = '''
+# 1. Inspect staged HTTPRoute
+cat /opt/course/cka-q50-route-hdr.yaml
+
+# 2. Switch parent Gateway to forge-gw in place and re-apply
+sed -i.bak 's/staging-gw/forge-gw/' /opt/course/cka-q50-route-hdr.yaml && rm -f /opt/course/cka-q50-route-hdr.yaml.bak
+kubectl apply -f /opt/course/cka-q50-route-hdr.yaml
+
+# 3. Verify parent Gateway
+kubectl get httproute {{route}} -n {{namespace}} -o jsonpath='{.spec.parentRefs[0].name}{"\n"}''''
+explanation = "**Root cause & fix:** `HTTPRoute/{{route}}` referenced `staging-gw` instead of `forge-gw`, preventing production canary header routing. Updating `parentRefs[0].name` activates the route on the production Gateway."
+hints = ["Update `parentRefs[0].name` from `staging-gw` to `forge-gw` in `/opt/course/cka-q50-route-hdr.yaml` and re-apply."]
+
+[params.namespace]
+choice = [
+    "sn-gwh-a",
+    "sn-gwh-b",
+]
+
+[params.route]
+prefix = "hdr-rt"
+
+[[check]]
+name = "Attached to forge-gw"
+points = 6
+kind = "field"
+resource = "httproute/{{route}}"
+namespace = "{{namespace}}"
+path = "{.spec.rules[*].backendRefs[*].name}"
+contains = ["forge-gw"]
+
+[[check]]
+name = "Header match preserved"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q50-route-hdr.yaml"
+contains = ["x-env"]
+
+[[check]]
+name = "/opt/course/cka-q50-route-hdr.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q50-route-hdr.yaml')" -ge 12 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "staging-gw removed"
+points = 1
+kind = "file"
+path = "/opt/course/cka-q50-route-hdr.yaml"
+lacks = ["staging-gw"]
+
+[[doc]]
+label = "Gateway API HTTPRoute"
+url = "https://gateway-api.sigs.k8s.io/reference/api-types/httproute/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q50"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

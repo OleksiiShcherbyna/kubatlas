@@ -1,0 +1,86 @@
+id = "kk-ingress-task"
+title = "Create an Ingress Resource"
+topics = [
+    "cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources",
+    "ckad/services-and-networking/use-ingress-rules-to-expose-applications",
+]
+level = "medium"
+minutes = 7
+status = "imported"
+question = """
+## Create an Ingress Resource
+
+Ingress exposes HTTP/HTTPS routes from outside the cluster to services within it. k3s includes Traefik as its default Ingress controller.
+
+**Your task:**
+
+A deployment `web-app` and service `web-svc` (port 80) already exist. Create an **Ingress** named `web-ingress` that:
+- Routes traffic for host `app.lab.local`
+- Path `/` → service `web-svc` on port `80`
+- Uses `pathType: Prefix`"""
+setup = """
+{ kubectl create deployment web-app --image=nginx:alpine --replicas=1 2>/dev/null || true
+} || true
+{ kubectl expose deployment web-app --name=web-svc --port=80 --target-port=80 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete deployment web-app --ignore-not-found
+} || true
+{ kubectl delete svc web-svc --ignore-not-found
+} || true
+{ kubectl delete ingress web-ingress --ignore-not-found
+} || true"""
+hints = ["""
+**Ingress manifest.** Use `networking.k8s.io/v1` for the Ingress API. Define `spec.rules[].host` and `spec.rules[].http.paths[]`.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-ingress
+spec:
+  rules:
+  - host: app.lab.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web-svc
+            port:
+              number: 80
+EOF
+```"""]
+
+[[check]]
+name = "Ingress 'web-ingress' exists"
+points = 1
+kind = "field"
+resource = "ingress/web-ingress"
+path = "{.metadata.name}"
+equals = "web-ingress"
+
+[[check]]
+name = "Ingress host is app.lab.local"
+points = 1
+kind = "field"
+resource = "ingress/web-ingress"
+path = "{.spec.rules[0].host}"
+equals = "app.lab.local"
+
+[[check]]
+name = "Backend service is web-svc"
+points = 1
+kind = "field"
+resource = "ingress/web-ingress"
+path = "{.spec.rules[0].http.paths[0].backend.service.name}"
+equals = "web-svc"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "ingress-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

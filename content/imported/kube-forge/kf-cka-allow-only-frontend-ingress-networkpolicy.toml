@@ -1,0 +1,107 @@
+id = "kf-cka-allow-only-frontend-ingress-networkpolicy"
+title = "Allow-Only-Frontend Ingress NetworkPolicy"
+topics = ["cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Security Ticket: NET-246 — NetworkPolicy Not Protecting Backend Pods
+
+`NetworkPolicy/allow-from-frontend` in namespace `{{namespace}}` is meant to restrict ingress to `role=backend` pods so only `role=frontend` pods can connect, but its target `podSelector` was misconfigured.
+
+- **Namespace:** `{{namespace}}`
+- **NetworkPolicy:** `allow-from-frontend`
+- **Staged manifest:** `/opt/course/cka-q46-allow-fe.yaml`
+
+**Acceptance criteria:**
+- `NetworkPolicy/allow-from-frontend` enforces `Ingress` policy type and selects `role: backend` pods.
+- Staged manifest removes `role: wrong-role`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q46-allow-fe.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-frontend
+  namespace: {{namespace}}
+spec:
+  podSelector:
+    matchLabels:
+      role: wrong-role
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: frontend
+EOF
+kubectl apply -f /opt/course/cka-q46-allow-fe.yaml
+"""
+solution = '''
+# 1. Inspect current NetworkPolicy selector
+kubectl get networkpolicy allow-from-frontend -n {{namespace}} -o yaml
+
+# 2. Target backend pods in place and re-apply
+sed -i.bak 's/role: wrong-role/role: backend/' /opt/course/cka-q46-allow-fe.yaml && rm -f /opt/course/cka-q46-allow-fe.yaml.bak
+kubectl apply -f /opt/course/cka-q46-allow-fe.yaml
+
+# 3. Verify updated NetworkPolicy
+kubectl get networkpolicy allow-from-frontend -n {{namespace}} -o jsonpath='{.spec.podSelector.matchLabels.role} / {.spec.policyTypes[*]}{"\n"}''''
+explanation = "**Root cause & fix:** `NetworkPolicy/allow-from-frontend` selected `role: wrong-role`, leaving `role: backend` pods unprotected. Fixing the selector to `role: backend` restricts inbound access strictly to `frontend` pods."
+hints = [
+    "Inspect `kubectl get networkpolicy allow-from-frontend -n {{namespace}} -o yaml`.",
+    "Fix `spec.podSelector.matchLabels.role` to `backend` in `/opt/course/cka-q46-allow-fe.yaml` and re-apply.",
+]
+
+[params.namespace]
+choice = [
+    "sn-fe-a",
+    "sn-fe-b",
+]
+
+[[check]]
+name = "NetworkPolicy enforces Ingress"
+points = 4
+kind = "field"
+resource = "networkpolicy/allow-from-frontend"
+namespace = "{{namespace}}"
+path = "{.spec.policyTypes}"
+contains = ["Ingress"]
+
+[[check]]
+name = "Selects role=backend pods"
+points = 3
+kind = "field"
+resource = "networkpolicy/allow-from-frontend"
+namespace = "{{namespace}}"
+path = "{.spec.podSelector.matchLabels.role}"
+equals = "backend"
+
+[[check]]
+name = "wrong-role removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q46-allow-fe.yaml"
+lacks = ["wrong-role"]
+
+[[check]]
+name = "/opt/course/cka-q46-allow-fe.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q46-allow-fe.yaml')" -ge 12 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q46"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

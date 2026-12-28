@@ -1,0 +1,91 @@
+id = "kf-cks-allow-metrics-scrape-only-from-monitoring-namespace"
+title = "Allow Metrics Scrape Only from Monitoring Namespace"
+topics = ["cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Security Ticket: NET-114 — Metrics Scrape NetworkPolicy Opens Wrong Port
+
+`NetworkPolicy/allow-metrics-scrape` in namespace `{{namespace}}` restricts metrics scraping to the `monitoring` namespace, but it opens port `8080` instead of the Prometheus metrics port `9090`.
+
+- **Namespace:** `{{namespace}}`
+- **NetworkPolicy:** `allow-metrics-scrape`
+- **Required TCP port:** `9090`
+- **Staged manifest:** `/opt/course/cks-q14-metrics-np.yaml`
+
+**Acceptance criteria:**
+- `NetworkPolicy/allow-metrics-scrape` enforces `Ingress` and opens port `9090` only to namespace `monitoring`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q14-metrics-np.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-metrics-scrape
+  namespace: {{namespace}}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8080
+EOF
+kubectl apply -f /opt/course/cks-q14-metrics-np.yaml
+"""
+solution = '''
+# 1. Inspect current allowed ingress port
+kubectl get networkpolicy allow-metrics-scrape -n {{namespace}} -o jsonpath='{.spec.ingress[0].ports[0].port}{"\n"}'
+
+# 2. Update ingress port to 9090 and re-apply
+sed -i.bak 's/port: 8080/port: 9090/' /opt/course/cks-q14-metrics-np.yaml && rm -f /opt/course/cks-q14-metrics-np.yaml.bak
+kubectl apply -f /opt/course/cks-q14-metrics-np.yaml
+
+# 3. Verify updated NetworkPolicy
+kubectl get networkpolicy allow-metrics-scrape -n {{namespace}} -o jsonpath='{.spec.ingress[0].ports[0].port}{"\n"}''''
+explanation = "**Root cause & fix:** Opening port `8080` exposed the wrong service port while blocking Prometheus scrapes on `9090`. Updating the port to `9090` restores secure monitoring access."
+hints = ["Update `port: 8080` to `port: 9090` in `/opt/course/cks-q14-metrics-np.yaml` and re-apply."]
+
+[params.namespace]
+choice = [
+    "cks-npi-a",
+    "cks-npi-b",
+]
+
+[[check]]
+name = "Enforces Ingress NetworkPolicy"
+points = 4
+kind = "field"
+resource = "networkpolicy/allow-metrics-scrape"
+namespace = "{{namespace}}"
+path = "{.spec.policyTypes}"
+contains = ["Ingress"]
+
+[[check]]
+name = "Allows port 9090"
+points = 3
+kind = "field"
+resource = "networkpolicy/allow-metrics-scrape"
+namespace = "{{namespace}}"
+path = "{.spec.ingress[0].ports[0].port}"
+equals = "9090"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q14"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

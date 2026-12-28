@@ -1,0 +1,192 @@
+id = "cka-morning-rush"
+title = "Ready for the morning rush"
+topics = ["cka/workloads-scheduling/configure-workload-autoscaling"]
+level = "medium"
+minutes = 7
+question = '''
+Every morning at nine the coffee orders come in, and every morning the service is on its knees. It should grow by itself.
+
+In the namespace `{{ns}}` the Deployment `{{app}}` takes the orders.
+
+1. Create the HorizontalPodAutoscaler `{{app}}` for it: at least `{{min}}` and at most `{{max}}` replicas, with an average CPU utilisation of `{{target}}` percent.
+2. The autoscaler must really work: it has to know the current utilisation. Change the Deployment if that is needed; one container should request `50m` CPU.
+3. After a rush, the autoscaler must wait `{{wait}}` seconds before it removes pods.
+
+The first measurement takes about a minute.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: orders
+        image: busybox:1.37
+        command: [sh, -c, "mkdir /www; httpd -f -p 8080 -h /www"]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+'''
+solution = '''
+# A percentage needs something to be a percentage of: the request.
+kubectl -n {{ns}} set resources deployment {{app}} -c orders --requests=cpu=50m
+
+kubectl apply -f - <<'YAML'
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{app}}
+  minReplicas: {{min}}
+  maxReplicas: {{max}}
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: {{target}}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: {{wait}}
+YAML
+'''
+explanation = '''
+Utilisation is a share **of the request**. Without a CPU request there is nothing to compare with: `kubectl get hpa` shows `<unknown>`, and the autoscaler does nothing.
+
+`stabilizationWindowSeconds` keeps it from removing pods in every short pause, only to start them again a minute later.
+
+**At the exam:** `kubectl autoscale` writes most of the object for you, and `behavior` can be added with `kubectl edit`. An `<unknown>` in the first minute is normal. If it stays, look at the requests and at the metrics server.
+'''
+hints = [
+  "`kubectl -n {{ns}} get hpa` shows `<unknown>`? Ask `kubectl describe hpa` why.",
+  "Utilisation is counted in percent of the CPU request. Does the container have one?",
+  "The waiting time is under `spec.behavior.scaleDown.stabilizationWindowSeconds`.",
+]
+
+[params]
+ns = { choice = ["coffee", "bakery", "kiosk"] }
+app = { choice = ["orders", "queue", "till"] }
+min = { choice = ["2", "3"] }
+max = { choice = ["5", "6", "8"] }
+target = { choice = ["60", "70", "75"] }
+wait = { choice = ["60", "120", "180"] }
+
+[[check]]
+name = "The limits are as agreed"
+points = 2
+why = "Compare `minReplicas`, `maxReplicas` and `averageUtilization` with the task."
+kind = "field"
+resource = "hpa/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.minReplicas}-{.spec.maxReplicas} {.spec.metrics[0].resource.target.averageUtilization}"
+equals = "{{min}}-{{max}} {{target}}"
+
+[[check]]
+name = "The autoscaler knows the utilisation"
+points = 4
+why = "Without a CPU request there is no percentage. If you have just set one, wait a minute and check again."
+kind = "field"
+resource = "hpa/{{app}}"
+namespace = "{{ns}}"
+path = "{.status.conditions[?(@.type==\"ScalingActive\")].status}"
+equals = "True"
+
+[[check]]
+name = "The smallest number of pods is ready"
+points = 2
+why = "The autoscaler must point to the Deployment `{{app}}`; then it raises it to `{{min}}` replicas by itself."
+kind = "script"
+run = '''n=$(kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.status.readyReplicas}'); [ "${n:-0}" -ge {{min}} ] && echo enough || echo "${n:-0}"'''
+equals = "enough"
+
+[[check]]
+name = "It does not hurry to remove pods"
+points = 1
+why = "`spec.behavior.scaleDown.stabilizationWindowSeconds` must be `{{wait}}`."
+kind = "field"
+resource = "hpa/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.behavior.scaleDown.stabilizationWindowSeconds}"
+equals = "{{wait}}"
+
+[[doc]]
+label = "Horizontal Pod Autoscaling"
+url = "https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/"
+
+[translation.ru]
+title = "Готовы к утреннему наплыву"
+question = '''
+Каждое утро в девять начинается наплыв заказов на кофе, и каждое утро сервис еле дышит. Пусть он растёт сам.
+
+В пространстве имён `{{ns}}` заказы принимает Deployment `{{app}}`.
+
+1. Создайте для него HorizontalPodAutoscaler `{{app}}`: не меньше `{{min}}` и не больше `{{max}}` реплик, средняя загрузка процессора – `{{target}}` процентов.
+2. Автомасштабирование должно действительно работать, то есть знать текущую загрузку. Если нужно, измените Deployment: контейнер должен запрашивать `50m` процессора.
+3. После наплыва нужно подождать `{{wait}}` секунд, прежде чем убирать поды.
+
+Первое измерение занимает около минуты.
+'''
+explanation = '''
+Загрузка – это доля **от запроса**. Если запрос процессора не задан, сравнивать не с чем: `kubectl get hpa` показывает `<unknown>`, и автомасштабирование бездействует.
+
+`stabilizationWindowSeconds` не даёт убирать поды в каждую короткую паузу, чтобы через минуту запускать их снова.
+
+**На экзамене:** `kubectl autoscale` создаст почти весь объект за вас, а `behavior` можно добавить через `kubectl edit`. `<unknown>` в первую минуту – это нормально. Если он не исчезает, проверьте запросы и сервер метрик.
+'''
+hints = [
+  "`kubectl -n {{ns}} get hpa` показывает `<unknown>`? Причину подскажет `kubectl describe hpa`.",
+  "Загрузка считается в процентах от запроса процессора. А задан ли он у контейнера?",
+  "Время ожидания задаётся в `spec.behavior.scaleDown.stabilizationWindowSeconds`.",
+]
+checks = [
+  ["Границы такие, как договорились", "Сравните `minReplicas`, `maxReplicas` и `averageUtilization` с заданием."],
+  ["Автомасштабирование знает загрузку", "Без запроса процессора проценты считать не от чего. Если вы только что его задали, подождите минуту и проверьте снова."],
+  ["Готово наименьшее число подов", "Автомасштабирование должно ссылаться на Deployment `{{app}}`: тогда оно само поднимет число реплик до `{{min}}`."],
+  ["Поды убираются без спешки", "`spec.behavior.scaleDown.stabilizationWindowSeconds` должно быть `{{wait}}`."],
+]
+
+[translation.uk]
+title = "Готові до ранкового напливу"
+question = """
+Щоранку о дев'ятій починається наплив замовлень на каву, і щоранку сервіс ледве дихає. Нехай він зростає сам.
+
+У просторі імен `{{ns}}` замовлення приймає Deployment `{{app}}`.
+
+1. Створіть для нього HorizontalPodAutoscaler `{{app}}`: не менше `{{min}}` і не більше `{{max}}` реплік, середнє завантаження процесора – `{{target}}` відсотків.
+2. Автомасштабування має справді працювати, тобто знати поточне завантаження. Якщо треба, змініть Deployment: контейнер має запитувати `50m` процесора.
+3. Після напливу слід почекати `{{wait}}` секунд, перш ніж прибирати поди.
+
+Перше вимірювання триває близько хвилини.
+"""
+explanation = """
+Завантаження – це частка **від запиту**. Якщо запит процесора не задано, порівнювати немає з чим: `kubectl get hpa` показує `<unknown>`, і автомасштабування нічого не робить.
+
+`stabilizationWindowSeconds` не дає прибирати поди в кожну коротку паузу, щоб за хвилину запускати їх знову.
+
+**На іспиті:** `kubectl autoscale` створить майже весь об'єкт за вас, а `behavior` можна додати через `kubectl edit`. `<unknown>` у першу хвилину – це нормально. Якщо він не зникає, перевірте запити і сервер метрик.
+"""
+hints = [
+  "`kubectl -n {{ns}} get hpa` показує `<unknown>`? Причину підкаже `kubectl describe hpa`.",
+  "Завантаження рахують у відсотках від запиту процесора. А чи задано його в контейнера?",
+  "Час очікування задають у `spec.behavior.scaleDown.stabilizationWindowSeconds`.",
+]
+checks = [
+  ["Межі такі, як домовлялися", "Порівняйте `minReplicas`, `maxReplicas` і `averageUtilization` із завданням."],
+  ["Автомасштабування знає завантаження", "Без запиту процесора відсотки рахувати немає від чого. Якщо ви щойно його задали, зачекайте хвилину й перевірте знову."],
+  ["Готова найменша кількість подів", "Автомасштабування має посилатися на Deployment `{{app}}`: тоді воно саме підніме кількість реплік до `{{min}}`."],
+  ["Поди прибираються без поспіху", "`spec.behavior.scaleDown.stabilizationWindowSeconds` має бути `{{wait}}`."],
+]

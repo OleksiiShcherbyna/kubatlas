@@ -1,0 +1,63 @@
+id = "kf-cks-generate-trivy-cli-version-policy-report"
+title = "Generate Trivy CLI Version & Policy Report"
+topics = ["cks/supply-chain-security/perform-static-analysis-of-user-workloads-and-container-images"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Supply Chain Ticket: SUP-147 — Record Installed Trivy Scanner Version
+
+Before quarterly compliance sign-off, record the installed Trivy CLI version output in `/opt/course/kf-trivy-{{tag}}.txt`.
+
+- **Output file:** `/opt/course/kf-trivy-{{tag}}.txt`
+
+**Acceptance criteria:**
+- Overwrite `/opt/course/kf-trivy-{{tag}}.txt` with `trivy --version` output containing `Version:`.
+- Remove the `STALE-TRIVY-REPORT` marker."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-trivy-{{tag}}.txt
+# STALE-TRIVY-REPORT
+EOF
+"""
+solution = """
+# 1. Inspect stale report
+cat /opt/course/kf-trivy-{{tag}}.txt
+
+# 2. Capture live Trivy CLI version output
+trivy --version > /opt/course/kf-trivy-{{tag}}.txt
+
+# 3. Verify report contains Version header
+cat /opt/course/kf-trivy-{{tag}}.txt"""
+explanation = "**Root cause & fix:** `/opt/course/kf-trivy-{{tag}}.txt` held a stale placeholder instead of scanner version evidence. Redirecting `trivy --version` captures current tooling provenance for compliance audits."
+hints = ["Run `trivy --version > /opt/course/kf-trivy-{{tag}}.txt`."]
+
+[params.tag]
+prefix = "trv"
+
+[[check]]
+name = "Contains Trivy Version:"
+points = 4
+kind = "file"
+path = "/opt/course/kf-trivy-{{tag}}.txt"
+contains = ["Version:"]
+
+[[check]]
+name = "Stale marker removed"
+points = 1
+kind = "file"
+path = "/opt/course/kf-trivy-{{tag}}.txt"
+lacks = ["STALE-TRIVY-REPORT"]
+
+[[doc]]
+label = "Trivy Docs"
+url = "https://aquasecurity.github.io/trivy/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q47"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

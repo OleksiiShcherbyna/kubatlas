@@ -1,0 +1,50 @@
+id = "kk-falco-json-output-task"
+title = "Enable JSON Logging Format"
+topics = ["cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities"]
+level = "easy"
+minutes = 4
+status = "imported"
+needs = ["falco"]
+question = """
+## Enable JSON Logging Format
+
+To make threat alerts easier to ingest and parse by SIEM platforms, Falco supports emitting log events as raw JSON structures. In this task, you will configure Falco's Helm deployment to enable JSON output.
+
+**Prerequisite:** Ensure the **Falco** add-on is installed from the Add-ons catalog (🧩) before starting this task.
+
+**Your task:**
+
+Update the configuration of the existing Helm release named `falco` in the `falco` namespace to:
+1. Enable JSON logging format (`falco.json_output` set to `true`).
+
+```bash
+# Verify your Helm release user values:
+helm get values falco -n falco
+```"""
+hints = ["""
+**Upgrading Helm release.** Use `helm upgrade` with the `--reuse-values` flag to apply the new values to the existing installation:
+
+```bash
+helm upgrade falco falcosecurity/falco --reuse-values --namespace falco --set falco.json_output=true
+```"""]
+
+[[check]]
+name = "Helm release falco exists in namespace falco"
+points = 1
+kind = "script"
+run = "helm status falco -n falco >/dev/null && echo 'ok' || echo 'fail'"
+equals = "ok"
+
+[[check]]
+name = "JSON output is enabled in Falco's Helm values"
+points = 1
+kind = "script"
+run = """python3 -c 'import json, subprocess; out = subprocess.check_output(["helm", "get", "values", "falco", "-n", "falco", "-o", "json"]); data = json.loads(out); falco_cfg = data.get("falco", {}); print("ok" if falco_cfg.get("json_output") == True else "fail")'"""
+equals = "ok"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "falco-json-output-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

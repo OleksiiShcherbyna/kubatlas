@@ -1,0 +1,91 @@
+id = "kk-emptydir-pod"
+title = "Shared emptyDir Volume Between Containers"
+topics = [
+    "cka/storage/configure-volume-types-access-modes-and-reclaim-policies",
+    "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes",
+]
+level = "easy"
+minutes = 5
+status = "imported"
+question = """
+## Shared emptyDir Volume
+
+An `emptyDir` volume is created when a Pod is assigned to a node and exists as long as the Pod runs. It is ideal for sharing data between containers in the same pod (e.g., sidecar patterns).
+
+**Your task:**
+
+Create a Pod named `shared-data` with two containers:
+1. **writer** (`busybox:1.36`) — writes `hello-kube` to `/shared/message.txt` then sleeps
+2. **reader** (`busybox:1.36`) — reads and prints `/shared/message.txt` then sleeps
+
+Both containers mount an `emptyDir` volume at `/shared`."""
+cleanup = """
+{ kubectl delete pod shared-data --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**emptyDir shared volume manifest.** Define a single volume of type `emptyDir: {}` and mount it in both containers under the same path.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shared-data
+spec:
+  containers:
+  - name: writer
+    image: busybox:1.36
+    command: ["sh","-c","echo hello-kube > /shared/message.txt && sleep 3600"]
+    volumeMounts:
+    - name: shared-vol
+      mountPath: /shared
+  - name: reader
+    image: busybox:1.36
+    command: ["sh","-c","sleep 5 && cat /shared/message.txt && sleep 3600"]
+    volumeMounts:
+    - name: shared-vol
+      mountPath: /shared
+  volumes:
+  - name: shared-vol
+    emptyDir: {}
+EOF
+```"""]
+
+[[check]]
+name = "Pod 'shared-data' exists"
+points = 1
+kind = "field"
+resource = "pod/shared-data"
+path = "{.metadata.name}"
+equals = "shared-data"
+
+[[check]]
+name = "Pod has 2 containers"
+points = 1
+kind = "field"
+resource = "pod/shared-data"
+path = '{range .spec.containers[*]}{.name}{"\n"}{end}'
+contains = ["writer"]
+
+[[check]]
+name = "Volume type is emptyDir"
+points = 1
+kind = "field"
+resource = "pod/shared-data"
+path = "{.spec.volumes[0].emptyDir}"
+contains = ["{}"]
+
+[[check]]
+name = "Writer container mounts the shared volume"
+points = 1
+kind = "field"
+resource = "pod/shared-data"
+path = "{.spec.containers[0].volumeMounts[0].mountPath}"
+equals = "/shared"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "emptydir-pod"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,50 @@
+id = "kk-deployment-rollback"
+title = "Rolling Back a Deployment"
+topics = [
+    "cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks",
+    "ckad/application-deployment/understand-deployments-and-how-to-perform-rolling-updates",
+]
+level = "easy"
+minutes = 5
+status = "imported"
+question = """
+## Rolling Back a Deployment
+
+A deployment `api-server` was mistakenly updated to a broken image. Your task is to roll it back to the previous working revision.
+
+**Your task:**
+
+Roll back the `api-server` deployment to its previous revision.
+
+> 💡 Tip: Check `kubectl rollout --help` for subcommands that deal with revision history."""
+setup = """
+{ kubectl create deployment api-server --image=nginx:1.24 --replicas=2 2>/dev/null || true
+} || true
+{ kubectl rollout status deployment/api-server --timeout=60s
+} || true
+{ kubectl set image deployment/api-server nginx=nginx:broken-image
+} || true"""
+cleanup = """
+{ kubectl delete deployment api-server --ignore-not-found
+} || true"""
+hints = ["""
+**Undo a rollout.** `kubectl rollout undo deployment/<name>` reverts to the previous revision. Use `--to-revision=N` to go to a specific revision number.
+
+```bash
+kubectl rollout undo deployment/api-server
+```"""]
+
+[[check]]
+name = "Deployment 'api-server' image rolled back to nginx:1.24"
+points = 1
+kind = "field"
+resource = "deployment/api-server"
+path = "{.spec.template.spec.containers[0].image}"
+equals = "nginx:1.24"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "deployment-rollback"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

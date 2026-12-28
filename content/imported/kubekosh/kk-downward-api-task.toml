@@ -1,0 +1,99 @@
+id = "kk-downward-api-task"
+title = "Exposing Pod Metadata via the Downward API"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+## Exposing Pod Metadata via the Downward API
+
+The **Downward API** lets a container access information **about itself** — its own name, namespace, labels, resource limits — without querying the Kubernetes API. This is useful for self-identifying logging agents, admission webhooks, and sidecar proxies.
+
+Two delivery mechanisms:
+- **Environment variables** — using `fieldRef` or `resourceFieldRef`
+- **Files** — using a `downwardAPI` volume
+
+**Your task:**
+
+Create a Pod named `self-aware` using `busybox:1.36` with command `sleep 3600` that exposes the following as **environment variables**:
+
+| Env Var Name | Source |
+|---|---|
+| `MY_POD_NAME` | `metadata.name` |
+| `MY_POD_NAMESPACE` | `metadata.namespace` |
+| `MY_POD_IP` | `status.podIP` |
+
+```bash
+# Verify:
+kubectl exec self-aware -- env | grep MY_POD
+```"""
+cleanup = """
+{ kubectl delete pod self-aware --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Using fieldRef in env vars.** Use env[].valueFrom.fieldRef.fieldPath to reference a pod's own metadata field.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: self-aware
+spec:
+  containers:
+  - name: app
+    image: busybox:1.36
+    command: ["sleep", "3600"]
+    env:
+    - name: MY_POD_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
+    - name: MY_POD_NAMESPACE
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.namespace
+    - name: MY_POD_IP
+      valueFrom:
+        fieldRef:
+          fieldPath: status.podIP
+EOF
+```"""]
+
+[[check]]
+name = "Pod 'self-aware' is Running"
+points = 1
+kind = "field"
+resource = "pod/self-aware"
+path = "{.status.phase}"
+equals = "Running"
+
+[[check]]
+name = "MY_POD_NAME env var uses fieldRef metadata.name"
+points = 1
+kind = "field"
+resource = "pod/self-aware"
+path = '{.spec.containers[0].env[?(@.name=="MY_POD_NAME")].valueFrom.fieldRef.fieldPath}'
+equals = "metadata.name"
+
+[[check]]
+name = "MY_POD_NAMESPACE env var uses fieldRef metadata.namespace"
+points = 1
+kind = "field"
+resource = "pod/self-aware"
+path = '{.spec.containers[0].env[?(@.name=="MY_POD_NAMESPACE")].valueFrom.fieldRef.fieldPath}'
+equals = "metadata.namespace"
+
+[[check]]
+name = "MY_POD_NAME resolves to 'self-aware' inside the container"
+points = 1
+kind = "script"
+run = "kubectl exec self-aware -- sh -c 'echo $MY_POD_NAME' 2>/dev/null"
+equals = "self-aware"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "downward-api-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

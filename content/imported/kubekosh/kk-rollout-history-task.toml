@@ -1,0 +1,79 @@
+id = "kk-rollout-history-task"
+title = "Rollout History and Targeted Rollback"
+topics = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+## Rollout History and Targeted Rollback
+
+Every `kubectl set image` or `kubectl apply` on a Deployment creates a new **revision**. You can inspect history and roll back to any specific revision — critical when a rollback must skip intermediate bad versions.
+
+**Your task:**
+
+A Deployment named `versioned-app` has been updated through three image versions. It is now running a broken image.
+
+1. Inspect the rollout history: `kubectl rollout history deployment/versioned-app`
+2. Examine revision 2 in detail to confirm it used `nginx:1.24`
+3. Roll back **specifically to revision 2** (not just the previous revision)
+
+```bash
+# View all revisions:
+kubectl rollout history deployment/versioned-app
+
+# Inspect a specific revision:
+kubectl rollout history deployment/versioned-app --revision=2
+
+# Roll back to a specific revision:
+kubectl rollout undo deployment/versioned-app --to-revision=2
+```"""
+setup = """
+{ kubectl create deployment versioned-app --image=nginx:1.23 2>/dev/null || true
+} || true
+{ kubectl rollout status deployment/versioned-app --timeout=60s
+} || true
+{ kubectl set image deployment/versioned-app nginx=nginx:1.24
+} || true
+{ kubectl rollout status deployment/versioned-app --timeout=60s
+} || true
+{ kubectl set image deployment/versioned-app nginx=nginx:invalid-broken-99
+} || true"""
+cleanup = """
+{ kubectl delete deployment versioned-app --ignore-not-found
+} || true"""
+hints = [
+    """
+**View rollout history.** kubectl rollout history shows all recorded revisions. Each image change creates a new revision.
+
+```bash
+kubectl rollout history deployment/versioned-app
+```""",
+    """
+**Roll back to a specific revision.** Use --to-revision=N to target a specific revision rather than just the last one.
+
+```bash
+kubectl rollout undo deployment/versioned-app --to-revision=2
+```""",
+]
+
+[[check]]
+name = "Deployment image is rolled back to nginx:1.24"
+points = 1
+kind = "field"
+resource = "deployment/versioned-app"
+path = "{.spec.template.spec.containers[0].image}"
+equals = "nginx:1.24"
+
+[[check]]
+name = "Deployment has at least 1 ready replica"
+points = 1
+kind = "script"
+run = "kubectl get deployment versioned-app -o jsonpath='{.status.readyReplicas}' 2>/dev/null | grep -v '^$' || echo 0"
+lacks = ["0"]
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "rollout-history-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

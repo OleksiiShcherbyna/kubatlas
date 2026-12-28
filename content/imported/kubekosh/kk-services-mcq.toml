@@ -1,0 +1,42 @@
+id = "kk-services-mcq"
+title = "Kubernetes Service Types"
+topics = [
+    "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints",
+    "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services",
+]
+level = "easy"
+minutes = 2
+status = "imported"
+question = """
+## Choose the Right Service Type
+
+You have a microservice running inside the cluster that needs to be reachable **from the internet** (external traffic). The cluster is hosted on a cloud provider (AWS/GCP/Azure).
+
+Which **Service type** should you use?"""
+explanation = "`LoadBalancer` is the right choice for production external traffic on cloud-hosted clusters. It provisions a cloud provider load balancer (like an AWS ALB or GCP L4 LB) and assigns an external IP. `NodePort` works in theory but requires knowing node IPs and is not production-grade. `ClusterIP` is internal-only. `ExternalName` is for mapping services to external DNS names."
+hints = ["""
+**Recall Service types.** There are 4 service types: ClusterIP (internal), NodePort (node-level), LoadBalancer (cloud LB), ExternalName (DNS alias). Each builds on the previous in terms of exposure level.
+
+```bash
+kubectl explain service.spec.type
+```"""]
+
+[[choice]]
+text = "ClusterIP — the default service type, only reachable within the cluster"
+
+[[choice]]
+text = "NodePort — opens a port on every node, accessible from outside if the node IP is reachable"
+
+[[choice]]
+text = "LoadBalancer — provisions a cloud load balancer and assigns an external IP automatically"
+correct = true
+
+[[choice]]
+text = "ExternalName — maps the service to a DNS name, not suitable for external ingress"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "services-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,164 @@
+id = "kk-gateway-api-header-modifier-task"
+title = "Request Header Modification"
+topics = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "medium"
+minutes = 5
+status = "imported"
+needs = ["gateway-api"]
+question = """
+## Request Header Modification
+
+Gateway API defines standard HTTP filters to modify requests or responses without needing custom ingress annotations. The `RequestHeaderModifier` filter allows adding, setting, or removing headers before forwarding the request to the backend service.
+
+**Your task:**
+
+Create an `HTTPRoute` named `headers-route` in the `gateway-lab` namespace that satisfies the following conditions:
+- Attaches to the parent Gateway `external-gateway` in the `gateway-lab` namespace.
+- Matches incoming traffic with path prefix `/headers`.
+- Applies a `RequestHeaderModifier` filter to set or add the HTTP header `X-Gateway-Route` with the value `external-route`.
+- Routes the modified traffic to the backend service `headers-service` on port `80`.
+
+```bash
+# Verify your progress:
+kubectl get httproute headers-route -n gateway-lab -o yaml
+```"""
+setup = """
+{ kubectl apply --server-side --force-conflicts -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml
+} || true
+{ kubectl create namespace gateway-lab 2>/dev/null || true
+} || true
+{ kubectl apply -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: shared-gateway-class
+spec:
+  controllerName: example.com/gateway-controller
+EOF
+} || true
+{ kubectl apply -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: external-gateway
+  namespace: gateway-lab
+spec:
+  gatewayClassName: shared-gateway-class
+  listeners:
+  - name: http-listener
+    port: 80
+    protocol: HTTP
+    allowedRoutes:
+      namespaces:
+        from: Same
+EOF
+} || true
+{ kubectl delete httproute headers-route -n gateway-lab --ignore-not-found
+} || true
+{ kubectl create deployment headers-service --image=nginx:alpine -n gateway-lab 2>/dev/null || true
+} || true
+{ kubectl expose deployment headers-service --port=80 -n gateway-lab 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete httproute headers-route -n gateway-lab --ignore-not-found
+} || true
+{ kubectl delete service headers-service -n gateway-lab --ignore-not-found
+} || true
+{ kubectl delete deployment headers-service -n gateway-lab --ignore-not-found
+} || true
+{ kubectl delete gateway external-gateway -n gateway-lab --ignore-not-found
+} || true
+{ kubectl delete gatewayclass shared-gateway-class --ignore-not-found
+} || true
+{ kubectl delete namespace gateway-lab --ignore-not-found
+} || true"""
+hints = ["""
+**HTTPRoute with filters.** In HTTPRoute, filters can be defined under spec.rules[].filters. Use a filter with type: RequestHeaderModifier and configure the requestHeaderModifier block with set (or add).
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: headers-route
+  namespace: gateway-lab
+spec:
+  parentRefs:
+  - name: external-gateway
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /headers
+    filters:
+    - type: RequestHeaderModifier
+      requestHeaderModifier:
+        set:
+        - name: X-Gateway-Route
+          value: external-route
+    backendRefs:
+    - name: headers-service
+      port: 80
+EOF
+```"""]
+
+[[check]]
+name = "HTTPRoute headers-route exists"
+points = 1
+kind = "field"
+resource = "httproute/headers-route"
+namespace = "gateway-lab"
+path = "{.metadata.name}"
+equals = "headers-route"
+
+[[check]]
+name = "Match path value is /headers"
+points = 1
+kind = "field"
+resource = "httproute/headers-route"
+namespace = "gateway-lab"
+path = "{.spec.rules[0].matches[0].path.value}"
+equals = "/headers"
+
+[[check]]
+name = "Filter type is RequestHeaderModifier"
+points = 1
+kind = "field"
+resource = "httproute/headers-route"
+namespace = "gateway-lab"
+path = "{.spec.rules[0].filters[0].type}"
+equals = "RequestHeaderModifier"
+
+[[check]]
+name = "Filter sets/adds the X-Gateway-Route header"
+points = 1
+kind = "field"
+resource = "httproute/headers-route"
+namespace = "gateway-lab"
+path = "{.spec.rules[0].filters[0].requestHeaderModifier}"
+contains = ["X-Gateway-Route"]
+
+[[check]]
+name = "Filter sets/adds the header value to external-route"
+points = 1
+kind = "field"
+resource = "httproute/headers-route"
+namespace = "gateway-lab"
+path = "{.spec.rules[0].filters[0].requestHeaderModifier}"
+contains = ["external-route"]
+
+[[check]]
+name = "Backend service is headers-service on port 80"
+points = 1
+kind = "field"
+resource = "httproute/headers-route"
+namespace = "gateway-lab"
+path = "{.spec.rules[0].backendRefs[0].name}"
+equals = "headers-service"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "gateway-api-header-modifier-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

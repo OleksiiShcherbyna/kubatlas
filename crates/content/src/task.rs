@@ -1,0 +1,506 @@
+//! One task: what is asked, how the cluster is prepared, how it is solved and checked.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Param, Values, fill};
+
+/// A task or a question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    /// The same as the name of its file.
+    pub id: String,
+    /// A few words.
+    pub title: String,
+    /// Paths in the curriculum: `cka/storage/…`. The first is the main one.
+    pub topics: Vec<String>,
+    /// How hard it is.
+    pub level: Level,
+    /// The time it should take at the exam.
+    pub minutes: u32,
+    /// How far the work on it has come.
+    #[serde(default, skip_serializing_if = "Status::is_ready")]
+    pub status: Status,
+    /// What the cluster needs beyond a plain one: `istio`, `falco`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// What is asked, in Markdown.
+    pub question: String,
+    /// Prepares the cluster (bash).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub setup: String,
+    /// Undoes what a reset of the cluster does not: changes to nodes and files.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cleanup: String,
+    /// Solves it (bash). It is run by `verify`, so it is known to work.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub solution: String,
+    /// Why it is solved that way, in Markdown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub explanation: String,
+    /// From a nudge to nearly the answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hints: Vec<String>,
+    /// Answers to choose from. Empty for a task.
+    #[serde(default, rename = "choice", skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
+    /// Values that change with every attempt.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, Param>,
+    /// What has to be true at the end.
+    #[serde(default, rename = "check", skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<Check>,
+    /// Pages allowed at the exam.
+    #[serde(default, rename = "doc", skip_serializing_if = "Vec::is_empty")]
+    pub docs: Vec<Doc>,
+    /// Whose work it is based on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    /// The same words in other languages, by language code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub translation: BTreeMap<String, Translation>,
+}
+
+/// How far the work on a task has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Written or rewritten for Kubatlas.
+    #[default]
+    Ready,
+    /// Taken over by the importer, waiting to be rewritten. Never drawn for an exam.
+    Imported,
+}
+
+impl Status {
+    fn is_ready(&self) -> bool {
+        *self == Self::Ready
+    }
+}
+
+/// How hard a task is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    /// One step.
+    Easy,
+    /// As at the exam.
+    Medium,
+    /// Several things to find out first.
+    Hard,
+}
+
+/// A task is worked on in the terminal, a question is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Work in the terminal.
+    Task,
+    /// Multiple choice.
+    Question,
+}
+
+/// One answer of a question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    /// The answer.
+    pub text: String,
+    /// It is a right one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub correct: bool,
+}
+
+/// A page of the documentation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Doc {
+    /// What it is about.
+    pub label: String,
+    /// Where it is.
+    pub url: String,
+}
+
+/// Whose work a task is based on: the licences ask to say so, and it is right to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    /// `kube-forge`.
+    pub project: String,
+    /// Where it is.
+    pub url: String,
+    /// Which task of that project.
+    pub id: String,
+    /// `Apache-2.0`.
+    pub license: String,
+    /// What was changed.
+    pub changes: String,
+}
+
+/// The words of a task in another language.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Translation {
+    /// A few words.
+    pub title: String,
+    /// What is asked.
+    pub question: String,
+    /// Why it is solved that way.
+    #[serde(default)]
+    pub explanation: String,
+    /// In the order of the original.
+    #[serde(default)]
+    pub hints: Vec<String>,
+    /// The name of each check and why it matters, in the order of the original.
+    #[serde(default)]
+    pub checks: Vec<(String, String)>,
+}
+
+/// The language a task is shown in. The exam itself is held in English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    /// As at the exam.
+    #[serde(rename = "en")]
+    English,
+    /// Russian.
+    #[serde(rename = "ru")]
+    Russian,
+    /// Ukrainian.
+    #[serde(rename = "uk")]
+    Ukrainian,
+}
+
+impl Language {
+    /// In the order they are offered.
+    pub const ALL: [Self; 3] = [Self::English, Self::Ukrainian, Self::Russian];
+
+    /// `ru`.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Russian => "ru",
+            Self::Ukrainian => "uk",
+        }
+    }
+}
+
+/// One thing that has to be true at the end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Check {
+    /// What is looked at, in words the learner sees.
+    pub name: String,
+    /// What it is worth.
+    pub points: u32,
+    /// Shown when it fails: what it means and where to look.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why: String,
+    /// How it is looked at.
+    #[serde(flatten)]
+    pub rule: Rule,
+}
+
+/// How a check looks at the cluster.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Rule {
+    /// The object is there (or, with `absent`, is not).
+    Exists {
+        /// `deployment/web`.
+        resource: String,
+        /// Its namespace.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        namespace: String,
+        /// It must not be there.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        absent: bool,
+    },
+    /// A field of an object has a value.
+    Field {
+        /// `deployment/web`.
+        resource: String,
+        /// Its namespace.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        namespace: String,
+        /// A JSONPath as `kubectl` takes it: `{.spec.replicas}`.
+        path: String,
+        /// What the value must be.
+        #[serde(flatten)]
+        expect: Matcher,
+    },
+    /// All replicas run the current version and are ready.
+    Ready {
+        /// `deployment/web`.
+        resource: String,
+        /// Its namespace.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        namespace: String,
+        /// Exactly this many.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        replicas: String,
+    },
+    /// Someone may (or may not) do something.
+    Access {
+        /// `system:serviceaccount:shop:deployer`.
+        who: String,
+        /// `list`.
+        verb: String,
+        /// `pods`.
+        resource: String,
+        /// Where; empty for the whole cluster.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        namespace: String,
+        /// Whether it should be allowed.
+        allowed: bool,
+    },
+    /// A service answers over HTTP.
+    Http {
+        /// The service.
+        service: String,
+        /// Its namespace.
+        namespace: String,
+        /// The port of the service.
+        port: String,
+        /// The path asked for.
+        #[serde(default = "root", skip_serializing_if = "is_root")]
+        path: String,
+        /// What the answer must contain.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        contains: String,
+    },
+    /// One pod can (or cannot) reach another place: a network policy at work.
+    Traffic {
+        /// The pod it goes out from; it needs `nc` or `wget`, which busybox has.
+        from: String,
+        /// The namespace of that pod.
+        namespace: String,
+        /// Host name or address.
+        host: String,
+        /// Port.
+        port: String,
+        /// Whether it should get through.
+        allowed: bool,
+    },
+    /// Something in a file on the node.
+    File {
+        /// Where the file is.
+        path: String,
+        /// What it must be like.
+        #[serde(flatten)]
+        expect: Matcher,
+    },
+    /// Anything else: what a script prints.
+    Script {
+        /// Bash, run as root on the control plane node.
+        run: String,
+        /// What it must print.
+        #[serde(flatten)]
+        expect: Matcher,
+    },
+}
+
+fn root() -> String {
+    "/".into()
+}
+
+fn is_root(path: &String) -> bool {
+    path == "/"
+}
+
+/// What a value must be. Everything given has to hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Matcher {
+    /// Exactly this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equals: Option<String>,
+    /// Anything but this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not: Option<String>,
+    /// All of these somewhere in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contains: Vec<String>,
+    /// None of these in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lacks: Vec<String>,
+}
+
+impl Matcher {
+    /// Nothing is asked for: such a check would always pass.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.equals.is_none()
+            && self.not.is_none()
+            && self.contains.is_empty()
+            && self.lacks.is_empty()
+    }
+
+    /// Whether `value` fits.
+    #[must_use]
+    pub fn fits(&self, value: &str) -> bool {
+        self.equals.as_ref().is_none_or(|w| value == w)
+            && self.not.as_ref().is_none_or(|w| value != w)
+            && self.contains.iter().all(|w| value.contains(w.as_str()))
+            && !self.lacks.iter().any(|w| value.contains(w.as_str()))
+    }
+
+    /// In words: `"3"`, `not "x"`, `… "a" …`.
+    #[must_use]
+    pub fn wanted(&self) -> String {
+        let mut parts = Vec::new();
+        parts.extend(self.equals.iter().map(|w| format!("{w:?}")));
+        parts.extend(self.not.iter().map(|w| format!("not {w:?}")));
+        parts.extend(self.contains.iter().map(|w| format!("contains {w:?}")));
+        parts.extend(self.lacks.iter().map(|w| format!("without {w:?}")));
+        parts.join(", ")
+    }
+
+    fn fill(&mut self, values: &Values) {
+        for text in self
+            .equals
+            .iter_mut()
+            .chain(&mut self.not)
+            .chain(&mut self.contains)
+            .chain(&mut self.lacks)
+        {
+            *text = fill(text, values);
+        }
+    }
+}
+
+impl Task {
+    /// Task or question.
+    #[must_use]
+    pub fn kind(&self) -> Kind {
+        if self.choices.is_empty() {
+            Kind::Task
+        } else {
+            Kind::Question
+        }
+    }
+
+    /// What it is worth.
+    #[must_use]
+    pub fn points(&self) -> u32 {
+        match self.kind() {
+            Kind::Task => self.checks.iter().map(|c| c.points).sum(),
+            Kind::Question => 1,
+        }
+    }
+
+    /// The exams it prepares for.
+    pub fn exams(&self) -> impl Iterator<Item = &str> {
+        self.topics.iter().filter_map(|t| t.split('/').next())
+    }
+
+    /// The task with the values of one attempt in place.
+    #[must_use]
+    pub fn with(&self, values: &Values) -> Self {
+        let mut task = self.clone();
+        for text in [
+            &mut task.title,
+            &mut task.question,
+            &mut task.setup,
+            &mut task.cleanup,
+            &mut task.solution,
+            &mut task.explanation,
+        ]
+        .into_iter()
+        .chain(&mut task.hints)
+        {
+            *text = fill(text, values);
+        }
+        for t in task.translation.values_mut() {
+            for text in [&mut t.title, &mut t.question, &mut t.explanation]
+                .into_iter()
+                .chain(&mut t.hints)
+                .chain(t.checks.iter_mut().flat_map(|(name, why)| [name, why]))
+            {
+                *text = fill(text, values);
+            }
+        }
+        for check in &mut task.checks {
+            check.name = fill(&check.name, values);
+            check.why = fill(&check.why, values);
+            check.rule.fill(values);
+        }
+        task
+    }
+
+    /// The words of the task in a language, or in English where it is missing.
+    #[must_use]
+    pub fn words(&self, language: Language) -> Translation {
+        self.translation
+            .get(language.code())
+            .cloned()
+            .unwrap_or_else(|| Translation {
+                title: self.title.clone(),
+                question: self.question.clone(),
+                explanation: self.explanation.clone(),
+                hints: self.hints.clone(),
+                checks: self
+                    .checks
+                    .iter()
+                    .map(|c| (c.name.clone(), c.why.clone()))
+                    .collect(),
+            })
+    }
+}
+
+impl Rule {
+    fn fill(&mut self, values: &Values) {
+        let texts: Vec<&mut String> = match self {
+            Self::Exists {
+                resource,
+                namespace,
+                ..
+            } => vec![resource, namespace],
+            Self::Field {
+                resource,
+                namespace,
+                path,
+                expect,
+            } => {
+                expect.fill(values);
+                vec![resource, namespace, path]
+            }
+            Self::Ready {
+                resource,
+                namespace,
+                replicas,
+            } => vec![resource, namespace, replicas],
+            Self::Access {
+                who,
+                verb,
+                resource,
+                namespace,
+                ..
+            } => vec![who, verb, resource, namespace],
+            Self::Http {
+                service,
+                namespace,
+                port,
+                path,
+                contains,
+            } => vec![service, namespace, port, path, contains],
+            Self::Traffic {
+                from,
+                namespace,
+                host,
+                port,
+                ..
+            } => vec![from, namespace, host, port],
+            Self::File { path, expect } => {
+                expect.fill(values);
+                vec![path]
+            }
+            Self::Script { run, expect } => {
+                expect.fill(values);
+                vec![run]
+            }
+        };
+        for text in texts {
+            *text = fill(text, values);
+        }
+    }
+}

@@ -1,0 +1,60 @@
+id = "kk-cks-rbac-clusterrole"
+title = "Cluster-Level RBAC"
+topics = ["cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+## Cluster Roles and Bindings
+
+Some resources, like Nodes, are cluster-scoped and cannot be accessed using normal Roles and RoleBindings.
+
+**Your task:**
+
+1. Create a ServiceAccount named `monitor-sa` in the `monitoring` namespace.
+2. Create a ClusterRole named `node-viewer` that grants `get`, `list`, and `watch` permissions on `nodes`.
+3. Create a ClusterRoleBinding named `monitor-node-binding` to bind the ClusterRole to the ServiceAccount.
+
+```bash
+# Verify your permissions:
+kubectl auth can-i list nodes --as=system:serviceaccount:monitoring:monitor-sa
+```"""
+setup = """
+{ kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+} || true"""
+cleanup = """
+{ kubectl delete sa monitor-sa -n monitoring --ignore-not-found
+} || true
+{ kubectl delete clusterrole node-viewer --ignore-not-found
+} || true
+{ kubectl delete clusterrolebinding monitor-node-binding --ignore-not-found
+} || true"""
+hints = ["""
+**Imperative Commands.** Create the SA, then the ClusterRole, then the ClusterRoleBinding.
+
+```bash
+kubectl create sa monitor-sa -n monitoring && kubectl create clusterrole node-viewer --verb=get,list,watch --resource=nodes && kubectl create clusterrolebinding monitor-node-binding --clusterrole=node-viewer --serviceaccount=monitoring:monitor-sa
+```"""]
+
+[[check]]
+name = "monitor-sa exists in monitoring namespace"
+points = 1
+kind = "field"
+resource = "sa/monitor-sa"
+namespace = "monitoring"
+path = "{.metadata.name}"
+equals = "monitor-sa"
+
+[[check]]
+name = "ServiceAccount can list nodes"
+points = 1
+kind = "script"
+run = "kubectl auth can-i list nodes --as=system:serviceaccount:monitoring:monitor-sa"
+equals = "yes"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-rbac-clusterrole"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

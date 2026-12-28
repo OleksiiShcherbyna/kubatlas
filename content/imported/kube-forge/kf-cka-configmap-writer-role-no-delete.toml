@@ -1,0 +1,104 @@
+id = "kf-cka-configmap-writer-role-no-delete"
+title = "ConfigMap Writer Role (No Delete)"
+topics = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Audit Finding: RBAC-231 — ConfigMap Writer Role Allows Deletion
+
+Automation ServiceAccount `{{sa}}` in namespace `{{namespace}}` needs to create and update ConfigMaps, but must never be allowed to delete them.
+
+- **Namespace:** `{{namespace}}`
+- **ServiceAccount / Role:** `{{sa}}` / `{{sa}}-role`
+- **Staged manifest:** `/opt/course/cka-q31-cm-rbac.yaml`
+
+**Acceptance criteria:**
+- `{{sa}}` can `create` `configmaps` in `{{namespace}}`.
+- `{{sa}}` is **denied** `delete` on `configmaps` in `{{namespace}}`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+kubectl create serviceaccount {{sa}} -n {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q31-cm-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{sa}}-role
+  namespace: {{namespace}}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{sa}}-binding
+  namespace: {{namespace}}
+subjects:
+  - kind: ServiceAccount
+    name: {{sa}}
+    namespace: {{namespace}}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{sa}}-role
+EOF
+kubectl apply -f /opt/course/cka-q31-cm-rbac.yaml
+"""
+solution = """
+# 1. Confirm current excessive verb
+kubectl auth can-i delete configmaps -n {{namespace}} --as=system:serviceaccount:{{namespace}}:{{sa}} || true
+
+# 2. Remove delete from the Role manifest and re-apply
+sed -i.bak 's/, "delete"//' /opt/course/cka-q31-cm-rbac.yaml && rm -f /opt/course/cka-q31-cm-rbac.yaml.bak
+kubectl apply -f /opt/course/cka-q31-cm-rbac.yaml
+
+# 3. Verify create allowed and delete denied
+kubectl auth can-i create configmaps -n {{namespace}} --as=system:serviceaccount:{{namespace}}:{{sa}}
+kubectl auth can-i delete configmaps -n {{namespace}} --as=system:serviceaccount:{{namespace}}:{{sa}} || true"""
+explanation = "**Root cause & fix:** `Role/{{sa}}-role` granted `delete` alongside `create` and `update` on `configmaps`. Removing `delete` in `/opt/course/cka-q31-cm-rbac.yaml` and re-applying prevents accidental deletion of shared configuration."
+hints = ["Inspect `Role/{{sa}}-role` in `{{namespace}}` and remove `delete` from its `verbs` list."]
+
+[params.namespace]
+choice = [
+    "ca-cm-a",
+    "ca-cm-b",
+]
+
+[params.sa]
+prefix = "cfg-writer"
+
+[[check]]
+name = "Can create configmaps"
+points = 4
+kind = "access"
+who = "system:serviceaccount:{{namespace}}:{{sa}}"
+verb = "create"
+resource = "configmaps"
+namespace = "{{namespace}}"
+allowed = true
+
+[[check]]
+name = "Cannot delete configmaps"
+points = 3
+kind = "access"
+who = "system:serviceaccount:{{namespace}}:{{sa}}"
+verb = "delete"
+resource = "configmaps"
+namespace = "{{namespace}}"
+allowed = false
+
+[[doc]]
+label = "RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q31"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

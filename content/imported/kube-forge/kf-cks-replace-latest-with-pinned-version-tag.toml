@@ -1,0 +1,97 @@
+id = "kf-cks-replace-latest-with-pinned-version-tag"
+title = "Replace :latest with Pinned Version Tag"
+topics = ["cks/supply-chain-security/secure-your-supply-chain"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Supply Chain Ticket: SUP-145 — Pin Pod Image Away from `:latest`
+
+`Pod/{{pod}}` in namespace `{{namespace}}` uses the mutable tag `busybox:latest`. Pin it to `busybox:1.37`.
+
+- **Namespace / Pod:** `{{namespace}}` / `{{pod}}`
+- **Target image:** `busybox:1.37`
+- **Staged manifest:** `/opt/course/cks-q45-tag.yaml`
+
+**Acceptance criteria:**
+- `Pod/{{pod}}` runs `busybox:1.37` and `:latest` is removed from `/opt/course/cks-q45-tag.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q45-tag.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+spec:
+  containers:
+    - name: app
+      image: busybox:latest
+      command: ["sh", "-c", "sleep 3600"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cks-q45-tag.yaml
+"""
+solution = '''
+# 1. Inspect current mutable tag
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].image}{"\n"}'
+
+# 2. Pin to busybox:1.37 in manifest and live pod
+sed -i.bak 's/busybox:latest/busybox:1.37/' /opt/course/cks-q45-tag.yaml && rm -f /opt/course/cks-q45-tag.yaml.bak
+kubectl set image pod/{{pod}} app=busybox:1.37 -n {{namespace}}
+
+# 3. Verify pinned tag
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].image}{"\n"}''''
+explanation = "**Root cause & fix:** Running `busybox:latest` breaks reproducibility and enables silent upstream drift. Pinning to `busybox:1.37` locks the workload to an audited version."
+hints = ["Update the image in `/opt/course/cks-q45-tag.yaml` and run `kubectl set image`."]
+
+[params.namespace]
+choice = [
+    "cks-tag-a",
+    "cks-tag-b",
+]
+
+[params.pod]
+prefix = "tag-pod"
+
+[[check]]
+name = "Image pinned to busybox:1.37"
+points = 5
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].image}"
+equals = "busybox:1.37"
+
+[[check]]
+name = ":latest removed from manifest"
+points = 1
+kind = "file"
+path = "/opt/course/cks-q45-tag.yaml"
+lacks = ["busybox:latest"]
+
+[[check]]
+name = "/opt/course/cks-q45-tag.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cks-q45-tag.yaml')" -ge 12 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Trivy Docs"
+url = "https://aquasecurity.github.io/trivy/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q45"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

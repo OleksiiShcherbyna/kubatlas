@@ -1,0 +1,265 @@
+//! A practice exam: which tasks, how long, what score.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use kubatlas_content::{Exam, ExamKind, Kind, Library, Seed, Status, Task};
+use serde::{Deserialize, Serialize};
+
+/// Draws the tasks of a practice exam: the same seed gives the same exam, and the domains get as
+/// many tasks as their official weights ask for. Fewer come back when a domain has too few.
+#[must_use]
+pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task> {
+    let wanted = match exam.kind {
+        ExamKind::Tasks => Kind::Task,
+        ExamKind::Questions => Kind::Question,
+    };
+    let mut pools: Vec<Vec<&Task>> = exam
+        .domains
+        .iter()
+        .map(|domain| {
+            let place = format!("{}/{}/", exam.id, domain.id);
+            let mut pool: Vec<&Task> = library
+                .tasks
+                .iter()
+                .filter(|t| {
+                    t.status == Status::Ready
+                        && t.kind() == wanted
+                        && t.needs.is_empty()
+                        && t.topics.iter().any(|topic| topic.starts_with(&place))
+                })
+                .collect();
+            pool.sort_by_key(|t| (seed.number(&t.id), &t.id));
+            pool
+        })
+        .collect();
+    let weights: Vec<u32> = exam.domains.iter().map(|d| d.weight).collect();
+    let mut drawn: Vec<&Task> = Vec::new();
+    for (pool, count) in pools.iter_mut().zip(shares(&weights, exam.length)) {
+        // A task can stand under two domains; it is asked only once.
+        pool.retain(|t| !drawn.iter().any(|d| d.id == t.id));
+        drawn.extend(pool.iter().take(count));
+    }
+    drawn.sort_by_key(|t| (seed.number(&format!("order/{}", t.id)), &t.id));
+    drawn
+}
+
+/// Splits `total` by weight without losing any to rounding: the largest remainders get the rest.
+fn shares(weights: &[u32], total: usize) -> Vec<usize> {
+    let sum: usize = weights.iter().map(|w| *w as usize).sum::<usize>().max(1);
+    let mut out: Vec<usize> = weights.iter().map(|w| *w as usize * total / sum).collect();
+    let mut order: Vec<usize> = (0..weights.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(weights[i] as usize * total % sum), i));
+    let left = total - out.iter().sum::<usize>();
+    for &i in order.iter().take(left) {
+        out[i] += 1;
+    }
+    out
+}
+
+/// The clock of an exam. It is told the time rather than asking for it, so it can be tested and
+/// a computer that slept does not stop it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clock {
+    /// Seconds since 1970 when it began.
+    pub started: u64,
+    /// How long it lasts.
+    pub seconds: u64,
+}
+
+impl Clock {
+    /// What is left.
+    #[must_use]
+    pub fn left(&self, now: u64) -> Duration {
+        Duration::from_secs(
+            (self.started + self.seconds)
+                .saturating_sub(now)
+                .min(self.seconds),
+        )
+    }
+
+    /// Time is up.
+    #[must_use]
+    pub fn over(&self, now: u64) -> bool {
+        self.left(now).is_zero()
+    }
+}
+
+/// `1:59:03` or `04:10`.
+#[must_use]
+pub fn clock_face(left: Duration) -> String {
+    let s = left.as_secs();
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
+/// Points earned and points there are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Points {
+    /// Earned.
+    pub earned: u32,
+    /// There are.
+    pub total: u32,
+}
+
+impl Points {
+    /// The share, from 0 to 1. Nothing to earn is nothing earned.
+    #[must_use]
+    pub fn share(self) -> f64 {
+        if self.total == 0 {
+            0.0
+        } else {
+            f64::from(self.earned) / f64::from(self.total)
+        }
+    }
+}
+
+/// The result of an exam.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Score {
+    /// Percent, rounded down: 65.9 is not 66.
+    pub percent: u32,
+    /// Enough to pass.
+    pub passed: bool,
+    /// Percent for each domain that was asked, by its id.
+    pub domains: BTreeMap<String, u32>,
+}
+
+/// Adds up an exam. Every task counts the same whatever its number of checks; a task that was
+/// not touched is simply given no points.
+#[must_use]
+pub fn score(exam: &Exam, results: &[(&Task, Points)]) -> Score {
+    let percent = |of: &[f64]| {
+        if of.is_empty() {
+            0
+        } else {
+            // The small part makes up for sums like 0.1 + 0.2.
+            (of.iter().sum::<f64>() * 100.0 / of.len() as f64 + 1e-9).floor() as u32
+        }
+    };
+    let mut by_domain: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    for (task, points) in results {
+        let prefix = format!("{}/", exam.id);
+        let domain = task
+            .topics
+            .iter()
+            .find_map(|t| t.strip_prefix(&prefix)?.split('/').next());
+        if let Some(domain) = domain {
+            by_domain
+                .entry(domain.to_owned())
+                .or_default()
+                .push(points.share());
+        }
+    }
+    let all: Vec<f64> = results.iter().map(|(_, p)| p.share()).collect();
+    let percent_all = percent(&all);
+    Score {
+        percent: percent_all,
+        passed: percent_all >= exam.passing,
+        domains: by_domain
+            .into_iter()
+            .map(|(d, shares)| (d, percent(&shares)))
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kubatlas_content::Curriculum;
+
+    fn task(id: &str, topic: &str) -> Task {
+        toml::from_str(&format!(
+            "id = \"{id}\"\ntitle = \"t\"\ntopics = [\"{topic}\"]\nlevel = \"easy\"\nminutes = 1\nquestion = \"q\"\n"
+        ))
+        .unwrap()
+    }
+
+    fn full(exam: &Exam) -> Library {
+        let mut tasks = Vec::new();
+        for (d, domain) in exam.domains.iter().enumerate() {
+            for n in 0..12 {
+                let topic = format!("{}/{}/{}", exam.id, domain.id, domain.competencies[0].id);
+                tasks.push(task(&format!("t{d}-{n}"), &topic));
+            }
+        }
+        Library { tasks }
+    }
+
+    #[test]
+    fn nothing_is_lost_to_rounding() {
+        assert_eq!(shares(&[25, 15, 20, 10, 30], 17), [4, 3, 3, 2, 5]);
+        for total in 0..40 {
+            assert_eq!(
+                shares(&[25, 15, 20, 10, 30], total).iter().sum::<usize>(),
+                total
+            );
+        }
+    }
+
+    #[test]
+    fn a_seed_gives_one_exam_without_repeats() {
+        let all = Curriculum::official();
+        let exam = all.exam("cka").unwrap();
+        let library = full(exam);
+        let ids = |seed: &str| -> Vec<String> {
+            draw(&library, exam, &Seed(seed.into()))
+                .iter()
+                .map(|t| t.id.clone())
+                .collect()
+        };
+        assert_eq!(ids("a"), ids("a"));
+        assert_ne!(ids("a"), ids("b"));
+        let mut one = ids("a");
+        assert_eq!(one.len(), exam.length);
+        one.sort();
+        one.dedup();
+        assert_eq!(one.len(), exam.length);
+    }
+
+    #[test]
+    fn only_finished_tasks_are_drawn() {
+        let all = Curriculum::official();
+        let exam = all.exam("cka").unwrap();
+        let mut library = full(exam);
+        for t in &mut library.tasks {
+            t.status = Status::Imported;
+        }
+        assert!(draw(&library, exam, &Seed("a".into())).is_empty());
+    }
+
+    #[test]
+    fn the_clock_does_not_go_below_zero_or_back() {
+        let c = Clock {
+            started: 100,
+            seconds: 60,
+        };
+        assert_eq!(c.left(100).as_secs(), 60);
+        assert_eq!(c.left(130).as_secs(), 30);
+        assert!(c.over(160) && c.over(1000));
+        // The clock of the computer was set back.
+        assert_eq!(c.left(10).as_secs(), 60);
+        assert_eq!(clock_face(Duration::from_secs(7143)), "1:59:03");
+        assert_eq!(clock_face(Duration::from_secs(250)), "04:10");
+    }
+
+    #[test]
+    fn sixty_six_passes_and_a_bit_less_does_not() {
+        let all = Curriculum::official();
+        let exam = all.exam("cka").unwrap();
+        let t = task("a", "cka/storage/x");
+        let points = |earned, total| Points { earned, total };
+        assert!(score(exam, &[(&t, points(66, 100))]).passed);
+        let less = score(exam, &[(&t, points(659, 1000))]);
+        assert_eq!((less.percent, less.passed), (65, false));
+        let two = score(exam, &[(&t, points(1, 1)), (&t, points(0, 9))]);
+        assert_eq!(two.percent, 50);
+        assert_eq!(two.domains["storage"], 50);
+        assert_eq!(score(exam, &[]).percent, 0);
+    }
+}

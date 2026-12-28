@@ -1,0 +1,99 @@
+id = "kk-resource-limits-task"
+title = "Resource Requests and Limits"
+topics = [
+    "cka/workloads-scheduling/configure-pod-admission-and-scheduling",
+    "ckad/application-environment-configuration-and-security/define-resource-requirements",
+]
+level = "easy"
+minutes = 5
+status = "imported"
+question = """
+## Resource Requests and Limits
+
+Proper resource management prevents noisy-neighbour issues and enables the Kubernetes scheduler to make good placement decisions.
+
+**Your task:**
+
+Create a Pod named `limited-pod` using the `nginx:alpine` image with the following resource configuration:
+
+| | CPU | Memory |
+|---|---|---|
+| **Request** | `100m` | `64Mi` |
+| **Limit** | `200m` | `128Mi` |
+
+```bash
+# Tip: write a manifest and apply it
+kubectl apply -f limited-pod.yaml
+```"""
+cleanup = """
+{ kubectl delete pod limited-pod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Pod manifest with resources.** Add a `resources` block under `spec.containers[].resources` with `requests` and `limits` sub-keys.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: limited-pod
+spec:
+  containers:
+  - name: app
+    image: nginx:alpine
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "64Mi"
+      limits:
+        cpu: "200m"
+        memory: "128Mi"
+EOF
+```"""]
+
+[[check]]
+name = "Pod 'limited-pod' exists"
+points = 1
+kind = "field"
+resource = "pod/limited-pod"
+path = "{.metadata.name}"
+equals = "limited-pod"
+
+[[check]]
+name = "CPU request is 100m"
+points = 1
+kind = "field"
+resource = "pod/limited-pod"
+path = "{.spec.containers[0].resources.requests.cpu}"
+equals = "100m"
+
+[[check]]
+name = "Memory limit is 128Mi"
+points = 1
+kind = "field"
+resource = "pod/limited-pod"
+path = "{.spec.containers[0].resources.limits.memory}"
+equals = "128Mi"
+
+[[check]]
+name = "CPU limit is 200m"
+points = 1
+kind = "field"
+resource = "pod/limited-pod"
+path = "{.spec.containers[0].resources.limits.cpu}"
+equals = "200m"
+
+[[check]]
+name = "Memory request is 64Mi"
+points = 1
+kind = "field"
+resource = "pod/limited-pod"
+path = "{.spec.containers[0].resources.requests.memory}"
+equals = "64Mi"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "resource-limits-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

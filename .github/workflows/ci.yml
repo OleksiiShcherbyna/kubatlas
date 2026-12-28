@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      # One runner that cannot be had must not cancel the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  # A real cluster: every task is solved the way its author solves it. The checks must fail
+  # before and pass after. The machine is thrown away afterwards.
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        tasks: [cka-, kf-cka-, kf-ckad-, kf-cks-]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: cargo build -p kubatlas-cli --locked
+      - run: sudo install -D /dev/null /etc/kubatlas/lab
+      - run: target/debug/kubatlas-cli up --here
+      - run: target/debug/kubatlas-cli verify ${{ matrix.tasks }} --here

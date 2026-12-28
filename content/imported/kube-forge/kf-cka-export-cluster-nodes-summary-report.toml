@@ -1,0 +1,70 @@
+id = "kf-cka-export-cluster-nodes-summary-report"
+title = "Export Cluster Nodes Summary Report"
+topics = ["cka/troubleshooting/troubleshoot-cluster-components"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Operations Ticket: OPS-412 — Refresh Cluster Node Health Snapshot
+
+Before a scheduled maintenance window, export a current snapshot of all cluster nodes to `/opt/course/kf-{{tag}}.txt`. The existing file contains only a stale placeholder.
+
+- **Output file:** `/opt/course/kf-{{tag}}.txt`
+
+**Acceptance criteria:**
+- Overwrite `/opt/course/kf-{{tag}}.txt` with live `kubectl get nodes -o wide` output.
+- The report shows `Ready` node status and no longer contains `STALE-NODE-INVENTORY`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-{{tag}}.txt
+# STALE-NODE-INVENTORY
+EOF
+"""
+solution = """
+# 1. Inspect stale file
+cat /opt/course/kf-{{tag}}.txt
+
+# 2. Export live cluster node inventory
+kubectl get nodes -o wide > /opt/course/kf-{{tag}}.txt
+
+# 3. Verify output includes Ready status
+cat /opt/course/kf-{{tag}}.txt"""
+explanation = "**Root cause & fix:** `/opt/course/kf-{{tag}}.txt` held a stale placeholder instead of current node readiness data. Writing `kubectl get nodes -o wide` produces an accurate pre-maintenance inventory."
+hints = ["Run `kubectl get nodes -o wide > /opt/course/kf-{{tag}}.txt` and verify it contains the `NAME`/`STATUS` table and `Ready` status."]
+
+[params.tag]
+prefix = "nodes"
+
+[[check]]
+name = "Report contains Ready"
+points = 4
+kind = "file"
+path = "/opt/course/kf-{{tag}}.txt"
+contains = ["Ready"]
+
+[[check]]
+name = "/opt/course/kf-{{tag}}.txt is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-{{tag}}.txt')" -ge 2 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "Stale marker removed"
+points = 2
+kind = "file"
+path = "/opt/course/kf-{{tag}}.txt"
+lacks = ["STALE-NODE-INVENTORY"]
+
+[[doc]]
+label = "Debug Pods & Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q26"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

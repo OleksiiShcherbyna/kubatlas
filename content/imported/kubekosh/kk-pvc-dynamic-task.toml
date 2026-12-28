@@ -1,0 +1,110 @@
+id = "kk-pvc-dynamic-task"
+title = "Dynamic PVC Provisioning"
+topics = [
+    "cka/storage/manage-persistent-volumes-and-persistent-volume-claims",
+    "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes",
+]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+## Dynamic PVC Provisioning
+
+Dynamic provisioning automatically creates a PersistentVolume when a PVC is created, using a StorageClass. k3s ships with a built-in `local-path` StorageClass.
+
+**Your task:**
+
+1. Create a **PersistentVolumeClaim** named `app-data` that requests:
+   - Storage: `1Gi`
+   - Access mode: `ReadWriteOnce`
+   - StorageClass: `local-path`
+2. Create a Pod named `data-pod` using `nginx:alpine` that mounts `app-data` at `/data`
+
+```bash
+kubectl get storageclass   # verify local-path exists
+```"""
+cleanup = """
+{ kubectl delete pvc app-data --ignore-not-found
+} || true
+{ kubectl delete pod data-pod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = [
+    """
+**PVC manifest.** Set `storageClassName: local-path` (k3s default). Dynamic provisioning creates the PV automatically.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: app-data
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+EOF
+```""",
+    """
+**Mount PVC in a Pod.** Reference the PVC by name in `spec.volumes[].persistentVolumeClaim.claimName`.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: data-pod
+spec:
+  containers:
+  - name: app
+    image: nginx:alpine
+    volumeMounts:
+    - name: storage
+      mountPath: /data
+  volumes:
+  - name: storage
+    persistentVolumeClaim:
+      claimName: app-data
+EOF
+```""",
+]
+
+[[check]]
+name = "PVC 'app-data' exists"
+points = 1
+kind = "field"
+resource = "pvc/app-data"
+path = "{.metadata.name}"
+equals = "app-data"
+
+[[check]]
+name = "PVC requests 1Gi storage"
+points = 1
+kind = "field"
+resource = "pvc/app-data"
+path = "{.spec.resources.requests.storage}"
+equals = "1Gi"
+
+[[check]]
+name = "Pod 'data-pod' mounts the PVC"
+points = 1
+kind = "field"
+resource = "pod/data-pod"
+path = "{.spec.volumes[0].persistentVolumeClaim.claimName}"
+equals = "app-data"
+
+[[check]]
+name = "Pod 'data-pod' is Running"
+points = 1
+kind = "field"
+resource = "pod/data-pod"
+path = "{.status.phase}"
+equals = "Running"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "pvc-dynamic-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

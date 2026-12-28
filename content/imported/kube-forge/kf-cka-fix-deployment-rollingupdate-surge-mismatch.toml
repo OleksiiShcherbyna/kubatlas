@@ -1,0 +1,128 @@
+id = "kf-cka-fix-deployment-rollingupdate-surge-mismatch"
+title = "Fix Deployment RollingUpdate Surge Mismatch"
+topics = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks"]
+level = "medium"
+minutes = 4
+status = "imported"
+question = """
+### Postmortem Action: REL-118 — Prevent Full Downtime During Deployments
+
+During the last release, `Deployment/{{dep}}` in namespace `{{namespace}}` terminated every running pod simultaneously before starting new replicas, causing brief downtime.
+
+- **Namespace:** `{{namespace}}`
+- **Deployment:** `{{dep}}`
+- **Staged manifest:** `/opt/course/cka-q18-strategy.yaml`
+
+**Acceptance criteria:**
+- Switch `Deployment/{{dep}}` to `RollingUpdate` strategy with zero unavailability (`maxUnavailable: 0`, `maxSurge: 1`).
+- Remove the `Recreate` strategy from `/opt/course/cka-q18-strategy.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q18-strategy.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{dep}}
+  namespace: {{namespace}}
+  labels:
+    app: {{dep}}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: {{dep}}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: {{dep}}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+EOF
+kubectl apply -f /opt/course/cka-q18-strategy.yaml
+"""
+solution = '''
+# 1. Inspect current rollout strategy
+kubectl get deployment {{dep}} -n {{namespace}} -o jsonpath='{.spec.strategy}{"\n"}'
+
+# 2. Switch strategy from Recreate to RollingUpdate with zero unavailability
+python3 -c '
+p="/opt/course/cka-q18-strategy.yaml"
+t=open(p).read().replace("type: Recreate", "type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0")
+open(p,"w").write(t)
+'
+kubectl apply -f /opt/course/cka-q18-strategy.yaml
+
+# 3. Verify rollout strategy
+kubectl get deployment {{dep}} -n {{namespace}} -o jsonpath='{.spec.strategy.type} maxUnavailable={.spec.strategy.rollingUpdate.maxUnavailable}{"\n"}''''
+explanation = "**Root cause & fix:** `Deployment/{{dep}}` used `strategy.type: Recreate`, which tears down all pods at once during updates. Switching to `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0` eliminates release downtime."
+hints = [
+    "Inspect `spec.strategy` with `kubectl get deployment {{dep}} -n {{namespace}} -o yaml`.",
+    "Update `spec.strategy` in `/opt/course/cka-q18-strategy.yaml` to `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, then re-apply.",
+]
+
+[params.dep]
+prefix = "surge-dep"
+
+[params.namespace]
+choice = [
+    "ts-surg-a",
+    "ts-surg-b",
+]
+
+[[check]]
+name = "Strategy is RollingUpdate"
+points = 4
+kind = "field"
+resource = "deployment/{{dep}}"
+namespace = "{{namespace}}"
+path = "{.spec.strategy.type}"
+equals = "RollingUpdate"
+
+[[check]]
+name = "maxUnavailable is 0"
+points = 2
+kind = "field"
+resource = "deployment/{{dep}}"
+namespace = "{{namespace}}"
+path = "{.spec.strategy.rollingUpdate.maxUnavailable}"
+equals = "0"
+
+[[check]]
+name = "Recreate strategy removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q18-strategy.yaml"
+lacks = ["Recreate"]
+
+[[check]]
+name = "/opt/course/cka-q18-strategy.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q18-strategy.yaml')" -ge 20 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Deployments"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q18"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

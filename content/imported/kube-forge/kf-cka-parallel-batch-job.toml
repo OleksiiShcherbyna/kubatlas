@@ -1,0 +1,122 @@
+id = "kf-cka-parallel-batch-job"
+title = "Parallel Batch Job"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Change Ticket: BAT-254 — Increase Batch Job Completions and Parallelism
+
+`Job/{{job}}` in namespace `{{namespace}}` is currently running serially with only `1` completion and `1` worker at a time. Configure it to finish `{{completions}}` total runs with `2` workers in parallel.
+
+- **Namespace:** `{{namespace}}`
+- **Job:** `{{job}}`
+- **Required:** `completions: {{completions}}`, `parallelism: 2`
+- **Staged manifest:** `/opt/course/cka-q54-job.yaml`
+
+**Acceptance criteria:**
+- `Job/{{job}}` has `completions={{completions}}` and `parallelism=2`.
+- Staged manifest reflects both updated values."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q54-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{job}}
+  namespace: {{namespace}}
+  labels:
+    app: {{job}}
+spec:
+  completions: 1
+  parallelism: 1
+  template:
+    metadata:
+      labels:
+        app: {{job}}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: worker
+          image: busybox:1.37
+          command: ["sh", "-c", "echo processed"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cka-q54-job.yaml
+"""
+solution = '''
+# 1. Inspect current Job settings
+kubectl get job {{job}} -n {{namespace}} -o jsonpath='{.spec.completions} / {.spec.parallelism}{"\n"}'
+
+# 2. Update completions and parallelism in place and recreate the Job
+sed -i.bak   -e 's/completions: 1/completions: {{completions}}/'   -e 's/parallelism: 1/parallelism: 2/'   /opt/course/cka-q54-job.yaml && rm -f /opt/course/cka-q54-job.yaml.bak
+kubectl replace --force -f /opt/course/cka-q54-job.yaml
+
+# 3. Verify updated Job spec
+kubectl get job {{job}} -n {{namespace}} -o jsonpath='{.spec.completions} / {.spec.parallelism}{"\n"}''''
+explanation = "**Root cause & fix:** `Job/{{job}}` was left at `completions: 1` and `parallelism: 1`. Because `completions` is immutable, updating the manifest and force-replacing the Job applies parallel execution cleanly."
+hints = ["Note that `spec.completions` on a Job is immutable — update `/opt/course/cka-q54-job.yaml` and run `kubectl replace --force -f`."]
+
+[params.completions]
+min = 2
+max = 4
+
+[params.job]
+prefix = "batch"
+
+[params.namespace]
+choice = [
+    "ws-job-a",
+    "ws-job-b",
+]
+
+[[check]]
+name = "Job completions matches"
+points = 4
+kind = "field"
+resource = "job/{{job}}"
+namespace = "{{namespace}}"
+path = "{.spec.completions}"
+equals = "{{completions}}"
+
+[[check]]
+name = "Job parallelism is 2"
+points = 3
+kind = "field"
+resource = "job/{{job}}"
+namespace = "{{namespace}}"
+path = "{.spec.parallelism}"
+equals = "2"
+
+[[check]]
+name = "parallelism: 1 removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q54-job.yaml"
+lacks = ["parallelism: 1"]
+
+[[check]]
+name = "/opt/course/cka-q54-job.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q54-job.yaml')" -ge 18 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Jobs & CronJobs"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/job/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q54"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

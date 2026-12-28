@@ -1,0 +1,82 @@
+id = "kk-cks-runtime-class"
+title = "RuntimeClass for Sandboxed Workloads"
+topics = ["cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+## RuntimeClass for Stronger Workload Isolation
+
+Kubernetes `RuntimeClass` lets you select an alternative container runtime (such as gVisor's `runsc`) for specific pods, providing stronger kernel-level isolation than the default `runc`.
+
+**Your task:**
+
+1. Create a `RuntimeClass` named `gvisor` with `handler: runsc`.
+2. Create a Pod named `sandbox-pod` using the `nginx:alpine` image that references this RuntimeClass via `spec.runtimeClassName: gvisor`.
+
+```bash
+# Verify the RuntimeClass:
+kubectl get runtimeclass gvisor
+# Verify the pod spec:
+kubectl get pod sandbox-pod -o jsonpath='{.spec.runtimeClassName}'
+```
+
+> **Note:** The pod may not reach `Running` state if `runsc` is not installed on the node — that is expected in this lab. Validation only checks the API object configuration."""
+cleanup = """
+{ kubectl delete pod sandbox-pod --ignore-not-found --grace-period=0 --force
+} || true
+{ kubectl delete runtimeclass gvisor --ignore-not-found
+} || true"""
+hints = [
+    """
+**Create the RuntimeClass.** Use a manifest with `apiVersion: node.k8s.io/v1`, `kind: RuntimeClass`, and a `handler` field.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+EOF
+```""",
+    """
+**Reference the RuntimeClass in a Pod.** Set `spec.runtimeClassName: gvisor` in the pod spec.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sandbox-pod
+spec:
+  runtimeClassName: gvisor
+  containers:
+  - name: app
+    image: nginx:alpine
+EOF
+```""",
+]
+
+[[check]]
+name = "RuntimeClass 'gvisor' exists with handler runsc"
+points = 1
+kind = "field"
+resource = "runtimeclass/gvisor"
+path = "{.handler}"
+equals = "runsc"
+
+[[check]]
+name = "Pod 'sandbox-pod' references RuntimeClass gvisor"
+points = 1
+kind = "field"
+resource = "pod/sandbox-pod"
+path = "{.spec.runtimeClassName}"
+equals = "gvisor"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-runtime-class"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

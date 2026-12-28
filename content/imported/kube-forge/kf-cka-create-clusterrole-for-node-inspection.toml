@@ -1,0 +1,121 @@
+id = "kf-cka-create-clusterrole-for-node-inspection"
+title = "Create ClusterRole for Node Inspection"
+topics = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Incident Ticket: OBS-118 — Node Exporter ServiceAccount Missing Cluster Permissions
+
+The node inspection agent running as ServiceAccount `{{sa}}` in namespace `{{namespace}}` is logging `Forbidden` errors when trying to list cluster `nodes`. Its ClusterRole `{{crole}}` was accidentally scoped to the wrong core resource.
+
+- **ServiceAccount:** `{{namespace}}/{{sa}}`
+- **ClusterRole / Binding:** `{{crole}}` / `{{crole}}-binding`
+- **Staged manifest:** `/opt/course/cka-q04-node-rbac.yaml`
+
+**Acceptance criteria:**
+- `ClusterRole/{{crole}}` exists and grants read-only access (`get`, `list`, `watch`) on `nodes`.
+- `system:serviceaccount:{{namespace}}:{{sa}}` is **allowed** to `list` `nodes` and **denied** `delete` on `nodes`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+kubectl create serviceaccount {{sa}} -n {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q04-node-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{crole}}
+  labels:
+    app.kubernetes.io/component: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{crole}}-binding
+  labels:
+    app.kubernetes.io/component: monitoring
+subjects:
+  - kind: ServiceAccount
+    name: {{sa}}
+    namespace: {{namespace}}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{crole}}
+EOF
+kubectl apply -f /opt/course/cka-q04-node-rbac.yaml
+"""
+solution = '''
+# 1. Inspect current ClusterRole rules and test access
+kubectl describe clusterrole {{crole}}
+kubectl auth can-i list nodes --as=system:serviceaccount:{{namespace}}:{{sa}} || true
+
+# 2. Update the ClusterRole resource list in place and re-apply
+sed -i.bak 's/resources: \["namespaces"\]/resources: ["nodes"]/' /opt/course/cka-q04-node-rbac.yaml && rm -f /opt/course/cka-q04-node-rbac.yaml.bak
+kubectl apply -f /opt/course/cka-q04-node-rbac.yaml
+
+# 3. Verify read access is allowed and delete stays denied
+kubectl auth can-i list nodes --as=system:serviceaccount:{{namespace}}:{{sa}}
+kubectl auth can-i delete nodes --as=system:serviceaccount:{{namespace}}:{{sa}} || true'''
+explanation = "**Root cause & fix:** `ClusterRole/{{crole}}` listed `namespaces` instead of `nodes`, causing the monitoring agent to hit RBAC `Forbidden` errors. Changing the resource to `nodes` in `/opt/course/cka-q04-node-rbac.yaml` and re-applying grants the required read-only cluster visibility."
+hints = [
+    "Inspect `ClusterRole/{{crole}}` with `kubectl describe clusterrole {{crole}}`.",
+    "Fix the `resources` list in `/opt/course/cka-q04-node-rbac.yaml` to target `nodes` instead of `namespaces`, then re-apply.",
+]
+
+[params.crole]
+prefix = "node-viewer"
+
+[params.namespace]
+choice = [
+    "monitoring",
+    "infra-ops",
+]
+
+[params.sa]
+choice = [
+    "monitor-sa",
+    "audit-bot",
+    "health-agent",
+]
+
+[[check]]
+name = "ClusterRole exists"
+points = 2
+kind = "exists"
+resource = "clusterrole/{{crole}}"
+
+[[check]]
+name = "SA can list nodes"
+points = 3
+kind = "access"
+who = "system:serviceaccount:{{namespace}}:{{sa}}"
+verb = "list"
+resource = "nodes"
+allowed = true
+
+[[check]]
+name = "SA cannot delete nodes"
+points = 2
+kind = "access"
+who = "system:serviceaccount:{{namespace}}:{{sa}}"
+verb = "delete"
+resource = "nodes"
+allowed = false
+
+[[doc]]
+label = "Using RBAC"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q04"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

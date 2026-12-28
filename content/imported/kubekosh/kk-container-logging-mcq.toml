@@ -1,0 +1,42 @@
+id = "kk-container-logging-mcq"
+title = "Container Logging and Monitoring"
+topics = [
+    "cka/troubleshooting/manage-and-evaluate-container-output-streams",
+    "ckad/application-observability-and-maintenance/utilize-container-logs",
+]
+level = "easy"
+minutes = 2
+status = "imported"
+question = """
+## Container Logging and Monitoring
+
+A pod `worker-abc` has crashed and restarted. You want to see the logs from the **previous** (crashed) container instance, not the current one.
+
+Which command retrieves logs from the previously crashed container?"""
+explanation = "`kubectl logs <pod> --previous` (or `-p`) retrieves logs from the **terminated previous container** instance in a pod. This is critical for debugging CrashLoopBackOff scenarios where the container restarts before you can inspect its logs. `--all-containers` shows logs from all containers in the current run. `kubectl describe` shows events and status but not stdout/stderr logs."
+hints = ["""
+**Useful kubectl logs flags.** `--previous`/`-p`: previous container | `--follow`/`-f`: stream | `--since=1h`: last hour | `--tail=50`: last 50 lines | `--timestamps`: show timestamps
+
+```bash
+kubectl logs worker-abc --previous --tail=50
+```"""]
+
+[[choice]]
+text = "`kubectl logs worker-abc --all-containers`"
+
+[[choice]]
+text = "`kubectl logs worker-abc --previous`"
+correct = true
+
+[[choice]]
+text = "`kubectl logs worker-abc --restart`"
+
+[[choice]]
+text = "`kubectl describe pod worker-abc | grep log`"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "container-logging-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

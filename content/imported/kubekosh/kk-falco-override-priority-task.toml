@@ -1,0 +1,70 @@
+id = "kk-falco-override-priority-task"
+title = "Override Default Falco Rule Priority"
+topics = ["cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities"]
+level = "medium"
+minutes = 6
+status = "imported"
+needs = ["falco"]
+question = """
+## Override Default Falco Rule Priority
+
+Organization-specific compliance regulations may require tuning security priorities. In this task, you will override the priority of a built-in Falco rule to ensure it triggers at a higher severity level.
+
+**Your task:**
+
+Create a Kubernetes ConfigMap named `falco-rule-overrides` in the namespace `falco` containing overrides for built-in rules.
+- The ConfigMap must have a key named `overrides.yaml` containing a YAML list.
+- It must override the existing rule named `Run shell untrusted` to set its `priority` to `CRITICAL`.
+
+```yaml
+# Expected structure inside overrides.yaml:
+- rule: Run shell untrusted
+  priority: CRITICAL
+```"""
+setup = """
+{ kubectl create namespace falco 2>/dev/null || true
+} || true
+{ kubectl delete configmap falco-rule-overrides -n falco --ignore-not-found
+} || true"""
+cleanup = """
+{ kubectl delete configmap falco-rule-overrides -n falco --ignore-not-found
+} || true"""
+hints = ["""
+**Creating the override ConfigMap.** Define the ConfigMap with overrides.yaml containing the overridden rule block:
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: falco-rule-overrides
+  namespace: falco
+data:
+  overrides.yaml: |
+    - rule: Run shell untrusted
+      priority: CRITICAL
+EOF
+```"""]
+
+[[check]]
+name = "ConfigMap falco-rule-overrides exists in namespace falco"
+points = 1
+kind = "field"
+resource = "configmap/falco-rule-overrides"
+namespace = "falco"
+path = "{.metadata.name}"
+equals = "falco-rule-overrides"
+
+[[check]]
+name = "ConfigMap contains overrides.yaml with Run shell untrusted priority set to CRITICAL"
+points = 1
+kind = "script"
+run = '''python3 -c 'import yaml, subprocess; out = subprocess.check_output(["kubectl", "get", "configmap", "falco-rule-overrides", "-n", "falco", "-o", "jsonpath={.data.overrides\\.yaml}"]); data = yaml.safe_load(out); rules = [x for x in data if isinstance(x, dict) and x.get("rule") == "Run shell untrusted"]; print("ok" if rules and rules[0].get("priority") == "CRITICAL" else "fail")''''
+equals = "ok"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "falco-override-priority-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

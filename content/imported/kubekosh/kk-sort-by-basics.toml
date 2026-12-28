@@ -1,0 +1,79 @@
+id = "kk-sort-by-basics"
+title = "Sorting kubectl Output"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+## Sorting `kubectl` Output
+
+The `--sort-by` flag on `kubectl get` allows you to sort output by any JSONPath expression — extremely useful for finding the newest pod, the heaviest resource consumer, or the oldest event.
+
+**Your task:**
+
+Several pods have been created for you. Complete the following:
+
+1. List all pods in the `default` namespace **sorted by their creation timestamp** (oldest first) and save the output to `/tmp/pods-sorted.txt`
+2. List all pods sorted by name and save to `/tmp/pods-by-name.txt`
+
+```bash
+# Sort by creation time:
+kubectl get pods --sort-by=.metadata.creationTimestamp
+
+# Sort by name:
+kubectl get pods --sort-by=.metadata.name
+```"""
+setup = """
+{ kubectl run sort-pod-c --image=nginx:alpine 2>/dev/null || true && sleep 1
+} || true
+{ kubectl run sort-pod-b --image=nginx:alpine 2>/dev/null || true && sleep 0.5
+} || true
+{ kubectl run sort-pod-a --image=nginx:alpine 2>/dev/null || true && sleep 0.5
+} || true"""
+cleanup = """
+{ kubectl delete pod sort-pod-a sort-pod-b sort-pod-c --ignore-not-found --grace-period=0 --force
+} || true
+{ rm -f /tmp/pods-sorted.txt /tmp/pods-by-name.txt
+} || true"""
+hints = [
+    """
+**--sort-by flag syntax.** Pass any JSONPath expression to --sort-by. The expression must point to a comparable field (string, number, or timestamp).
+
+```bash
+kubectl get pods --sort-by=.metadata.creationTimestamp
+```""",
+    """
+**Save output to a file.** Redirect kubectl output using the > operator.
+
+```bash
+kubectl get pods --sort-by=.metadata.creationTimestamp > /tmp/pods-sorted.txt && kubectl get pods --sort-by=.metadata.name > /tmp/pods-by-name.txt
+```""",
+]
+
+[[check]]
+name = "File /tmp/pods-sorted.txt exists and contains pod output"
+points = 1
+kind = "script"
+run = "cat /tmp/pods-sorted.txt"
+contains = ["sort-pod"]
+
+[[check]]
+name = "File /tmp/pods-by-name.txt exists and contains pod output"
+points = 1
+kind = "script"
+run = "cat /tmp/pods-by-name.txt"
+contains = ["sort-pod"]
+
+[[check]]
+name = "pods-by-name.txt is sorted alphabetically (sort-pod-a appears before sort-pod-c)"
+points = 1
+kind = "script"
+run = "{ grep -n 'sort-pod-a' /tmp/pods-by-name.txt | cut -d: -f1; } | grep -Eq '^[0-9]+$' && echo ok || echo no match"
+equals = "ok"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "sort-by-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

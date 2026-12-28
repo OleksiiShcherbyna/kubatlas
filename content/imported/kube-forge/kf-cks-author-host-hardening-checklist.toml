@@ -1,0 +1,77 @@
+id = "kf-cks-author-host-hardening-checklist"
+title = "Author Host Hardening Checklist"
+topics = ["cks/system-hardening/minimize-host-os-footprint"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### CIS Benchmark Ticket: CIS-130 — Worker Node SSH Baseline Permits Root Login
+
+The host hardening baseline document at `/opt/course/kf-harden-{{tag}}.md` still permits direct SSH root login.
+
+- **Document path:** `/opt/course/kf-harden-{{tag}}.md`
+
+**Acceptance criteria:**
+- Update the SSH baseline to set `PermitRootLogin no` and remove `PermitRootLogin yes`.
+- Keep all remaining CIS hardening items intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-harden-{{tag}}.md
+# Worker Node SSH & Host Hardening Baseline
+
+- Protocol 2
+- PermitRootLogin yes
+- PasswordAuthentication no
+- MaxAuthTries 3
+- ClientAliveInterval 300
+- PermitEmptyPasswords no
+EOF
+"""
+solution = """
+# 1. Inspect current SSH hardening baseline
+cat /opt/course/kf-harden-{{tag}}.md
+
+# 2. Disable direct root SSH login
+sed -i.bak 's/PermitRootLogin yes/PermitRootLogin no/' /opt/course/kf-harden-{{tag}}.md && rm -f /opt/course/kf-harden-{{tag}}.md.bak
+
+# 3. Verify updated checklist
+grep -n "PermitRootLogin" /opt/course/kf-harden-{{tag}}.md || true"""
+explanation = "**Root cause & fix:** Allowing `PermitRootLogin yes` exposes worker nodes to credential-stuffing attacks against UID 0 and weakens audit attribution. Changing it to `PermitRootLogin no` enforces non-root SSH access with auditable `sudo`."
+hints = ["Replace `PermitRootLogin yes` with `PermitRootLogin no` in `/opt/course/kf-harden-{{tag}}.md`."]
+
+[params.tag]
+prefix = "host"
+
+[[check]]
+name = "Requires PermitRootLogin no"
+points = 4
+kind = "file"
+path = "/opt/course/kf-harden-{{tag}}.md"
+contains = ["PermitRootLogin no"]
+
+[[check]]
+name = "/opt/course/kf-harden-{{tag}}.md is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-harden-{{tag}}.md')" -ge 6 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "PermitRootLogin yes removed"
+points = 2
+kind = "file"
+path = "/opt/course/kf-harden-{{tag}}.md"
+lacks = ["PermitRootLogin yes"]
+
+[[doc]]
+label = "Security Context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q30"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

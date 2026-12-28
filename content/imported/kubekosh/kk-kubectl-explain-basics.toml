@@ -1,0 +1,83 @@
+id = "kk-kubectl-explain-basics"
+title = "Exploring the API with kubectl explain"
+topics = ["cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+## Exploring the API with `kubectl explain`
+
+`kubectl explain` is a built-in reference tool that describes the fields of any Kubernetes resource — directly from the live API server. It is invaluable during exams when you need to recall the exact field name or understand what a field accepts.
+
+**Your task:**
+
+A ConfigMap has been created for you. Use `kubectl explain` to answer the following, then:
+
+1. Create a Pod named `explain-demo` using image `nginx:alpine`
+2. Set the pod's `spec.terminationGracePeriodSeconds` to **5** (use `kubectl explain pod.spec.terminationGracePeriodSeconds` to understand the field)
+
+```bash
+# Explore the pod spec:
+kubectl explain pod.spec
+
+# Inspect a specific field:
+kubectl explain pod.spec.terminationGracePeriodSeconds
+```"""
+cleanup = """
+{ kubectl delete pod explain-demo --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = [
+    """
+**kubectl explain syntax.** Use dot-notation to drill into nested fields. For example: `kubectl explain pod.spec.containers.resources`.
+
+```bash
+kubectl explain pod.spec.terminationGracePeriodSeconds
+```""",
+    """
+**Create the pod with the field set.** Use a heredoc to pipe a YAML manifest with terminationGracePeriodSeconds set to 5 directly to kubectl apply.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: explain-demo
+spec:
+  terminationGracePeriodSeconds: 5
+  containers:
+  - name: app
+    image: nginx:alpine
+EOF
+```""",
+]
+
+[[check]]
+name = "Pod 'explain-demo' exists"
+points = 1
+kind = "field"
+resource = "pod/explain-demo"
+path = "{.metadata.name}"
+equals = "explain-demo"
+
+[[check]]
+name = "Pod uses nginx:alpine image"
+points = 1
+kind = "field"
+resource = "pod/explain-demo"
+path = "{.spec.containers[0].image}"
+equals = "nginx:alpine"
+
+[[check]]
+name = "terminationGracePeriodSeconds is 5"
+points = 1
+kind = "field"
+resource = "pod/explain-demo"
+path = "{.spec.terminationGracePeriodSeconds}"
+equals = "5"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "kubectl-explain-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

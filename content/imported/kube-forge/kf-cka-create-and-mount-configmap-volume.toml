@@ -1,0 +1,131 @@
+id = "kf-cka-create-and-mount-configmap-volume"
+title = "Create and Mount ConfigMap Volume"
+topics = ["cka/workloads-scheduling/use-configmaps-and-secrets-to-configure-applications"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Change Ticket: CFG-262 — ConfigMap Content and Mount Path Drift
+
+`Pod/{{pod}}` in namespace `{{namespace}}` cannot find its greeting configuration because `ConfigMap/{{cm}}` carries a stale message and the volume is mounted at the wrong directory.
+
+- **Namespace:** `{{namespace}}`
+- **ConfigMap:** `{{cm}}` (required `greeting: hello`)
+- **Pod:** `{{pod}}` (required `mountPath: /etc/cfg`)
+- **Staged manifest:** `/opt/course/cka-q62-cm-vol.yaml`
+
+**Acceptance criteria:**
+- `ConfigMap/{{cm}}` sets `greeting: hello`.
+- `Pod/{{pod}}` mounts the ConfigMap volume at `/etc/cfg`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q62-cm-vol.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{cm}}
+  namespace: {{namespace}}
+data:
+  greeting: goodbye
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+spec:
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      volumeMounts:
+        - name: cfg
+          mountPath: /etc/wrong-cfg
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+  volumes:
+    - name: cfg
+      configMap:
+        name: {{cm}}
+EOF
+kubectl apply -f /opt/course/cka-q62-cm-vol.yaml
+"""
+solution = '''
+# 1. Inspect current ConfigMap value and mountPath
+kubectl get configmap {{cm}} -n {{namespace}} -o jsonpath='{.data.greeting}{"\n"}'
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].volumeMounts[0].mountPath}{"\n"}'
+
+# 2. Fix greeting and mountPath in place, apply ConfigMap and replace Pod
+sed -i.bak   -e 's/greeting: goodbye/greeting: hello/'   -e 's|mountPath: /etc/wrong-cfg|mountPath: /etc/cfg|'   /opt/course/cka-q62-cm-vol.yaml && rm -f /opt/course/cka-q62-cm-vol.yaml.bak
+kubectl replace --force -f /opt/course/cka-q62-cm-vol.yaml
+
+# 3. Verify ConfigMap data and Pod mountPath
+kubectl get configmap {{cm}} -n {{namespace}} -o jsonpath='{.data.greeting}{"\n"}'
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].volumeMounts[0].mountPath}{"\n"}''''
+explanation = "**Root cause & fix:** `ConfigMap/{{cm}}` contained `goodbye` instead of `hello`, and `Pod/{{pod}}` mounted it at `/etc/wrong-cfg`. Updating both fields and force-replacing the resources puts the expected config at `/etc/cfg`."
+hints = [
+    "Fix both `greeting:` and `mountPath:` in `/opt/course/cka-q62-cm-vol.yaml`.",
+    "Because `volumeMounts` on a running Pod are immutable, recreate the Pod with `kubectl replace --force -f /opt/course/cka-q62-cm-vol.yaml`.",
+]
+
+[params.cm]
+prefix = "web-cm"
+
+[params.namespace]
+choice = [
+    "st-cm-a",
+    "st-cm-b",
+]
+
+[params.pod]
+prefix = "cm-pod"
+
+[[check]]
+name = "ConfigMap greeting is hello"
+points = 3
+kind = "field"
+resource = "configmap/{{cm}}"
+namespace = "{{namespace}}"
+path = "{.data.greeting}"
+equals = "hello"
+
+[[check]]
+name = "Pod mounts /etc/cfg"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].volumeMounts[0].mountPath}"
+equals = "/etc/cfg"
+
+[[check]]
+name = "wrong-cfg removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q62-cm-vol.yaml"
+lacks = ["wrong-cfg"]
+
+[[check]]
+name = "/opt/course/cka-q62-cm-vol.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q62-cm-vol.yaml')" -ge 22 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "ConfigMaps"
+url = "https://kubernetes.io/docs/concepts/configuration/configmap/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q62"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

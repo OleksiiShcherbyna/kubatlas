@@ -1,0 +1,98 @@
+id = "kf-cka-create-poddisruptionbudget-for-web-app"
+title = "Create PodDisruptionBudget for Web App"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Reliability Ticket: SRE-238 — Node Drains Allowed Zero Available Web Pods
+
+During a recent node drain test, `PodDisruptionBudget/{{pdb}}` in namespace `{{namespace}}` permitted every `app=web` pod to be evicted simultaneously.
+
+- **Namespace:** `{{namespace}}`
+- **PodDisruptionBudget:** `{{pdb}}`
+- **Required `minAvailable`:** `1`
+- **Staged manifest:** `/opt/course/cka-q38-pdb.yaml`
+
+**Acceptance criteria:**
+- `PodDisruptionBudget/{{pdb}}` requires `minAvailable: 1`.
+- Staged manifest no longer specifies `minAvailable: 0`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q38-pdb.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{pdb}}
+  namespace: {{namespace}}
+  labels:
+    app: web
+spec:
+  minAvailable: 0
+  selector:
+    matchLabels:
+      app: web
+EOF
+kubectl apply -f /opt/course/cka-q38-pdb.yaml
+"""
+solution = '''
+# 1. Inspect current PDB protection
+kubectl get pdb {{pdb}} -n {{namespace}} -o jsonpath='{.spec.minAvailable}{"\n"}'
+
+# 2. Enforce minAvailable: 1 in place and re-apply
+sed -i.bak 's/minAvailable: 0/minAvailable: 1/' /opt/course/cka-q38-pdb.yaml && rm -f /opt/course/cka-q38-pdb.yaml.bak
+kubectl apply -f /opt/course/cka-q38-pdb.yaml
+
+# 3. Verify updated PDB
+kubectl get pdb {{pdb}} -n {{namespace}} -o jsonpath='{.spec.minAvailable}{"\n"}''''
+explanation = "**Root cause & fix:** `PodDisruptionBudget/{{pdb}}` had `minAvailable: 0`, offering zero disruption protection during node drains. Updating it to `minAvailable: 1` keeps at least one `app=web` replica online during voluntary evictions."
+hints = [
+    "Inspect `kubectl get pdb {{pdb}} -n {{namespace}} -o yaml`.",
+    "Update `minAvailable` to `1` in `/opt/course/cka-q38-pdb.yaml` and re-apply.",
+]
+
+[params.namespace]
+choice = [
+    "ca-pdb-a",
+    "ca-pdb-b",
+]
+
+[params.pdb]
+prefix = "web-pdb"
+
+[[check]]
+name = "PDB minAvailable is 1"
+points = 5
+kind = "field"
+resource = "pdb/{{pdb}}"
+namespace = "{{namespace}}"
+path = "{.spec.minAvailable}"
+equals = "1"
+
+[[check]]
+name = "minAvailable: 0 removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q38-pdb.yaml"
+lacks = ["minAvailable: 0"]
+
+[[check]]
+name = "/opt/course/cka-q38-pdb.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q38-pdb.yaml')" -ge 8 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "PodDisruptionBudget"
+url = "https://kubernetes.io/docs/tasks/run-application/configure-pdb/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q38"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

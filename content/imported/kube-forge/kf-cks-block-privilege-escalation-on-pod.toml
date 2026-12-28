@@ -1,0 +1,84 @@
+id = "kf-cks-block-privilege-escalation-on-pod"
+title = "Block Privilege Escalation on Pod"
+topics = ["cks/minimize-microservice-vulnerabilities/use-appropriate-pod-security-standards"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Security Finding: SEC-137 — Privilege Escalation Allowed on Pod
+
+`Pod/{{pod}}` in namespace `{{namespace}}` allows child processes to gain extra privileges via setuid/setgid binaries.
+
+- **Namespace / Pod:** `{{namespace}}` / `{{pod}}`
+- **Staged manifest:** `/opt/course/cks-q37-pe.yaml`
+
+**Acceptance criteria:**
+- Set `allowPrivilegeEscalation: false` on container `app`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q37-pe.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+spec:
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      securityContext:
+        allowPrivilegeEscalation: true
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cks-q37-pe.yaml
+"""
+solution = '''
+# 1. Inspect current privilege escalation setting
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].securityContext.allowPrivilegeEscalation}{"\n"}'
+
+# 2. Disable privilege escalation and recreate the Pod
+sed -i.bak 's/allowPrivilegeEscalation: true/allowPrivilegeEscalation: false/' /opt/course/cks-q37-pe.yaml && rm -f /opt/course/cks-q37-pe.yaml.bak
+kubectl replace --force -f /opt/course/cks-q37-pe.yaml
+
+# 3. Verify updated setting
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].securityContext.allowPrivilegeEscalation}{"\n"}''''
+explanation = "**Root cause & fix:** Leaving `allowPrivilegeEscalation: true` allows setuid escalation inside containers. Setting it to `false` enforces the kernel `no_new_privs` bit."
+hints = ["Set `allowPrivilegeEscalation: false` in `/opt/course/cks-q37-pe.yaml` and force-replace the Pod."]
+
+[params.namespace]
+choice = [
+    "cks-pe-a",
+    "cks-pe-b",
+]
+
+[params.pod]
+prefix = "pe-pod"
+
+[[check]]
+name = "Privilege escalation blocked"
+points = 6
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.securityContext}{.spec.containers[*].securityContext}{.spec.template.spec.securityContext}{.spec.template.spec.containers[*].securityContext}"
+contains = ["noPrivilegeEscalation"]
+
+[[doc]]
+label = "Security Context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q37"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

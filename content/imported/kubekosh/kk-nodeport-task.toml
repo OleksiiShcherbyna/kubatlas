@@ -1,0 +1,78 @@
+id = "kk-nodeport-task"
+title = "Expose a Deployment via NodePort"
+topics = [
+    "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints",
+    "ckad/application-design-and-build/choose-and-use-the-right-workload-resource",
+]
+level = "easy"
+minutes = 5
+status = "imported"
+question = """
+## Expose a Deployment via NodePort
+
+A **NodePort** service exposes an application on a static port on every node, making it accessible outside the cluster without a cloud load balancer.
+
+**Your task:**
+
+A deployment `frontend` is already running. Expose it as a **NodePort** service named `frontend-np` on:
+- Service port `80`
+- NodePort `30080`
+- Target port `80`"""
+setup = """
+{ kubectl create deployment frontend --image=nginx:alpine --replicas=1 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete deployment frontend --ignore-not-found
+} || true
+{ kubectl delete svc frontend-np --ignore-not-found
+} || true"""
+hints = ["""
+**Create NodePort service.** Use `kubectl expose` or apply a Service manifest with `type: NodePort` and the `nodePort` field.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-np
+spec:
+  type: NodePort
+  selector:
+    app: frontend
+  ports:
+  - port: 80
+    targetPort: 80
+    nodePort: 30080
+EOF
+```"""]
+
+[[check]]
+name = "Service 'frontend-np' exists"
+points = 1
+kind = "field"
+resource = "service/frontend-np"
+path = "{.metadata.name}"
+equals = "frontend-np"
+
+[[check]]
+name = "Service type is NodePort"
+points = 1
+kind = "field"
+resource = "service/frontend-np"
+path = "{.spec.type}"
+equals = "NodePort"
+
+[[check]]
+name = "NodePort is 30080"
+points = 1
+kind = "field"
+resource = "service/frontend-np"
+path = "{.spec.ports[0].nodePort}"
+equals = "30080"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "nodeport-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

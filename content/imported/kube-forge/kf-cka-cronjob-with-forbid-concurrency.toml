@@ -1,0 +1,121 @@
+id = "kf-cka-cronjob-with-forbid-concurrency"
+title = "CronJob with Forbid Concurrency"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Incident Ticket: BAT-255 — Overlapping Sync CronJob Runs Corrupting State
+
+`CronJob/{{cj}}` in namespace `{{namespace}}` runs too frequently and permits overlapping executions, causing duplicate writes.
+
+- **Namespace:** `{{namespace}}`
+- **CronJob:** `{{cj}}`
+- **Required schedule:** `*/15 * * * *`
+- **Required `concurrencyPolicy`:** `Forbid`
+- **Staged manifest:** `/opt/course/cka-q55-cronjob.yaml`
+
+**Acceptance criteria:**
+- `CronJob/{{cj}}` uses schedule `*/15 * * * *` and `concurrencyPolicy: Forbid`.
+- Stale `Allow` policy is removed from `/opt/course/cka-q55-cronjob.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q55-cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{cj}}
+  namespace: {{namespace}}
+  labels:
+    app: {{cj}}
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Allow
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: sync
+              image: busybox:1.37
+              command: ["sh", "-c", "echo sync"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cka-q55-cronjob.yaml
+"""
+solution = '''
+# 1. Inspect current CronJob schedule and concurrency policy
+kubectl get cronjob {{cj}} -n {{namespace}} -o jsonpath='{.spec.schedule} / {.spec.concurrencyPolicy}{"\n"}'
+
+# 2. Slow schedule to every 15 minutes and forbid overlapping runs
+sed -i.bak   -e 's|\*/5 \* \* \* \*|*/15 * * * *|'   -e 's/concurrencyPolicy: Allow/concurrencyPolicy: Forbid/'   /opt/course/cka-q55-cronjob.yaml && rm -f /opt/course/cka-q55-cronjob.yaml.bak
+kubectl apply -f /opt/course/cka-q55-cronjob.yaml
+
+# 3. Verify updated CronJob
+kubectl get cronjob {{cj}} -n {{namespace}} -o jsonpath='{.spec.schedule} / {.spec.concurrencyPolicy}{"\n"}''''
+explanation = "**Root cause & fix:** `CronJob/{{cj}}` ran every 5 minutes with `concurrencyPolicy: Allow`, letting slow runs overlap. Adjusting the schedule to `*/15 * * * *` and setting `Forbid` eliminates concurrent state collisions."
+hints = [
+    "Inspect `kubectl get cronjob {{cj}} -n {{namespace}} -o yaml`.",
+    "Update `schedule:` and `concurrencyPolicy:` in `/opt/course/cka-q55-cronjob.yaml` and re-apply.",
+]
+
+[params.cj]
+prefix = "sync-cj"
+
+[params.namespace]
+choice = [
+    "ws-cj-a",
+    "ws-cj-b",
+]
+
+[[check]]
+name = "concurrencyPolicy is Forbid"
+points = 4
+kind = "field"
+resource = "cronjob/{{cj}}"
+namespace = "{{namespace}}"
+path = "{.spec.concurrencyPolicy}"
+equals = "Forbid"
+
+[[check]]
+name = "Schedule is */15 * * * *"
+points = 3
+kind = "field"
+resource = "cronjob/{{cj}}"
+namespace = "{{namespace}}"
+path = "{.spec.schedule}"
+equals = "*/15 * * * *"
+
+[[check]]
+name = "Allow policy removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q55-cronjob.yaml"
+lacks = ["concurrencyPolicy: Allow"]
+
+[[check]]
+name = "/opt/course/cka-q55-cronjob.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q55-cronjob.yaml')" -ge 20 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Jobs & CronJobs"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/job/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q55"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

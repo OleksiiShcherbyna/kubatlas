@@ -1,0 +1,83 @@
+id = "kk-readiness-probe-task"
+title = "Configure a Readiness Probe"
+topics = [
+    "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments",
+    "ckad/application-observability-and-maintenance/implement-probes-and-health-checks",
+]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+## Configure a Readiness Probe
+
+A **readiness probe** tells Kubernetes when a container is ready to accept traffic. Unlike a liveness probe (which restarts containers), a failed readiness probe removes the pod from Service endpoints until it recovers.
+
+**Your task:**
+
+Create a Deployment named `ready-app` with:
+- Image: `nginx:alpine`, 2 replicas
+- A **readiness probe**: HTTP GET `/` on port `80`, `initialDelaySeconds: 3`, `periodSeconds: 5`"""
+cleanup = """
+{ kubectl delete deployment ready-app --ignore-not-found
+} || true"""
+hints = ["""
+**Readiness probe YAML.** Add `readinessProbe` under the container spec — same structure as `livenessProbe` but controls traffic routing, not restarts.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ready-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ready-app
+  template:
+    metadata:
+      labels:
+        app: ready-app
+    spec:
+      containers:
+      - name: app
+        image: nginx:alpine
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 3
+          periodSeconds: 5
+EOF
+```"""]
+
+[[check]]
+name = "Deployment 'ready-app' exists"
+points = 1
+kind = "field"
+resource = "deployment/ready-app"
+path = "{.metadata.name}"
+equals = "ready-app"
+
+[[check]]
+name = "Readiness probe path is /"
+points = 1
+kind = "field"
+resource = "deployment/ready-app"
+path = "{.spec.template.spec.containers[0].readinessProbe.httpGet.path}"
+equals = "/"
+
+[[check]]
+name = "Readiness probe initialDelaySeconds is 3"
+points = 1
+kind = "field"
+resource = "deployment/ready-app"
+path = "{.spec.template.spec.containers[0].readinessProbe.initialDelaySeconds}"
+equals = "3"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "readiness-probe-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

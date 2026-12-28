@@ -1,0 +1,93 @@
+id = "kf-cks-author-custom-falco-shell-detection-rule"
+title = "Author Custom Falco Shell Detection Rule"
+topics = ["cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+### Runtime Security Ticket: FAL-107 — Broken Falco Container Shell Alert Rule
+
+SOC flagged that the custom Falco rule at `{{rulePath}}` never fires and is tuned to a low severity. Fix the rule so it reliably alerts on interactive shells in containers.
+
+- **Rule path:** `{{rulePath}}`
+
+**Acceptance criteria:**
+- Rename rule to `rule: Detect Shell`.
+- Replace `never_match` in `condition` with `spawned_process`.
+- Raise severity to `priority: WARNING`.
+- Retain full Falco rule structure (`desc`, `condition`, `output`, `tags`)."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > {{rulePath}}
+- rule: Disabled Shell Check
+  desc: Detect an interactive shell spawned inside a running container
+  condition: >
+    never_match and container
+    and proc.name in (bash, sh)
+  output: "Shell spawned in container (user=%user.name container=%container.name proc=%proc.cmdline)"
+  priority: DEBUG
+  tags: [container, shell, runtime]
+EOF
+"""
+solution = """
+# 1. Inspect the drifted Falco rule
+cat {{rulePath}}
+
+# 2. Fix rule name, condition macro, and priority in place
+sed -i.bak   -e 's/rule: Disabled Shell Check/rule: Detect Shell/'   -e 's/never_match/spawned_process/'   -e 's/priority: DEBUG/priority: WARNING/'   {{rulePath}} && rm -f {{rulePath}}.bak
+
+# 3. Verify updated rule
+cat {{rulePath}}"""
+explanation = "**Root cause & fix:** The Falco rule used a disabled `never_match` condition, generic name, and `DEBUG` severity, silently suppressing shell alerts. Restoring `rule: Detect Shell`, `spawned_process`, and `priority: WARNING` re-enables runtime detection."
+hints = ["Edit `{{rulePath}}` in place — check the `rule:`, `condition:`, and `priority:` lines."]
+
+[params.rulePath]
+choice = ["/opt/course/kf-falco-rule.yaml"]
+
+[[check]]
+name = "Rule named Detect Shell"
+points = 3
+kind = "file"
+path = "{{rulePath}}"
+contains = ["rule: Detect Shell"]
+
+[[check]]
+name = "{{rulePath}} is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '{{rulePath}}')" -ge 6 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "Uses spawned_process condition"
+points = 2
+kind = "file"
+path = "{{rulePath}}"
+contains = ["spawned_process"]
+
+[[check]]
+name = "Priority is WARNING"
+points = 2
+kind = "file"
+path = "{{rulePath}}"
+contains = ["priority: WARNING"]
+
+[[check]]
+name = "never_match removed"
+points = 2
+kind = "file"
+path = "{{rulePath}}"
+lacks = ["never_match"]
+
+[[doc]]
+label = "Falco Rules Reference"
+url = "https://falco.org/docs/reference/rules/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q07"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

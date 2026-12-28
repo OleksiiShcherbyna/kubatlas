@@ -1,0 +1,88 @@
+id = "kf-cks-dos-protection-namespace-resourcequota"
+title = "DoS-Protection Namespace ResourceQuota"
+topics = ["cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Security Ticket: DOS-117 — Cap Pod Count to Mitigate Fork-Bomb/DoS Risk
+
+`ResourceQuota/sec-quota` in namespace `{{namespace}}` allows `200` pods. Tighten the cap to `10` pods.
+
+- **Namespace:** `{{namespace}}`
+- **ResourceQuota:** `sec-quota`
+- **Required `pods` cap:** `10`
+- **Staged manifest:** `/opt/course/cks-q17-dos-quota.yaml`
+
+**Acceptance criteria:**
+- `ResourceQuota/sec-quota` enforces `spec.hard.pods=10`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q17-dos-quota.yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sec-quota
+  namespace: {{namespace}}
+spec:
+  hard:
+    pods: "200"
+    requests.memory: 8Gi
+EOF
+kubectl apply -f /opt/course/cks-q17-dos-quota.yaml
+"""
+solution = '''
+# 1. Inspect current ResourceQuota cap
+kubectl get resourcequota sec-quota -n {{namespace}} -o jsonpath='{.spec.hard.pods}{"\n"}'
+
+# 2. Lower pods cap to 10 and re-apply
+sed -i.bak 's/pods: "200"/pods: "10"/' /opt/course/cks-q17-dos-quota.yaml && rm -f /opt/course/cks-q17-dos-quota.yaml.bak
+kubectl apply -f /opt/course/cks-q17-dos-quota.yaml
+
+# 3. Verify updated ResourceQuota
+kubectl get resourcequota sec-quota -n {{namespace}} -o jsonpath='{.spec.hard.pods}{"\n"}''''
+explanation = "**Root cause & fix:** A `200`-pod quota leaves shared nodes exposed to runaway deployment exhaustion. Reducing `spec.hard.pods` to `10` limits blast radius inside `{{namespace}}`."
+hints = ['Update `pods: "200"` to `pods: "10"` in `/opt/course/cks-q17-dos-quota.yaml` and re-apply.']
+
+[params.namespace]
+choice = [
+    "cks-rq-a",
+    "cks-rq-b",
+]
+
+[[check]]
+name = "pods cap is 10"
+points = 6
+kind = "field"
+resource = "resourcequota/sec-quota"
+namespace = "{{namespace}}"
+path = "{.spec.hard.pods}"
+equals = "10"
+
+[[check]]
+name = "200 cap removed"
+points = 2
+kind = "file"
+path = "/opt/course/cks-q17-dos-quota.yaml"
+lacks = ['"200"']
+
+[[check]]
+name = "/opt/course/cks-q17-dos-quota.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cks-q17-dos-quota.yaml')" -ge 8 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Resource Quotas"
+url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q17"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

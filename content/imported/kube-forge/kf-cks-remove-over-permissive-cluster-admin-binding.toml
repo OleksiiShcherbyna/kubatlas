@@ -1,0 +1,89 @@
+id = "kf-cks-remove-over-permissive-cluster-admin-binding"
+title = "Remove Over-Permissive cluster-admin Binding"
+topics = ["cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Critical Finding: RBAC-119 — ServiceAccount Bound to `cluster-admin`
+
+A privilege escalation review discovered that `ServiceAccount/{{sa}}` in namespace `{{namespace}}` holds cluster-wide `cluster-admin` access via `ClusterRoleBinding/{{sa}}-admin-bind`.
+
+- **Namespace / SA:** `{{namespace}}` / `{{sa}}`
+- **Excessive binding:** `ClusterRoleBinding/{{sa}}-admin-bind`
+
+**Acceptance criteria:**
+- Delete `ClusterRoleBinding/{{sa}}-admin-bind` so `{{sa}}` can no longer `delete` `secrets`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+kubectl create serviceaccount {{sa}} -n {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q19-overpriv-crb.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{sa}}-admin-bind
+subjects:
+  - kind: ServiceAccount
+    name: {{sa}}
+    namespace: {{namespace}}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+EOF
+kubectl apply -f /opt/course/cks-q19-overpriv-crb.yaml
+"""
+solution = """
+# 1. Confirm unintended cluster-admin access
+kubectl auth can-i delete secrets -n {{namespace}} --as=system:serviceaccount:{{namespace}}:{{sa}} || true
+
+# 2. Delete the over-permissive ClusterRoleBinding
+kubectl delete clusterrolebinding {{sa}}-admin-bind
+
+# 3. Verify privilege revocation
+kubectl auth can-i delete secrets -n {{namespace}} --as=system:serviceaccount:{{namespace}}:{{sa}} || true"""
+explanation = "**Root cause & fix:** Binding `{{sa}}` to `cluster-admin` gave the workload full control of every API resource and Secret cluster-wide. Deleting `ClusterRoleBinding/{{sa}}-admin-bind` immediately revokes those excessive privileges."
+hints = [
+    "Verify the binding with `kubectl auth can-i delete secrets --as=system:serviceaccount:{{namespace}}:{{sa}}`.",
+    "Remove the over-permissive binding with `kubectl delete clusterrolebinding {{sa}}-admin-bind`.",
+]
+
+[params.namespace]
+choice = [
+    "cks-adm-a",
+    "cks-adm-b",
+]
+
+[params.sa]
+prefix = "overpriv"
+
+[[check]]
+name = "Cannot delete secrets"
+points = 6
+kind = "access"
+who = "system:serviceaccount:{{namespace}}:{{sa}}"
+verb = "delete"
+resource = "secrets"
+namespace = "{{namespace}}"
+allowed = false
+
+[[check]]
+name = "cluster-admin binding deleted"
+points = 2
+kind = "exists"
+resource = "clusterrolebinding/{{sa}}-admin-bind"
+absent = true
+
+[[doc]]
+label = "RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q19"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

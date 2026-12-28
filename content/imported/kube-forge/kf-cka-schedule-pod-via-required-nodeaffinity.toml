@@ -1,0 +1,119 @@
+id = "kf-cka-schedule-pod-via-required-nodeaffinity"
+title = "Schedule Pod via Required NodeAffinity"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Scheduling Ticket: SCH-257 — Pod Pending Due to Misspelled NodeAffinity Key
+
+`Pod/{{pod}}` in namespace `{{namespace}}` uses required `nodeAffinity`, but a typo in the label key prevents scheduling on any node.
+
+- **Namespace:** `{{namespace}}`
+- **Pod:** `{{pod}}`
+- **Required affinity key:** `kubernetes.io/os` (`In: ["linux"]`)
+- **Staged manifest:** `/opt/course/cka-q57-affinity.yaml`
+
+**Acceptance criteria:**
+- `Pod/{{pod}}` matches `kubernetes.io/os` in its required `nodeAffinity` rule and reaches `Running` phase.
+- Misspelled key is removed from `/opt/course/cka-q57-affinity.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q57-affinity.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app: {{pod}}
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: nonexistent.kube-forge.io/os
+                operator: In
+                values:
+                  - linux
+  containers:
+    - name: worker
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cka-q57-affinity.yaml
+"""
+solution = '''
+# 1. Inspect current nodeAffinity key
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key}{"\n"}'
+
+# 2. Fix nodeAffinity key in place and recreate the immutable Pod
+sed -i.bak 's|nonexistent.kube-forge.io/os|kubernetes.io/os|' /opt/course/cka-q57-affinity.yaml && rm -f /opt/course/cka-q57-affinity.yaml.bak
+kubectl replace --force -f /opt/course/cka-q57-affinity.yaml
+
+# 3. Verify affinity key and pod phase
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.status.phase} {.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key}{"\n"}''''
+explanation = "**Root cause & fix:** Required `nodeAffinity` referenced `nonexistent.kube-forge.io/os`, so no node matched. Replacing the key with `kubernetes.io/os` and recreating the Pod restores scheduling."
+hints = ["Inspect `spec.affinity` in `/opt/course/cka-q57-affinity.yaml`, fix the key to `kubernetes.io/os`, and force-replace the Pod."]
+
+[params.namespace]
+choice = [
+    "ws-aff-a",
+    "ws-aff-b",
+]
+
+[params.pod]
+prefix = "linux-pod"
+
+[[check]]
+name = "Affinity key is kubernetes.io/os"
+points = 4
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key}"
+equals = "kubernetes.io/os"
+
+[[check]]
+name = "Pod is Running"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.status.phase}"
+equals = "Running"
+
+[[check]]
+name = "Bad affinity key removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q57-affinity.yaml"
+lacks = ["nonexistent.kube-forge.io"]
+
+[[check]]
+name = "/opt/course/cka-q57-affinity.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q57-affinity.yaml')" -ge 20 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Node Affinity"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q57"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

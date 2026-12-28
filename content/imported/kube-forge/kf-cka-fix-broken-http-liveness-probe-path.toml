@@ -1,0 +1,111 @@
+id = "kf-cka-fix-broken-http-liveness-probe-path"
+title = "Fix Broken HTTP Liveness Probe Path"
+topics = ["cka/troubleshooting/troubleshoot-clusters-and-nodes"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Incident Ticket: INC-455 — Kubelet Restarting Web Pod on 404 Liveness Probe
+
+`Pod/{{pod}}` in namespace `{{namespace}}` starts serving HTTP traffic on port `80`, then gets killed and restarted every few seconds because its liveness probe hits a path returning `404`.
+
+- **Namespace:** `{{namespace}}`
+- **Pod:** `{{pod}}`
+- **Working HTTP path:** `/` on port `80`
+- **Staged manifest:** `/opt/course/cka-q24-probe.yaml`
+
+**Acceptance criteria:**
+- `livenessProbe.httpGet.path` is updated to `/` on `Pod/{{pod}}`.
+- Stale failing probe path is removed from `/opt/course/cka-q24-probe.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q24-probe.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app: {{pod}}
+spec:
+  containers:
+    - name: web
+      image: nginx:1.27-alpine
+      ports:
+        - containerPort: 80
+      livenessProbe:
+        httpGet:
+          path: /wrong-healthz-endpoint
+          port: 80
+        initialDelaySeconds: 2
+        periodSeconds: 5
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+EOF
+kubectl apply -f /opt/course/cka-q24-probe.yaml
+"""
+solution = '''
+# 1. Inspect current liveness probe path
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].livenessProbe.httpGet.path}{"\n"}'
+
+# 2. Fix probe path in place and recreate the pod
+sed -i.bak 's|path: /wrong-healthz-endpoint|path: /|' /opt/course/cka-q24-probe.yaml && rm -f /opt/course/cka-q24-probe.yaml.bak
+kubectl replace --force -f /opt/course/cka-q24-probe.yaml
+
+# 3. Verify updated probe path
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].livenessProbe.httpGet.path}{"\n"}''''
+explanation = "**Root cause & fix:** The liveness probe requested `/wrong-healthz-endpoint`, which returns HTTP 404 on stock nginx and triggers kubelet restarts. Updating the path to `/` and recreating the Pod stabilizes health checks."
+hints = [
+    "Inspect `kubectl describe pod {{pod}} -n {{namespace}}` to see the probe path returning 404.",
+    "Fix `path:` in `/opt/course/cka-q24-probe.yaml` and recreate the Pod with `kubectl replace --force -f`.",
+]
+
+[params.namespace]
+choice = [
+    "ts-prb-a",
+    "ts-prb-b",
+]
+
+[params.pod]
+prefix = "prb-fix"
+
+[[check]]
+name = "Probe path is /"
+points = 5
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].livenessProbe.httpGet.path}"
+equals = "/"
+
+[[check]]
+name = "Broken probe path removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q24-probe.yaml"
+lacks = ["wrong-healthz-endpoint"]
+
+[[check]]
+name = "/opt/course/cka-q24-probe.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q24-probe.yaml')" -ge 15 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Pods & Probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q24"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

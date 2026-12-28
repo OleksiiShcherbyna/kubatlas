@@ -1,0 +1,37 @@
+id = "kk-jobs-cronjobs-mcq"
+title = "Jobs vs CronJobs"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 2
+status = "imported"
+question = """
+## Jobs vs CronJobs
+
+A data-processing team needs to run a database backup script **every night at midnight**. Which Kubernetes resource should they use, and why?"""
+explanation = "A **CronJob** is the right resource for recurring scheduled tasks. It uses standard cron syntax (e.g. `0 0 * * *` for midnight daily) and creates a new `Job` object at each scheduled time. A plain `Job` runs once to completion — you would need external scheduling to run it nightly. Deployments are for long-running services, and DaemonSets run pods on every node."
+hints = ["""
+**CronJob syntax.** CronJobs use standard cron format: `minute hour day-of-month month day-of-week`. For midnight daily: `0 0 * * *`.
+
+```bash
+kubectl explain cronjob.spec.schedule
+```"""]
+
+[[choice]]
+text = "A `Job` — because Jobs run a task until it completes successfully, including on a nightly schedule"
+
+[[choice]]
+text = "A `CronJob` — because it creates Jobs on a time-based schedule (cron syntax) and is designed for recurring tasks"
+correct = true
+
+[[choice]]
+text = "A `Deployment` with `restartPolicy: OnFailure` — deployments keep tasks running on schedule"
+
+[[choice]]
+text = "A `DaemonSet` — because it ensures exactly one backup process per node nightly"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "jobs-cronjobs-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

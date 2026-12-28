@@ -1,0 +1,110 @@
+id = "kf-cka-troubleshooting-document-etcd-restore-command"
+title = "Troubleshooting: Document etcd Restore Command"
+topics = ["cka/troubleshooting/troubleshoot-cluster-components"]
+level = "hard"
+minutes = 8
+status = "imported"
+question = """
+### DR Review: DR-116 — Broken etcd Snapshot Restore Runbook
+
+Our disaster-recovery runbook at `{{outFile}}` failed a tabletop drill. It still uses the deprecated `etcdctl` restore verb, points to a stale snapshot path, and omits the required `--data-dir` restoration flag.
+
+- **Runbook script:** `{{outFile}}`
+- **Verified snapshot path:** `{{snapshot}}`
+- **Required restore output dir:** `/var/lib/etcd-restored`
+
+**Acceptance criteria:**
+- Update `{{outFile}}` in place to invoke `etcdutl snapshot restore` (not `etcdctl`).
+- Reference the verified snapshot `{{snapshot}}` and pass `--data-dir=/var/lib/etcd-restored`.
+- Keep the bash header, `set -euo pipefail`, and full runbook structure intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course "$(dirname "{{snapshot}}")"
+if [ ! -f "{{snapshot}}" ]; then
+  printf 'kube-forge-etcd-snapshot-fixture
+' > "{{snapshot}}"
+fi
+cat <<'EOF' > {{outFile}}
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Disaster recovery runbook — etcd snapshot restore
+# WARNING: verify SNAPSHOT and DATA_DIR before execution
+SNAPSHOT="/tmp/stale-backup.db"
+DATA_DIR=""
+
+etcdctl --write-out=table snapshot restore "$SNAPSHOT"
+EOF
+chmod +x {{outFile}}
+"""
+solution = '''
+# 1. Inspect the drifted DR runbook
+cat {{outFile}}
+
+# 2. Surgically update the tool, snapshot path, and data-dir flag
+sed -i.bak   -e 's|SNAPSHOT="/tmp/stale-backup.db"|SNAPSHOT="{{snapshot}}"|'   -e 's|DATA_DIR=""|DATA_DIR="/var/lib/etcd-restored"|'   -e 's|etcdctl --write-out=table snapshot restore "\$SNAPSHOT"|etcdutl snapshot restore "$SNAPSHOT" --data-dir="$DATA_DIR"|'   {{outFile}} && rm -f {{outFile}}.bak
+chmod +x {{outFile}}
+
+# 3. Verify updated runbook syntax and flags
+bash -n {{outFile}} && grep -n "etcdutl\|SNAPSHOT\|DATA_DIR" {{outFile}} || true'''
+explanation = "**Root cause & fix:** The runbook used the deprecated `etcdctl` command, a stale snapshot path (`/tmp/stale-backup.db`), and an empty `--data-dir`. Updating it in place to `etcdutl snapshot restore` with `{{snapshot}}` and `--data-dir=/var/lib/etcd-restored` makes the DR procedure valid."
+hints = [
+    "Inspect `{{outFile}}` — check both the binary name (`etcdutl` vs `etcdctl`) and the `SNAPSHOT` / `DATA_DIR` variables.",
+    'Pass `--data-dir="$DATA_DIR"` to `etcdutl snapshot restore`.',
+]
+
+[params.outFile]
+choice = ["/opt/course/kf-etcd-restore.sh"]
+
+[params.snapshot]
+choice = [
+    "/var/lib/etcd-backup.db",
+    "/opt/backup/etcd.snapshot",
+]
+
+[[check]]
+name = "Uses etcdutl snapshot restore"
+points = 3
+kind = "file"
+path = "{{outFile}}"
+contains = ["etcdutl snapshot restore"]
+
+[[check]]
+name = "{{outFile}} is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '{{outFile}}')" -ge 6 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "References verified snapshot path"
+points = 2
+kind = "file"
+path = "{{outFile}}"
+contains = ["{{snapshot}}"]
+
+[[check]]
+name = "Specifies --data-dir"
+points = 2
+kind = "file"
+path = "{{outFile}}"
+contains = ["--data-dir"]
+
+[[check]]
+name = "Removes stale snapshot and etcdctl"
+points = 2
+kind = "file"
+path = "{{outFile}}"
+lacks = ["stale-backup.db"]
+
+[[doc]]
+label = "Operating etcd"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q16"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

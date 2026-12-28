@@ -1,0 +1,154 @@
+id = "cka-one-bad-voice"
+title = "One bad voice in the choir"
+topics = [
+  "cka/troubleshooting/manage-and-evaluate-container-output-streams",
+  "ckad/application-observability-and-maintenance/utilize-container-logs",
+]
+level = "medium"
+minutes = 6
+question = '''
+Five pods, one job, and now and then an order vanishes. One of the five is to blame.
+
+The pods are in the namespace `{{ns}}` and carry the label `choir={{choir}}`. Each has two containers, `sing` and `tune`.
+
+1. Find the pod that writes `order {{order}} lost` to its log.
+2. Write the name of this pod, and nothing else, to `/opt/course/culprit.txt`.
+3. Write the complete log of the container that wrote it to `/opt/course/culprit.log`.
+4. Delete this pod. Leave the others running.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course && chmod 777 /opt/course
+kubectl create namespace {{ns}}
+bad=$(( {{order}} % 5 ))
+for i in 0 1 2 3 4; do
+  line="order {{order}} done"; [ "$i" = "$bad" ] && line="order {{order}} lost"
+  cat <<YAML
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: voice-$i, labels: {choir: {{choir}}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - {name: sing, image: "busybox:1.37", command: [sh, -c, "echo all is well; sleep infinity"]}
+  - {name: tune, image: "busybox:1.37", command: [sh, -c, "echo start; echo $line; echo end; sleep infinity"]}
+YAML
+done | kubectl -n {{ns}} apply -f -
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
+'''
+solution = '''
+# --prefix says which pod and container each line comes from.
+kubectl -n {{ns}} logs -l choir={{choir}} --all-containers --prefix | grep 'order {{order}} lost'
+
+pod=$(kubectl -n {{ns}} logs -l choir={{choir}} --all-containers --prefix \
+  | grep 'order {{order}} lost' | sed 's|^\[pod/\([^/]*\)/.*|\1|')
+echo "$pod" > /opt/course/culprit.txt
+kubectl -n {{ns}} logs "$pod" -c tune > /opt/course/culprit.log
+kubectl -n {{ns}} delete pod "$pod"
+'''
+explanation = '''
+Going through ten containers by hand takes minutes. `kubectl logs` reads all of them at once: `-l` picks the pods by label, `--all-containers` takes every container, and `--prefix` puts the source before each line.
+
+The log has to be saved **before** the pod is deleted: it goes away together with the pod.
+
+**At the exam:** with `-l` only the last 10 lines of each container are shown. Add `--tail=-1` for all of them. For a container that has restarted, `--previous` shows the log from before.
+'''
+hints = [
+  "`kubectl logs` can read many pods at once: look for `-l` in its help.",
+  "`--all-containers --prefix` shows which pod and which container each line comes from.",
+  "Save the log first and delete the pod after: its log goes with it.",
+]
+
+[params]
+ns = { choice = ["fulfilment", "warehouse", "dispatch"] }
+choir = { choice = ["packers", "sorters", "loaders"] }
+order = { min = 1000, max = 9999 }
+
+[[check]]
+name = "The right pod is named"
+points = 3
+why = "The file must hold only the name of the pod that wrote `order {{order}} lost`."
+kind = "script"
+run = 'test "$(tr -d "[:space:]" < /opt/course/culprit.txt)" = "voice-$(( {{order}} % 5 ))" && echo right || echo "$(head -c 200 /opt/course/culprit.txt)"'
+equals = "right"
+
+[[check]]
+name = "Its log is saved in full"
+points = 2
+why = "The whole log of the container `tune` is needed, from `start` to `end`."
+kind = "file"
+path = "/opt/course/culprit.log"
+equals = "start\norder {{order}} lost\nend"
+
+[[check]]
+name = "Only the guilty pod is gone"
+points = 2
+why = "Four pods must go on running, and the one that loses orders must not."
+kind = "script"
+run = '''kubectl -n {{ns}} get pods -l choir={{choir}} --field-selector=status.phase=Running --no-headers -o custom-columns=n:.metadata.name | grep -vx "voice-$(( {{order}} % 5 ))" | wc -l | tr -d ' '; kubectl -n {{ns}} get pod "voice-$(( {{order}} % 5 ))" --ignore-not-found -o name'''
+equals = "4"
+
+[[doc]]
+label = "kubectl logs"
+url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/"
+
+[translation.ru]
+title = "Один фальшивый голос в хоре"
+question = '''
+Пять подов делают одну работу, но время от времени какой-нибудь заказ исчезает. Виноват один из пяти.
+
+Поды находятся в пространстве имён `{{ns}}`, их метка – `choir={{choir}}`. В каждом по два контейнера: `sing` и `tune`.
+
+1. Найдите под, который пишет в журнал `order {{order}} lost`.
+2. Запишите имя этого пода, и только его, в `/opt/course/culprit.txt`.
+3. Запишите полный журнал контейнера, который это написал, в `/opt/course/culprit.log`.
+4. Удалите этот под. Остальные должны работать.
+'''
+explanation = '''
+Вручную обходить десять контейнеров долго. `kubectl logs` читает их все сразу: `-l` выбирает поды по метке, `--all-containers` берёт каждый контейнер, а `--prefix` ставит перед строкой её источник.
+
+Журнал нужно сохранить **до** удаления пода: он исчезает вместе с подом.
+
+**На экзамене:** с `-l` показываются только последние 10 строк каждого контейнера. Чтобы увидеть всё, добавьте `--tail=-1`. Если контейнер перезапускался, прежний журнал покажет `--previous`.
+'''
+hints = [
+  "`kubectl logs` умеет читать сразу много подов: найдите `-l` в справке.",
+  "`--all-containers --prefix` покажет, из какого пода и контейнера каждая строка.",
+  "Сначала сохраните журнал, потом удаляйте под: журнал исчезнет вместе с ним.",
+]
+checks = [
+  ["Назван правильный под", "В файле должно быть только имя пода, который написал `order {{order}} lost`."],
+  ["Его журнал сохранён полностью", "Нужен весь журнал контейнера `tune`, от `start` до `end`."],
+  ["Удалён только виновный под", "Четыре пода должны работать, а тот, что теряет заказы, – нет."],
+]
+
+[translation.uk]
+title = "Один фальшивий голос у хорі"
+question = """
+П'ять подів виконують одну роботу, але час від часу якесь замовлення зникає. Винен один із п'яти.
+
+Поди містяться у просторі імен `{{ns}}`, їхня мітка – `choir={{choir}}`. У кожному по два контейнери: `sing` і `tune`.
+
+1. Знайдіть под, який пише в журнал `order {{order}} lost`.
+2. Запишіть назву цього пода, і лише її, у `/opt/course/culprit.txt`.
+3. Запишіть повний журнал контейнера, який це написав, у `/opt/course/culprit.log`.
+4. Видаліть цей под. Решта мають працювати.
+"""
+explanation = """
+Обходити десять контейнерів вручну довго. `kubectl logs` читає їх усі одразу: `-l` вибирає поди за міткою, `--all-containers` бере кожен контейнер, а `--prefix` ставить перед рядком його джерело.
+
+Журнал треба зберегти **до** видалення пода: він зникає разом із подом.
+
+**На іспиті:** з `-l` показуються лише останні 10 рядків кожного контейнера. Щоб побачити все, додайте `--tail=-1`. Якщо контейнер перезапускався, попередній журнал покаже `--previous`.
+"""
+hints = [
+  "`kubectl logs` уміє читати одразу багато подів: знайдіть `-l` у довідці.",
+  "`--all-containers --prefix` покаже, з якого пода й контейнера кожен рядок.",
+  "Спершу збережіть журнал, потім видаляйте под: журнал зникне разом із ним.",
+]
+checks = [
+  ["Названо правильний под", "У файлі має бути лише назва пода, який написав `order {{order}} lost`."],
+  ["Його журнал збережено повністю", "Потрібен увесь журнал контейнера `tune`, від `start` до `end`."],
+  ["Видалено лише винний под", "Чотири поди мають працювати, а той, що губить замовлення, – ні."],
+]

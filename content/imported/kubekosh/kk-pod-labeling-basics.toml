@@ -1,0 +1,46 @@
+id = "kk-pod-labeling-basics"
+title = "Labelling Resources"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+## Labelling Resources
+
+Labels are key-value pairs attached to objects, used to organize and select subsets of objects. A pod named `app-worker` is currently running, but it's missing a required label.
+
+**Your task:**
+
+Add the label `tier=frontend` to the existing pod `app-worker`.
+
+```bash
+# Verify labels
+kubectl get pod app-worker --show-labels
+```"""
+setup = """
+{ kubectl run app-worker --image=nginx:alpine
+} || true"""
+cleanup = """
+{ kubectl delete pod app-worker --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Use kubectl label.** You can label resources imperatively without editing the YAML.
+
+```bash
+kubectl label pod app-worker tier=frontend
+```"""]
+
+[[check]]
+name = "Pod has label tier=frontend"
+points = 1
+kind = "field"
+resource = "pod/app-worker"
+path = "{.metadata.labels.tier}"
+equals = "frontend"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "pod-labeling-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

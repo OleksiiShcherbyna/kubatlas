@@ -1,0 +1,127 @@
+id = "kf-cka-rollingupdate-strategy-tuning"
+title = "RollingUpdate Strategy Tuning"
+topics = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Reliability Ticket: REL-252 — Enforce Zero Unavailability on Rollouts
+
+`Deployment/{{dep}}` in namespace `{{namespace}}` currently allows half of its capacity to drop during rolling updates (`maxUnavailable: 1`). Tighten the rollout budget while keeping 2 healthy replicas running.
+
+- **Namespace:** `{{namespace}}`
+- **Deployment:** `{{dep}}`
+- **Required `maxUnavailable`:** `0`
+- **Staged manifest:** `/opt/course/cka-q52-rollout.yaml`
+
+**Acceptance criteria:**
+- `Deployment/{{dep}}` has `strategy.rollingUpdate.maxUnavailable=0` and `2` ready replicas.
+- Old `maxUnavailable: 1` is removed from `/opt/course/cka-q52-rollout.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q52-rollout.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{dep}}
+  namespace: {{namespace}}
+  labels:
+    app: {{dep}}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: {{dep}}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: {{dep}}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+EOF
+kubectl apply -f /opt/course/cka-q52-rollout.yaml
+"""
+solution = '''
+# 1. Inspect current rollout strategy
+kubectl get deployment {{dep}} -n {{namespace}} -o jsonpath='{.spec.strategy.rollingUpdate}{"\n"}'
+
+# 2. Enforce maxUnavailable: 0 in place and re-apply
+sed -i.bak 's/maxUnavailable: 1/maxUnavailable: 0/' /opt/course/cka-q52-rollout.yaml && rm -f /opt/course/cka-q52-rollout.yaml.bak
+kubectl apply -f /opt/course/cka-q52-rollout.yaml
+
+# 3. Verify updated strategy and replicas
+kubectl get deployment {{dep}} -n {{namespace}} -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable} / {.spec.replicas}{"\n"}''''
+explanation = "**Root cause & fix:** Allowing `maxUnavailable: 1` cut capacity in half during rollouts of a 2-replica Deployment. Changing `maxUnavailable` to `0` guarantees new pods become ready before old pods terminate."
+hints = [
+    "Inspect `spec.strategy.rollingUpdate` in `/opt/course/cka-q52-rollout.yaml`.",
+    "Change `maxUnavailable` to `0` and re-apply.",
+]
+
+[params.dep]
+prefix = "roll-tuned"
+
+[params.namespace]
+choice = [
+    "ws-ru-a",
+    "ws-ru-b",
+]
+
+[[check]]
+name = "maxUnavailable is 0"
+points = 4
+kind = "field"
+resource = "deployment/{{dep}}"
+namespace = "{{namespace}}"
+path = "{.spec.strategy.rollingUpdate.maxUnavailable}"
+equals = "0"
+
+[[check]]
+name = "2 replicas ready"
+points = 3
+kind = "ready"
+resource = "deployment/{{dep}}"
+namespace = "{{namespace}}"
+replicas = "2"
+
+[[check]]
+name = "maxUnavailable: 1 removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q52-rollout.yaml"
+lacks = ["maxUnavailable: 1"]
+
+[[check]]
+name = "/opt/course/cka-q52-rollout.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q52-rollout.yaml')" -ge 22 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Deployments"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q52"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

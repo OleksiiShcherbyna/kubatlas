@@ -1,0 +1,191 @@
+id = "cka-release-robot"
+title = "A robot with too many keys"
+topics = [
+  "cka/cluster-architecture-installation-configuration/manage-role-based-access-control",
+  "cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure",
+]
+level = "medium"
+minutes = 8
+question = '''
+A security review found that the release robot can do anything in the whole cluster. It only ever needs to roll out new versions in one namespace.
+
+The robot is the ServiceAccount `{{sa}}` in the namespace `{{ns}}`.
+
+1. Take away its rights over the whole cluster.
+2. Create the Role `{{role}}` in `{{ns}}`. It may `get`, `list`, `watch`, `create`, `update` and `patch` Deployments, and nothing else.
+3. Give this Role to the robot with the RoleBinding `{{role}}`.
+
+Other accounts must keep their rights.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount {{sa}}
+kubectl -n {{ns}} create serviceaccount night-shift
+kubectl create clusterrolebinding legacy-automation --clusterrole=cluster-admin --serviceaccount={{ns}}:{{sa}}
+kubectl create clusterrolebinding night-shift-view --clusterrole=view --serviceaccount={{ns}}:night-shift
+'''
+solution = '''
+# Who gives the robot its rights?
+kubectl get clusterrolebindings -o wide | grep {{sa}}
+kubectl delete clusterrolebinding legacy-automation
+
+kubectl -n {{ns}} create role {{role}} \
+  --verb=get,list,watch,create,update,patch --resource=deployments.apps
+kubectl -n {{ns}} create rolebinding {{role}} --role={{role}} --serviceaccount={{ns}}:{{sa}}
+
+kubectl auth can-i --list -n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}
+'''
+explanation = '''
+Rights in Kubernetes only add up: there is no rule that forbids. A new narrow Role changes nothing as long as the old binding to `cluster-admin` is there, so that binding has to go.
+
+A **Role** with a **RoleBinding** works in one namespace. A **ClusterRoleBinding** works everywhere, even in namespaces made later.
+
+**At the exam:** `kubectl create role` and `kubectl create rolebinding` are quicker than YAML, and `kubectl auth can-i … --as=system:serviceaccount:NAMESPACE:NAME` proves the result.
+'''
+hints = [
+  "Rights add up. Which binding gives the robot all of them now?",
+  "`kubectl get clusterrolebindings -o wide` shows the accounts each binding is for.",
+  "`kubectl -n {{ns}} create role --help` has examples that need only small changes. Deployments are in the API group `apps`.",
+]
+
+[params]
+ns = { choice = ["delivery", "release", "pipeline"] }
+sa = { choice = ["release-robot", "ship-it", "deploy-bot"] }
+role = { choice = ["rollout", "deployer", "publisher"] }
+
+[[check]]
+name = "The robot can roll out a new version"
+points = 2
+why = "The Role must allow `patch` on Deployments, and the RoleBinding must name this ServiceAccount."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:{{sa}}"
+verb = "patch"
+resource = "deployments.apps"
+namespace = "{{ns}}"
+allowed = true
+
+[[check]]
+name = "The robot can create Deployments"
+points = 1
+why = "The verb `create` is missing."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:{{sa}}"
+verb = "create"
+resource = "deployments.apps"
+namespace = "{{ns}}"
+allowed = true
+
+[[check]]
+name = "The robot cannot delete Deployments"
+points = 2
+why = "Either the Role allows more than was asked, or an old binding still gives the robot its rights."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:{{sa}}"
+verb = "delete"
+resource = "deployments.apps"
+namespace = "{{ns}}"
+allowed = false
+
+[[check]]
+name = "The robot cannot read Secrets anywhere"
+points = 2
+why = "The binding for the whole cluster is still in force."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:{{sa}}"
+verb = "get"
+resource = "secrets"
+allowed = false
+
+[[check]]
+name = "The RoleBinding leads to the Role"
+points = 1
+why = "The RoleBinding `{{role}}` must refer to the Role `{{role}}`, not to a ClusterRole."
+kind = "field"
+resource = "rolebinding/{{role}}"
+namespace = "{{ns}}"
+path = "{.roleRef.kind}/{.roleRef.name}"
+equals = "Role/{{role}}"
+
+[[check]]
+name = "The night shift can still look around"
+points = 1
+why = "A binding of another account was removed. Take away only what belongs to the robot."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:night-shift"
+verb = "list"
+resource = "pods"
+namespace = "{{ns}}"
+allowed = true
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[translation.ru]
+title = "Робот, у которого слишком много ключей"
+question = '''
+Проверка безопасности показала: робот, выпускающий релизы, может делать в кластере что угодно. А нужно ему одно: выкатывать новые версии в своём пространстве имён.
+
+Робот – это ServiceAccount `{{sa}}` в пространстве имён `{{ns}}`.
+
+1. Заберите у него права на весь кластер.
+2. Создайте в `{{ns}}` роль (Role) `{{role}}`. Она разрешает `get`, `list`, `watch`, `create`, `update` и `patch` для Deployment и больше ничего.
+3. Назначьте эту роль роботу через RoleBinding `{{role}}`.
+
+Права других учётных записей должны сохраниться.
+'''
+explanation = '''
+Права в Kubernetes только складываются: запрещающих правил нет. Пока жива старая привязка к `cluster-admin`, новая узкая роль ничего не меняет, поэтому привязку нужно удалить.
+
+**Role** вместе с **RoleBinding** действует в одном пространстве имён. **ClusterRoleBinding** действует везде, даже в пространствах, которые появятся позже.
+
+**На экзамене:** `kubectl create role` и `kubectl create rolebinding` быстрее, чем YAML, а `kubectl auth can-i … --as=system:serviceaccount:ПРОСТРАНСТВО:ИМЯ` сразу покажет результат.
+'''
+hints = [
+  "Права складываются. Какая привязка сейчас даёт роботу всё сразу?",
+  "`kubectl get clusterrolebindings -o wide` показывает, для кого создана каждая привязка.",
+  "В `kubectl -n {{ns}} create role --help` есть примеры, которые достаточно немного изменить. Deployment относится к группе API `apps`.",
+]
+checks = [
+  ["Робот может выкатить новую версию", "Роль должна разрешать `patch` для Deployment, а в RoleBinding должен быть указан именно этот ServiceAccount."],
+  ["Робот может создавать Deployment", "Не хватает действия `create`."],
+  ["Робот не может удалять Deployment", "Либо роль разрешает больше, чем нужно, либо права ещё даёт старая привязка."],
+  ["Робот нигде не может читать Secret", "Привязка на весь кластер всё ещё действует."],
+  ["RoleBinding ведёт к роли", "RoleBinding `{{role}}` должен ссылаться на Role `{{role}}`, а не на ClusterRole."],
+  ["Ночная смена по-прежнему видит поды", "Удалена привязка другой учётной записи. Забирайте только то, что относится к роботу."],
+]
+
+[translation.uk]
+title = "Робот, у якого забагато ключів"
+question = """
+Перевірка безпеки показала: робот, що випускає релізи, може робити в кластері що завгодно. А потрібно йому одне: викочувати нові версії у своєму просторі імен.
+
+Робот – це ServiceAccount `{{sa}}` у просторі імен `{{ns}}`.
+
+1. Заберіть у нього права на весь кластер.
+2. Створіть у `{{ns}}` роль (Role) `{{role}}`. Вона дозволяє `get`, `list`, `watch`, `create`, `update` і `patch` для Deployment і більше нічого.
+3. Призначте цю роль роботові через RoleBinding `{{role}}`.
+
+Права інших облікових записів мають зберегтися.
+"""
+explanation = """
+Права в Kubernetes лише додаються: правил, що забороняють, немає. Доки існує стара прив'язка до `cluster-admin`, нова вузька роль нічого не змінює, тому прив'язку треба видалити.
+
+**Role** разом із **RoleBinding** діє в одному просторі імен. **ClusterRoleBinding** діє всюди, навіть у просторах, які з'являться пізніше.
+
+**На іспиті:** `kubectl create role` і `kubectl create rolebinding` швидші за YAML, а `kubectl auth can-i … --as=system:serviceaccount:ПРОСТІР:ІМ'Я` одразу покаже результат.
+"""
+hints = [
+  "Права додаються. Яка прив'язка зараз дає роботові все одразу?",
+  "`kubectl get clusterrolebindings -o wide` показує, для кого створено кожну прив'язку.",
+  "У `kubectl -n {{ns}} create role --help` є приклади, які досить трохи змінити. Deployment належить до групи API `apps`.",
+]
+checks = [
+  ["Робот може викотити нову версію", "Роль має дозволяти `patch` для Deployment, а в RoleBinding має бути вказаний саме цей ServiceAccount."],
+  ["Робот може створювати Deployment", "Бракує дії `create`."],
+  ["Робот не може видаляти Deployment", "Або роль дозволяє більше, ніж треба, або права ще дає стара прив'язка."],
+  ["Робот ніде не може читати Secret", "Прив'язка на весь кластер досі діє."],
+  ["RoleBinding веде до ролі", "RoleBinding `{{role}}` має посилатися на Role `{{role}}`, а не на ClusterRole."],
+  ["Нічна зміна й далі бачить поди", "Видалено прив'язку іншого облікового запису. Забирайте лише те, що стосується робота."],
+]

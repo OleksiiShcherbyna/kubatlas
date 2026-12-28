@@ -1,0 +1,64 @@
+id = "kk-expose-service-basics"
+title = "Exposing an Application"
+topics = ["cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+## Exposing an Application
+
+A `redis` deployment is running, but other pods cannot reliably connect to it because pod IPs change when they restart.
+
+**Your task:**
+
+Create a **ClusterIP** Service named `redis-svc` to expose the `redis` deployment on port `6379`.
+
+```bash
+# Verify your service:
+kubectl get svc redis-svc
+```"""
+setup = """
+{ kubectl create deployment redis --image=redis:alpine
+} || true"""
+cleanup = """
+{ kubectl delete deployment redis --ignore-not-found
+} || true
+{ kubectl delete svc redis-svc --ignore-not-found
+} || true"""
+hints = ["""
+**Use kubectl expose.** The imperative `expose` command is the fastest way to create a service for a deployment.
+
+```bash
+kubectl expose deployment redis --name=redis-svc --port=6379 --target-port=6379
+```"""]
+
+[[check]]
+name = "Service 'redis-svc' exists"
+points = 1
+kind = "field"
+resource = "svc/redis-svc"
+path = "{.metadata.name}"
+equals = "redis-svc"
+
+[[check]]
+name = "Service targets port 6379"
+points = 1
+kind = "field"
+resource = "svc/redis-svc"
+path = "{.spec.ports[0].port}"
+equals = "6379"
+
+[[check]]
+name = "Service selector matches deployment"
+points = 1
+kind = "field"
+resource = "svc/redis-svc"
+path = "{.spec.selector.app}"
+equals = "redis"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "expose-service-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

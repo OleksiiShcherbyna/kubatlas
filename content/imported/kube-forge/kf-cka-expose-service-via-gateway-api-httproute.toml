@@ -1,0 +1,188 @@
+id = "kf-cka-expose-service-via-gateway-api-httproute"
+title = "Expose Service via Gateway API HTTPRoute"
+topics = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "medium"
+minutes = 7
+status = "imported"
+question = """
+### Change Ticket: NET-204 — Broken Gateway API HTTPRoute Cutover
+
+External traffic routed through the cluster Gateway `forge-gw` is failing to reach `{{service}}` in namespace `{{namespace}}`. The draft HTTPRoute manifest `{{routeName}}` was committed with stale Gateway and backend target settings during migration.
+
+- **Namespace:** `{{namespace}}`
+- **HTTPRoute:** `{{routeName}}`
+- **Target Gateway:** `forge-gw`
+- **Backend Service & Port:** `{{service}}` on port `{{port}}`
+- **Staged manifest:** `/opt/course/cka-q02-httproute.yaml`
+
+**Acceptance criteria:**
+- `HTTPRoute/{{routeName}}` is attached to parent Gateway `forge-gw`.
+- Its first rule forwards requests to backend Service `{{service}}` on port `{{port}}`.
+- Staged manifest retains full `HTTPRoute` structure with no legacy Gateway or dummy backend references."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f - <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{service}}
+  namespace: {{namespace}}
+  labels:
+    app: {{service}}
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{service}}
+  template:
+    metadata:
+      labels:
+        app: {{service}}
+        tier: backend
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{service}}
+  namespace: {{namespace}}
+  labels:
+    app: {{service}}
+spec:
+  selector:
+    app: {{service}}
+  ports:
+    - name: http
+      port: {{port}}
+      targetPort: 80
+EOF
+cat <<'EOF' > /opt/course/cka-q02-httproute.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{routeName}}
+  namespace: {{namespace}}
+  labels:
+    app.kubernetes.io/part-of: edge-routing
+    service: {{service}}
+spec:
+  parentRefs:
+    - name: legacy-gw
+      namespace: {{namespace}}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: wrong-backend
+          port: 9999
+EOF
+kubectl apply -f /opt/course/cka-q02-httproute.yaml || true
+"""
+solution = '''
+# 1. Inspect the drifted HTTPRoute manifest and live resource
+cat /opt/course/cka-q02-httproute.yaml
+kubectl get svc {{service}} -n {{namespace}}
+
+# 2. Surgically update parentRef, backend service name, and backend port
+sed -i.bak   -e 's/legacy-gw/forge-gw/'   -e 's/wrong-backend/{{service}}/'   -e 's/port: 9999/port: {{port}}/'   /opt/course/cka-q02-httproute.yaml && rm -f /opt/course/cka-q02-httproute.yaml.bak
+kubectl apply -f /opt/course/cka-q02-httproute.yaml
+
+# 3. Verify HTTPRoute fields
+kubectl get httproute {{routeName}} -n {{namespace}} -o jsonpath='{.spec.parentRefs[0].name} -> {.spec.rules[0].backendRefs[0].name}:{.spec.rules[0].backendRefs[0].port}{"\n"}''''
+explanation = "**Root cause & fix:** `HTTPRoute/{{routeName}}` referenced a deprecated parent Gateway (`legacy-gw`) and a placeholder backend (`wrong-backend:9999`). Updating `parentRefs` and `backendRefs` in place and re-applying attaches the route to `forge-gw` and forwards traffic to `{{service}}:{{port}}`."
+hints = [
+    "Inspect `/opt/course/cka-q02-httproute.yaml` and `kubectl get httproute {{routeName}} -n {{namespace}} -o yaml`.",
+    "Update `parentRefs[0].name`, `backendRefs[0].name`, and `backendRefs[0].port` to match `forge-gw`, `{{service}}`, and `{{port}}`.",
+    "Re-apply the manifest and verify with `kubectl get httproute`.",
+]
+
+[params.namespace]
+choice = [
+    "edge-web",
+    "gw-store",
+    "api-front",
+]
+
+[params.port]
+min = 8080
+max = 8095
+
+[params.routeName]
+prefix = "route"
+
+[params.service]
+choice = [
+    "orders-svc",
+    "catalog-svc",
+    "billing-svc",
+]
+
+[[check]]
+name = "Attached to forge-gw"
+points = 3
+kind = "field"
+resource = "httproute/{{routeName}}"
+namespace = "{{namespace}}"
+path = "{.spec.rules[*].backendRefs[*].name}"
+contains = ["forge-gw"]
+
+[[check]]
+name = "Targets expected backend Service"
+points = 3
+kind = "field"
+resource = "httproute/{{routeName}}"
+namespace = "{{namespace}}"
+path = "{.spec.rules[0].backendRefs[0].name}"
+equals = "{{service}}"
+
+[[check]]
+name = "Routes to expected backend port"
+points = 2
+kind = "field"
+resource = "httproute/{{routeName}}"
+namespace = "{{namespace}}"
+path = "{.spec.rules[0].backendRefs[0].port}"
+equals = "{{port}}"
+
+[[check]]
+name = "Legacy gateway reference removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q02-httproute.yaml"
+lacks = ["legacy-gw"]
+
+[[check]]
+name = "/opt/course/cka-q02-httproute.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q02-httproute.yaml')" -ge 15 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Gateway API HTTPRoute"
+url = "https://gateway-api.sigs.k8s.io/reference/api-types/httproute/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q02"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,214 @@
+id = "cka-front-door-only"
+title = "One door to the database"
+topics = [
+  "cka/services-networking/define-and-enforce-network-policies",
+  "ckad/services-and-networking/demonstrate-basic-understanding-of-networkpolicies",
+  "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access",
+]
+level = "medium"
+minutes = 8
+question = '''
+Anyone in the cluster can knock on the door of the database, and last week someone did.
+
+In the namespace `{{ns}}` the pod `db` (label `role={{db}}`) listens on port `{{port}}`. Only the pods with the label `role=api` have any business there.
+
+Create the NetworkPolicy `{{policy}}` in `{{ns}}` so that:
+
+- pods with `role=api` in the same namespace reach `db` on TCP port `{{port}}`;
+- nobody else reaches `db`, wherever they are;
+- all other pods of the namespace go on working as before.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: db, labels: {role: {{db}}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: db, image: "busybox:1.37", command: [sh, -c, "mkdir /www; httpd -f -p {{port}} -h /www"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db}
+spec: {selector: {role: {{db}}}, ports: [{port: {{port}}}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: api, labels: {role: api}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: api, image: "busybox:1.37", command: [sh, -c, "mkdir /www; httpd -f -p 8080 -h /www"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api}
+spec: {selector: {role: api}, ports: [{port: 8080}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: visitor, labels: {role: visitor}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: visitor, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{policy}}
+  namespace: {{ns}}
+spec:
+  podSelector:
+    matchLabels:
+      role: {{db}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: api
+    ports:
+    - protocol: TCP
+      port: {{port}}
+YAML
+'''
+explanation = '''
+`podSelector` at the top says **whom the policy protects**: here only the database. As soon as one policy selects a pod, everything it does not allow is closed for that pod, so no separate "deny" is needed.
+
+The `podSelector` under `from` says **who may come in**. Without a `namespaceSelector` beside it, it means pods of the same namespace, which is what was asked.
+
+An empty `podSelector: {}` at the top would close every pod of the namespace, and `api` would stop answering too.
+
+**At the exam:** mind the dashes. `from` with two entries means *either one*; one entry with both selectors means *both at once*.
+'''
+hints = [
+  "The policy is written from the point of view of the pod it protects. Which pod is that?",
+  "Traffic *to* the database is `ingress`. Leave `egress` alone.",
+  "Try it: `kubectl -n {{ns}} exec visitor -- nc -z -w 3 db {{port}}` must fail, and the same from `api` must work.",
+]
+
+[params]
+ns = { choice = ["vault", "ledger", "records"] }
+db = { choice = ["database", "storage", "archive"] }
+port = { choice = ["5432", "3306", "6379"] }
+policy = { choice = ["db-front-door", "db-guard", "db-only-api"] }
+
+[[check]]
+name = "The API reaches the database"
+points = 3
+why = "The policy closes the door for the API too. Check the labels under `from` and the port."
+kind = "traffic"
+from = "api"
+namespace = "{{ns}}"
+host = "db"
+port = "{{port}}"
+allowed = true
+
+[[check]]
+name = "A visitor does not reach the database"
+points = 3
+why = "The policy does not select the database, or it lets in more than `role=api`."
+kind = "traffic"
+from = "visitor"
+namespace = "{{ns}}"
+host = "db"
+port = "{{port}}"
+allowed = false
+
+[[check]]
+name = "The other pods work as before"
+points = 2
+why = "The policy selects more than the database. An empty `podSelector` means every pod."
+kind = "traffic"
+from = "visitor"
+namespace = "{{ns}}"
+host = "api"
+port = "8080"
+allowed = true
+
+[[check]]
+name = "The policy is there under the right name"
+points = 1
+why = "The NetworkPolicy must be called `{{policy}}` and select the pods with `role={{db}}`."
+kind = "field"
+resource = "networkpolicy/{{policy}}"
+namespace = "{{ns}}"
+path = "{.spec.podSelector.matchLabels.role}"
+equals = "{{db}}"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[translation.ru]
+title = "Одна дверь к базе данных"
+question = '''
+Постучаться в базу данных может кто угодно в кластере, и на прошлой неделе кто-то этим воспользовался.
+
+В пространстве имён `{{ns}}` под `db` (метка `role={{db}}`) слушает порт `{{port}}`. Делать там что-то должны только поды с меткой `role=api`.
+
+Создайте в `{{ns}}` политику (NetworkPolicy) `{{policy}}`, чтобы:
+
+- поды с `role=api` из того же пространства имён подключались к `db` по TCP на порт `{{port}}`;
+- никто другой, где бы он ни был, к `db` не подключался;
+- остальные поды пространства имён работали как прежде.
+'''
+explanation = '''
+Верхний `podSelector` говорит, **кого политика защищает**: здесь только базу. Как только под выбран хотя бы одной политикой, для него закрыто всё, что явно не разрешено. Отдельный «запрет» не нужен.
+
+`podSelector` внутри `from` говорит, **кому можно войти**. Без `namespaceSelector` рядом это поды из того же пространства имён, что и требовалось.
+
+Пустой `podSelector: {}` наверху закрыл бы все поды пространства, и `api` тоже перестал бы отвечать.
+
+**На экзамене:** следите за дефисами. Две записи в `from` означают «или», а одна запись с двумя селекторами означает «и то и другое сразу».
+'''
+hints = [
+  "Политику пишут с точки зрения пода, который она защищает. Какой это под?",
+  "Трафик *к* базе – это `ingress`. Раздел `egress` не трогайте.",
+  "Проверьте: `kubectl -n {{ns}} exec visitor -- nc -z -w 3 db {{port}}` должна завершиться ошибкой, а та же команда из `api` – сработать.",
+]
+checks = [
+  ["API подключается к базе", "Политика закрыла дверь и для API. Проверьте метки в `from` и порт."],
+  ["Посторонний к базе не подключается", "Политика не выбирает базу или пропускает не только `role=api`."],
+  ["Остальные поды работают как прежде", "Политика выбирает не только базу. Пустой `podSelector` означает все поды."],
+  ["Политика создана под нужным именем", "NetworkPolicy должна называться `{{policy}}` и выбирать поды с `role={{db}}`."],
+]
+
+[translation.uk]
+title = "Одні двері до бази даних"
+question = """
+Постукати до бази даних може будь-хто в кластері, і минулого тижня хтось цим скористався.
+
+У просторі імен `{{ns}}` под `db` (мітка `role={{db}}`) слухає порт `{{port}}`. Щось робити там мають лише поди з міткою `role=api`.
+
+Створіть у `{{ns}}` політику (NetworkPolicy) `{{policy}}`, щоб:
+
+- поди з `role=api` з того самого простору імен під'єднувалися до `db` через TCP на порт `{{port}}`;
+- ніхто інший, хоч би де він був, до `db` не під'єднувався;
+- решта подів простору імен працювали як раніше.
+"""
+explanation = """
+Верхній `podSelector` каже, **кого політика захищає**: тут лише базу. Щойно под вибрано бодай однією політикою, для нього закрито все, що явно не дозволено. Окрема «заборона» не потрібна.
+
+`podSelector` усередині `from` каже, **кому можна увійти**. Без `namespaceSelector` поруч це поди з того самого простору імен, що й вимагалося.
+
+Порожній `podSelector: {}` нагорі закрив би всі поди простору, і `api` теж перестав би відповідати.
+
+**На іспиті:** стежте за дефісами. Два записи у `from` означають «або», а один запис із двома селекторами означає «і те, й інше одразу».
+"""
+hints = [
+  "Політику пишуть з погляду пода, який вона захищає. Який це под?",
+  "Трафік *до* бази – це `ingress`. Розділ `egress` не чіпайте.",
+  "Перевірте: `kubectl -n {{ns}} exec visitor -- nc -z -w 3 db {{port}}` має завершитися помилкою, а та сама команда з `api` – спрацювати.",
+]
+checks = [
+  ["API під'єднується до бази", "Політика зачинила двері й для API. Перевірте мітки в `from` і порт."],
+  ["Сторонній до бази не під'єднується", "Політика не вибирає базу або пропускає не лише `role=api`."],
+  ["Решта подів працює як раніше", "Політика вибирає не лише базу. Порожній `podSelector` означає всі поди."],
+  ["Політику створено під потрібною назвою", "NetworkPolicy має називатися `{{policy}}` і вибирати поди з `role={{db}}`."],
+]

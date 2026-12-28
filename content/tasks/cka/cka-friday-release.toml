@@ -1,0 +1,163 @@
+id = "cka-friday-release"
+title = "The Friday evening release"
+topics = [
+  "cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks",
+  "ckad/application-deployment/understand-deployments-and-how-to-perform-rolling-updates",
+]
+level = "easy"
+minutes = 5
+question = '''
+Someone released on a Friday evening and went home. The new version never came up.
+
+In the namespace `{{ns}}` the Deployment `{{app}}` is stuck in the middle of an update.
+
+1. Bring back the last version that worked.
+2. Make sure that a bad release cannot do harm next time: during an update no pod may be missing, and at most one extra pod may be started.
+3. All {{replicas}} replicas must be ready.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: {{replicas}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 1, maxSurge: 0}}
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sh, -c, "mkdir /www; httpd -f -p 8080 -h /www"]
+        env: [{name: RELEASE, value: "41"}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+kubectl -n {{ns}} set env deployment {{app}} RELEASE=42
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+kubectl -n {{ns}} set image deployment {{app}} {{app}}=busybox:1.37-friday
+'''
+solution = '''
+kubectl -n {{ns}} rollout history deployment {{app}}
+kubectl -n {{ns}} rollout undo deployment {{app}}
+kubectl -n {{ns}} patch deployment {{app}} -p '
+spec:
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+A Deployment keeps its old ReplicaSets, so going back is one command: `kubectl rollout undo`. Without `--to-revision` it takes the version just before, which here is release 42.
+
+With `maxUnavailable: 0` Kubernetes removes an old pod only after a new one is ready. A version that does not start stays a single extra pod, and customers notice nothing. Both values cannot be zero at once: the update could not take a single step.
+
+**At the exam:** a change of the strategy does not start new pods, because it is not part of the pod template.
+'''
+hints = [
+  "The Deployment remembers its earlier versions: `kubectl -n {{ns}} rollout history deployment {{app}}`.",
+  "`kubectl rollout undo` goes one version back.",
+  "The two numbers are under `spec.strategy.rollingUpdate`. Which one lets pods be missing, and which allows extra ones?",
+]
+
+[params]
+ns = { choice = ["checkout", "payments", "orders"] }
+app = { choice = ["gateway", "basket", "invoice"] }
+replicas = { choice = ["3", "4"] }
+
+[[check]]
+name = "All {{replicas}} replicas run and are ready"
+points = 3
+why = "The update is still under way, or the image still cannot be pulled."
+kind = "ready"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+replicas = "{{replicas}}"
+
+[[check]]
+name = "It is the last version that worked"
+points = 3
+why = "Release 42 was the last one that worked; release 41 is older. The image must be `busybox:1.37`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].env[?(@.name==\"RELEASE\")].value}"
+equals = "busybox:1.37 42"
+
+[[check]]
+name = "No pod is missing during an update"
+points = 2
+why = "`maxUnavailable` must be 0 and `maxSurge` must be 1."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.strategy.rollingUpdate.maxUnavailable}/{.spec.strategy.rollingUpdate.maxSurge}"
+equals = "0/1"
+
+[[doc]]
+label = "Rolling back a Deployment"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment"
+
+[translation.ru]
+title = "Релиз вечером в пятницу"
+question = '''
+Кто-то выкатил релиз вечером в пятницу и ушёл домой. Новая версия так и не запустилась.
+
+В пространстве имён `{{ns}}` Deployment `{{app}}` застрял посреди обновления.
+
+1. Верните последнюю версию, которая работала.
+2. Сделайте так, чтобы неудачный релиз больше не навредил: во время обновления все поды должны оставаться на месте, а лишний может запускаться только один.
+3. Все реплики ({{replicas}}) должны быть готовы.
+'''
+explanation = '''
+Deployment хранит старые ReplicaSet, поэтому откат – это одна команда: `kubectl rollout undo`. Без `--to-revision` она возвращает предыдущую версию, здесь это релиз 42.
+
+При `maxUnavailable: 0` Kubernetes убирает старый под только после того, как готов новый. Версия, которая не запускается, так и останется одним лишним подом, а покупатели ничего не заметят. Обнулить оба значения сразу нельзя: обновление не смогло бы сделать ни шага.
+
+**На экзамене:** изменение стратегии не перезапускает поды, потому что она не входит в шаблон пода.
+'''
+hints = [
+  "Deployment помнит прежние версии: `kubectl -n {{ns}} rollout history deployment {{app}}`.",
+  "`kubectl rollout undo` возвращает на одну версию назад.",
+  "Оба числа находятся в `spec.strategy.rollingUpdate`. Какое из них разрешает нехватку подов, а какое – лишние?",
+]
+checks = [
+  ["Все реплики ({{replicas}}) запущены и готовы", "Обновление ещё идёт, или образ по-прежнему не скачивается."],
+  ["Возвращена последняя рабочая версия", "Последним работал релиз 42, а релиз 41 старше. Образ должен быть `busybox:1.37`."],
+  ["Во время обновления все поды на месте", "`maxUnavailable` должен быть 0, а `maxSurge` – 1."],
+]
+
+[translation.uk]
+title = "Реліз у п'ятницю ввечері"
+question = """
+Хтось викотив реліз у п'ятницю ввечері й пішов додому. Нова версія так і не запустилася.
+
+У просторі імен `{{ns}}` Deployment `{{app}}` застряг посеред оновлення.
+
+1. Поверніть останню версію, яка працювала.
+2. Зробіть так, щоб невдалий реліз більше не нашкодив: під час оновлення всі поди мають лишатися на місці, а зайвий може запускатися лише один.
+3. Усі репліки ({{replicas}}) мають бути готові.
+"""
+explanation = """
+Deployment зберігає старі ReplicaSet, тому відкат – це одна команда: `kubectl rollout undo`. Без `--to-revision` вона повертає попередню версію, тут це реліз 42.
+
+За `maxUnavailable: 0` Kubernetes прибирає старий под лише після того, як готовий новий. Версія, яка не запускається, так і лишиться одним зайвим подом, а покупці нічого не помітять. Обнулити обидва значення одразу не можна: оновлення не змогло б зробити жодного кроку.
+
+**На іспиті:** зміна стратегії не перезапускає поди, бо вона не входить до шаблону пода.
+"""
+hints = [
+  "Deployment пам'ятає попередні версії: `kubectl -n {{ns}} rollout history deployment {{app}}`.",
+  "`kubectl rollout undo` повертає на одну версію назад.",
+  "Обидва числа містяться в `spec.strategy.rollingUpdate`. Яке з них дозволяє нестачу подів, а яке – зайві?",
+]
+checks = [
+  ["Усі репліки ({{replicas}}) запущені й готові", "Оновлення ще триває, або образ досі не завантажується."],
+  ["Повернено останню робочу версію", "Останнім працював реліз 42, а реліз 41 старіший. Образ має бути `busybox:1.37`."],
+  ["Під час оновлення всі поди на місці", "`maxUnavailable` має бути 0, а `maxSurge` – 1."],
+]

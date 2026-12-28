@@ -1,0 +1,75 @@
+id = "kk-job-task"
+title = "Create a One-Shot Job"
+topics = [
+    "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments",
+    "ckad/application-design-and-build/choose-and-use-the-right-workload-resource",
+]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+## Create a One-Shot Job
+
+A **Job** creates one or more pods and ensures a specified number of them successfully terminate. Unlike Deployments, Jobs are meant for finite tasks that run to completion.
+
+**Your task:**
+
+Create a Job named `pi-job` that:
+- Uses `perl:5.34` image
+- Runs: `perl -Mbignum=bpi -wle 'print bpi(100)'` (computes π to 100 digits)
+- `completions: 1`
+- `restartPolicy: Never`"""
+cleanup = """
+{ kubectl delete job pi-job --ignore-not-found
+} || true"""
+hints = ["""
+**Job manifest.** Set `restartPolicy: Never` or `OnFailure` in the pod template spec (not at pod spec level).
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pi-job
+spec:
+  completions: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: pi
+        image: perl:5.34
+        command: ["perl","-Mbignum=bpi","-wle","print bpi(100)"]
+EOF
+```"""]
+
+[[check]]
+name = "Job 'pi-job' exists"
+points = 1
+kind = "field"
+resource = "job/pi-job"
+path = "{.metadata.name}"
+equals = "pi-job"
+
+[[check]]
+name = "Job completions is 1"
+points = 1
+kind = "field"
+resource = "job/pi-job"
+path = "{.spec.completions}"
+equals = "1"
+
+[[check]]
+name = "Job restartPolicy is Never"
+points = 1
+kind = "field"
+resource = "job/pi-job"
+path = "{.spec.template.spec.restartPolicy}"
+equals = "Never"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "job-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

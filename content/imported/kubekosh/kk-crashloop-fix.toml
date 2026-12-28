@@ -1,0 +1,59 @@
+id = "kk-crashloop-fix"
+title = "Fix a CrashLoopBackOff Pod"
+topics = [
+    "cka/troubleshooting/troubleshoot-clusters-and-nodes",
+    "ckad/application-observability-and-maintenance/debugging-in-kubernetes",
+]
+level = "medium"
+minutes = 7
+status = "imported"
+question = """
+## Fix a CrashLoopBackOff
+
+A deployment `crash-app` is in `CrashLoopBackOff` because it was deployed with a broken command.
+
+**Your task:**
+
+Fix the `crash-app` deployment so all pods run successfully. The container should run `nginx -g 'daemon off;'` (the default nginx command). Update the deployment to remove the broken command override.
+
+```bash
+# Check what's wrong:
+kubectl describe deployment crash-app
+kubectl logs -l app=crash-app
+```"""
+setup = """
+{ kubectl create deployment crash-app --image=nginx:alpine --replicas=1 2>/dev/null || true
+} || true
+{ kubectl patch deployment crash-app --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/command","value":["/bin/sh","-c","exit 1"]}]'
+} || true"""
+cleanup = """
+{ kubectl delete deployment crash-app --ignore-not-found
+} || true"""
+hints = [
+    """
+**Remove the broken command.** Use `kubectl patch` or `kubectl edit deployment crash-app`. Remove the `command` override so nginx uses its default entrypoint.
+
+```bash
+kubectl patch deployment crash-app --type=json -p='[{"op":"remove","path":"/spec/template/spec/containers/0/command"}]'
+```""",
+    """
+**Alternative: kubectl set.** You can also edit the deployment directly and delete the command field.
+
+```bash
+kubectl edit deployment crash-app
+```""",
+]
+
+[[check]]
+name = "Deployment 'crash-app' has 1 ready replica"
+points = 1
+kind = "script"
+run = "kubectl get deployment crash-app -o jsonpath='{.status.readyReplicas}' 2>/dev/null | grep -v '^$' || echo 0"
+equals = "1"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "crashloop-fix"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

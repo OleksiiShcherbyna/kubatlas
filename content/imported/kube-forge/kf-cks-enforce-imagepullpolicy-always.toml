@@ -1,0 +1,97 @@
+id = "kf-cks-enforce-imagepullpolicy-always"
+title = "Enforce imagePullPolicy Always"
+topics = ["cks/supply-chain-security/secure-your-supply-chain"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Security Ticket: SUP-149 — Prevent Stale Cached Image Reuse on Shared Nodes
+
+`Pod/{{pod}}` in namespace `{{namespace}}` uses `imagePullPolicy: Never`, bypassing registry authorization checks on node cache hits.
+
+- **Namespace / Pod:** `{{namespace}}` / `{{pod}}`
+- **Staged manifest:** `/opt/course/cks-q49-always.yaml`
+
+**Acceptance criteria:**
+- Set `imagePullPolicy: Always` on `Pod/{{pod}}`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q49-always.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+spec:
+  containers:
+    - name: app
+      image: busybox:1.37
+      imagePullPolicy: Never
+      command: ["sh", "-c", "sleep 3600"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cks-q49-always.yaml
+"""
+solution = '''
+# 1. Inspect current imagePullPolicy
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].imagePullPolicy}{"\n"}'
+
+# 2. Enforce imagePullPolicy: Always and recreate the Pod
+sed -i.bak 's/imagePullPolicy: Never/imagePullPolicy: Always/' /opt/course/cks-q49-always.yaml && rm -f /opt/course/cks-q49-always.yaml.bak
+kubectl replace --force -f /opt/course/cks-q49-always.yaml
+
+# 3. Verify updated pull policy
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].imagePullPolicy}{"\n"}''''
+explanation = "**Root cause & fix:** Setting `imagePullPolicy: Never` skips registry auth and lets pods reuse stale cached layers across tenants. Enforcing `Always` forces registry verification on every pod start."
+hints = ["Update `imagePullPolicy:` to `Always` in `/opt/course/cks-q49-always.yaml` and force-replace the Pod."]
+
+[params.namespace]
+choice = [
+    "cks-alw-a",
+    "cks-alw-b",
+]
+
+[params.pod]
+prefix = "alw-pod"
+
+[[check]]
+name = "imagePullPolicy is Always"
+points = 5
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].imagePullPolicy}"
+equals = "Always"
+
+[[check]]
+name = "Never removed from manifest"
+points = 1
+kind = "file"
+path = "/opt/course/cks-q49-always.yaml"
+lacks = ["imagePullPolicy: Never"]
+
+[[check]]
+name = "/opt/course/cks-q49-always.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cks-q49-always.yaml')" -ge 14 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Trivy Docs"
+url = "https://aquasecurity.github.io/trivy/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q49"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

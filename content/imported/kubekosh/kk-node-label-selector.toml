@@ -1,0 +1,76 @@
+id = "kk-node-label-selector"
+title = "Node Labels and nodeSelector"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "easy"
+minutes = 5
+status = "imported"
+question = """
+## Node Labels and nodeSelector
+
+Labelling nodes lets you constrain which nodes a pod can be scheduled on, using `nodeSelector` in the pod spec.
+
+**Your task:**
+
+1. Add the label `disk=ssd` to node `k8s-lab`
+2. Create a Pod named `ssd-pod` using `nginx:alpine` that uses `nodeSelector` to target nodes with `disk=ssd`"""
+cleanup = """
+{ kubectl label node k8s-lab disk- 2>/dev/null || true
+} || true
+{ kubectl delete pod ssd-pod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = [
+    """
+**Label the node.** Use `kubectl label node <node-name> key=value`.
+
+```bash
+kubectl label node k8s-lab disk=ssd --overwrite
+```""",
+    """
+**Use nodeSelector in pod spec.** Add `nodeSelector: disk: ssd` under `spec` in the pod manifest.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ssd-pod
+spec:
+  nodeSelector:
+    disk: ssd
+  containers:
+  - name: app
+    image: nginx:alpine
+EOF
+```""",
+]
+
+[[check]]
+name = "Node 'k8s-lab' has label disk=ssd"
+points = 1
+kind = "field"
+resource = "node/k8s-lab"
+path = "{.metadata.labels.disk}"
+equals = "ssd"
+
+[[check]]
+name = "Pod 'ssd-pod' has nodeSelector disk=ssd"
+points = 1
+kind = "field"
+resource = "pod/ssd-pod"
+path = "{.spec.nodeSelector.disk}"
+equals = "ssd"
+
+[[check]]
+name = "Pod 'ssd-pod' is Running"
+points = 1
+kind = "field"
+resource = "pod/ssd-pod"
+path = "{.status.phase}"
+equals = "Running"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "node-label-selector"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

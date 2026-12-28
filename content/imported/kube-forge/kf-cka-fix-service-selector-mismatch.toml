@@ -1,0 +1,130 @@
+id = "kf-cka-fix-service-selector-mismatch"
+title = "Fix Service Selector Mismatch"
+topics = ["cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Incident Ticket: INC-422 — Service Has Zero Ready Endpoints
+
+Requests to `Service/{{svc}}` in namespace `{{namespace}}` time out immediately. The `api-app` Deployment is healthy, yet `kubectl get endpoints {{svc}}` shows no backend pod IPs.
+
+- **Namespace:** `{{namespace}}`
+- **Service:** `{{svc}}`
+- **Backend Deployment:** `api-app`
+- **Staged manifest:** `/opt/course/cka-q17-svc-selector.yaml`
+
+**Acceptance criteria:**
+- `Service/{{svc}}` matches the labels of `api-app` pods and exposes at least `1` ready endpoint address.
+- The mismatched selector is removed from `/opt/course/cka-q17-svc-selector.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q17-svc-selector.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-app
+  namespace: {{namespace}}
+  labels:
+    app: api-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-app
+  template:
+    metadata:
+      labels:
+        app: api-app
+        tier: backend
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{svc}}
+  namespace: {{namespace}}
+  labels:
+    app: api-app
+spec:
+  type: ClusterIP
+  selector:
+    app: api-typo
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+EOF
+kubectl apply -f /opt/course/cka-q17-svc-selector.yaml
+"""
+solution = """
+# 1. Compare pod labels with Service selector and check endpoints
+kubectl get pods -n {{namespace}} --show-labels
+kubectl get endpoints {{svc}} -n {{namespace}}
+
+# 2. Fix the mismatched selector in place and re-apply
+sed -i.bak 's/app: api-typo/app: api-app/' /opt/course/cka-q17-svc-selector.yaml && rm -f /opt/course/cka-q17-svc-selector.yaml.bak
+kubectl apply -f /opt/course/cka-q17-svc-selector.yaml
+
+# 3. Verify Service now has active endpoints
+kubectl get endpoints {{svc}} -n {{namespace}}"""
+explanation = "**Root cause & fix:** `Service/{{svc}}` selected `app: api-typo` while the `api-app` pods carry `app: api-app`, producing zero Endpoints. Fixing the selector aligns the Service with the running pods and populates Endpoints immediately."
+hints = [
+    "Compare `kubectl get pods --show-labels -n {{namespace}}` against `kubectl get svc {{svc}} -n {{namespace}} -o yaml`.",
+    "Fix `spec.selector.app` in `/opt/course/cka-q17-svc-selector.yaml` and re-apply.",
+]
+
+[params.namespace]
+choice = [
+    "ts-sel-a",
+    "ts-sel-b",
+]
+
+[params.svc]
+prefix = "api-svc"
+
+[[check]]
+name = "Service has >=1 endpoint"
+points = 5
+kind = "script"
+run = "kubectl get endpointslices -n '{{namespace}}' -l 'kubernetes.io/service-name={{svc}}' -o jsonpath='{.items[*].endpoints[?(@.conditions.ready==true)].addresses[0]}' | wc -w"
+not = "0"
+
+[[check]]
+name = "Typo selector removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q17-svc-selector.yaml"
+lacks = ["api-typo"]
+
+[[check]]
+name = "/opt/course/cka-q17-svc-selector.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q17-svc-selector.yaml')" -ge 25 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Debug Pods & Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q17"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

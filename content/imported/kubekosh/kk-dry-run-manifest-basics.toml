@@ -1,0 +1,48 @@
+id = "kk-dry-run-manifest-basics"
+title = "Generating YAML Manifests"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+## Generating and Applying Manifests with Dry Run
+
+Instead of writing YAML from scratch, you can use `kubectl` to generate templates using `--dry-run=client -o yaml` and then apply them.
+
+**Your task:**
+
+Use `kubectl run` with `--dry-run=client -o yaml` to generate a Pod manifest for `web-pod` using image `httpd:alpine`, then pipe it directly to `kubectl apply` to create the pod.
+
+> 💡 Tip: Chain the `kubectl run` dry-run output directly into `kubectl apply` using a pipe."""
+cleanup = """
+{ kubectl delete pod web-pod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Combine dry-run with apply.** Chain kubectl run --dry-run=client -o yaml with kubectl apply -f - using a pipe.
+
+```bash
+kubectl run web-pod --image=httpd:alpine --dry-run=client -o yaml | kubectl apply -f -
+```"""]
+
+[[check]]
+name = "Pod 'web-pod' exists"
+points = 1
+kind = "field"
+resource = "pod/web-pod"
+path = "{.metadata.name}"
+equals = "web-pod"
+
+[[check]]
+name = "Pod uses httpd:alpine image"
+points = 1
+kind = "field"
+resource = "pod/web-pod"
+path = "{.spec.containers[0].image}"
+equals = "httpd:alpine"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "dry-run-manifest-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,82 @@
+id = "kk-kubectl-wait-task"
+title = "Waiting for Resource Conditions"
+topics = ["cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+## Waiting for Resource Conditions with `kubectl wait`
+
+`kubectl wait` blocks until a specified condition is met on a resource — essential in scripts and CI pipelines where you need to ensure resources are ready before proceeding.
+
+Common conditions:
+- `--for=condition=Ready` — pod is Ready
+- `--for=condition=Available` — deployment has minimum available replicas
+- `--for=condition=Complete` — job has completed
+- `--for=delete` — resource has been deleted
+
+**Your task:**
+
+1. Create a Deployment named `wait-demo` with image `nginx:alpine` and 3 replicas
+2. Use `kubectl wait` to **block until the Deployment is Available** (timeout: 90 seconds)
+3. Use `kubectl wait` to block until **all pods** with label `app=wait-demo` are Ready
+4. Save the output of `kubectl get deployment wait-demo` to `/tmp/wait-result.txt` after the waits complete
+
+```bash
+kubectl wait deployment/wait-demo --for=condition=Available --timeout=90s
+kubectl wait pods -l app=wait-demo --for=condition=Ready --timeout=90s
+```"""
+cleanup = """
+{ kubectl delete deployment wait-demo --ignore-not-found
+} || true
+{ rm -f /tmp/wait-result.txt
+} || true"""
+hints = [
+    """
+**Create the deployment and wait.** Chain the create and wait commands together.
+
+```bash
+kubectl create deployment wait-demo --image=nginx:alpine --replicas=3 && kubectl wait deployment/wait-demo --for=condition=Available --timeout=90s
+```""",
+    """
+**Wait for pods by label.** Use -l to select by label and wait for all selected pods to be Ready.
+
+```bash
+kubectl wait pods -l app=wait-demo --for=condition=Ready --timeout=90s
+```""",
+    """
+**Save deployment status.** Redirect kubectl get output to the required file.
+
+```bash
+kubectl get deployment wait-demo > /tmp/wait-result.txt
+```""",
+]
+
+[[check]]
+name = "Deployment 'wait-demo' has 3 ready replicas"
+points = 1
+kind = "script"
+run = "kubectl get deployment wait-demo -o jsonpath='{.status.readyReplicas}' 2>/dev/null | grep -v '^$' || echo 0"
+equals = "3"
+
+[[check]]
+name = "Deployment is Available"
+points = 1
+kind = "field"
+resource = "deployment/wait-demo"
+path = '{.status.conditions[?(@.type=="Available")].status}'
+equals = "True"
+
+[[check]]
+name = "File /tmp/wait-result.txt exists and contains deployment info"
+points = 1
+kind = "script"
+run = "cat /tmp/wait-result.txt"
+contains = ["wait-demo"]
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "kubectl-wait-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

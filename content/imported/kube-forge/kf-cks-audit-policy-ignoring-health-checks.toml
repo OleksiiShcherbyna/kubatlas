@@ -1,0 +1,89 @@
+id = "kf-cks-audit-policy-ignoring-health-checks"
+title = "Audit Policy Ignoring Health Checks"
+topics = ["cks/monitoring-logging-and-runtime-security/use-kubernetes-audit-logs-to-monitor-access"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Audit Performance Ticket: AUD-151 — Health Probe Logs Flooding Audit Storage
+
+`/opt/course/kf-audh-{{tag}}.yaml` logs `/healthz*` and `/readyz*` requests at `RequestResponse`, rapidly exhausting audit disk space.
+
+- **Policy path:** `/opt/course/kf-audh-{{tag}}.yaml`
+
+**Acceptance criteria:**
+- Suppress health check logging using `level: None` on the `/healthz*` rule.
+- Retain the remaining `audit.k8s.io/v1` policy structure."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-audh-{{tag}}.yaml
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - "RequestReceived"
+rules:
+  - level: RequestResponse
+    nonResourceURLs:
+      - /healthz*
+      - /readyz*
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["pods"]
+EOF
+"""
+solution = '''
+# 1. Inspect current AuditPolicy
+cat /opt/course/kf-audh-{{tag}}.yaml
+
+# 2. Silence health-probe nonResourceURLs with level: None
+sed -i.bak 's/level: RequestResponse/level: None/' /opt/course/kf-audh-{{tag}}.yaml && rm -f /opt/course/kf-audh-{{tag}}.yaml.bak
+
+# 3. Verify updated rule
+grep -n "level:\|healthz" /opt/course/kf-audh-{{tag}}.yaml || true'''
+explanation = "**Root cause & fix:** Verbose logging of high-frequency kubelet `/healthz*` probes bloated audit storage and buried real security events. Changing that rule to `level: None` drops probe noise cleanly."
+hints = ["Change `level: RequestResponse` to `level: None` in `/opt/course/kf-audh-{{tag}}.yaml`."]
+
+[params.tag]
+prefix = "audh"
+
+[[check]]
+name = "Covers /healthz*"
+points = 3
+kind = "file"
+path = "/opt/course/kf-audh-{{tag}}.yaml"
+contains = ["/healthz*"]
+
+[[check]]
+name = "/opt/course/kf-audh-{{tag}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-audh-{{tag}}.yaml')" -ge 8 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "Suppresses probes with level: None"
+points = 3
+kind = "file"
+path = "/opt/course/kf-audh-{{tag}}.yaml"
+contains = ["level: None"]
+
+[[check]]
+name = "RequestResponse removed"
+points = 1
+kind = "file"
+path = "/opt/course/kf-audh-{{tag}}.yaml"
+lacks = ["RequestResponse"]
+
+[[doc]]
+label = "Kubernetes Auditing"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q51"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

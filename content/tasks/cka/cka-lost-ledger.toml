@@ -1,0 +1,192 @@
+id = "cka-lost-ledger"
+title = "The ledger that was not lost"
+topics = [
+  "cka/storage/manage-persistent-volumes-and-persistent-volume-claims",
+  "cka/storage/configure-volume-types-access-modes-and-reclaim-policies",
+]
+level = "hard"
+minutes = 10
+question = '''
+A tidy colleague deleted "an unused claim". It was the claim of the accounting ledger. Luckily the volume itself is still there.
+
+The PersistentVolume `{{pv}}` holds the ledger. It has the status `Released`, and nothing can use it.
+
+1. Make `{{pv}}` available again **without deleting it and without losing the data**.
+2. In the namespace `{{ns}}` create the PersistentVolumeClaim `{{pvc}}`: storage class `ledger`, access mode `ReadWriteOnce`, `100Mi`. It must be bound to `{{pv}}`.
+3. Create the pod `reader` in `{{ns}}` with the image `busybox:1.37`, which runs `sleep infinity` and has the claim mounted at `/ledger`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas/{{pv}}
+echo 'balance: {{sum}}' > /opt/kubatlas/{{pv}}/book.txt
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: {{pv}}}
+spec:
+  capacity: {storage: 100Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ledger
+  hostPath: {path: /opt/kubatlas/{{pv}}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: old-ledger, namespace: {{ns}}}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ledger
+  volumeName: {{pv}}
+  resources: {requests: {storage: 100Mi}}
+YAML
+kubectl -n {{ns}} wait --for=jsonpath='{.status.phase}'=Bound pvc/old-ledger --timeout=60s
+kubectl -n {{ns}} delete pvc old-ledger
+kubectl wait --for=jsonpath='{.status.phase}'=Released pv/{{pv}} --timeout=60s
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+# The volume still remembers the claim that is gone.
+kubectl get pv {{pv}} -o jsonpath='{.spec.claimRef}'
+kubectl patch pv {{pv}} --type=json -p '[{"op": "remove", "path": "/spec/claimRef"}]'
+
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{pvc}}
+  namespace: {{ns}}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ledger
+  volumeName: {{pv}}
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reader
+  namespace: {{ns}}
+spec:
+  containers:
+  - name: reader
+    image: busybox:1.37
+    command: [sleep, infinity]
+    volumeMounts:
+    - name: ledger
+      mountPath: /ledger
+  volumes:
+  - name: ledger
+    persistentVolumeClaim:
+      claimName: {{pvc}}
+YAML
+'''
+explanation = '''
+The reclaim policy `Retain` saved the ledger: when its claim is deleted, the volume stays with everything on it. But it becomes `Released`, not `Available`, because `spec.claimRef` still holds the `uid` of the old claim. A new claim, even one with the same name, has another `uid` and does not fit.
+
+Once `claimRef` is removed, the volume is free again. `volumeName` in the new claim makes sure it takes exactly this one.
+
+**At the exam:** read the reclaim policy *before* you delete a claim. With `Delete` the data would be gone.
+'''
+hints = [
+  "`Released` means the volume was in use and still remembers by whom. Where does it say so?",
+  "Look at `spec.claimRef` in `kubectl get pv {{pv}} -o yaml`. It can be removed with `kubectl edit pv {{pv}}`.",
+  "With `volumeName: {{pv}}` in the claim there is no doubt which volume it takes.",
+]
+
+[params]
+ns = { choice = ["accounting", "finance", "audit"] }
+pv = { choice = ["ledger-2026", "ledger-main", "ledger-vault"] }
+pvc = { choice = ["ledger", "books", "accounts"] }
+sum = { min = 10000, max = 99999 }
+
+[[check]]
+name = "The claim is bound to the old volume"
+points = 3
+why = "The volume may still remember the old claim, or the class, size or access mode do not match."
+kind = "field"
+resource = "persistentvolumeclaim/{{pvc}}"
+namespace = "{{ns}}"
+path = "{.status.phase} {.spec.volumeName}"
+equals = "Bound {{pv}}"
+
+[[check]]
+name = "The pod reads the ledger"
+points = 4
+why = "The pod must run, have the claim mounted at `/ledger`, and the data must be the old data."
+kind = "script"
+run = "kubectl -n {{ns}} exec reader -- cat /ledger/book.txt"
+equals = "balance: {{sum}}"
+
+[[check]]
+name = "The volume still keeps its data"
+points = 1
+why = "The reclaim policy must stay `Retain`: it is what saved the ledger."
+kind = "field"
+resource = "persistentvolume/{{pv}}"
+path = "{.spec.persistentVolumeReclaimPolicy}"
+equals = "Retain"
+
+[[doc]]
+label = "Persistent Volumes: reclaiming"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming"
+
+[translation.ru]
+title = "Бухгалтерская книга, которая не пропала"
+question = '''
+Аккуратный коллега удалил «неиспользуемую заявку на том». Это была заявка бухгалтерской книги. К счастью, сам том уцелел.
+
+Книга лежит на томе (PersistentVolume) `{{pv}}`. Его статус – `Released`, и использовать его никто не может.
+
+1. Сделайте `{{pv}}` снова доступным, **не удаляя его и не теряя данные**.
+2. Создайте в пространстве имён `{{ns}}` заявку (PersistentVolumeClaim) `{{pvc}}`: класс хранилища `ledger`, режим доступа `ReadWriteOnce`, размер `100Mi`. Она должна быть связана с `{{pv}}`.
+3. Создайте в `{{ns}}` под `reader` с образом `busybox:1.37`: он выполняет `sleep infinity`, а заявка подключена в `/ledger`.
+'''
+explanation = '''
+Книгу спасла политика `Retain`: когда заявку удаляют, том остаётся вместе с данными. Но статус у него становится `Released`, а не `Available`: в `spec.claimRef` записан `uid` старой заявки. У новой заявки, даже с тем же именем, другой `uid`, и она не подходит.
+
+Если удалить `claimRef`, том снова свободен. А `volumeName` в новой заявке гарантирует, что она возьмёт именно этот том.
+
+**На экзамене:** прочитайте политику *до* удаления заявки. При `Delete` данные пропали бы.
+'''
+hints = [
+  "`Released` означает, что томом пользовались и он помнит, кто именно. Где это записано?",
+  "Посмотрите на `spec.claimRef` в `kubectl get pv {{pv}} -o yaml`. Удалить его можно через `kubectl edit pv {{pv}}`.",
+  "Если указать в заявке `volumeName: {{pv}}`, она возьмёт именно этот том.",
+]
+checks = [
+  ["Заявка связана со старым томом", "Возможно, том ещё помнит старую заявку, или не совпадают класс, размер либо режим доступа."],
+  ["Под читает книгу", "Под должен работать, заявка – быть подключена в `/ledger`, а данные – остаться прежними."],
+  ["Том по-прежнему хранит данные", "Политика должна остаться `Retain`: именно она спасла книгу."],
+]
+
+[translation.uk]
+title = "Бухгалтерська книга, яка не зникла"
+question = """
+Охайний колега видалив «заявку на том, якою ніхто не користується». Це була заявка бухгалтерської книги. На щастя, сам том уцілів.
+
+Книга лежить на томі (PersistentVolume) `{{pv}}`. Його статус – `Released`, і скористатися ним ніхто не може.
+
+1. Зробіть `{{pv}}` знову доступним, **не видаляючи його і не втрачаючи дані**.
+2. Створіть у просторі імен `{{ns}}` заявку (PersistentVolumeClaim) `{{pvc}}`: клас сховища `ledger`, режим доступу `ReadWriteOnce`, розмір `100Mi`. Вона має бути пов'язана з `{{pv}}`.
+3. Створіть у `{{ns}}` под `reader` з образом `busybox:1.37`: він виконує `sleep infinity`, а заявку під'єднано в `/ledger`.
+"""
+explanation = """
+Книгу врятувала політика `Retain`: коли заявку видаляють, том лишається разом із даними. Але статус у нього стає `Released`, а не `Available`: у `spec.claimRef` записано `uid` старої заявки. Нова заявка, навіть із тією самою назвою, має інший `uid` і не підходить.
+
+Якщо видалити `claimRef`, том знову вільний. А `volumeName` у новій заявці гарантує, що вона візьме саме цей том.
+
+**На іспиті:** прочитайте політику *до* видалення заявки. За `Delete` дані зникли б.
+"""
+hints = [
+  "`Released` означає, що томом користувалися і він пам'ятає, хто саме. Де це записано?",
+  "Подивіться на `spec.claimRef` у `kubectl get pv {{pv}} -o yaml`. Видалити його можна через `kubectl edit pv {{pv}}`.",
+  "Якщо вказати в заявці `volumeName: {{pv}}`, вона візьме саме цей том.",
+]
+checks = [
+  ["Заявку пов'язано зі старим томом", "Можливо, том ще пам'ятає стару заявку, або не збігаються клас, розмір чи режим доступу."],
+  ["Под читає книгу", "Под має працювати, заявка – бути під'єднаною в `/ledger`, а дані – лишитися тими самими."],
+  ["Том і далі зберігає дані", "Політика має лишитися `Retain`: саме вона врятувала книгу."],
+]

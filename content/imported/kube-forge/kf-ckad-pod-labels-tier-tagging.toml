@@ -1,0 +1,113 @@
+id = "kf-ckad-pod-labels-tier-tagging"
+title = "Pod Labels & Tier Tagging"
+topics = ["ckad/application-design-and-build/choose-and-use-the-right-workload-resource"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+# Service Discovery Label Drift
+
+In namespace **`{{namespace}}`**, Pod **`{{pod}}`** (manifest: **`/opt/course/ckad-q13-{{pod}}.yaml`**) is missing its proper tier classification label and is currently tagged as `tier=unclassified`, breaking Service and dashboard selectors.
+
+## Acceptance Criteria
+- Update Pod **`{{pod}}`** so label **`tier`** is set to **`{{tier}}`**.
+- Keep all existing Pod labels, annotations, and container configuration intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create ns {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/ckad-q13-{{pod}}.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app.kubernetes.io/name: {{pod}}
+    tier: unclassified
+spec:
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sleep", "3600"]
+      resources:
+        requests: { cpu: "20m", memory: "32Mi" }
+EOF
+kubectl apply -f /opt/course/ckad-q13-{{pod}}.yaml
+"""
+solution = """
+kubectl -n {{namespace}} get pod {{pod}} --show-labels
+sed -i.bak 's|tier: unclassified|tier: {{tier}}|' /opt/course/ckad-q13-{{pod}}.yaml && rm -f /opt/course/ckad-q13-{{pod}}.yaml.bak
+kubectl apply -f /opt/course/ckad-q13-{{pod}}.yaml
+kubectl -n {{namespace}} get pod {{pod}} -o jsonpath='{.metadata.labels.tier}'"""
+explanation = """
+### 1. Diagnose / inspect
+
+### 2. Apply surgical fix
+
+### 3. Verify
+
+**Root cause & fix:** Pod `{{pod}}` carried the placeholder label `tier: unclassified`. Updating the label in the staged manifest to `tier: {{tier}}` and re-applying aligns it with selectors."""
+hints = [
+    "Run `kubectl -n {{namespace}} get pod {{pod}} --show-labels` to see current metadata labels.",
+    "---",
+    "Change `tier` to `{{tier}}` via `kubectl label --overwrite` or by editing `/opt/course/ckad-q13-{{pod}}.yaml` and applying.",
+]
+
+[params.namespace]
+choice = [
+    "lbl-ns",
+    "org-dev",
+]
+
+[params.pod]
+prefix = "tier-pod"
+
+[params.tier]
+choice = [
+    "frontend",
+    "backend",
+    "cache",
+]
+
+[[check]]
+name = "Pod tier label matches"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.metadata.labels.tier}"
+equals = "{{tier}}"
+
+[[check]]
+name = "Placeholder unclassified label removed"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q13-{{pod}}.yaml"
+lacks = ["tier: unclassified"]
+
+[[check]]
+name = "Manifest keeps full Pod spec"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q13-{{pod}}.yaml"
+contains = ["kind: Pod"]
+
+[[check]]
+name = "/opt/course/ckad-q13-{{pod}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/ckad-q13-{{pod}}.yaml')" -ge 10 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Labels and Selectors"
+url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q13"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

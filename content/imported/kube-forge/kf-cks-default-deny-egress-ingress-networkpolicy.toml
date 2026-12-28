@@ -1,0 +1,89 @@
+id = "kf-cks-default-deny-egress-ingress-networkpolicy"
+title = "Default-Deny Egress & Ingress NetworkPolicy"
+topics = ["cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+### Incident Response: IR-109 — Quarantine Policy Missing Egress Block
+
+A suspect workload in namespace `{{namespace}}` is supposed to be fully quarantined via `NetworkPolicy/{{policy}}`, but only `Ingress` is blocked.
+
+- **Namespace:** `{{namespace}}`
+- **NetworkPolicy:** `{{policy}}`
+- **Staged manifest:** `/opt/course/cks-q09-quarantine.yaml`
+
+**Acceptance criteria:**
+- `NetworkPolicy/{{policy}}` enforces **both** `Ingress` and `Egress` default-deny."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q09-quarantine.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{policy}}
+  namespace: {{namespace}}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+EOF
+kubectl apply -f /opt/course/cks-q09-quarantine.yaml
+"""
+solution = '''
+# 1. Inspect current quarantine policyTypes
+kubectl get networkpolicy {{policy}} -n {{namespace}} -o jsonpath='{.spec.policyTypes[*]}{"\n"}'
+
+# 2. Add Egress to policyTypes in place and re-apply
+python3 -c '
+p="/opt/course/cks-q09-quarantine.yaml"
+t=open(p).read().replace("    - Ingress\n", "    - Ingress\n    - Egress\n")
+open(p,"w").write(t)
+'
+kubectl apply -f /opt/course/cks-q09-quarantine.yaml
+
+# 3. Verify bidirectional deny
+kubectl get networkpolicy {{policy}} -n {{namespace}} -o jsonpath='{.spec.policyTypes[*]}{"\n"}''''
+explanation = "**Root cause & fix:** `NetworkPolicy/{{policy}}` blocked inbound traffic but left egress open, permitting data exfiltration. Adding `Egress` isolates pods in both directions immediately."
+hints = ["Add `- Egress` under `policyTypes:` in `/opt/course/cks-q09-quarantine.yaml` and re-apply."]
+
+[params.namespace]
+choice = [
+    "quarantine",
+    "lockdown-ns",
+]
+
+[params.policy]
+prefix = "deny-both"
+
+[[check]]
+name = "Blocks Ingress"
+points = 4
+kind = "field"
+resource = "networkpolicy/{{policy}}"
+namespace = "{{namespace}}"
+path = "{.spec.policyTypes[*]}"
+contains = ["Ingress"]
+
+[[check]]
+name = "Blocks Egress"
+points = 5
+kind = "field"
+resource = "networkpolicy/{{policy}}"
+namespace = "{{namespace}}"
+path = "{.spec.policyTypes[*]}"
+contains = ["Egress"]
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q09"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

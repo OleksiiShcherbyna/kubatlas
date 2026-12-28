@@ -1,0 +1,84 @@
+id = "kf-cks-audit-policy-logging-rbac-role-changes"
+title = "Audit Policy Logging RBAC Role Changes"
+topics = ["cks/monitoring-logging-and-runtime-security/use-kubernetes-audit-logs-to-monitor-access"]
+level = "hard"
+minutes = 6
+status = "imported"
+question = """
+### Audit Ticket: AUD-158 — RBAC Binding Changes Not Audited
+
+`/opt/course/kf-audrb-{{tag}}.yaml` currently ignores `legacy.example.io/events` instead of auditing `rbac.authorization.k8s.io` `rolebindings` and `clusterrolebindings` at `RequestResponse`.
+
+- **Policy path:** `/opt/course/kf-audrb-{{tag}}.yaml`
+
+**Acceptance criteria:**
+- Audit API group `rbac.authorization.k8s.io` covering `rolebindings` (and `clusterrolebindings`) at `level: RequestResponse`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-audrb-{{tag}}.yaml
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - "RequestReceived"
+rules:
+  - level: None
+    resources:
+      - group: "legacy.example.io"
+        resources: ["events"]
+EOF
+"""
+solution = """
+# 1. Inspect current AuditPolicy
+cat /opt/course/kf-audrb-{{tag}}.yaml
+
+# 2. Switch rule to audit RBAC rolebindings and clusterrolebindings
+sed -i.bak   -e 's/level: None/level: RequestResponse/'   -e 's/legacy.example.io/rbac.authorization.k8s.io/'   -e 's/"events"/"roles", "rolebindings", "clusterrolebindings"/'   /opt/course/kf-audrb-{{tag}}.yaml && rm -f /opt/course/kf-audrb-{{tag}}.yaml.bak
+
+# 3. Verify updated AuditPolicy
+cat /opt/course/kf-audrb-{{tag}}.yaml"""
+explanation = "**Root cause & fix:** RBAC privilege escalations went unlogged because the policy targeted an obsolete API group with `level: None`. Auditing `rbac.authorization.k8s.io` role and binding resources at `RequestResponse` provides a full forensic trail."
+hints = ["Update `level`, `group`, and `resources` in `/opt/course/kf-audrb-{{tag}}.yaml`."]
+
+[params.tag]
+prefix = "audrb"
+
+[[check]]
+name = "Covers rbac.authorization.k8s.io"
+points = 3
+kind = "file"
+path = "/opt/course/kf-audrb-{{tag}}.yaml"
+contains = ["rbac.authorization.k8s.io"]
+
+[[check]]
+name = "/opt/course/kf-audrb-{{tag}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-audrb-{{tag}}.yaml')" -ge 8 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "Covers rolebindings"
+points = 3
+kind = "file"
+path = "/opt/course/kf-audrb-{{tag}}.yaml"
+contains = ["rolebindings"]
+
+[[check]]
+name = "legacy.example.io removed"
+points = 3
+kind = "file"
+path = "/opt/course/kf-audrb-{{tag}}.yaml"
+lacks = ["legacy.example.io"]
+
+[[doc]]
+label = "Kubernetes Auditing"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q58"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

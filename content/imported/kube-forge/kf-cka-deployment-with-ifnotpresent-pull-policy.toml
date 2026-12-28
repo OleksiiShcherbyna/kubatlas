@@ -1,0 +1,112 @@
+id = "kf-cka-deployment-with-ifnotpresent-pull-policy"
+title = "Deployment with IfNotPresent Pull Policy"
+topics = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Change Ticket: OPS-260 — Reduce Registry Rate-Limit Pressure
+
+`Deployment/{{dep}}` in namespace `{{namespace}}` uses a pinned image tag (`nginx:1.27-alpine`) yet re-pulls from the registry on every pod restart, causing registry rate-limit warnings.
+
+- **Namespace:** `{{namespace}}`
+- **Deployment:** `{{dep}}`
+- **Required `imagePullPolicy`:** `IfNotPresent`
+- **Staged manifest:** `/opt/course/cka-q60-pullpolicy.yaml`
+
+**Acceptance criteria:**
+- Container `web` in `Deployment/{{dep}}` uses `imagePullPolicy: IfNotPresent`.
+- `imagePullPolicy: Always` is removed from `/opt/course/cka-q60-pullpolicy.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q60-pullpolicy.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{dep}}
+  namespace: {{namespace}}
+  labels:
+    app: {{dep}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{dep}}
+  template:
+    metadata:
+      labels:
+        app: {{dep}}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+EOF
+kubectl apply -f /opt/course/cka-q60-pullpolicy.yaml
+"""
+solution = '''
+# 1. Inspect current imagePullPolicy
+kubectl get deployment {{dep}} -n {{namespace}} -o jsonpath='{.spec.template.spec.containers[0].imagePullPolicy}{"\n"}'
+
+# 2. Switch imagePullPolicy to IfNotPresent and re-apply
+sed -i.bak 's/imagePullPolicy: Always/imagePullPolicy: IfNotPresent/' /opt/course/cka-q60-pullpolicy.yaml && rm -f /opt/course/cka-q60-pullpolicy.yaml.bak
+kubectl apply -f /opt/course/cka-q60-pullpolicy.yaml
+
+# 3. Verify updated pull policy
+kubectl get deployment {{dep}} -n {{namespace}} -o jsonpath='{.spec.template.spec.containers[0].imagePullPolicy}{"\n"}''''
+explanation = "**Root cause & fix:** Setting `imagePullPolicy: Always` on an immutable version tag caused unnecessary registry pulls on restart. Changing it to `IfNotPresent` reuses the cached node image safely."
+hints = ["Update `imagePullPolicy` in `/opt/course/cka-q60-pullpolicy.yaml` and re-apply."]
+
+[params.dep]
+prefix = "cached"
+
+[params.namespace]
+choice = [
+    "ws-ip-a",
+    "ws-ip-b",
+]
+
+[[check]]
+name = "imagePullPolicy is IfNotPresent"
+points = 5
+kind = "field"
+resource = "deployment/{{dep}}"
+namespace = "{{namespace}}"
+path = "{.spec.template.spec.containers[0].imagePullPolicy}"
+equals = "IfNotPresent"
+
+[[check]]
+name = "Always removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q60-pullpolicy.yaml"
+lacks = ["imagePullPolicy: Always"]
+
+[[check]]
+name = "/opt/course/cka-q60-pullpolicy.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q60-pullpolicy.yaml')" -ge 22 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Deployments"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q60"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

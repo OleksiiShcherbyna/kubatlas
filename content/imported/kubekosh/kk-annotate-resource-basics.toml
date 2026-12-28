@@ -1,0 +1,74 @@
+id = "kk-annotate-resource-basics"
+title = "Annotating Kubernetes Resources"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+## Annotating Kubernetes Resources
+
+Annotations attach arbitrary non-identifying metadata to Kubernetes objects — such as contact info, tool versions, or documentation URLs. Unlike labels, annotations **cannot** be used as selectors.
+
+**Your task:**
+
+A Deployment named `myapp` is running in the `default` namespace. Add the following annotations to it:
+- `contact=ops@company.com`
+- `reviewed=true`
+
+```bash
+# Verify:
+kubectl get deployment myapp -o jsonpath='{.metadata.annotations}'
+```"""
+setup = """
+{ kubectl create deployment myapp --image=nginx:alpine --replicas=1 2>/dev/null || true
+} || true
+{ kubectl rollout status deployment/myapp --timeout=60s
+} || true"""
+cleanup = """
+{ kubectl delete deployment myapp --ignore-not-found
+} || true"""
+hints = [
+    """
+**kubectl annotate.** Use `kubectl annotate` to imperatively add or overwrite annotations on any resource.
+
+```bash
+kubectl annotate deployment myapp contact=ops@company.com reviewed=true
+```""",
+    """
+**Overwrite an existing annotation.** If the annotation key already exists, pass `--overwrite` to update it.
+
+```bash
+kubectl annotate deployment myapp contact=ops@company.com reviewed=true --overwrite
+```""",
+]
+
+[[check]]
+name = "Deployment 'myapp' exists"
+points = 1
+kind = "field"
+resource = "deployment/myapp"
+path = "{.metadata.name}"
+equals = "myapp"
+
+[[check]]
+name = "Annotation 'contact' is ops@company.com"
+points = 1
+kind = "field"
+resource = "deployment/myapp"
+path = "{.metadata.annotations.contact}"
+equals = "ops@company.com"
+
+[[check]]
+name = "Annotation 'reviewed' is true"
+points = 1
+kind = "field"
+resource = "deployment/myapp"
+path = "{.metadata.annotations.reviewed}"
+equals = "true"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "annotate-resource-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

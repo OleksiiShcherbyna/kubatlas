@@ -1,0 +1,99 @@
+id = "kf-cka-service-with-clientip-sessionaffinity"
+title = "Service with ClientIP SessionAffinity"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Incident Ticket: APP-251 — Legacy Session Drops Across Backend Replicas
+
+Users are being logged out between requests because `Service/{{svc}}` in namespace `{{namespace}}` round-robins traffic instead of keeping clients pinned to the same backend pod.
+
+- **Namespace:** `{{namespace}}`
+- **Service:** `{{svc}}`
+- **Required `sessionAffinity`:** `ClientIP`
+- **Staged manifest:** `/opt/course/cka-q51-affinity.yaml`
+
+**Acceptance criteria:**
+- `Service/{{svc}}` enables `sessionAffinity: ClientIP`.
+- `sessionAffinity: None` is removed from `/opt/course/cka-q51-affinity.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q51-affinity.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{svc}}
+  namespace: {{namespace}}
+  labels:
+    app: stateful-web
+spec:
+  type: ClusterIP
+  sessionAffinity: None
+  selector:
+    app: stateful-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+EOF
+kubectl apply -f /opt/course/cka-q51-affinity.yaml
+"""
+solution = '''
+# 1. Inspect current session affinity
+kubectl get svc {{svc}} -n {{namespace}} -o jsonpath='{.spec.sessionAffinity}{"\n"}'
+
+# 2. Enable ClientIP session affinity in place and re-apply
+sed -i.bak 's/sessionAffinity: None/sessionAffinity: ClientIP/' /opt/course/cka-q51-affinity.yaml && rm -f /opt/course/cka-q51-affinity.yaml.bak
+kubectl apply -f /opt/course/cka-q51-affinity.yaml
+
+# 3. Verify updated Service affinity
+kubectl get svc {{svc}} -n {{namespace}} -o jsonpath='{.spec.sessionAffinity}{"\n"}''''
+explanation = "**Root cause & fix:** `Service/{{svc}}` used `sessionAffinity: None`, scattering repeat requests across replicas. Switching to `ClientIP` pins client traffic consistently to the same backend pod."
+hints = ["Update `sessionAffinity:` to `ClientIP` in `/opt/course/cka-q51-affinity.yaml` and re-apply."]
+
+[params.namespace]
+choice = [
+    "sn-sa-a",
+    "sn-sa-b",
+]
+
+[params.svc]
+prefix = "sticky-svc"
+
+[[check]]
+name = "sessionAffinity is ClientIP"
+points = 5
+kind = "field"
+resource = "svc/{{svc}}"
+namespace = "{{namespace}}"
+path = "{.spec.sessionAffinity}"
+equals = "ClientIP"
+
+[[check]]
+name = "sessionAffinity: None removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q51-affinity.yaml"
+lacks = ["sessionAffinity: None"]
+
+[[check]]
+name = "/opt/course/cka-q51-affinity.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q51-affinity.yaml')" -ge 12 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Kubernetes Services"
+url = "https://kubernetes.io/docs/concepts/services-networking/service/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q51"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

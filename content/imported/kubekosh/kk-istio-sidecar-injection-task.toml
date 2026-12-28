@@ -1,0 +1,63 @@
+id = "kk-istio-sidecar-injection-task"
+title = "Enable Istio Sidecar Injection"
+topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption"]
+level = "easy"
+minutes = 4
+status = "imported"
+needs = ["istio"]
+question = """
+## Enable Istio Sidecar Injection
+
+For a pod to join the Istio mesh, its namespace must have automatic sidecar injection enabled. Istio then automatically injects the `istio-proxy` (Envoy) container alongside every new pod in that namespace.
+
+**Your task:**
+
+Create a namespace called `mesh-app` and label it so that Istio automatically injects sidecars into all pods deployed there.
+
+```bash
+# Verify:
+kubectl get namespace mesh-app --show-labels
+```"""
+setup = """
+{ kubectl delete namespace mesh-app --ignore-not-found
+} || true"""
+cleanup = """
+{ kubectl delete namespace mesh-app --ignore-not-found
+} || true"""
+hints = [
+    """
+**The sidecar injection label.** Istio watches for the label `istio-injection=enabled` on a namespace. When present, the mutating webhook automatically adds the istio-proxy container to new pods.
+
+```bash
+kubectl label namespace mesh-app istio-injection=enabled
+```""",
+    """
+**Full command sequence.** First create the namespace, then apply the label in one or two steps.
+
+```bash
+kubectl create namespace mesh-app && kubectl label namespace mesh-app istio-injection=enabled
+```""",
+]
+
+[[check]]
+name = "namespace mesh-app exists"
+points = 1
+kind = "field"
+resource = "namespace/mesh-app"
+path = "{.metadata.name}"
+equals = "mesh-app"
+
+[[check]]
+name = "istio-injection=enabled label is present"
+points = 1
+kind = "field"
+resource = "namespace/mesh-app"
+path = "{.metadata.labels.istio-injection}"
+equals = "enabled"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "istio-sidecar-injection-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

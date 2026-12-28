@@ -1,0 +1,55 @@
+id = "kk-pod-basics-mcq"
+title = "Pod Lifecycle States"
+topics = [
+    "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments",
+    "ckad/application-design-and-build/choose-and-use-the-right-workload-resource",
+]
+level = "easy"
+minutes = 2
+status = "imported"
+question = """
+## What does the `CrashLoopBackOff` status mean for a Pod?
+
+You observe the following when running `kubectl get pods`:
+
+```
+NAME          READY   STATUS             RESTARTS   AGE
+my-app-xyz    0/1     CrashLoopBackOff   5          3m
+```
+
+What is the Kubernetes control plane communicating with this status?"""
+explanation = "`CrashLoopBackOff` means the container is repeatedly crashing after startup. Kubernetes restarts it automatically but introduces increasing delays (backoff) between attempts to avoid overwhelming the system. Common causes include a bad entrypoint command, missing environment variables, or application errors on startup."
+hints = [
+    """
+**Interpreting pod status.** Use `kubectl describe pod <name>` to see the Events section — it shows exactly why the container is failing.
+
+```bash
+kubectl describe pod my-app-xyz
+```""",
+    """
+**Reading container logs.** Even a crashed container leaves logs behind. Use `--previous` to read the logs from the last crash.
+
+```bash
+kubectl logs my-app-xyz --previous
+```""",
+]
+
+[[choice]]
+text = "The pod image could not be pulled from the container registry"
+
+[[choice]]
+text = "The container starts, crashes, and Kubernetes keeps restarting it with exponential backoff delay"
+correct = true
+
+[[choice]]
+text = "The pod is waiting for a PersistentVolume to become available"
+
+[[choice]]
+text = "The pod has been evicted from the node due to resource pressure"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "pod-basics-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

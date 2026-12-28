@@ -1,0 +1,79 @@
+id = "kk-limitrange-task"
+title = "LimitRange for Default Container Limits"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+## LimitRange
+
+A **LimitRange** sets default resource requests/limits for containers in a namespace. Any container created without explicit limits will automatically get the LimitRange defaults.
+
+**Your task:**
+
+Create a namespace `bounded-ns` and a LimitRange named `default-limits` that sets:
+- Default CPU limit: `200m`
+- Default CPU request: `100m`
+- Default Memory limit: `256Mi`
+- Default Memory request: `128Mi`"""
+setup = """
+{ kubectl create namespace bounded-ns 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete namespace bounded-ns --ignore-not-found --wait=false
+} || true"""
+hints = ["""
+**LimitRange manifest.** Use `type: Container` and the `default`/`defaultRequest` fields inside `spec.limits[]`.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: bounded-ns
+spec:
+  limits:
+  - type: Container
+    default:
+      cpu: "200m"
+      memory: "256Mi"
+    defaultRequest:
+      cpu: "100m"
+      memory: "128Mi"
+EOF
+```"""]
+
+[[check]]
+name = "LimitRange 'default-limits' exists in bounded-ns"
+points = 1
+kind = "field"
+resource = "limitrange/default-limits"
+namespace = "bounded-ns"
+path = "{.metadata.name}"
+equals = "default-limits"
+
+[[check]]
+name = "Default CPU limit is 200m"
+points = 1
+kind = "field"
+resource = "limitrange/default-limits"
+namespace = "bounded-ns"
+path = "{.spec.limits[0].default.cpu}"
+equals = "200m"
+
+[[check]]
+name = "Default memory limit is 256Mi"
+points = 1
+kind = "field"
+resource = "limitrange/default-limits"
+namespace = "bounded-ns"
+path = "{.spec.limits[0].default.memory}"
+equals = "256Mi"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "limitrange-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

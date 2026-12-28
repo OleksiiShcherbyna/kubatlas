@@ -1,0 +1,92 @@
+id = "kf-cka-deploy-lightweight-daemonset"
+title = "Deploy Lightweight DaemonSet"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Change Ticket: OBS-253 — Deploy Node-Level Log Collector DaemonSet
+
+Observability team staged the approved DaemonSet manifest for `{{ds}}` in namespace `{{namespace}}`, but it has not been deployed into the cluster yet.
+
+- **Namespace:** `{{namespace}}`
+- **DaemonSet:** `{{ds}}`
+- **Staged manifest:** `/opt/course/cka-q53-daemonset.yaml`
+
+**Acceptance criteria:**
+- `DaemonSet/{{ds}}` exists in namespace `{{namespace}}`.
+- Staged manifest `/opt/course/cka-q53-daemonset.yaml` remains intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q53-daemonset.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ds}}
+  namespace: {{namespace}}
+  labels:
+    app: {{ds}}
+spec:
+  selector:
+    matchLabels:
+      app: {{ds}}
+  template:
+    metadata:
+      labels:
+        app: {{ds}}
+    spec:
+      containers:
+        - name: agent
+          image: busybox:1.37
+          command: ["sh", "-c", "sleep 3600"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+EOF
+kubectl delete daemonset {{ds}} -n {{namespace}} --ignore-not-found=true
+"""
+solution = """
+# 1. Confirm DaemonSet is currently missing and inspect manifest
+kubectl get daemonset {{ds}} -n {{namespace}} 2>&1 || true
+head -n 15 /opt/course/cka-q53-daemonset.yaml
+
+# 2. Deploy the staged DaemonSet manifest
+kubectl apply -f /opt/course/cka-q53-daemonset.yaml
+
+# 3. Verify DaemonSet exists
+kubectl get daemonset {{ds}} -n {{namespace}}"""
+explanation = "**Root cause & fix:** The node logging DaemonSet manifest was reviewed and staged on disk but never applied to `{{namespace}}`. Applying `/opt/course/cka-q53-daemonset.yaml` deploys the agent onto cluster nodes."
+hints = ["Review `/opt/course/cka-q53-daemonset.yaml` and apply it with `kubectl apply -f`."]
+
+[params.ds]
+prefix = "log-agent"
+
+[params.namespace]
+choice = [
+    "ws-ds-a",
+    "ws-ds-b",
+]
+
+[[check]]
+name = "DaemonSet exists"
+points = 7
+kind = "exists"
+resource = "daemonset/{{ds}}"
+namespace = "{{namespace}}"
+
+[[doc]]
+label = "DaemonSets"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q53"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

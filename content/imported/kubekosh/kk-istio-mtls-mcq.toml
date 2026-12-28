@@ -1,0 +1,40 @@
+id = "kk-istio-mtls-mcq"
+title = "Istio mTLS Modes"
+topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption"]
+level = "medium"
+minutes = 2
+status = "imported"
+needs = ["istio"]
+question = """
+## Istio mTLS Modes
+
+Istio uses `PeerAuthentication` to configure mutual TLS (mTLS) between services. There are two relevant modes: `STRICT` and `PERMISSIVE`.
+
+You have a legacy service (no sidecar) that needs to call a new mesh-enrolled service. Which mTLS mode should you set on the **destination** service to allow both plain-text and mTLS traffic simultaneously during migration?"""
+explanation = "PERMISSIVE mode allows the proxy to accept both mTLS-encrypted traffic (from sidecars) and plain-text traffic (from non-mesh clients). This is the standard migration strategy: set the destination to PERMISSIVE, onboard all clients into the mesh, then switch to STRICT. STRICT rejects plain-text. DISABLE turns mTLS off completely. AUTO is not a valid Istio PeerAuthentication mode."
+hints = ["""
+**PeerAuthentication resource.** Apply a PeerAuthentication in the destination namespace with mtls.mode: PERMISSIVE to allow both traffic types.
+
+```bash
+kubectl get peerauthentication -A
+```"""]
+
+[[choice]]
+text = "STRICT — enforces mTLS for all inbound traffic"
+
+[[choice]]
+text = "DISABLE — turns off mTLS entirely"
+
+[[choice]]
+text = "PERMISSIVE — accepts both mTLS and plain-text traffic"
+correct = true
+
+[[choice]]
+text = "AUTO — automatically negotiates based on client capability"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "istio-mtls-mcq"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

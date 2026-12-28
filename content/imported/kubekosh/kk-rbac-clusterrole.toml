@@ -1,0 +1,78 @@
+id = "kk-rbac-clusterrole"
+title = "ClusterRole and ClusterRoleBinding"
+topics = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control"]
+level = "medium"
+minutes = 8
+status = "imported"
+question = """
+## ClusterRole and ClusterRoleBinding
+
+RBAC **ClusterRoles** grant permissions cluster-wide (across all namespaces), unlike Roles which are namespace-scoped.
+
+**Your task:**
+
+1. Create a **ClusterRole** named `pod-reader` that allows `get`, `list`, `watch` on `pods`
+2. Create a **ClusterRoleBinding** named `pod-reader-binding` that binds `pod-reader` to the ServiceAccount `default` in the `default` namespace
+
+```bash
+kubectl create clusterrole --help
+kubectl create clusterrolebinding --help
+```"""
+cleanup = """
+{ kubectl delete clusterrole pod-reader --ignore-not-found
+} || true
+{ kubectl delete clusterrolebinding pod-reader-binding --ignore-not-found
+} || true"""
+hints = [
+    """
+**Create the ClusterRole.** Use `kubectl create clusterrole` with `--verb` and `--resource` flags.
+
+```bash
+kubectl create clusterrole pod-reader --verb=get,list,watch --resource=pods
+```""",
+    """
+**Create the ClusterRoleBinding.** Bind the ClusterRole to a ServiceAccount using `--serviceaccount=namespace:name`.
+
+```bash
+kubectl create clusterrolebinding pod-reader-binding --clusterrole=pod-reader --serviceaccount=default:default
+```""",
+]
+
+[[check]]
+name = "ClusterRole 'pod-reader' exists"
+points = 1
+kind = "field"
+resource = "clusterrole/pod-reader"
+path = "{.metadata.name}"
+equals = "pod-reader"
+
+[[check]]
+name = "ClusterRole allows 'get' on pods"
+points = 1
+kind = "field"
+resource = "clusterrole/pod-reader"
+path = "{.rules[0].verbs[*]}"
+contains = ["get"]
+
+[[check]]
+name = "ClusterRoleBinding 'pod-reader-binding' exists"
+points = 1
+kind = "field"
+resource = "clusterrolebinding/pod-reader-binding"
+path = "{.metadata.name}"
+equals = "pod-reader-binding"
+
+[[check]]
+name = "Binding references the 'pod-reader' ClusterRole"
+points = 1
+kind = "field"
+resource = "clusterrolebinding/pod-reader-binding"
+path = "{.roleRef.name}"
+equals = "pod-reader"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "rbac-clusterrole"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,83 @@
+id = "kf-cks-author-image-registry-policy-file"
+title = "Author Image Registry Policy File"
+topics = ["cks/supply-chain-security/secure-your-supply-chain"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Supply Chain Ticket: SUP-143 — Allowlist Still References Untrusted Registry
+
+The admission registry allowlist at `/opt/course/kf-imgpol-{{tag}}.yaml` still allows pulls from `docker.io/untrusted-community` instead of `{{registry}}`.
+
+- **Policy path:** `/opt/course/kf-imgpol-{{tag}}.yaml`
+- **Approved registry:** `{{registry}}`
+
+**Acceptance criteria:**
+- Replace the untrusted registry prefix with `{{registry}}`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-imgpol-{{tag}}.yaml
+apiVersion: policy.kube-forge.io/v1
+kind: AllowedRegistries
+metadata:
+  name: corp-image-policy
+spec:
+  enforce: true
+  allowedPrefixes:
+    - docker.io/untrusted-community
+EOF
+"""
+solution = """
+# 1. Inspect current allowed registry policy
+cat /opt/course/kf-imgpol-{{tag}}.yaml
+
+# 2. Replace untrusted registry with approved corporate registry
+sed -i.bak 's|docker.io/untrusted-community|{{registry}}|' /opt/course/kf-imgpol-{{tag}}.yaml && rm -f /opt/course/kf-imgpol-{{tag}}.yaml.bak
+
+# 3. Verify updated allowlist
+cat /opt/course/kf-imgpol-{{tag}}.yaml"""
+explanation = "**Root cause & fix:** Allowing `docker.io/untrusted-community` lets unverified third-party images into production. Updating `allowedPrefixes` to `{{registry}}` restricts deployments strictly to trusted corporate images."
+hints = ["Update `allowedPrefixes` in `/opt/course/kf-imgpol-{{tag}}.yaml` to `{{registry}}`."]
+
+[params.registry]
+choice = [
+    "registry.corp.io",
+    "gcr.io/trusted-org",
+]
+
+[params.tag]
+prefix = "reg"
+
+[[check]]
+name = "Allows approved registry"
+points = 4
+kind = "file"
+path = "/opt/course/kf-imgpol-{{tag}}.yaml"
+contains = ["{{registry}}"]
+
+[[check]]
+name = "/opt/course/kf-imgpol-{{tag}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-imgpol-{{tag}}.yaml')" -ge 7 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "Untrusted registry removed"
+points = 2
+kind = "file"
+path = "/opt/course/kf-imgpol-{{tag}}.yaml"
+lacks = ["untrusted-community"]
+
+[[doc]]
+label = "ImagePolicyWebhook"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q43"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

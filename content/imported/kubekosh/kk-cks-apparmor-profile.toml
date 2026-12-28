@@ -1,0 +1,55 @@
+id = "kk-cks-apparmor-profile"
+title = "AppArmor Profiles"
+topics = ["cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp"]
+level = "hard"
+minutes = 5
+status = "imported"
+question = """
+## AppArmor Profiles
+
+AppArmor is a Linux kernel security module that restricts programs' capabilities. In Kubernetes 1.30+, it is supported natively in the securityContext.
+
+**Your task:**
+
+Create a Pod named `apparmor-pod` using the `nginx:alpine` image. Configure its Pod-level `securityContext` to use the `RuntimeDefault` AppArmor profile.
+
+```bash
+# Verify the profile is set:
+kubectl get pod apparmor-pod -o yaml | grep appArmor
+```"""
+cleanup = """
+{ kubectl delete pod apparmor-pod --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = ["""
+**Set AppArmor Profile.** Add `appArmorProfile: { type: RuntimeDefault }` under `spec.securityContext`.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: apparmor-pod
+spec:
+  securityContext:
+    appArmorProfile:
+      type: RuntimeDefault
+  containers:
+  - name: app
+    image: nginx:alpine
+EOF
+```"""]
+
+[[check]]
+name = "appArmorProfile type is RuntimeDefault"
+points = 1
+kind = "field"
+resource = "pod/apparmor-pod"
+path = "{.spec.securityContext.appArmorProfile.type}"
+equals = "RuntimeDefault"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-apparmor-profile"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

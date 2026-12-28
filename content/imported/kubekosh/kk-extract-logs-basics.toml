@@ -1,0 +1,50 @@
+id = "kk-extract-logs-basics"
+title = "Extract Container Logs"
+topics = ["cka/troubleshooting/manage-and-evaluate-container-output-streams"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+## Extract Pod Logs
+
+A pod named `log-generator` is running and emitting log lines every second.
+
+**Your task:**
+
+Use `kubectl logs` to inspect the logs and confirm that the message `ERROR: Database connection failed` appears in the output.
+
+> Tip: Use `kubectl logs log-generator | grep ERROR` to filter."""
+setup = """
+{ kubectl run log-generator --image=busybox:1.36 --command -- sh -c 'echo "ERROR: Database connection failed" && sleep 3600'
+} || true"""
+cleanup = """
+{ kubectl delete pod log-generator --ignore-not-found --grace-period=0 --force
+} || true"""
+hints = [
+    """
+**View pod logs.** Use kubectl logs to stream the output of a running container.
+
+```bash
+kubectl logs log-generator
+```""",
+    """
+**Filter logs.** Pipe kubectl logs into grep to find specific messages.
+
+```bash
+kubectl logs log-generator | grep ERROR
+```""",
+]
+
+[[check]]
+name = "Pod log-generator emits ERROR: Database connection failed"
+points = 1
+kind = "script"
+run = "kubectl logs log-generator 2>/dev/null"
+contains = ["ERROR: Database connection failed"]
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "extract-logs-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

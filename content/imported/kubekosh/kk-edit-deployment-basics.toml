@@ -1,0 +1,48 @@
+id = "kk-edit-deployment-basics"
+title = "Updating Deployments"
+topics = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+## Updating a Deployment
+
+A deployment named `web-app` is currently running `nginx:1.24`. A security vulnerability was found in this version.
+
+**Your task:**
+
+Update the image of the `web-app` deployment to `nginx:1.25` to patch the vulnerability. Wait for the new pods to become ready.
+
+```bash
+# Verify your change:
+kubectl describe deployment web-app | grep Image
+```"""
+setup = """
+{ kubectl create deployment web-app --image=nginx:1.24
+} || true
+{ kubectl rollout status deployment/web-app --timeout=60s
+} || true"""
+cleanup = """
+{ kubectl delete deployment web-app --ignore-not-found
+} || true"""
+hints = ["""
+**Set image command.** You can use `kubectl set image` to update a deployment's container image immediately.
+
+```bash
+kubectl set image deployment/web-app nginx=nginx:1.25
+```"""]
+
+[[check]]
+name = "Deployment uses image nginx:1.25"
+points = 1
+kind = "field"
+resource = "deployment/web-app"
+path = "{.spec.template.spec.containers[0].image}"
+equals = "nginx:1.25"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "edit-deployment-basics"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

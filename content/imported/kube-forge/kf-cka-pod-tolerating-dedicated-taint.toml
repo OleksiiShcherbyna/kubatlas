@@ -1,0 +1,142 @@
+id = "kf-cka-pod-tolerating-dedicated-taint"
+title = "Pod Tolerating Dedicated Taint"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Scheduling Ticket: SCH-214 — Pod Cannot Schedule on Tainted Dedicated Pool
+
+Worker pod `{{pod}}` in namespace `{{namespace}}` needs to tolerate nodes tainted with `{{taintKey}}={{taintVal}}:NoSchedule`, but its toleration block was copied from an old cluster pool and does not match.
+
+- **Namespace:** `{{namespace}}`
+- **Pod:** `{{pod}}`
+- **Required toleration:** key `{{taintKey}}`, operator `Equal`, value `{{taintVal}}`, effect `NoSchedule`
+- **Staged manifest:** `/opt/course/cka-q13-toleration.yaml`
+
+**Acceptance criteria:**
+- `Pod/{{pod}}` tolerates `{{taintKey}}={{taintVal}}:NoSchedule`.
+- Old `wrong-key` / `PreferNoSchedule` drift is removed from the manifest."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q13-toleration.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app: {{pod}}
+    tier: dedicated-worker
+spec:
+  tolerations:
+    - key: wrong-key
+      operator: Equal
+      value: wrong-val
+      effect: PreferNoSchedule
+  containers:
+    - name: worker
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cka-q13-toleration.yaml
+"""
+solution = '''
+# 1. Inspect current pod tolerations
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.tolerations}{"\n"}'
+
+# 2. Update toleration key, value, and effect in place and recreate the pod
+sed -i.bak   -e 's/key: wrong-key/key: {{taintKey}}/'   -e 's/value: wrong-val/value: {{taintVal}}/'   -e 's/effect: PreferNoSchedule/effect: NoSchedule/'   /opt/course/cka-q13-toleration.yaml && rm -f /opt/course/cka-q13-toleration.yaml.bak
+kubectl replace --force -f /opt/course/cka-q13-toleration.yaml
+
+# 3. Verify toleration spec
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.tolerations[0].key}={.spec.tolerations[0].value}:{.spec.tolerations[0].effect}{"\n"}''''
+explanation = "**Root cause & fix:** `Pod/{{pod}}` tolerated `wrong-key=wrong-val:PreferNoSchedule`, so it could not run on nodes tainted with `{{taintKey}}={{taintVal}}:NoSchedule`. Updating the toleration fields and force-replacing the Pod fixes scheduling compatibility."
+hints = [
+    "Inspect `spec.tolerations` in `/opt/course/cka-q13-toleration.yaml`.",
+    "Because `spec.tolerations` on a running Pod is immutable, edit the manifest and recreate the Pod with `kubectl replace --force -f`.",
+]
+
+[params.namespace]
+choice = [
+    "gpu-ns",
+    "batch-nodes",
+]
+
+[params.pod]
+prefix = "taint-pod"
+
+[params.taintKey]
+choice = [
+    "workload",
+    "tier",
+    "dedicated",
+]
+
+[params.taintVal]
+choice = [
+    "batch",
+    "gpu",
+    "critical",
+]
+
+[[check]]
+name = "Toleration key matches"
+points = 2
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.tolerations[0].key}"
+equals = "{{taintKey}}"
+
+[[check]]
+name = "Toleration value matches"
+points = 2
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.tolerations[0].value}"
+equals = "{{taintVal}}"
+
+[[check]]
+name = "Toleration effect is NoSchedule"
+points = 2
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.tolerations[0].effect}"
+equals = "NoSchedule"
+
+[[check]]
+name = "Stale wrong-key removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q13-toleration.yaml"
+lacks = ["wrong-key"]
+
+[[check]]
+name = "/opt/course/cka-q13-toleration.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q13-toleration.yaml')" -ge 15 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Taints and Tolerations"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q13"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

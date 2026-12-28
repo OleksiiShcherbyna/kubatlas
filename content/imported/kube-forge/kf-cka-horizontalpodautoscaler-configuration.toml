@@ -1,0 +1,162 @@
+id = "kf-cka-horizontalpodautoscaler-configuration"
+title = "HorizontalPodAutoscaler Configuration"
+topics = ["cka/workloads-scheduling/configure-workload-autoscaling"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Change Ticket: SRE-220 — HPA Ceiling Too Low for Autoscale Policy
+
+`Deployment/{{deploy}}` in namespace `{{namespace}}` cannot scale out during load spikes because its `HorizontalPodAutoscaler/{{deploy}}` is capped too low and triggers far too late.
+
+- **Namespace:** `{{namespace}}`
+- **HPA / Target Deployment:** `{{deploy}}`
+- **Required `maxReplicas`:** `{{maxRep}}`
+- **Required CPU average utilization target:** `{{cpuPct}}%`
+- **Staged manifest:** `/opt/course/cka-q08-hpa.yaml`
+
+**Acceptance criteria:**
+- `HorizontalPodAutoscaler/{{deploy}}` allows scaling up to `{{maxRep}}` replicas.
+- CPU target `averageUtilization` is set to `{{cpuPct}}`.
+- Staged manifest `/opt/course/cka-q08-hpa.yaml` matches live state."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q08-hpa.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{deploy}}
+  namespace: {{namespace}}
+  labels:
+    app: {{deploy}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{deploy}}
+  template:
+    metadata:
+      labels:
+        app: {{deploy}}
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{deploy}}
+  namespace: {{namespace}}
+  labels:
+    app: {{deploy}}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{deploy}}
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 95
+EOF
+kubectl apply -f /opt/course/cka-q08-hpa.yaml
+"""
+solution = '''
+# 1. Inspect current HPA thresholds
+kubectl get hpa {{deploy}} -n {{namespace}} -o yaml
+
+# 2. Update maxReplicas and CPU target utilization in place and re-apply
+sed -i.bak   -e 's/maxReplicas: 2/maxReplicas: {{maxRep}}/'   -e 's/averageUtilization: 95/averageUtilization: {{cpuPct}}/'   /opt/course/cka-q08-hpa.yaml && rm -f /opt/course/cka-q08-hpa.yaml.bak
+kubectl apply -f /opt/course/cka-q08-hpa.yaml
+
+# 3. Verify updated autoscaling policy
+kubectl get hpa {{deploy}} -n {{namespace}} -o jsonpath='{.spec.maxReplicas} / {.spec.metrics[0].resource.target.averageUtilization}%{"\n"}''''
+explanation = "**Root cause & fix:** `HorizontalPodAutoscaler/{{deploy}}` was capped at `maxReplicas: 2` with a `95%` CPU trigger, preventing timely horizontal scaling. Updating those thresholds in `/opt/course/cka-q08-hpa.yaml` and re-applying restores proper autoscaling headroom."
+hints = [
+    "Inspect `kubectl describe hpa {{deploy}} -n {{namespace}}`.",
+    "Update `maxReplicas` and `averageUtilization` in `/opt/course/cka-q08-hpa.yaml` and re-apply.",
+]
+
+[params.cpuPct]
+choice = [
+    "60",
+    "70",
+    "80",
+]
+
+[params.deploy]
+choice = [
+    "web-api",
+    "worker-svc",
+    "search-node",
+]
+
+[params.maxRep]
+min = 5
+max = 10
+
+[params.namespace]
+choice = [
+    "scale-ns",
+    "autoscale-lab",
+]
+
+[[check]]
+name = "HPA maxReplicas matches"
+points = 4
+kind = "field"
+resource = "hpa/{{deploy}}"
+namespace = "{{namespace}}"
+path = "{.spec.maxReplicas}"
+equals = "{{maxRep}}"
+
+[[check]]
+name = "HPA CPU target matches"
+points = 3
+kind = "field"
+resource = "hpa/{{deploy}}"
+namespace = "{{namespace}}"
+path = "{.spec.metrics[0].resource.target.averageUtilization}"
+equals = "{{cpuPct}}"
+
+[[check]]
+name = "Stale 95% threshold removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q08-hpa.yaml"
+lacks = ["averageUtilization: 95"]
+
+[[check]]
+name = "/opt/course/cka-q08-hpa.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q08-hpa.yaml')" -ge 25 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "HPA Walkthrough"
+url = "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q08"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

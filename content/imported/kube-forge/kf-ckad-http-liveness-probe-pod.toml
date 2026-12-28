@@ -1,0 +1,123 @@
+id = "kf-ckad-http-liveness-probe-pod"
+title = "HTTP Liveness Probe Pod"
+topics = ["ckad/application-observability-and-maintenance/implement-probes-and-health-checks"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+# Failing HTTP Liveness Probe Alert
+
+Monitoring flagged Pod **`{{pod}}`** in namespace **`{{namespace}}`** (manifest: **`/opt/course/ckad-q04-{{pod}}.yaml`**) because its HTTP liveness probe is polling an unconfigured endpoint instead of the required health path.
+
+## Acceptance Criteria
+- Update Pod **`{{pod}}`** so container `web` probes HTTP path **`{{path}}`** on port `80` for `livenessProbe`.
+- Remove the broken probe path (`/wrong-health-endpoint`) from both the manifest and the running Pod.
+- Keep all resource requests, limits, and labels intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create ns {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/ckad-q04-{{pod}}.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app.kubernetes.io/name: {{pod}}
+    tier: web
+spec:
+  containers:
+    - name: web
+      image: nginx:1.27-alpine
+      ports:
+        - name: http
+          containerPort: 80
+      livenessProbe:
+        httpGet:
+          path: /wrong-health-endpoint
+          port: 80
+        initialDelaySeconds: 5
+        periodSeconds: 10
+      resources:
+        requests: { cpu: "25m", memory: "32Mi" }
+        limits: { memory: "128Mi" }
+EOF
+kubectl apply -f /opt/course/ckad-q04-{{pod}}.yaml
+"""
+solution = """
+kubectl -n {{namespace}} describe pod {{pod}}
+sed -i.bak 's|path: /wrong-health-endpoint|path: {{path}}|' /opt/course/ckad-q04-{{pod}}.yaml && rm -f /opt/course/ckad-q04-{{pod}}.yaml.bak
+kubectl -n {{namespace}} replace --force -f /opt/course/ckad-q04-{{pod}}.yaml
+kubectl -n {{namespace}} get pod {{pod}} -o jsonpath='{.spec.containers[0].livenessProbe.httpGet.path}'"""
+explanation = """
+### 1. Diagnose / inspect
+
+### 2. Apply surgical fix
+
+### 3. Verify
+
+**Root cause & fix:** Pod `{{pod}}` was configured to probe `/wrong-health-endpoint`. Updating `livenessProbe.httpGet.path` in the staged manifest to `{{path}}` and force-replacing the immutable Pod restores the required health probe spec."""
+hints = [
+    "Check the `livenessProbe.httpGet.path` field in `kubectl -n {{namespace}} describe pod {{pod}}`.",
+    "---",
+    "Remember that Pod probe specs are immutable — edit `/opt/course/ckad-q04-{{pod}}.yaml` and recreate with `kubectl replace --force -f`.",
+]
+
+[params.namespace]
+choice = [
+    "probe-ns",
+    "health-lab",
+]
+
+[params.path]
+choice = [
+    "/healthz",
+    "/live",
+    "/ready",
+]
+
+[params.pod]
+prefix = "probe-pod"
+
+[[check]]
+name = "livenessProbe path matches required endpoint"
+points = 5
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].livenessProbe.httpGet.path}"
+equals = "{{path}}"
+
+[[check]]
+name = "Broken probe path removed from manifest"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q04-{{pod}}.yaml"
+lacks = ["/wrong-health-endpoint"]
+
+[[check]]
+name = "Manifest retains full Pod structure"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q04-{{pod}}.yaml"
+contains = ["kind: Pod"]
+
+[[check]]
+name = "/opt/course/ckad-q04-{{pod}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/ckad-q04-{{pod}}.yaml')" -ge 15 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Liveness & Readiness Probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q04"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

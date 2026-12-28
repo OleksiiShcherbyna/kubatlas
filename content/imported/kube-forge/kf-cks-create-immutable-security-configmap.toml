@@ -1,0 +1,89 @@
+id = "kf-cks-create-immutable-security-configmap"
+title = "Create Immutable Security ConfigMap"
+topics = ["cks/monitoring-logging-and-runtime-security/ensure-immutability-of-containers-at-runtime"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Security Ticket: CFG-127 — Lock Down Authentication ConfigMap Against Tampering
+
+`ConfigMap/{{cm}}` in namespace `{{namespace}}` stores identity-provider configuration and should be immutable to prevent runtime modification and reduce API server watch load.
+
+- **Namespace / ConfigMap:** `{{namespace}}` / `{{cm}}`
+- **Staged manifest:** `/opt/course/cks-q27-imm-cm.yaml`
+
+**Acceptance criteria:**
+- `ConfigMap/{{cm}}` sets `immutable: true`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q27-imm-cm.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{cm}}
+  namespace: {{namespace}}
+immutable: false
+data:
+  AUTH_ISSUER: "https://idp.corp.internal"
+  TOKEN_TTL: "300"
+EOF
+kubectl apply -f /opt/course/cks-q27-imm-cm.yaml
+"""
+solution = '''
+# 1. Inspect current immutable flag
+kubectl get configmap {{cm}} -n {{namespace}} -o jsonpath='{.immutable}{"\n"}'
+
+# 2. Mark ConfigMap immutable in place and re-apply
+sed -i.bak 's/immutable: false/immutable: true/' /opt/course/cks-q27-imm-cm.yaml && rm -f /opt/course/cks-q27-imm-cm.yaml.bak
+kubectl apply -f /opt/course/cks-q27-imm-cm.yaml
+
+# 3. Verify immutability
+kubectl get configmap {{cm}} -n {{namespace}} -o jsonpath='{.immutable}{"\n"}''''
+explanation = "**Root cause & fix:** Leaving `immutable: false` allowed in-place modification of sensitive authentication settings. Flipping it to `true` protects against accidental or malicious mutation."
+hints = ["Change `immutable: false` to `immutable: true` in `/opt/course/cks-q27-imm-cm.yaml` and re-apply."]
+
+[params.cm]
+prefix = "auth-cfg"
+
+[params.namespace]
+choice = [
+    "cks-imm-a",
+    "cks-imm-b",
+]
+
+[[check]]
+name = "ConfigMap is immutable"
+points = 6
+kind = "field"
+resource = "configmap/{{cm}}"
+namespace = "{{namespace}}"
+path = "{.immutable}"
+equals = "true"
+
+[[check]]
+name = "immutable: false removed"
+points = 2
+kind = "file"
+path = "/opt/course/cks-q27-imm-cm.yaml"
+lacks = ["immutable: false"]
+
+[[check]]
+name = "/opt/course/cks-q27-imm-cm.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cks-q27-imm-cm.yaml')" -ge 8 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "ConfigMaps"
+url = "https://kubernetes.io/docs/concepts/configuration/configmap/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q27"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

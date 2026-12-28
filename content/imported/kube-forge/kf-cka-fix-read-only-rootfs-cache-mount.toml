@@ -1,0 +1,122 @@
+id = "kf-cka-fix-read-only-rootfs-cache-mount"
+title = "Fix Read-Only RootFS Cache Mount"
+topics = ["cka/troubleshooting/troubleshoot-clusters-and-nodes"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Security Ticket: SEC-212 — Enforce Read-Only RootFS with Writable `/tmp`
+
+`Pod/{{pod}}` in namespace `{{namespace}}` was flagged because its container root filesystem is still writable and its `emptyDir` cache volume is mounted at the wrong path.
+
+- **Namespace:** `{{namespace}}`
+- **Pod:** `{{pod}}`
+- **Required mount path:** `/tmp`
+- **Staged manifest:** `/opt/course/cka-q25-ro-cache.yaml`
+
+**Acceptance criteria:**
+- Container `worker` runs with `readOnlyRootFilesystem: true`.
+- The `emptyDir` volume `cache` is mounted at `/tmp`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q25-ro-cache.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app: {{pod}}
+spec:
+  containers:
+    - name: worker
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      securityContext:
+        readOnlyRootFilesystem: false
+      volumeMounts:
+        - name: cache
+          mountPath: /var/wrong-cache
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+  volumes:
+    - name: cache
+      emptyDir:
+        sizeLimit: 32Mi
+EOF
+kubectl apply -f /opt/course/cka-q25-ro-cache.yaml
+"""
+solution = '''
+# 1. Inspect current root filesystem setting and volumeMount
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].securityContext.readOnlyRootFilesystem} {.spec.containers[0].volumeMounts[0].mountPath}{"\n"}'
+
+# 2. Enforce readOnlyRootFilesystem and mount emptyDir at /tmp
+sed -i.bak   -e 's/readOnlyRootFilesystem: false/readOnlyRootFilesystem: true/'   -e 's|mountPath: /var/wrong-cache|mountPath: /tmp|'   /opt/course/cka-q25-ro-cache.yaml && rm -f /opt/course/cka-q25-ro-cache.yaml.bak
+kubectl replace --force -f /opt/course/cka-q25-ro-cache.yaml
+
+# 3. Verify hardened pod spec
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].securityContext.readOnlyRootFilesystem} {.spec.containers[0].volumeMounts[0].mountPath}{"\n"}''''
+explanation = "**Root cause & fix:** Container `worker` left `readOnlyRootFilesystem: false` and mounted its scratch volume at `/var/wrong-cache`. Hardening the rootfs to read-only and mounting `cache` at `/tmp` keeps temporary writes isolated without opening the container image layer."
+hints = [
+    "Inspect `securityContext` and `volumeMounts` in `/opt/course/cka-q25-ro-cache.yaml`.",
+    "Update both fields in place and recreate the Pod with `kubectl replace --force -f`.",
+]
+
+[params.namespace]
+choice = [
+    "ts-vol-a",
+    "ts-vol-b",
+]
+
+[params.pod]
+prefix = "cache-pod"
+
+[[check]]
+name = "readOnlyRootFilesystem=true"
+points = 4
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.securityContext}{.spec.containers[*].securityContext}{.spec.template.spec.securityContext}{.spec.template.spec.containers[*].securityContext}"
+contains = ['"readOnlyRootFilesystem":true']
+
+[[check]]
+name = "Mounts /tmp"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].volumeMounts[0].mountPath}"
+equals = "/tmp"
+
+[[check]]
+name = "readOnlyRootFilesystem: false removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q25-ro-cache.yaml"
+lacks = ["readOnlyRootFilesystem: false"]
+
+[[check]]
+name = "/opt/course/cka-q25-ro-cache.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q25-ro-cache.yaml')" -ge 18 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Persistent Volumes & PVCs"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q25"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

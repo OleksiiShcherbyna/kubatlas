@@ -1,0 +1,114 @@
+id = "kf-cka-dynamic-persistentvolumeclaim"
+title = "Dynamic PersistentVolumeClaim"
+topics = ["cka/storage/manage-persistent-volumes-and-persistent-volume-claims"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Change Ticket: STO-104 — Under-Sized PersistentVolumeClaim Request
+
+The stateful workload onboarding into namespace `{{namespace}}` requires `{{size}}` of persistent storage, but the staged PersistentVolumeClaim `{{pvc}}` was provisioned requesting only `256Mi`.
+
+- **Namespace:** `{{namespace}}`
+- **PVC:** `{{pvc}}`
+- **Required storage request:** `{{size}}` (`ReadWriteOnce`)
+- **Staged manifest:** `/opt/course/cka-q06-pvc.yaml`
+
+**Acceptance criteria:**
+- `PersistentVolumeClaim/{{pvc}}` exists in `{{namespace}}` requesting `{{size}}`.
+- Staged manifest `/opt/course/cka-q06-pvc.yaml` matches the required request and has no `256Mi` drift."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q06-pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{pvc}}
+  namespace: {{namespace}}
+  labels:
+    app.kubernetes.io/component: storage
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 256Mi
+EOF
+kubectl apply -f /opt/course/cka-q06-pvc.yaml
+"""
+solution = '''
+# 1. Inspect current PVC request
+kubectl get pvc {{pvc}} -n {{namespace}} -o jsonpath='{.spec.resources.requests.storage}{"\n"}'
+
+# 2. Update the storage request in place and recreate the PVC cleanly
+sed -i.bak 's/storage: 256Mi/storage: {{size}}/' /opt/course/cka-q06-pvc.yaml && rm -f /opt/course/cka-q06-pvc.yaml.bak
+kubectl replace --force -f /opt/course/cka-q06-pvc.yaml
+
+# 3. Verify updated PVC request
+kubectl get pvc {{pvc}} -n {{namespace}} -o jsonpath='{.spec.resources.requests.storage}{"\n"}''''
+explanation = "**Root cause & fix:** `PersistentVolumeClaim/{{pvc}}` was staged with `256Mi` instead of `{{size}}`. Updating the staged manifest and force-replacing the PVC aligns capacity with the workload requirement."
+hints = [
+    "Inspect `kubectl get pvc {{pvc}} -n {{namespace}} -o yaml`.",
+    "Because PVC size adjustments on local/non-expandable classes may require recreate, update `/opt/course/cka-q06-pvc.yaml` and run `kubectl replace --force -f`.",
+]
+
+[params.namespace]
+choice = [
+    "data-ns",
+    "store-lab",
+    "db-stage",
+]
+
+[params.pvc]
+prefix = "data-pvc"
+
+[params.size]
+choice = [
+    "1Gi",
+    "2Gi",
+    "5Gi",
+]
+
+[[check]]
+name = "PVC exists"
+points = 2
+kind = "exists"
+resource = "pvc/{{pvc}}"
+namespace = "{{namespace}}"
+
+[[check]]
+name = "Requests correct storage size"
+points = 4
+kind = "field"
+resource = "pvc/{{pvc}}"
+namespace = "{{namespace}}"
+path = "{.spec.resources.requests.storage}"
+equals = "{{size}}"
+
+[[check]]
+name = "Old 256Mi request removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q06-pvc.yaml"
+lacks = ["256Mi"]
+
+[[check]]
+name = "/opt/course/cka-q06-pvc.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q06-pvc.yaml')" -ge 10 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Persistent Volumes"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q06"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

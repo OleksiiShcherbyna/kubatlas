@@ -1,0 +1,103 @@
+id = "kf-cka-static-hostpath-persistentvolume-with-retain-policy"
+title = "Static HostPath PersistentVolume with Retain Policy"
+topics = ["cka/storage/manage-persistent-volumes-and-persistent-volume-claims"]
+level = "medium"
+minutes = 4
+status = "imported"
+question = """
+### Change Ticket: STO-264 — Fix Static PersistentVolume Reclaim Policy and Capacity
+
+`PersistentVolume/{{pv}}` is staged for critical archival data, but it was created undersized (`500Mi`) and with `reclaimPolicy: Delete` — risking permanent data loss when a PVC is released.
+
+- **PersistentVolume:** `{{pv}}`
+- **Required capacity:** `{{size}}`
+- **Required `persistentVolumeReclaimPolicy`:** `Retain`
+- **Staged manifest:** `/opt/course/cka-q64-pv.yaml`
+
+**Acceptance criteria:**
+- `PersistentVolume/{{pv}}` has `capacity.storage={{size}}` and `persistentVolumeReclaimPolicy=Retain`.
+- Staged manifest has `500Mi` and `Delete` removed."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/cka-q64-pv.yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{pv}}
+  labels:
+    storage.kube-forge.io/mode: static
+spec:
+  capacity:
+    storage: 500Mi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Delete
+  hostPath:
+    path: /mnt/data/{{pv}}
+EOF
+kubectl apply -f /opt/course/cka-q64-pv.yaml
+"""
+solution = '''
+# 1. Inspect current PV capacity and reclaimPolicy
+kubectl get pv {{pv}} -o jsonpath='{.spec.capacity.storage} / {.spec.persistentVolumeReclaimPolicy}{"\n"}'
+
+# 2. Update capacity and reclaim policy in place and replace the PV
+sed -i.bak   -e 's/storage: 500Mi/storage: {{size}}/'   -e 's/persistentVolumeReclaimPolicy: Delete/persistentVolumeReclaimPolicy: Retain/'   /opt/course/cka-q64-pv.yaml && rm -f /opt/course/cka-q64-pv.yaml.bak
+kubectl replace --force -f /opt/course/cka-q64-pv.yaml
+
+# 3. Verify updated PV
+kubectl get pv {{pv}} -o jsonpath='{.spec.capacity.storage} / {.spec.persistentVolumeReclaimPolicy}{"\n"}''''
+explanation = "**Root cause & fix:** `PersistentVolume/{{pv}}` was provisioned at `500Mi` with `Delete` reclaim policy. Updating capacity to `{{size}}` and setting `Retain` safeguards archival data against accidental claim deletion."
+hints = ["Update `storage:` and `persistentVolumeReclaimPolicy:` in `/opt/course/cka-q64-pv.yaml`, then recreate the PV with `kubectl replace --force -f`."]
+
+[params.pv]
+prefix = "pv-static"
+
+[params.size]
+choice = [
+    "1Gi",
+    "2Gi",
+]
+
+[[check]]
+name = "Reclaim policy is Retain"
+points = 3
+kind = "field"
+resource = "pv/{{pv}}"
+path = "{.spec.persistentVolumeReclaimPolicy}"
+equals = "Retain"
+
+[[check]]
+name = "PV capacity matches"
+points = 3
+kind = "field"
+resource = "pv/{{pv}}"
+path = "{.spec.capacity.storage}"
+equals = "{{size}}"
+
+[[check]]
+name = "Delete reclaimPolicy removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q64-pv.yaml"
+lacks = ["persistentVolumeReclaimPolicy: Delete"]
+
+[[check]]
+name = "/opt/course/cka-q64-pv.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q64-pv.yaml')" -ge 12 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Persistent Volumes & PVCs"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q64"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

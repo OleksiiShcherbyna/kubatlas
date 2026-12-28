@@ -1,0 +1,184 @@
+id = "cka-quiet-storefront"
+title = "The storefront nobody can reach"
+topics = [
+  "cka/troubleshooting/troubleshoot-services-and-networking",
+  "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints",
+  "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services",
+]
+level = "medium"
+minutes = 6
+question = '''
+The shop moved to a new cluster last night. Every pod is green, yet customers see only a timeout.
+
+In the namespace `{{ns}}` the Deployment `{{app}}` serves the shop, and the Service `{{app}}` should lead to it.
+
+1. Find out why the Service `{{app}}` does not answer, and repair it.
+2. The Service must answer on port `{{port}}` inside the cluster.
+
+Do not change the Deployment: it is right as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: {{app}}-page}
+data:
+  index.html: "Welcome to the shop\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: {{app}}, tier: web}}
+  template:
+    metadata: {labels: {app: {{app}}, tier: web}}
+    spec:
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        ports: [{name: http, containerPort: 8080}]
+        volumeMounts: [{name: page, mountPath: /www}]
+      volumes: [{name: page, configMap: {name: {{app}}-page}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}}
+spec:
+  selector: {app: {{app}}, tier: frontend}
+  ports: [{port: {{port}}, targetPort: 80}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+'''
+solution = '''
+# No endpoints: the selector matches no pod.
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
+kubectl -n {{ns}} get pods --show-labels
+
+# The label is tier=web, and the container listens on 8080 rather than 80.
+kubectl -n {{ns}} patch service {{app}} --type=json -p '[
+  {"op": "replace", "path": "/spec/selector/tier", "value": "web"},
+  {"op": "replace", "path": "/spec/ports/0/targetPort", "value": "http"}
+]'
+'''
+explanation = '''
+There were **two** faults, one behind the other.
+
+- The selector asked for `tier: frontend`, but the pods carry `tier: web`. A Service without matching pods has no endpoints, so there is nowhere to send a request.
+- With that repaired, requests would still fail: `targetPort` was `80`, while the container listens on `8080`.
+
+A `targetPort` given by name, `http`, goes on working when the number in the Deployment changes.
+
+**At the exam:** look at the endpoints first. None means the selector or the readiness of the pods; if there are some, look at the port.
+'''
+hints = [
+  "A Service only knows the pods its selector matches. Does it know any?",
+  "Compare `kubectl -n {{ns}} describe service {{app}}` with `kubectl -n {{ns}} get pods --show-labels`.",
+  "Once there are endpoints, compare the `targetPort` of the Service with the port the container listens on.",
+]
+
+[params]
+ns = { choice = ["shop", "market", "bazaar", "boutique"] }
+app = { choice = ["storefront", "showcase", "counter"] }
+port = { choice = ["80", "8000", "8888"] }
+
+[[check]]
+name = "The Service finds both pods"
+points = 3
+why = "The selector of the Service must match the labels of the pods, and the pods must be ready."
+kind = "script"
+run = '''kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}} -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.targetRef.name}{"\n"}{end}' | sort -u | grep -c .'''
+equals = "2"
+
+[[check]]
+name = "The shop answers through the Service"
+points = 4
+why = "There may be endpoints and still no answer: `targetPort` must be the port the container listens on."
+kind = "http"
+service = "{{app}}"
+namespace = "{{ns}}"
+port = "{{port}}"
+contains = "Welcome to the shop"
+
+[[check]]
+name = "The Deployment was left as it was"
+points = 1
+why = "The task says the Deployment is right. Repairing the wrong side can break others who rely on it."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.metadata.labels.tier}/{.spec.template.spec.containers[0].ports[0].containerPort}"
+equals = "web/8080"
+
+[[doc]]
+label = "Debug Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[translation.ru]
+title = "Витрина, до которой не достучаться"
+question = '''
+Ночью магазин переехал в новый кластер. Все поды зелёные, но покупатели видят только таймаут.
+
+В пространстве имён `{{ns}}` магазин обслуживает Deployment `{{app}}`, а вести к нему должен Service `{{app}}`.
+
+1. Выясните, почему Service `{{app}}` не отвечает, и исправьте его.
+2. Service должен отвечать внутри кластера на порту `{{port}}`.
+
+Deployment не меняйте: с ним всё в порядке.
+'''
+explanation = '''
+Ошибок было **две**, и одна скрывалась за другой.
+
+- Селектор искал `tier: frontend`, а у подов метка `tier: web`. Если подходящих подов нет, у Service нет и конечных точек: отправлять запрос некуда.
+- Но и после этого запросы не проходили бы: в `targetPort` стоял порт `80`, а контейнер слушает `8080`.
+
+Если указать `targetPort` по имени, `http`, Service продолжит работать, даже когда номер порта в Deployment изменится.
+
+**На экзамене:** сначала смотрите на конечные точки. Их нет – проверяйте селектор и готовность подов. Они есть – проверяйте порт.
+'''
+hints = [
+  "Service видит только те поды, которые подходят под его селектор. Видит ли он хоть один?",
+  "Сравните вывод `kubectl -n {{ns}} describe service {{app}}` и `kubectl -n {{ns}} get pods --show-labels`.",
+  "Когда конечные точки появятся, сравните `targetPort` в Service с портом, который слушает контейнер.",
+]
+checks = [
+  ["Service находит оба пода", "Селектор Service должен совпадать с метками подов, а сами поды – быть готовы."],
+  ["Магазин отвечает через Service", "Конечные точки могут быть, а ответа всё равно нет: в `targetPort` должен стоять порт, который слушает контейнер."],
+  ["Deployment остался прежним", "По условию с Deployment всё в порядке. Правка не с той стороны может сломать то, на что рассчитывают другие."],
+]
+
+[translation.uk]
+title = "Вітрина, до якої не достукатися"
+question = """
+Уночі крамниця переїхала до нового кластера. Усі поди зелені, але покупці бачать лише таймаут.
+
+У просторі імен `{{ns}}` крамницю обслуговує Deployment `{{app}}`, а вести до нього має Service `{{app}}`.
+
+1. З'ясуйте, чому Service `{{app}}` не відповідає, і виправте його.
+2. Service має відповідати всередині кластера на порту `{{port}}`.
+
+Deployment не змінюйте: з ним усе гаразд.
+"""
+explanation = """
+Помилок було **дві**, і одна ховалася за іншою.
+
+- Селектор шукав `tier: frontend`, а поди мають мітку `tier: web`. Якщо відповідних подів немає, у Service немає і кінцевих точок: надсилати запит нікуди.
+- Але й після цього запити не проходили б: у `targetPort` стояв порт `80`, а контейнер слухає `8080`.
+
+Якщо вказати `targetPort` за назвою, `http`, Service працюватиме й тоді, коли номер порту в Deployment зміниться.
+
+**На іспиті:** спершу дивіться на кінцеві точки. Їх немає – перевіряйте селектор і готовність подів. Вони є – перевіряйте порт.
+"""
+hints = [
+  "Service бачить лише ті поди, які відповідають його селектору. Чи бачить він хоч один?",
+  "Порівняйте вивід `kubectl -n {{ns}} describe service {{app}}` і `kubectl -n {{ns}} get pods --show-labels`.",
+  "Коли кінцеві точки з'являться, порівняйте `targetPort` у Service з портом, який слухає контейнер.",
+]
+checks = [
+  ["Service знаходить обидва поди", "Селектор Service має збігатися з мітками подів, а самі поди – бути готовими."],
+  ["Крамниця відповідає через Service", "Кінцеві точки можуть бути, а відповіді все одно немає: у `targetPort` має стояти порт, який слухає контейнер."],
+  ["Deployment лишився незмінним", "За умовою з Deployment усе гаразд. Виправлення не з того боку може зламати те, на що розраховують інші."],
+]

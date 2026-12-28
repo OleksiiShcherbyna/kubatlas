@@ -1,0 +1,145 @@
+id = "kf-cka-service-with-named-targetport"
+title = "Service with Named TargetPort"
+topics = ["cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Incident Ticket: NET-219 — Service Forwarding to Wrong Port
+
+Clients connecting to `Service/{{svc}}` in namespace `{{namespace}}` are receiving connection refused errors. The backend container exposes a named port (`http`), but the Service was configured with an incorrect numeric `port` and `targetPort`.
+
+- **Namespace:** `{{namespace}}`
+- **Service:** `{{svc}}`
+- **Required Service port:** `{{port}}`
+- **Required `targetPort`:** named port `http`
+- **Staged manifest:** `/opt/course/cka-q12-svc.yaml`
+
+**Acceptance criteria:**
+- `Service/{{svc}}` listens on port `{{port}}` and routes to named `targetPort: http`.
+- Staged manifest `/opt/course/cka-q12-svc.yaml` matches live state."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q12-svc.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-backend
+  namespace: {{namespace}}
+  labels:
+    app: api-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-backend
+  template:
+    metadata:
+      labels:
+        app: api-backend
+    spec:
+      containers:
+        - name: server
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{svc}}
+  namespace: {{namespace}}
+  labels:
+    app: api-backend
+spec:
+  type: ClusterIP
+  selector:
+    app: api-backend
+  ports:
+    - name: api
+      port: 9090
+      targetPort: 8081
+EOF
+kubectl apply -f /opt/course/cka-q12-svc.yaml
+"""
+solution = '''
+# 1. Inspect current Service port mapping
+kubectl get svc {{svc}} -n {{namespace}} -o yaml
+
+# 2. Update port and targetPort to named port http in place
+sed -i.bak   -e 's/port: 9090/port: {{port}}/'   -e 's/targetPort: 8081/targetPort: http/'   /opt/course/cka-q12-svc.yaml && rm -f /opt/course/cka-q12-svc.yaml.bak
+kubectl apply -f /opt/course/cka-q12-svc.yaml
+
+# 3. Verify Service port mapping
+kubectl get svc {{svc}} -n {{namespace}} -o jsonpath='{.spec.ports[0].port} -> {.spec.ports[0].targetPort}{"\n"}''''
+explanation = "**Root cause & fix:** `Service/{{svc}}` exposed port `9090` and targeted unlistening port `8081` instead of the backend's named port `http`. Updating both fields in `/opt/course/cka-q12-svc.yaml` and re-applying restores connectivity on `{{port}}`."
+hints = [
+    "Check the backend container's named port with `kubectl get deploy api-backend -n {{namespace}} -o yaml`.",
+    "Update `port:` and `targetPort:` in `/opt/course/cka-q12-svc.yaml` and re-apply.",
+]
+
+[params.namespace]
+choice = [
+    "svc-net",
+    "front-tier",
+]
+
+[params.port]
+min = 8000
+max = 8050
+
+[params.svc]
+prefix = "api-svc"
+
+[[check]]
+name = "Service port matches"
+points = 3
+kind = "field"
+resource = "service/{{svc}}"
+namespace = "{{namespace}}"
+path = "{.spec.ports[0].port}"
+equals = "{{port}}"
+
+[[check]]
+name = "Uses named targetPort http"
+points = 3
+kind = "field"
+resource = "service/{{svc}}"
+namespace = "{{namespace}}"
+path = "{.spec.ports[0].targetPort}"
+equals = "http"
+
+[[check]]
+name = "Stale targetPort 8081 removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q12-svc.yaml"
+lacks = ["targetPort: 8081"]
+
+[[check]]
+name = "/opt/course/cka-q12-svc.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q12-svc.yaml')" -ge 25 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Services"
+url = "https://kubernetes.io/docs/concepts/services-networking/service/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q12"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

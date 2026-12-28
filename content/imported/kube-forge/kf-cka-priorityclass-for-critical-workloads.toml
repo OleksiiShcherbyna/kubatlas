@@ -1,0 +1,94 @@
+id = "kf-cka-priorityclass-for-critical-workloads"
+title = "PriorityClass for Critical Workloads"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Change Ticket: SCH-108 — PriorityClass Value Too Low for Preemption
+
+Critical workloads assigned to `PriorityClass/{{pc}}` are failing to preempt lower-priority batch jobs during node pressure because the class priority value was staged far too low.
+
+- **PriorityClass:** `{{pc}}`
+- **Required priority `value`:** `{{value}}`
+- **Staged manifest:** `/opt/course/cka-q10-priorityclass.yaml`
+
+**Acceptance criteria:**
+- `PriorityClass/{{pc}}` exists with `value: {{value}}`.
+- `globalDefault` remains `false` so standard workloads are unaffected."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/cka-q10-priorityclass.yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{pc}}
+  labels:
+    scheduling.kube-forge.io/tier: critical
+value: 500
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: "Priority class for mission-critical cluster workloads."
+EOF
+kubectl apply -f /opt/course/cka-q10-priorityclass.yaml
+"""
+solution = '''
+# 1. Inspect current PriorityClass value
+kubectl get priorityclass {{pc}} -o yaml
+
+# 2. Update value in place and replace the immutable PriorityClass
+sed -i.bak 's/value: 500/value: {{value}}/' /opt/course/cka-q10-priorityclass.yaml && rm -f /opt/course/cka-q10-priorityclass.yaml.bak
+kubectl replace --force -f /opt/course/cka-q10-priorityclass.yaml
+
+# 3. Verify updated priority value
+kubectl get priorityclass {{pc}} -o jsonpath='{.value}{"\n"}''''
+explanation = "**Root cause & fix:** `PriorityClass/{{pc}}` had `value: 500`, below production scheduling tiers. Because `value` is immutable, updating `/opt/course/cka-q10-priorityclass.yaml` and force-replacing the object applies `{{value}}` without making it the global default."
+hints = [
+    "Note that `PriorityClass.value` is immutable after creation.",
+    "Update `value:` in `/opt/course/cka-q10-priorityclass.yaml` and run `kubectl replace --force -f`.",
+]
+
+[params.pc]
+prefix = "high-prio"
+
+[params.value]
+choice = [
+    "100000",
+    "500000",
+    "1000000",
+]
+
+[[check]]
+name = "PriorityClass value matches"
+points = 5
+kind = "field"
+resource = "priorityclass/{{pc}}"
+path = "{.value}"
+equals = "{{value}}"
+
+[[check]]
+name = "Old value 500 removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q10-priorityclass.yaml"
+lacks = ["value: 500"]
+
+[[check]]
+name = "/opt/course/cka-q10-priorityclass.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q10-priorityclass.yaml')" -ge 8 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Pod Priority"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q10"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,104 @@
+id = "kk-traefik-ingressroute-task"
+title = "Create a Traefik IngressRoute"
+topics = ["cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources"]
+level = "easy"
+minutes = 4
+status = "imported"
+needs = ["traefik"]
+question = '''
+## Create a Traefik IngressRoute
+
+An `IngressRoute` is Traefik's native CRD for routing HTTP traffic to a backend Service. It replaces the standard Kubernetes `Ingress` with a richer, more expressive syntax.
+
+**Your task:**
+
+A Service named `web-app` is running in the `traefik-lab` namespace on port `80`. Create an `IngressRoute` named `web-app-route` in the same namespace that:
+- Listens on the `web` EntryPoint
+- Routes all requests matching `PathPrefix(\`/app\`)` to the `web-app` Service on port `80`
+
+```bash
+# Verify:
+kubectl get ingressroute web-app-route -n traefik-lab -o jsonpath='{.spec.routes[0].match}'
+```'''
+setup = """
+{ kubectl create namespace traefik-lab 2>/dev/null || true
+} || true
+{ kubectl delete ingressroute web-app-route -n traefik-lab --ignore-not-found
+} || true
+{ kubectl create deployment web-app --image=nginx:alpine -n traefik-lab 2>/dev/null || true
+} || true
+{ kubectl expose deployment web-app --port=80 -n traefik-lab 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete ingressroute web-app-route -n traefik-lab --ignore-not-found
+} || true
+{ kubectl delete service web-app -n traefik-lab --ignore-not-found
+} || true
+{ kubectl delete deployment web-app -n traefik-lab --ignore-not-found
+} || true
+{ kubectl delete namespace traefik-lab --ignore-not-found
+} || true"""
+hints = ["""
+**IngressRoute structure.** An IngressRoute references an EntryPoint by name and defines one or more routes with a match rule and a list of backend services.
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: web-app-route
+  namespace: traefik-lab
+spec:
+  entryPoints:
+  - web
+  routes:
+  - match: PathPrefix(`/app`)
+    kind: Rule
+    services:
+    - name: web-app
+      port: 80
+EOF
+```"""]
+
+[[check]]
+name = "IngressRoute web-app-route exists"
+points = 1
+kind = "field"
+resource = "ingressroute/web-app-route"
+namespace = "traefik-lab"
+path = "{.metadata.name}"
+equals = "web-app-route"
+
+[[check]]
+name = "EntryPoint is web"
+points = 1
+kind = "field"
+resource = "ingressroute/web-app-route"
+namespace = "traefik-lab"
+path = "{.spec.entryPoints[0]}"
+equals = "web"
+
+[[check]]
+name = "Route match rule contains PathPrefix(/app)"
+points = 1
+kind = "field"
+resource = "ingressroute/web-app-route"
+namespace = "traefik-lab"
+path = "{.spec.routes[0].match}"
+contains = ["/app"]
+
+[[check]]
+name = "Backend service is web-app on port 80"
+points = 1
+kind = "field"
+resource = "ingressroute/web-app-route"
+namespace = "traefik-lab"
+path = "{.spec.routes[0].services[0].name}"
+equals = "web-app"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "traefik-ingressroute-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

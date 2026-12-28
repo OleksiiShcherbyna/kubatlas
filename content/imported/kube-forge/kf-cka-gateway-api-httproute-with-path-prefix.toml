@@ -1,0 +1,115 @@
+id = "kf-cka-gateway-api-httproute-with-path-prefix"
+title = "Gateway API HTTPRoute with Path Prefix"
+topics = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+### Change Ticket: NET-249 — HTTPRoute Path Prefix Cutover to `{{path}}`
+
+`HTTPRoute/{{route}}` in namespace `{{namespace}}` is still attached to `old-gw` and matching `/deprecated` instead of the new API prefix `{{path}}` on `forge-gw`.
+
+- **Namespace:** `{{namespace}}`
+- **HTTPRoute:** `{{route}}`
+- **Required Gateway:** `forge-gw`
+- **Required PathPrefix:** `{{path}}`
+- **Staged manifest:** `/opt/course/cka-q49-route-prefix.yaml`
+
+**Acceptance criteria:**
+- `HTTPRoute/{{route}}` attaches to `forge-gw` and matches `PathPrefix: {{path}}`.
+- Old `old-gw` and `/deprecated` values are removed from the manifest."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q49-route-prefix.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{route}}
+  namespace: {{namespace}}
+spec:
+  parentRefs:
+    - name: old-gw
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /deprecated
+      backendRefs:
+        - name: api-svc
+          port: 80
+EOF
+kubectl apply -f /opt/course/cka-q49-route-prefix.yaml || true
+"""
+solution = '''
+# 1. Inspect staged HTTPRoute
+cat /opt/course/cka-q49-route-prefix.yaml
+
+# 2. Update parent Gateway and path prefix in place
+sed -i.bak   -e 's/old-gw/forge-gw/'   -e 's|/deprecated|{{path}}|'   /opt/course/cka-q49-route-prefix.yaml && rm -f /opt/course/cka-q49-route-prefix.yaml.bak
+kubectl apply -f /opt/course/cka-q49-route-prefix.yaml
+
+# 3. Verify HTTPRoute configuration
+kubectl get httproute {{route}} -n {{namespace}} -o jsonpath='{.spec.parentRefs[0].name} {.spec.rules[0].matches[0].path.value}{"\n"}''''
+explanation = "**Root cause & fix:** `HTTPRoute/{{route}}` pointed to `old-gw` and `/deprecated`. Updating both values to `forge-gw` and `{{path}}` cuts traffic over to the active API prefix."
+hints = ["Update `parentRefs[0].name` and `matches[0].path.value` in `/opt/course/cka-q49-route-prefix.yaml`, then re-apply."]
+
+[params.namespace]
+choice = [
+    "sn-gw-a",
+    "sn-gw-b",
+]
+
+[params.path]
+choice = [
+    "/v1",
+    "/v2",
+]
+
+[params.route]
+prefix = "api-rt"
+
+[[check]]
+name = "Attached to forge-gw"
+points = 4
+kind = "field"
+resource = "httproute/{{route}}"
+namespace = "{{namespace}}"
+path = "{.spec.rules[*].backendRefs[*].name}"
+contains = ["forge-gw"]
+
+[[check]]
+name = "Matches required PathPrefix"
+points = 3
+kind = "field"
+resource = "httproute/{{route}}"
+namespace = "{{namespace}}"
+path = "{.spec.rules[0].matches[0].path.value}"
+equals = "{{path}}"
+
+[[check]]
+name = "Deprecated path removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q49-route-prefix.yaml"
+lacks = ["/deprecated"]
+
+[[check]]
+name = "/opt/course/cka-q49-route-prefix.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q49-route-prefix.yaml')" -ge 12 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Gateway API HTTPRoute"
+url = "https://gateway-api.sigs.k8s.io/reference/api-types/httproute/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q49"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

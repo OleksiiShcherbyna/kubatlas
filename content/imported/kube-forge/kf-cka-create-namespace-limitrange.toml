@@ -1,0 +1,103 @@
+id = "kf-cka-create-namespace-limitrange"
+title = "Create Namespace LimitRange"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Governance Ticket: FIN-233 — Lower Default Container Memory LimitRange
+
+The default memory limit in `LimitRange/default-limits` inside namespace `{{namespace}}` was mistakenly set to `2Gi`, causing single containers to reserve excessive headroom.
+
+- **Namespace:** `{{namespace}}`
+- **LimitRange:** `default-limits`
+- **Required default memory limit:** `{{mem}}`
+- **Staged manifest:** `/opt/course/cka-q33-limitrange.yaml`
+
+**Acceptance criteria:**
+- `LimitRange/default-limits` enforces `default.memory: {{mem}}` for containers.
+- Staged manifest has `memory: 2Gi` removed."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q33-limitrange.yaml
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: {{namespace}}
+spec:
+  limits:
+    - type: Container
+      default:
+        memory: 2Gi
+        cpu: 500m
+      defaultRequest:
+        memory: 64Mi
+        cpu: 50m
+EOF
+kubectl apply -f /opt/course/cka-q33-limitrange.yaml
+"""
+solution = '''
+# 1. Inspect current LimitRange defaults
+kubectl describe limitrange default-limits -n {{namespace}}
+
+# 2. Update default memory limit in place and re-apply
+sed -i.bak 's/^\(        memory: \)2Gi$/\1{{mem}}/' /opt/course/cka-q33-limitrange.yaml && rm -f /opt/course/cka-q33-limitrange.yaml.bak
+kubectl apply -f /opt/course/cka-q33-limitrange.yaml
+
+# 3. Verify updated LimitRange
+kubectl get limitrange default-limits -n {{namespace}} -o jsonpath='{.spec.limits[0].default.memory}{"\n"}''''
+explanation = "**Root cause & fix:** `LimitRange/default-limits` defaulted every container limit to `2Gi`. Lowering `default.memory` to `{{mem}}` in `/opt/course/cka-q33-limitrange.yaml` and re-applying restores right-sized namespace defaults."
+hints = [
+    "Inspect `kubectl get limitrange default-limits -n {{namespace}} -o yaml`.",
+    "Update `default.memory` to `{{mem}}` in `/opt/course/cka-q33-limitrange.yaml` and re-apply.",
+]
+
+[params.mem]
+choice = [
+    "256Mi",
+    "512Mi",
+]
+
+[params.namespace]
+choice = [
+    "ca-lr-a",
+    "ca-lr-b",
+]
+
+[[check]]
+name = "LimitRange default memory matches"
+points = 5
+kind = "field"
+resource = "limitrange/default-limits"
+namespace = "{{namespace}}"
+path = "{.spec.limits[0].default.memory}"
+equals = "{{mem}}"
+
+[[check]]
+name = "Old 2Gi default removed"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q33-limitrange.yaml"
+lacks = ["memory: 2Gi"]
+
+[[check]]
+name = "/opt/course/cka-q33-limitrange.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q33-limitrange.yaml')" -ge 10 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Limit Ranges"
+url = "https://kubernetes.io/docs/concepts/policy/limit-range/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q33"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

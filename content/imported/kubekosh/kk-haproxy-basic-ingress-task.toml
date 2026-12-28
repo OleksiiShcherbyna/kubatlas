@@ -1,0 +1,109 @@
+id = "kk-haproxy-basic-ingress-task"
+title = "Create a Basic HAProxy Ingress"
+topics = ["cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources"]
+level = "easy"
+minutes = 4
+status = "imported"
+needs = ["haproxy"]
+question = """
+## Create a Basic HAProxy Ingress
+
+HAProxy Ingress uses standard Kubernetes `Ingress` resources. The controller picks them up when `spec.ingressClassName` is set to `haproxy`.
+
+**Your task:**
+
+A Deployment and Service named `web-app` are running in the `haproxy-lab` namespace on port `80`. Create an `Ingress` resource named `web-app-ingress` in the same namespace that:
+- Uses `ingressClassName: haproxy`
+- Routes all requests with path prefix `/app` to the `web-app` Service on port `80`
+- Uses `pathType: Prefix`
+
+```bash
+# Verify:
+kubectl get ingress web-app-ingress -n haproxy-lab -o jsonpath='{.spec.ingressClassName}'
+kubectl get ingress web-app-ingress -n haproxy-lab -o jsonpath='{.spec.rules[0].http.paths[0].path}'
+```"""
+setup = """
+{ kubectl create namespace haproxy-lab 2>/dev/null || true
+} || true
+{ kubectl delete ingress web-app-ingress -n haproxy-lab --ignore-not-found
+} || true
+{ kubectl create deployment web-app --image=nginx:alpine -n haproxy-lab 2>/dev/null || true
+} || true
+{ kubectl expose deployment web-app --port=80 -n haproxy-lab 2>/dev/null || true
+} || true"""
+cleanup = """
+{ kubectl delete ingress web-app-ingress -n haproxy-lab --ignore-not-found
+} || true
+{ kubectl delete service web-app -n haproxy-lab --ignore-not-found
+} || true
+{ kubectl delete deployment web-app -n haproxy-lab --ignore-not-found
+} || true
+{ kubectl delete namespace haproxy-lab --ignore-not-found
+} || true"""
+hints = ["""
+**Standard Ingress with ingressClassName.** Use spec.ingressClassName to bind to the HAProxy controller. The path and backend are defined under spec.rules.
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-app-ingress
+  namespace: haproxy-lab
+spec:
+  ingressClassName: haproxy
+  rules:
+  - http:
+      paths:
+      - path: /app
+        pathType: Prefix
+        backend:
+          service:
+            name: web-app
+            port:
+              number: 80
+EOF
+```"""]
+
+[[check]]
+name = "Ingress web-app-ingress exists"
+points = 1
+kind = "field"
+resource = "ingress/web-app-ingress"
+namespace = "haproxy-lab"
+path = "{.metadata.name}"
+equals = "web-app-ingress"
+
+[[check]]
+name = "ingressClassName is haproxy"
+points = 1
+kind = "field"
+resource = "ingress/web-app-ingress"
+namespace = "haproxy-lab"
+path = "{.spec.ingressClassName}"
+equals = "haproxy"
+
+[[check]]
+name = "path is /app"
+points = 1
+kind = "field"
+resource = "ingress/web-app-ingress"
+namespace = "haproxy-lab"
+path = "{.spec.rules[0].http.paths[0].path}"
+equals = "/app"
+
+[[check]]
+name = "backend service is web-app"
+points = 1
+kind = "field"
+resource = "ingress/web-app-ingress"
+namespace = "haproxy-lab"
+path = "{.spec.rules[0].http.paths[0].backend.service.name}"
+equals = "web-app"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "haproxy-basic-ingress-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

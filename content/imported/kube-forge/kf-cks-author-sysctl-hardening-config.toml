@@ -1,0 +1,74 @@
+id = "kf-cks-author-sysctl-hardening-config"
+title = "Author sysctl Hardening Config"
+topics = ["cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### CIS Benchmark Ticket: CIS-134 — Reverse-Path Filtering Disabled in sysctl Config
+
+The node kernel hardening profile at `/opt/course/kf-sysctl-{{tag}}.conf` disables IP spoofing protection (`rp_filter=0`).
+
+- **Config path:** `/opt/course/kf-sysctl-{{tag}}.conf`
+
+**Acceptance criteria:**
+- Enable strict reverse-path filtering (`net.ipv4.conf.all.rp_filter=1`) and keep the rest of the baseline intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/kf-sysctl-{{tag}}.conf
+# Kubernetes worker node kernel hardening
+net.ipv4.ip_forward=1
+net.ipv4.conf.all.rp_filter=0
+net.ipv4.conf.all.accept_redirects=0
+net.ipv4.conf.all.send_redirects=0
+kernel.kptr_restrict=2
+EOF
+"""
+solution = """
+# 1. Inspect current sysctl settings
+cat /opt/course/kf-sysctl-{{tag}}.conf
+
+# 2. Enable reverse-path filtering in place
+sed -i.bak 's/rp_filter=0/rp_filter=1/' /opt/course/kf-sysctl-{{tag}}.conf && rm -f /opt/course/kf-sysctl-{{tag}}.conf.bak
+
+# 3. Verify updated setting
+grep -n "rp_filter" /opt/course/kf-sysctl-{{tag}}.conf || true"""
+explanation = "**Root cause & fix:** Disabling `rp_filter` weakens protection against spoofed source IP packets. Setting `net.ipv4.conf.all.rp_filter=1` enforces strict kernel source-validation checks."
+hints = ["Change `rp_filter=0` to `rp_filter=1` in `/opt/course/kf-sysctl-{{tag}}.conf`."]
+
+[params.tag]
+prefix = "sys"
+
+[[check]]
+name = "Enables rp_filter=1"
+points = 4
+kind = "file"
+path = "/opt/course/kf-sysctl-{{tag}}.conf"
+contains = ["rp_filter=1"]
+
+[[check]]
+name = "/opt/course/kf-sysctl-{{tag}}.conf is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/kf-sysctl-{{tag}}.conf')" -ge 5 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[check]]
+name = "rp_filter=0 removed"
+points = 2
+kind = "file"
+path = "/opt/course/kf-sysctl-{{tag}}.conf"
+lacks = ["rp_filter=0"]
+
+[[doc]]
+label = "Security Context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q34"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

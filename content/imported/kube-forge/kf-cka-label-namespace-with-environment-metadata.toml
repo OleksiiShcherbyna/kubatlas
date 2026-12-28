@@ -1,0 +1,93 @@
+id = "kf-cka-label-namespace-with-environment-metadata"
+title = "Label Namespace with Environment Metadata"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "easy"
+minutes = 3
+status = "imported"
+question = """
+### Governance Ticket: GOV-134 — Namespace Missing Approved Environment Label
+
+Admission policies and cost-allocation dashboards skip namespace `{{namespace}}` because its `env` label is still set to a placeholder value.
+
+- **Namespace:** `{{namespace}}`
+- **Required label:** `env={{env}}`
+- **Staged manifest:** `/opt/course/cka-q34-ns.yaml`
+
+**Acceptance criteria:**
+- `Namespace/{{namespace}}` carries label `env={{env}}`.
+- Staged manifest `/opt/course/cka-q34-ns.yaml` no longer contains `env: unassigned`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+cat <<'EOF' > /opt/course/cka-q34-ns.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{namespace}}
+  labels:
+    env: unassigned
+    app.kubernetes.io/managed-by: kube-forge
+EOF
+kubectl apply -f /opt/course/cka-q34-ns.yaml
+"""
+solution = '''
+# 1. Inspect current namespace labels
+kubectl get namespace {{namespace}} --show-labels
+
+# 2. Update the environment label in place and re-apply
+sed -i.bak 's/env: unassigned/env: {{env}}/' /opt/course/cka-q34-ns.yaml && rm -f /opt/course/cka-q34-ns.yaml.bak
+kubectl apply -f /opt/course/cka-q34-ns.yaml
+
+# 3. Verify updated label
+kubectl get namespace {{namespace}} -o jsonpath='{.metadata.labels.env}{"\n"}''''
+explanation = "**Root cause & fix:** `Namespace/{{namespace}}` retained the placeholder `env: unassigned` label. Updating it to `env: {{env}}` and re-applying brings the namespace into tagging compliance."
+hints = [
+    "Inspect `kubectl get namespace {{namespace}} --show-labels`.",
+    "Update the label in `/opt/course/cka-q34-ns.yaml` and re-apply (or run `kubectl label --overwrite`).",
+]
+
+[params.env]
+choice = [
+    "staging",
+    "production",
+]
+
+[params.namespace]
+choice = [
+    "ca-lbl-a",
+    "ca-lbl-b",
+]
+
+[[check]]
+name = "Namespace env label matches"
+points = 4
+kind = "field"
+resource = "namespace/{{namespace}}"
+path = "{.metadata.labels.env}"
+equals = "{{env}}"
+
+[[check]]
+name = "unassigned label removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q34-ns.yaml"
+lacks = ["env: unassigned"]
+
+[[check]]
+name = "/opt/course/cka-q34-ns.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q34-ns.yaml')" -ge 6 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "ConfigMaps"
+url = "https://kubernetes.io/docs/concepts/configuration/configmap/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q34"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

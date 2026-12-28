@@ -1,0 +1,89 @@
+id = "kf-cks-dns-only-egress-networkpolicy-port-53"
+title = "DNS-Only Egress NetworkPolicy (Port 53)"
+topics = ["cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access"]
+level = "medium"
+minutes = 5
+status = "imported"
+question = """
+### Security Ticket: NET-116 — Restricted Namespace Permits HTTPS Instead of DNS Only
+
+`NetworkPolicy/dns-only-egress` in namespace `{{namespace}}` is supposed to allow only DNS lookups, but it currently permits egress on port `443`.
+
+- **Namespace:** `{{namespace}}`
+- **NetworkPolicy:** `dns-only-egress`
+- **Required port:** `53` (UDP and TCP)
+- **Staged manifest:** `/opt/course/cks-q16-dns-egress.yaml`
+
+**Acceptance criteria:**
+- `NetworkPolicy/dns-only-egress` enforces `Egress` and allows only port `53`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q16-dns-egress.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns-only-egress
+  namespace: {{namespace}}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 443
+        - protocol: TCP
+          port: 443
+EOF
+kubectl apply -f /opt/course/cks-q16-dns-egress.yaml
+"""
+solution = '''
+# 1. Inspect current allowed egress ports
+kubectl get networkpolicy dns-only-egress -n {{namespace}} -o jsonpath='{.spec.egress[0].ports[*].port}{"\n"}'
+
+# 2. Restrict egress strictly to DNS port 53 and re-apply
+sed -i.bak 's/port: 443/port: 53/g' /opt/course/cks-q16-dns-egress.yaml && rm -f /opt/course/cks-q16-dns-egress.yaml.bak
+kubectl apply -f /opt/course/cks-q16-dns-egress.yaml
+
+# 3. Verify DNS-only policy
+kubectl get networkpolicy dns-only-egress -n {{namespace}} -o jsonpath='{.spec.egress[0].ports[0].port}{"\n"}''''
+explanation = "**Root cause & fix:** Allowing port `443` instead of `53` enabled outbound HTTPS exfiltration while breaking DNS resolution. Changing both UDP and TCP rules to port `53` restores DNS-only egress."
+hints = ["Replace `port: 443` with `port: 53` in `/opt/course/cks-q16-dns-egress.yaml` and re-apply."]
+
+[params.namespace]
+choice = [
+    "cks-dns-a",
+    "cks-dns-b",
+]
+
+[[check]]
+name = "Enforces Egress NetworkPolicy"
+points = 4
+kind = "field"
+resource = "networkpolicy/dns-only-egress"
+namespace = "{{namespace}}"
+path = "{.spec.policyTypes}"
+contains = ["Egress"]
+
+[[check]]
+name = "Allows port 53"
+points = 4
+kind = "field"
+resource = "networkpolicy/dns-only-egress"
+namespace = "{{namespace}}"
+path = "{.spec.egress[0].ports[0].port}"
+equals = "53"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q16"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

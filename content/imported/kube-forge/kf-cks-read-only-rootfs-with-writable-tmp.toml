@@ -1,0 +1,100 @@
+id = "kf-cks-read-only-rootfs-with-writable-tmp"
+title = "Read-Only RootFS with Writable /tmp"
+topics = ["cks/monitoring-logging-and-runtime-security/ensure-immutability-of-containers-at-runtime"]
+level = "medium"
+minutes = 4
+status = "imported"
+question = """
+### Security Ticket: SEC-138 — Read-Only RootFS with Isolated `/tmp` Scratch Space
+
+`Pod/{{pod}}` in namespace `{{namespace}}` runs writable and mounts its `emptyDir` scratch volume at `/opt/bad-tmp` instead of `/tmp`.
+
+- **Namespace / Pod:** `{{namespace}}` / `{{pod}}`
+- **Staged manifest:** `/opt/course/cks-q38-tmp.yaml`
+
+**Acceptance criteria:**
+- Enforce `readOnlyRootFilesystem: true` and mount `scratch` at `/tmp`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q38-tmp.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+spec:
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      securityContext:
+        readOnlyRootFilesystem: false
+      volumeMounts:
+        - name: scratch
+          mountPath: /opt/bad-tmp
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+  volumes:
+    - name: scratch
+      emptyDir:
+        sizeLimit: 16Mi
+EOF
+kubectl apply -f /opt/course/cks-q38-tmp.yaml
+"""
+solution = '''
+# 1. Inspect current rootfs and mountPath
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].securityContext.readOnlyRootFilesystem} / {.spec.containers[0].volumeMounts[0].mountPath}{"\n"}'
+
+# 2. Enforce readOnlyRootFilesystem and mount scratch volume at /tmp
+sed -i.bak   -e 's/readOnlyRootFilesystem: false/readOnlyRootFilesystem: true/'   -e 's|mountPath: /opt/bad-tmp|mountPath: /tmp|'   /opt/course/cks-q38-tmp.yaml && rm -f /opt/course/cks-q38-tmp.yaml.bak
+kubectl replace --force -f /opt/course/cks-q38-tmp.yaml
+
+# 3. Verify updated Pod
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.containers[0].securityContext.readOnlyRootFilesystem} / {.spec.containers[0].volumeMounts[0].mountPath}{"\n"}''''
+explanation = "**Root cause & fix:** Leaving the rootfs writable while mis-mounting scratch storage at `/opt/bad-tmp` exposed the container layer. Flipping `readOnlyRootFilesystem` to `true` and mounting `emptyDir` at `/tmp` satisfies both hardening and temp-file needs."
+hints = ["Fix both `readOnlyRootFilesystem` and `mountPath` in `/opt/course/cks-q38-tmp.yaml`, then force-replace the Pod."]
+
+[params.namespace]
+choice = [
+    "cks-tmp-a",
+    "cks-tmp-b",
+]
+
+[params.pod]
+prefix = "tmp-pod"
+
+[[check]]
+name = "readOnlyRootFilesystem enabled"
+points = 4
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.securityContext}{.spec.containers[*].securityContext}{.spec.template.spec.securityContext}{.spec.template.spec.containers[*].securityContext}"
+contains = ['"readOnlyRootFilesystem":true']
+
+[[check]]
+name = "Mounts /tmp"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.containers[0].volumeMounts[0].mountPath}"
+equals = "/tmp"
+
+[[doc]]
+label = "Security Context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q38"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

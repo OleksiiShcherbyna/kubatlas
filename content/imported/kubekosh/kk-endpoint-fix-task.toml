@@ -1,0 +1,84 @@
+id = "kk-endpoint-fix-task"
+title = "Fix a Broken Service Selector"
+topics = ["cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "medium"
+minutes = 7
+status = "imported"
+question = """
+## Fix a Broken Service Selector
+
+A service `my-svc` has been created but no traffic reaches the pods. The pods are labelled `app=backend`, but the service selector is misconfigured.
+
+**Your task:**
+
+Fix the `my-svc` service selector so it correctly targets the `backend` pods.
+
+```bash
+# Investigate:
+kubectl describe service my-svc
+kubectl get endpoints my-svc
+kubectl get pods --show-labels
+```"""
+setup = """
+{ kubectl create deployment backend --image=nginx:alpine --replicas=2 2>/dev/null || true
+} || true
+{ kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-svc
+spec:
+  selector:
+    app: wrong-label
+  ports:
+  - port: 80
+    targetPort: 80
+EOF
+} || true"""
+cleanup = """
+{ kubectl delete deployment backend --ignore-not-found
+} || true
+{ kubectl delete svc my-svc --ignore-not-found
+} || true"""
+hints = [
+    """
+**Identify the mismatch.** Check what label the pods actually carry, then compare it against the service selector.
+
+```bash
+kubectl get pods --show-labels && kubectl get service my-svc -o jsonpath='{.spec.selector}'
+```""",
+    """
+**Patch the service selector.** The pods carry `app=backend` but the service selector says `app=wrong-label`. Use `kubectl patch` to point the selector at the correct label.
+
+```bash
+kubectl patch service my-svc --type=json -p='[{"op":"replace","path":"/spec/selector/app","value":"backend"}]'
+```""",
+    """
+**Verify endpoints are populated.** After fixing the selector, Kubernetes will automatically update the endpoint slice. Confirm the service now has live pod addresses.
+
+```bash
+kubectl get endpoints my-svc
+```""",
+]
+
+[[check]]
+name = "Service 'my-svc' selector is app=backend"
+points = 1
+kind = "field"
+resource = "service/my-svc"
+path = "{.spec.selector.app}"
+equals = "backend"
+
+[[check]]
+name = "Endpoints exist for my-svc"
+points = 1
+kind = "script"
+run = "kubectl get endpoints my-svc -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null | grep -v '^$' || echo empty"
+lacks = ["empty"]
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "endpoint-fix-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

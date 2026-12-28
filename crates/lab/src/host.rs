@@ -1,0 +1,64 @@
+//! The machine a lab is on.
+
+use std::time::Duration;
+
+use crate::{Output, Result, State};
+
+/// A machine the lab can be made on.
+pub trait Host: Send + Sync {
+    /// Whether it is there and runs.
+    ///
+    /// # Errors
+    /// It cannot be found out.
+    fn state(&self) -> Result<State>;
+    /// Makes it.
+    ///
+    /// # Errors
+    /// It cannot be made.
+    fn create(&self) -> Result<()>;
+    /// Switches it on.
+    ///
+    /// # Errors
+    /// It does not start.
+    fn start(&self) -> Result<()>;
+    /// Switches it off; everything on it stays.
+    ///
+    /// # Errors
+    /// It does not stop.
+    fn stop(&self) -> Result<()>;
+    /// Deletes it with everything on it.
+    ///
+    /// # Errors
+    /// It cannot be deleted.
+    fn remove(&self) -> Result<()>;
+    /// Runs a bash script as root. The script is sent through standard input, so it is not left
+    /// on the machine for the learner to find.
+    ///
+    /// # Errors
+    /// The machine does not answer in time.
+    fn exec(&self, script: &str, timeout: Duration) -> Result<Output>;
+    /// The program that opens a shell for the learner.
+    fn shell(&self) -> Shell;
+}
+
+/// A program for a terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shell {
+    /// The program.
+    pub program: String,
+    /// Its arguments.
+    pub args: Vec<String>,
+}
+
+/// How far the making of a lab has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
+    /// The machine is being made or started.
+    Machine,
+    /// Kubernetes is being installed or started.
+    Kubernetes,
+    /// Waiting until everything in the cluster runs.
+    Settling,
+    /// It can be used.
+    Ready,
+}

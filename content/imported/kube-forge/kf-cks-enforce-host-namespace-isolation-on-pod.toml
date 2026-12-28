@@ -1,0 +1,93 @@
+id = "kf-cks-enforce-host-namespace-isolation-on-pod"
+title = "Enforce Host Namespace Isolation on Pod"
+topics = ["cks/system-hardening/minimize-host-os-footprint"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Security Finding: SEC-131 — Pod Shares Node PID and Network Namespaces
+
+`Pod/{{pod}}` in namespace `{{namespace}}` can view host processes and intercept node traffic because host namespace sharing is enabled.
+
+- **Namespace / Pod:** `{{namespace}}` / `{{pod}}`
+- **Staged manifest:** `/opt/course/cks-q31-hostns.yaml`
+
+**Acceptance criteria:**
+- Set `hostPID: false` and `hostNetwork: false` on `Pod/{{pod}}`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cks-q31-hostns.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+spec:
+  hostPID: true
+  hostNetwork: true
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+EOF
+kubectl apply -f /opt/course/cks-q31-hostns.yaml
+"""
+solution = '''
+# 1. Inspect current host namespace flags
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.hostPID} / {.spec.hostNetwork}{"\n"}'
+
+# 2. Disable hostPID and hostNetwork in place and recreate the Pod
+sed -i.bak   -e 's/hostPID: true/hostPID: false/'   -e 's/hostNetwork: true/hostNetwork: false/'   /opt/course/cks-q31-hostns.yaml && rm -f /opt/course/cks-q31-hostns.yaml.bak
+kubectl replace --force -f /opt/course/cks-q31-hostns.yaml
+
+# 3. Verify isolation
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.hostPID} / {.spec.hostNetwork}{"\n"}''''
+explanation = "**Root cause & fix:** Sharing `hostPID` and `hostNetwork` breaks container isolation and exposes host processes and sockets. Setting both to `false` restores namespace boundaries."
+hints = ["Edit `/opt/course/cks-q31-hostns.yaml` and recreate the immutable Pod with `kubectl replace --force -f`."]
+
+[params.namespace]
+choice = [
+    "cks-hn-a",
+    "cks-hn-b",
+]
+
+[params.pod]
+prefix = "iso-pod"
+
+[[check]]
+name = "hostPID is false"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.hostPID}"
+equals = "false"
+
+[[check]]
+name = "hostNetwork is false"
+points = 3
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.hostNetwork}"
+equals = "false"
+
+[[doc]]
+label = "Security Context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q31"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

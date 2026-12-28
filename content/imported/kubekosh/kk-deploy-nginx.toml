@@ -1,0 +1,93 @@
+id = "kk-deploy-nginx"
+title = "Deploy and Expose Nginx"
+topics = [
+    "cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks",
+    "ckad/application-design-and-build/choose-and-use-the-right-workload-resource",
+]
+level = "easy"
+minutes = 5
+status = "imported"
+question = """
+## Deploy and Expose an Nginx Application
+
+The platform team needs a simple web server running in the cluster.
+
+**Your tasks:**
+1. Create a **Deployment** named `webserver` in the `default` namespace
+2. Use the image `nginx:1.25`
+3. Set replica count to **2**
+4. Expose it via a **ClusterIP Service** named `webserver-svc` on port **80**
+
+> 💡 Tip: You can use `kubectl create` for both resources imperatively, or write YAML manifests."""
+cleanup = """
+{ kubectl delete deployment webserver --ignore-not-found
+} || true
+{ kubectl delete svc webserver-svc --ignore-not-found
+} || true"""
+hints = [
+    """
+**Create the Deployment.** Use `kubectl create deployment` with the `--image` and `--replicas` flags.
+
+```bash
+kubectl create deployment webserver --image=nginx:1.25 --replicas=2
+```""",
+    """
+**Expose the Deployment.** Use `kubectl expose` to create a ClusterIP service targeting port 80.
+
+```bash
+kubectl expose deployment webserver --name=webserver-svc --port=80 --target-port=80
+```""",
+    """
+**Verify.** Check that both resources are up and the service endpoints are populated.
+
+```bash
+kubectl get deployment webserver && kubectl get svc webserver-svc && kubectl get endpoints webserver-svc
+```""",
+]
+
+[[check]]
+name = "Deployment 'webserver' exists"
+points = 1
+kind = "field"
+resource = "deployment/webserver"
+path = "{.metadata.name}"
+equals = "webserver"
+
+[[check]]
+name = "Deployment has 2 ready replicas"
+points = 1
+kind = "field"
+resource = "deployment/webserver"
+path = "{.status.readyReplicas}"
+equals = "2"
+
+[[check]]
+name = "Deployment uses nginx:1.25 image"
+points = 1
+kind = "field"
+resource = "deployment/webserver"
+path = "{.spec.template.spec.containers[0].image}"
+equals = "nginx:1.25"
+
+[[check]]
+name = "Service 'webserver-svc' exists"
+points = 1
+kind = "field"
+resource = "svc/webserver-svc"
+path = "{.metadata.name}"
+equals = "webserver-svc"
+
+[[check]]
+name = "Service exposes port 80"
+points = 1
+kind = "field"
+resource = "svc/webserver-svc"
+path = "{.spec.ports[0].port}"
+equals = "80"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "deploy-nginx"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

@@ -1,0 +1,94 @@
+id = "kk-pod-disruption-budget-task"
+title = "Configure a PodDisruptionBudget"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+## PodDisruptionBudget
+
+A **PodDisruptionBudget (PDB)** limits the number of pods of a replicated application that are down simultaneously during voluntary disruptions (node drains, cluster upgrades). It is a critical CKA topic.
+
+**Your task:**
+
+A Deployment named `pdb-app` with **3 replicas** is already running. Create a **PodDisruptionBudget** named `web-pdb` in the `default` namespace that:
+- Applies to pods with the label `app=pdb-app`
+- Ensures **at least 2 pods** are always available (`minAvailable: 2`)
+
+```bash
+# Verify:
+kubectl get pdb web-pdb
+```"""
+setup = """
+{ kubectl create deployment pdb-app --image=nginx:alpine --replicas=3 2>/dev/null || true
+} || true
+{ kubectl rollout status deployment/pdb-app --timeout=90s
+} || true"""
+cleanup = """
+{ kubectl delete pdb web-pdb --ignore-not-found
+} || true
+{ kubectl delete deployment pdb-app --ignore-not-found
+} || true"""
+hints = [
+    """
+**PodDisruptionBudget manifest.** Use `spec.minAvailable` (integer or percentage) and `spec.selector.matchLabels` to target the right pods.
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: pdb-app
+EOF
+```""",
+    """
+**Check the PDB status.** After creating the PDB, check `kubectl get pdb web-pdb` — the ALLOWED DISRUPTIONS column shows how many pods can be disrupted at once.
+
+```bash
+kubectl get pdb web-pdb -o wide
+```""",
+]
+
+[[check]]
+name = "PDB 'web-pdb' exists"
+points = 1
+kind = "field"
+resource = "pdb/web-pdb"
+path = "{.metadata.name}"
+equals = "web-pdb"
+
+[[check]]
+name = "minAvailable is 2"
+points = 1
+kind = "field"
+resource = "pdb/web-pdb"
+path = "{.spec.minAvailable}"
+equals = "2"
+
+[[check]]
+name = "PDB selector targets app=pdb-app"
+points = 1
+kind = "field"
+resource = "pdb/web-pdb"
+path = "{.spec.selector.matchLabels.app}"
+equals = "pdb-app"
+
+[[check]]
+name = "Deployment 'pdb-app' has 3 replicas"
+points = 1
+kind = "field"
+resource = "deployment/pdb-app"
+path = "{.spec.replicas}"
+equals = "3"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "pod-disruption-budget-task"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

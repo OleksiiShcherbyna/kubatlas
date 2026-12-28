@@ -1,0 +1,123 @@
+id = "kf-ckad-initcontainer-boot-gate"
+title = "InitContainer Boot Gate"
+topics = ["ckad/application-design-and-build/understand-multi-container-pod-design-patterns"]
+level = "medium"
+minutes = 6
+status = "imported"
+question = """
+# Missing InitContainer Gate Name Standard
+
+A platform compliance check flagged Pod **`{{pod}}`** in namespace **`{{namespace}}`** (manifest: **`/opt/course/ckad-q08-{{pod}}.yaml`**) because its boot-gate initContainer uses a deprecated name instead of the required standard name **`{{initName}}`**.
+
+## Acceptance Criteria
+- Rename the initContainer inside Pod **`{{pod}}`** to **`{{initName}}`**.
+- Keep the shared `emptyDir` volume mounted at `/work` and main container `app` intact."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create ns {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/ckad-q08-{{pod}}.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app.kubernetes.io/name: {{pod}}
+spec:
+  initContainers:
+    - name: legacy-init
+      image: busybox:1.37
+      command: ["sh", "-c", "echo ready > /work/boot.ok"]
+      volumeMounts:
+        - name: work
+          mountPath: /work
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "cat /work/boot.ok && sleep 3600"]
+      volumeMounts:
+        - name: work
+          mountPath: /work
+  volumes:
+    - name: work
+      emptyDir: {}
+EOF
+kubectl apply -f /opt/course/ckad-q08-{{pod}}.yaml
+"""
+solution = """
+kubectl -n {{namespace}} get pod {{pod}} -o jsonpath='{.spec.initContainers[*].name}'
+sed -i.bak 's|name: legacy-init|name: {{initName}}|' /opt/course/ckad-q08-{{pod}}.yaml && rm -f /opt/course/ckad-q08-{{pod}}.yaml.bak
+kubectl -n {{namespace}} replace --force -f /opt/course/ckad-q08-{{pod}}.yaml
+kubectl -n {{namespace}} get pod {{pod}} -o jsonpath='{.spec.initContainers[0].name}'"""
+explanation = """
+### 1. Diagnose / inspect
+
+### 2. Apply surgical fix
+
+### 3. Verify
+
+**Root cause & fix:** Pod `{{pod}}` used the deprecated initContainer name `legacy-init`. Updating it to `{{initName}}` in place and force-replacing the Pod brings it into compliance while preserving the shared `/work` volume."""
+hints = [
+    "Inspect `spec.initContainers` in `/opt/course/ckad-q08-{{pod}}.yaml`.",
+    "---",
+    "Rename `legacy-init` to `{{initName}}` and run `kubectl replace --force -f`.",
+]
+
+[params.initName]
+choice = [
+    "wait-db",
+    "seed-cfg",
+    "check-dns",
+]
+
+[params.namespace]
+choice = [
+    "init-ns",
+    "multi-lab",
+]
+
+[params.pod]
+prefix = "init-app"
+
+[[check]]
+name = "initContainer renamed to required name"
+points = 5
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.initContainers[0].name}"
+equals = "{{initName}}"
+
+[[check]]
+name = "legacy-init removed from manifest"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q08-{{pod}}.yaml"
+lacks = ["legacy-init"]
+
+[[check]]
+name = "Manifest keeps initContainers and volumes"
+points = 1
+kind = "file"
+path = "/opt/course/ckad-q08-{{pod}}.yaml"
+contains = ["initContainers:"]
+
+[[check]]
+name = "/opt/course/ckad-q08-{{pod}}.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/ckad-q08-{{pod}}.yaml')" -ge 15 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Init Containers"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q08"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."

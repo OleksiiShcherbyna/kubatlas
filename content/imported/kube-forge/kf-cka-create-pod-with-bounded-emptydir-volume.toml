@@ -1,0 +1,108 @@
+id = "kf-cka-create-pod-with-bounded-emptydir-volume"
+title = "Create Pod with Bounded emptyDir Volume"
+topics = ["cka/storage/configure-volume-types-access-modes-and-reclaim-policies"]
+level = "easy"
+minutes = 4
+status = "imported"
+question = """
+### Reliability Ticket: STO-266 — Cap Ephemeral emptyDir Storage Usage
+
+`Pod/{{pod}}` in namespace `{{namespace}}` configured a `10Gi` `emptyDir` scratch volume, risking node ephemeral-storage pressure on shared workers.
+
+- **Namespace:** `{{namespace}}`
+- **Pod:** `{{pod}}`
+- **Required `sizeLimit`:** `64Mi`
+- **Staged manifest:** `/opt/course/cka-q66-emptydir.yaml`
+
+**Acceptance criteria:**
+- `Pod/{{pod}}` caps `volumes[0].emptyDir.sizeLimit` at `64Mi`.
+- Old `sizeLimit: 10Gi` is removed from `/opt/course/cka-q66-emptydir.yaml`."""
+setup = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /opt/course
+kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+cat <<'EOF' > /opt/course/cka-q66-emptydir.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{namespace}}
+  labels:
+    app: {{pod}}
+spec:
+  containers:
+    - name: scratch
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      volumeMounts:
+        - name: cache
+          mountPath: /cache
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 32Mi
+  volumes:
+    - name: cache
+      emptyDir:
+        sizeLimit: 10Gi
+EOF
+kubectl apply -f /opt/course/cka-q66-emptydir.yaml
+"""
+solution = '''
+# 1. Inspect current emptyDir sizeLimit
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.volumes[0].emptyDir.sizeLimit}{"\n"}'
+
+# 2. Cap emptyDir sizeLimit at 64Mi and recreate the immutable Pod
+sed -i.bak 's/sizeLimit: 10Gi/sizeLimit: 64Mi/' /opt/course/cka-q66-emptydir.yaml && rm -f /opt/course/cka-q66-emptydir.yaml.bak
+kubectl replace --force -f /opt/course/cka-q66-emptydir.yaml
+
+# 3. Verify updated sizeLimit
+kubectl get pod {{pod}} -n {{namespace}} -o jsonpath='{.spec.volumes[0].emptyDir.sizeLimit}{"\n"}''''
+explanation = "**Root cause & fix:** Allowing a `10Gi` `emptyDir` exposed worker nodes to ephemeral disk exhaustion. Capping `sizeLimit` at `64Mi` and recreating the Pod protects node stability."
+hints = ["Note that pod volumes are immutable — update `sizeLimit:` to `64Mi` in `/opt/course/cka-q66-emptydir.yaml` and force-replace the Pod."]
+
+[params.namespace]
+choice = [
+    "st-ed-a",
+    "st-ed-b",
+]
+
+[params.pod]
+prefix = "ed-pod"
+
+[[check]]
+name = "emptyDir sizeLimit is 64Mi"
+points = 5
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{namespace}}"
+path = "{.spec.volumes[0].emptyDir.sizeLimit}"
+equals = "64Mi"
+
+[[check]]
+name = "10Gi cap removed from manifest"
+points = 2
+kind = "file"
+path = "/opt/course/cka-q66-emptydir.yaml"
+lacks = ["sizeLimit: 10Gi"]
+
+[[check]]
+name = "/opt/course/cka-q66-emptydir.yaml is complete"
+points = 1
+kind = "script"
+run = """[ "$(wc -l < '/opt/course/cka-q66-emptydir.yaml')" -ge 20 ] && echo ok || echo too short"""
+equals = "ok"
+
+[[doc]]
+label = "Persistent Volumes & PVCs"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q66"
+license = "Apache-2.0"
+changes = "Turned into the format of Kubatlas and sorted by the official curriculum."
