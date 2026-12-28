@@ -16,6 +16,8 @@ const KUBECONFIG: &str = "/etc/rancher/k3s/k3s.yaml";
 const BASELINE: &str = "/etc/kubatlas/baseline";
 /// Where a program waits until its checksum is known to be right.
 const DOWNLOAD: &str = "/var/lib/kubatlas-download";
+/// What the tasks since the last reset want to be taken away outside the cluster.
+const CLEANUP: &str = "/var/lib/kubatlas-cleanup";
 /// Images that Kubernetes takes in at its start.
 const IMAGES: &str = "/var/lib/rancher/k3s/agent/images";
 const RELEASES: &str = "https://github.com/k3s-io/k3s/releases/download";
@@ -376,6 +378,12 @@ impl<H: Host> Lab<H> {
         }
     }
 
+    /// Notes what the next reset is to run on the machine.
+    pub(crate) fn remember(&self, cleanup: &str) -> Result<()> {
+        let line = format!("printf '%s\\n' {} >> {CLEANUP}", quote(cleanup));
+        self.commands(&[line], Duration::from_secs(20)).map(|_| ())
+    }
+
     /// Takes away everything that was not there when the lab was new.
     pub(crate) fn clean(&self) -> Result<()> {
         let [known] = self.ask([&format!("cat {BASELINE}")])?;
@@ -385,7 +393,12 @@ impl<H: Host> Lab<H> {
             return Err(Error::Failed("no record of the new cluster".into()));
         }
         let (now, taints) = self.inventory()?;
-        let mut commands = removal(&first, &now);
+        // First, for some of it needs the objects that are removed next. A failure there must not
+        // keep the rest from being cleaned.
+        let mut commands = vec![format!(
+            "if [ -f {CLEANUP} ]; then bash {CLEANUP} >/dev/null 2>&1 || true; rm -f {CLEANUP}; fi"
+        )];
+        commands.extend(removal(&first, &now));
         commands.extend(node_repair(&taints));
         commands.push("mkdir -p /opt/course".into());
         commands.push("find /opt/course -mindepth 1 -delete".into());

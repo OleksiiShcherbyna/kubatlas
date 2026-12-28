@@ -163,22 +163,32 @@ impl<H: Host> Lab<H> {
         self.host.remove()
     }
 
-    /// Prepares a task: a clean cluster, then its setup.
+    /// Prepares a task: a clean cluster, then its setup. What `cleanup` takes away again goes with
+    /// the next reset, even if the program was closed in between.
     ///
     /// # Errors
     /// The cluster cannot be cleaned, or the setup fails.
-    pub fn prepare(&self, setup: &str) -> Result<()> {
-        self.prepare_all([setup])
+    pub fn prepare(&self, setup: &str, cleanup: &str) -> Result<()> {
+        self.prepare_all([(setup, cleanup)])
     }
 
     /// Prepares several tasks side by side in one clean cluster, as an exam needs.
     ///
     /// # Errors
     /// The cluster cannot be cleaned, or a setup fails.
-    pub fn prepare_all<'a>(&self, setups: impl IntoIterator<Item = &'a str>) -> Result<()> {
+    pub fn prepare_all<'a>(
+        &self,
+        tasks: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<()> {
         self.reset()?;
-        for setup in setups.into_iter().filter(|s| !s.trim().is_empty()) {
-            self.must(setup, Duration::from_secs(300))?;
+        for (setup, cleanup) in tasks {
+            // Before the setup, for that can stop halfway.
+            if !cleanup.trim().is_empty() {
+                self.remember(cleanup)?;
+            }
+            if !setup.trim().is_empty() {
+                self.must(setup, Duration::from_secs(300))?;
+            }
         }
         Ok(())
     }
@@ -274,7 +284,7 @@ mod tests {
     fn a_machine_of_someone_else_is_left_alone() {
         let lab = lab(State::Running, false);
         assert!(matches!(lab.reset(), Err(Error::NotOurs)));
-        assert!(matches!(lab.prepare("rm -rf /"), Err(Error::NotOurs)));
+        assert!(matches!(lab.prepare("rm -rf /", ""), Err(Error::NotOurs)));
         assert!(matches!(lab.up(&mut |_| ()), Err(Error::NotOurs)));
         assert!(matches!(lab.delete(), Err(Error::NotOurs)));
         let seen = lab.host().seen.lock().unwrap();
@@ -284,12 +294,16 @@ mod tests {
     #[test]
     fn a_task_starts_on_a_clean_cluster() {
         let lab = lab(State::Running, true);
-        lab.prepare("echo setup").unwrap();
+        lab.prepare("echo setup", "rm -f 'a file'").unwrap();
         let seen = lab.host().seen.lock().unwrap();
         assert!(seen[0].starts_with("test -f"));
-        let clean = &seen[seen.len() - 2];
+        let clean = &seen[seen.len() - 3];
         assert!(clean.contains("kubectl delete") && clean.contains("'namespace/market'"));
         assert!(!clean.contains("kube-system"), "{clean}");
+        // What the last task left is taken away first, what this one leaves is noted.
+        assert!(clean.find("kubatlas-cleanup") < clean.find("kubectl delete"));
+        let noted = &seen[seen.len() - 2];
+        assert!(noted.contains("rm -f") && noted.contains(">> /var/lib/kubatlas-cleanup"));
         assert_eq!(seen[seen.len() - 1], "echo setup");
     }
 

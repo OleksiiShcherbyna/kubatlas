@@ -1002,9 +1002,11 @@ impl App {
                 work.stage = Stage::Preparing;
                 work.report = None;
                 work.tab = Tab::Task;
-                let (id, setup) = (work.task.id.clone(), work.task.setup.clone());
+                let task = &work.task;
+                let (id, setup, cleanup) =
+                    (task.id.clone(), task.setup.clone(), task.cleanup.clone());
                 return on_thread(move |tell| {
-                    let done = lab.prepare(&setup).map_err(|e| w.trouble(&e));
+                    let done = lab.prepare(&setup, &cleanup).map_err(|e| w.trouble(&e));
                     say(tell, Message::Prepared(id, done));
                 });
             }
@@ -1136,7 +1138,10 @@ impl App {
         if works.is_empty() {
             return Task::none();
         }
-        let setups: Vec<String> = works.iter().map(|w| w.task.setup.clone()).collect();
+        let setups: Vec<(String, String)> = works
+            .iter()
+            .map(|w| (w.task.setup.clone(), w.task.cleanup.clone()))
+            .collect();
         let tasks = exam.kind == ExamKind::Tasks;
         self.sitting = Some(Sitting {
             exam: exam.id.clone(),
@@ -1156,7 +1161,7 @@ impl App {
         let lab = Arc::clone(&self.lab);
         on_thread(move |tell| {
             let done = if tasks {
-                lab.prepare_all(setups.iter().map(String::as_str))
+                lab.prepare_all(setups.iter().map(|(s, c)| (s.as_str(), c.as_str())))
                     .map_err(|e| w.trouble(&e))
             } else {
                 Ok(())

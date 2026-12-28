@@ -1,0 +1,193 @@
+id = "cka-table-is-reserved"
+title = "This table is reserved"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling", "cka/troubleshooting/troubleshoot-clusters-and-nodes"]
+level = "medium"
+minutes = 8
+question = '''
+The node is reserved: it carries the taint `{{key}}={{value}}:NoSchedule`. The Deployment `{{app}}` in the namespace `{{ns}}` is the guest it is reserved for, and still its pod is not let in. Somebody copied its settings from an old cluster.
+
+1. Let the pods of `{{app}}` tolerate exactly this taint: key, value and effect.
+2. The Deployment demands a node with a certain label, but the name of the label is misspelt. It should be `kubernetes.io/os` with the value `linux`, and it should remain a firm demand.
+3. In addition the pods may only run on nodes with fast disks. Give the node the label `disk=ssd` and let the Deployment ask for it with a `nodeSelector`.
+
+The taint has to stay.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl taint nodes --all {{key}}={{value}}:NoSchedule --overwrite
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      tolerations: [{key: old-pool, operator: Equal, value: {{value}}, effect: PreferNoSchedule}]
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions: [{key: kubernets.io/os, operator: In, values: [linux]}]
+      containers: [{name: {{app}}, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+'''
+cleanup = "kubectl taint nodes --all {{key}}-; kubectl label nodes --all disk-"
+solution = '''
+# The events say which demand no node can meet.
+kubectl -n {{ns}} describe pods | tail -4
+kubectl describe nodes | grep -A2 Taints
+
+kubectl label nodes --all disk=ssd
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/tolerations", "value":
+    [{"key": "{{key}}", "operator": "Equal", "value": "{{value}}", "effect": "NoSchedule"}]},
+  {"op": "replace", "value": "kubernetes.io/os",
+   "path": "/spec/template/spec/affinity/nodeAffinity/requiredDuringSchedulingIgnoredDuringExecution/nodeSelectorTerms/0/matchExpressions/0/key"},
+  {"op": "add", "path": "/spec/template/spec/nodeSelector", "value": {"disk": "ssd"}}
+]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+Two sides have a say here. With a **taint** the node says: nobody comes in without permission. With a **toleration** the pod shows its permission. But a permission is not a wish: a pod with a toleration may still end up on any other node.
+
+The wish is expressed with `nodeSelector` or `nodeAffinity`. The first knows only "has this label". The second can do more: several values, `NotIn`, `Exists`, firm demands (`required…`) and mere preferences (`preferred…`). If both are there, both must be met.
+
+So a node that is really reserved needs both sides: the taint keeps strangers out, and the label leads the guest there.
+
+`NoSchedule` stops new pods, `PreferNoSchedule` only advises against them, and `NoExecute` also sends away those that are running.
+
+**At the exam:** for a pod that is `Pending`, `kubectl describe pod` names the reason, such as `node(s) had untolerated taint`. Mend one, and look again.
+'''
+hints = [
+  "`kubectl describe nodes | grep Taints` shows what to tolerate. Compare key, value and effect with the Deployment.",
+  "The affinity asks for a label. `kubectl get nodes --show-labels` shows how it is really spelt.",
+  "`kubectl label node NAME disk=ssd` labels the node; `nodeSelector` stands in the pod template beside `containers`.",
+]
+
+[params]
+ns = { choice = ["bistro", "tavern", "teahouse"] }
+app = { choice = ["regular", "critic", "jubilee"] }
+key = { choice = ["reserved", "table", "party"] }
+value = { choice = ["window", "corner", "terrace"] }
+
+[[check]]
+name = "The guest sits at the table"
+points = 3
+why = "The pod of `{{app}}` does not run yet. Its events name what is missing."
+kind = "ready"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+replicas = "1"
+
+[[check]]
+name = "The permission fits the taint exactly"
+points = 2
+why = "The toleration needs the key `{{key}}`, the value `{{value}}` and the effect `NoSchedule`. One without a key lets the pod in everywhere."
+kind = "script"
+run = "kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}={.value}:{.effect}{\"\\n\"}{end}'"
+equals = "{{key}}={{value}}:NoSchedule"
+
+[[check]]
+name = "The demands are spelt right and still firm"
+points = 2
+why = "The required node affinity must ask for `kubernetes.io/os` in `linux`, and the `nodeSelector` for `disk: ssd`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[*].matchExpressions[*].key} {.spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[*].matchExpressions[*].values[*]} {.spec.template.spec.nodeSelector.disk}"
+equals = "kubernetes.io/os linux ssd"
+
+[[check]]
+name = "The node is still reserved"
+points = 1
+why = "The taint `{{key}}={{value}}:NoSchedule` has to stay on the node."
+kind = "script"
+run = "kubectl get nodes -o jsonpath='{range .items[0].spec.taints[?(@.key==\"{{key}}\")]}{.key}={.value}:{.effect}{end}'"
+equals = "{{key}}={{value}}:NoSchedule"
+
+[[doc]]
+label = "Taints and Tolerations"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/"
+[[doc]]
+label = "Assigning Pods to Nodes"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q13"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Этот столик занят"
+question = '''
+Узел забронирован: на нём стоит taint `{{key}}={{value}}:NoSchedule`. Deployment `{{app}}` в пространстве имён `{{ns}}` и есть тот гость, для которого его держат, но под всё равно не пускают. Кто-то скопировал настройки из старого кластера.
+
+1. Пусть поды `{{app}}` допускают именно этот taint: ключ, значение и эффект.
+2. Deployment требует узел с определённой меткой, но в её имени опечатка. Должно быть `kubernetes.io/os` со значением `linux`, и это должно остаться строгим требованием.
+3. Кроме того, подам можно работать только на узлах с быстрыми дисками. Поставьте узлу метку `disk=ssd`, и пусть Deployment просит её через `nodeSelector`.
+
+Taint должен остаться.
+'''
+explanation = '''
+Здесь решают две стороны. С помощью **taint** узел говорит: без разрешения никто не войдёт. С помощью **toleration** под показывает разрешение. Но разрешение это не желание: под с toleration может оказаться и на любом другом узле.
+
+Желание выражают через `nodeSelector` или `nodeAffinity`. Первый умеет только «есть такая метка». Вторая умеет больше: несколько значений, `NotIn`, `Exists`, строгие требования (`required…`) и просто пожелания (`preferred…`). Если указано и то, и другое, выполняться должно всё.
+
+Поэтому узлу, который действительно забронирован, нужны обе стороны: taint не пускает чужих, а метка приводит гостя.
+
+`NoSchedule` не пускает новые поды, `PreferNoSchedule` только отговаривает, а `NoExecute` выгоняет и те, что уже работают.
+
+**На экзамене:** если под в `Pending`, причину назовёт `kubectl describe pod`, например `node(s) had untolerated taint`. Исправьте одну и посмотрите снова.
+'''
+hints = [
+  "`kubectl describe nodes | grep Taints` покажет, что нужно допустить. Сравните ключ, значение и эффект с Deployment.",
+  "Affinity просит метку. Как она пишется на самом деле, покажет `kubectl get nodes --show-labels`.",
+  "`kubectl label node NAME disk=ssd` ставит метку узлу; `nodeSelector` стоит в шаблоне пода рядом с `containers`.",
+]
+checks = [
+  ["Гость сидит за столиком", "Под `{{app}}` ещё не работает. Чего не хватает, названо в его событиях."],
+  ["Разрешение точно подходит к taint", "Toleration нужны ключ `{{key}}`, значение `{{value}}` и эффект `NoSchedule`. Без ключа она пустила бы под куда угодно."],
+  ["Требования написаны верно и остались строгими", "Обязательная node affinity должна просить `kubernetes.io/os` со значением `linux`, а `nodeSelector` метку `disk: ssd`."],
+  ["Узел всё ещё забронирован", "Taint `{{key}}={{value}}:NoSchedule` должен остаться на узле."],
+]
+
+[translation.uk]
+title = "Цей столик зайнятий"
+question = '''
+Вузол заброньовано: на ньому стоїть taint `{{key}}={{value}}:NoSchedule`. Deployment `{{app}}` у просторі імен `{{ns}}` і є той гість, для якого його тримають, але под усе одно не пускають. Хтось скопіював налаштування зі старого кластера.
+
+1. Нехай поди `{{app}}` допускають саме цей taint: ключ, значення й ефект.
+2. Deployment вимагає вузол із певною міткою, але в її назві помилка. Має бути `kubernetes.io/os` зі значенням `linux`, і це має лишитися суворою вимогою.
+3. Крім того, подам можна працювати лише на вузлах зі швидкими дисками. Поставте вузлові мітку `disk=ssd`, і нехай Deployment просить її через `nodeSelector`.
+
+Taint має лишитися.
+'''
+explanation = '''
+Тут вирішують дві сторони. За допомогою **taint** вузол каже: без дозволу ніхто не зайде. За допомогою **toleration** под показує дозвіл. Але дозвіл це не бажання: под із toleration може опинитися й на будь-якому іншому вузлі.
+
+Бажання виражають через `nodeSelector` або `nodeAffinity`. Перший уміє лише «є така мітка». Друга вміє більше: кілька значень, `NotIn`, `Exists`, суворі вимоги (`required…`) і просто побажання (`preferred…`). Якщо вказано і те, і те, виконуватися має все.
+
+Тому вузлові, який справді заброньовано, потрібні обидві сторони: taint не пускає чужих, а мітка приводить гостя.
+
+`NoSchedule` не пускає нових подів, `PreferNoSchedule` лише відмовляє, а `NoExecute` виганяє й ті, що вже працюють.
+
+**На іспиті:** якщо под у `Pending`, причину назве `kubectl describe pod`, наприклад `node(s) had untolerated taint`. Виправте одну й подивіться знову.
+'''
+hints = [
+  "`kubectl describe nodes | grep Taints` покаже, що треба допустити. Порівняйте ключ, значення й ефект із Deployment.",
+  "Affinity просить мітку. Як вона пишеться насправді, покаже `kubectl get nodes --show-labels`.",
+  "`kubectl label node NAME disk=ssd` ставить мітку вузлові; `nodeSelector` стоїть у шаблоні пода поруч із `containers`.",
+]
+checks = [
+  ["Гість сидить за столиком", "Под `{{app}}` ще не працює. Чого бракує, названо в його подіях."],
+  ["Дозвіл точно пасує до taint", "Toleration потрібні ключ `{{key}}`, значення `{{value}}` й ефект `NoSchedule`. Без ключа вона пустила б под будь-куди."],
+  ["Вимоги написано правильно, і вони лишилися суворими", "Обов’язкова node affinity має просити `kubernetes.io/os` зі значенням `linux`, а `nodeSelector` мітку `disk: ssd`."],
+  ["Вузол досі заброньовано", "Taint `{{key}}={{value}}:NoSchedule` має лишитися на вузлі."],
+]

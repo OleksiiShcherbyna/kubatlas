@@ -1,0 +1,190 @@
+id = "cka-morning-report"
+title = "The morning report"
+topics = ["cka/troubleshooting/manage-and-evaluate-container-output-streams", "cka/troubleshooting/monitor-cluster-and-application-resource-usage", "cka/troubleshooting/troubleshoot-cluster-components", "ckad/application-observability-and-maintenance/use-built-in-cli-tools-to-monitor-kubernetes-applications"]
+level = "medium"
+minutes = 8
+question = '''
+The night shift hands over at seven and wants bare facts, not tables to search through. Write these files into `/opt/kubatlas/report`:
+
+1. `running.txt`: how many pods in the namespace `{{ns}}` are in the phase `Running`. Only the number.
+2. `by-age.txt`: the names of all pods in `{{ns}}`, one per line, the oldest first.
+3. `image.txt`: the image that the Deployment `{{app}}` in `{{ns}}` uses. Only the image.
+4. `restarts.txt`: the list `kubectl get pods` prints for **all** namespaces, with its header. An old one is there already and has to go.
+5. `cluster-wide.txt`: the names of all kinds of objects that belong to no namespace, as `kubectl api-resources` knows them, one per line.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas/report
+echo "STALE: report of last month" > /opt/kubatlas/report/restarts.txt
+chmod -R 777 /opt/kubatlas
+kubectl create namespace {{ns}}
+for i in {{order}}; do
+  run="sleep infinity"; [ "$i" = b ] && run="exit 1"
+  kubectl -n {{ns}} run guard-$i --image=busybox:1.37 --restart=Never --command -- sh -c "$run"
+  sleep 1.2
+done
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} wait --for=condition=Available deployment {{app}} --timeout=120s
+kubectl -n {{ns}} wait --for=jsonpath='{.status.phase}'=Failed pod guard-b --timeout=60s
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+cd /opt/kubatlas/report
+kubectl -n {{ns}} get pods --field-selector=status.phase=Running --no-headers | wc -l > running.txt
+kubectl -n {{ns}} get pods --sort-by=.metadata.creationTimestamp --no-headers -o custom-columns=NAME:.metadata.name > by-age.txt
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].image}' > image.txt
+kubectl get pods -A > restarts.txt
+kubectl api-resources --namespaced=false -o name > cluster-wide.txt
+'''
+explanation = '''
+Whoever can ask precisely needs no `grep`:
+
+- `--field-selector` filters by a field of the object, `-l` by labels. Only a few fields can be asked for, among them `status.phase`, `metadata.name` and `spec.nodeName`.
+- `--sort-by` takes a JSONPath and sorts upwards: the oldest comes first and the newest last.
+- `-o jsonpath` prints a single value, `-o custom-columns` a table you design yourself. If you do not know the path, `-o yaml` shows it.
+- `kubectl api-resources` lists what the cluster knows, with short names and versions. Before an upgrade this list is worth keeping.
+
+In the list of all pods look at the column `RESTARTS`: a number that grows tells of trouble long before anybody calls.
+
+**At the exam:** often the answer has to be written into a file. Look at it with `cat` afterwards; an empty file gives no points.
+'''
+hints = [
+  "`kubectl get pods --field-selector=status.phase=Running --no-headers | wc -l` counts.",
+  "For the names alone: `-o custom-columns=NAME:.metadata.name --no-headers`, together with `--sort-by`.",
+  "`kubectl api-resources --help` shows an option for kinds with and without a namespace.",
+]
+
+[params]
+ns = { choice = ["watchtower", "gatehouse", "harbour"] }
+app = { choice = ["patrol", "beacon", "signal"] }
+order = { choice = ["c a b d", "d b c a", "b d a c"] }
+
+[[check]]
+name = "The number of running pods"
+points = 2
+why = "`running.txt` must hold only the number of pods in the phase `Running`; a failed pod does not count."
+kind = "script"
+run = "[ \"$(tr -d '[:space:]' < /opt/kubatlas/report/running.txt)\" = 4 ] && echo right || echo wrong"
+equals = "right"
+
+[[check]]
+name = "The pods by age"
+points = 2
+why = "`by-age.txt` must hold the bare names, the oldest pod first."
+kind = "script"
+run = '''
+want=$(kubectl -n {{ns}} get pods --sort-by=.metadata.creationTimestamp --no-headers -o custom-columns=N:.metadata.name)
+[ "$(sed 's|^pod/||; s/[[:space:]]*$//' /opt/kubatlas/report/by-age.txt)" = "$want" ] && echo right || echo wrong
+'''
+equals = "right"
+
+[[check]]
+name = "The image of the Deployment"
+points = 1
+why = "`image.txt` must hold the image and nothing else."
+kind = "script"
+run = "tr -d '[:space:]' < /opt/kubatlas/report/image.txt"
+equals = "busybox:1.37"
+
+[[check]]
+name = "A fresh list of all pods"
+points = 1
+why = "`restarts.txt` must hold the header, the pods of all namespaces and nothing of the old report."
+kind = "script"
+run = "f=/opt/kubatlas/report/restarts.txt; grep -q 'NAMESPACE.*RESTARTS' $f && grep -q '^kube-system ' $f && grep -q '^{{ns}} ' $f && ! grep -q STALE $f && echo right || echo wrong"
+equals = "right"
+
+[[check]]
+name = "The kinds without a namespace"
+points = 2
+why = "`cluster-wide.txt` must hold the names of the kinds that belong to no namespace, such as `nodes`, and no others."
+kind = "script"
+run = '''
+want=$(kubectl api-resources --namespaced=false --no-headers | awk '{print $1}' | sort -u)
+got=$(awk '{print $1}' /opt/kubatlas/report/cluster-wide.txt | grep -v '^NAME$' | cut -d. -f1 | sort -u)
+[ "$got" = "$want" ] && echo right || echo wrong
+'''
+equals = "right"
+
+[[doc]]
+label = "kubectl Quick Reference"
+url = "https://kubernetes.io/docs/reference/kubectl/quick-reference/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "field-selector-basics"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Утренний отчёт"
+question = '''
+Ночная смена сдаёт дежурство в семь и хочет голые факты, а не таблицы, в которых нужно искать. Запишите в `/opt/kubatlas/report` такие файлы:
+
+1. `running.txt`: сколько подов в пространстве имён `{{ns}}` находится в фазе `Running`. Только число.
+2. `by-age.txt`: имена всех подов в `{{ns}}`, по одному в строке, самый старый первым.
+3. `image.txt`: образ, который использует Deployment `{{app}}` в `{{ns}}`. Только образ.
+4. `restarts.txt`: список, который `kubectl get pods` печатает для **всех** пространств имён, вместе с заголовком. Старый там уже лежит, его нужно заменить.
+5. `cluster-wide.txt`: имена всех видов объектов, которые не относятся ни к какому пространству имён, как их знает `kubectl api-resources`, по одному в строке.
+'''
+explanation = '''
+Кто умеет точно спросить, тому не нужен `grep`:
+
+- `--field-selector` отбирает по полю объекта, `-l` по меткам. Спрашивать можно лишь о немногих полях, среди них `status.phase`, `metadata.name` и `spec.nodeName`.
+- `--sort-by` принимает JSONPath и сортирует по возрастанию: самое старое идёт первым, самое новое последним.
+- `-o jsonpath` печатает одно значение, `-o custom-columns` таблицу по вашему вкусу. Если не знаете путь, его покажет `-o yaml`.
+- `kubectl api-resources` перечисляет всё, что знает кластер, с короткими именами и версиями. Перед обновлением такой список стоит сохранить.
+
+В списке всех подов посмотрите на столбец `RESTARTS`: растущее число говорит о беде задолго до первого звонка.
+
+**На экзамене:** ответ часто нужно записать в файл. Потом посмотрите на него через `cat`: за пустой файл баллов не дают.
+'''
+hints = [
+  "`kubectl get pods --field-selector=status.phase=Running --no-headers | wc -l` посчитает.",
+  "Только имена: `-o custom-columns=NAME:.metadata.name --no-headers`, вместе с `--sort-by`.",
+  "`kubectl api-resources --help` покажет опцию для видов с пространством имён и без него.",
+]
+checks = [
+  ["Число работающих подов", "В `running.txt` должно быть только число подов в фазе `Running`; упавший под не считается."],
+  ["Поды по возрасту", "В `by-age.txt` должны быть одни имена, самый старый под первым."],
+  ["Образ Deployment", "В `image.txt` должен быть образ и ничего больше."],
+  ["Свежий список всех подов", "В `restarts.txt` должны быть заголовок и поды всех пространств имён, а от старого отчёта ничего."],
+  ["Виды без пространства имён", "В `cluster-wide.txt` должны быть имена видов без пространства имён, например `nodes`, и никаких других."],
+]
+
+[translation.uk]
+title = "Ранковий звіт"
+question = '''
+Нічна зміна здає чергування о сьомій і хоче голих фактів, а не таблиць, у яких треба шукати. Запишіть у `/opt/kubatlas/report` такі файли:
+
+1. `running.txt`: скільки подів у просторі імен `{{ns}}` перебуває у фазі `Running`. Лише число.
+2. `by-age.txt`: назви всіх подів у `{{ns}}`, по одній у рядку, найстаріший перший.
+3. `image.txt`: образ, який використовує Deployment `{{app}}` у `{{ns}}`. Лише образ.
+4. `restarts.txt`: список, який `kubectl get pods` друкує для **всіх** просторів імен, разом із заголовком. Старий там уже лежить, його треба замінити.
+5. `cluster-wide.txt`: назви всіх видів об’єктів, які не належать до жодного простору імен, як їх знає `kubectl api-resources`, по одній у рядку.
+'''
+explanation = '''
+Хто вміє точно спитати, тому не потрібен `grep`:
+
+- `--field-selector` відбирає за полем об’єкта, `-l` за мітками. Питати можна лише про небагато полів, серед них `status.phase`, `metadata.name` і `spec.nodeName`.
+- `--sort-by` приймає JSONPath і сортує за зростанням: найстаріше йде першим, найновіше останнім.
+- `-o jsonpath` друкує одне значення, `-o custom-columns` таблицю на ваш смак. Якщо не знаєте шляху, його покаже `-o yaml`.
+- `kubectl api-resources` перелічує все, що знає кластер, із короткими назвами й версіями. Перед оновленням такий список варто зберегти.
+
+У списку всіх подів подивіться на стовпець `RESTARTS`: число, яке зростає, говорить про біду задовго до першого дзвінка.
+
+**На іспиті:** відповідь часто треба записати у файл. Потім подивіться на нього через `cat`: за порожній файл балів не дають.
+'''
+hints = [
+  "`kubectl get pods --field-selector=status.phase=Running --no-headers | wc -l` порахує.",
+  "Лише назви: `-o custom-columns=NAME:.metadata.name --no-headers`, разом із `--sort-by`.",
+  "`kubectl api-resources --help` покаже опцію для видів із простором імен і без нього.",
+]
+checks = [
+  ["Кількість подів, які працюють", "У `running.txt` має бути лише кількість подів у фазі `Running`; под, що впав, не рахується."],
+  ["Поди за віком", "У `by-age.txt` мають бути самі назви, найстаріший под перший."],
+  ["Образ Deployment", "У `image.txt` має бути образ і нічого більше."],
+  ["Свіжий список усіх подів", "У `restarts.txt` мають бути заголовок і поди всіх просторів імен, а від старого звіту нічого."],
+  ["Види без простору імен", "У `cluster-wide.txt` мають бути назви видів без простору імен, наприклад `nodes`, і жодних інших."],
+]

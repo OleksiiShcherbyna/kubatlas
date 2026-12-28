@@ -1,0 +1,152 @@
+id = "cka-ambulance-first"
+title = "The ambulance goes first"
+topics = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+level = "medium"
+minutes = 7
+question = '''
+When the cluster is full, important programs have to get a place even if others must go. In the namespace `{{ns}}` this does not work.
+
+1. The PriorityClass `{{pc}}` has the value `500`, far too low. It needs the value `{{value}}`. Pods that name no class must not get it.
+2. The Deployment `{{app}}` names no class at all. Its pods should use `{{pc}}`.
+3. The Deployment `watchman` guards the whole cluster. Its pods should use `system-cluster-critical`, a class that every cluster brings along.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create priorityclass {{pc}} --value=500 --description="For those in a hurry"
+for d in {{app}} watchman; do
+  kubectl -n {{ns}} create deployment $d --image=busybox:1.37 -- sleep infinity
+done
+kubectl -n {{ns}} wait --for=condition=Available deployment --all --timeout=120s
+'''
+cleanup = "kubectl delete priorityclass {{pc}} --ignore-not-found"
+solution = '''
+# The value of a class can never be changed, so it is made anew.
+kubectl delete priorityclass {{pc}}
+kubectl create priorityclass {{pc}} --value={{value}} --description="For those in a hurry"
+
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {"priorityClassName": "{{pc}}"}}}}'
+kubectl -n {{ns}} patch deployment watchman -p '{"spec": {"template": {"spec": {"priorityClassName": "system-cluster-critical"}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} rollout status deployment watchman --timeout=120s
+kubectl -n {{ns}} get pods -o custom-columns=NAME:.metadata.name,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority
+'''
+explanation = '''
+A PriorityClass gives a number a name. If a pod finds no place, the scheduler looks for a node where pods with a **lower** number could make room, and sends them away. This is called preemption. Whoever names no class has the number 0.
+
+The value of a class cannot be changed. Kubernetes writes the number into each pod when the pod is created, and those that run already keep the old one. So the class is deleted and made anew, and the pods are replaced.
+
+`globalDefault: true` would give the class to everybody who names none. If all are important, nobody is.
+
+`system-cluster-critical` (2000000000) and `system-node-critical` are there from the start and are meant for what the cluster itself lives on, such as DNS. If a node runs out of memory, such pods are among the last to go.
+
+**At the exam:** `kubectl get priorityclass` shows all of them, and `kubectl create priorityclass NAME --value=...` saves you the YAML.
+'''
+hints = [
+  "Try to change the value with `kubectl edit priorityclass {{pc}}`. The error message shows that there is another way.",
+  "`kubectl create priorityclass --help` has everything the class needs.",
+  "`priorityClassName` stands in the pod template beside `containers`. Afterwards look at `.spec.priority` of the pods.",
+]
+
+[params]
+ns = { choice = ["crossroads", "main-road", "old-bridge"] }
+pc = { choice = ["blue-light", "siren", "right-of-way"] }
+app = { choice = ["ambulance", "fire-engine", "rescue"] }
+value = { choice = ["1000000", "900000", "750000"] }
+
+[[check]]
+name = "The class has its new value and is nobody's default"
+points = 2
+why = "`{{pc}}` must have the value `{{value}}`, and `globalDefault` must not be `true`."
+kind = "script"
+run = "kubectl get priorityclass {{pc}} -o jsonpath='{.value} {.globalDefault}' | sed 's/ true$/ for all/; s/ false$//; s/ $//'"
+equals = "{{value}}"
+
+[[check]]
+name = "The pods in a hurry have the new priority"
+points = 3
+why = "The number is written into a pod when it is created. The Deployment must name the class, and its pods must be newer than the class."
+kind = "script"
+run = "kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1; kubectl -n {{ns}} get pods -l app={{app}} --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].spec.priority}'"
+equals = "{{value}}"
+
+[[check]]
+name = "The watchman counts as critical for the cluster"
+points = 2
+why = "The pods of `watchman` need `priorityClassName: system-cluster-critical`."
+kind = "script"
+run = "kubectl -n {{ns}} rollout status deployment watchman --timeout=20s >/dev/null 2>&1; kubectl -n {{ns}} get pods -l app=watchman --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].spec.priorityClassName}'"
+equals = "system-cluster-critical"
+
+[[doc]]
+label = "Pod Priority and Preemption"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q10"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Скорую пропускают первой"
+question = '''
+Когда в кластере нет места, важные программы должны его получить, даже если другим придётся уйти. В пространстве имён `{{ns}}` это не работает.
+
+1. У PriorityClass `{{pc}}` значение `500`, это слишком мало. Нужно значение `{{value}}`. Подам, которые не называют класс, он доставаться не должен.
+2. Deployment `{{app}}` вообще не называет класс. Его поды должны использовать `{{pc}}`.
+3. Deployment `watchman` охраняет весь кластер. Его поды должны использовать `system-cluster-critical`, этот класс есть в каждом кластере.
+'''
+explanation = '''
+PriorityClass даёт числу имя. Если поду не нашлось места, планировщик ищет узел, где могли бы потесниться поды с **меньшим** числом, и выселяет их. Это называется вытеснением. У того, кто не назвал класс, число 0.
+
+Значение класса изменить нельзя. Kubernetes записывает число в каждый под при создании, и уже работающие поды сохраняют старое. Поэтому класс удаляют и создают заново, а поды заменяют.
+
+`globalDefault: true` раздал бы класс всем, кто не назвал своего. Если важны все, не важен никто.
+
+`system-cluster-critical` (2000000000) и `system-node-critical` есть с самого начала и нужны для того, чем живёт сам кластер, например для DNS. Если на узле кончается память, такие поды уходят в числе последних.
+
+**На экзамене:** `kubectl get priorityclass` покажет все классы, а `kubectl create priorityclass NAME --value=...` избавит от YAML.
+'''
+hints = [
+  "Попробуйте изменить значение через `kubectl edit priorityclass {{pc}}`. Из ошибки видно, что путь другой.",
+  "В `kubectl create priorityclass --help` есть всё, что нужно классу.",
+  "`priorityClassName` стоит в шаблоне пода рядом с `containers`. Потом посмотрите на `.spec.priority` подов.",
+]
+checks = [
+  ["У класса новое значение, и он никому не достаётся сам", "У `{{pc}}` должно быть значение `{{value}}`, а `globalDefault` не должен быть `true`."],
+  ["У спешащих подов новый приоритет", "Число записывается в под при создании. Deployment должен называть класс, а его поды должны быть новее класса."],
+  ["Сторож важен для всего кластера", "Подам `watchman` нужен `priorityClassName: system-cluster-critical`."],
+]
+
+[translation.uk]
+title = "Швидку пропускають першою"
+question = '''
+Коли в кластері немає місця, важливі програми мають його отримати, навіть якщо іншим доведеться піти. У просторі імен `{{ns}}` це не працює.
+
+1. PriorityClass `{{pc}}` має значення `500`, це замало. Потрібне значення `{{value}}`. Подам, які не називають класу, він діставатися не повинен.
+2. Deployment `{{app}}` узагалі не називає класу. Його поди мають використовувати `{{pc}}`.
+3. Deployment `watchman` охороняє весь кластер. Його поди мають використовувати `system-cluster-critical`, цей клас є в кожному кластері.
+'''
+explanation = '''
+PriorityClass дає числу назву. Якщо поду не знайшлося місця, планувальник шукає вузол, де могли б посунутися поди з **меншим** числом, і виселяє їх. Це називається витісненням. Хто не назвав класу, має число 0.
+
+Значення класу змінити не можна. Kubernetes записує число в кожен под під час створення, і поди, які вже працюють, зберігають старе. Тому клас видаляють і створюють знову, а поди замінюють.
+
+`globalDefault: true` роздав би клас усім, хто не назвав свого. Якщо важливі всі, не важливий ніхто.
+
+`system-cluster-critical` (2000000000) і `system-node-critical` є від самого початку й потрібні для того, чим живе сам кластер, наприклад для DNS. Якщо на вузлі закінчується пам’ять, такі поди йдуть серед останніх.
+
+**На іспиті:** `kubectl get priorityclass` покаже всі класи, а `kubectl create priorityclass NAME --value=...` позбавить від YAML.
+'''
+hints = [
+  "Спробуйте змінити значення через `kubectl edit priorityclass {{pc}}`. З помилки видно, що шлях інший.",
+  "У `kubectl create priorityclass --help` є все, що потрібно класові.",
+  "`priorityClassName` стоїть у шаблоні пода поруч із `containers`. Потім подивіться на `.spec.priority` подів.",
+]
+checks = [
+  ["Клас має нове значення й нікому не дістається сам", "`{{pc}}` повинен мати значення `{{value}}`, а `globalDefault` не повинен бути `true`."],
+  ["Поди, що поспішають, мають новий пріоритет", "Число записується в под під час створення. Deployment має називати клас, а його поди мають бути новіші за клас."],
+  ["Сторож важливий для всього кластера", "Подам `watchman` потрібен `priorityClassName: system-cluster-critical`."],
+]

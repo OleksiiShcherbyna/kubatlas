@@ -1,0 +1,204 @@
+id = "cka-new-neighbours"
+title = "New neighbours move in"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints", "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services", "ckad/application-design-and-build/choose-and-use-the-right-workload-resource"]
+level = "easy"
+minutes = 8
+question = '''
+A new team moves in tomorrow, and next month another one will. So everything goes into a single file that can be applied again at any time: `/opt/kubatlas/move-in.yaml`. It describes three objects:
+
+1. The Namespace `{{ns}}` with the labels `env={{env}}` and `owner={{owner}}` and the annotation `contact={{owner}}@example.com`.
+2. In it the Deployment `{{app}}` with 2 replicas of `busybox:1.37`. The container runs `sh -c 'mkdir /www; echo "{{text}}" > /www/index.html; exec httpd -f -p 8080 -h /www'`. A pod that is told to stop gets 5 seconds and no more.
+3. The Service `{{app}}` of the type ClusterIP, which leads from port `80` to port `8080` of the pods.
+
+Apply the file. In the end the file and the cluster must say the same.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas && chmod 777 /opt/kubatlas
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+# kubectl writes most of it by itself; the rest is added by hand.
+#   kubectl create deployment {{app}} --image=busybox:1.37 --replicas=2 --dry-run=client -o yaml
+#   kubectl create service clusterip {{app}} --tcp=80:8080 --dry-run=client -o yaml
+cat > /opt/kubatlas/move-in.yaml <<'YAML'
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ns}}
+  labels: {env: {{env}}, owner: {{owner}}}
+  annotations: {contact: {{owner}}@example.com}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo "{{text}}" > /www/index.html; exec httpd -f -p 8080 -h /www']
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  selector: {app: {{app}}}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+kubectl apply -f /opt/kubatlas/move-in.yaml
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+
+# Says nothing when the file and the cluster agree.
+kubectl diff -f /opt/kubatlas/move-in.yaml
+'''
+explanation = '''
+Several objects fit into one file if a line with `---` stands between them. They are created from top to bottom, so the Namespace comes first.
+
+Nobody writes such a file from memory. `kubectl create ... --dry-run=client -o yaml` prints a manifest without creating anything, and `kubectl explain pod.spec.terminationGracePeriodSeconds` tells you where a field belongs and what it means.
+
+Labels and annotations look alike. By a label one can search and choose: `kubectl get ns -l env={{env}}`. An annotation is a note for people and programs, and no selector sees it. That is why an address belongs there.
+
+`kubectl diff -f` compares a file with the cluster and changes nothing. Look at it before each `apply`, and there are no surprises.
+
+**At the exam:** set `export do="--dry-run=client -o yaml"` at the start, and `kubectl run web --image=nginx $do > pod.yaml` is typed in seconds.
+'''
+hints = [
+  "Let kubectl write the first draft: `kubectl create deployment {{app}} --image=busybox:1.37 --replicas=2 --dry-run=client -o yaml`.",
+  "The time a pod has for its farewell is a field of the pod, not of the container: `kubectl explain pod.spec | grep -i grace`.",
+  "Did you change something with `kubectl edit`? `kubectl diff -f /opt/kubatlas/move-in.yaml` shows what the file does not know.",
+]
+
+[params]
+ns = { choice = ["bakers", "florists", "tailors"] }
+env = { choice = ["production", "staging"] }
+owner = { choice = ["olena", "marta", "taras"] }
+app = { choice = ["shopfront", "window", "counter"] }
+text = { choice = ["We have moved", "Come in", "Open from Monday"] }
+
+[[check]]
+name = "The Namespace says whose it is"
+points = 2
+why = "The Namespace `{{ns}}` needs the labels `env` and `owner` and the annotation `contact`."
+kind = "field"
+resource = "namespace/{{ns}}"
+path = "{.metadata.labels.env} {.metadata.labels.owner} {.metadata.annotations.contact}"
+equals = "{{env}} {{owner}} {{owner}}@example.com"
+
+[[check]]
+name = "The program answers through the Service"
+points = 3
+why = "The Service `{{app}}` must lead from port 80 to port 8080 of the pods, and its selector must match their labels."
+kind = "http"
+service = "{{app}}"
+namespace = "{{ns}}"
+port = "80"
+contains = "{{text}}"
+
+[[check]]
+name = "Two pods run and leave within five seconds"
+points = 2
+why = "The Deployment needs 2 replicas and `terminationGracePeriodSeconds: 5` in the pod template."
+kind = "script"
+run = "kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.status.readyReplicas} {.spec.template.spec.terminationGracePeriodSeconds}'"
+equals = "2 5"
+
+[[check]]
+name = "The file holds everything and agrees with the cluster"
+points = 2
+why = "`/opt/kubatlas/move-in.yaml` must describe all three objects, and `kubectl diff` must find no difference."
+kind = "script"
+run = '''
+f=/opt/kubatlas/move-in.yaml
+kubectl get -f $f -o jsonpath='{range .items[*]}{.kind}{"\n"}{end}' 2>/dev/null | sort | tr '\n' ' '
+kubectl diff -f $f >/dev/null 2>&1 && echo same || echo different
+'''
+equals = "Deployment Namespace Service same"
+
+[[doc]]
+label = "Declarative Management of Kubernetes Objects Using Configuration Files"
+url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/declarative-config/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "multi-doc-yaml-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Новые соседи"
+question = '''
+Завтра въезжает новая команда, а через месяц ещё одна. Поэтому всё описывают в одном файле, который можно применить снова в любой момент: `/opt/kubatlas/move-in.yaml`. В нём три объекта:
+
+1. Namespace `{{ns}}` с метками `env={{env}}` и `owner={{owner}}` и аннотацией `contact={{owner}}@example.com`.
+2. В нём Deployment `{{app}}`: 2 реплики из образа `busybox:1.37`. Контейнер выполняет `sh -c 'mkdir /www; echo "{{text}}" > /www/index.html; exec httpd -f -p 8080 -h /www'`. На завершение поду даётся 5 секунд и не больше.
+3. Service `{{app}}` типа ClusterIP, который ведёт с порта `80` на порт `8080` подов.
+
+Примените файл. В конце файл и кластер должны говорить одно и то же.
+'''
+explanation = '''
+Несколько объектов помещаются в один файл, если между ними стоит строка `---`. Создаются они сверху вниз, поэтому Namespace идёт первым.
+
+По памяти такие файлы никто не пишет. `kubectl create ... --dry-run=client -o yaml` печатает манифест и ничего не создаёт, а `kubectl explain pod.spec.terminationGracePeriodSeconds` подскажет, где место поля и что оно значит.
+
+Метки и аннотации похожи только на вид. По метке можно искать и выбирать: `kubectl get ns -l env={{env}}`. Аннотация это заметка для людей и программ, селекторы её не видят. Поэтому адресу место именно там.
+
+`kubectl diff -f` сравнивает файл с кластером и ничего не меняет. Смотрите на него перед каждым `apply`, и сюрпризов не будет.
+
+**На экзамене:** в начале выполните `export do="--dry-run=client -o yaml"`, и `kubectl run web --image=nginx $do > pod.yaml` наберётся за секунды.
+'''
+hints = [
+  "Пусть первый вариант напишет kubectl: `kubectl create deployment {{app}} --image=busybox:1.37 --replicas=2 --dry-run=client -o yaml`.",
+  "Время на прощание это поле пода, а не контейнера: `kubectl explain pod.spec | grep -i grace`.",
+  "Меняли что-нибудь через `kubectl edit`? `kubectl diff -f /opt/kubatlas/move-in.yaml` покажет, о чём файл не знает.",
+]
+checks = [
+  ["По Namespace видно, чей он", "У Namespace `{{ns}}` должны быть метки `env` и `owner` и аннотация `contact`."],
+  ["Программа отвечает через Service", "Service `{{app}}` должен вести с порта 80 на порт 8080 подов, а его селектор должен совпадать с их метками."],
+  ["Работают два пода и уходят за пять секунд", "Deployment нужны 2 реплики и `terminationGracePeriodSeconds: 5` в шаблоне пода."],
+  ["В файле есть всё, и он совпадает с кластером", "`/opt/kubatlas/move-in.yaml` должен описывать все три объекта, а `kubectl diff` не должен находить различий."],
+]
+
+[translation.uk]
+title = "Нові сусіди"
+question = '''
+Завтра в’їжджає нова команда, а за місяць ще одна. Тому все описують в одному файлі, який можна застосувати знову будь-коли: `/opt/kubatlas/move-in.yaml`. У ньому три об’єкти:
+
+1. Namespace `{{ns}}` з мітками `env={{env}}` і `owner={{owner}}` та анотацією `contact={{owner}}@example.com`.
+2. У ньому Deployment `{{app}}`: 2 репліки з образу `busybox:1.37`. Контейнер виконує `sh -c 'mkdir /www; echo "{{text}}" > /www/index.html; exec httpd -f -p 8080 -h /www'`. На завершення поду дається 5 секунд і не більше.
+3. Service `{{app}}` типу ClusterIP, який веде з порту `80` на порт `8080` подів.
+
+Застосуйте файл. Наприкінці файл і кластер мають казати те саме.
+'''
+explanation = '''
+Кілька об’єктів уміщаються в один файл, якщо між ними стоїть рядок `---`. Створюються вони згори вниз, тому Namespace іде першим.
+
+З пам’яті таких файлів ніхто не пише. `kubectl create ... --dry-run=client -o yaml` друкує маніфест і нічого не створює, а `kubectl explain pod.spec.terminationGracePeriodSeconds` підкаже, де місце поля й що воно означає.
+
+Мітки й анотації схожі лише на вигляд. За міткою можна шукати й вибирати: `kubectl get ns -l env={{env}}`. Анотація це нотатка для людей і програм, селектори її не бачать. Тому адресі місце саме там.
+
+`kubectl diff -f` порівнює файл із кластером і нічого не змінює. Дивіться на нього перед кожним `apply`, і несподіванок не буде.
+
+**На іспиті:** на початку виконайте `export do="--dry-run=client -o yaml"`, і `kubectl run web --image=nginx $do > pod.yaml` набереться за секунди.
+'''
+hints = [
+  "Нехай перший варіант напише kubectl: `kubectl create deployment {{app}} --image=busybox:1.37 --replicas=2 --dry-run=client -o yaml`.",
+  "Час на прощання це поле пода, а не контейнера: `kubectl explain pod.spec | grep -i grace`.",
+  "Змінювали щось через `kubectl edit`? `kubectl diff -f /opt/kubatlas/move-in.yaml` покаже, про що файл не знає.",
+]
+checks = [
+  ["З Namespace видно, чий він", "Namespace `{{ns}}` повинен мати мітки `env` і `owner` та анотацію `contact`."],
+  ["Програма відповідає через Service", "Service `{{app}}` має вести з порту 80 на порт 8080 подів, а його селектор має збігатися з їхніми мітками."],
+  ["Працюють два поди й ідуть за п’ять секунд", "Deployment потрібні 2 репліки й `terminationGracePeriodSeconds: 5` у шаблоні пода."],
+  ["У файлі є все, і він збігається з кластером", "`/opt/kubatlas/move-in.yaml` має описувати всі три об’єкти, а `kubectl diff` не повинен знаходити відмінностей."],
+]

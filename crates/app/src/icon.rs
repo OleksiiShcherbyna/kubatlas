@@ -113,13 +113,13 @@ impl Icon {
             Self::Back => (0.0, (-away * 0.25, 0.0), 1.0),
             Self::Forward | Self::Next | Self::Start => (0.0, (away * 0.25, 0.0), 1.0),
             Self::Link => (0.0, (away * 0.15, -away * 0.15), 1.0),
-            Self::Random => (0.0, (swing(1.5) * 0.25, 0.0), 1.0),
             Self::Wrong => (0.0, (swing(2.5) * 0.18, 0.0), 1.0),
             Self::Hint => (swing(1.5) * 0.03, (0.0, 0.0), 1.0 + away * 0.25),
-            Self::Right | Self::Check | Self::Result | Self::Power | Self::Begun => {
+            Self::Right | Self::Check | Self::Result | Self::Begun => {
                 (0.0, (0.0, 0.0), 1.0 + away * 0.18)
             }
-            Self::Untouched => return REST,
+            // These two stay calm: what they do is weighty enough.
+            Self::Random | Self::Power | Self::Untouched => return REST,
         };
         Pose { turn, shift, scale }
     }

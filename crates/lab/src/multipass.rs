@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::cluster::NODE;
+use crate::cluster::{NODE, quote};
 use crate::run::run_with;
 use crate::{Error, Host, MARK, Output, Result, Shell, State, run};
 
@@ -19,6 +19,9 @@ write_files:
 "
     )
 }
+
+/// Where a file waits on the machine until it is there whole.
+const PART: &str = "/home/ubuntu/.kubatlas-part";
 
 /// A virtual machine named `kubatlas`.
 #[derive(Debug, Clone)]
@@ -153,23 +156,21 @@ impl Host for Multipass {
     }
 
     fn put(&self, from: &Path, to: &str) -> Result<()> {
-        let to = format!("of={to}");
+        // `exec` loses parts of a long input on some systems, `transfer` does not. It gets the
+        // open file: where Multipass comes as a snap it may not look into every folder itself.
+        // It cannot write as root, so the file is moved to its place afterwards.
+        let part = format!("{}:{PART}", self.name);
         let out = run_with(
             &program(),
-            &[
-                "exec",
-                "-n",
-                &self.name,
-                "--",
-                "sudo",
-                "dd",
-                &to,
-                "bs=1M",
-                "status=none",
-            ],
+            &["transfer", "-", &part],
             std::fs::File::open(from)?,
             Duration::from_secs(10 * 60),
         )?;
+        if out.code != 0 {
+            return Err(Error::Failed(out.last_words()));
+        }
+        let place = format!("mv {PART} {to} && chown root:root {to}", to = quote(to));
+        let out = self.exec(&place, Duration::from_secs(5 * 60))?;
         if out.code == 0 {
             Ok(())
         } else {

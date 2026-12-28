@@ -1,0 +1,196 @@
+id = "cka-lift-under-repair"
+title = "The lift is under repair"
+topics = ["cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters", "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "cka/troubleshooting/troubleshoot-clusters-and-nodes"]
+level = "medium"
+minutes = 8
+question = '''
+Last night a node was emptied for repairs. All pods of the Deployment `{{app}}` in the namespace `{{ns}}` went at the same moment, and the visitors stood before a closed door. Afterwards nobody opened the node again.
+
+1. Open the node, so that it takes in new pods.
+2. The PodDisruptionBudget `{{app}}` in `{{ns}}` allows everything. Change it: of the pods of `{{app}}` at least `2` must always be available.
+3. The next repair will come. Write the command that will empty this node into `/opt/kubatlas/drain.sh`, on one line. DaemonSets stay where they are, data in `emptyDir` volumes may be lost, and pods that belong to no controller go as well. Do **not** run it now.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas && chmod 777 /opt/kubatlas
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: {{app}}, image: "busybox:1.37", command: [sleep, infinity], volumeMounts: [{name: tmp, mountPath: /scratch}]}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: porter}
+spec:
+  selector: {matchLabels: {app: porter}}
+  template:
+    metadata: {labels: {app: porter}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: porter, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: lone-guest}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: box, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{app}}}
+spec: {minAvailable: 0, selector: {matchLabels: {app: {{app}}}}}
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
+kubectl cordon $(kubectl get nodes -o name)
+'''
+cleanup = "rm -rf /opt/kubatlas; kubectl uncordon $(kubectl get nodes -o name)"
+solution = '''
+kubectl get nodes                      # Ready,SchedulingDisabled
+node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+kubectl uncordon "$node"
+
+kubectl -n {{ns}} patch poddisruptionbudget {{app}} -p '{"spec": {"minAvailable": 2}}'
+kubectl -n {{ns}} get poddisruptionbudget {{app}}
+
+echo "kubectl drain $node --ignore-daemonsets --delete-emptydir-data --force" > /opt/kubatlas/drain.sh
+# Tries it without doing it.
+$(cat /opt/kubatlas/drain.sh) --dry-run=server
+'''
+explanation = '''
+`cordon` only puts up a sign: no new pods here. Those that run stay. `drain` puts up the same sign and then asks the pods to leave, one after another. The sign stays until somebody says `uncordon`, and that is what gets forgotten.
+
+A PodDisruptionBudget protects against moves that somebody plans: `drain` asks it before each pod and waits if too few would be left. With `minAvailable: 0` it allows everything. It does not help when a node burns down.
+
+The three options of `drain` are three questions it asks out of caution:
+
+- `--ignore-daemonsets`: pods of a DaemonSet would come back at once, so they are left alone.
+- `--delete-emptydir-data`: an `emptyDir` goes away with its pod.
+- `--force`: nobody will make a pod without a controller anew. It is lost.
+
+**At the exam:** run `kubectl drain NODE` plainly first. The error message names exactly the options you need.
+'''
+hints = [
+  "`kubectl get nodes` shows what is wrong with the node. The opposite of `cordon` helps.",
+  "In the column `ALLOWED DISRUPTIONS` of `kubectl -n {{ns}} get pdb` there should be 1 in the end: three pods, two must stay.",
+  "Try the command with `--dry-run=server`. The message tells which pods stand in the way and which option they need.",
+]
+
+[params]
+ns = { choice = ["hotel", "library-hall", "townhall"] }
+app = { choice = ["reception", "concierge", "wardrobe"] }
+
+[[check]]
+name = "The node takes in new pods"
+points = 2
+why = "The node is still closed: `SchedulingDisabled`."
+kind = "script"
+run = "echo \"closed: $(kubectl get nodes -o jsonpath='{.items[*].spec.unschedulable}' | wc -w)\""
+equals = "closed: 0"
+
+[[check]]
+name = "Only one pod at a time may go"
+points = 3
+why = "Of the three pods two must always be available, so the PodDisruptionBudget should allow exactly one to go."
+kind = "script"
+run = "kubectl -n {{ns}} get poddisruptionbudget {{app}} -o jsonpath='{.status.currentHealthy} healthy, {.status.desiredHealthy} needed, {.status.disruptionsAllowed} may go'"
+equals = "3 healthy, 2 needed, 1 may go"
+
+[[check]]
+name = "The command would empty the node"
+points = 3
+why = "`/opt/kubatlas/drain.sh` must hold one line with `kubectl drain`, the node and all options it needs. Try it with `--dry-run=server`."
+kind = "script"
+run = '''
+line=$(grep -v '^#' /opt/kubatlas/drain.sh | grep -v '^ *$' | sed 's/^ *k /kubectl /')
+case "$line" in "kubectl drain "*) ;; *) echo "no drain"; exit ;; esac
+sh -c "$line --dry-run=server" >/dev/null 2>&1 && echo "would work" || echo "would stop"
+'''
+equals = "would work"
+
+[[doc]]
+label = "Safely Drain a Node"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "node-drain-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Лифт на ремонте"
+question = '''
+Прошлой ночью узел освобождали для ремонта. Все поды Deployment `{{app}}` в пространстве имён `{{ns}}` ушли одновременно, и посетители стояли перед закрытой дверью. А узел потом никто не открыл.
+
+1. Откройте узел, чтобы он снова принимал новые поды.
+2. PodDisruptionBudget `{{app}}` в `{{ns}}` разрешает всё. Измените его: из подов `{{app}}` всегда должно быть доступно не меньше `2`.
+3. Следующий ремонт обязательно будет. Запишите в `/opt/kubatlas/drain.sh` одной строкой команду, которая освободит этот узел. DaemonSet остаются на месте, данные в томах `emptyDir` можно потерять, поды без контроллера тоже уходят. Сейчас команду **не** запускайте.
+'''
+explanation = '''
+`cordon` только вешает табличку: новых подов сюда не селить. Те, что работают, остаются. `drain` вешает ту же табличку и просит поды уйти, одного за другим. Табличка висит, пока кто-нибудь не скажет `uncordon`, и об этом как раз забывают.
+
+PodDisruptionBudget защищает при запланированных переездах: `drain` спрашивает его перед каждым подом и ждёт, если осталось бы слишком мало. С `minAvailable: 0` он разрешает всё. Если узел сгорит, он не поможет.
+
+Три опции `drain` это три вопроса, которые он задаёт из осторожности:
+
+- `--ignore-daemonsets`: поды DaemonSet тут же вернулись бы, поэтому их не трогают.
+- `--delete-emptydir-data`: `emptyDir` исчезает вместе со своим подом.
+- `--force`: под без контроллера никто не создаст заново. Он пропадёт.
+
+**На экзамене:** сначала запустите просто `kubectl drain NODE`. В ошибке названы именно те опции, которые нужны.
+'''
+hints = [
+  "`kubectl get nodes` покажет, что не так с узлом. Поможет противоположность `cordon`.",
+  "В столбце `ALLOWED DISRUPTIONS` у `kubectl -n {{ns}} get pdb` в конце должна стоять 1: подов три, двое должны остаться.",
+  "Попробуйте команду с `--dry-run=server`. Сообщение скажет, какие поды мешают и какая опция им нужна.",
+]
+checks = [
+  ["Узел принимает новые поды", "Узел всё ещё закрыт: `SchedulingDisabled`."],
+  ["Уйти может только один под за раз", "Из трёх подов два всегда должны быть доступны, поэтому PodDisruptionBudget должен отпускать ровно один."],
+  ["Команда освободила бы узел", "В `/opt/kubatlas/drain.sh` должна быть одна строка: `kubectl drain`, узел и все нужные опции. Проверьте её с `--dry-run=server`."],
+]
+
+[translation.uk]
+title = "Ліфт на ремонті"
+question = '''
+Минулої ночі вузол звільняли для ремонту. Усі поди Deployment `{{app}}` у просторі імен `{{ns}}` пішли одночасно, і відвідувачі стояли перед зачиненими дверима. А вузол потім ніхто не відкрив.
+
+1. Відкрийте вузол, щоб він знову приймав нові поди.
+2. PodDisruptionBudget `{{app}}` у `{{ns}}` дозволяє все. Змініть його: з подів `{{app}}` завжди має бути доступно не менше ніж `2`.
+3. Наступний ремонт обов’язково буде. Запишіть у `/opt/kubatlas/drain.sh` одним рядком команду, яка звільнить цей вузол. DaemonSet лишаються на місці, дані в томах `emptyDir` можна втратити, поди без контролера теж ідуть. Зараз команду **не** запускайте.
+'''
+explanation = '''
+`cordon` лише вішає табличку: нових подів сюди не селити. Ті, що працюють, лишаються. `drain` вішає ту саму табличку й просить поди піти, одного за одним. Табличка висить, доки хтось не скаже `uncordon`, і саме про це забувають.
+
+PodDisruptionBudget захищає під час запланованих переїздів: `drain` питає його перед кожним подом і чекає, якщо лишилося б замало. З `minAvailable: 0` він дозволяє все. Якщо вузол згорить, він не допоможе.
+
+Три опції `drain` це три запитання, які він ставить з обережності:
+
+- `--ignore-daemonsets`: поди DaemonSet одразу повернулися б, тому їх не чіпають.
+- `--delete-emptydir-data`: `emptyDir` зникає разом зі своїм подом.
+- `--force`: под без контролера ніхто не створить знову. Він пропаде.
+
+**На іспиті:** спершу запустіть просто `kubectl drain NODE`. У помилці названо саме ті опції, які потрібні.
+'''
+hints = [
+  "`kubectl get nodes` покаже, що не так із вузлом. Допоможе протилежність `cordon`.",
+  "У стовпці `ALLOWED DISRUPTIONS` у `kubectl -n {{ns}} get pdb` наприкінці має стояти 1: подів три, двоє мають лишитися.",
+  "Спробуйте команду з `--dry-run=server`. Повідомлення скаже, які поди заважають і яка опція їм потрібна.",
+]
+checks = [
+  ["Вузол приймає нові поди", "Вузол досі закритий: `SchedulingDisabled`."],
+  ["Піти може лише один под за раз", "Із трьох подів два завжди мають бути доступні, тому PodDisruptionBudget має відпускати рівно один."],
+  ["Команда звільнила б вузол", "У `/opt/kubatlas/drain.sh` має бути один рядок: `kubectl drain`, вузол і всі потрібні опції. Перевірте його з `--dry-run=server`."],
+]

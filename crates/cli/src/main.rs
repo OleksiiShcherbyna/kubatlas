@@ -62,7 +62,7 @@ fn print_report(report: &Report) {
 /// Solves a task as its author does. The checks must fail before and pass after.
 fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
     let text = |e: kubatlas_lab::Error| e.to_string();
-    lab.prepare(&task.setup)
+    lab.prepare(&task.setup, &task.cleanup)
         .map_err(|e| format!("setup: {e}"))?;
     let before = grade(lab, task, Duration::ZERO).map_err(text)?;
     if before.passed() {
@@ -89,10 +89,6 @@ fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
             .map(|o| format!("{}: {:?}", o.name, o.verdict))
             .collect();
         return Err(failed.join("; "));
-    }
-    if !task.cleanup.is_empty() {
-        lab.exec(&task.cleanup, Duration::from_secs(60))
-            .map_err(text)?;
     }
     Ok(())
 }
@@ -194,7 +190,7 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
         }
         "start" => {
             let task = find(one, two)?;
-            lab.prepare(&task.setup)?;
+            lab.prepare(&task.setup, &task.cleanup)?;
             println!("{}\n\n{}", task.title, task.question);
         }
         "check" => {

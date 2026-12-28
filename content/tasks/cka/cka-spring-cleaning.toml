@@ -1,0 +1,200 @@
+id = "cka-spring-cleaning"
+title = "Spring cleaning"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "ckad/application-design-and-build/choose-and-use-the-right-workload-resource", "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services"]
+level = "easy"
+minutes = 7
+question = '''
+Nobody has tidied up the namespace `{{ns}}` for a year. Put it in order without touching anything else.
+
+1. Delete the pods with the label `env=dev`. One of them, though, carries the label `keep=yes` as well: it stays, and so do all pods with `env=prod`.
+2. The pod `{{pod}}` has the label `tier=unclassified`, so its Service does not find it. Give it `tier={{tier}}`. The pod itself goes on running.
+3. During an incident somebody scaled the Deployment `{{app}}` down to zero. Bring it back to `{{count}}` replicas, and give its **pods** the label `season=spring` in addition.
+4. Note on the Deployment `{{app}}` that you have been there: the annotation `reviewed=true`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+pod() {
+  echo "---
+apiVersion: v1
+kind: Pod
+metadata: {name: $1, labels: {$2}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: box, image: 'busybox:1.37', command: [sh, -c, 'mkdir /www; echo $1 > /www/index.html; exec httpd -f -p 8080 -h /www']}]"
+}
+{ pod box-1 'env: dev'; pod box-2 'env: prod'; pod box-3 'env: dev'; pod box-4 'env: dev, keep: "yes"'; pod box-5 'env: prod'
+  pod {{pod}} 'app: {{pod}}, tier: unclassified'
+} | kubectl -n {{ns}} apply -f -
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata: {name: {{pod}}}
+spec: {selector: {app: {{pod}}, tier: {{tier}}}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 0
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: {{app}}, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
+kubectl -n {{ns}} create configmap memory --from-literal=pod="$(kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.metadata.uid}')"
+'''
+solution = '''
+# Look first at what the selector finds, then delete with the same selector.
+kubectl -n {{ns}} get pods -l 'env=dev,keep!=yes'
+kubectl -n {{ns}} delete pods -l 'env=dev,keep!=yes'
+
+kubectl -n {{ns}} label pod {{pod}} tier={{tier}} --overwrite
+
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"replicas": {{count}}, "template": {"metadata": {"labels": {"season": "spring"}}}}}'
+kubectl -n {{ns}} annotate deployment {{app}} reviewed=true
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+A selector can ask for several things at once: `env=dev,keep!=yes` means both. Try it with `get` before you use it with `delete`, for there is no undo.
+
+`kubectl label` refuses to change a label that is already there, unless you add `--overwrite`. The pod does not notice: labels are only written on the outside, and the Service finds it a moment later.
+
+A label on the Deployment and a label on its pods are two different things. The pods get theirs from `spec.template.metadata.labels`, and since that changes the template, new pods replace the old ones. `kubectl patch` can change several fields in one step.
+
+**At the exam:** `kubectl scale deployment NAME --replicas=3` is quicker than `edit` if the number is all you need.
+'''
+hints = [
+  "In a selector a comma means \"and\", and `!=` means \"is not\". Try yours with `kubectl get pods -l ...` first.",
+  "`kubectl label pod {{pod}} tier={{tier}}` complains that the label exists. The message names the option you need.",
+  "The labels of the pods stand in the Deployment under `spec.template.metadata.labels`. `kubectl edit deployment {{app}}` will do.",
+]
+
+[params]
+ns = { choice = ["attic", "cellar", "storeroom"] }
+pod = { choice = ["lantern", "ladder", "trunk"] }
+tier = { choice = ["frontend", "backend", "cache"] }
+app = { choice = ["sweeper", "duster", "polisher"] }
+count = { min = 2, max = 4 }
+
+[[check]]
+name = "Only the right pods are gone"
+points = 3
+why = "Of the five boxes `box-2`, `box-4` and `box-5` must be left."
+kind = "script"
+run = "kubectl -n {{ns}} get pods -l env --no-headers -o custom-columns=N:.metadata.name | sort | tr '\\n' ' '"
+equals = "box-2 box-4 box-5"
+
+[[check]]
+name = "The Service finds the pod"
+points = 2
+why = "The pod `{{pod}}` needs the label `tier={{tier}}`."
+kind = "http"
+service = "{{pod}}"
+namespace = "{{ns}}"
+port = "80"
+contains = "{{pod}}"
+
+[[check]]
+name = "It is still the same pod"
+points = 1
+why = "The pod `{{pod}}` was deleted and made anew. A label can be changed while it runs."
+kind = "script"
+run = '[ "$(kubectl -n {{ns}} get pod {{pod}} -o jsonpath="{.metadata.uid}")" = "$(kubectl -n {{ns}} get configmap memory -o jsonpath="{.data.pod}")" ] && echo same || echo another'
+equals = "same"
+
+[[check]]
+name = "The Deployment is back, and its pods have the label"
+points = 3
+why = "`{{count}}` pods with the label `season=spring` must be ready. The label belongs into the pod template."
+kind = "script"
+run = "kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1; echo $(kubectl -n {{ns}} get pods -l app={{app}},season=spring -o jsonpath='{.items[*].status.containerStatuses[0].ready}' | wc -w)"
+equals = "{{count}}"
+
+[[check]]
+name = "Your note is there"
+points = 1
+why = "The Deployment `{{app}}` needs the annotation `reviewed=true`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.metadata.annotations.reviewed}"
+equals = "true"
+
+[[doc]]
+label = "Labels and Selectors"
+url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "delete-by-label-basics"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Весенняя уборка"
+question = '''
+В пространстве имён `{{ns}}` не убирали целый год. Наведите порядок и не троньте ничего лишнего.
+
+1. Удалите поды с меткой `env=dev`. Но у одного из них есть ещё и метка `keep=yes`: он остаётся, как и все поды с `env=prod`.
+2. У пода `{{pod}}` метка `tier=unclassified`, и Service его не находит. Поставьте `tier={{tier}}`. Сам под продолжает работать.
+3. Во время аварии кто-то уменьшил Deployment `{{app}}` до нуля. Верните `{{count}}` реплики и добавьте его **подам** метку `season=spring`.
+4. Отметьте на Deployment `{{app}}`, что вы здесь были: аннотация `reviewed=true`.
+'''
+explanation = '''
+Селектор может спрашивать сразу о нескольких вещах: `env=dev,keep!=yes` означает и то, и другое. Прежде чем писать его в `delete`, попробуйте в `get`: отменить удаление нельзя.
+
+`kubectl label` отказывается менять метку, которая уже есть, пока вы не добавите `--overwrite`. Под этого не замечает: метки пишутся только снаружи, и Service находит его через мгновение.
+
+Метка на Deployment и метка на его подах это разные вещи. Поды получают свои из `spec.template.metadata.labels`. Шаблон при этом меняется, поэтому старые поды заменяются новыми. `kubectl patch` может изменить несколько полей за один раз.
+
+**На экзамене:** если нужно только число, `kubectl scale deployment NAME --replicas=3` быстрее, чем `edit`.
+'''
+hints = [
+  "Запятая в селекторе означает «и», а `!=` означает «не равно». Сначала попробуйте свой селектор в `kubectl get pods -l ...`.",
+  "`kubectl label pod {{pod}} tier={{tier}}` пожалуется, что метка уже есть. В сообщении названа нужная опция.",
+  "Метки подов стоят в Deployment в `spec.template.metadata.labels`. Подойдёт и `kubectl edit deployment {{app}}`.",
+]
+checks = [
+  ["Удалены только нужные поды", "Из пяти коробок должны остаться `box-2`, `box-4` и `box-5`."],
+  ["Service находит под", "Поду `{{pod}}` нужна метка `tier={{tier}}`."],
+  ["Это всё тот же под", "Под `{{pod}}` удалили и создали заново. Метку можно менять на ходу."],
+  ["Deployment вернулся, и у подов есть метка", "Подов с меткой `season=spring` должно быть готово `{{count}}`. Место метки в шаблоне пода."],
+  ["Ваша отметка на месте", "Deployment `{{app}}` нужна аннотация `reviewed=true`."],
+]
+
+[translation.uk]
+title = "Весняне прибирання"
+question = '''
+У просторі імен `{{ns}}` не прибирали цілий рік. Наведіть лад і не чіпайте нічого зайвого.
+
+1. Видаліть поди з міткою `env=dev`. Але один із них має ще й мітку `keep=yes`: він лишається, як і всі поди з `env=prod`.
+2. Под `{{pod}}` має мітку `tier=unclassified`, і Service його не знаходить. Поставте `tier={{tier}}`. Сам под працює далі.
+3. Під час аварії хтось зменшив Deployment `{{app}}` до нуля. Поверніть `{{count}}` репліки й додайте його **подам** мітку `season=spring`.
+4. Позначте на Deployment `{{app}}`, що ви тут були: анотація `reviewed=true`.
+'''
+explanation = '''
+Селектор може питати одразу про кілька речей: `env=dev,keep!=yes` означає і те, і те. Перш ніж писати його в `delete`, спробуйте в `get`: скасувати видалення не можна.
+
+`kubectl label` відмовляється змінювати мітку, яка вже є, доки ви не додасте `--overwrite`. Под цього не помічає: мітки пишуться лише зовні, і Service знаходить його за мить.
+
+Мітка на Deployment і мітка на його подах це різні речі. Поди отримують свої з `spec.template.metadata.labels`. Шаблон при цьому змінюється, тому старі поди замінюються новими. `kubectl patch` може змінити кілька полів за один раз.
+
+**На іспиті:** якщо потрібне лише число, `kubectl scale deployment NAME --replicas=3` швидше, ніж `edit`.
+'''
+hints = [
+  "Кома в селекторі означає «і», а `!=` означає «не дорівнює». Спершу спробуйте свій селектор у `kubectl get pods -l ...`.",
+  "`kubectl label pod {{pod}} tier={{tier}}` поскаржиться, що мітка вже є. У повідомленні названо потрібну опцію.",
+  "Мітки подів стоять у Deployment у `spec.template.metadata.labels`. Підійде й `kubectl edit deployment {{app}}`.",
+]
+checks = [
+  ["Видалено лише потрібні поди", "Із п’яти коробок мають лишитися `box-2`, `box-4` і `box-5`."],
+  ["Service знаходить под", "Поду `{{pod}}` потрібна мітка `tier={{tier}}`."],
+  ["Це той самий под", "Под `{{pod}}` видалили й створили знову. Мітку можна змінювати на ходу."],
+  ["Deployment повернувся, і поди мають мітку", "Подів із міткою `season=spring` має бути готово `{{count}}`. Місце мітки в шаблоні пода."],
+  ["Ваша позначка на місці", "Deployment `{{app}}` потрібна анотація `reviewed=true`."],
+]

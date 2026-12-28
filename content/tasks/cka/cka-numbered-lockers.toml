@@ -1,0 +1,174 @@
+id = "cka-numbered-lockers"
+title = "Numbered lockers"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "cka/services-networking/understand-and-use-coredns", "cka/workloads-scheduling/configure-pod-admission-and-scheduling", "ckad/application-design-and-build/choose-and-use-the-right-workload-resource"]
+level = "hard"
+minutes = 9
+question = '''
+In the namespace `{{ns}}` the StatefulSet `{{sts}}` should have `3` pods that know each other by name: `{{sts}}-0`, `{{sts}}-1` and `{{sts}}-2`. Nothing of the kind is to be seen.
+
+Find out why, and see to it that
+
+- all three pods run,
+- each of them can be reached as `{{sts}}-N.{{svc}}.{{ns}}.svc.cluster.local`. The headless Service `{{svc}}` is there and is right.
+- the pods still have to be spread over the nodes as evenly as possible, with a difference of at most one. The rule for this is there, but it looks at the wrong label. Each node has its own name as the label `kubernetes.io/hostname`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata: {name: {{svc}}}
+spec: {clusterIP: None, selector: {app: {{sts}}}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: {{sts}}}
+spec:
+  serviceName: wrong-service
+  replicas: 3
+  selector: {matchLabels: {app: {{sts}}}}
+  template:
+    metadata: {labels: {app: {{sts}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      topologySpreadConstraints:
+      - {maxSkew: 1, topologyKey: example.com/building, whenUnsatisfiable: DoNotSchedule, labelSelector: {matchLabels: {app: {{sts}}}}}
+      containers:
+      - name: locker
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; hostname > /www/index.html; exec httpd -f -p 8080 -h /www']
+YAML
+'''
+solution = '''
+kubectl -n {{ns}} describe pod {{sts}}-0 | tail -3
+kubectl -n {{ns}} get statefulset {{sts}} -o yaml > /tmp/{{sts}}.yaml
+
+# serviceName cannot be changed, so the StatefulSet is made anew.
+sed -i 's|wrong-service|{{svc}}|; s|example.com/building|kubernetes.io/hostname|' /tmp/{{sts}}.yaml
+kubectl replace --force -f /tmp/{{sts}}.yaml
+kubectl -n {{ns}} rollout status statefulset {{sts}} --timeout=150s
+kubectl -n {{ns}} exec {{sts}}-0 -- wget -qO- http://{{sts}}-2.{{svc}}.{{ns}}.svc.cluster.local:8080
+'''
+explanation = '''
+The pods of a StatefulSet come one after another. As long as number 0 is not ready, there is no number 1. So it is always the first one that has to be looked at, and here it was `Pending`: no node has the label the spreading rule asked for, and with `DoNotSchedule` such a node is out of the question. `ScheduleAnyway` would only have been a wish.
+
+The second fault makes no noise at all. The names of the single pods in DNS come from the Service that `serviceName` points to. If it points to nothing, the pods run and only their names are missing. The Service has to be headless, that is `clusterIP: None`.
+
+Most fields of a StatefulSet are fixed for ever, `serviceName` too. It has to be deleted and made anew. If the pods should go on running meanwhile, `kubectl delete statefulset NAME --cascade=orphan` leaves them alone.
+
+**At the exam:** `kubectl replace --force -f file.yaml` deletes and creates in one step.
+'''
+hints = [
+  "Only `{{sts}}-0` is there. What do its events say?",
+  "`kubectl get nodes --show-labels` shows by which labels one can spread at all.",
+  "When all three run, ask one for another: `kubectl -n {{ns}} exec {{sts}}-0 -- nslookup {{sts}}-1.{{svc}}.{{ns}}.svc.cluster.local`. Which field ties a StatefulSet to its Service?",
+]
+
+[params]
+ns = { choice = ["swimming-pool", "gym", "station"] }
+sts = { choice = ["locker", "cabin", "box"] }
+svc = { choice = ["corridor", "hallway", "row"] }
+
+[[check]]
+name = "All three run"
+points = 2
+why = "The StatefulSet `{{sts}}` does not have three ready pods yet."
+kind = "ready"
+resource = "statefulset/{{sts}}"
+namespace = "{{ns}}"
+replicas = "3"
+
+[[check]]
+name = "Each is found by its name"
+points = 4
+why = "`{{sts}}-2.{{svc}}.{{ns}}.svc.cluster.local` must lead to this very pod. `serviceName` must be `{{svc}}`."
+kind = "script"
+run = "for i in 0 1 2; do kubectl -n {{ns}} exec {{sts}}-0 -- wget -T 3 -qO- http://{{sts}}-$i.{{svc}}.{{ns}}.svc.cluster.local:8080 2>/dev/null || echo nobody; done | tr '\\n' ' '"
+equals = "{{sts}}-0 {{sts}}-1 {{sts}}-2"
+
+[[check]]
+name = "They are spread over the nodes"
+points = 2
+why = "The rule must stay firm, with `maxSkew: 1` and `topologyKey: kubernetes.io/hostname`."
+kind = "field"
+resource = "statefulset/{{sts}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.topologySpreadConstraints[*].topologyKey} {.spec.template.spec.topologySpreadConstraints[*].maxSkew} {.spec.template.spec.topologySpreadConstraints[*].whenUnsatisfiable}"
+equals = "kubernetes.io/hostname 1 DoNotSchedule"
+
+[[doc]]
+label = "StatefulSets"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/"
+[[doc]]
+label = "Pod Topology Spread Constraints"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q56"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Шкафчики с номерами"
+question = '''
+В пространстве имён `{{ns}}` у StatefulSet `{{sts}}` должно быть `3` пода, которые знают друг друга по именам: `{{sts}}-0`, `{{sts}}-1` и `{{sts}}-2`. Ничего подобного не видно.
+
+Выясните почему и сделайте так, чтобы
+
+- все три пода работали;
+- каждый был доступен как `{{sts}}-N.{{svc}}.{{ns}}.svc.cluster.local`. Headless Service `{{svc}}` уже есть, с ним всё в порядке;
+- поды по-прежнему распределялись по узлам как можно ровнее, с разницей не больше одного. Правило для этого есть, но смотрит не на ту метку. Имя каждого узла записано в его метке `kubernetes.io/hostname`.
+'''
+explanation = '''
+Поды StatefulSet появляются по одному. Пока не готов номер 0, номера 1 не будет. Поэтому смотреть всегда нужно на первый, а он был в `Pending`: ни у одного узла нет метки, которую просило правило, а при `DoNotSchedule` такой узел не подходит. `ScheduleAnyway` было бы только пожеланием.
+
+Вторая ошибка совсем беззвучна. Имена отдельных подов в DNS берутся от того Service, на который указывает `serviceName`. Если он указывает в пустоту, поды работают, не хватает только имён. Этот Service должен быть headless, то есть `clusterIP: None`.
+
+Большинство полей StatefulSet заданы раз и навсегда, `serviceName` тоже. Его приходится удалить и создать заново. Если поды должны тем временем работать, `kubectl delete statefulset NAME --cascade=orphan` их не тронет.
+
+**На экзамене:** `kubectl replace --force -f file.yaml` удаляет и создаёт за один шаг.
+'''
+hints = [
+  "Есть только `{{sts}}-0`. Что говорят его события?",
+  "`kubectl get nodes --show-labels` покажет, по каким меткам вообще можно распределять.",
+  "Когда работают все три, спросите у одного о другом: `kubectl -n {{ns}} exec {{sts}}-0 -- nslookup {{sts}}-1.{{svc}}.{{ns}}.svc.cluster.local`. Какое поле связывает StatefulSet с его Service?",
+]
+checks = [
+  ["Работают все три", "У StatefulSet `{{sts}}` пока нет трёх готовых подов."],
+  ["Каждого находят по имени", "`{{sts}}-2.{{svc}}.{{ns}}.svc.cluster.local` должно вести именно к этому поду. В `serviceName` должно быть `{{svc}}`."],
+  ["Они распределены по узлам", "Правило должно остаться строгим, с `maxSkew: 1` и `topologyKey: kubernetes.io/hostname`."],
+]
+
+[translation.uk]
+title = "Шафки з номерами"
+question = '''
+У просторі імен `{{ns}}` StatefulSet `{{sts}}` повинен мати `3` поди, які знають один одного на ім’я: `{{sts}}-0`, `{{sts}}-1` і `{{sts}}-2`. Нічого такого не видно.
+
+З’ясуйте чому й зробіть так, щоб
+
+- усі три поди працювали;
+- кожен був доступний як `{{sts}}-N.{{svc}}.{{ns}}.svc.cluster.local`. Headless Service `{{svc}}` уже є, з ним усе гаразд;
+- поди, як і раніше, розподілялися по вузлах якнайрівніше, з різницею не більше ніж один. Правило для цього є, але дивиться не на ту мітку. Назву кожного вузла записано в його мітці `kubernetes.io/hostname`.
+'''
+explanation = '''
+Поди StatefulSet з’являються по одному. Доки не готовий номер 0, номера 1 не буде. Тому дивитися завжди треба на перший, а він був у `Pending`: жоден вузол не має мітки, яку просило правило, а за `DoNotSchedule` такий вузол не підходить. `ScheduleAnyway` було б лише побажанням.
+
+Друга помилка зовсім беззвучна. Імена окремих подів у DNS беруться від того Service, на який вказує `serviceName`. Якщо він вказує в порожнечу, поди працюють, бракує лише імен. Цей Service має бути headless, тобто `clusterIP: None`.
+
+Більшість полів StatefulSet задано раз і назавжди, `serviceName` теж. Його доводиться видалити й створити знову. Якщо поди тим часом мають працювати, `kubectl delete statefulset NAME --cascade=orphan` їх не зачепить.
+
+**На іспиті:** `kubectl replace --force -f file.yaml` видаляє і створює за один крок.
+'''
+hints = [
+  "Є лише `{{sts}}-0`. Що кажуть його події?",
+  "`kubectl get nodes --show-labels` покаже, за якими мітками взагалі можна розподіляти.",
+  "Коли працюють усі три, спитайте в одного про іншого: `kubectl -n {{ns}} exec {{sts}}-0 -- nslookup {{sts}}-1.{{svc}}.{{ns}}.svc.cluster.local`. Яке поле пов’язує StatefulSet із його Service?",
+]
+checks = [
+  ["Працюють усі три", "StatefulSet `{{sts}}` ще не має трьох готових подів."],
+  ["Кожного знаходять на ім’я", "`{{sts}}-2.{{svc}}.{{ns}}.svc.cluster.local` має вести саме до цього пода. У `serviceName` має бути `{{svc}}`."],
+  ["Вони розподілені по вузлах", "Правило має лишитися суворим, з `maxSkew: 1` і `topologyKey: kubernetes.io/hostname`."],
+]
