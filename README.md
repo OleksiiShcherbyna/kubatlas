@@ -101,16 +101,16 @@ Each task starts in a clean cluster. Switch the lab off when you are done, or de
 
 ## The whole curriculum
 
-Every exam with its official domains and their weights. Each exam has a colour of its own, so you always know where you are. Close the parts you are done with, or show only what is still to do, or only the hard ones.
+Each exam is drawn as a map. A domain is as wide as its official share of the points, and every small square in it is a task that takes on colour once you solve it. Press a domain to see it alone, search by title, or show only what is still to do. **Continue** opens the task that comes next.
 
 <p align="center">
-  <img src="docs/pictures/practice.png" width="920" alt="The five exams on the left, and the tasks of the chosen one by domain">
+  <img src="docs/pictures/practice.png" width="920" alt="The five exams on the left, the map of the chosen one, and its tasks by domain">
 </p>
 
 At a glance you see how far you are, and how your practice exams went.
 
 <p align="center">
-  <img src="docs/pictures/progress.png" width="920" alt="Five coloured tiles with the progress in each exam">
+  <img src="docs/pictures/progress.png" width="920" alt="The map of every exam with the solved tasks in colour">
 </p>
 
 | | Now | |

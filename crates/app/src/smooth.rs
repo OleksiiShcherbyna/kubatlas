@@ -83,7 +83,6 @@ impl Between for Paint {
             back: self.back.between(to.back, t),
             text: self.text.between(to.text, t),
             edge: self.edge.between(to.edge, t),
-            rise: mix(self.rise, to.rise, t),
         }
     }
 }
@@ -163,28 +162,7 @@ fn fill(renderer: &mut Renderer, bounds: Rectangle, back: Color, edge: Border) {
     }
 }
 
-/// The same with a shadow under it, `rise` high.
-fn lifted(
-    renderer: &mut Renderer,
-    bounds: Rectangle,
-    back: Color,
-    edge: Border,
-    colors: Colors,
-    rise: f32,
-) {
-    if rise <= 0.0 {
-        return fill(renderer, bounds, back, edge);
-    }
-    let quad = renderer::Quad {
-        bounds,
-        border: edge,
-        shadow: theme::shadow(colors, rise),
-        ..renderer::Quad::default()
-    };
-    renderer.fill_quad(quad, Background::Color(back));
-}
-
-/// A button whose colours flow from one state to the next, and that comes up to the pointer.
+/// A button whose colours flow from one state to the next.
 pub struct Press<'a, Message> {
     content: Element<'a, Message>,
     colors: Colors,
@@ -377,35 +355,24 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         let paint = state.paint.get(self.paint(state));
         let edge = Border {
             color: paint.edge,
-            // An edge that is not seen would still leave a pale line in the shadow.
             width: if paint.edge.a > 0.0 { 1.0 } else { 0.0 },
             radius: border::radius(self.radius),
         };
-        let inside = |renderer: &mut Renderer| {
-            let bounds = layout.bounds();
-            lifted(renderer, bounds, paint.back, edge, self.colors, paint.rise);
-            if let Some(inner) = layout.children().next() {
-                let style = renderer::Style {
-                    text_color: paint.text,
-                };
-                let content = self.content.as_widget();
-                content.draw(
-                    &tree.children[0],
-                    renderer,
-                    theme,
-                    &style,
-                    inner,
-                    cursor,
-                    viewport,
-                );
-            }
-        };
-        // Level at rest, up under the pointer, down when pressed.
-        let up = paint.rise * (paint.rise - 1.0);
-        if up == 0.0 {
-            inside(renderer);
-        } else {
-            renderer.with_translation(Vector::new(0.0, -up), inside);
+        fill(renderer, layout.bounds(), paint.back, edge);
+        if let Some(inner) = layout.children().next() {
+            let style = renderer::Style {
+                text_color: paint.text,
+            };
+            let content = self.content.as_widget();
+            content.draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                &style,
+                inner,
+                cursor,
+                viewport,
+            );
         }
     }
 
@@ -431,35 +398,39 @@ impl<'a, Message: Clone + 'a> From<Press<'a, Message>> for Element<'a, Message> 
     }
 }
 
+/// What shows which one is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// A block behind it.
+    Block,
+    /// A line under it.
+    Line,
+}
+
 /// A row or a column in which a mark glides to the chosen one.
 pub struct Choice<'a, Message> {
     content: Element<'a, Message>,
     colors: Colors,
     chosen: Option<usize>,
-    washed: bool,
+    mark: Mark,
 }
 
 /// `content` is the row or the column itself: its children are what can be chosen.
 pub fn choice<'a, Message>(
     colors: Colors,
     chosen: Option<usize>,
+    mark: Mark,
     content: impl Into<Element<'a, Message>>,
 ) -> Choice<'a, Message> {
     Choice {
         content: content.into(),
         colors,
         chosen,
-        washed: false,
+        mark,
     }
 }
 
 impl<Message> Choice<'_, Message> {
-    /// A wash of the accent behind the chosen one instead of a small card.
-    pub fn washed(mut self) -> Self {
-        self.washed = true;
-        self
-    }
-
     /// The place of the chosen one, from the corner of the whole.
     fn place(&self, layout: Layout<'_>) -> Option<Rectangle> {
         let corner = layout.bounds().position();
@@ -561,15 +532,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
             glide.get(place) + Vector::new(corner.x, corner.y)
         });
         let c = self.colors;
-        match place {
-            Some(place) if self.washed => {
-                fill(renderer, place, c.hue.wash, border::rounded(theme::ROUND));
+        match (place, self.mark) {
+            (Some(place), Mark::Block) => {
+                fill(renderer, place, c.raised, border::rounded(theme::RADIUS));
             }
-            Some(place) => {
-                let round = border::rounded(theme::RADIUS);
-                lifted(renderer, place, c.thumb, round, c, 0.6);
+            (Some(place), Mark::Line) => {
+                let line = Rectangle {
+                    y: place.y + place.height - 2.0,
+                    height: 2.0,
+                    ..place
+                };
+                fill(renderer, line, c.hue.bar, Border::default());
             }
-            None => {}
+            (None, _) => {}
         }
         let content = self.content.as_widget();
         content.draw(
@@ -599,87 +574,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
 impl<'a, Message: 'a> From<Choice<'a, Message>> for Element<'a, Message> {
     fn from(choice: Choice<'a, Message>) -> Self {
         Self::new(choice)
-    }
-}
-
-/// How far one is, drawn around the outline of the logo: a hexagon that fills from the top.
-pub struct Ring {
-    pub share: f32,
-    pub back: Color,
-    pub tone: Color,
-    /// Of its line.
-    pub width: f32,
-    /// What fills it.
-    pub core: Color,
-}
-
-#[derive(Default)]
-pub struct RingState(Glide<f32>);
-
-impl Ring {
-    /// The outline as far as `share` goes.
-    fn outline(share: f32, center: Point, radius: f32) -> canvas::Path {
-        let corner = |i: usize| {
-            let angle = (i as f32 * 60.0 - 90.0).to_radians();
-            center + Vector::new(angle.cos() * radius, angle.sin() * radius)
-        };
-        canvas::Path::new(|path| {
-            path.move_to(corner(0));
-            let sides = share.clamp(0.0, 1.0) * 6.0;
-            for i in 0..sides.ceil() as usize {
-                let part = (sides - i as f32).min(1.0);
-                let (from, to) = (corner(i), corner(i + 1));
-                path.line_to(from + (to - from) * part);
-            }
-            if share >= 1.0 {
-                path.close();
-            }
-        })
-    }
-}
-
-impl<Message> canvas::Program<Message> for Ring {
-    type State = RingState;
-
-    fn update(
-        &self,
-        state: &mut RingState,
-        event: &Event,
-        _: Rectangle,
-        _: mouse::Cursor,
-    ) -> Option<canvas::Action<Message>> {
-        let moving = state.0.step(self.share, frame(event)?, CALM);
-        moving.then(canvas::Action::request_redraw)
-    }
-
-    fn draw(
-        &self,
-        state: &RingState,
-        renderer: &Renderer,
-        _: &Theme,
-        bounds: Rectangle,
-        _: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut drawing = canvas::Frame::new(renderer, bounds.size());
-        let center = drawing.center();
-        let radius = bounds.width.min(bounds.height) / 2.0 - self.width / 2.0 - 1.0;
-        let line = |color| canvas::Stroke {
-            style: canvas::Style::Solid(color),
-            width: self.width,
-            line_cap: canvas::LineCap::Round,
-            line_join: canvas::LineJoin::Round,
-            ..canvas::Stroke::default()
-        };
-        let whole = Self::outline(1.0, center, radius);
-        if self.core.a > 0.0 {
-            drawing.fill(&whole, self.core);
-        }
-        drawing.stroke(&whole, line(self.back));
-        let share = state.0.get(self.share);
-        if share > 0.0 {
-            drawing.stroke(&Self::outline(share, center, radius), line(self.tone));
-        }
-        vec![drawing.into_geometry()]
     }
 }
 
@@ -980,12 +874,31 @@ impl<'a, Message: 'a> From<Fold<'a, Message>> for Element<'a, Message> {
     }
 }
 
-/// Hexagons that come out of the right side of a card and get lost to the left.
-pub struct Comb {
-    pub tone: Color,
+/// A piece of the map of an exam: a small square for each task, coloured when it is solved.
+pub struct Cells {
+    /// Of each one, in the order they are listed.
+    pub colors: Vec<Color>,
+    /// From 0 to 1 while they come, one after another.
+    pub shown: f32,
 }
 
-impl<Message> canvas::Program<Message> for Comb {
+/// Between two squares.
+const SEAM: f32 = 3.0;
+
+/// The largest squares of which `count` have room there, and how many go in one line.
+fn fitting(count: usize, room: Size) -> (f32, usize) {
+    let mut side = 12.0;
+    loop {
+        let line = ((room.width + SEAM) / (side + SEAM)).max(1.0) as usize;
+        let lines = ((room.height + SEAM) / (side + SEAM)) as usize;
+        if line * lines >= count || side <= 2.0 {
+            return (side, line);
+        }
+        side -= 0.5;
+    }
+}
+
+impl<Message> canvas::Program<Message> for Cells {
     type State = ();
 
     fn draw(
@@ -997,26 +910,18 @@ impl<Message> canvas::Program<Message> for Comb {
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut drawing = canvas::Frame::new(renderer, bounds.size());
-        let radius = 34.0;
-        let (step, down) = (radius * 3.0_f32.sqrt(), radius * 1.5);
-        for line in 0..=(bounds.height / down) as usize + 1 {
-            let shift = if line % 2 == 0 { 0.0 } else { step / 2.0 };
-            for nth in 0..8 {
-                let x = bounds.width - nth as f32 * step - shift;
-                let near = 1.0 - (bounds.width - x) / (8.5 * step);
-                let center = Point::new(x, line as f32 * down);
-                // The corners of the card are round, and nothing may stick out of them.
-                let level = center.y > radius && center.y < bounds.height - radius;
-                if !level && x > bounds.width - radius {
-                    continue;
-                }
-                let edge = canvas::Stroke {
-                    style: canvas::Style::Solid(theme::with_alpha(self.tone, near * near * 0.34)),
-                    width: 1.5,
-                    ..canvas::Stroke::default()
-                };
-                drawing.stroke(&Ring::outline(1.0, center, radius - 3.0), edge);
-            }
+        let all = self.colors.len();
+        let (side, line) = fitting(all, bounds.size());
+        for (i, color) in self.colors.iter().enumerate() {
+            let turn = 0.6 * i as f32 / all as f32;
+            let seen = ((self.shown - turn) / 0.4).clamp(0.0, 1.0);
+            let at = |n: usize| n as f32 * (side + SEAM);
+            let cell = canvas::Path::rounded_rectangle(
+                Point::new(at(i % line), at(i / line)),
+                Size::new(side, side),
+                border::radius(2),
+            );
+            drawing.fill(&cell, theme::with_alpha(*color, color.a * seen));
         }
         vec![drawing.into_geometry()]
     }
@@ -1164,6 +1069,18 @@ impl<'a, Message: 'a> From<Arrive<'a, Message>> for Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_square_has_room() {
+        for count in [0, 1, 7, 33, 74] {
+            for width in [40.0, 90.0, 260.0] {
+                let (side, line) = fitting(count, Size::new(width, 57.0));
+                let lines = count.div_ceil(line) as f32;
+                assert!(lines * (side + SEAM) - SEAM <= 57.0, "{count} in {width}");
+                assert!(line as f32 * (side + SEAM) - SEAM <= width.max(side));
+            }
+        }
+    }
 
     #[test]
     fn the_first_value_is_simply_there_and_the_next_one_glides() {

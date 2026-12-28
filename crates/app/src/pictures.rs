@@ -178,6 +178,17 @@ fn pictures(code: &str, language: Language, dark: bool) {
         sizes(&mut app, &name("making"));
         app.lab_state = LabState::Absent;
 
+        app.page = Page::Practice;
+        for (exam, part) in [
+            ("cks", None),
+            ("kcna", None),
+            ("kcsa", Some("kubernetes-threat-model")),
+        ] {
+            app.exam = exam.into();
+            app.part = part.map(String::from);
+            page(&mut app, &name(exam));
+        }
+        app.part = None;
         app.page = Page::ExamIntro;
         app.exam = "cks".into();
         page(&mut app, &name("exam"));
@@ -310,7 +321,7 @@ fn a_part_folds_and_a_level_is_chosen() {
     app.frame = Instant::now() + Duration::from_secs(5);
     let size = Size::new(1360.0, 3000.0);
     let first = "An auditor comes to visit";
-    let part = "Cluster Architecture, Installation & Configuration";
+    let part = "25% of the exam";
     let fold = {
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
         ui.find(first).expect("it is open at first");
@@ -332,6 +343,40 @@ fn a_part_folds_and_a_level_is_chosen() {
     drop(app.update(easy));
     let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
     assert!(ui.find(first).is_err(), "this one is not easy");
+}
+
+/// A piece of the map shows its part alone, and a search looks through the titles.
+#[test]
+fn the_map_and_the_search_narrow_the_list() {
+    crate::load_font();
+    let mut app = App::with(Library::built_in().expect("tasks"));
+    app.frame = Instant::now() + Duration::from_secs(5);
+    let shown = |app: &App, title: &str| {
+        let size = Size::new(1360.0, 6000.0);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        ui.find(title).is_ok()
+    };
+    let (audit, shop) = (
+        "An auditor comes to visit",
+        "The storefront nobody can reach",
+    );
+    assert!(shown(&app, audit) && shown(&app, shop));
+    let press = {
+        let size = Size::new(1360.0, 6000.0);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        ui.click("30%").expect("the piece of the map");
+        ui.into_messages().next().expect("a message")
+    };
+    drop(app.update(press.clone()));
+    assert!(!shown(&app, audit) && shown(&app, shop));
+    drop(app.update(press));
+    drop(app.update(Message::Find(" AUDITOR comes".into())));
+    assert!(shown(&app, audit) && !shown(&app, shop));
+    drop(app.update(Message::Exam("ckad".into())));
+    assert!(
+        app.find.is_empty(),
+        "another exam begins with the whole list"
+    );
 }
 
 /// What is under a heading that is closed moves up in many small steps and then stops.

@@ -23,6 +23,8 @@ words! {
     solved: "solved", "розв’язано", "решено";
     all: "All", "Усі", "Все";
     to_do: "To do", "Ще не розв’язані", "Ещё не решённые";
+    go_on: "Continue", "Продовжити", "Продолжить";
+    find: "Search", "Пошук", "Поиск";
     nothing_here: "Nothing of this kind here.", "Таких тут немає.", "Таких здесь нет.";
     easy: "Easy", "Легке", "Лёгкое";
     medium: "Medium", "Середнє", "Среднее";

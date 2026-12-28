@@ -6,7 +6,7 @@ use kubatlas_content::Language;
 
 use crate::app::{App, LabState, Message, Sure, Update};
 use crate::smooth::{self, meter};
-use crate::theme::{self, BODY, FAR, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
+use crate::theme::{self, BODY, FAR, GAP, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
 use crate::view::{View, page, press, segments, small, strong, text};
 
 /// Where the source is.
@@ -34,13 +34,13 @@ impl App {
             if i > 0 {
                 list = list.push(rule::horizontal(1).style(theme::line(c)));
             }
-            list = list.push(container(line).padding([ROOM, WIDE]));
+            list = list.push(container(line).padding([GAP, ROOM]));
         }
         column![
-            strong(name, LARGE),
+            strong(name, BODY),
             container(list).width(Fill).style(theme::card(c))
         ]
-        .spacing(GAP)
+        .spacing(NEAR)
         .into()
     }
 

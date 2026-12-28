@@ -27,9 +27,6 @@ pub enum Icon {
     Begun,
     Random,
     Hint,
-    Task,
-    Solution,
-    Result,
     Link,
     Next,
     Flag,
@@ -58,9 +55,6 @@ impl Icon {
             Self::Begun => include_bytes!("../assets/icons/circle-dot.svg"),
             Self::Random => include_bytes!("../assets/icons/shuffle.svg"),
             Self::Hint => include_bytes!("../assets/icons/lightbulb.svg"),
-            Self::Task => include_bytes!("../assets/icons/file-text.svg"),
-            Self::Solution => include_bytes!("../assets/icons/book-open.svg"),
-            Self::Result => include_bytes!("../assets/icons/list-checks.svg"),
             Self::Link => include_bytes!("../assets/icons/external-link.svg"),
             Self::Next => include_bytes!("../assets/icons/arrow-right.svg"),
             Self::Flag => include_bytes!("../assets/icons/flag.svg"),
@@ -115,16 +109,13 @@ impl Icon {
             Self::Flag => (swing(2.0) * 0.05, (0.0, 0.0), 1.0),
             Self::Practice => (-away * 0.07, (0.0, -away * 0.16), 1.0),
             Self::Progress | Self::Lab => (0.0, (0.0, -away * 0.18), 1.0),
-            Self::Solution | Self::Task => (-away * 0.03, (0.0, -away * 0.12), 1.0),
             Self::Back => (0.0, (-away * 0.25, 0.0), 1.0),
             Self::Forward | Self::Next | Self::Start => (0.0, (away * 0.25, 0.0), 1.0),
             Self::Link => (0.0, (away * 0.15, -away * 0.15), 1.0),
             Self::Wrong => (0.0, (swing(2.5) * 0.18, 0.0), 1.0),
             Self::Open => (0.0, (0.0, away * 0.2), 1.0),
             Self::Hint => (swing(1.5) * 0.03, (0.0, 0.0), 1.0 + away * 0.25),
-            Self::Right | Self::Check | Self::Result | Self::Begun => {
-                (0.0, (0.0, 0.0), 1.0 + away * 0.18)
-            }
+            Self::Right | Self::Check | Self::Begun => (0.0, (0.0, 0.0), 1.0 + away * 0.18),
             // These two stay calm: what they do is weighty enough.
             Self::Random | Self::Power | Self::Untouched => return REST,
         };
@@ -350,7 +341,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawn {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 23] = [
+    const ALL: [Icon; 20] = [
         Icon::Practice,
         Icon::Exam,
         Icon::Progress,
@@ -363,9 +354,6 @@ mod tests {
         Icon::Begun,
         Icon::Random,
         Icon::Hint,
-        Icon::Task,
-        Icon::Solution,
-        Icon::Result,
         Icon::Link,
         Icon::Next,
         Icon::Flag,

@@ -289,6 +289,10 @@ pub struct App {
     pub filter: Filter,
     /// Parts of exams that are closed.
     pub folded: BTreeSet<String>,
+    /// The part of the exam that is shown alone.
+    pub part: Option<String>,
+    /// What the titles of the tasks are searched for.
+    pub find: String,
 }
 
 /// Which tasks of an exam are shown.
@@ -306,6 +310,9 @@ pub enum Message {
     Filter(Filter),
     /// Opens or closes the part of an exam with this name.
     Fold(String),
+    /// Shows this part of the exam alone, or all of them again.
+    Part(String),
+    Find(String),
     /// The window is to follow the pointer.
     Drag,
     /// The window is to fill the screen, or no longer.
@@ -510,6 +517,8 @@ impl App {
             way: BELOW,
             filter: Filter::All,
             folded: BTreeSet::new(),
+            part: None,
+            find: String::new(),
         }
     }
 
@@ -517,9 +526,8 @@ impl App {
         words::of(self.language)
     }
 
-    /// The theme of the system's own parts: the bar of the window is dark on light pages too.
     pub fn theme(&self) -> Theme {
-        crate::theme::theme(true)
+        crate::theme::theme(self.dark)
     }
 
     /// The ground of the window, and the text that has no colour of its own.
@@ -635,10 +643,20 @@ impl App {
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
                 self.exam = id;
+                self.part = None;
+                self.find.clear();
                 self.page = Page::Practice;
                 self.arrive(way);
             }
-            Message::ExamFor(id) => self.exam = id,
+            Message::ExamFor(id) => {
+                self.exam = id;
+                self.part = None;
+                self.find.clear();
+            }
+            Message::Part(part) => {
+                self.part = Some(part).filter(|p| self.part.as_ref() != Some(p));
+            }
+            Message::Find(words) => self.find = words,
             Message::Filter(filter) => self.filter = filter,
             Message::Fold(part) => {
                 if !self.folded.remove(&part) {

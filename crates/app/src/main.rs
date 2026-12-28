@@ -47,6 +47,15 @@ fn load_font() {
             system.load_font(file.into());
         }
         let fonts = system.raw().db_mut();
+        // Ubuntu is here in two weights. Asked for a bold one, the search would take another font.
+        let medium = |f: &&cosmic_text::fontdb::FaceInfo| {
+            f.weight.0 == 500 && f.families.iter().any(|(name, _)| name == "Ubuntu")
+        };
+        let bold = fonts.faces().find(medium).cloned();
+        if let Some(mut face) = bold {
+            face.weight = cosmic_text::fontdb::Weight::BOLD;
+            fonts.push_face_info(face);
+        }
         let ours = |f: &&cosmic_text::fontdb::FaceInfo| {
             f.families.iter().any(|(name, _)| name == "Source Sans 3")
         };
