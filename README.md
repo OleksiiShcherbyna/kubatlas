@@ -74,9 +74,9 @@ The lab takes 2 processor cores, 3 GB of memory and up to 15 GB of disk space.
 
 | | Now | |
 |---|---|---|
-| Practical tasks | 8 | CKA, all five domains, three languages. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. Some count for CKAD and CKS as well. |
-| Questions | 80 | 40 each for KCNA and KCSA, three languages, each with an explanation and a link to read more. |
-| Drafts, being rewritten | 295 | For CKA, CKAD and CKS, in English. Turn them on with “Show drafts”. They never come up in an exam. |
+| Practical tasks | 27 | 21 count for CKA, 19 for CKAD and 9 for CKS, in three languages. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| Questions | 127 | 71 for KCNA and 56 for KCSA; some also help with CKA, CKAD and CKS. Three languages, each with an explanation and a link to read more. |
+| Drafts, being rewritten | 192 | For CKA, CKAD and CKS, in English. Turn them on in the settings. They never come up in an exam. |
 
 ## From the command line
 

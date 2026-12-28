@@ -37,7 +37,7 @@ fn sizes(app: &mut App, name: &str) {
     app.frame = Instant::now() + Duration::from_secs(5);
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     for (width, height) in [(960.0, 620.0), (1080.0, 760.0), (1920.0, 1080.0)] {
-        let path = Path::new(&out).join(format!("{name}-{width}"));
+        let path = Path::new(&out).join(name.replace(".png", &format!("-{width}.png")));
         shoot(app.view(), &app.theme(), Size::new(width, height), &path);
     }
 }

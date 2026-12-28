@@ -375,7 +375,7 @@ impl App {
             back: c.line,
             tone: c.accent,
         });
-        let percent = small(format!("{:.0}", share * 100.0), c.soft);
+        let percent = small(format!("{:.0}%", share * 100.0), c.soft);
         let ring = stack![
             ring.width(48).height(48),
             container(percent).center(48).padding(0)
