@@ -6,8 +6,10 @@ use kubatlas_content::Language;
 
 use crate::app::{App, LabState, Message, Sure, Update};
 use crate::smooth::{self, meter};
-use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
-use crate::view::{View, loud, name_of, page, press, section, segments, small, strong, text};
+use crate::theme::{self, BODY, GAP, Look, NEAR, SMALL, TIGHT, TITLE, WIDE};
+use crate::view::{
+    MARGIN, View, loud, name_of, page, press, section, segments, small, strong, text,
+};
 
 /// Where the source is.
 const HOME: &str = "https://github.com/OleksiiShcherbyna/kubatlas";
@@ -22,8 +24,8 @@ impl App {
             self.section(w.lab, self.lab_settings()),
             self.section(w.version, self.version_settings()),
         ]
-        .spacing(ROOM);
-        page(c, 820.0, content)
+        .spacing(MARGIN);
+        page(c, 720.0, content)
     }
 
     /// A card with one line for each setting.

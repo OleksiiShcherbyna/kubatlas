@@ -5,6 +5,7 @@
 
 mod app;
 mod bench;
+mod chart;
 mod code;
 mod history;
 mod icon;

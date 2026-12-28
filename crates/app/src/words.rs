@@ -16,7 +16,7 @@ macro_rules! words {
 
 words! {
     practice: "Tasks", "Завдання", "Задания";
-    exam_page: "Exam", "Іспит", "Экзамен";
+
     progress: "Progress", "Прогрес", "Прогресс";
     day: "Light", "Світла", "Светлая";
     night: "Dark", "Темна", "Тёмная";
@@ -24,8 +24,6 @@ words! {
     all: "All", "Усі", "Все";
     to_do: "To do", "Лишилося", "Осталось";
     go_on: "Continue", "Продовжити", "Продолжить";
-    kind_tasks: "Practice", "Практика", "Практика";
-    kind_questions: "Questions", "Питання", "Вопросы";
     repeat_due: "Time to repeat", "Час повторити", "Пора повторить";
     repeat_why: "What did not work out comes back until it sticks.", "Що не вийшло, повертається, доки не запам’ятається.", "Что не получилось, возвращается, пока не запомнится.";
     repeat: "Repeat", "Повторити", "Повторить";

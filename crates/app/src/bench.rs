@@ -15,8 +15,8 @@ use crate::icon::{Icon, icon, popping};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
 use crate::view::{
-    View, disc, dot, effort, exam_of, link, loud, press, press_with, ring, round, scrolling,
-    segments, small, strong, text, working,
+    View, disc, dot, effort, exam_of, link, loud, press, press_with, ring, round, rule, scrolling,
+    small, strong, tabs, text, upright, working,
 };
 use crate::words;
 
@@ -37,7 +37,12 @@ impl App {
         }
         let title = loud(&work.reading.title, 22.0);
         let mut head = row![
-            round(c, Look::Card, Icon::Back, Some(Message::Go(Page::Practice))),
+            round(
+                c,
+                Look::Quiet,
+                Icon::Back,
+                Some(Message::Go(Page::Practice))
+            ),
             container(column![title, facts].spacing(TIGHT))
                 .width(Fill)
                 .clip(true),
@@ -48,21 +53,17 @@ impl App {
             // How far one is with all the questions of this exam.
             let (all, solved) = self.standing(exam_of(task));
             let share = solved as f32 / all.max(1) as f32;
-            let hue = self.tone(exam_of(task));
             head = head
-                .push(container(meter(share, c.panel, hue.bar, 6.0)).width(120))
+                .push(container(meter(share, c.line, c.chart.course, 3.0)).width(120))
                 .push(small(format!("{solved} / {all}"), c.soft));
             let card = container(
                 column![self.question(work)]
                     .push(self.actions(work))
                     .spacing(ROOM),
-            )
-            .padding(padding::all(WIDE).right(NEAR))
-            .style(theme::card(c));
-            let middle = column![head, card].spacing(ROOM).max_width(820);
-            return container(middle)
+            );
+            let page = column![head, card].spacing(WIDE).max_width(800);
+            return container(page)
                 .padding(padding::horizontal(WIDE).bottom(WIDE))
-                .center_x(Fill)
                 .into();
         }
         if size.width >= 1180.0 {
@@ -86,33 +87,29 @@ impl App {
             Tab::Result => self.result(work),
         };
         let brief = column![
-            segments(c, here, names),
-            container(self.soft(c.panel, content)).height(Fill),
+            column![tabs(c, here, names), rule(c)],
+            container(self.soft(c.ground, content)).height(Fill),
             self.actions(work)
         ]
         .spacing(ROOM);
-        column![head, self.beside_terminal(brief.into(), size)]
-            .spacing(ROOM)
-            .padding(padding::right(ROOM).bottom(ROOM))
-            .into()
+        let head = head.padding(padding::horizontal(ROOM).bottom(GAP));
+        column![head, rule(c), self.beside_terminal(brief.into(), size)].into()
     }
 
-    /// Two cards side by side: the words, and the terminal.
+    /// The words at the left, and the terminal at the right up to the edges of the window.
     pub fn beside_terminal<'a>(&'a self, left: View<'a>, size: Size) -> View<'a> {
-        let c = self.colors();
         // In a small window the words need their half.
         let share = if size.width < 1000.0 { 50 } else { 44 };
         row![
             container(left)
-                .padding(padding::all(20).right(NEAR))
+                .padding(padding::all(20).top(GAP).left(WIDE).right(GAP))
                 .width(Length::FillPortion(share))
-                .height(Fill)
-                .style(theme::card(c)),
+                .height(Fill),
+            upright(self.colors()),
             container(self.lab_side())
                 .width(Length::FillPortion(100 - share))
                 .height(Fill),
         ]
-        .spacing(ROOM)
         .into()
     }
 
@@ -125,32 +122,22 @@ impl App {
             Stage::Working => 1,
             Stage::Checking => 2,
         };
-        let mut line = row![].spacing(GAP).align_y(Center);
+        let mut line = row![].spacing(NEAR).align_y(Center);
         for (i, name) in [w.step_start, w.step_solve, w.step_check]
             .into_iter()
             .enumerate()
         {
-            let (back, ink, words) = match i.cmp(&now) {
-                Ordering::Less => (c.signs[0].wash, c.good, c.soft),
-                Ordering::Equal => (c.hue.fill, c.on_accent, c.text),
-                Ordering::Greater => (c.raised, c.soft, c.soft),
+            if i > 0 {
+                line = line.push(icon(Icon::Forward, c.mark, 14.0));
+            }
+            let words = match i.cmp(&now) {
+                Ordering::Less => small(name, c.good),
+                Ordering::Equal => small(name, c.text).font(theme::STRONG),
+                Ordering::Greater => small(name, c.faint),
             };
-            let mark: View<'_> = if i < now {
-                icon(Icon::Check, ink, 14.0)
-            } else {
-                strong((i + 1).to_string(), SMALL).color(ink).into()
-            };
-            let name = small(name, words).wrapping(fragment::Wrapping::None);
-            line = line.push(
-                row![disc(back, 24.0, mark), name]
-                    .spacing(NEAR)
-                    .align_y(Center),
-            );
+            line = line.push(words.wrapping(fragment::Wrapping::None));
         }
-        container(line)
-            .padding([8, 14])
-            .style(theme::field(c.panel, theme::ROUND))
-            .into()
+        line.into()
     }
 
     /// How long one has been at it, beside how long it should take.
@@ -173,10 +160,7 @@ impl App {
         ]
         .spacing(NEAR)
         .align_y(Center);
-        let pill = container(line)
-            .padding([8, 16])
-            .style(theme::field(c.panel, theme::ROUND));
-        Some(pill.into())
+        Some(line.into())
     }
 
     pub fn question<'a>(&'a self, work: &'a Work) -> View<'a> {
@@ -227,7 +211,7 @@ impl App {
                 _ => (Look::Answer, c.raised, c.soft),
             };
             let line = row![
-                disc(back, 28.0, strong((i + 1).to_string(), 14.0).color(ink)),
+                disc(back, 24.0, strong((i + 1).to_string(), 14.0).color(ink)),
                 container(self.prose(&work.reading.choices[i])).width(Fill)
             ]
             .spacing(ROOM)
@@ -235,8 +219,7 @@ impl App {
             let pick = work.answered.is_none().then_some(Message::Pick(i));
             list = list.push(
                 smooth::press(c, look, line)
-                    .padding([14.0, ROOM])
-                    .radius(ROOM)
+                    .padding([11.0, GAP])
                     .width(Fill)
                     .on_press(pick),
             );
@@ -254,12 +237,7 @@ impl App {
             .spacing(NEAR)
             .align_y(Center);
             let why = column![verdict, self.prose(&work.reading.explanation)].spacing(NEAR);
-            list = list.push(space().height(TIGHT)).push(
-                container(why)
-                    .padding(20)
-                    .width(Fill)
-                    .style(theme::field(sign.wash, ROOM)),
-            );
+            list = list.push(space().height(NEAR)).push(why);
         }
         list.into()
     }
@@ -269,16 +247,9 @@ impl App {
         let all = work.reading.hints.len();
         let mut list = column![].spacing(GAP);
         for (i, hint) in work.reading.hints.iter().take(work.hints).enumerate() {
-            let number = strong((i + 1).to_string(), SMALL).color(c.warn);
-            let line = row![
-                disc(c.panel, 26.0, number),
-                container(self.prose(hint)).width(Fill)
-            ];
-            list = list.push(
-                container(line.spacing(GAP))
-                    .padding(ROOM)
-                    .style(theme::field(c.signs[1].wash, ROOM)),
-            );
+            let number = strong((i + 1).to_string(), BODY + 1.0).color(c.chart.course);
+            let line = row![number.width(14), container(self.prose(hint)).width(Fill)];
+            list = list.push(line.spacing(GAP)).push(rule(c));
         }
         if all == 0 {
             list = list.push(text(w.no_hints).size(BODY).color(c.soft));
@@ -351,8 +322,8 @@ impl App {
             () => (w.not_yet, warn),
         };
         let mut words = column![
-            strong(outcome, 20.0).color(tone.ink),
-            text(words::points(self.language, earned, total)).size(BODY),
+            strong(outcome, 17.0),
+            small(words::points(self.language, earned, total), c.soft),
         ]
         .spacing(TIGHT)
         .width(Fill);
@@ -364,12 +335,12 @@ impl App {
             };
             words = words.push(small(why, c.soft));
         }
-        let percent = strong(format!("{:.0}%", share * 100.0), 17.0);
-        let gauge = ring(Some(share), [c.panel, tone.bar], 76.0, 8.0, percent);
-        let head = container(row![gauge, words].spacing(ROOM).align_y(Center))
-            .padding(ROOM)
-            .width(Fill)
-            .style(theme::field(tone.wash, ROOM));
+        let percent = loud(format!("{:.0}%", share * 100.0), 38.0).color(tone.ink);
+        let head = column![
+            row![percent, words].spacing(ROOM).align_y(Center),
+            meter(share, c.line, tone.bar, 4.0),
+        ]
+        .spacing(GAP);
         let mut list = column![head].spacing(ROOM);
         let rows = report.outcomes.iter().zip(&work.reading.checks);
         for (nth, (outcome, (name, why))) in rows.enumerate() {
@@ -403,7 +374,7 @@ impl App {
                         said = said.push(
                             container(line)
                                 .padding([8, 12])
-                                .style(theme::field(hue.wash, theme::RADIUS)),
+                                .style(theme::field(c.code.back, 4.0)),
                         );
                     }
                 }
@@ -525,21 +496,13 @@ impl App {
                     .map(Message::Terminal)
             };
             return container(inside)
-                .padding(padding::all(20).right(GAP))
+                .padding(padding::all(ROOM).right(NEAR))
                 .width(Fill)
                 .height(Fill)
-                .style(theme::field(theme::TERMINAL, theme::CARD))
+                .style(theme::plain(theme::TERMINAL))
                 .into();
         }
-        let head = |which| {
-            row![
-                disc(c.hue.wash, 48.0, icon(which, c.accent, 24.0)),
-                loud(w.lab, 24.0)
-            ]
-            .spacing(ROOM)
-            .align_y(Center)
-        };
-        let mut words = column![head(Icon::Lab), text(w.lab_text).size(BODY).color(c.soft)]
+        let mut words = column![loud(w.lab, 24.0), text(w.lab_text).size(BODY).color(c.soft)]
             .spacing(20)
             .max_width(440);
         match self.lab_state {
@@ -574,7 +537,7 @@ impl App {
         container(words)
             .center(Fill)
             .padding(WIDE)
-            .style(theme::card(c))
+            .style(theme::plain(c.side))
             .into()
     }
 
@@ -603,7 +566,7 @@ impl App {
     /// The steps of a cluster being made: done, under way, still to come.
     pub fn lab_steps(&self, now: Step) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let mut list = column![meter(self.lab_share(now), c.raised, c.hue.bar, 8.0)].spacing(GAP);
+        let mut list = column![meter(self.lab_share(now), c.line, c.hue.bar, 4.0)].spacing(GAP);
         for (step, name) in [
             (Step::Machine, w.step_machine),
             (Step::Kubernetes, w.step_kubernetes),

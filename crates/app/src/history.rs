@@ -7,54 +7,55 @@ use iced::{Center, Fill, Length};
 use kubatlas_exam::clock_face;
 
 use crate::app::{App, Message};
-use crate::icon::{Icon, icon};
 use crate::sitting::NUMBER;
 use crate::smooth::{self, Columns, meter};
-use crate::theme::{self, BODY, GAP, Hue, LARGE, Look, NEAR, ROOM, TITLE};
-use crate::view::{View, disc, loud, page, ring, section, small, strong, tag, text};
+use crate::theme::{BODY, GAP, LARGE, Look, NEAR, ROOM, TITLE};
+use crate::view::{MARGIN, View, loud, page, rule, section, small, strong, tag, text};
 
 impl App {
     pub fn history(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let progress = &self.progress;
-        let tile = |which: Icon, hue: Hue, number: String, name| {
+        let tile = |number: String, name| {
             let words = column![loud(number, NUMBER), small(name, c.soft)];
-            let line = row![disc(hue.wash, 52.0, icon(which, hue.ink, 24.0)), words];
-            container(line.spacing(ROOM).align_y(Center))
-                .padding(20)
-                .width(Length::FillPortion(1))
-                .style(theme::card(c))
+            container(words).width(Length::FillPortion(1))
         };
         let solved = progress.tasks.values().filter(|t| t.best >= 100).count();
         let best = progress.exams.iter().map(|e| e.percent).max();
         let best = best.map_or("0%".into(), |p| format!("{p}%"));
         let taken = progress.exams.len().to_string();
         let numbers = row![
-            tile(Icon::Check, c.signs[0], solved.to_string(), w.tasks_solved),
-            tile(Icon::Exam, c.hue, taken, w.exams_taken),
-            tile(Icon::Progress, c.signs[1], best, w.best),
+            tile(solved.to_string(), w.tasks_solved),
+            tile(taken, w.exams_taken),
+            tile(best, w.best),
         ]
         .spacing(ROOM);
 
-        let mut exams = row![].spacing(NEAR);
+        let mut exams = column![];
+        let first = self.exams().next().map_or("", |e| e.id.as_str());
         for exam in self.exams() {
             let (all, done) = self.standing(&exam.id);
-            let hue = self.tone(&exam.id);
             let share = done as f32 / all.max(1) as f32;
-            let percent = strong(format!("{:.0}%", share * 100.0), 17.0);
-            let card = column![
-                ring(Some(share), [c.raised, hue.bar], 88.0, 9.0, percent),
-                strong(&exam.short, LARGE).color(hue.ink),
-                small(format!("{done} / {all}"), c.soft),
+            let line = row![
+                strong(&exam.short, BODY).width(64),
+                text(&exam.name)
+                    .size(14.0)
+                    .color(c.soft)
+                    .width(Length::FillPortion(3)),
+                container(meter(share, c.line, c.chart.course, 3.0)).width(Length::FillPortion(2)),
+                small(format!("{done} / {all}"), c.soft)
+                    .width(56)
+                    .align_x(iced::alignment::Horizontal::Right),
             ]
-            .spacing(NEAR)
-            .align_x(Center)
-            .width(Fill);
+            .spacing(ROOM)
+            .align_y(Center);
+            if exam.id != first {
+                exams = exams.push(rule(c));
+            }
             exams = exams.push(
-                smooth::press(c, Look::Quiet, card)
-                    .padding([ROOM, NEAR])
-                    .radius(ROOM)
-                    .width(Length::FillPortion(1))
+                smooth::press(c, Look::Quiet, line)
+                    .padding([11, 0])
+                    .width(Fill)
                     .on_press(Message::Exam(exam.id.clone())),
             );
         }
@@ -65,7 +66,7 @@ impl App {
             section(c, w.topics, self.topic_table()),
             section(c, w.history, self.past_exams()),
         ];
-        page(c, 1000.0, content.spacing(ROOM))
+        page(c, 860.0, content.spacing(MARGIN))
     }
 
     /// The topics of the exam that is chosen, with how much of each is done.
@@ -74,8 +75,7 @@ impl App {
         let Some(exam) = self.current_exam() else {
             return column![].into();
         };
-        let hue = self.tone(&exam.id);
-        let mut list = column![tag(hue, &exam.short)].spacing(GAP);
+        let mut list = column![strong(&exam.short, BODY)].spacing(GAP);
         for domain in &exam.domains {
             let tasks = self.tasks_of(exam, domain);
             let done = tasks.iter().filter(|t| self.progress.solved(&t.id)).count();
@@ -85,7 +85,8 @@ impl App {
                     text(domain.title(self.language))
                         .size(BODY)
                         .width(Length::FillPortion(3)),
-                    container(meter(share, c.raised, hue.bar, 8.0)).width(Length::FillPortion(2)),
+                    container(meter(share, c.line, c.chart.course, 3.0))
+                        .width(Length::FillPortion(2)),
                     small(format!("{done} / {}", tasks.len()), c.soft)
                         .width(56)
                         .align_x(iced::alignment::Horizontal::Right),
@@ -113,7 +114,7 @@ impl App {
                 .collect(),
             mark: mark as f32,
             line: c.mark,
-            back: c.raised,
+            back: c.hover,
             t: self.arrived(),
         });
         let mut list = column![

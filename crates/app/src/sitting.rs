@@ -13,7 +13,7 @@ use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, WIDE};
 use crate::view::{
-    View, disc, dot, loud, page, press, press_with, ring, scrolling, section, segments, small,
+    MARGIN, View, dot, loud, page, press, press_with, ring, rule, scrolling, section, small,
     strong, text,
 };
 use crate::words;
@@ -21,27 +21,21 @@ use crate::words;
 impl App {
     pub fn exam_intro(&self, size: Size) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let here = self.exams().position(|e| e.id == self.exam);
-        let names = self
-            .exams()
-            .map(|e| (e.short.as_str(), Message::ExamFor(e.id.clone())));
-        let picks = container(segments(c, here, names)).center_x(Fill);
-        let mut content = column![].spacing(ROOM);
+        let mut content = column![].spacing(MARGIN);
         if let (Some(exam), Some((count, minutes))) = (self.current_exam(), self.exam_plan()) {
-            content = content.push(self.exam_cover(exam, count, minutes));
+            content = content.push(self.exam_head(exam, count, minutes));
             let weights = section(c, w.weights, self.weights(exam));
             let tips = section(c, w.good_to_know, self.prose(&self.tips));
             content = if size.width >= 1000.0 {
-                content.push(row![weights, tips].spacing(ROOM))
+                content.push(row![weights, tips].spacing(MARGIN))
             } else {
                 content.push(weights).push(tips)
             };
         }
-        let content = column![picks, self.soft(Color::TRANSPARENT, content)].spacing(ROOM);
-        page(c, 1080.0, content)
+        page(c, 1120.0, self.soft(c.ground, content))
     }
 
-    fn exam_cover<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
+    fn exam_head<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let title = column![
             loud(format!("{} {}", w.exam, exam.short), 32.0),
@@ -49,12 +43,11 @@ impl App {
         ]
         .spacing(TIGHT);
         if count == 0 {
-            let none = text(w.exam_none).size(BODY);
-            return self.cover(exam, column![title, none].spacing(ROOM), 32.0);
+            return column![title, text(w.exam_none).size(BODY)]
+                .spacing(ROOM)
+                .into();
         }
-        let fact = |number: String, name: &'a str| {
-            column![loud(number, 38.0), text(name).size(14.0).color(c.soft)]
-        };
+        let fact = |number: String, name: &'a str| column![loud(number, 28.0), small(name, c.soft)];
         let facts = row![
             fact(count.to_string(), words::tasks(self.language, count)),
             fact(
@@ -63,7 +56,7 @@ impl App {
             ),
             fact(format!("{}%", exam.passing), w.needed),
         ]
-        .spacing(48);
+        .spacing(32);
         // One button, whatever state the cluster is in: it brings about what is missing.
         let hands_on = exam.kind == ExamKind::Tasks;
         let coming = matches!(self.lab_state, LabState::Busy(_)) || self.installing;
@@ -78,36 +71,32 @@ impl App {
         };
         let begin = (ready && !self.busy).then_some(Message::Begin);
         let button = press_with(c, Look::Primary, Icon::Start, w.exam_start, begin);
-        let mut words = column![
-            title,
-            facts,
-            row![
-                button,
-                container(text(note).size(14.0).color(c.soft)).max_width(520)
-            ]
-            .spacing(ROOM)
-            .align_y(Center),
-        ]
-        .spacing(WIDE);
+        let mut words = column![title, facts, button, small(note, c.soft)].spacing(ROOM);
         if count < exam.length {
             words = words.push(small(w.exam_short, c.soft));
         }
-        let cover = self.cover(exam, words, 32.0);
+        let head = row![
+            container(words).width(Length::FillPortion(5)),
+            container(self.chart(exam))
+                .height(230)
+                .width(Length::FillPortion(6)),
+        ]
+        .spacing(WIDE);
         let below: View<'a> = match self.lab_state {
             LabState::Busy(step) if hands_on => self.lab_steps(step),
             LabState::Missing if hands_on && self.installing => self.installing_card(),
-            _ => return cover,
+            _ => return head.into(),
         };
-        column![cover, section(c, w.lab, below)]
-            .spacing(ROOM)
+        column![head, section(c, w.lab, below)]
+            .spacing(MARGIN)
             .into()
     }
 
     /// The parts of an exam as one bar, each as wide as its share of the points.
     fn weights<'a>(&'a self, exam: &'a Exam) -> View<'a> {
-        let hue = self.tone(&exam.id);
-        let shade = |i: usize| theme::with_alpha(hue.bar, 1.0 - 0.16 * i.min(5) as f32);
-        let mut bar = row![].spacing(3).height(16);
+        let c = self.colors();
+        let shade = |i: usize| theme::with_alpha(c.hue.bar, 1.0 - 0.16 * i.min(5) as f32);
+        let mut bar = row![].spacing(2).height(10);
         let mut names = column![].spacing(GAP);
         let mut domains: Vec<_> = exam.domains.iter().collect();
         domains.sort_by_key(|d| std::cmp::Reverse(d.weight));
@@ -115,7 +104,7 @@ impl App {
             let piece = container(space())
                 .height(Fill)
                 .width(Length::FillPortion(domain.weight as u16))
-                .style(theme::field(shade(i), 5.0));
+                .style(theme::field(shade(i), 1.0));
             bar = bar.push(piece);
             names = names.push(
                 row![
@@ -159,7 +148,7 @@ impl App {
             ]
             .spacing(NEAR)
             .align_y(Center),
-            meter(share, c.raised, tone, 5.0),
+            meter(share, c.line, tone, 3.0),
         ]
         .spacing(TIGHT)
         .width(190);
@@ -175,7 +164,7 @@ impl App {
         ]
         .spacing(WIDE)
         .align_y(Center);
-        let bar = container(bar).padding([GAP, 20.0]).style(theme::card(c));
+        let bar = container(bar).padding(padding::horizontal(WIDE).bottom(GAP));
 
         let flagged = sitting.flags.contains(&sitting.at);
         let turn = |which, to: Option<usize>| {
@@ -209,22 +198,16 @@ impl App {
         };
         let title = loud(format!("{}. {}", sitting.at + 1, work.reading.title), 21.0);
         let words = column![title, content].spacing(ROOM);
-        let words = container(self.soft(c.panel, words)).height(Fill);
+        let words = container(self.soft(c.ground, words)).height(Fill);
         let side = column![words, foot].spacing(ROOM);
         let below: View<'_> = match work.task.kind() {
             Kind::Task => self.beside_terminal(side.into(), size),
             Kind::Question => {
-                let card = container(side)
-                    .padding(padding::all(WIDE).right(NEAR))
-                    .max_width(820)
-                    .style(theme::card(c));
-                container(card).center_x(Fill).height(Fill).into()
+                let page = container(side).max_width(800);
+                container(page).padding(WIDE).height(Fill).into()
             }
         };
-        column![bar, below]
-            .spacing(ROOM)
-            .padding(padding::horizontal(ROOM).bottom(ROOM))
-            .into()
+        column![bar, rule(c), below].into()
     }
 
     /// The number of a task of the exam, with what is known about it.
@@ -263,7 +246,6 @@ impl App {
         )
         .padding([5, 0])
         .width(34)
-        .radius(10.0)
         .on_press(Message::Turn(i))
         .into()
     }
@@ -271,13 +253,7 @@ impl App {
     /// While the first tasks are prepared, or all of them are looked at.
     fn exam_wait<'a>(&'a self, sitting: &'a Sitting, words: &'a str) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let wheel = ring(
-            None,
-            [c.raised, c.hue.bar],
-            84.0,
-            8.0,
-            icon(Icon::Exam, c.accent, 30.0),
-        );
+        let wheel = ring(None, [c.line, c.hue.bar], 32.0, 3.0, space());
         let mut card = column![wheel, strong(words, 20.0)]
             .spacing(20)
             .align_x(Center);
@@ -289,10 +265,7 @@ impl App {
                     .align_x(Center),
             );
         }
-        let card = container(card)
-            .padding(40)
-            .max_width(460)
-            .style(theme::card(c));
+        let card = container(card).padding(40).max_width(460);
         container(card).center(Fill).into()
     }
 
@@ -316,30 +289,25 @@ impl App {
         };
         let share = score.percent as f32 / 100.0;
         let shown = share * self.arrived() * 100.0;
-        let number = loud(format!("{shown:.0}%"), 40.0).color(sign.ink);
-        let gauge = ring(Some(share), [c.raised, sign.bar], 150.0, 14.0, number);
+        let number = loud(format!("{shown:.0}%"), 64.0).line_height(1.1);
         let mark = self.curriculum.exam(&sitting.exam);
         let mark = mark.map_or(String::new(), |e| format!("{}: {}%", w.needed, e.passing));
         let verdict = column![
-            gauge,
-            strong(words, 22.0).color(sign.ink),
+            strong(words, 20.0).color(sign.ink),
+            number,
+            meter(share, c.line, sign.bar, 4.0),
             small(mark, c.soft)
         ]
-        .spacing(GAP)
-        .align_x(Center);
-        let verdict = container(verdict)
-            .padding(WIDE)
-            .center_x(if size.width >= 1000.0 { 300 } else { 240 })
-            .height(Fill)
-            .style(theme::card(c));
+        .spacing(NEAR)
+        .width(if size.width >= 900.0 { 260 } else { 200 });
         let topics = section(c, w.by_topic, self.domains(&sitting.exam, &score.domains));
-        let head = row![verdict, topics].spacing(ROOM);
-        let mut tasks = column![].spacing(ROOM);
+        let head = row![verdict, topics].spacing(MARGIN + GAP);
+        let mut tasks = column![].spacing(NEAR);
         for work in &sitting.works {
             tasks = tasks.push(self.exam_task(work));
         }
         let tasks = section(c, w.by_task, tasks);
-        page(c, 1000.0, column![head, tasks].spacing(ROOM))
+        page(c, 940.0, column![head, tasks].spacing(MARGIN))
     }
 
     /// How one task of the exam went.
@@ -354,14 +322,14 @@ impl App {
         } else {
             work.picked.is_empty()
         };
-        let (mark, back, ink) = if share >= 1.0 {
-            (Icon::Check, good.wash, good.ink)
+        let (mark, ink) = if share >= 1.0 {
+            (Icon::Check, good.ink)
         } else if untouched {
-            (Icon::Untouched, c.raised, c.soft)
+            (Icon::Untouched, c.soft)
         } else if share > 0.0 {
-            (Icon::Begun, warn.wash, warn.ink)
+            (Icon::Begun, warn.ink)
         } else {
-            (Icon::Close, bad.wash, bad.ink)
+            (Icon::Close, bad.ink)
         };
         let mut name = column![strong(&work.reading.title, BODY)].width(Fill);
         if left_out {
@@ -371,14 +339,14 @@ impl App {
         }
         let open = Some(Message::Open(work.task.id.clone()));
         let line = row![
-            disc(back, 34.0, icon(mark, ink, 17.0)),
+            icon(mark, ink, 18.0),
             name,
             press(c, Look::Quiet, w.open, open),
         ]
         .spacing(GAP)
         .align_y(Center);
         let mut entry = column![line].spacing(GAP);
-        let under = padding::left(34.0 + GAP);
+        let under = padding::left(18.0 + GAP);
         if let Some(report) = work.report.as_ref().filter(|r| !r.passed() && !untouched) {
             entry = entry.push(container(self.report(work, report, false)).padding(under));
         }
@@ -412,7 +380,7 @@ impl App {
                     text(domain.title(self.language)).size(BODY).width(Fill),
                     strong(format!("{percent}%"), BODY).color(hue.ink)
                 ];
-                list = list.push(column![name, meter(share, c.raised, hue.bar, 8.0)].spacing(6));
+                list = list.push(column![name, meter(share, c.line, hue.bar, 3.0)].spacing(6));
             }
         }
         list.into()

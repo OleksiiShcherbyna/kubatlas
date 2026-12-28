@@ -57,9 +57,6 @@ pub struct Exam {
     pub id: String,
     /// The subject it belongs to.
     pub subject: String,
-    /// The drawing on its card.
-    #[serde(default)]
-    pub icon: String,
     /// `CKA`.
     pub short: String,
     /// The full name.
@@ -170,9 +167,7 @@ mod tests {
     fn the_official_weights_add_up() {
         let all = Curriculum::official();
         for subject in &all.subjects {
-            // As many covers have room in a row.
-            let exams = all.exams_of(&subject.id).count();
-            assert!((1..=5).contains(&exams), "{}: {exams}", subject.id);
+            assert!(all.exams_of(&subject.id).next().is_some(), "{}", subject.id);
         }
         for exam in &all.exams {
             let sum: u32 = exam.domains.iter().map(|d| d.weight).sum();

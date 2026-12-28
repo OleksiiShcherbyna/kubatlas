@@ -57,10 +57,8 @@ pub struct Code {
 pub struct Colors {
     /// Behind everything.
     pub ground: Color,
-    /// The soft hills at the lower edge of the window.
-    pub waves: [Color; 2],
-    /// Of a card.
-    pub panel: Color,
+    /// Of the pages at the left.
+    pub side: Color,
     /// A hollow in it: a track, a quiet button.
     pub raised: Color,
     pub hover: Color,
@@ -74,8 +72,6 @@ pub struct Colors {
     pub shadow: Color,
     /// The words on a filled button.
     pub on_accent: Color,
-    /// A quiet button on a cover.
-    pub glass: Color,
     /// The one colour of everything that can be pressed.
     pub hue: Hue,
     pub accent: Color,
@@ -84,116 +80,109 @@ pub struct Colors {
     pub bad: Color,
     /// The same in all strengths: good, warn and bad.
     pub signs: [Hue; 3],
-    /// One for each exam, in the order they are shown.
-    pub exams: [Hue; 5],
-    /// Their covers, from corner to corner.
-    pub covers: [[Color; 2]; 5],
+    pub chart: Sheet,
     pub code: Code,
 }
 
-const NIGHT: [Hue; 5] = [
-    hue(0x1b3a2b, 0x24803f, 0x47bd68, 0x8ce5a5),
-    hue(0x14393d, 0x0d7f7c, 0x35b5ad, 0x74dcd3),
-    hue(0x222f5a, 0x4169e8, 0x6d8eff, 0xa9bcff),
-    hue(0x33295a, 0x7852d6, 0x9d80ee, 0xc6b4ff),
-    hue(0x3b2e22, 0xa9590b, 0xe0913c, 0xf6be82),
-];
-
-const DAY: [Hue; 5] = [
-    hue(0xe2f4e4, 0x25793a, 0x35994c, 0x1b6030),
-    hue(0xdcf2f0, 0x0a6d6c, 0x12938e, 0x075a59),
-    hue(0xe4eaff, 0x2f55d4, 0x4a72f2, 0x2746b4),
-    hue(0xeee8fd, 0x6240bd, 0x8461e0, 0x5232a3),
-    hue(0xfbecdb, 0x9a4f08, 0xc96f15, 0x7f4006),
-];
+/// The colours of a printed sea chart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sheet {
+    pub paper: Color,
+    pub land: Color,
+    pub shallow: Color,
+    pub water: Color,
+    pub deep: Color,
+    /// The coast, the frame and the numbers of the depths.
+    pub coast: Color,
+    /// What is drawn into a chart by hand: the course, and where one is on it.
+    pub course: Color,
+}
 
 pub const DARK: Colors = Colors {
-    ground: hex(0x0f1518),
-    waves: [hex(0x14251f), hex(0x142230)],
-    panel: hex(0x182125),
-    raised: hex(0x263237),
-    hover: hex(0x1f2a2e),
-    line: hex(0x2d3a40),
-    mark: hex(0x6b7c84),
-    text: hex(0xf0f5f3),
-    soft: hex(0xbccac9),
-    faint: hex(0xa6b6b6),
-    shadow: veil(0x000000, 0.45),
+    ground: hex(0x14191c),
+    side: hex(0x0e1214),
+    raised: hex(0x252d32),
+    hover: hex(0x1c2327),
+    line: hex(0x2c353a),
+    mark: hex(0x6d7b83),
+    text: hex(0xe9eef0),
+    soft: hex(0xb9c4c9),
+    faint: hex(0xa3b0b6),
+    shadow: veil(0x000000, 0.5),
     on_accent: hex(0xffffff),
-    glass: veil(0xffffff, 0.12),
-    hue: NIGHT[0],
-    accent: NIGHT[0].ink,
-    good: hex(0x8ce5a5),
-    warn: hex(0xffcf70),
-    bad: hex(0xffaca2),
+    hue: hue(0x1b3442, 0x2a6d93, 0x4c9cc6, 0x92cbe9),
+    accent: hex(0x92cbe9),
+    good: hex(0x8ed6a4),
+    warn: hex(0xefc476),
+    bad: hex(0xffa99c),
     signs: [
-        NIGHT[0],
-        hue(0x3d3424, 0x946108, 0xf0b23c, 0xffcf70),
-        hue(0x452734, 0xc9403a, 0xf5776b, 0xffaca2),
+        hue(0x1c3527, 0x26794a, 0x4bb474, 0x8ed6a4),
+        hue(0x3a3120, 0x8a5c0c, 0xd9a03f, 0xefc476),
+        hue(0x43262a, 0xb83e35, 0xe87366, 0xffa99c),
     ],
-    exams: NIGHT,
-    covers: [
-        [hex(0x1d3f68), hex(0x1f5c3c)],
-        [hex(0x0f4a55), hex(0x1b5d48)],
-        [hex(0x2b3a80), hex(0x1c5074)],
-        [hex(0x40307c), hex(0x5c3265)],
-        [hex(0x583a16), hex(0x634a1e)],
-    ],
+    chart: Sheet {
+        paper: hex(0x14191c),
+        land: hex(0x3b3a2c),
+        shallow: hex(0x24495a),
+        water: hex(0x1b3543),
+        deep: hex(0x15262f),
+        coast: hex(0x9fb4bd),
+        course: hex(0xf06aa8),
+    },
     code: Code {
-        back: hex(0x10181b),
-        plain: hex(0xe3ecea),
-        command: hex(0x8fc0ff),
-        word: hex(0xd3a8ff),
-        flag: hex(0xffc777),
-        text: hex(0x9ee6a8),
-        value: hex(0xff9f8f),
-        note: hex(0x97a8a9),
-        sign: hex(0x9eb0b1),
+        back: hex(0x0e1214),
+        plain: hex(0xe3eaec),
+        command: hex(0x92cbe9),
+        word: hex(0xd0b0f5),
+        flag: hex(0xefc476),
+        text: hex(0x9edcac),
+        value: hex(0xffa494),
+        note: hex(0x98a6ad),
+        sign: hex(0xa0adb4),
     },
 };
 
 pub const LIGHT: Colors = Colors {
-    ground: hex(0xf3f4fa),
-    waves: [hex(0xe0f1e3), hex(0xe2eafb)],
-    panel: hex(0xffffff),
-    raised: hex(0xebedf4),
-    hover: hex(0xf4f6fa),
-    line: hex(0xe2e5ee),
-    mark: hex(0x8f98ab),
-    text: hex(0x14202b),
-    soft: hex(0x434e5e),
-    faint: hex(0x535e6e),
-    shadow: veil(0x2b3a5e, 0.15),
+    ground: hex(0xfdfdfb),
+    side: hex(0xf0f2f1),
+    raised: hex(0xe6eaea),
+    hover: hex(0xf3f5f4),
+    line: hex(0xd9dedd),
+    mark: hex(0x85929a),
+    text: hex(0x17232a),
+    soft: hex(0x44525a),
+    faint: hex(0x55626a),
+    shadow: veil(0x17232a, 0.18),
     on_accent: hex(0xffffff),
-    glass: veil(0xffffff, 0.72),
-    hue: DAY[0],
-    accent: DAY[0].ink,
-    good: hex(0x1b6030),
-    warn: hex(0x7a4b00),
-    bad: hex(0xa3251f),
+    hue: hue(0xdcebf3, 0x1b5a7c, 0x2c7ba5, 0x174f6e),
+    accent: hex(0x174f6e),
+    good: hex(0x1d6138),
+    warn: hex(0x774a00),
+    bad: hex(0x9f2a20),
     signs: [
-        DAY[0],
-        hue(0xfdf0d3, 0x8a5700, 0xc97f00, 0x7a4b00),
-        hue(0xfde8e5, 0xbd332b, 0xe2564c, 0xa3251f),
+        hue(0xdff0e4, 0x237245, 0x2f9058, 0x1d6138),
+        hue(0xf8ecd0, 0x875600, 0xb87a10, 0x774a00),
+        hue(0xf9e4e0, 0xb23a2e, 0xd4574a, 0x9f2a20),
     ],
-    exams: DAY,
-    covers: [
-        [hex(0xb0cffc), hex(0xcbf0c6)],
-        [hex(0xa9e4e6), hex(0xcff2d6)],
-        [hex(0xbccaff), hex(0xc9e8ff)],
-        [hex(0xd5c9ff), hex(0xf5d8f3)],
-        [hex(0xffdcae), hex(0xffedcb)],
-    ],
+    chart: Sheet {
+        paper: hex(0xfdfdfb),
+        land: hex(0xf1e4bd),
+        shallow: hex(0xa9d0e4),
+        water: hex(0xcfe5ef),
+        deep: hex(0xeef6f9),
+        coast: hex(0x33454f),
+        course: hex(0xb51767),
+    },
     code: Code {
-        back: hex(0xf4f6fb),
-        plain: hex(0x1b2733),
-        command: hex(0x2146c7),
-        word: hex(0x7a2fb5),
-        flag: hex(0x9a4a00),
-        text: hex(0x0d6b45),
-        value: hex(0xb3283f),
-        note: hex(0x5a6575),
-        sign: hex(0x586374),
+        back: hex(0xf3f5f4),
+        plain: hex(0x1c2930),
+        command: hex(0x174f8e),
+        word: hex(0x74309c),
+        flag: hex(0x8f4a00),
+        text: hex(0x17663d),
+        value: hex(0xa82c3a),
+        note: hex(0x596770),
+        sign: hex(0x57656d),
     },
 };
 
@@ -215,10 +204,9 @@ pub const BODY: f32 = 15.0;
 pub const LARGE: f32 = 18.0;
 pub const TITLE: f32 = 28.0;
 
-/// The corners of a field, a button and a card. Small things are round altogether.
-pub const RADIUS: f32 = 12.0;
-pub const CARD: f32 = 20.0;
-pub const ROUND: f32 = 99.0;
+/// The corners of a button and of a card.
+pub const RADIUS: f32 = 6.0;
+pub const CARD: f32 = 6.0;
 
 /// Every distance is one of these.
 pub const TIGHT: f32 = 4.0;
@@ -272,16 +260,10 @@ pub fn plain(back: Color) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-/// A card: it lies on the ground, with a shadow by day and by being lighter at night.
+/// A card: only its edge.
 pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: Some(c.panel.into()),
-        border: border::rounded(CARD),
-        shadow: Shadow {
-            color: c.shadow.scale_alpha(0.45),
-            offset: Vector::new(0.0, 2.0),
-            blur_radius: 12.0,
-        },
+        border: border::rounded(CARD).width(1).color(c.line),
         ..container::Style::default()
     }
 }
@@ -289,7 +271,7 @@ pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
 /// A card above everything else.
 pub fn afloat(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: Some(c.panel.into()),
+        background: Some(c.ground.into()),
         border: border::rounded(RADIUS + 2.0).width(1).color(c.line),
         shadow: Shadow {
             color: c.shadow,
@@ -297,20 +279,6 @@ pub fn afloat(c: Colors) -> impl Fn(&Theme) -> container::Style {
             blur_radius: 32.0,
         },
         ..container::Style::default()
-    }
-}
-
-/// The cover of an exam: its two colours from corner to corner.
-pub fn cover([from, to]: [Color; 2]) -> impl Fn(&Theme) -> container::Style {
-    move |_| {
-        let slope = iced::gradient::Linear::new(iced::Degrees(115.0))
-            .add_stop(0.0, from)
-            .add_stop(1.0, to);
-        container::Style {
-            background: Some(slope.into()),
-            border: border::rounded(CARD),
-            ..container::Style::default()
-        }
     }
 }
 
@@ -325,7 +293,7 @@ pub fn field(back: Color, round: f32) -> impl Fn(&Theme) -> container::Style {
 
 /// The common ground of several of which one is chosen.
 pub fn track(c: Colors) -> impl Fn(&Theme) -> container::Style {
-    field(c.raised, ROUND)
+    field(c.raised, RADIUS)
 }
 
 /// A field to write in.
@@ -337,8 +305,8 @@ pub fn entry(c: Colors) -> impl Fn(&Theme, text_input::Status) -> text_input::St
             _ => c.line,
         };
         text_input::Style {
-            background: c.panel.into(),
-            border: border::rounded(ROUND).width(1).color(edge),
+            background: c.ground.into(),
+            border: border::rounded(RADIUS).width(1).color(edge),
             icon: c.faint,
             placeholder: c.faint,
             value: c.text,
@@ -369,24 +337,16 @@ pub enum Look {
     Primary,
     /// Anything else.
     Plain,
-    /// Something else to do on a cover.
-    Glass,
     /// Nothing but its text until the pointer is on it.
     Quiet,
     /// The chosen one of several, in a [`crate::smooth::choice`].
     Chosen,
-    /// The same on a pill in the colour of the accent.
-    Lit,
     /// Only words: one of several that are not chosen.
     Word,
-    /// The line of a list to go on with.
-    Next,
     /// What cannot be undone.
     Danger,
     /// Only words, in the colour of the accent.
     Link,
-    /// A card that can be pressed.
-    Card,
     /// An answer to a question.
     Answer,
     /// An answer that was picked.
@@ -403,38 +363,27 @@ pub struct Paint {
     pub back: Color,
     pub text: Color,
     pub edge: Color,
-    /// How far it is above what lies under it, from 0 to 1.
-    pub lift: f32,
 }
 
 pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
     let none = Color::TRANSPARENT;
     let [good, _, bad] = c.signs;
     let near = over || down;
-    let lift = match (look, on && over && !down) {
-        (Look::Primary | Look::Card, true) => 1.0,
-        (Look::Answer | Look::Danger, true) => 0.5,
-        _ => 0.0,
-    };
     let (back, text, edge) = match look {
         Look::Primary if !on => (c.raised, c.faint, none),
         Look::Primary if near => (mix(c.hue.fill, Color::BLACK, 0.14), c.on_accent, none),
         Look::Primary => (c.hue.fill, c.on_accent, none),
-        Look::Glass if near => (with_alpha(c.glass, c.glass.a * 1.35), c.text, none),
-        Look::Glass => (c.glass, c.text, none),
         Look::Right => (good.wash, c.text, good.bar),
         Look::Wrong => (bad.wash, c.text, bad.bar),
-        Look::Picked => (c.exams[2].wash, c.text, c.exams[2].bar),
-        Look::Card => (c.panel, c.text, none),
-        Look::Answer if !on => (c.panel, c.faint, c.line),
+        Look::Picked => (c.hue.wash, c.text, c.hue.bar),
+        Look::Answer if !on => (c.ground, c.faint, c.line),
         Look::Answer if near => (c.hover, c.text, c.hue.bar),
-        Look::Answer => (c.panel, c.text, c.line),
+        Look::Answer => (c.ground, c.text, c.line),
         Look::Plain if !on => (c.raised, c.faint, none),
-        Look::Plain if near => (c.line, c.text, none),
-        Look::Plain => (c.raised, c.text, none),
+        Look::Plain if near => (c.raised, c.text, c.mark),
+        Look::Plain => (none, c.text, c.mark),
         // The mark of the chosen one is drawn by what holds them all.
         Look::Chosen => (none, c.text, none),
-        Look::Lit => (none, c.on_accent, none),
         Look::Word if near => (none, c.text, none),
         Look::Word => (none, c.soft, none),
         Look::Danger if !on => (c.raised, c.faint, none),
@@ -442,18 +391,11 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
         Look::Danger => (bad.wash, bad.ink, none),
         Look::Link if over => (none, c.text, none),
         Look::Link => (none, c.accent, none),
-        Look::Next if near => (c.raised, c.text, none),
-        Look::Next => (c.hue.wash, c.text, none),
         Look::Quiet if !on => (none, c.faint, none),
         Look::Quiet if near => (c.hover, c.text, none),
         Look::Quiet => (none, c.soft, none),
     };
-    Paint {
-        back,
-        text,
-        edge,
-        lift,
-    }
+    Paint { back, text, edge }
 }
 
 /// A scrollbar that is seen but does not ask for attention.
@@ -493,9 +435,8 @@ mod tests {
     fn every_text_can_be_read() {
         for c in [DARK, LIGHT] {
             let words = [c.text, c.soft, c.faint, c.accent];
-            let [low, high] = c.waves;
-            let grounds = [c.ground, c.panel, c.raised, c.hover, low, high];
-            let all = c.signs.into_iter().chain(c.exams);
+            let grounds = [c.ground, c.side, c.raised, c.hover];
+            let all = c.signs.into_iter().chain([c.hue]);
             for back in grounds.into_iter().chain(all.clone().map(|h| h.wash)) {
                 let inks = all.clone().map(|h| h.ink);
                 for text in words.into_iter().chain(inks) {
@@ -505,18 +446,11 @@ mod tests {
             }
             for hue in all {
                 assert!(contrast(c.on_accent, hue.fill) >= 4.5, "{hue:?}");
-                assert!(contrast(hue.bar, c.panel) >= 2.9, "{hue:?}");
+                assert!(contrast(hue.bar, c.ground) >= 2.9, "{hue:?}");
             }
         }
         for c in [DARK, LIGHT] {
-            for (colors, hue) in c.covers.into_iter().zip(c.exams) {
-                for back in colors {
-                    for text in [c.text, c.soft, hue.ink] {
-                        let got = contrast(text, back);
-                        assert!(got >= 4.5, "{text:?} on {back:?}: {got}");
-                    }
-                }
-            }
+            assert!(contrast(c.chart.course, c.chart.paper) >= 4.5);
         }
         assert!(contrast(DARK.text, TERMINAL) >= 9.0);
         for k in [DARK.code, LIGHT.code] {

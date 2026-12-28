@@ -255,9 +255,10 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
 
-        with_a_language(&mut app);
         app.page = Page::Practice;
         app.exam = "cka".into();
+        page(&mut app, &name("underway"));
+        with_a_language(&mut app);
         page(&mut app, &name("subjects"));
         app.exam = "rust-basics".into();
         page(&mut app, &name("language"));
@@ -434,7 +435,6 @@ fn with_a_language(app: &mut App) {
     exam.subject = "rust".into();
     exam.short = "Basics".into();
     exam.name = "The first steps in Rust".into();
-    exam.icon = "code".into();
     exam.version = Some("1.95".into());
     app.curriculum.exams.push(exam);
 }
@@ -443,18 +443,18 @@ fn with_a_language(app: &mut App) {
 #[test]
 fn another_subject_has_its_own_exams() {
     let mut app = fresh();
-    assert!(!found(&app, "Rust"), "with one there is nothing to choose");
+    assert!(!found(&app, "Rust"));
     with_a_language(&mut app);
-    assert!(found(&app, "Kubernetes") && found(&app, "Cluster"));
-    assert!(!found(&app, "Basics"));
-    let go = click(&app, "Rust");
+    assert!(found(&app, "Rust") && found(&app, "Cluster"));
+    let go = click(&app, "Basics");
     drop(app.update(go));
-    assert!(found(&app, "Basics") && !found(&app, "CKA"));
+    assert_eq!(app.exam, "rust-basics");
     assert!(!found(&app, "Cluster"), "it needs none");
     drop(app.update(Message::Go(Page::ExamIntro)));
-    let back = click(&app, "Kubernetes");
+    let back = click(&app, "CKS");
     drop(app.update(back));
-    assert_eq!((app.page, app.exam.as_str()), (Page::ExamIntro, "cka"));
+    assert_eq!((app.page, app.exam.as_str()), (Page::ExamIntro, "cks"));
+    assert!(found(&app, "Cluster"));
 }
 
 /// Start works however far the cluster is, and says what comes first.

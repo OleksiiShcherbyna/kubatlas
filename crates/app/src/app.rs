@@ -362,8 +362,6 @@ pub struct App {
     pub way: Vector,
     /// Not the page comes, only a part of it.
     pub within: bool,
-    /// How far the cover of each exam was open when another one was chosen, from 0 to 1.
-    pub covers: Vec<f32>,
     pub filter: Filter,
     /// The part of the exam that is shown alone.
     pub part: Option<String>,
@@ -631,7 +629,6 @@ impl App {
                 .go(true, now),
             way: BELOW,
             within: false,
-            covers: Vec::new(),
             filter: Filter::All,
             part: None,
             tips: Vec::new(),
@@ -715,7 +712,6 @@ impl App {
         let now = Instant::now();
         self.way = way;
         self.within = false;
-        self.covers.clear();
         self.frame = now;
         self.arrival = Animation::new(self.progress.settings.calm)
             .duration(Duration::from_millis(280))
@@ -727,18 +723,6 @@ impl App {
     fn arrive_within(&mut self, way: Vector) {
         self.arrive(way);
         self.within = true;
-    }
-
-    /// How far the cover of this exam is open, from 0 to 1.
-    pub fn open_cover_of(&self, place: usize) -> f32 {
-        let exam = self.curriculum.exams.get(place);
-        let to = if exam.is_some_and(|e| e.id == self.exam) {
-            1.0
-        } else {
-            0.0
-        };
-        let from = self.covers.get(place).copied().unwrap_or(to);
-        from + (to - from) * self.arrival.interpolate(0.0, 1.0, self.frame)
     }
 
     fn go(&mut self, page: Page) {
@@ -808,14 +792,11 @@ impl App {
             Message::Exam(id) => {
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
-                let covers = (0..self.curriculum.exams.len()).map(|i| self.open_cover_of(i));
-                let covers = covers.collect();
                 self.exam = id;
                 self.part = None;
                 self.find.clear();
                 if self.page == Page::Practice {
                     self.arrive_within(way);
-                    self.covers = covers;
                     return to_the_top();
                 }
                 self.go(Page::Practice);
@@ -823,10 +804,7 @@ impl App {
             Message::ExamFor(id) => {
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
-                let covers = (0..self.curriculum.exams.len()).map(|i| self.open_cover_of(i));
-                let covers = covers.collect();
                 self.arrive_within(way);
-                self.covers = covers;
                 self.exam = id;
                 self.read_tips();
                 self.part = None;

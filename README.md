@@ -11,9 +11,9 @@
 
 <p align="center">
   <a href="https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/OleksiiShcherbyna/kubatlas/ci.yml?branch=main&style=flat-square&label=build"></a>
-  <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-3d68ee?style=flat-square&logo=kubernetes&logoColor=white">
-  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20browser%20inside-cc3d58?style=flat-square&logo=rust&logoColor=white">
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-0d7f7c?style=flat-square"></a>
+  <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-1b5a7c?style=flat-square&logo=kubernetes&logoColor=white">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20browser%20inside-b51767?style=flat-square&logo=rust&logoColor=white">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-237245?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -61,11 +61,13 @@ It does not compare your answer with a text. The Service has to answer, the netw
 
 Names and numbers change with every attempt, so you learn the idea and not the answer.
 
-## Five exams, every topic
+## A chart for every exam
 
 <p align="center">
-  <img src="docs/pictures/practice.png" width="940" alt="The five exams, the topics of the chosen one and its tasks">
+  <img src="docs/pictures/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
 </p>
+
+An atlas is a book of charts, and here each exam has one, with a coast of its own. The numbers are the topics, as far apart as their share of the points. The line is what you have already sailed. The dot shows where you are, and **Continue** takes you on from there.
 
 | | |
 |---|---|
@@ -93,7 +95,7 @@ Tasks are drawn by the official weights. The clock runs, and there are no hints.
   <img src="docs/pictures/sitting.png" width="940" alt="During the exam: the time that is left, the numbers of the tasks, a task and the terminal">
 </p>
 
-Afterwards you see your score by topic, and for every task what was missing.
+Afterwards you see your score by topic, and for every task what was missing. Tasks you did not get right come back later.
 
 <p align="center">
   <img src="docs/pictures/score.png" width="940" alt="The score of a practice exam">
@@ -127,7 +129,7 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 
 ## Yours
 
-English, Ukrainian and Russian, one click away in the top bar. Light and dark. Larger text, or less motion. Your progress stays on your computer. Kubatlas is written in Rust with no browser inside, and it draws only while something moves.
+English, Ukrainian and Russian. Light and dark. Both are one click away, at the lower left. Larger text, or less motion. Your progress stays on your computer. Kubatlas is written in Rust with no browser inside, and it draws only while something moves.
 
 <p align="center">
   <img src="docs/pictures/languages.png" width="940" alt="A task in Ukrainian">
@@ -186,9 +188,20 @@ The terminal is that of [Tessarum](https://github.com/OleksiiShcherbyna/tessarum
 
 </details>
 
-## Add a task
+## Add a task, or a whole subject
 
 A task is one TOML file. [Look at one](content/tasks/cka/cka-quiet-storefront.toml), change it, and run `kubatlas lint`, then `kubatlas verify` with its name. A good first step: correct a translation.
+
+Kubernetes is the first subject, and it need not stay the only one. In [curriculum.toml](content/curriculum.toml) a subject is three lines, and an exam or a course names the subject it belongs to:
+
+```toml
+[[subject]]
+id = "rust"
+name = "Rust"
+lab = "nothing"      # or "cluster"
+```
+
+Its courses then stand in the column at the left below Kubernetes, each with a chart, topics, questions, a timed exam and repetition. What is good to know before the exam goes into [content/tips](content/tips), in three languages. Nothing in the program has to change for that as long as the subject has questions, or tasks that run in the cluster. Tasks in another kind of workshop, a compiler for example, need that workshop written first.
 
 ## Thanks
 

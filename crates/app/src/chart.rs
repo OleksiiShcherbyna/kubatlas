@@ -1,0 +1,562 @@
+//! The sea chart of an exam: a coast of its own, depths, and the course through the topics. As
+//! much of the course is sailed as there are tasks solved.
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+
+use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke, Text};
+use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
+
+use crate::theme::{self, Sheet};
+
+/// How far the points are apart at which the height is known.
+const STEP: f32 = 9.0;
+/// The frame around the chart.
+const EDGE: f32 = 9.0;
+/// From here up it is land, and from there up the water is shallow.
+const LAND: f32 = 0.60;
+const SHALLOWS: [f32; 2] = [0.53, 0.44];
+
+pub struct Chart {
+    /// Each exam has another coast.
+    pub name: String,
+    pub ink: Sheet,
+    /// The topics: the share of the points in percent, and whether everything there is solved.
+    pub stops: Vec<(u32, bool)>,
+    /// How much is solved, from 0 to 1.
+    pub share: f32,
+    /// From 0 to 1 while the page comes: the course is drawn.
+    pub t: f32,
+}
+
+/// What does not change while the window keeps its size.
+struct Sea {
+    land: Vec<Vec<Point>>,
+    shallows: [Vec<Vec<Point>>; 2],
+    depths: Vec<(Point, u32)>,
+    course: Vec<Point>,
+    rose: Option<Point>,
+}
+
+#[derive(Default)]
+pub struct ChartState {
+    paper: canvas::Cache,
+    ink: Cell<Option<Sheet>>,
+    sea: RefCell<Option<(String, Size, Sea)>>,
+}
+
+/// The same number for the same place, between 0 and 1.
+fn chance(seed: u32, x: i32, y: i32) -> f32 {
+    let mut h = seed ^ (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+    (h ^ (h >> 15)) as f32 / u32::MAX as f32
+}
+
+fn noise(seed: u32, x: f32, y: f32) -> f32 {
+    let (left, top) = (x.floor(), y.floor());
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (u, v) = (ease(x - left), ease(y - top));
+    let at = |dx, dy| chance(seed, left as i32 + dx, top as i32 + dy);
+    let upper = at(0, 0) + (at(1, 0) - at(0, 0)) * u;
+    let lower = at(0, 1) + (at(1, 1) - at(0, 1)) * u;
+    upper + (lower - upper) * v
+}
+
+/// How high the ground is, from 0 to 1. The coasts lie above and below, the sea between them.
+fn height(seed: u32, at: Point, tall: f32) -> f32 {
+    let (mut sum, mut weight, mut wave) = (0.0, 0.5, 130.0);
+    for octave in 0..4 {
+        sum += noise(seed + octave, at.x / wave, at.y / wave) * weight;
+        weight *= 0.5;
+        wave *= 0.48;
+    }
+    let shore = (at.y / tall - 0.5).abs() * 2.0;
+    sum * 0.92 + shore * shore * 0.24 - 0.02
+}
+
+/// The heights at all points of the net.
+struct Net {
+    wide: usize,
+    tall: usize,
+    all: Vec<f32>,
+}
+
+impl Net {
+    fn at(&self, x: usize, y: usize) -> f32 {
+        self.all[y * self.wide + x]
+    }
+
+    /// The lines along which the ground has this height, each of them closed.
+    fn lines(&self, level: f32, size: Size) -> Vec<Vec<Point>> {
+        // A side between two points of the net: where it begins, and whether it goes down.
+        type Side = (usize, usize, bool);
+        // Around the net everything is deep, so that every line closes.
+        let deep = |x: usize, y: usize| {
+            let inside = (1..=self.wide).contains(&x) && (1..=self.tall).contains(&y);
+            if inside { self.at(x - 1, y - 1) } else { 0.0 }
+        };
+        let mut next: BTreeMap<Side, Side> = BTreeMap::new();
+        for y in 0..=self.tall {
+            for x in 0..=self.wide {
+                let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
+                let kind = corners
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (x, y))| deep(*x, *y) > level)
+                    .fold(0, |sum, (i, _)| sum | 1 << i);
+                let top = (x, y, false);
+                let right = (x + 1, y, true);
+                let bottom = (x, y + 1, false);
+                let left = (x, y, true);
+                let ways: &[(Side, Side)] = match kind {
+                    1 => &[(top, left)],
+                    2 => &[(right, top)],
+                    3 => &[(right, left)],
+                    4 => &[(bottom, right)],
+                    5 => &[(top, left), (bottom, right)],
+                    6 => &[(bottom, top)],
+                    7 => &[(bottom, left)],
+                    8 => &[(left, bottom)],
+                    9 => &[(top, bottom)],
+                    10 => &[(right, top), (left, bottom)],
+                    11 => &[(right, bottom)],
+                    12 => &[(left, right)],
+                    13 => &[(top, right)],
+                    14 => &[(left, top)],
+                    _ => &[],
+                };
+                next.extend(ways.iter().copied());
+            }
+        }
+        let place = |(x, y, down): Side| {
+            let (from, to) = (
+                deep(x, y),
+                if down { deep(x, y + 1) } else { deep(x + 1, y) },
+            );
+            let t = ((level - from) / (to - from)).clamp(0.0, 1.0);
+            let (x, y) = (x as f32 - 1.0, y as f32 - 1.0);
+            let (x, y) = if down { (x, y + t) } else { (x + t, y) };
+            Point::new(
+                (x * STEP).clamp(0.0, size.width),
+                (y * STEP).clamp(0.0, size.height),
+            )
+        };
+        let mut lines = Vec::new();
+        while let Some((first, mut side)) = next.pop_first() {
+            let mut line = vec![place(first)];
+            while side != first {
+                line.push(place(side));
+                let Some(onward) = next.remove(&side) else {
+                    break;
+                };
+                side = onward;
+            }
+            // A rock of one point is only dirt.
+            if line.len() > 7 {
+                lines.push(line);
+            }
+        }
+        lines
+    }
+
+    fn near(&self, at: Point) -> f32 {
+        let x = ((at.x / STEP).round() as usize).min(self.wide - 1);
+        let y = ((at.y / STEP).round() as usize).min(self.tall - 1);
+        self.at(x, y)
+    }
+
+    /// Where land bars the course there is a strait.
+    fn clear(&mut self, course: &[Point]) {
+        for (i, high) in self.all.iter_mut().enumerate() {
+            let (x, y) = ((i % self.wide) as f32, (i / self.wide) as f32);
+            let at = Point::new(x * STEP, y * STEP);
+            let away = course.iter().map(|p| p.distance(at));
+            let away = away.fold(f32::MAX, f32::min);
+            *high = high.min(SHALLOWS[1] + (away / 40.0).powi(2) * 0.25);
+        }
+    }
+
+    /// From the left to the right edge through the deepest water.
+    fn course(&self, size: Size) -> Vec<Point> {
+        let price = |x: usize, y: usize| {
+            let high = (self.at(x, y) - 0.36).max(0.0) * 14.0;
+            let edge = (y as f32 / self.tall as f32 - 0.5).abs();
+            high * high + edge * 1.2 + 0.2
+        };
+        let mut sums = vec![(0..self.tall).map(|y| price(0, y)).collect::<Vec<f32>>()];
+        let mut from: Vec<Vec<usize>> = Vec::new();
+        for x in 1..self.wide {
+            let before = &sums[x - 1];
+            let (mut sum, mut came) = (Vec::new(), Vec::new());
+            for y in 0..self.tall {
+                let near = y.saturating_sub(1)..=(y + 1).min(self.tall - 1);
+                let turn = |other: usize| before[other] + if other == y { 0.0 } else { 0.35 };
+                let best = near
+                    .min_by(|a, b| turn(*a).total_cmp(&turn(*b)))
+                    .unwrap_or(y);
+                sum.push(turn(best) + price(x, y));
+                came.push(best);
+            }
+            sums.push(sum);
+            from.push(came);
+        }
+        let last = &sums[self.wide - 1];
+        let mut y = (0..self.tall)
+            .min_by(|a, b| last[*a].total_cmp(&last[*b]))
+            .unwrap_or(0);
+        let mut line = vec![y as f32];
+        for came in from.iter().rev() {
+            y = came[y];
+            line.push(y as f32);
+        }
+        line.reverse();
+        let points = (0..line.len()).map(|i| {
+            let part = &line[i.saturating_sub(5)..(i + 6).min(line.len())];
+            let y = part.iter().sum::<f32>() / part.len() as f32;
+            Point::new(i as f32 * STEP, y * STEP)
+        });
+        let margin = size.width * 0.045 + EDGE;
+        points
+            .filter(|p| (margin..=size.width - margin).contains(&p.x))
+            .collect()
+    }
+}
+
+impl Sea {
+    fn of(name: &str, size: Size) -> Self {
+        let seed = name.bytes().fold(0x811c_9dc5_u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        });
+        let wide = (size.width / STEP).ceil() as usize + 1;
+        let tall = (size.height / STEP).ceil() as usize + 1;
+        let points = (0..tall).flat_map(|y| (0..wide).map(move |x| (x, y)));
+        let all = points.map(|(x, y)| {
+            height(
+                seed,
+                Point::new(x as f32 * STEP, y as f32 * STEP),
+                size.height,
+            )
+        });
+        let mut net = Net {
+            wide,
+            tall,
+            all: all.collect(),
+        };
+        let course = net.course(size);
+        net.clear(&course);
+        let clear = |at: Point, by: f32| course.iter().all(|p| p.distance(at) > by);
+        let mut depths = Vec::new();
+        let mut rose = None;
+        let (columns, rows) = ((size.width / 46.0) as i32, (size.height / 30.0) as i32);
+        for y in 0..rows {
+            for x in 0..columns {
+                let at = Point::new(
+                    (x as f32 + 0.2 + 0.6 * chance(seed, x, y + 900)) * 46.0,
+                    (y as f32 + 0.2 + 0.6 * chance(seed, x + 900, y)) * 30.0,
+                );
+                let inside = Rectangle::new(
+                    Point::new(26.0, 22.0),
+                    Size::new(size.width - 52.0, size.height - 44.0),
+                );
+                let deep = net.near(at);
+                if inside.contains(at) && deep < LAND - 0.03 && clear(at, 20.0) {
+                    depths.push((at, 2 + ((LAND - deep) * 150.0) as u32));
+                }
+            }
+        }
+        // The rose stands where there is the most water around it.
+        if size.height > 150.0 {
+            let mut best = 0.0;
+            for i in 0..40 {
+                let at = Point::new(size.width * (0.1 + 0.02 * i as f32), size.height - 52.0);
+                for at in [at, Point::new(at.x, 52.0)] {
+                    let away = course.iter().map(|p| p.distance(at)).fold(80.0, f32::min);
+                    let score = away / 80.0 + (LAND - net.near(at));
+                    if away > 44.0 && score > best {
+                        (best, rose) = (score, Some(at));
+                    }
+                }
+            }
+        }
+        if let Some(rose) = rose {
+            depths.retain(|(at, _)| at.distance(rose) > 50.0);
+        }
+        Self {
+            land: net.lines(LAND, size),
+            shallows: SHALLOWS.map(|level| net.lines(level, size)),
+            depths,
+            course,
+            rose,
+        }
+    }
+
+    fn draw(&self, frame: &mut Frame, ink: Sheet) {
+        let size = frame.size();
+        frame.fill_rectangle(Point::ORIGIN, size, ink.deep);
+        // Deep water first, and the land over all of it.
+        for (lines, tone) in [
+            (&self.shallows[1], ink.water),
+            (&self.shallows[0], ink.shallow),
+        ] {
+            frame.fill(&smooth(lines), filled(tone));
+            frame.stroke(&smooth(lines), line(ink.coast.scale_alpha(0.28), 0.8));
+        }
+        let land = smooth(&self.land);
+        frame.fill(&land, filled(ink.land));
+        frame.stroke(&land, line(ink.coast, 1.2));
+        let grid = line(ink.coast.scale_alpha(0.14), 1.0);
+        for i in 1..(size.width / 120.0) as i32 + 1 {
+            let x = i as f32 * 120.0;
+            frame.stroke(
+                &Path::line(Point::new(x, 0.0), Point::new(x, size.height)),
+                grid,
+            );
+        }
+        for i in 1..(size.height / 80.0) as i32 + 1 {
+            let y = i as f32 * 80.0;
+            frame.stroke(
+                &Path::line(Point::new(0.0, y), Point::new(size.width, y)),
+                grid,
+            );
+        }
+        for (at, depth) in &self.depths {
+            frame.fill_text(words(
+                depth.to_string(),
+                *at,
+                10.0,
+                ink.coast.scale_alpha(0.62),
+            ));
+        }
+        if let Some(middle) = self.rose {
+            rose(frame, middle, ink);
+        }
+        border(frame, size, ink);
+    }
+}
+
+fn filled(color: Color) -> canvas::Fill {
+    canvas::Fill {
+        style: canvas::Style::Solid(color),
+        rule: canvas::fill::Rule::EvenOdd,
+    }
+}
+
+fn line(color: Color, width: f32) -> Stroke<'static> {
+    Stroke::default().with_color(color).with_width(width)
+}
+
+fn words(content: String, position: Point, size: f32, color: Color) -> Text {
+    Text {
+        content,
+        position,
+        color,
+        size: size.into(),
+        font: theme::TEXT,
+        align_x: iced::alignment::Horizontal::Center.into(),
+        align_y: iced::alignment::Vertical::Center,
+        ..Text::default()
+    }
+}
+
+/// Closed lines, round at their corners.
+fn smooth(lines: &[Vec<Point>]) -> Path {
+    let middle = |a: Point, b: Point| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    Path::new(|p| {
+        for line in lines {
+            let count = line.len();
+            p.move_to(middle(line[count - 1], line[0]));
+            for i in 0..count {
+                p.quadratic_curve_to(line[i], middle(line[i], line[(i + 1) % count]));
+            }
+            p.close();
+        }
+    })
+}
+
+/// The frame of a chart: a scale of light and dark parts between two lines.
+fn border(frame: &mut Frame, size: Size, ink: Sheet) {
+    let (w, h) = (size.width, size.height);
+    for (x, y, wide, tall) in [
+        (0.0, 0.0, w, EDGE),
+        (0.0, h - EDGE, w, EDGE),
+        (0.0, 0.0, EDGE, h),
+        (w - EDGE, 0.0, EDGE, h),
+    ] {
+        frame.fill_rectangle(Point::new(x, y), Size::new(wide, tall), ink.paper);
+    }
+    let part = 30.0;
+    let (from, thick) = (3.0, 3.0);
+    let along = |long: f32| {
+        let count = ((long - 2.0 * EDGE) / part).round().max(1.0);
+        let part = (long - 2.0 * EDGE) / count;
+        (0..count as i32)
+            .step_by(2)
+            .map(move |i| (EDGE + i as f32 * part, part))
+    };
+    for (x, part) in along(w) {
+        for y in [from, h - from - thick] {
+            frame.fill_rectangle(Point::new(x, y), Size::new(part, thick), ink.coast);
+        }
+    }
+    for (y, part) in along(h) {
+        for x in [from, w - from - thick] {
+            frame.fill_rectangle(Point::new(x, y), Size::new(thick, part), ink.coast);
+        }
+    }
+    for by in [0.5, EDGE] {
+        let inner = Size::new(w - 2.0 * by, h - 2.0 * by);
+        frame.stroke_rectangle(Point::new(by, by), inner, line(ink.coast, 1.0));
+    }
+}
+
+/// The compass rose, as charts print it: a ring of degrees and a needle to the north.
+fn rose(frame: &mut Frame, middle: Point, ink: Sheet) {
+    let tone = ink.course.scale_alpha(0.75);
+    let at = |degrees: f32, by: f32| {
+        let a = (degrees - 90.0).to_radians();
+        middle + Vector::new(a.cos() * by, a.sin() * by)
+    };
+    for by in [35.0, 24.0] {
+        frame.stroke(&Path::circle(middle, by), line(tone, 0.8));
+    }
+    for i in 0..36 {
+        let long = if i % 9 == 0 {
+            9.0
+        } else if i % 3 == 0 {
+            6.0
+        } else {
+            3.5
+        };
+        let degrees = i as f32 * 10.0;
+        let mark = Path::line(at(degrees, 35.0), at(degrees, 35.0 - long));
+        frame.stroke(&mark, line(tone, 0.9));
+    }
+    let needle = Path::new(|p| {
+        p.move_to(at(0.0, 31.0));
+        p.line_to(at(150.0, 5.0));
+        p.line_to(at(210.0, 5.0));
+        p.close();
+    });
+    frame.fill(&needle, tone);
+    frame.stroke(&Path::line(middle, at(180.0, 20.0)), line(tone, 0.9));
+}
+
+impl<Message> canvas::Program<Message> for Chart {
+    type State = ChartState;
+
+    fn draw(
+        &self,
+        state: &ChartState,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let size = bounds.size();
+        if size.width < 60.0 || size.height < 60.0 {
+            return Vec::new();
+        }
+        let mut kept = state.sea.borrow_mut();
+        let known = |(name, of, _): &(String, Size, Sea)| *name == self.name && *of == size;
+        if !kept.as_ref().is_some_and(known) {
+            *kept = Some((self.name.clone(), size, Sea::of(&self.name, size)));
+            state.paper.clear();
+        }
+        if state.ink.replace(Some(self.ink)) != Some(self.ink) {
+            state.paper.clear();
+        }
+        let Some((_, _, sea)) = kept.as_ref() else {
+            return Vec::new();
+        };
+        let paper = state
+            .paper
+            .draw(renderer, size, |frame| sea.draw(frame, self.ink));
+
+        let mut frame = Frame::new(renderer, size);
+        let course = &sea.course;
+        let last = course.len().saturating_sub(1);
+        let upto = |share: f32| ((last as f32 * share).round() as usize).min(last);
+        let way = |from: usize, to: usize| {
+            Path::new(|p| {
+                for (i, at) in course[from..=to].iter().enumerate() {
+                    if i == 0 {
+                        p.move_to(*at);
+                    } else {
+                        p.line_to(*at);
+                    }
+                }
+            })
+        };
+        if course.is_empty() {
+            return vec![paper];
+        }
+        let (here, seen) = (upto(self.share * self.t), upto(self.t));
+        if seen > here {
+            let dashes = Stroke {
+                line_dash: LineDash {
+                    segments: &[7.0, 5.0],
+                    offset: 0,
+                },
+                ..line(self.ink.course, 1.4)
+            };
+            frame.stroke(&way(here, seen), dashes);
+        }
+        if here > 0 {
+            frame.stroke(&way(0, here), line(self.ink.course, 2.6));
+        }
+        // A harbour for each topic, at the end of its share of the points.
+        let whole = self.stops.iter().map(|s| s.0).sum::<u32>().max(1) as f32;
+        let mut sum = 0.0;
+        for (i, (weight, done)) in self.stops.iter().enumerate() {
+            sum += *weight as f32 / whole;
+            let place = upto(sum);
+            if place > seen {
+                break;
+            }
+            let at = course[place];
+            let ring = Path::circle(at, 9.0);
+            let (back, text) = if *done {
+                (self.ink.course, self.ink.paper)
+            } else {
+                (self.ink.paper, self.ink.course)
+            };
+            frame.fill(&ring, back);
+            frame.stroke(&ring, line(self.ink.course, 1.4));
+            let number = Text {
+                font: theme::STRONG,
+                ..words((i + 1).to_string(), at, 11.0, text)
+            };
+            frame.fill_text(number);
+        }
+        let ship = course[here];
+        frame.fill(&Path::circle(ship, 5.0), self.ink.course);
+        frame.stroke(&Path::circle(ship, 8.5), line(self.ink.course, 1.2));
+        vec![paper, frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the exam and the size, there is water to sail on and land to look at.
+    #[test]
+    fn the_course_stays_on_the_water() {
+        for name in ["cka", "ckad", "cks", "kcna", "kcsa", "rust-basics"] {
+            for size in [Size::new(420.0, 168.0), Size::new(1100.0, 236.0)] {
+                let sea = Sea::of(name, size);
+                assert!(!sea.land.is_empty(), "{name} {size:?}");
+                assert!(sea.course.len() > 30, "{name} {size:?}");
+                assert_eq!(sea.course, Sea::of(name, size).course);
+                for line in &sea.land {
+                    let near = |p: &Point| sea.course.iter().any(|q| q.distance(*p) < 16.0);
+                    assert!(
+                        !line.iter().any(near),
+                        "{name} {size:?}: land on the course"
+                    );
+                }
+            }
+        }
+    }
+}

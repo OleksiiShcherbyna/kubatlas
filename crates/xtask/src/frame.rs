@@ -1,5 +1,5 @@
 //! Pictures of the pages for the README: a window with round corners and a soft shadow on a
-//! ground of the colours of the program. The picture itself has round corners too.
+//! ground like a sea chart. The picture itself has round corners too.
 
 use std::path::Path;
 
@@ -23,43 +23,36 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// A slope from blue to green with glows and waves on it.
+/// The sea as a chart prints it: flat tones, one for each depth, with a thin line between them.
 fn ground(width: u32, height: u32) -> RgbaImage {
-    // From where, to where; the glows: left above, right above, right below, left below.
-    let from = [112.0, 158.0, 240.0];
-    let to = [122.0, 200.0, 142.0];
-    let glows: [Rgb; 4] = [
-        [168.0, 204.0, 255.0],
-        [190.0, 168.0, 250.0],
-        [176.0, 230.0, 160.0],
-        [92.0, 190.0, 196.0],
+    let tones: [Rgb; 4] = [
+        [238.0, 246.0, 249.0],
+        [207.0, 229.0, 239.0],
+        [169.0, 208.0, 228.0],
+        [241.0, 228.0, 189.0],
     ];
+    let coast: Rgb = [51.0, 69.0, 79.0];
+    let levels = [-0.35, 0.45, 1.25];
+    let depth = |x: f32, y: f32| {
+        (x * 0.0031 + 1.3).sin()
+            + (y * 0.0043 + x * 0.0012).cos() * 0.8
+            + ((x + y) * 0.0071).sin() * 0.28
+            + ((x - y * 1.7) * 0.0127 + 0.6).sin() * 0.12
+    };
     let (w, h) = (width as f32, height as f32);
-    // Where each wave runs, how high it is and how far it reaches, and how bright it is.
-    let waves = [
-        (0.20, 0.10, 1.1, 0.10),
-        (0.62, 0.13, 0.9, 0.09),
-        (0.88, 0.07, 1.5, 0.12),
-    ];
     RgbaImage::from_fn(width, height, |x, y| {
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        let (x, y) = (px / w, py / h);
-        let near = |cx: f32, cy: f32, r: f32| {
-            let d = ((x - cx).powi(2) + ((y - cy) * h / w).powi(2)).sqrt() / r;
-            (1.0 - d).clamp(0.0, 1.0).powf(1.6)
-        };
-        let mut color = mix(from, to, x * 0.7 + y * 0.3);
-        let places = [(0.0, 0.0), (0.8, 0.0), (1.0, 0.95), (0.05, 1.0)];
-        for (glow, (cx, cy)) in glows.into_iter().zip(places) {
-            color = mix(color, glow, near(cx, cy, 0.62) * 0.85);
-        }
-        for (i, (level, swing, length, light)) in waves.into_iter().enumerate() {
-            let edge =
-                level + swing * ((x / length) * std::f32::consts::TAU + i as f32 * 1.9).sin();
-            // Sharp at the crest, and lost further down.
-            let below = ((y - edge) * h / 1.5).clamp(0.0, 1.0);
-            let fades = (1.0 - (y - edge) / 0.45).clamp(0.0, 1.0);
-            color = mix(color, [255.0; 3], below * fades * light);
+        let here = depth(px, py);
+        // How much it changes from one point to the next: with it the edges are one point wide.
+        let steep = (depth(px + 1.0, py) - here).hypot(depth(px, py + 1.0) - here);
+        let steep = steep.max(1e-5);
+        let mut color = tones[0];
+        for (i, level) in levels.into_iter().enumerate() {
+            let away = (here - level) / steep;
+            color = mix(color, tones[i + 1], away + 0.5);
+            let (thick, strong) = if i == 2 { (1.3, 0.9) } else { (0.8, 0.3) };
+            let line = (thick + 0.5 - away.abs()).clamp(0.0, 1.0);
+            color = mix(color, coast, line * strong);
         }
         let [r, g, b] = color.map(|v| v.round() as u8);
         let shape = inside(px, py, w, h, OUTER);
