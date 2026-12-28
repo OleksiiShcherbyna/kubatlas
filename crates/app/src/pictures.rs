@@ -185,6 +185,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.lab_card = true;
         page(&mut app, &name("cluster"));
         app.lab_card = false;
+        app.languages = true;
+        page(&mut app, &name("languages"));
+        app.languages = false;
         let work = app.work.as_mut().expect("just opened");
         work.stage = Stage::Fresh;
         work.began = None;
@@ -395,5 +398,309 @@ fn one_button_starts_a_task_in_every_state() {
     ] {
         app.lab_state = state;
         assert!(matches!(click(&app, "Start"), Message::Start), "{state:?}");
+    }
+}
+
+/// When everything has arrived, no page asks for another frame: an open window costs nothing.
+#[test]
+fn a_page_at_rest_draws_nothing() {
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, mouse, window};
+    use iced_test::runtime::user_interface::{Cache, State, UserInterface};
+    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let mut app = fresh();
+    app.lab_state = LabState::Running;
+    app.progress.checked("cka-friday-release", 100, 1);
+    let mut restless = Vec::new();
+    for (name, message) in [
+        ("tasks", Message::Go(Page::Practice)),
+        ("exam", Message::Go(Page::ExamIntro)),
+        ("progress", Message::Go(Page::Progress)),
+        ("settings", Message::Go(Page::Settings)),
+        (
+            "question",
+            Message::Open("kcna-memory-of-the-cluster".into()),
+        ),
+        ("task", Message::Open("cka-quiet-storefront".into())),
+        ("cluster", Message::LabCard),
+    ] {
+        drop(app.update(message));
+        app.frame = Instant::now() + Duration::from_secs(5);
+        let start = Instant::now();
+        let mut cache = Cache::default();
+        let mut waits = false;
+        for ms in (0..3000).step_by(50) {
+            let size = Size::new(1400.0, 880.0);
+            let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+            let at = start + Duration::from_millis(ms);
+            let (state, _) = ui.update(
+                &[Event::Window(window::Event::RedrawRequested(at))],
+                mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            waits = matches!(
+                state,
+                State::Updated {
+                    redraw_request: window::RedrawRequest::Wait,
+                    ..
+                }
+            );
+            cache = ui.into_cache();
+        }
+        if !waits {
+            restless.push(name);
+        }
+    }
+    assert!(restless.is_empty(), "{restless:?}");
+}
+
+/// Every state of the window with something to press in it.
+fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
+    let on = LabState::Running;
+    let shop = || Message::Open("cka-quiet-storefront".into());
+    let ready = || Message::Prepared("cka-quiet-storefront".into(), Ok(()));
+    let tab = |tab| vec![shop(), Message::Start, ready(), Message::Tab(tab)];
+    let mut peeked = tab(Tab::Solution);
+    peeked.push(Message::Peek);
+    let question = || Message::Open("kcna-memory-of-the-cluster".into());
+    let exam = || vec![Message::Begin, Message::ExamReady(Ok(()))];
+    let mut asking = exam();
+    asking.push(Message::Finish(true));
+    let go = |page| vec![Message::Go(page)];
+    vec![
+        ("tasks", on, vec![]),
+        ("card", on, vec![Message::LabCard]),
+        ("card off", LabState::Stopped, vec![Message::LabCard]),
+        ("card none", LabState::Absent, vec![Message::LabCard]),
+        ("card missing", LabState::Missing, vec![Message::LabCard]),
+        ("languages", on, vec![Message::Languages]),
+        ("fresh", on, vec![shop()]),
+        ("off", LabState::Stopped, vec![shop()]),
+        ("none", LabState::Absent, vec![shop()]),
+        ("missing", LabState::Missing, vec![shop()]),
+        (
+            "installing",
+            LabState::Missing,
+            vec![shop(), Message::Start],
+        ),
+        ("working", on, tab(Tab::Task)),
+        ("hints", on, tab(Tab::Hints)),
+        ("closed solution", on, tab(Tab::Solution)),
+        ("solution", on, peeked),
+        ("question", on, vec![question()]),
+        ("picked", on, vec![question(), Message::Pick(0)]),
+        (
+            "answered",
+            on,
+            vec![question(), Message::Pick(0), Message::Answer],
+        ),
+        ("exam", on, go(Page::ExamIntro)),
+        ("exam off", LabState::Stopped, go(Page::ExamIntro)),
+        ("sitting", on, exam()),
+        ("asking", on, asking),
+        ("progress", on, go(Page::Progress)),
+        ("settings", on, go(Page::Settings)),
+        (
+            "sure",
+            on,
+            vec![
+                Message::Go(Page::Settings),
+                Message::Ask(Some(crate::app::Sure::DeleteLab)),
+            ],
+        ),
+        ("trouble", on, vec![Message::Trouble("no".into())]),
+    ]
+}
+
+/// Presses everything that can be pressed, wherever it lies, in every state of the window.
+/// Whatever is pressed, the window can be drawn afterwards, and each kind of button is there.
+#[test]
+fn every_button_can_be_pressed() {
+    use std::collections::{BTreeMap, BTreeSet};
+    crate::load_font();
+    let library = Library::built_in().expect("tasks");
+    let size = Size::new(1400.0, 1500.0);
+    let make = |lab: LabState, messages: &[Message]| {
+        let mut app = App::with(library.clone());
+        app.language = Language::Russian;
+        app.lab_state = lab;
+        for message in messages {
+            drop(app.update(message.clone()));
+        }
+        app.frame = Instant::now() + Duration::from_secs(5);
+        app
+    };
+    let press_all = |(state, lab, before): &(&str, LabState, Vec<Message>)| {
+        // Several of a kind are the same button many times over: a few of them are enough.
+        let mut found: BTreeMap<String, BTreeMap<String, Message>> = BTreeMap::new();
+        let app = make(*lab, before);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        for y in (8..1500).step_by(20) {
+            for x in (8..1400).step_by(28) {
+                ui.point_at(iced::Point::new(x as f32, y as f32));
+                let _ = ui.simulate(iced_test::simulator::click());
+            }
+        }
+        for message in ui.into_messages() {
+            let name = format!("{message:?}");
+            let kind = name.split(['(', ' ']).next().unwrap_or(&name).to_owned();
+            if !["Drag", "Zoom", "Terminal"].contains(&kind.as_str()) {
+                found.entry(kind).or_default().insert(name, message);
+            }
+        }
+        for message in found.values().flat_map(|all| all.values().take(4)) {
+            let mut app = make(*lab, before);
+            drop(app.update(message.clone()));
+            let settings = iced::Settings::default();
+            drop(iced_test::Simulator::with_size(settings, size, app.view()));
+        }
+        let names = found.into_keys().map(|kind| format!("{state}: {kind}"));
+        names.collect::<Vec<_>>()
+    };
+    let states = states();
+    let seen: BTreeSet<String> = std::thread::scope(|scope| {
+        let workers: Vec<_> = states
+            .chunks(states.len().div_ceil(4))
+            .map(|part| scope.spawn(|| part.iter().flat_map(&press_all).collect::<Vec<_>>()))
+            .collect();
+        let done = workers.into_iter().map(|w| w.join().expect("no panic"));
+        done.flatten().collect()
+    });
+    for wanted in [
+        "tasks: Go",
+        "tasks: Exam",
+        "tasks: Part",
+        "tasks: Filter",
+        "tasks: Open",
+        "tasks: Random",
+        "tasks: Theme",
+        "tasks: LabCard",
+        "tasks: Languages",
+        "languages: Language",
+        "languages: Languages",
+        "card: LabStop",
+        "card off: LabUp",
+        "card none: LabUp",
+        "card missing: LabInstall",
+        "fresh: Start",
+        "off: Start",
+        "none: Start",
+        "missing: Start",
+        "none: LabUp",
+        "off: LabUp",
+        "missing: LabInstall",
+        "installing: LabLook",
+        "working: Check",
+        "working: Start",
+        "working: Tab",
+        "hints: Hint",
+        "closed solution: Peek",
+        "solution: Copy",
+        "question: Pick",
+        "picked: Answer",
+        "answered: Next",
+        "exam: Begin",
+        "exam: ExamFor",
+        "exam off: Begin",
+        "sitting: Turn",
+        "sitting: Flag",
+        "sitting: Finish",
+        "asking: Grade",
+        "asking: Finish",
+        "progress: Exam",
+        "settings: Language",
+        "settings: Theme",
+        "settings: Scale",
+        "settings: TerminalSize",
+        "settings: Calm",
+        "settings: Quiet",
+        "settings: Ask",
+        "settings: LabStop",
+        "sure: Do",
+        "sure: Ask",
+        "trouble: Dismiss",
+    ] {
+        assert!(seen.contains(wanted), "{wanted} is missing: {seen:#?}");
+    }
+}
+
+/// Changes one thing for another and looks at every frame between: none of them may be darker or
+/// brighter than both the first and the last one. That would be seen as a flash.
+#[test]
+fn nothing_flashes_when_something_changes() {
+    use iced::advanced::renderer::Headless;
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    let size = Size::new(1400.0, 880.0);
+    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let shop = || Message::Open("cka-quiet-storefront".into());
+    for dark in [true, false] {
+        for (name, before, change) in [
+            (
+                "exam",
+                Message::Go(Page::Practice),
+                Message::Exam("kcna".into()),
+            ),
+            ("filter", Message::Go(Page::Practice), Message::Part(None)),
+            (
+                "cover",
+                Message::Go(Page::ExamIntro),
+                Message::ExamFor("cks".into()),
+            ),
+            ("tab", shop(), Message::Tab(Tab::Hints)),
+            (
+                "page",
+                Message::Go(Page::Practice),
+                Message::Go(Page::Settings),
+            ),
+        ] {
+            let mut app = fresh();
+            app.dark = dark;
+            app.lab_state = LabState::Running;
+            drop(app.update(before));
+            let theme = crate::theme::theme(dark);
+            let mut shot = |app: &App, step: usize| -> f32 {
+                let mut ui =
+                    UserInterface::build(app.view(), size, Cache::default(), &mut renderer);
+                let style = iced::advanced::renderer::Style {
+                    text_color: app.colors().text,
+                };
+                ui.draw(
+                    &mut renderer,
+                    &theme,
+                    &style,
+                    iced::mouse::Cursor::Unavailable,
+                );
+                let pixels = iced::Size::new(1400, 880);
+                let picture = renderer.screenshot(pixels, 1.0, app.colors().ground);
+                if let Ok(out) = std::env::var("FRAMES") {
+                    let day = if dark { "night" } else { "day" };
+                    let path = format!("{out}/{name}-{day}-{step:02}.rgba");
+                    std::fs::write(path, &picture).expect("write");
+                }
+                let sum: u64 = picture.iter().map(|b| u64::from(*b)).sum();
+                sum as f32 / picture.len() as f32
+            };
+            let settle = |app: &mut App| app.frame = Instant::now() + Duration::from_secs(5);
+            settle(&mut app);
+            let first = shot(&app, 0);
+            drop(app.update(change));
+            let start = app.frame;
+            let mut between = Vec::new();
+            for step in 0..8_u64 {
+                app.frame = start + Duration::from_millis(step * 40);
+                between.push(shot(&app, step as usize + 1));
+            }
+            settle(&mut app);
+            let last = shot(&app, 9);
+            let (low, high) = (first.min(last) - 3.0, first.max(last) + 3.0);
+            assert!(
+                between.iter().all(|b| (low..=high).contains(b)),
+                "{name}: {first} {between:?} {last}"
+            );
+        }
     }
 }

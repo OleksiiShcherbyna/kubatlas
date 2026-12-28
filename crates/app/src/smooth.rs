@@ -161,6 +161,9 @@ fn fill(renderer: &mut Renderer, bounds: Rectangle, back: Color, edge: Border) {
     }
 }
 
+/// What only says that something is going on needs no more than thirty frames a second.
+const UNHURRIED: Duration = Duration::from_millis(33);
+
 /// A button whose colours flow from one state to the next.
 pub struct Press<'a, Message> {
     content: Element<'a, Message>,
@@ -171,6 +174,7 @@ pub struct Press<'a, Message> {
     width: Length,
     height: Length,
     radius: f32,
+    seen: f32,
 }
 
 #[derive(Default)]
@@ -194,6 +198,7 @@ pub fn press<'a, Message>(
         width: Length::Shrink,
         height: Length::Shrink,
         radius: theme::ROUND,
+        seen: 1.0,
     }
 }
 
@@ -220,6 +225,12 @@ impl<Message> Press<'_, Message> {
 
     pub fn radius(mut self, radius: f32) -> Self {
         self.radius = radius;
+        self
+    }
+
+    /// How much of it is seen, from 0 to 1.
+    pub fn seen(mut self, seen: f32) -> Self {
+        self.seen = seen;
         self
     }
 
@@ -358,7 +369,11 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<PressState>();
-        let paint = state.paint.get(self.paint(state));
+        let mut paint = state.paint.get(self.paint(state));
+        for color in [&mut paint.back, &mut paint.text, &mut paint.edge] {
+            color.a *= self.seen;
+        }
+        paint.lift *= self.seen;
         let edge = Border {
             color: paint.edge,
             width: if paint.edge.a > 0.0 { 1.0 } else { 0.0 },
@@ -674,7 +689,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Meter {
             };
             !still()
         };
-        if moving {
+        if moving && self.share.is_none() {
+            shell.request_redraw_at(at + UNHURRIED);
+        } else if moving {
             shell.request_redraw();
         }
     }
@@ -759,6 +776,9 @@ impl<Message> canvas::Program<Message> for Ring {
             state.turn = (at.saturating_duration_since(since).as_secs_f32() / 1.1).fract();
             !still()
         };
+        if self.share.is_none() {
+            return moving.then(|| canvas::Action::request_redraw_at(at + UNHURRIED));
+        }
         moving.then(canvas::Action::request_redraw)
     }
 
@@ -1018,7 +1038,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Arrive<'_, Message> {
             });
         });
         renderer.with_layer(bounds, |renderer| {
-            let veil = theme::with_alpha(self.ground, (1.0 - self.t) * 0.9);
+            // Only a breath of it: with more, every change would look like a flash.
+            let veil = self.ground.scale_alpha((1.0 - self.t) * 0.22);
             fill(renderer, bounds, veil, Border::default());
         });
     }

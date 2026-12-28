@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use kubatlas_content::{Curriculum, Kind, Library, Seed, Task};
-use kubatlas_grader::{Report, Verdict, grade};
+use kubatlas_grader::{Report, Verdict, grade, grade_before};
 use kubatlas_lab::{Host, Lab, Local, Multipass, Step, Supply};
 
 const HELP: &str = "\
@@ -147,7 +147,7 @@ fn exam<H: Host>(lab: &Lab<H>, id: &str, seed: &Seed) -> Outcome {
         match lab.add(&task.setup, &task.cleanup) {
             Ok(()) => {
                 println!("ready {} ({:.0} s)", task.id, start.elapsed().as_secs_f32());
-                ready.push((task, grade(lab, task, Duration::ZERO)?));
+                ready.push((task, grade_before(lab, task)?));
             }
             Err(e) => bad.push(format!("{}: setup: {e}", task.id)),
         }

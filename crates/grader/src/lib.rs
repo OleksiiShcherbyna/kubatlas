@@ -107,6 +107,17 @@ impl Report {
         self.outcomes.iter().map(|o| o.points).sum()
     }
 
+    /// Both together: right is what is right in one of them.
+    #[must_use]
+    pub fn or(mut self, other: Self) -> Self {
+        for (ours, theirs) in self.outcomes.iter_mut().zip(other.outcomes) {
+            if ours.verdict != Verdict::Passed {
+                *ours = theirs;
+            }
+        }
+        self
+    }
+
     /// Everything is as it should be.
     #[must_use]
     pub fn passed(&self) -> bool {
@@ -133,6 +144,20 @@ impl Report {
             .iter()
             .any(|o| matches!(o.verdict, Verdict::Unknown(_)))
     }
+}
+
+/// How a task stands before anything is done. A cluster needs a moment until everything in it
+/// answers, so it is looked at twice, and whatever was right once was right from the start.
+///
+/// # Errors
+/// The cluster cannot be reached.
+pub fn grade_before<H: Host>(lab: &Lab<H>, task: &Task) -> Result<Report> {
+    let first = grade(lab, task, Duration::ZERO)?;
+    if first.passed() {
+        return Ok(first);
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    Ok(first.or(grade(lab, task, Duration::ZERO)?))
 }
 
 /// Checks a task. What is not right yet is looked at again until `patience` runs out: a pod needs
@@ -322,6 +347,25 @@ mod tests {
 
     fn passed(rule: &Rule, a: Answer) -> bool {
         judge(&check(rule.clone()), &a) == Verdict::Passed
+    }
+
+    #[test]
+    fn what_was_right_once_was_right_from_the_start() {
+        let report = |all: [bool; 2]| Report {
+            outcomes: all
+                .map(|right| Outcome {
+                    name: "x".into(),
+                    points: 1,
+                    verdict: if right {
+                        Verdict::Passed
+                    } else {
+                        Verdict::Unknown("x".into())
+                    },
+                })
+                .into(),
+        };
+        let before = report([false, true]).or(report([true, false]));
+        assert!(!report([true, true]).beyond(&before));
     }
 
     #[test]

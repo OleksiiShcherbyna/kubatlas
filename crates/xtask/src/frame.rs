@@ -23,16 +23,16 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// A pastel slope with glows and waves on it.
+/// A blue slope with glows and waves on it.
 fn ground(width: u32, height: u32) -> RgbaImage {
     // From where, to where; the glows: left above, right above, right below, left below.
-    let from = [196.0, 234.0, 224.0];
-    let to = [214.0, 208.0, 246.0];
+    let from = [44.0, 78.0, 206.0];
+    let to = [122.0, 88.0, 220.0];
     let glows: [Rgb; 4] = [
-        [253.0, 230.0, 190.0],
-        [186.0, 216.0, 248.0],
-        [248.0, 204.0, 217.0],
-        [168.0, 224.0, 210.0],
+        [96.0, 158.0, 255.0],
+        [70.0, 104.0, 236.0],
+        [238.0, 116.0, 142.0],
+        [38.0, 158.0, 178.0],
     ];
     let (w, h) = (width as f32, height as f32);
     // Where each wave runs, how high it is and how far it reaches, and how bright it is.

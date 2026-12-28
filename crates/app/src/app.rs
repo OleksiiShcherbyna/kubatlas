@@ -12,7 +12,7 @@ use kubatlas_content::{
     Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Task as Exercise, Translation,
 };
 use kubatlas_exam::{Clock, Points, Score, draw, namespaces, score, sit};
-use kubatlas_grader::{Report, grade, grade_telling};
+use kubatlas_grader::{Report, grade, grade_before, grade_telling};
 use kubatlas_lab::{Host, Lab, Multipass, State, Step, Supply};
 use kubatlas_store::{ExamRecord, Progress, Store};
 use kubatlas_update::Release;
@@ -52,8 +52,8 @@ impl Page {
     }
 }
 
-const AHEAD: Vector = Vector::new(36.0, 0.0);
-const BELOW: Vector = Vector::new(0.0, 14.0);
+const AHEAD: Vector = Vector::new(18.0, 0.0);
+const BELOW: Vector = Vector::new(0.0, 8.0);
 
 /// What lies further on comes from the right, what lies before from the left.
 fn sideways(order: Ordering) -> Vector {
@@ -156,7 +156,12 @@ fn apart(text: &str) -> String {
                 if words && i > 0 && part.starts_with(|c: char| c.is_ascii_punctuation()) {
                     out.push(JOIN);
                 }
-                out.push_str(part);
+                if words {
+                    out.push_str(part);
+                } else {
+                    // A line may end between the words of a command, but not within `-n`.
+                    out.push_str(&part.replace('-', &format!("-{JOIN}")));
+                }
                 if parts.peek().is_some() {
                     if words && part.ends_with(|c: char| c.is_ascii_punctuation()) {
                         out.push(JOIN);
@@ -340,6 +345,8 @@ pub struct App {
     pub then: Option<Then>,
     /// The card about the lab is open.
     pub lab_card: bool,
+    /// The list of languages is open.
+    pub languages: bool,
     /// The piece of code that has just been copied, and when.
     pub copied: Option<(String, u64)>,
     /// Multipass is being installed; as soon as it is there the lab is made.
@@ -348,6 +355,10 @@ pub struct App {
     pub arrival: Animation<bool>,
     /// From where it comes, in points.
     pub way: Vector,
+    /// Not the page comes, only a part of it.
+    pub within: bool,
+    /// How far the cover of each exam was open when another one was chosen, from 0 to 1.
+    pub covers: Vec<f32>,
     pub filter: Filter,
     /// The part of the exam that is shown alone.
     pub part: Option<String>,
@@ -424,6 +435,8 @@ pub enum Message {
     LabLook,
     /// Opens or closes the card about the lab.
     LabCard,
+    /// Opens or closes the list of languages.
+    Languages,
     Terminal(shell::Message),
     /// Puts code into the clipboard, or into the terminal.
     Copy(String),
@@ -459,6 +472,10 @@ pub enum Message {
 
 /// Runs something slow on a thread of its own. It may tell as much as it wants along the way.
 fn on_thread(work: impl FnOnce(&Sender<Message>) + Send + 'static) -> Task<Message> {
+    // A test must never reach the cluster of whoever runs it.
+    if cfg!(test) {
+        return Task::none();
+    }
     let (tell, told) = tokio::sync::mpsc::channel(8);
     std::thread::spawn(move || work(&tell));
     Task::stream(iced::futures::stream::unfold(told, |mut told| async {
@@ -583,6 +600,7 @@ impl App {
             lab_since: now,
             then: None,
             lab_card: false,
+            languages: false,
             copied: None,
             installing: false,
             arrival: Animation::new(false)
@@ -590,6 +608,8 @@ impl App {
                 .easing(animation::Easing::EaseOutCubic)
                 .go(true, now),
             way: BELOW,
+            within: false,
+            covers: Vec::new(),
             filter: Filter::All,
             part: None,
             tips: Vec::new(),
@@ -661,11 +681,31 @@ impl App {
     fn arrive(&mut self, way: Vector) {
         let now = Instant::now();
         self.way = way;
+        self.within = false;
+        self.covers.clear();
         self.frame = now;
         self.arrival = Animation::new(self.progress.settings.calm)
             .duration(Duration::from_millis(280))
             .easing(animation::Easing::EaseOutCubic)
             .go(true, now);
+    }
+
+    /// A part of the page changes, and the rest stays where it is.
+    fn arrive_within(&mut self, way: Vector) {
+        self.arrive(way);
+        self.within = true;
+    }
+
+    /// How far the cover of this exam is open, from 0 to 1.
+    pub fn open_cover_of(&self, place: usize) -> f32 {
+        let exam = self.curriculum.exams.get(place);
+        let to = if exam.is_some_and(|e| e.id == self.exam) {
+            1.0
+        } else {
+            0.0
+        };
+        let from = self.covers.get(place).copied().unwrap_or(to);
+        from + (to - from) * self.arrival.interpolate(0.0, 1.0, self.frame)
     }
 
     fn go(&mut self, page: Page) {
@@ -733,13 +773,25 @@ impl App {
             Message::Exam(id) => {
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
+                let covers = (0..self.curriculum.exams.len()).map(|i| self.open_cover_of(i));
+                let covers = covers.collect();
                 self.exam = id;
                 self.part = None;
                 self.find.clear();
-                self.page = Page::Practice;
-                self.arrive(way);
+                if self.page == Page::Practice {
+                    self.arrive_within(way);
+                    self.covers = covers;
+                    return to_the_top();
+                }
+                self.go(Page::Practice);
             }
             Message::ExamFor(id) => {
+                let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
+                let way = sideways(place(&id).cmp(&place(&self.exam)));
+                let covers = (0..self.curriculum.exams.len()).map(|i| self.open_cover_of(i));
+                let covers = covers.collect();
+                self.arrive_within(way);
+                self.covers = covers;
                 self.exam = id;
                 self.read_tips();
                 self.part = None;
@@ -748,9 +800,15 @@ impl App {
             Message::Part(part) => {
                 // Pressed once more, all of them are shown again.
                 self.part = part.filter(|p| self.part.as_ref() != Some(p));
+                self.arrive_within(BELOW);
+                return to_the_top();
             }
             Message::Find(words) => self.find = words,
-            Message::Filter(filter) => self.filter = filter,
+            Message::Filter(filter) => {
+                self.filter = filter;
+                self.arrive_within(BELOW);
+                return to_the_top();
+            }
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);
@@ -792,10 +850,12 @@ impl App {
             Message::Enter => {}
             Message::Language(language) => {
                 self.language = language;
+                self.languages = false;
                 self.read_tips();
                 let sitting = self.sitting.iter_mut().flat_map(|s| &mut s.works);
                 for work in self.work.iter_mut().chain(sitting) {
                     work.reading = Reading::of(&work.task.words(language));
+                    work.solution = crate::code::steps(&work.task.solution_in(language));
                 }
                 language
                     .code()
@@ -821,7 +881,8 @@ impl App {
             | Message::Restart => return self.update_version(message),
             Message::Link(url) => {
                 // Only pages: a task must not be able to open anything else.
-                if url.starts_with("https://")
+                if !cfg!(test)
+                    && url.starts_with("https://")
                     && let Err(e) = open::that_detached(&url)
                 {
                     self.notice = Some(e.to_string());
@@ -846,7 +907,14 @@ impl App {
                 }
             }
             Message::TerminalOpen => self.open_terminal(),
-            Message::LabCard => self.lab_card = !self.lab_card,
+            Message::LabCard => {
+                self.lab_card = !self.lab_card;
+                self.languages = false;
+            }
+            Message::Languages => {
+                self.languages = !self.languages;
+                self.lab_card = false;
+            }
             Message::Copy(code) => {
                 self.copied = Some((code.clone(), seconds()));
                 return iced::clipboard::write(code);
@@ -890,6 +958,9 @@ impl App {
     }
 
     fn open_terminal(&mut self) {
+        if cfg!(test) {
+            return;
+        }
         self.terminals += 1;
         match Terminal::open(
             self.terminals,
@@ -1192,7 +1263,10 @@ impl App {
             Message::Pick(choice) if work.answered.is_none() => work.pick(choice),
             // The rest would help, and an exam gives no help.
             _ if sitting => {}
-            Message::Tab(tab) => work.tab = tab,
+            Message::Tab(tab) => {
+                work.tab = tab;
+                self.arrive_within(BELOW);
+            }
             Message::Hint => work.hints = (work.hints + 1).min(work.reading.hints.len()),
             Message::Peek => {
                 work.solution_shown = true;
@@ -1216,7 +1290,7 @@ impl App {
                     let done = done.map_err(|e| w.trouble(&e));
                     say(tell, Message::Prepared(task.id.clone(), done));
                     // Nobody has to wait for this one.
-                    if good && let Ok(before) = grade(&lab, &task, Duration::ZERO) {
+                    if good && let Ok(before) = grade_before(&lab, &task) {
                         say(tell, Message::Before(task.id, before));
                     }
                 });
@@ -1230,6 +1304,10 @@ impl App {
                     work.stage = Stage::Fresh;
                 }
                 self.notice = done.err();
+                if self.notice.is_some() {
+                    // The cluster may have been deleted or switched off from outside.
+                    return look_for_lab();
+                }
             }
             Message::Before(id, report) if work.task.id == id && !report.unsure() => {
                 work.before = Some(report);
@@ -1240,7 +1318,7 @@ impl App {
                 work.report = None;
                 work.tab = Tab::Result;
                 let (task, before) = (work.task.clone(), work.before.clone());
-                self.arrive(BELOW);
+                self.arrive_within(BELOW);
                 return on_thread(move |tell| {
                     let first = grade(&lab, &task, Duration::ZERO);
                     // Where nothing was done there is nothing to wait for.
@@ -1322,7 +1400,7 @@ impl App {
             Message::Turn(to) if to < sitting.works.len() => {
                 let way = sideways(to.cmp(&sitting.at));
                 sitting.at = to;
-                self.arrive(way);
+                self.arrive_within(way);
             }
             Message::Flag => {
                 if !sitting.flags.remove(&sitting.at) {
@@ -1561,8 +1639,17 @@ fn set<H: Host>(lab: &Lab<H>, task: &Exercise) -> Option<Report> {
         lab.add(&task.setup, &task.cleanup).ok()
     };
     lab.add(&task.setup, &task.cleanup).ok().or_else(again)?;
-    grade(lab, task, Duration::ZERO).ok()
+    grade_before(lab, task).ok()
 }
+
+/// The list of tasks begins at its top again.
+fn to_the_top() -> Task<Message> {
+    let top = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 };
+    iced::widget::operation::scroll_to(LIST, top)
+}
+
+/// The list of tasks.
+pub const LIST: &str = "tasks";
 
 fn find_lab() -> LabState {
     match Multipass::default().state() {
@@ -1651,6 +1738,7 @@ mod tests {
     fn signs_beside_code_are_told_apart_from_it() {
         assert_eq!(apart("a (`b`), c"), "a (\u{2060}`b`\u{2060}), c");
         assert_eq!(apart("a `b` c\n"), "a `b` c\n");
+        assert_eq!(apart("`k -n b`"), "`k -\u{2060}n b`");
         let code = "```bash\necho `x`.\n```\n";
         assert_eq!(apart(code), code);
     }
@@ -1779,6 +1867,19 @@ mod tests {
         send(&mut app, Message::Go(Page::Progress));
         send(&mut app, Message::LabReady(Ok(())));
         assert_eq!(app.work.as_ref().unwrap().stage, Stage::Fresh);
+    }
+
+    #[test]
+    fn another_language_reaches_every_word_of_an_open_task() {
+        let mut app = app();
+        send(&mut app, Message::Open(SHOP.into()));
+        send(&mut app, Message::Languages);
+        send(&mut app, Message::Language(Language::Ukrainian));
+        assert!(!app.languages, "the list closes");
+        let work = app.work.as_ref().unwrap();
+        let ours = &work.task.translation["uk"];
+        assert_eq!(work.reading.title, ours.title);
+        assert_eq!(work.solution[0].note, ours.notes[0]);
     }
 
     #[test]

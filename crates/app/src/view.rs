@@ -283,7 +283,20 @@ impl App {
 
     /// From 0 to 1 while a page is coming.
     pub fn arrived(&self) -> f32 {
+        if self.within {
+            return 1.0;
+        }
         self.arrival.interpolate(0.0, 1.0, self.frame)
+    }
+
+    /// The part of a page that changes while the rest stays. `ground` is what lies behind it.
+    pub fn soft<'a>(&self, ground: Color, part: impl Into<View<'a>>) -> View<'a> {
+        let t = if self.within {
+            self.arrival.interpolate(0.0, 1.0, self.frame)
+        } else {
+            1.0
+        };
+        arrive(t, self.way, ground, part).into()
     }
 
     /// Something on the cover of an exam.
@@ -292,12 +305,22 @@ impl App {
             t: self.arrived(),
             ink: Color::WHITE,
         });
+        // The colours of the exam before flow into those of this one.
+        let mut colors = theme::COVERS[self.place_of(&exam.id) % 5];
+        for (i, other) in theme::COVERS.into_iter().enumerate() {
+            let left = self.open_cover_of(i);
+            if i != self.place_of(&exam.id) && left > 0.0 {
+                for (color, before) in colors.iter_mut().zip(other) {
+                    *color = theme::mix(*color, before, left);
+                }
+            }
+        }
         // What lies in it says how large it is; the drawing fills what there is.
         let under = container(wheel.width(Fill).height(Fill))
             .width(Fill)
             .height(Fill)
             .clip(true)
-            .style(theme::cover(self.place_of(&exam.id)));
+            .style(theme::cover(colors));
         stack![container(content).padding(room).width(Fill)]
             .push_under(under)
             .into()
@@ -343,6 +366,8 @@ impl App {
             stack![window, self.finish_question()].into()
         } else if self.lab_card {
             stack![window, self.lab_card()].into()
+        } else if self.languages {
+            stack![window, self.language_list()].into()
         } else {
             window.into()
         }
@@ -393,11 +418,21 @@ impl App {
                 .into()
         };
         let sky = if self.dark { Icon::Sun } else { Icon::Moon };
+        let look = if self.languages {
+            Look::Picked
+        } else {
+            Look::Quiet
+        };
+        let tongue = strong(letters(self.language), SMALL).wrapping(fragment::Wrapping::None);
+        let tongue = smooth::press(c, look, container(tongue).center_x(18).center_y(18))
+            .padding(10)
+            .on_press(Message::Languages);
         let free = !self.sitting_now();
         let below = tooltip::Position::Bottom;
         let mut right = row![self.lab_chip(width >= 1080.0)]
             .spacing(TIGHT)
             .align_y(Center);
+        right = right.push(explained(c, tongue, w.language, below));
         right = right.push(round(c, Look::Quiet, sky, Some(Message::Theme(!self.dark))));
         if free {
             let look = if self.page == Page::Settings {
@@ -462,6 +497,34 @@ impl App {
             .padding([9, 14])
             .on_press(Message::LabCard)
             .into()
+    }
+
+    /// The languages to choose from, under their button.
+    fn language_list(&self) -> View<'_> {
+        let c = self.colors();
+        let mut list = column![].width(190);
+        for language in Language::ALL {
+            let here = language == self.language;
+            let mut line = row![text(name_of(language)).size(BODY).width(Fill)];
+            if here {
+                line = line.push(icon(Icon::Check, c.accent, 17.0));
+            }
+            let look = if here { Look::Chosen } else { Look::Quiet };
+            list = list.push(
+                smooth::press(c, look, line.align_y(Center))
+                    .padding([10, 14])
+                    .radius(theme::RADIUS)
+                    .width(Fill)
+                    .on_press(Message::Language(language)),
+            );
+        }
+        let card = container(list).padding(6).style(theme::afloat(c));
+        let place = container(opaque(card))
+            .padding(padding::top(TOP).right(ROOM))
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::Right);
+        mouse_area(place).on_press(Message::Languages).into()
     }
 
     /// What the cluster is for, and its switch.
@@ -606,6 +669,15 @@ impl App {
 }
 
 const FAR_IN: f32 = 28.0;
+
+/// A language in two letters.
+fn letters(language: Language) -> &'static str {
+    match language {
+        Language::English => "EN",
+        Language::Ukrainian => "UA",
+        Language::Russian => "RU",
+    }
+}
 
 /// The names of the languages in themselves.
 pub fn name_of(language: Language) -> &'static str {

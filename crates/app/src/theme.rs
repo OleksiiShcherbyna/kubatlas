@@ -220,6 +220,16 @@ pub const fn colors(dark: bool) -> Colors {
     if dark { DARK } else { LIGHT }
 }
 
+pub fn mix(from: Color, to: Color, t: f32) -> Color {
+    let part = |a: f32, b: f32| a + (b - a) * t;
+    Color {
+        r: part(from.r, to.r),
+        g: part(from.g, to.g),
+        b: part(from.b, to.b),
+        a: part(from.a, to.a),
+    }
+}
+
 pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
@@ -276,9 +286,8 @@ pub fn afloat(c: Colors) -> impl Fn(&Theme) -> container::Style {
 }
 
 /// The cover of an exam: its two colours from corner to corner.
-pub fn cover(of: usize) -> impl Fn(&Theme) -> container::Style {
+pub fn cover([from, to]: [Color; 2]) -> impl Fn(&Theme) -> container::Style {
     move |_| {
-        let [from, to] = COVERS[of % COVERS.len()];
         let slope = iced::gradient::Linear::new(iced::Degrees(115.0))
             .add_stop(0.0, from)
             .add_stop(1.0, to);

@@ -27,7 +27,7 @@ impl App {
             .iter()
             .map(|e| (e.short.as_str(), Message::ExamFor(e.id.clone())));
         let picks = container(segments(c, here, names)).center_x(Fill);
-        let mut content = column![picks].spacing(ROOM);
+        let mut content = column![].spacing(ROOM);
         if let (Some(exam), Some((count, minutes))) = (self.current_exam(), self.exam_plan()) {
             content = content.push(self.exam_cover(exam, count, minutes));
             let weights = section(c, w.weights, self.weights(exam));
@@ -38,6 +38,7 @@ impl App {
                 content.push(weights).push(tips)
             };
         }
+        let content = column![picks, self.soft(Color::TRANSPARENT, content)].spacing(ROOM);
         page(c, 1080.0, content)
     }
 
@@ -216,7 +217,9 @@ impl App {
             }
         };
         let title = loud(format!("{}. {}", sitting.at + 1, work.reading.title), 21.0);
-        let side = column![title, content, foot].spacing(ROOM);
+        let words = column![title, content].spacing(ROOM);
+        let words = container(self.soft(c.panel, words)).height(Fill);
+        let side = column![words, foot].spacing(ROOM);
         let below: View<'_> = match work.task.kind() {
             Kind::Task => self.beside_terminal(side.into()),
             Kind::Question => {

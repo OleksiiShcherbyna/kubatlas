@@ -85,7 +85,12 @@ impl App {
             Tab::Solution => self.solution(work),
             Tab::Result => self.result(work),
         };
-        let brief = column![segments(c, here, names), content, self.actions(work)].spacing(ROOM);
+        let brief = column![
+            segments(c, here, names),
+            container(self.soft(c.panel, content)).height(Fill),
+            self.actions(work)
+        ]
+        .spacing(ROOM);
         column![head, self.beside_terminal(brief.into())]
             .spacing(ROOM)
             .padding(padding::horizontal(ROOM).bottom(ROOM))
@@ -514,7 +519,7 @@ impl App {
                     .into()
             } else {
                 terminal
-                    .view(self.notice.is_none() && !self.lab_card)
+                    .view(self.notice.is_none() && !self.lab_card && !self.languages)
                     .map(Message::Terminal)
             };
             return container(inside)
@@ -539,14 +544,29 @@ impl App {
             LabState::Unknown | LabState::Running | LabState::Leaving | LabState::Going => {
                 words = words.push(small(self.lab_words().1, c.soft));
             }
-            LabState::Stopped => {}
+            LabState::Stopped => {
+                let on = Some(Message::LabUp);
+                words = words.push(press_with(c, Look::Primary, Icon::Power, w.lab_start, on));
+            }
             LabState::Busy(step) => words = words.push(self.lab_steps(step)),
             LabState::Missing if self.installing => {
                 words = words.push(self.installing_card());
             }
-            LabState::Missing => words = words.push(text(w.lab_install).size(BODY)),
+            LabState::Missing => {
+                let get = Some(Message::LabInstall);
+                words = words.push(text(w.lab_install).size(BODY)).push(press_with(
+                    c,
+                    Look::Primary,
+                    Icon::Lab,
+                    w.lab_get,
+                    get,
+                ));
+            }
             LabState::Absent => {
-                words = words.push(text(self.lab_price()).size(BODY).color(c.soft));
+                let make = Some(Message::LabUp);
+                words = words
+                    .push(text(self.lab_price()).size(BODY).color(c.soft))
+                    .push(press_with(c, Look::Primary, Icon::Lab, w.lab_make, make));
             }
         }
         container(words)
