@@ -21,7 +21,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let content = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../../content");
     let mut files = Vec::new();
     collect(&content.join("tasks"), &mut files)?;
-    collect(&content.join("imported"), &mut files)?;
     let read = |file: &Path| -> Result<toml::Value, Box<dyn std::error::Error>> {
         println!("cargo::rerun-if-changed={}", file.display());
         let text = std::fs::read_to_string(file)?;

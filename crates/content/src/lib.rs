@@ -5,7 +5,6 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod curriculum;
-pub mod import;
 mod library;
 mod params;
 mod task;
@@ -14,7 +13,7 @@ pub use curriculum::{Competency, Curriculum, Domain, Exam, ExamKind};
 pub use library::{Library, Problem};
 pub use params::{Param, Seed, Values, fill};
 pub use task::{
-    Check, Choice, Doc, Kind, Language, Level, Matcher, Rule, Source, Status, Task, Translation,
+    Check, Choice, Doc, Kind, Language, Level, Matcher, Rule, Source, Task, Translation,
 };
 
 /// What can go wrong while reading tasks.

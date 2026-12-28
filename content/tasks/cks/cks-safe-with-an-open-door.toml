@@ -13,6 +13,7 @@ The cluster `{{dir}}` has a key for its Secrets, and still they lie in etcd in p
 '''
 setup = '''
 set -e
+mkdir -p /opt/kubatlas
 D=/opt/course/{{dir}}; mkdir -p $D/enc $D/manifests
 old=$(head -c 32 /dev/urandom | base64 -w0); echo "$old" | sha256sum | cut -d' ' -f1 > /opt/kubatlas/{{dir}}-old
 cat > $D/enc/config.yaml <<YAML
@@ -60,6 +61,9 @@ spec:
     hostPath: {path: /etc/kubernetes/pki, type: DirectoryOrCreate}
 YAML
 chmod -R a+rwX $D
+'''
+cleanup = '''
+rm -f /opt/kubatlas/{{dir}}-old
 '''
 solution = '''
 cd /opt/course/{{dir}}

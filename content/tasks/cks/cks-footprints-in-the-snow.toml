@@ -12,6 +12,7 @@ Tonight somebody in a pod read `/etc/shadow`, the file with the password hashes.
 '''
 setup = '''
 set -e
+mkdir -p /opt/kubatlas
 D=/opt/course/{{dir}}; mkdir -p $D
 kubectl create namespace hillside
 kubectl create namespace valley
@@ -28,6 +29,9 @@ cat > $D/falco.log <<L
 02:16:12.555: Notice Unexpected connection to the API server (command=wget container_id=$(id hillside mittens))
 L
 chmod -R a+rwX $D
+'''
+cleanup = '''
+rm -f /opt/kubatlas/{{dir}}-pod
 '''
 solution = '''
 cd /opt/course/{{dir}}

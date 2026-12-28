@@ -27,8 +27,6 @@ words! {
     easy: "Easy", "Легке", "Лёгкое";
     medium: "Medium", "Середнє", "Среднее";
     hard: "Hard", "Складне", "Сложное";
-    draft: "Draft", "Чернетка", "Черновик";
-    show_drafts: "Show drafts", "Показувати чернетки", "Показывать черновики";
     no_tasks: "New tasks for this part are being written.", "Нові завдання для цієї частини ще пишуться.", "Новые задания для этой части ещё пишутся.";
     of_exam: "of the exam", "іспиту", "экзамена";
     back: "Back", "Назад", "Назад";
@@ -132,7 +130,6 @@ words! {
     calm: "Less motion", "Менше руху", "Меньше движения";
     calm_why: "Pages, tabs and bars change at once instead of gliding.", "Сторінки, вкладки й смужки змінюються одразу, без плавних переходів.", "Страницы, вкладки и полосы меняются сразу, без плавных переходов.";
     terminal: "Text in the terminal", "Текст у терміналі", "Текст в терминале";
-    drafts_why: "Tasks that are still being rewritten, in English. They never come up in an exam.", "Завдання, які ще переробляються, англійською. На іспиті вони не трапляються.", "Задания, которые ещё переделываются, на английском. На экзамене они не попадаются.";
     forget: "Forget my progress", "Забути мій прогрес", "Забыть мой прогресс";
     forget_why: "Solved tasks and past exams are deleted from this computer.", "Розв’язані завдання й минулі іспити видаляться з цього комп’ютера.", "Решённые задания и прошлые экзамены удалятся с этого компьютера.";
     delete_lab: "Delete the lab", "Видалити лабораторію", "Удалить лабораторию";

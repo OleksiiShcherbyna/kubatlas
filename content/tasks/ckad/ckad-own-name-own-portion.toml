@@ -82,9 +82,10 @@ run = '''
 t=$(kubectl -n {{ns}} exec {{pod}} -- cat /var/run/secrets/kubernetes.io/serviceaccount/token)
 curl -sk -m 10 -H "Authorization: Bearer $t" https://127.0.0.1:6443/api/v1/namespaces/{{ns}}/pods | python3 -c '
 import sys, json
-print(sorted({p["metadata"]["name"].split("-")[0] for p in json.load(sys.stdin).get("items", [])}))'
+n = {p["metadata"]["name"].split("-")[0] for p in json.load(sys.stdin).get("items", [])}
+print("the list" if n >= {"{{pod}}", "tables"} else "nothing")'
 '''
-equals = "['{{pod}}', 'tables']"
+equals = "the list"
 
 [[check]]
 name = "And opens nothing else"

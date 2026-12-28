@@ -115,9 +115,8 @@ At a glance you see how far you are, and how your practice exams went.
 
 | | Now | |
 |---|---|---|
-| **Practical tasks** | 46 | 39 count for CKA, 34 for CKAD and 12 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| **Practical tasks** | 76 | 46 count for CKA, 46 for CKAD and 34 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
 | **Questions** | 143 | 74 for KCNA and 69 for KCSA; some also help with CKA, CKAD and CKS. |
-| **Drafts** | 74 | Being rewritten, in English. Turn them on in the settings. They never come up in an exam. |
 
 ## Hints, one at a time
 

@@ -20,9 +20,6 @@ pub struct Task {
     pub level: Level,
     /// The time it should take at the exam.
     pub minutes: u32,
-    /// How far the work on it has come.
-    #[serde(default, skip_serializing_if = "Status::is_ready")]
-    pub status: Status,
     /// What the cluster needs beyond a plain one: `istio`, `falco`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
@@ -61,23 +58,6 @@ pub struct Task {
     /// The same words in other languages, by language code.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub translation: BTreeMap<String, Translation>,
-}
-
-/// How far the work on a task has come.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Status {
-    /// Written or rewritten for Kubatlas.
-    #[default]
-    Ready,
-    /// Taken over by the importer, waiting to be rewritten. Never drawn for an exam.
-    Imported,
-}
-
-impl Status {
-    fn is_ready(&self) -> bool {
-        *self == Self::Ready
-    }
 }
 
 /// How hard a task is.

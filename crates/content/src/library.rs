@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::{Curriculum, Error, Kind, Language, Param, Result, Rule, Status, Task};
+use crate::{Curriculum, Error, Kind, Language, Param, Result, Rule, Task};
 
 /// The tasks, sorted by id.
 #[derive(Debug, Clone, Default)]
@@ -102,7 +102,6 @@ impl Library {
         let covered: BTreeSet<&str> = self
             .tasks
             .iter()
-            .filter(|t| t.status == Status::Ready)
             .flat_map(|t| t.topics.iter().map(String::as_str))
             .collect();
         let mut out = Vec::new();
@@ -202,67 +201,65 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
         };
         say(empty, format!("{:?} asks for nothing", check.name));
     }
-    if task.status == Status::Ready {
-        for language in Language::ALL {
-            // People write such texts without them, and so do we.
-            let words = task.words(language);
-            let text = serde_json::to_string(&words).unwrap_or_default();
+    for language in Language::ALL {
+        // People write such texts without them, and so do we.
+        let words = task.words(language);
+        let text = serde_json::to_string(&words).unwrap_or_default();
+        say(
+            text.contains(['\u{2013}', '\u{2014}']),
+            format!("a long dash in {}", language.code()),
+        );
+    }
+    say(task.docs.is_empty(), "no link to the documentation".into());
+    say(task.explanation.trim().is_empty(), "no explanation".into());
+    if task.kind() == Kind::Task {
+        say(task.solution.trim().is_empty(), "no solution".into());
+        say(task.hints.len() < 2, "fewer than two hints".into());
+        for check in &task.checks {
             say(
-                text.contains(['\u{2013}', '\u{2014}']),
-                format!("a long dash in {}", language.code()),
+                check.why.is_empty(),
+                format!("{:?} does not say why it matters", check.name),
             );
         }
-        say(task.docs.is_empty(), "no link to the documentation".into());
-        say(task.explanation.trim().is_empty(), "no explanation".into());
-        if task.kind() == Kind::Task {
-            say(task.solution.trim().is_empty(), "no solution".into());
-            say(task.hints.len() < 2, "fewer than two hints".into());
-            for check in &task.checks {
-                say(
-                    check.why.is_empty(),
-                    format!("{:?} does not say why it matters", check.name),
-                );
-            }
-            // Text in a file says nothing about whether the cluster works.
-            say(
-                task.checks
-                    .iter()
-                    .all(|c| matches!(c.rule, Rule::File { .. } | Rule::Exists { .. })),
-                "nothing checks that the solution works".into(),
-            );
+        // Text in a file says nothing about whether the cluster works.
+        say(
+            task.checks
+                .iter()
+                .all(|c| matches!(c.rule, Rule::File { .. } | Rule::Exists { .. })),
+            "nothing checks that the solution works".into(),
+        );
+    }
+    if task.kind() == Kind::Question {
+        say(task.choices.len() < 4, "fewer than four answers".into());
+        // A right answer that is much longer than the others gives itself away.
+        let longest = |right: bool| {
+            let answers = task.choices.iter().filter(|c| c.correct == right);
+            answers.map(|c| c.text.chars().count()).max().unwrap_or(0)
+        };
+        say(
+            2 * longest(true) > 3 * longest(false).max(12),
+            "the right answer is by far the longest".into(),
+        );
+    }
+    for language in Language::ALL {
+        let code = language.code();
+        if language == Language::English {
+            continue;
         }
-        if task.kind() == Kind::Question {
-            say(task.choices.len() < 4, "fewer than four answers".into());
-            // A right answer that is much longer than the others gives itself away.
-            let longest = |right: bool| {
-                let answers = task.choices.iter().filter(|c| c.correct == right);
-                answers.map(|c| c.text.chars().count()).max().unwrap_or(0)
-            };
-            say(
-                2 * longest(true) > 3 * longest(false).max(12),
-                "the right answer is by far the longest".into(),
-            );
-        }
-        for language in Language::ALL {
-            let code = language.code();
-            if language == Language::English {
-                continue;
-            }
-            let Some(t) = task.translation.get(code) else {
-                say(true, format!("not translated: {code}"));
-                continue;
-            };
-            say(
-                t.hints.len() != task.hints.len()
-                    || t.checks.len() != task.checks.len()
-                    || t.choices.len() != task.choices.len(),
-                format!("the hints, checks or answers in {code} are not those of the original"),
-            );
-            say(
-                t.explanation.trim().is_empty(),
-                format!("no explanation in {code}"),
-            );
-        }
+        let Some(t) = task.translation.get(code) else {
+            say(true, format!("not translated: {code}"));
+            continue;
+        };
+        say(
+            t.hints.len() != task.hints.len()
+                || t.checks.len() != task.checks.len()
+                || t.choices.len() != task.choices.len(),
+            format!("the hints, checks or answers in {code} are not those of the original"),
+        );
+        say(
+            t.explanation.trim().is_empty(),
+            format!("no explanation in {code}"),
+        );
     }
     let drawn = task.with(&crate::Seed("check".into()).draw(&task.id, &task.params));
     if let Ok(text) = toml::to_string(&drawn)
@@ -285,7 +282,7 @@ mod tests {
 
     fn shipped() -> Library {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
-        Library::read(&[&root.join("tasks"), &root.join("imported")]).unwrap()
+        Library::read(&[&root.join("tasks")]).unwrap()
     }
 
     #[test]
@@ -310,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_task_without_a_real_check_is_reported() {
-        let mut task: Task = toml::from_str(
+        let task: Task = toml::from_str(
             r#"
 id = "x"
 title = "X"
@@ -337,11 +334,5 @@ path = "/x"
         ] {
             assert!(said.contains(part), "{part} not in {said}");
         }
-        task.status = Status::Imported;
-        assert!(
-            !faults(&task, &curriculum)
-                .join("\n")
-                .contains("no solution")
-        );
     }
 }

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use kubatlas_content::{Curriculum, Kind, Library, Seed, Status, Task, import};
+use kubatlas_content::{Curriculum, Kind, Library, Seed, Task};
 use kubatlas_grader::{Report, Verdict, grade};
 use kubatlas_lab::{Host, Lab, Local, Multipass, Step, Supply};
 
@@ -24,7 +24,6 @@ Kubatlas: practice for the Kubernetes exams
 For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
-  import kube-forge|kubekosh DIR
 
   --here                      the lab is this machine, which is thrown away afterwards
 ";
@@ -36,7 +35,7 @@ fn library() -> Result<Library, kubatlas_content::Error> {
     match std::env::var_os("KUBATLAS_CONTENT") {
         Some(dir) => {
             let dir = Path::new(&dir);
-            Library::read(&[&dir.join("tasks"), &dir.join("imported")])
+            Library::read(&[&dir.join("tasks")])
         }
         None => Library::built_in(),
     }
@@ -96,7 +95,6 @@ fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
 fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
     let library = library()?;
     let (mut good, mut bad, mut skipped) = (0, Vec::new(), 0);
-    let mut ready_failed = false;
     for task in library.tasks.iter().filter(|t| t.id.starts_with(prefix)) {
         if task.kind() == Kind::Question {
             continue;
@@ -115,7 +113,6 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
             Err(why) => {
                 let why = why.replace('\n', " ");
                 println!("FAIL  {}: {why}", task.id);
-                ready_failed |= task.status == Status::Ready;
                 let short: String = why.chars().take(400).collect();
                 bad.push(format!("{}: {short}", task.id));
             }
@@ -129,8 +126,7 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
         "\n{good} work, {} do not, {skipped} cannot be tried yet",
         bad.len()
     );
-    // An imported task that does not work waits to be rewritten; a finished one must work.
-    Ok(!ready_failed)
+    Ok(bad.is_empty())
 }
 
 fn lint() -> Outcome {
@@ -139,16 +135,7 @@ fn lint() -> Outcome {
     for p in &problems {
         println!("{p}");
     }
-    let ready = library
-        .tasks
-        .iter()
-        .filter(|t| t.status == Status::Ready)
-        .count();
-    println!(
-        "{} tasks, {ready} finished, {} problems",
-        library.tasks.len(),
-        problems.len()
-    );
+    println!("{} tasks, {} problems", library.tasks.len(), problems.len());
     let open = library.uncovered(&curriculum);
     println!(
         "\nNo finished task yet for {} lines of the curriculum:",
@@ -231,8 +218,7 @@ fn main_with(mut args: Vec<String>) -> Outcome {
         "list" => {
             for t in &library()?.tasks {
                 if args.get(1).is_none_or(|exam| t.exams().any(|e| e == exam)) {
-                    let mark = if t.status == Status::Ready { ' ' } else { '·' };
-                    println!("{mark} {:<58} {:>3} min  {}", t.id, t.minutes, t.title);
+                    println!("{:<58} {:>3} min  {}", t.id, t.minutes, t.title);
                 }
             }
         }
@@ -245,18 +231,6 @@ fn main_with(mut args: Vec<String>) -> Outcome {
             println!("{}\n\n{}", task.solution, task.explanation);
         }
         "lint" => return lint(),
-        "import" => {
-            let from = Path::new(args.get(2).ok_or("from which folder?")?);
-            let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/imported");
-            let (dir, take): (_, fn(&Path, &Path) -> _) = match args.get(1).map(String::as_str) {
-                Some("kube-forge") => ("kube-forge", import::kube_forge),
-                Some("kubekosh") => ("kubekosh", import::kubekosh),
-                _ => return Err("from kube-forge or kubekosh?".into()),
-            };
-            let out = out.join(dir);
-            std::fs::create_dir_all(&out)?;
-            println!("{} tasks", take(from, &out)?);
-        }
         _ if here.is_some() => return on(Local, &args),
         _ => return on(Multipass::default(), &args),
     }

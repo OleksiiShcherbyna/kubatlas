@@ -77,8 +77,6 @@ pub struct Settings {
     pub terminal: u16,
     /// Nothing glides or grows.
     pub calm: bool,
-    /// Drafts are listed too.
-    pub drafts: bool,
     /// Does not look for a new version at the start.
     pub quiet: bool,
 }
@@ -91,7 +89,6 @@ impl Default for Settings {
             scale: 100,
             terminal: 14,
             calm: false,
-            drafts: false,
             quiet: false,
         }
     }

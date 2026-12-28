@@ -7,7 +7,7 @@ use iced::widget::{
     stack, text as fragment, tooltip,
 };
 use iced::{Center, Color, Element, Fill, Length, Shrink, border, padding};
-use kubatlas_content::{Domain, Exam, ExamKind, Kind, Language, Level, Status, Task as Exercise};
+use kubatlas_content::{Domain, Exam, ExamKind, Kind, Language, Level, Task as Exercise};
 use kubatlas_exam::{Score, clock_face};
 use kubatlas_grader::{Report, Verdict};
 use kubatlas_lab::Step;
@@ -540,11 +540,9 @@ impl App {
             .tasks
             .iter()
             .filter(|t| t.topics.iter().any(|topic| topic.starts_with(&place)))
-            .filter(|t| self.drafts || t.status == Status::Ready)
             .collect();
-        tasks.sort_by_key(|t| (t.status == Status::Imported, t.level, &t.id));
-        let ready = tasks.iter().filter(|t| t.status == Status::Ready);
-        let (all, solved) = ready.fold((0, 0), |(all, solved), t| {
+        tasks.sort_by_key(|t| (t.level, &t.id));
+        let (all, solved) = tasks.iter().fold((0, 0), |(all, solved), t| {
             (all + 1, solved + usize::from(self.progress.solved(&t.id)))
         });
         let none = if tasks.is_empty() {
@@ -609,9 +607,6 @@ impl App {
         let mut line = row![mark, text(title).size(BODY).width(Fill)]
             .spacing(GAP)
             .align_y(Center);
-        if task.status == Status::Imported {
-            line = line.push(tag(c, w.draft, c.faint));
-        }
         line = line
             .push(container(tag(c, w.level(task.level), tone)).center_x(84))
             .push(

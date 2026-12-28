@@ -118,11 +118,7 @@ impl App {
     fn practice_settings(&self) -> Vec<View<'_>> {
         let w = self.words();
         let any = !self.progress.tasks.is_empty() || !self.progress.exams.is_empty();
-        let drafts = self.switch(self.drafts, Message::Drafts);
-        vec![
-            self.line(w.show_drafts, w.drafts_why, drafts),
-            self.dangerous(w.forget, w.forget_why, Sure::ForgetProgress, any),
-        ]
+        vec![self.dangerous(w.forget, w.forget_why, Sure::ForgetProgress, any)]
     }
 
     fn lab_settings(&self) -> Vec<View<'_>> {

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use kubatlas_content::{Exam, ExamKind, Kind, Library, Seed, Status, Task};
+use kubatlas_content::{Exam, ExamKind, Kind, Library, Seed, Task};
 use serde::{Deserialize, Serialize};
 
 /// Draws the tasks of a practice exam: the same seed gives the same exam, and the domains get as
@@ -24,8 +24,7 @@ pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task>
                 .tasks
                 .iter()
                 .filter(|t| {
-                    t.status == Status::Ready
-                        && t.kind() == wanted
+                    t.kind() == wanted
                         && t.needs.is_empty()
                         && t.topics.iter().any(|topic| topic.starts_with(&place))
                 })
@@ -248,24 +247,13 @@ mod tests {
             };
             let there = library
                 .of(&exam.id)
-                .filter(|t| t.status == Status::Ready && t.kind() == kind && t.needs.is_empty())
+                .filter(|t| t.kind() == kind && t.needs.is_empty())
                 .count();
             for seed in 0..20 {
                 let drawn = draw(&library, exam, &Seed(seed.to_string()));
                 assert_eq!(drawn.len(), exam.length.min(there), "{}", exam.id);
             }
         }
-    }
-
-    #[test]
-    fn only_finished_tasks_are_drawn() {
-        let all = Curriculum::official();
-        let exam = all.exam("cka").unwrap();
-        let mut library = full(exam);
-        for t in &mut library.tasks {
-            t.status = Status::Imported;
-        }
-        assert!(draw(&library, exam, &Seed("a".into())).is_empty());
     }
 
     #[test]

@@ -8,8 +8,7 @@ use std::time::{Duration, Instant};
 use iced::widget::markdown;
 use iced::{Animation, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
-    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Status, Task as Exercise,
-    Translation,
+    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Task as Exercise, Translation,
 };
 use kubatlas_exam::{Clock, Points, Score, draw, score};
 use kubatlas_grader::{Report, grade};
@@ -264,7 +263,6 @@ pub struct App {
     pub dark: bool,
     pub page: Page,
     pub exam: String,
-    pub drafts: bool,
     lab: Arc<Lab<Multipass>>,
     pub lab_state: LabState,
     pub terminal: Option<Terminal>,
@@ -327,7 +325,6 @@ pub enum Message {
     Language(Language),
     /// Dark colours or light ones.
     Theme(bool),
-    Drafts(bool),
     Scale(u16),
     TerminalSize(u16),
     Calm(bool),
@@ -457,7 +454,6 @@ impl App {
                     .into_iter()
                     .find(|l| l.code() == progress.settings.language)
                     .unwrap_or_else(words::system);
-                app.drafts = progress.settings.drafts;
                 crate::smooth::keep_still(progress.settings.calm);
                 app.progress = progress;
                 app.store = store;
@@ -492,7 +488,6 @@ impl App {
             dark: true,
             page: Page::Practice,
             exam: "cka".into(),
-            drafts: false,
             lab: Arc::new(Lab::new(Multipass::default()).with(Supply::found())),
             lab_state: LabState::Unknown,
             terminal: None,
@@ -705,11 +700,6 @@ impl App {
                 self.progress.settings.light = !self.dark;
                 self.save();
             }
-            Message::Drafts(on) => {
-                self.drafts = on;
-                self.progress.settings.drafts = on;
-                self.save();
-            }
             Message::Scale(_)
             | Message::TerminalSize(_)
             | Message::Calm(_)
@@ -802,7 +792,7 @@ impl App {
         let all: Vec<&Exercise> = self
             .library
             .of(exam)
-            .filter(|t| t.status == Status::Ready && t.needs.is_empty())
+            .filter(|t| t.needs.is_empty())
             .filter(|t| kind.is_none_or(|k| t.kind() == k) && but != Some(t.id.as_str()))
             .collect();
         let open = |t: &&Exercise| !self.progress.solved(&t.id);
@@ -1248,8 +1238,7 @@ impl App {
 
     /// Finished tasks of an exam: how many there are and how many are solved.
     pub fn standing(&self, exam: &str) -> (usize, usize) {
-        let ready = self.library.of(exam).filter(|t| t.status == Status::Ready);
-        ready.fold((0, 0), |(all, solved), t| {
+        self.library.of(exam).fold((0, 0), |(all, solved), t| {
             (all + 1, solved + usize::from(self.progress.solved(&t.id)))
         })
     }
@@ -1325,11 +1314,7 @@ mod tests {
         let mut app = app();
         app.exam = "kcsa".into();
         send(&mut app, Message::Random);
-        let all = app
-            .library
-            .of("kcsa")
-            .filter(|t| t.status == Status::Ready)
-            .count();
+        let all = app.library.of("kcsa").count();
         let mut order = vec![app.work.as_ref().unwrap().task.id.clone()];
         for _ in 1..all {
             send(&mut app, Message::Next);
