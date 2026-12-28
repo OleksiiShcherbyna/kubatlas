@@ -1,0 +1,187 @@
+id = "cks-key-nobody-uses"
+title = "The key on the hook"
+topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets", "ckad/application-environment-configuration-and-security/understand-requests-limits-quotas"]
+level = "medium"
+minutes = 8
+question = '''
+Over the years the namespace `{{ns}}` has collected keys, and nobody knows any more what they are for. The ResourceQuota `house-rules` allows far too much.
+
+1. One of the three Secrets is used by **no pod**. Find out which one, and delete it. The other two are needed.
+2. From now on there may be at most `{{secrets}}` Secrets and `{{services}}` Services in this namespace.
+3. Nobody may open a door to the outside from here: **no** Service of the type `NodePort` and none of the type `LoadBalancer`. The same quota can do that.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+for s in cellar garage safe; do kubectl -n {{ns}} create secret generic key-$s --from-literal=code=$RANDOM; done
+kubectl -n {{ns}} create quota house-rules --hard=secrets=100,services=50
+used=$(echo cellar garage safe | tr ' ' '\n' | grep -v '^{{forgotten}}$' | xargs)
+set -- $used
+kubectl apply -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: caretaker, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: caretaker}}
+  template:
+    metadata: {labels: {app: caretaker}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      volumes: [{name: ring, secret: {secretName: key-$1}}]
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        volumeMounts: [{name: ring, mountPath: /ring}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: guard, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: guard}}
+  template:
+    metadata: {labels: {app: guard}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        env: [{name: CODE, valueFrom: {secretKeyRef: {name: key-$2, key: code}}}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Available deployment --all --timeout=120s
+'''
+solution = '''
+# Who uses which Secret: as a volume, as a variable, or all keys at once.
+kubectl -n {{ns}} get secrets
+kubectl -n {{ns}} get pods -o yaml | grep -B1 -A3 -iE 'secretName|secretKeyRef|secretRef'
+kubectl -n {{ns}} delete secret key-{{forgotten}}
+
+kubectl -n {{ns}} patch resourcequota house-rules --type=merge -p '{"spec": {"hard": {
+  "secrets": "{{secrets}}", "services": "{{services}}",
+  "services.nodeports": "0", "services.loadbalancers": "0"}}}'
+sleep 3
+kubectl -n {{ns}} describe resourcequota house-rules
+kubectl -n {{ns}} create service nodeport try --tcp=80 --dry-run=server || echo "refused, as it should be"
+'''
+explanation = '''
+A Secret that nobody uses is a risk without a use. It may still open something, and nobody notices when it is copied. Pods can use a Secret in three ways: as a volume (`secretName`), as a single variable (`secretKeyRef`) and with all keys as variables (`envFrom.secretRef`). A fourth use is easily forgotten: `imagePullSecrets`, and beside the pods also Ingresses and ServiceAccounts.
+
+A quota counts not only CPU and memory but objects as well. What exists already stays, even if it is over the limit; only new objects are refused. `services.nodeports` and `services.loadbalancers` with `0` forbid the types altogether, so that nobody opens a port to the world by accident.
+
+A quota on Secrets has one more effect: whoever breaks in cannot make as many as they like.
+
+**At the exam:** `kubectl describe quota` shows used and allowed side by side. Test a ban with `--dry-run=server`: it goes through admission without creating anything.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o yaml | grep -i secret` shows what the pods use. Look for variables as well as volumes.",
+  "The quota is changed with `kubectl -n {{ns}} edit resourcequota house-rules`; the entries stand under `spec.hard`.",
+  "The names of the two bans are `services.nodeports` and `services.loadbalancers`.",
+]
+
+[params]
+ns = { choice = ["porter-lodge", "key-room", "back-yard"] }
+forgotten = { choice = ["cellar", "garage", "safe"] }
+secrets = { min = 4, max = 6 }
+services = { min = 2, max = 5 }
+
+[[check]]
+name = "Only the unused key is gone"
+points = 3
+why = "Two Secrets are used, one as a volume and one as a variable. Only `key-{{forgotten}}` was to go."
+kind = "script"
+run = '''
+left=$(kubectl -n {{ns}} get secrets -o name | sed 's|secret/key-||' | sort | xargs)
+want=$(echo cellar garage safe | tr ' ' '\n' | grep -v '^{{forgotten}}$' | xargs)
+[ "$left" = "$want" ] && echo right || echo "left: $left"
+'''
+equals = "right"
+
+[[check]]
+name = "The quota has the new limits"
+points = 2
+why = "In `spec.hard` there must be `secrets: {{secrets}}` and `services: {{services}}`."
+kind = "script"
+run = "kubectl -n {{ns}} get resourcequota house-rules -o jsonpath='{.spec.hard.secrets} {.spec.hard.services}'"
+equals = "{{secrets}} {{services}}"
+
+[[check]]
+name = "Doors to the outside are refused"
+points = 3
+why = "`services.nodeports` and `services.loadbalancers` must be `0`, while a plain ClusterIP is still allowed."
+kind = "script"
+run = '''
+for type in nodeport loadbalancer clusterip; do
+  kubectl -n {{ns}} create service $type try-$type --tcp=80 --dry-run=server >/dev/null 2>&1 && echo "$type allowed" || echo "$type refused"
+done
+'''
+equals = "nodeport refused\nloadbalancer refused\nclusterip allowed"
+
+[[doc]]
+label = "Resource Quotas"
+url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q13"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Ключ на гвозде"
+question = '''
+За годы в пространстве имён `{{ns}}` скопились ключи, и никто уже не помнит, от чего они. А ResourceQuota `house-rules` разрешает слишком многое.
+
+1. Один из трёх Secret не использует **ни один под**. Выясните, какой, и удалите его. Остальные два нужны.
+2. Отныне в этом пространстве имён может быть не больше `{{secrets}}` Secret и `{{services}}` Service.
+3. Никто не должен открывать отсюда дверь наружу: **ни одного** Service типа `NodePort` и ни одного типа `LoadBalancer`. Это умеет та же квота.
+'''
+explanation = '''
+Secret, которым никто не пользуется, это риск без пользы. Он всё ещё может что-то открывать, и никто не заметит, если его скопируют. Поды используют Secret тремя способами: как том (`secretName`), как одну переменную (`secretKeyRef`) и всеми ключами сразу (`envFrom.secretRef`). Легко забыть четвёртый: `imagePullSecrets`, а кроме подов ещё Ingress и ServiceAccount.
+
+Квота считает не только процессор и память, но и объекты. То, что уже есть, остаётся, даже если превышает предел; отказ получают только новые объекты. `services.nodeports` и `services.loadbalancers` со значением `0` запрещают эти типы совсем, чтобы никто случайно не открыл порт всему миру.
+
+У квоты на Secret есть и другая польза: взломщик не сможет наделать их сколько угодно.
+
+**На экзамене:** `kubectl describe quota` показывает рядом, сколько занято и сколько можно. Запрет проверяйте с `--dry-run=server`: запрос проходит все проверки, но ничего не создаёт.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o yaml | grep -i secret` покажет, что используют поды. Ищите и переменные, и тома.",
+  "Квоту меняют через `kubectl -n {{ns}} edit resourcequota house-rules`, записи стоят в `spec.hard`.",
+  "Оба запрета называются `services.nodeports` и `services.loadbalancers`.",
+]
+checks = [
+  ["Исчез только ненужный ключ", "Два Secret используются: один как том, другой как переменная. Уйти должен был только `key-{{forgotten}}`."],
+  ["В квоте новые пределы", "В `spec.hard` должны стоять `secrets: {{secrets}}` и `services: {{services}}`."],
+  ["Двери наружу под запретом", "`services.nodeports` и `services.loadbalancers` должны быть `0`, а обычный ClusterIP по-прежнему разрешён."],
+]
+
+[translation.uk]
+title = "Ключ на гвіздку"
+question = '''
+За роки в просторі імен `{{ns}}` назбиралися ключі, і ніхто вже не пам’ятає, від чого вони. А ResourceQuota `house-rules` дозволяє забагато.
+
+1. Один із трьох Secret не використовує **жоден под**. З’ясуйте, який, і видаліть його. Решта два потрібні.
+2. Відтепер у цьому просторі імен може бути не більше ніж `{{secrets}}` Secret і `{{services}}` Service.
+3. Ніхто не повинен відчиняти звідси двері назовні: **жодного** Service типу `NodePort` і жодного типу `LoadBalancer`. Це вміє та сама квота.
+'''
+explanation = '''
+Secret, яким ніхто не користується, це ризик без користі. Він досі може щось відмикати, і ніхто не помітить, якщо його скопіюють. Поди використовують Secret трьома способами: як том (`secretName`), як одну змінну (`secretKeyRef`) і всіма ключами відразу (`envFrom.secretRef`). Легко забути четвертий: `imagePullSecrets`, а крім подів ще Ingress і ServiceAccount.
+
+Квота рахує не лише процесор і пам’ять, а й об’єкти. Те, що вже є, лишається, навіть якщо перевищує межу; відмову отримують лише нові об’єкти. `services.nodeports` і `services.loadbalancers` зі значенням `0` забороняють ці типи зовсім, щоб ніхто випадково не відкрив порт усьому світові.
+
+Квота на Secret має ще одну користь: зламник не зможе наробити їх скільки завгодно.
+
+**На іспиті:** `kubectl describe quota` показує поруч, скільки зайнято і скільки можна. Заборону перевіряйте з `--dry-run=server`: запит проходить усі перевірки, але нічого не створює.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o yaml | grep -i secret` покаже, що використовують поди. Шукайте і змінні, і томи.",
+  "Квоту змінюють через `kubectl -n {{ns}} edit resourcequota house-rules`, записи стоять у `spec.hard`.",
+  "Обидві заборони звуться `services.nodeports` і `services.loadbalancers`.",
+]
+checks = [
+  ["Зник лише непотрібний ключ", "Два Secret використовуються: один як том, другий як змінна. Піти мав тільки `key-{{forgotten}}`."],
+  ["У квоті нові межі", "У `spec.hard` мають стояти `secrets: {{secrets}}` і `services: {{services}}`."],
+  ["Двері назовні під забороною", "`services.nodeports` і `services.loadbalancers` мають бути `0`, а звичайний ClusterIP і далі дозволено."],
+]

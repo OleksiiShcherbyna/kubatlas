@@ -1,0 +1,192 @@
+id = "cka-shop-under-two-names"
+title = "One shop under two names"
+topics = ["cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints", "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services"]
+level = "medium"
+minutes = 8
+question = '''
+The café next door sells what the shop bakes, and today nothing arrives. The shop runs in the namespace `{{ns}}` as the Deployment `{{app}}`.
+
+1. The Service `{{app}}` is open on every node and finds no pod. Make it reachable **only inside the cluster**, and let it find the pods. It keeps port `80`.
+2. Each pod remembers the baskets of its own customers. A customer must therefore reach the same pod every time.
+3. In the namespace `{{ns}}-cafe` programs ask for the name `{{alias}}`. That Service still points to a server that was given away. Let the name lead to the shop, without a second list of pods.
+
+Leave the Deployment as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create namespace {{ns}}-cafe
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir /www; echo \"fresh bread from $(hostname)\" > /www/index.html; exec httpd -f -p 8080 -h /www"]
+        ports: [{containerPort: 8080}]
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  type: NodePort
+  selector: {app: {{app}}-old}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{alias}}, namespace: {{ns}}-cafe}
+spec: {type: ExternalName, externalName: bakery.invalid.example}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: waiter, namespace: {{ns}}-cafe}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: waiter, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Available deployment {{app}} --timeout=120s
+kubectl -n {{ns}}-cafe wait --for=condition=Ready pod waiter --timeout=60s
+'''
+solution = '''
+kubectl -n {{ns}} get pods --show-labels
+kubectl -n {{ns}} patch service {{app}} -p '{"spec": {"type": "ClusterIP", "sessionAffinity": "ClientIP", "selector": {"app": "{{app}}"}}}'
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
+
+kubectl -n {{ns}}-cafe patch service {{alias}} -p '{"spec": {"externalName": "{{app}}.{{ns}}.svc.cluster.local"}}'
+kubectl -n {{ns}}-cafe exec waiter -- wget -qO- -T 5 http://{{alias}}
+'''
+explanation = '''
+A Service of type `NodePort` is a `ClusterIP` with an additional open port on every node. Whoever does not need that port takes it away: the fewer doors, the better.
+
+`sessionAffinity: ClientIP` sends everybody who comes from one address to the same pod, for three hours if nothing else is set. It helps programs that keep something in memory. It does not help if the pod dies, so a shared store is the better answer in the long run.
+
+`ExternalName` has neither an address nor pods. The DNS of the cluster answers with another name, and the program asks again for that one. The name can lie outside, such as a database of another company, or in another namespace as here. It must be a complete name: `SERVICE.NAMESPACE.svc.cluster.local`.
+
+**At the exam:** if a Service does not answer, look at its endpoints first. If there are none, the selector is wrong.
+'''
+hints = [
+  "Compare `kubectl -n {{ns}} describe service {{app}}` with the labels of the pods.",
+  "`sessionAffinity` stands in the `spec` of the Service, beside `type` and `selector`.",
+  "For the second name only `externalName` has to change. A Service in another namespace is called `NAME.NAMESPACE.svc.cluster.local`.",
+]
+
+[params]
+ns = { choice = ["bakery", "old-mill", "corner-street"] }
+app = { choice = ["bread", "pastry", "buns"] }
+alias = { choice = ["supplier", "baker", "morning-delivery"] }
+
+[[check]]
+name = "The shop answers, and only inside the cluster"
+points = 3
+why = "The Service needs the type `ClusterIP` and the selector `app: {{app}}`, and has to answer on port `80`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.type}{"\n"}'
+curl -s --max-time 5 "http://$(kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.clusterIP}')" | cut -d' ' -f1-2
+'''
+equals = "ClusterIP\nfresh bread"
+
+[[check]]
+name = "A customer always meets the same pod"
+points = 2
+why = "Twelve questions from one address must be answered by one pod: `sessionAffinity: ClientIP`."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 12); do curl -s --max-time 3 "http://$ip"; done | sort -u | grep -c bread
+'''
+equals = "1"
+
+[[check]]
+name = "The café reaches the shop under its own name"
+points = 3
+why = "`{{alias}}` must stay an `ExternalName` and lead to the complete name of the Service in `{{ns}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}}-cafe get service {{alias}} -o jsonpath='{.spec.type}{"\n"}'
+kubectl -n {{ns}}-cafe exec waiter -- wget -qO- -T 5 http://{{alias}} | cut -d' ' -f1-2
+'''
+equals = "ExternalName\nfresh bread"
+
+[[doc]]
+label = "Service"
+url = "https://kubernetes.io/docs/concepts/services-networking/service/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q45"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Один магазин под двумя именами"
+question = '''
+Кафе по соседству продаёт то, что печёт магазин, и сегодня ничего не привезли. Магазин работает в пространстве имён `{{ns}}` как Deployment `{{app}}`.
+
+1. Service `{{app}}` открыт на каждом узле и не находит ни одного пода. Сделайте его доступным **только внутри кластера**, и пусть он находит поды. Порт остаётся `80`.
+2. Каждый под помнит корзины своих покупателей. Поэтому покупатель должен каждый раз попадать к тому же поду.
+3. В пространстве имён `{{ns}}-cafe` программы обращаются по имени `{{alias}}`. Этот Service всё ещё ведёт на сервер, который уже отдали. Пусть имя ведёт в магазин, без второго списка подов.
+
+Deployment не меняйте.
+'''
+explanation = '''
+Service типа `NodePort` это `ClusterIP`, у которого вдобавок открыт порт на каждом узле. Если этот порт не нужен, его убирают: чем меньше дверей, тем лучше.
+
+`sessionAffinity: ClientIP` отправляет всех, кто приходит с одного адреса, к одному и тому же поду, по умолчанию в течение трёх часов. Это помогает программам, которые хранят что-то в памяти. Если под погибнет, не поможет, поэтому в будущем лучше общее хранилище.
+
+У `ExternalName` нет ни адреса, ни подов. DNS кластера отвечает другим именем, и программа спрашивает уже его. Имя может быть снаружи, например база данных другой компании, или в другом пространстве имён, как здесь. Оно должно быть полным: `SERVICE.NAMESPACE.svc.cluster.local`.
+
+**На экзамене:** если Service не отвечает, сначала посмотрите на его конечные точки. Если их нет, ошибка в селекторе.
+'''
+hints = [
+  "Сравните `kubectl -n {{ns}} describe service {{app}}` с метками подов.",
+  "`sessionAffinity` стоит в `spec` Service, рядом с `type` и `selector`.",
+  "Для второго имени нужно изменить только `externalName`. Service в другом пространстве имён зовётся `NAME.NAMESPACE.svc.cluster.local`.",
+]
+checks = [
+  ["Магазин отвечает, и только внутри кластера", "Service нужны тип `ClusterIP` и селектор `app: {{app}}`, и он должен отвечать на порту `80`."],
+  ["Покупатель всегда попадает к одному поду", "На двенадцать запросов с одного адреса должен ответить один под: `sessionAffinity: ClientIP`."],
+  ["Кафе попадает в магазин по своему имени", "`{{alias}}` должен остаться `ExternalName` и вести на полное имя Service в `{{ns}}`."],
+]
+
+[translation.uk]
+title = "Одна крамниця під двома іменами"
+question = '''
+Кафе по сусідству продає те, що пече крамниця, і сьогодні нічого не привезли. Крамниця працює в просторі імен `{{ns}}` як Deployment `{{app}}`.
+
+1. Service `{{app}}` відкритий на кожному вузлі й не знаходить жодного пода. Зробіть його доступним **лише всередині кластера**, і нехай він знаходить поди. Порт лишається `80`.
+2. Кожен под пам’ятає кошики своїх покупців. Тому покупець має щоразу потрапляти до того самого пода.
+3. У просторі імен `{{ns}}-cafe` програми звертаються за іменем `{{alias}}`. Цей Service досі веде на сервер, який уже віддали. Нехай ім’я веде до крамниці, без другого списку подів.
+
+Deployment не змінюйте.
+'''
+explanation = '''
+Service типу `NodePort` це `ClusterIP`, у якого на додачу відкрито порт на кожному вузлі. Якщо цей порт не потрібен, його прибирають: що менше дверей, то краще.
+
+`sessionAffinity: ClientIP` відправляє всіх, хто приходить з однієї адреси, до того самого пода, типово протягом трьох годин. Це допомагає програмам, які тримають щось у пам’яті. Якщо под загине, не допоможе, тож надалі краще спільне сховище.
+
+`ExternalName` не має ні адреси, ні подів. DNS кластера відповідає іншим іменем, і програма питає вже його. Ім’я може бути зовні, наприклад база даних іншої компанії, або в іншому просторі імен, як тут. Воно має бути повним: `SERVICE.NAMESPACE.svc.cluster.local`.
+
+**На іспиті:** якщо Service не відповідає, спершу погляньте на його кінцеві точки. Якщо їх немає, помилка в селекторі.
+'''
+hints = [
+  "Порівняйте `kubectl -n {{ns}} describe service {{app}}` з мітками подів.",
+  "`sessionAffinity` стоїть у `spec` Service, поруч із `type` і `selector`.",
+  "Для другого імені треба змінити лише `externalName`. Service в іншому просторі імен зветься `NAME.NAMESPACE.svc.cluster.local`.",
+]
+checks = [
+  ["Крамниця відповідає, і лише всередині кластера", "Service потрібні тип `ClusterIP` і селектор `app: {{app}}`, і він має відповідати на порту `80`."],
+  ["Покупець завжди потрапляє до одного пода", "На дванадцять запитів з однієї адреси має відповісти один под: `sessionAffinity: ClientIP`."],
+  ["Кафе потрапляє до крамниці за своїм іменем", "`{{alias}}` має лишитися `ExternalName` і вести на повне ім’я Service у `{{ns}}`."],
+]

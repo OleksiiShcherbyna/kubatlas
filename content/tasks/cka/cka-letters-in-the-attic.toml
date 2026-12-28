@@ -1,0 +1,187 @@
+id = "cka-letters-in-the-attic"
+title = "Letters in the attic"
+topics = ["cka/storage/configure-volume-types-access-modes-and-reclaim-policies", "cka/storage/manage-persistent-volumes-and-persistent-volume-claims", "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes"]
+level = "medium"
+minutes = 9
+question = '''
+Old letters lie on the node in `/opt/kubatlas/attic`. The PersistentVolume `{{pv}}` leads there, but it was made in a hurry.
+
+1. If the claim is deleted one day, the letters must stay. Set the reclaim policy of `{{pv}}` accordingly, and its size to `{{size}}`.
+2. In the namespace `{{ns}}` create the PersistentVolumeClaim `{{pvc}}`: `{{size}}`, access mode `ReadWriteOnce`. It must get **exactly this** volume and no newly made one.
+3. Create the Pod `reader` with the image `busybox:1.37` and the command `sleep infinity`. It sees the letters at `/letters`.
+4. From inside the pod, write the word `received` into the file `/letters/receipt.txt`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas/attic
+echo "Dear grandchildren" > /opt/kubatlas/attic/first.txt
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: {{pv}}}
+spec:
+  capacity: {storage: 50Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Delete
+  hostPath: {path: /opt/kubatlas/attic, type: Directory}
+YAML
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+kubectl patch persistentvolume {{pv}} -p '{"spec": {"persistentVolumeReclaimPolicy": "Retain", "capacity": {"storage": "{{size}}"}}}'
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{pvc}}
+  namespace: {{ns}}
+spec:
+  storageClassName: ""
+  volumeName: {{pv}}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{size}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reader
+  namespace: {{ns}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: reader
+    image: busybox:1.37
+    command: [sleep, infinity]
+    volumeMounts:
+    - name: letters
+      mountPath: /letters
+  volumes:
+  - name: letters
+    persistentVolumeClaim:
+      claimName: {{pvc}}
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod reader --timeout=90s
+kubectl -n {{ns}} exec reader -- sh -c 'cat /letters/first.txt; echo received > /letters/receipt.txt'
+kubectl get persistentvolume {{pv}}
+'''
+explanation = '''
+A claim finds a volume if three things fit: the size, the access mode and the class. The trap here is the class. Whoever leaves out `storageClassName` gets the default class of the cluster, and that one makes a **new**, empty volume. `storageClassName: ""` says: none, give me one that is there already. `volumeName` names it, so that no other one is taken.
+
+The reclaim policy decides what happens once the claim is gone. `Delete` removes the volume and its data, which suits volumes that were made on demand. `Retain` keeps both; the volume then has the state `Released`, and somebody has to look at it before it is given away again.
+
+A `hostPath` volume lies on one node. For a cluster with several nodes it is not suitable, because on the next node the attic is empty.
+
+**At the exam:** if a claim stays `Pending`, `kubectl describe pvc` tells why, in its last lines.
+'''
+hints = [
+  "Both fields of the volume can be changed while it exists: `kubectl edit pv {{pv}}`.",
+  "`kubectl get storageclass` shows a default. What must the claim say so that it is not used?",
+  "`storageClassName: \"\"` and `volumeName: {{pv}}` in the claim tie it to this volume.",
+]
+
+[params]
+ns = { choice = ["family", "old-house", "memories"] }
+pv = { choice = ["attic", "chest", "old-trunk"] }
+pvc = { choice = ["letters", "heirloom", "keepsake"] }
+size = { choice = ["100Mi", "200Mi", "300Mi"] }
+
+[[check]]
+name = "The letters stay, whatever happens to the claim"
+points = 2
+why = "`{{pv}}` needs `persistentVolumeReclaimPolicy: Retain` and a capacity of `{{size}}`."
+kind = "script"
+run = "kubectl get persistentvolume {{pv}} -o jsonpath='{.spec.persistentVolumeReclaimPolicy} {.spec.capacity.storage}'"
+equals = "Retain {{size}}"
+
+[[check]]
+name = "The claim holds exactly this volume"
+points = 3
+why = "Without `storageClassName: \"\"` the default class makes a new volume. The claim must be `Bound` to `{{pv}}` and ask for `{{size}}`."
+kind = "script"
+run = "kubectl -n {{ns}} get persistentvolumeclaim {{pvc}} -o jsonpath='{.status.phase} {.spec.volumeName} {.spec.resources.requests.storage}'"
+equals = "Bound {{pv}} {{size}}"
+
+[[check]]
+name = "The pod reads the letters and has confirmed it"
+points = 3
+why = "The pod `reader` must see `first.txt` at `/letters`, and its receipt must have arrived on the node."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec reader -- cat /letters/first.txt
+cat /opt/kubatlas/attic/receipt.txt
+'''
+equals = "Dear grandchildren\nreceived"
+
+[[doc]]
+label = "Persistent Volumes"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q64"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Письма на чердаке"
+question = '''
+На узле в `/opt/kubatlas/attic` лежат старые письма. Туда ведёт PersistentVolume `{{pv}}`, но сделали его второпях.
+
+1. Если заявку однажды удалят, письма должны остаться. Задайте тому `{{pv}}` подходящую политику возврата и размер `{{size}}`.
+2. В пространстве имён `{{ns}}` создайте PersistentVolumeClaim `{{pvc}}`: `{{size}}`, режим доступа `ReadWriteOnce`. Она должна получить **именно этот** том, а не новый.
+3. Создайте Pod `reader` с образом `busybox:1.37` и командой `sleep infinity`. Письма он видит в `/letters`.
+4. Изнутри пода запишите слово `received` в файл `/letters/receipt.txt`.
+'''
+explanation = '''
+Заявка находит том, если сходятся три вещи: размер, режим доступа и класс. Ловушка здесь в классе. Если не указать `storageClassName`, заявка получит класс по умолчанию, а он создаст **новый** пустой том. `storageClassName: ""` значит: никакого, дайте готовый. `volumeName` называет его по имени, чтобы не достался другой.
+
+Политика возврата решает, что будет, когда заявки не станет. `Delete` удаляет том вместе с данными, это годится для томов, созданных по требованию. `Retain` сохраняет всё; том переходит в состояние `Released`, и кто-то должен на него взглянуть, прежде чем отдавать снова.
+
+Том `hostPath` лежит на одном узле. Для кластера из нескольких узлов он не подходит: на соседнем узле чердак пуст.
+
+**На экзамене:** если заявка остаётся в `Pending`, причина стоит в последних строках `kubectl describe pvc`.
+'''
+hints = [
+  "Оба поля тома можно менять, пока он существует: `kubectl edit pv {{pv}}`.",
+  "`kubectl get storageclass` покажет класс по умолчанию. Что должно стоять в заявке, чтобы его не использовали?",
+  "`storageClassName: \"\"` и `volumeName: {{pv}}` в заявке привязывают её к этому тому.",
+]
+checks = [
+  ["Письма останутся, что бы ни случилось с заявкой", "Тому `{{pv}}` нужны `persistentVolumeReclaimPolicy: Retain` и размер `{{size}}`."],
+  ["Заявка держит именно этот том", "Без `storageClassName: \"\"` класс по умолчанию создаст новый том. Заявка должна быть в состоянии `Bound` с `{{pv}}` и просить `{{size}}`."],
+  ["Под читает письма и подтвердил это", "Под `reader` должен видеть `first.txt` в `/letters`, а его расписка должна оказаться на узле."],
+]
+
+[translation.uk]
+title = "Листи на горищі"
+question = '''
+На вузлі в `/opt/kubatlas/attic` лежать старі листи. Туди веде PersistentVolume `{{pv}}`, але зробили його поспіхом.
+
+1. Якщо заявку колись видалять, листи мають лишитися. Задайте тому `{{pv}}` відповідну політику повернення й розмір `{{size}}`.
+2. У просторі імен `{{ns}}` створіть PersistentVolumeClaim `{{pvc}}`: `{{size}}`, режим доступу `ReadWriteOnce`. Вона має отримати **саме цей** том, а не новий.
+3. Створіть Pod `reader` з образом `busybox:1.37` і командою `sleep infinity`. Листи він бачить у `/letters`.
+4. Зсередини пода запишіть слово `received` у файл `/letters/receipt.txt`.
+'''
+explanation = '''
+Заявка знаходить том, якщо сходяться три речі: розмір, режим доступу й клас. Пастка тут у класі. Якщо не вказати `storageClassName`, заявка отримає типовий клас, а він створить **новий** порожній том. `storageClassName: ""` означає: ніякого, дайте готовий. `volumeName` називає його на ім’я, щоб не дістався інший.
+
+Політика повернення вирішує, що буде, коли заявки не стане. `Delete` видаляє том разом із даними, це годиться для томів, створених на вимогу. `Retain` зберігає все; том переходить у стан `Released`, і хтось має на нього глянути, перш ніж віддавати знову.
+
+Том `hostPath` лежить на одному вузлі. Для кластера з кількох вузлів він не підходить: на сусідньому вузлі горище порожнє.
+
+**На іспиті:** якщо заявка лишається в `Pending`, причина стоїть в останніх рядках `kubectl describe pvc`.
+'''
+hints = [
+  "Обидва поля тому можна міняти, поки він існує: `kubectl edit pv {{pv}}`.",
+  "`kubectl get storageclass` покаже типовий клас. Що має стояти в заявці, щоб його не використали?",
+  "`storageClassName: \"\"` і `volumeName: {{pv}}` у заявці прив’язують її до цього тому.",
+]
+checks = [
+  ["Листи лишаться, хоч би що сталося із заявкою", "Тому `{{pv}}` потрібні `persistentVolumeReclaimPolicy: Retain` і розмір `{{size}}`."],
+  ["Заявка тримає саме цей том", "Без `storageClassName: \"\"` типовий клас створить новий том. Заявка має бути в стані `Bound` з `{{pv}}` і просити `{{size}}`."],
+  ["Под читає листи й підтвердив це", "Под `reader` має бачити `first.txt` у `/letters`, а його розписка має опинитися на вузлі."],
+]

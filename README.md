@@ -109,9 +109,9 @@ Every exam with its official domains and their weights. You see at a glance wher
 
 | | Now | |
 |---|---|---|
-| **Practical tasks** | 34 | 28 count for CKA, 23 for CKAD and 9 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| **Practical tasks** | 41 | 34 count for CKA, 29 for CKAD and 11 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
 | **Questions** | 127 | 71 for KCNA and 56 for KCSA; some also help with CKA, CKAD and CKS. |
-| **Drafts** | 157 | Being rewritten, in English. Turn them on in the settings. They never come up in an exam. |
+| **Drafts** | 139 | Being rewritten, in English. Turn them on in the settings. They never come up in an exam. |
 
 ## Hints, one at a time
 

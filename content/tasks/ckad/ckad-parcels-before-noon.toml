@@ -1,0 +1,172 @@
+id = "ckad-parcels-before-noon"
+title = "Parcels before noon"
+topics = ["ckad/application-design-and-build/choose-and-use-the-right-workload-resource", "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 6
+question = '''
+In the namespace `{{ns}}` the Job `{{job}}` has packed one parcel and called it a day. There are `{{n}}` parcels.
+
+1. The Job `{{job}}` must pack `{{n}}` parcels, each in a pod of its own, and **two at a time**.
+2. Every pod should know which parcel is its own. The program already looks for the number in `JOB_COMPLETION_INDEX`; let Kubernetes hand the numbers out.
+3. Image, command and `restartPolicy` stay as they are, and the Job has to finish.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: batch/v1
+kind: Job
+metadata: {name: {{job}}, namespace: {{ns}}}
+spec:
+  completions: 1
+  parallelism: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: pack
+        image: busybox:1.37
+        command: [sh, -c, "sleep 2; echo \"parcel ${JOB_COMPLETION_INDEX:-without a number} packed\""]
+YAML
+kubectl -n {{ns}} wait --for=condition=Complete job/{{job}} --timeout=90s
+'''
+solution = '''
+# The template of a Job cannot be changed, and neither can the number of completions.
+kubectl -n {{ns}} get job {{job}} -o yaml > /tmp/{{job}}.yaml
+kubectl -n {{ns}} delete job {{job}}
+kubectl apply -f - <<'YAML'
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{job}}
+  namespace: {{ns}}
+spec:
+  completions: {{n}}
+  parallelism: 2
+  completionMode: Indexed
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: pack
+        image: busybox:1.37
+        command: [sh, -c, "sleep 2; echo \"parcel ${JOB_COMPLETION_INDEX:-without a number} packed\""]
+YAML
+kubectl -n {{ns}} wait --for=condition=Complete job/{{job}} --timeout=120s
+kubectl -n {{ns}} logs -l job-name={{job}} --tail=-1
+'''
+explanation = '''
+`completions` says how many pods have to succeed, `parallelism` how many may work at the same time. Without both a Job runs one pod once.
+
+With `completionMode: Indexed` every pod gets a number, from 0 upwards. It is in the variable `JOB_COMPLETION_INDEX` and in the name of the pod. So the pods share out the work without talking to each other: pod 3 takes parcel 3. If it fails, its replacement gets the same number.
+
+Most of a Job is fixed once it exists. Only `parallelism` can be changed at any time, and `suspend` stops and resumes the work. For anything else the Job is deleted and made anew.
+
+**At the exam:** `kubectl get job NAME -o yaml` as a starting point carries fields that Kubernetes added, such as `controller-uid` in the selector and the labels. Remove them, or the new Job is refused. Often `kubectl create job … --dry-run=client -o yaml` is quicker.
+'''
+hints = [
+  "Try `kubectl -n {{ns}} edit job {{job}}` and read why it is refused.",
+  "Three fields in the `spec` of the Job do it all: `completions`, `parallelism` and `completionMode`.",
+  "Copy the command before you delete the Job: `kubectl -n {{ns}} get job {{job}} -o yaml`.",
+]
+
+[params]
+ns = { choice = ["post-office", "warehouse", "sorting-hall"] }
+job = { choice = ["pack", "dispatch", "wrap-up"] }
+n = { min = 4, max = 7 }
+
+[[check]]
+name = "As many parcels as there are, two at a time"
+points = 3
+why = "The Job needs `completions: {{n}}` and `parallelism: 2`."
+kind = "script"
+run = "kubectl -n {{ns}} get job {{job}} -o jsonpath='{.spec.completions} by {.spec.parallelism}'"
+equals = "{{n}} by 2"
+
+[[check]]
+name = "Every parcel was packed by its own number"
+points = 4
+why = "The logs of the pods must name `{{n}}` different numbers: `completionMode: Indexed`, and the command of old."
+kind = "script"
+run = '''
+kubectl -n {{ns}} wait --for=condition=Complete job/{{job}} --timeout=40s >/dev/null 2>&1
+kubectl -n {{ns}} logs -l job-name={{job}} --tail=-1 | sort -u | grep -c '^parcel [0-9]* packed$'
+'''
+equals = "{{n}}"
+
+[[check]]
+name = "A failed pod is still not restarted in its place"
+points = 1
+why = "`restartPolicy: Never` and the image `busybox:1.37` were to stay."
+kind = "script"
+run = "kubectl -n {{ns}} get job {{job}} -o jsonpath='{.spec.completionMode} {.spec.template.spec.restartPolicy} {.spec.template.spec.containers[0].image}'"
+equals = "Indexed Never busybox:1.37"
+
+[[doc]]
+label = "Jobs"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/job/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q06"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Посылки до обеда"
+question = '''
+В пространстве имён `{{ns}}` Job `{{job}}` упаковал одну посылку и на этом закончил. А посылок `{{n}}`.
+
+1. Job `{{job}}` должен упаковать `{{n}}` посылок, каждую в отдельном поде, **по две одновременно**.
+2. Каждый под должен знать, какая посылка его. Программа уже ищет номер в `JOB_COMPLETION_INDEX`, пусть номера раздаёт Kubernetes.
+3. Образ, команда и `restartPolicy` остаются прежними, и Job должен завершиться.
+'''
+explanation = '''
+`completions` говорит, сколько подов должны успешно завершиться, `parallelism`, сколько могут работать одновременно. Без них Job запускает один под один раз.
+
+При `completionMode: Indexed` каждый под получает номер, начиная с 0. Он лежит в переменной `JOB_COMPLETION_INDEX` и есть в имени пода. Так поды делят работу, не договариваясь друг с другом: под 3 берёт посылку 3. Если он упадёт, замена получит тот же номер.
+
+Почти всё в Job после создания неизменно. В любой момент можно менять только `parallelism`, а `suspend` останавливает и продолжает работу. Ради остального Job удаляют и создают заново.
+
+**На экзамене:** в выводе `kubectl get job NAME -o yaml` есть поля, которые добавил Kubernetes, например `controller-uid` в селекторе и метках. Уберите их, иначе новый Job не примут. Часто быстрее `kubectl create job … --dry-run=client -o yaml`.
+'''
+hints = [
+  "Попробуйте `kubectl -n {{ns}} edit job {{job}}` и прочитайте, почему изменение отклонили.",
+  "Всё решают три поля в `spec` у Job: `completions`, `parallelism` и `completionMode`.",
+  "Скопируйте команду, прежде чем удалять Job: `kubectl -n {{ns}} get job {{job}} -o yaml`.",
+]
+checks = [
+  ["Посылок столько, сколько есть, по две сразу", "Job нужны `completions: {{n}}` и `parallelism: 2`."],
+  ["Каждая посылка упакована под своим номером", "В логах подов должно быть `{{n}}` разных номеров: `completionMode: Indexed` и прежняя команда."],
+  ["Упавший под по-прежнему не перезапускают на месте", "`restartPolicy: Never` и образ `busybox:1.37` должны были остаться."],
+]
+
+[translation.uk]
+title = "Посилки до обіду"
+question = '''
+У просторі імен `{{ns}}` Job `{{job}}` запакував одну посилку й на тому закінчив. А посилок `{{n}}`.
+
+1. Job `{{job}}` має запакувати `{{n}}` посилок, кожну в окремому поді, **по дві одночасно**.
+2. Кожен под має знати, яка посилка його. Програма вже шукає номер у `JOB_COMPLETION_INDEX`, нехай номери роздає Kubernetes.
+3. Образ, команда й `restartPolicy` лишаються такими самими, і Job має завершитися.
+'''
+explanation = '''
+`completions` каже, скільки подів мають успішно завершитися, `parallelism`, скільки можуть працювати одночасно. Без них Job запускає один под один раз.
+
+З `completionMode: Indexed` кожен под отримує номер, починаючи з 0. Він лежить у змінній `JOB_COMPLETION_INDEX` і є в імені пода. Так поди ділять роботу, не домовляючись між собою: под 3 бере посилку 3. Якщо він впаде, заміна отримає той самий номер.
+
+Майже все в Job після створення незмінне. Будь-коли можна міняти лише `parallelism`, а `suspend` зупиняє й продовжує роботу. Заради решти Job видаляють і створюють знову.
+
+**На іспиті:** у виводі `kubectl get job NAME -o yaml` є поля, які додав Kubernetes, наприклад `controller-uid` у селекторі й мітках. Приберіть їх, інакше новий Job не приймуть. Часто швидше `kubectl create job … --dry-run=client -o yaml`.
+'''
+hints = [
+  "Спробуйте `kubectl -n {{ns}} edit job {{job}}` і прочитайте, чому зміну відхилили.",
+  "Усе вирішують три поля в `spec` у Job: `completions`, `parallelism` і `completionMode`.",
+  "Скопіюйте команду, перш ніж видаляти Job: `kubectl -n {{ns}} get job {{job}} -o yaml`.",
+]
+checks = [
+  ["Посилок стільки, скільки є, по дві відразу", "Job потрібні `completions: {{n}}` і `parallelism: 2`."],
+  ["Кожну посилку запаковано під своїм номером", "У логах подів має бути `{{n}}` різних номерів: `completionMode: Indexed` і колишня команда."],
+  ["Под, що впав, і далі не перезапускають на місці", "`restartPolicy: Never` і образ `busybox:1.37` мали лишитися."],
+]

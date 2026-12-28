@@ -1,0 +1,218 @@
+id = "ckad-badge-for-the-new-one"
+title = "A badge for the new colleague"
+topics = ["ckad/application-environment-configuration-and-security/understand-configmaps", "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes", "ckad/application-environment-configuration-and-security/create-consume-secrets", "cka/workloads-scheduling/use-configmaps-and-secrets-to-configure-applications"]
+level = "medium"
+minutes = 9
+question = '''
+Whoever starts work gets a badge: who am I, which rules hold, which code opens the door. In the namespace `{{ns}}` the Secret `door-code` with the key `token` is waiting already.
+
+1. Create the ConfigMap `rules` with `mode={{mode}}` and `floor={{floor}}`.
+2. Create the Pod `{{pod}}` with the label `team={{team}}`, the image `busybox:1.37` and the command `sleep infinity`.
+3. In its environment `COLOR` is simply `{{color}}`, and `MY_NAME` is the name of the pod, which Kubernetes itself has to fill in.
+4. **One single volume** at `/etc/badge` holds four files: `mode` and `floor` from the ConfigMap, `token` from the Secret and `labels` with the labels of the pod.
+5. At `/scratch` the pod may keep notes that nobody needs later, at most `{{size}}`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create secret generic door-code --from-literal=token=knock-{{floor}}-times
+'''
+solution = '''
+kubectl -n {{ns}} create configmap rules --from-literal=mode={{mode}} --from-literal=floor={{floor}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{ns}}
+  labels:
+    team: {{team}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sleep, infinity]
+    env:
+    - name: COLOR
+      value: {{color}}
+    - name: MY_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
+    volumeMounts:
+    - name: badge
+      mountPath: /etc/badge
+    - name: scratch
+      mountPath: /scratch
+  volumes:
+  - name: badge
+    projected:
+      sources:
+      - configMap:
+          name: rules
+      - secret:
+          name: door-code
+      - downwardAPI:
+          items:
+          - path: labels
+            fieldRef:
+              fieldPath: metadata.labels
+  - name: scratch
+    emptyDir:
+      sizeLimit: {{size}}
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod {{pod}} --timeout=60s
+kubectl -n {{ns}} exec {{pod}} -- sh -c 'echo $COLOR $MY_NAME; tail -n +1 /etc/badge/*'
+'''
+explanation = '''
+A volume takes its files from one source. Two volumes cannot share a directory, for the second would hide the first. A `projected` volume solves this: it lays several sources side by side in one directory.
+
+The **downward API** tells a pod about itself without asking the API server and without any rights. `fieldRef` knows the name, the namespace, the node and the labels, `resourceFieldRef` the requests and limits. Labels as a whole fit only into a file, not into a variable.
+
+Files follow a change of the ConfigMap or the labels after about a minute. Variables stay as they were when the container started.
+
+An `emptyDir` lives as long as its pod. `sizeLimit` protects the node: if the pod writes more, it is evicted. Without a limit a chatty program can fill the disk of everybody.
+
+**At the exam:** `kubectl explain pod.spec.volumes.projected.sources` shows the fields when you do not remember them.
+'''
+hints = [
+  "The ConfigMap takes one command: `kubectl create configmap rules --from-literal=…`.",
+  "`kubectl explain pod.spec.volumes.projected.sources` shows which sources fit into one volume.",
+  "`MY_NAME` and the file `labels` use the same `fieldRef`, once under `env.valueFrom` and once under `downwardAPI.items`.",
+]
+
+[params]
+ns = { choice = ["front-desk", "reception", "first-day"] }
+pod = { choice = ["newcomer", "apprentice", "rookie"] }
+team = { choice = ["kitchen", "garden", "library"] }
+mode = { choice = ["quiet", "careful", "curious"] }
+color = { choice = ["green", "blue", "yellow"] }
+floor = { min = 2, max = 9 }
+size = { choice = ["32Mi", "64Mi", "128Mi"] }
+
+[[check]]
+name = "The pod knows its colour and its name"
+points = 2
+why = "`COLOR` is `{{color}}`, and `MY_NAME` comes from `fieldRef` with `metadata.name`, not from your keyboard."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec {{pod}} -- sh -c 'echo $COLOR $MY_NAME'
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.spec.containers[0].env[?(@.name=="MY_NAME")].valueFrom.fieldRef.fieldPath}'
+'''
+equals = "{{color}} {{pod}}\nmetadata.name"
+
+[[check]]
+name = "The badge has all four files"
+points = 3
+why = "In `/etc/badge` there must be `mode` and `floor` from the ConfigMap, `token` from the Secret and `labels` with `team`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec {{pod}} -- sh -c 'cd /etc/badge; echo $(cat mode) $(cat floor) $(cat token); grep ^team= labels'
+'''
+equals = "{{mode}} {{floor}} knock-{{floor}}-times\nteam=\"{{team}}\""
+
+[[check]]
+name = "It is one single volume"
+points = 2
+why = "Use a `projected` volume with three sources, mounted once at `/etc/badge`."
+kind = "script"
+run = '''
+v=$(kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.spec.containers[0].volumeMounts[?(@.mountPath=="/etc/badge")].name}')
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath="{range .spec.volumes[?(@.name==\"$v\")].projected.sources[*]}{.configMap.name}{.secret.name}{.downwardAPI.items[0].path} {end}" | tr ' ' '\n' | sort | xargs
+'''
+equals = "door-code labels rules"
+
+[[check]]
+name = "The notes cannot fill the disk"
+points = 2
+why = "`/scratch` is an `emptyDir` with `sizeLimit: {{size}}`."
+kind = "script"
+run = '''
+v=$(kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.spec.containers[0].volumeMounts[?(@.mountPath=="/scratch")].name}')
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath="{.spec.volumes[?(@.name==\"$v\")].emptyDir.sizeLimit}"
+'''
+equals = "{{size}}"
+
+[[doc]]
+label = "Projected Volumes"
+url = "https://kubernetes.io/docs/concepts/storage/projected-volumes/"
+
+[[doc]]
+label = "Downward API"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/downward-api/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "projected-volume-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Пропуск для новенького"
+question = '''
+Каждый, кто выходит на работу, получает пропуск: кто я, какие здесь правила, какой код у двери. В пространстве имён `{{ns}}` уже ждёт Secret `door-code` с ключом `token`.
+
+1. Создайте ConfigMap `rules` с `mode={{mode}}` и `floor={{floor}}`.
+2. Создайте Pod `{{pod}}` с меткой `team={{team}}`, образом `busybox:1.37` и командой `sleep infinity`.
+3. В его окружении `COLOR` это просто `{{color}}`, а `MY_NAME` это имя пода, которое должен подставить сам Kubernetes.
+4. **Один-единственный том** в `/etc/badge` содержит четыре файла: `mode` и `floor` из ConfigMap, `token` из Secret и `labels` с метками пода.
+5. В `/scratch` под может хранить записи, которые потом никому не нужны, не больше `{{size}}`.
+'''
+explanation = '''
+Обычный том берёт файлы из одного источника. Два тома в один каталог не положить: второй закроет первый. Для этого есть том `projected`: он раскладывает несколько источников рядом в одном каталоге.
+
+**Downward API** рассказывает поду о нём самом, без запросов к API-серверу и без всяких прав. `fieldRef` знает имя, пространство имён, узел и метки, `resourceFieldRef` знает запросы и лимиты. Все метки сразу помещаются только в файл, не в переменную.
+
+Файлы примерно через минуту следуют за изменением ConfigMap или меток. Переменные остаются такими, какими были при запуске контейнера.
+
+`emptyDir` живёт столько же, сколько его под. `sizeLimit` бережёт узел: если под запишет больше, его выселят. Без предела разговорчивая программа заполнит диск, общий для всех.
+
+**На экзамене:** `kubectl explain pod.spec.volumes.projected.sources` покажет поля, если вы их не помните.
+'''
+hints = [
+  "ConfigMap создаётся одной командой: `kubectl create configmap rules --from-literal=…`.",
+  "`kubectl explain pod.spec.volumes.projected.sources` покажет, какие источники помещаются в один том.",
+  "`MY_NAME` и файл `labels` используют один и тот же `fieldRef`: один раз в `env.valueFrom`, другой раз в `downwardAPI.items`.",
+]
+checks = [
+  ["Под знает свой цвет и своё имя", "`COLOR` это `{{color}}`, а `MY_NAME` берётся из `fieldRef` с `metadata.name`, а не с вашей клавиатуры."],
+  ["В пропуске все четыре файла", "В `/etc/badge` должны быть `mode` и `floor` из ConfigMap, `token` из Secret и `labels` с `team`."],
+  ["Это один-единственный том", "Возьмите том `projected` с тремя источниками, подключённый один раз в `/etc/badge`."],
+  ["Записи не заполнят диск", "`/scratch` это `emptyDir` с `sizeLimit: {{size}}`."],
+]
+
+[translation.uk]
+title = "Перепустка для новенького"
+question = '''
+Кожен, хто виходить на роботу, отримує перепустку: хто я, які тут правила, який код у дверей. У просторі імен `{{ns}}` уже чекає Secret `door-code` з ключем `token`.
+
+1. Створіть ConfigMap `rules` з `mode={{mode}}` і `floor={{floor}}`.
+2. Створіть Pod `{{pod}}` з міткою `team={{team}}`, образом `busybox:1.37` і командою `sleep infinity`.
+3. У його оточенні `COLOR` це просто `{{color}}`, а `MY_NAME` це ім’я пода, яке має підставити сам Kubernetes.
+4. **Один-єдиний том** у `/etc/badge` містить чотири файли: `mode` і `floor` з ConfigMap, `token` із Secret і `labels` з мітками пода.
+5. У `/scratch` под може зберігати записи, які потім нікому не потрібні, не більше ніж `{{size}}`.
+'''
+explanation = '''
+Звичайний том бере файли з одного джерела. Два томи в один каталог не покласти: другий закриє перший. Для цього є том `projected`: він розкладає кілька джерел поруч в одному каталозі.
+
+**Downward API** розповідає поду про нього самого, без запитів до API-сервера і без жодних прав. `fieldRef` знає ім’я, простір імен, вузол і мітки, `resourceFieldRef` знає запити й ліміти. Усі мітки відразу вміщуються лише у файл, не у змінну.
+
+Файли приблизно за хвилину йдуть за зміною ConfigMap або міток. Змінні лишаються такими, якими були під час запуску контейнера.
+
+`emptyDir` живе стільки ж, скільки його под. `sizeLimit` береже вузол: якщо под запише більше, його виселять. Без межі балакуча програма заповнить диск, спільний для всіх.
+
+**На іспиті:** `kubectl explain pod.spec.volumes.projected.sources` покаже поля, якщо ви їх не пам’ятаєте.
+'''
+hints = [
+  "ConfigMap створюється однією командою: `kubectl create configmap rules --from-literal=…`.",
+  "`kubectl explain pod.spec.volumes.projected.sources` покаже, які джерела вміщуються в один том.",
+  "`MY_NAME` і файл `labels` використовують той самий `fieldRef`: один раз у `env.valueFrom`, другий раз у `downwardAPI.items`.",
+]
+checks = [
+  ["Под знає свій колір і своє ім’я", "`COLOR` це `{{color}}`, а `MY_NAME` береться з `fieldRef` з `metadata.name`, а не з вашої клавіатури."],
+  ["У перепустці всі чотири файли", "У `/etc/badge` мають бути `mode` і `floor` з ConfigMap, `token` із Secret і `labels` з `team`."],
+  ["Це один-єдиний том", "Візьміть том `projected` із трьома джерелами, підключений один раз у `/etc/badge`."],
+  ["Записи не заповнять диск", "`/scratch` це `emptyDir` із `sizeLimit: {{size}}`."],
+]

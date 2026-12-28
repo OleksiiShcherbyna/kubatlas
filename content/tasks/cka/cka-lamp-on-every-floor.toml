@@ -1,0 +1,191 @@
+id = "cka-lamp-on-every-floor"
+title = "A lamp on every floor"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "cka/storage/configure-volume-types-access-modes-and-reclaim-policies", "ckad/application-design-and-build/choose-and-use-the-right-workload-resource"]
+level = "medium"
+minutes = 8
+question = '''
+Somebody has to read the logs on every node, on those of today and on those that are bought next year. In the namespace `{{ns}}` create what is needed:
+
+1. It is called `{{ds}}` and runs **exactly one pod on each node**. If a node joins, it gets its pod without anybody's help.
+2. The container uses the image `busybox:1.37` and the command `sleep infinity`, and asks for `10m` of CPU and `16Mi` of memory.
+3. The directory `/var/log` of the node appears in the container as `/host/log`. The container must **not** be able to write there.
+4. The node is reserved with a taint. It stays, and your pod runs there all the same, whatever taints a node may have.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl taint nodes --all --overwrite reserved-for={{who}}:NoSchedule
+'''
+cleanup = "kubectl taint nodes --all reserved-for-"
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ds}}
+  namespace: {{ns}}
+spec:
+  selector:
+    matchLabels:
+      app: {{ds}}
+  template:
+    metadata:
+      labels:
+        app: {{ds}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      tolerations:
+      - operator: Exists
+      containers:
+      - name: reader
+        image: busybox:1.37
+        command: [sleep, infinity]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+        volumeMounts:
+        - name: logs
+          mountPath: /host/log
+          readOnly: true
+      volumes:
+      - name: logs
+        hostPath:
+          path: /var/log
+          type: Directory
+YAML
+kubectl -n {{ns}} rollout status daemonset {{ds}} --timeout=60s
+kubectl -n {{ns}} exec daemonset/{{ds}} -- ls /host/log/pods
+'''
+explanation = '''
+A Deployment asks: how many pods? A DaemonSet asks: on which nodes? It has no `replicas`, because the number of nodes answers that. This is how log collectors, network plugins and monitoring get onto every machine.
+
+A taint keeps pods away from a node, a toleration lets one pass. `operator: Exists` without a `key` fits every taint. Only programs that belong on every node should have such a pass.
+
+`hostPath` shows a directory of the node itself. It is powerful: whoever may write to `/etc` or to the socket of the container runtime owns the node. So it is mounted `readOnly`, and as narrow as possible. In namespaces with the Pod Security level `baseline` or `restricted` it is not allowed at all.
+
+**At the exam:** there is no `kubectl create daemonset`. Let `kubectl create deployment … --dry-run=client -o yaml` write a Deployment, change the `kind`, and remove `replicas`, `strategy` and `status`.
+'''
+hints = [
+  "One pod on each node is what a DaemonSet is for. The YAML of a Deployment is a good start.",
+  "`kubectl describe nodes | grep Taints` shows the taint. A toleration without a key, with `operator: Exists`, fits them all.",
+  "A directory of the node is a volume of the type `hostPath`. `readOnly: true` belongs to the `volumeMounts`.",
+]
+
+[params]
+ns = { choice = ["lighthouse", "stairwell", "night-shift"] }
+ds = { choice = ["log-reader", "lantern", "floor-watch"] }
+who = { choice = ["accounting", "research", "archive"] }
+
+[[check]]
+name = "Every node has its pod, the reserved one too"
+points = 3
+why = "It must be a DaemonSet whose pods are all ready, and the taint `reserved-for` must still be there."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status daemonset {{ds}} --timeout=20s >/dev/null 2>&1
+nodes=$(kubectl get nodes --no-headers | wc -l)
+ready=$(kubectl -n {{ns}} get daemonset {{ds}} -o jsonpath='{.status.numberReady}')
+taint=$(kubectl get nodes -o jsonpath='{.items[0].spec.taints[?(@.key=="reserved-for")].effect}')
+[ "$nodes" = "$ready" ] && echo "all nodes, $taint" || echo "$ready of $nodes nodes, $taint"
+'''
+equals = "all nodes, NoSchedule"
+
+[[check]]
+name = "Any other taint would not keep it away either"
+points = 1
+why = "A toleration with `operator: Exists` and without a `key` fits every taint."
+kind = "script"
+run = "kubectl -n {{ns}} get daemonset {{ds}} -o jsonpath='{range .spec.template.spec.tolerations[*]}[{.key}{.effect}{.operator}]{end}' | grep -o '\\[Exists\\]' | head -1"
+equals = "[Exists]"
+
+[[check]]
+name = "It reads the logs of the node and cannot write"
+points = 3
+why = "`/var/log` of the node belongs at `/host/log`, with `readOnly: true`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec daemonset/{{ds}} -- sh -c 'ls /host/log/pods | grep -q "^{{ns}}_" && echo reads; if touch /host/log/kubatlas-try 2>/dev/null; then rm -f /host/log/kubatlas-try; echo writes; else echo "does not write"; fi'
+'''
+equals = "reads\ndoes not write"
+
+[[check]]
+name = "It says what it needs"
+points = 1
+why = "The container asks for `10m` of CPU and `16Mi` of memory in `resources.requests`."
+kind = "script"
+run = "kubectl -n {{ns}} get daemonset {{ds}} -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory}'"
+equals = "10m 16Mi"
+
+[[doc]]
+label = "DaemonSet"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q53"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Лампа на каждом этаже"
+question = '''
+Кто-то должен читать логи на каждом узле: и на сегодняшних, и на тех, что купят через год. В пространстве имён `{{ns}}` создайте то, что для этого нужно:
+
+1. Оно называется `{{ds}}` и держит **ровно один под на каждом узле**. Новый узел получает свой под без чьей-либо помощи.
+2. Контейнер использует образ `busybox:1.37` и команду `sleep infinity`, а запрашивает `10m` процессора и `16Mi` памяти.
+3. Каталог `/var/log` узла виден в контейнере как `/host/log`. Писать туда контейнер **не** должен.
+4. Узел зарезервирован пометкой taint. Она остаётся, а ваш под всё равно там работает, какие бы пометки на узле ни стояли.
+'''
+explanation = '''
+Deployment спрашивает: сколько подов? DaemonSet спрашивает: на каких узлах? У него нет `replicas`, потому что ответ даёт число узлов. Так на каждую машину попадают сборщики логов, сетевые плагины и мониторинг.
+
+Taint не пускает поды на узел, toleration даёт пройти. `operator: Exists` без `key` подходит к любой пометке. Такой пропуск нужен только программам, которым место на каждом узле.
+
+`hostPath` показывает каталог самого узла. Это большая сила: кто может писать в `/etc` или в сокет среды контейнеров, тот владеет узлом. Поэтому его подключают с `readOnly` и как можно уже. В пространствах имён с уровнем Pod Security `baseline` или `restricted` он вообще запрещён.
+
+**На экзамене:** команды `kubectl create daemonset` нет. Пусть `kubectl create deployment … --dry-run=client -o yaml` напишет Deployment, а вы поменяйте `kind` и уберите `replicas`, `strategy` и `status`.
+'''
+hints = [
+  "Один под на каждом узле это работа для DaemonSet. YAML от Deployment хорошее начало.",
+  "`kubectl describe nodes | grep Taints` покажет пометку. Toleration без ключа, с `operator: Exists`, подходит ко всем.",
+  "Каталог узла это том типа `hostPath`. `readOnly: true` пишут в `volumeMounts`.",
+]
+checks = [
+  ["На каждом узле есть под, и на зарезервированном тоже", "Это должен быть DaemonSet, все поды которого готовы, а пометка `reserved-for` должна остаться."],
+  ["Другая пометка его тоже не остановит", "Toleration с `operator: Exists` и без `key` подходит к любой пометке."],
+  ["Он читает логи узла и не может писать", "`/var/log` узла должен быть в `/host/log`, с `readOnly: true`."],
+  ["Он говорит, сколько ему нужно", "Контейнер запрашивает `10m` процессора и `16Mi` памяти в `resources.requests`."],
+]
+
+[translation.uk]
+title = "Лампа на кожному поверсі"
+question = '''
+Хтось має читати логи на кожному вузлі: і на сьогоднішніх, і на тих, що куплять за рік. У просторі імен `{{ns}}` створіть те, що для цього потрібно:
+
+1. Воно називається `{{ds}}` і тримає **рівно один под на кожному вузлі**. Новий вузол отримує свій под без чиєїсь допомоги.
+2. Контейнер використовує образ `busybox:1.37` і команду `sleep infinity`, а запитує `10m` процесора й `16Mi` пам’яті.
+3. Каталог `/var/log` вузла видно в контейнері як `/host/log`. Писати туди контейнер **не** повинен.
+4. Вузол зарезервовано позначкою taint. Вона лишається, а ваш под однаково там працює, хоч би які позначки стояли на вузлі.
+'''
+explanation = '''
+Deployment питає: скільки подів? DaemonSet питає: на яких вузлах? У нього немає `replicas`, бо відповідь дає кількість вузлів. Так на кожну машину потрапляють збирачі логів, мережеві плагіни й моніторинг.
+
+Taint не пускає поди на вузол, toleration дає пройти. `operator: Exists` без `key` підходить до будь-якої позначки. Така перепустка потрібна лише програмам, яким місце на кожному вузлі.
+
+`hostPath` показує каталог самого вузла. Це велика сила: хто може писати в `/etc` або в сокет середовища контейнерів, той володіє вузлом. Тому його підключають з `readOnly` і якомога вужче. У просторах імен з рівнем Pod Security `baseline` або `restricted` він узагалі заборонений.
+
+**На іспиті:** команди `kubectl create daemonset` немає. Нехай `kubectl create deployment … --dry-run=client -o yaml` напише Deployment, а ви змініть `kind` і приберіть `replicas`, `strategy` та `status`.
+'''
+hints = [
+  "Один под на кожному вузлі це робота для DaemonSet. YAML від Deployment добрий початок.",
+  "`kubectl describe nodes | grep Taints` покаже позначку. Toleration без ключа, з `operator: Exists`, підходить до всіх.",
+  "Каталог вузла це том типу `hostPath`. `readOnly: true` пишуть у `volumeMounts`.",
+]
+checks = [
+  ["На кожному вузлі є под, і на зарезервованому теж", "Це має бути DaemonSet, усі поди якого готові, а позначка `reserved-for` має лишитися."],
+  ["Інша позначка його теж не зупинить", "Toleration з `operator: Exists` і без `key` підходить до будь-якої позначки."],
+  ["Він читає логи вузла й не може писати", "`/var/log` вузла має бути в `/host/log`, з `readOnly: true`."],
+  ["Він каже, скільки йому потрібно", "Контейнер запитує `10m` процесора й `16Mi` пам’яті в `resources.requests`."],
+]
