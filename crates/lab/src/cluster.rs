@@ -22,7 +22,14 @@ const CLEANUP: &str = "/var/lib/kubatlas-cleanup";
 const IMAGES: &str = "/var/lib/rancher/k3s/agent/images";
 const RELEASES: &str = "https://github.com/k3s-io/k3s/releases/download";
 /// What a new cluster runs and a task may need at once.
-const SYSTEM: [&str; 3] = ["coredns", "local-path-provisioner", "metrics-server"];
+const SYSTEM: [&str; 4] = [
+    "coredns",
+    "local-path-provisioner",
+    "metrics-server",
+    "traefik",
+];
+/// What Kubernetes puts into the cluster by itself at its start.
+const MANIFESTS: &str = "/var/lib/rancher/k3s/server/manifests";
 
 /// The service that keeps Kubernetes running.
 const UNIT: &str = "[Unit]
@@ -32,7 +39,7 @@ Wants=network-online.target
 [Service]
 Type=notify
 ExecStartPre=-/sbin/modprobe br_netfilter
-ExecStart=/usr/local/bin/k3s server --disable=traefik --disable=servicelb --write-kubeconfig-mode=644 --node-name=controlplane
+ExecStart=/usr/local/bin/k3s server --disable=servicelb --write-kubeconfig-mode=644 --node-name=controlplane
 KillMode=process
 Delegate=yes
 LimitNOFILE=1048576
@@ -42,6 +49,40 @@ Restart=always
 RestartSec=5s
 [Install]
 WantedBy=multi-user.target
+";
+
+/// The way in from outside, for Ingress and for the Gateway API. It comes with k3s, and only this is
+/// changed: it listens on the usual ports of the node, so that `curl localhost` gets there, and a
+/// GatewayClass is there but no Gateway yet.
+const DOOR: &str = "apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service: {spec: {type: ClusterIP}}
+    ports:
+      web: {port: 80, hostPort: 80}
+      websecure: {port: 443, hostPort: 443}
+    updateStrategy:
+      rollingUpdate: {maxUnavailable: 1, maxSurge: 0}
+    gateway: {enabled: false}
+    gatewayClass: {enabled: false}
+    providers:
+      kubernetesGateway:
+        enabled: true
+        statusAddress: {hostname: localhost, service: {enabled: false}}
+      kubernetesIngress:
+        publishedService: {enabled: false}
+    additionalArguments:
+    - --providers.kubernetesingress.ingressendpoint.hostname=localhost
+";
+/// Made once the kinds of the Gateway API are there.
+const DOOR_CLASS: &str = "apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata: {name: traefik}
+spec: {controllerName: traefik.io/gateway-controller}
 ";
 
 /// What the shell of the learner reads: `k` and completion, as at the exam.
@@ -304,6 +345,13 @@ impl<H: Host> Lab<H> {
                 Duration::from_secs(60),
             )?;
         }
+        self.commands(
+            &[
+                format!("mkdir -p {MANIFESTS}"),
+                write(&format!("{MANIFESTS}/kubatlas-door.yaml"), DOOR),
+            ],
+            Duration::from_secs(20),
+        )?;
         let bashrc = "/etc/bash.bashrc";
         let line = ". /etc/profile.d/kubatlas.sh";
         self.commands(
@@ -341,6 +389,13 @@ impl<H: Host> Lab<H> {
         }
         let [known] = self.ask([&format!("cat {BASELINE}")])?;
         if known.is_empty() {
+            self.commands(
+                &[format!(
+                    "printf %s {} | kubectl apply -f - >/dev/null",
+                    quote(DOOR_CLASS)
+                )],
+                Duration::from_secs(60),
+            )?;
             let (new, _) = self.inventory()?;
             let draft = format!("{BASELINE}.new");
             self.commands(
@@ -431,7 +486,7 @@ mod tests {
 
     #[test]
     fn it_is_settled_when_all_of_it_runs() {
-        let all = "coredns 1/1\nlocal-path-provisioner 1/1\nmetrics-server 1/1";
+        let all = "coredns 1/1\nlocal-path-provisioner 1/1\nmetrics-server 1/1\ntraefik 1/1";
         assert!(settled("True", all));
         assert!(!settled("", all));
         assert!(!settled("True\nFalse", all));

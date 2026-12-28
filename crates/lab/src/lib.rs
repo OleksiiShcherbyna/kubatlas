@@ -242,7 +242,7 @@ mod tests {
                 } else if command.contains("conditions") {
                     "True"
                 } else if command.contains("get deployments") {
-                    "coredns 1/1\nlocal-path-provisioner 1/1\nmetrics-server 1/1"
+                    "coredns 1/1\nlocal-path-provisioner 1/1\nmetrics-server 1/1\ntraefik 1/1"
                 } else if command.contains("get 'namespaces'") {
                     "namespace/default\nnamespace/kube-system\nnamespace/market"
                 } else if command.contains("--namespaced=false") {

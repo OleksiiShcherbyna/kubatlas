@@ -357,19 +357,27 @@ impl App {
             pill = pill.push(small(w.lab, c.soft));
         }
         pill = pill.push(small(state, c.text));
-        if self.lab_state == LabState::Running && !self.sitting_now() && !self.busy {
-            pill = pill.push(
-                smooth::press(
-                    c,
-                    Look::Quiet,
-                    row![icon(Icon::Power, c.soft, 14.0), small(w.lab_stop, c.soft)]
-                        .spacing(6)
-                        .align_y(Center),
-                )
-                .padding([5, 10])
-                .on_press(Message::LabStop),
-            );
-        }
+        // The switch is always there; what it does depends on the lab. During an exam it rests.
+        let (words, message) = match self.lab_state {
+            LabState::Running => (w.lab_stop, Some(Message::LabStop)),
+            LabState::Stopped => (w.lab_start, Some(Message::LabUp)),
+            LabState::Absent => (w.lab_make, Some(Message::LabUp)),
+            LabState::Missing => (w.lab_get, Some(Message::LabInstall)),
+            LabState::Unknown | LabState::Busy(_) => (w.lab_busy, None),
+        };
+        let message = message.filter(|_| !self.sitting_now() && !self.busy && !self.installing);
+        let ink = match (&message, self.lab_state) {
+            (None, _) => c.mark,
+            (_, LabState::Running) => c.good,
+            _ => c.text,
+        };
+        let switch = smooth::press(c, Look::Plain, icon(Icon::Power, ink, 18.0))
+            .padding(9)
+            .on_press(message);
+        let words = container(small(words, c.text))
+            .padding([6, 11])
+            .style(theme::afloat(c));
+        pill = pill.push(tooltip(switch, words, tooltip::Position::Bottom).gap(NEAR));
         pill.into()
     }
 
@@ -650,7 +658,7 @@ impl App {
             (Icon::Result, Tab::Result, w.result),
         ];
         let content = match work.tab {
-            Tab::Task => self.question(work, false),
+            Tab::Task => self.question(work),
             Tab::Hints => self.hints(work),
             Tab::Solution => self.solution(work),
             Tab::Result => self.result(work),
@@ -729,7 +737,7 @@ impl App {
             .map(Message::Link)
     }
 
-    fn question<'a>(&'a self, work: &'a Work, exam: bool) -> View<'a> {
+    fn question<'a>(&'a self, work: &'a Work) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let mut content = column![self.prose(&work.reading.question)].spacing(WIDE);
         if !work.task.needs.is_empty() {
@@ -756,12 +764,6 @@ impl App {
                 docs = docs.push(link(c, &doc.label, Message::Link(doc.url.clone())));
             }
             content = content.push(docs);
-        }
-        if let (Some(source), false) = (&work.task.source, exam) {
-            content = content.push(small(
-                format!("{} {} ({})", w.based_on, source.project, source.license),
-                c.faint,
-            ));
         }
         scrolling(c, content)
     }
@@ -1293,7 +1295,7 @@ impl App {
             )),
             numbers.wrap().vertical_spacing(TIGHT),
             strong(&work.reading.title, 22.0),
-            self.question(work, true),
+            self.question(work),
             row![
                 turn(Icon::Back, sitting.at.checked_sub(1)),
                 turn(
