@@ -134,6 +134,10 @@ pub enum Look {
     Quiet,
     /// The chosen one of several.
     Chosen,
+    /// An answer that turned out right.
+    Right,
+    /// An answer that turned out wrong.
+    Wrong,
 }
 
 pub fn pressable(c: Colors, look: Look) -> impl Fn(&Theme, button::Status) -> button::Style {
@@ -143,6 +147,8 @@ pub fn pressable(c: Colors, look: Look) -> impl Fn(&Theme, button::Status) -> bu
             Look::Primary if over => (with_alpha(c.accent, 0.88), c.on_accent),
             Look::Primary => (c.accent, c.on_accent),
             Look::Chosen => (with_alpha(c.accent, 0.16), c.accent),
+            Look::Right => (with_alpha(c.good, 0.16), c.text),
+            Look::Wrong => (with_alpha(c.bad, 0.16), c.text),
             Look::Plain => (if over { c.hover } else { c.raised }, c.text),
             Look::Quiet if over => (c.hover, c.text),
             Look::Quiet => (Color::TRANSPARENT, c.soft),

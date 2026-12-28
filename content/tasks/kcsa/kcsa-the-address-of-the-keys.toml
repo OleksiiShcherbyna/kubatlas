@@ -1,0 +1,53 @@
+id = "kcsa-the-address-of-the-keys"
+title = "The address with the keys"
+topics = ["kcsa/kubernetes-threat-model/attacker-on-the-network"]
+level = "hard"
+minutes = 1
+question = "A web application fetches any address that a visitor gives it. An attacker enters `http://169.254.169.254/` and gets the cloud credentials of the node. What would have stopped this at the network level?"
+explanation = "The attack is called SSRF: the server sends the request on behalf of the attacker. The metadata service of the cloud answers every caller on the node, so the way *out* has to be closed. Require IMDSv2 or its equivalent as well, and give nodes few rights."
+
+[[choice]]
+text = "An egress NetworkPolicy that closes `169.254.169.254` to the pods"
+correct = true
+
+[[choice]]
+text = "An ingress NetworkPolicy that closes port 443 to the visitors"
+
+[[choice]]
+text = "A Service of the type `ClusterIP` instead of `LoadBalancer`"
+
+[[choice]]
+text = "A Secret with the credentials instead of a ConfigMap"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "kcsa-original/q33"
+license = "Apache-2.0"
+changes = "The subject was kept; the question, the answers and the explanation were written anew and translated."
+
+[[doc]]
+label = "Security Checklist"
+url = "https://kubernetes.io/docs/concepts/security/security-checklist/"
+
+[translation.ru]
+title = "Адрес, где лежат ключи"
+question = "Веб-приложение загружает любой адрес, который укажет посетитель. Злоумышленник вводит `http://169.254.169.254/` и получает облачные учётные данные узла. Что остановило бы это на уровне сети?"
+explanation = "Такая атака называется SSRF: сервер отправляет запрос за злоумышленника. Служба метаданных облака отвечает любому, кто обратился с узла, поэтому закрыть нужно путь *наружу*. Кроме того, требуйте IMDSv2 или его аналог и давайте узлам как можно меньше прав."
+choices = [
+  "NetworkPolicy для исходящего трафика (egress), закрывающая подам `169.254.169.254`",
+  "NetworkPolicy для входящего трафика (ingress), закрывающая посетителям порт 443",
+  "Service типа `ClusterIP` вместо `LoadBalancer`",
+  "Secret с учётными данными вместо ConfigMap",
+]
+
+[translation.uk]
+title = "Адреса, де лежать ключі"
+question = "Вебзастосунок завантажує будь-яку адресу, яку вкаже відвідувач. Зловмисник вводить `http://169.254.169.254/` й отримує хмарні облікові дані вузла. Що зупинило б це на рівні мережі?"
+explanation = "Така атака називається SSRF: сервер надсилає запит замість зловмисника. Служба метаданих хмари відповідає будь-кому, хто звернувся з вузла, тому закрити треба шлях *назовні*. Крім того, вимагайте IMDSv2 або його аналог і давайте вузлам якнайменше прав."
+choices = [
+  "NetworkPolicy для вихідного трафіку (egress), яка закриває подам `169.254.169.254`",
+  "NetworkPolicy для вхідного трафіку (ingress), яка закриває відвідувачам порт 443",
+  "Service типу `ClusterIP` замість `LoadBalancer`",
+  "Secret з обліковими даними замість ConfigMap",
+]

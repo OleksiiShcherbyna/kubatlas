@@ -8,7 +8,7 @@ mod script;
 
 use std::time::{Duration, Instant};
 
-use kubatlas_content::{Check, Rule, Task};
+use kubatlas_content::{Check, Matcher, Rule, Task};
 use kubatlas_lab::{Host, Lab, Result};
 
 pub use script::quote;
@@ -24,6 +24,46 @@ pub struct Outcome {
     pub verdict: Verdict,
 }
 
+/// What a check wanted or found. The window puts it into the language of the learner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    /// Something of the cluster itself: a value, a name, an error.
+    Raw(String),
+    /// A value that fits this.
+    Like(Matcher),
+    /// That this is not there.
+    Without(String),
+    /// Ready replicas: this many, or all of them when empty.
+    Ready(String),
+    /// Whether someone may do something.
+    Allowed(bool),
+    /// Whether a connection gets through.
+    Through(bool),
+    /// An answer, with this in it.
+    Answer(String),
+    /// A pod from which the connection can be tried.
+    Origin,
+}
+
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Raw(text) => f.write_str(text),
+            Self::Like(matcher) => f.write_str(&matcher.wanted()),
+            Self::Without(what) => write!(f, "no {what}"),
+            Self::Ready(count) if count.is_empty() => f.write_str("all replicas ready"),
+            Self::Ready(count) => write!(f, "{count} ready"),
+            Self::Allowed(true) => f.write_str("allowed"),
+            Self::Allowed(false) => f.write_str("forbidden"),
+            Self::Through(true) => f.write_str("gets through"),
+            Self::Through(false) => f.write_str("is blocked"),
+            Self::Answer(part) if part.is_empty() => f.write_str("an answer"),
+            Self::Answer(part) => write!(f, "an answer with {part:?}"),
+            Self::Origin => f.write_str("a pod to try from"),
+        }
+    }
+}
+
 /// The end of a check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -32,9 +72,9 @@ pub enum Verdict {
     /// Not as it should be.
     Failed {
         /// What it should be.
-        wanted: String,
+        wanted: Said,
         /// What it is.
-        found: String,
+        found: Said,
         /// What that means and where to look.
         why: String,
     },
@@ -142,19 +182,20 @@ fn judge(check: &Check, answer: &Answer) -> Verdict {
         return Verdict::Unknown(answer.err.clone());
     }
     let missing = answer.err.contains("NotFound") || answer.err.contains("not found");
-    let failed = |wanted: String, found: String| Verdict::Failed {
+    let failed = |wanted: Said, found: Said| Verdict::Failed {
         wanted,
         found,
         why: check.why.clone(),
     };
     let said = || {
-        if answer.out.is_empty() {
+        Said::Raw(if answer.out.is_empty() {
             answer.err.clone()
         } else {
             answer.out.clone()
-        }
+        })
     };
-    let pass_if = |good: bool, wanted: String, found: String| {
+    let error = || Said::Raw(answer.err.clone());
+    let pass_if = |good: bool, wanted: Said, found: Said| {
         if good {
             Verdict::Passed
         } else {
@@ -165,76 +206,52 @@ fn judge(check: &Check, answer: &Answer) -> Verdict {
         Rule::Exists {
             resource, absent, ..
         } => match (absent, answer.code == 0) {
-            (false, there) => pass_if(there, resource.clone(), answer.err.clone()),
+            (false, there) => pass_if(there, Said::Raw(resource.clone()), error()),
             // Only a clear "not found" counts: any other error proves nothing.
             (true, false) if missing => Verdict::Passed,
             (true, false) => Verdict::Unknown(answer.err.clone()),
-            (true, true) => failed(format!("no {resource}"), answer.out.clone()),
+            (true, true) => failed(Said::Without(resource.clone()), said()),
         },
         Rule::Field { expect, .. } | Rule::File { expect, .. } => {
+            let wanted = Said::Like(expect.clone());
             if answer.code == 0 {
-                pass_if(
-                    expect.fits(&answer.out),
-                    expect.wanted(),
-                    format!("{:?}", answer.out),
-                )
+                let found = Said::Raw(format!("{:?}", answer.out));
+                pass_if(expect.fits(&answer.out), wanted, found)
             } else {
-                failed(expect.wanted(), answer.err.clone())
+                failed(wanted, error())
             }
         }
-        Rule::Script { expect, .. } => pass_if(expect.fits(&answer.out), expect.wanted(), said()),
-        Rule::Ready { replicas, .. } => {
-            let wanted = if replicas.is_empty() {
-                "all replicas ready".to_owned()
-            } else {
-                format!("{replicas} ready")
-            };
-            pass_if(
-                answer.code == 0 && ready(&answer.out, replicas),
-                wanted,
-                said(),
-            )
+        Rule::Script { expect, .. } => {
+            pass_if(expect.fits(&answer.out), Said::Like(expect.clone()), said())
         }
+        Rule::Ready { replicas, .. } => pass_if(
+            answer.code == 0 && ready(&answer.out, replicas),
+            Said::Ready(replicas.clone()),
+            said(),
+        ),
         Rule::Access { allowed, .. } => match answer.out.lines().last().unwrap_or_default() {
-            word @ ("yes" | "no") => pass_if(
-                (word == "yes") == *allowed,
-                if *allowed { "allowed" } else { "forbidden" }.into(),
-                if word == "yes" {
-                    "allowed"
-                } else {
-                    "forbidden"
-                }
-                .into(),
-            ),
+            word @ ("yes" | "no") => {
+                let may = word == "yes";
+                pass_if(may == *allowed, Said::Allowed(*allowed), Said::Allowed(may))
+            }
             _ => Verdict::Unknown(answer.err.clone()),
         },
         Rule::Http { contains, .. } => pass_if(
             answer.code == 0 && answer.out.contains(contains.as_str()),
-            if contains.is_empty() {
-                "an answer".into()
-            } else {
-                format!("an answer with {contains:?}")
-            },
+            Said::Answer(contains.clone()),
             said(),
         ),
         Rule::Traffic { allowed, .. } => match answer.out.as_str() {
-            word @ ("open" | "closed") => pass_if(
-                (word == "open") == *allowed,
-                if *allowed {
-                    "gets through"
-                } else {
-                    "is blocked"
-                }
-                .into(),
-                if word == "open" {
-                    "gets through"
-                } else {
-                    "is blocked"
-                }
-                .into(),
-            ),
+            word @ ("open" | "closed") => {
+                let open = word == "open";
+                pass_if(
+                    open == *allowed,
+                    Said::Through(*allowed),
+                    Said::Through(open),
+                )
+            }
             // The pod it should go out from is not there or does not run.
-            _ => failed("a pod to try from".into(), said()),
+            _ => failed(Said::Origin, said()),
         },
     }
 }
@@ -258,7 +275,6 @@ fn ready(line: &str, exactly: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kubatlas_content::Matcher;
 
     fn check(rule: Rule) -> Check {
         Check {
@@ -343,20 +359,22 @@ mod tests {
 
     #[test]
     fn a_failure_says_what_was_found() {
+        let expect = Matcher {
+            equals: Some("80".into()),
+            ..Matcher::default()
+        };
+        assert_eq!(Said::Like(expect.clone()).to_string(), "\"80\"");
         let rule = Rule::Field {
             resource: "svc/x".into(),
             namespace: String::new(),
             path: "{.p}".into(),
-            expect: Matcher {
-                equals: Some("80".into()),
-                ..Matcher::default()
-            },
+            expect: expect.clone(),
         };
         assert_eq!(
             judge(&check(rule), &answer(0, "8080", "")),
             Verdict::Failed {
-                wanted: "\"80\"".into(),
-                found: "\"8080\"".into(),
+                wanted: Said::Like(expect),
+                found: Said::Raw("\"8080\"".into()),
                 why: "because".into()
             }
         );

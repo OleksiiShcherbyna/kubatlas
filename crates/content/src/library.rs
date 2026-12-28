@@ -220,6 +220,18 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
                 "nothing checks that the solution works".into(),
             );
         }
+        if task.kind() == Kind::Question {
+            say(task.choices.len() < 4, "fewer than four answers".into());
+            // A right answer that is much longer than the others gives itself away.
+            let longest = |right: bool| {
+                let answers = task.choices.iter().filter(|c| c.correct == right);
+                answers.map(|c| c.text.chars().count()).max().unwrap_or(0)
+            };
+            say(
+                2 * longest(true) > 3 * longest(false).max(12),
+                "the right answer is by far the longest".into(),
+            );
+        }
         for language in Language::ALL {
             let code = language.code();
             if language == Language::English {
@@ -230,8 +242,10 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
                 continue;
             };
             say(
-                t.hints.len() != task.hints.len() || t.checks.len() != task.checks.len(),
-                format!("the hints or checks in {code} are not those of the original"),
+                t.hints.len() != task.hints.len()
+                    || t.checks.len() != task.checks.len()
+                    || t.choices.len() != task.choices.len(),
+                format!("the hints, checks or answers in {code} are not those of the original"),
             );
             say(
                 t.explanation.trim().is_empty(),

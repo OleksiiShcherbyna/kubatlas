@@ -71,6 +71,7 @@ pub struct Reading {
     pub title: String,
     pub question: Vec<markdown::Item>,
     pub explanation: Vec<markdown::Item>,
+    pub choices: Vec<Vec<markdown::Item>>,
     pub hints: Vec<Vec<markdown::Item>>,
     pub checks: Vec<(String, String)>,
 }
@@ -82,6 +83,7 @@ impl Reading {
             title: words.title.clone(),
             question: read(&words.question),
             explanation: read(&words.explanation),
+            choices: words.choices.iter().map(|c| read(c)).collect(),
             hints: words.hints.iter().map(|h| read(h)).collect(),
             checks: words.checks.clone(),
         }
@@ -104,7 +106,7 @@ pub struct Work {
 
 impl Work {
     pub fn new(task: &Exercise, seed: &Seed, language: Language) -> Self {
-        let task = task.with(&seed.draw(&task.id, &task.params));
+        let task = task.drawn(seed);
         Self {
             reading: Reading::of(&task.words(language)),
             solution: markdown::parse(&format!("```bash\n{}\n```", task.solution.trim())).collect(),
@@ -119,7 +121,7 @@ impl Work {
         }
     }
 
-    fn right_answers(&self) -> BTreeSet<usize> {
+    pub fn right_answers(&self) -> BTreeSet<usize> {
         let right = self.task.choices.iter().enumerate();
         right.filter(|(_, c)| c.correct).map(|(i, _)| i).collect()
     }
@@ -501,7 +503,22 @@ impl App {
         }
     }
 
+    /// The next question of the same exam that is not solved yet, going round from this one.
+    pub fn next_question(&self, work: &Work) -> Option<&Exercise> {
+        let exam = work.task.topics.first()?.split('/').next()?;
+        let all = &self.library.tasks;
+        let here = all.iter().position(|t| t.id == work.task.id)?;
+        all[here + 1..].iter().chain(&all[..here]).find(|t| {
+            t.kind() == Kind::Question
+                && t.status == Status::Ready
+                && t.needs.is_empty()
+                && !self.progress.solved(&t.id)
+                && t.topics.iter().any(|x| x.split('/').next() == Some(exam))
+        })
+    }
+
     fn update_lab(&mut self, message: Message) -> Task<Message> {
+        let w = self.words();
         match message {
             Message::LabFound(state) => {
                 self.lab_state = state;
@@ -519,7 +536,7 @@ impl App {
                 let lab = Arc::clone(&self.lab);
                 return on_thread(move |tell| {
                     let done = lab.up(&mut |step| say(tell, Message::LabStep(step)));
-                    say(tell, Message::LabReady(done.map_err(|e| e.to_string())));
+                    say(tell, Message::LabReady(done.map_err(|e| w.trouble(&e))));
                 });
             }
             Message::LabStep(step) => self.lab_state = LabState::Busy(step),
@@ -549,6 +566,7 @@ impl App {
     }
 
     fn update_task(&mut self, message: Message) -> Task<Message> {
+        let w = self.words();
         let sitting = self.page == Page::Exam;
         let lab = Arc::clone(&self.lab);
         match &message {
@@ -583,7 +601,7 @@ impl App {
                 work.tab = Tab::Task;
                 let (id, setup) = (work.task.id.clone(), work.task.setup.clone());
                 return on_thread(move |tell| {
-                    let done = lab.prepare(&setup).map_err(|e| e.to_string());
+                    let done = lab.prepare(&setup).map_err(|e| w.trouble(&e));
                     say(tell, Message::Prepared(id, done));
                 });
             }
@@ -599,7 +617,7 @@ impl App {
                 work.stage = Stage::Checking;
                 let task = work.task.clone();
                 return on_thread(move |tell| {
-                    let report = grade(&lab, &task, PATIENCE).map_err(|e| e.to_string());
+                    let report = grade(&lab, &task, PATIENCE).map_err(|e| w.trouble(&e));
                     say(tell, Message::Checked(task.id, report));
                 });
             }
@@ -638,6 +656,7 @@ impl App {
     }
 
     fn update_exam(&mut self, message: Message) -> Task<Message> {
+        let w = self.words();
         let lab = Arc::clone(&self.lab);
         if matches!(message, Message::Begin) {
             return self.begin();
@@ -669,7 +688,7 @@ impl App {
                             Kind::Task => grade(&lab, t, Duration::ZERO).map(Some),
                         })
                         .collect();
-                    say(tell, Message::Graded(reports.map_err(|e| e.to_string())));
+                    say(tell, Message::Graded(reports.map_err(|e| w.trouble(&e))));
                 });
             }
             Message::Graded(Ok(reports)) => {
@@ -701,6 +720,7 @@ impl App {
     }
 
     fn begin(&mut self) -> Task<Message> {
+        let w = self.words();
         let Some(exam) = self.current_exam() else {
             return Task::none();
         };
@@ -733,7 +753,7 @@ impl App {
         on_thread(move |tell| {
             let done = if tasks {
                 lab.prepare_all(setups.iter().map(String::as_str))
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| w.trouble(&e))
             } else {
                 Ok(())
             };
@@ -825,26 +845,28 @@ mod tests {
     #[test]
     fn a_question_is_answered_once() {
         let mut app = app();
-        send(
-            &mut app,
-            Message::Open("kf-kcna-control-plane-state-store".into()),
-        );
+        send(&mut app, Message::Open("kcna-memory-of-the-cluster".into()));
         send(&mut app, Message::Answer);
         assert_eq!(
             app.work.as_ref().unwrap().answered,
             None,
             "nothing was picked"
         );
-        send(&mut app, Message::Pick(0));
-        send(&mut app, Message::Pick(1));
+        // The answers stand in another order every time.
+        let right = *app.work.as_ref().unwrap().right_answers().first().unwrap();
+        let other = (right + 1) % 4;
+        send(&mut app, Message::Pick(other));
+        send(&mut app, Message::Pick(right));
         send(&mut app, Message::Answer);
         assert_eq!(app.work.as_ref().unwrap().answered, Some(true));
-        send(&mut app, Message::Pick(0));
+        send(&mut app, Message::Pick(other));
         assert!(
-            app.work.as_ref().unwrap().picked.contains(&1),
+            app.work.as_ref().unwrap().picked.contains(&right),
             "it is answered already"
         );
-        assert!(app.progress.solved("kf-kcna-control-plane-state-store"));
+        let next = app.next_question(app.work.as_ref().unwrap()).unwrap();
+        assert!(next.id.starts_with("kcna-") && next.id != "kcna-memory-of-the-cluster");
+        assert!(app.progress.solved("kcna-memory-of-the-cluster"));
     }
 
     #[test]

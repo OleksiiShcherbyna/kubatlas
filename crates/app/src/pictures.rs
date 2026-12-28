@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use iced::{Element, Fill, Size, Theme};
 use kubatlas_content::{Language, Library, Seed};
-use kubatlas_grader::{Outcome, Report, Verdict};
+use kubatlas_grader::{Outcome, Report, Said, Verdict};
 use kubatlas_lab::Shell;
 
 use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
@@ -114,8 +114,8 @@ fn pictures(language: Language, dark: bool) {
         let verdicts = [
             Verdict::Passed,
             Verdict::Failed {
-                wanted: "an answer with \"Welcome to the shop\"".into(),
-                found: "curl: (7) Failed to connect to 10.43.71.8 port 8000".into(),
+                wanted: Said::Answer("Welcome to the shop".into()),
+                found: Said::Raw("curl: (7) Failed to connect to 10.43.71.8 port 8000".into()),
                 why: String::new(),
             },
             Verdict::Passed,
@@ -176,7 +176,7 @@ fn pictures(language: Language, dark: bool) {
         app.page = Page::Progress;
         page(&mut app, &name("progress"));
 
-        drop(app.update(Message::Open("kf-kcna-control-plane-state-store".into())));
+        drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
         drop(app.update(Message::Pick(0)));
         drop(app.update(Message::Answer));
         page(&mut app, &name("question"));

@@ -1,6 +1,10 @@
 //! The official domains, weights and competencies of each exam.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
+
+use crate::Language;
 
 /// All exams.
 #[derive(Debug, Clone, Deserialize)]
@@ -52,6 +56,9 @@ pub struct Domain {
     pub id: String,
     /// As in the official curriculum.
     pub name: String,
+    /// The name in other languages, by language code.
+    #[serde(default)]
+    pub translation: BTreeMap<String, String>,
     /// Percent of the score.
     pub weight: u32,
     /// What one has to be able to do.
@@ -65,6 +72,16 @@ pub struct Competency {
     pub id: String,
     /// As in the official curriculum.
     pub name: String,
+}
+
+impl Domain {
+    /// The name in a language, or the official one.
+    #[must_use]
+    pub fn title(&self, language: Language) -> &str {
+        self.translation
+            .get(language.code())
+            .map_or(self.name.as_str(), String::as_str)
+    }
 }
 
 impl Curriculum {
@@ -108,6 +125,7 @@ mod tests {
             assert_eq!(sum, 100, "{}", exam.id);
             for domain in &exam.domains {
                 assert!(!domain.competencies.is_empty(), "{}", domain.id);
+                assert_eq!(domain.translation.len(), 2, "{}", domain.id);
                 let mut ids: Vec<_> = domain.competencies.iter().map(|c| &c.id).collect();
                 ids.sort();
                 ids.dedup();

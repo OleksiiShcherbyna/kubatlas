@@ -1,0 +1,53 @@
+id = "kcsa-base64-is-no-lock"
+title = "Base64 is no lock"
+topics = ["kcsa/kubernetes-security-fundamentals/secrets"]
+level = "medium"
+minutes = 1
+question = "Somebody could carry off the disk with etcd. What keeps the Secrets on it unreadable?"
+explanation = "Base64 is a way of writing, not encryption: anyone can undo it. With the configuration the API server encrypts before it writes to etcd, best with a key from an external KMS. Secrets that are already there have to be written once more: `kubectl get secrets -A -o json | kubectl replace -f -`."
+
+[[choice]]
+text = "An `EncryptionConfiguration` for the API server"
+correct = true
+
+[[choice]]
+text = "Nothing more is needed: Secrets are encoded in base64"
+
+[[choice]]
+text = "The type `Opaque` in the manifest of each Secret"
+
+[[choice]]
+text = "A NetworkPolicy around the pods that use the Secrets"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "kcsa-original/q07"
+license = "Apache-2.0"
+changes = "The subject was kept; the question, the answers and the explanation were written anew and translated."
+
+[[doc]]
+label = "Encrypting Confidential Data at Rest"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/"
+
+[translation.ru]
+title = "Base64 — это не замок"
+question = "Диск с etcd могут унести. Что не даст прочитать лежащие на нём Secret?"
+explanation = "Base64 — это способ записи, а не шифрование: раскодировать может любой. С такой конфигурацией API-сервер шифрует данные до записи в etcd, лучше всего ключом из внешнего KMS. Уже существующие Secret нужно записать заново: `kubectl get secrets -A -o json | kubectl replace -f -`."
+choices = [
+  "`EncryptionConfiguration` для API-сервера",
+  "Больше ничего не нужно: Secret закодированы в base64",
+  "Тип `Opaque` в манифесте каждого Secret",
+  "NetworkPolicy вокруг подов, которые пользуются Secret",
+]
+
+[translation.uk]
+title = "Base64 — це не замок"
+question = "Диск з etcd можуть винести. Що не дасть прочитати Secret, які на ньому лежать?"
+explanation = "Base64 — це спосіб запису, а не шифрування: розкодувати може будь-хто. З такою конфігурацією API-сервер шифрує дані до запису в etcd, найкраще ключем із зовнішнього KMS. Наявні Secret треба записати заново: `kubectl get secrets -A -o json | kubectl replace -f -`."
+choices = [
+  "`EncryptionConfiguration` для API-сервера",
+  "Більше нічого не треба: Secret закодовано в base64",
+  "Тип `Opaque` у маніфесті кожного Secret",
+  "NetworkPolicy навколо подів, які користуються Secret",
+]

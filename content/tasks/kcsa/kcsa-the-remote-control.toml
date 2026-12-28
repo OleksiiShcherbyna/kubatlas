@@ -1,0 +1,53 @@
+id = "kcsa-the-remote-control"
+title = "The remote control"
+topics = ["kcsa/kubernetes-threat-model/privilege-escalation"]
+level = "medium"
+minutes = 1
+question = "A build tool asks for `/var/run/docker.sock` of the node to be mounted into its pod. Why should you refuse?"
+explanation = "The socket is the remote control of the runtime, and the runtime works as root: the pod simply asks it for a privileged container. Mounting it read-only does not help: commands are sent *through* the socket, not written to the file. Images can be built without it, for example with BuildKit in rootless mode."
+
+[[choice]]
+text = "Through it the pod can become `root` on the node"
+correct = true
+
+[[choice]]
+text = "The socket slows down all other containers on the node"
+
+[[choice]]
+text = "The socket works only with images from Docker Hub"
+
+[[choice]]
+text = "Only the metrics of the node could be read through it"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "kcsa-original/q29"
+license = "Apache-2.0"
+changes = "The subject was kept; the question, the answers and the explanation were written anew and translated."
+
+[[doc]]
+label = "Docker: engine security"
+url = "https://docs.docker.com/engine/security/"
+
+[translation.ru]
+title = "Пульт управления"
+question = "Инструмент сборки просит подключить в свой под `/var/run/docker.sock` узла. Почему следует отказать?"
+explanation = "Сокет — это пульт управления средой выполнения, а она работает от root: под просто попросит её запустить привилегированный контейнер. Монтирование только для чтения не спасает: команды передают *через* сокет, а не записывают в файл. Собирать образы можно и без него, например в BuildKit без прав root."
+choices = [
+  "Через него под может стать `root` на узле",
+  "Сокет замедляет остальные контейнеры на узле",
+  "Сокет работает только с образами из Docker Hub",
+  "Через него можно прочитать только метрики узла",
+]
+
+[translation.uk]
+title = "Пульт керування"
+question = "Інструмент збирання просить під’єднати до свого пода `/var/run/docker.sock` вузла. Чому варто відмовити?"
+explanation = "Сокет — це пульт керування середовищем виконання, а воно працює від root: под просто попросить його запустити привілейований контейнер. Монтування лише для читання не рятує: команди передають *через* сокет, а не записують у файл. Збирати образи можна й без нього, наприклад у BuildKit без прав root."
+choices = [
+  "Через нього под може стати `root` на вузлі",
+  "Сокет сповільнює решту контейнерів на вузлі",
+  "Сокет працює лише з образами з Docker Hub",
+  "Через нього можна прочитати лише метрики вузла",
+]

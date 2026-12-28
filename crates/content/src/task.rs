@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Param, Values, fill};
+use crate::{Param, Seed, Values, fill};
 
 /// A task or a question.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,6 +149,9 @@ pub struct Translation {
     /// Why it is solved that way.
     #[serde(default)]
     pub explanation: String,
+    /// The answers to choose from, in the order of the original.
+    #[serde(default)]
+    pub choices: Vec<String>,
     /// In the order of the original.
     #[serde(default)]
     pub hints: Vec<String>,
@@ -427,6 +430,23 @@ impl Task {
         task
     }
 
+    /// The task as one attempt shows it: the values are drawn and the answers are mixed, for a
+    /// place in a list must not give an answer away.
+    #[must_use]
+    pub fn drawn(&self, seed: &Seed) -> Self {
+        let mut task = self.with(&seed.draw(&self.id, &self.params));
+        let mut order: Vec<usize> = (0..task.choices.len()).collect();
+        order.sort_by_key(|i| seed.number(&format!("{}\0answer {i}", self.id)));
+        task.choices = order.iter().map(|&i| task.choices[i].clone()).collect();
+        for t in task.translation.values_mut() {
+            t.choices = order
+                .iter()
+                .filter_map(|&i| t.choices.get(i).cloned())
+                .collect();
+        }
+        task
+    }
+
     /// The words of the task in a language, or in English where it is missing.
     #[must_use]
     pub fn words(&self, language: Language) -> Translation {
@@ -437,6 +457,7 @@ impl Task {
                 title: self.title.clone(),
                 question: self.question.clone(),
                 explanation: self.explanation.clone(),
+                choices: self.choices.iter().map(|c| c.text.clone()).collect(),
                 hints: self.hints.clone(),
                 checks: self
                     .checks
@@ -502,5 +523,41 @@ impl Rule {
         for text in texts {
             *text = fill(text, values);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_change_places_together_with_their_translations() {
+        let task: Task = toml::from_str(
+            r#"
+id = "x"
+title = "X"
+topics = []
+level = "easy"
+minutes = 1
+question = "?"
+choice = [{ text = "a", correct = true }, { text = "b" }, { text = "c" }, { text = "d" }]
+[translation.uk]
+title = "X"
+question = "?"
+choices = ["a uk", "b uk", "c uk", "d uk"]
+"#,
+        )
+        .unwrap();
+        let mut places = std::collections::BTreeSet::new();
+        for n in 0..40 {
+            let drawn = task.drawn(&Seed(n.to_string()));
+            let words = drawn.words(Language::Ukrainian);
+            for (choice, word) in drawn.choices.iter().zip(&words.choices) {
+                assert_eq!(&format!("{} uk", choice.text), word);
+                assert_eq!(choice.correct, choice.text == "a");
+            }
+            places.extend(drawn.choices.iter().position(|c| c.correct));
+        }
+        assert_eq!(places.len(), 4, "the right answer is found in every place");
     }
 }

@@ -4,7 +4,7 @@ topics = ["cka/workloads-scheduling/configure-workload-autoscaling"]
 level = "medium"
 minutes = 7
 question = '''
-Every morning at nine the coffee orders come in, and every morning the service is on its knees. It should grow by itself.
+Every morning at nine the coffee orders come in, and every morning the service is on its knees. It should scale itself.
 
 In the namespace `{{ns}}` the Deployment `{{app}}` takes the orders.
 
@@ -12,7 +12,7 @@ In the namespace `{{ns}}` the Deployment `{{app}}` takes the orders.
 2. The autoscaler must really work: it has to know the current utilisation. Change the Deployment if that is needed; one container should request `50m` CPU.
 3. After a rush, the autoscaler must wait `{{wait}}` seconds before it removes pods.
 
-The first measurement takes about a minute.
+The first measurement appears after about a minute.
 '''
 setup = '''
 set -e
@@ -106,7 +106,7 @@ path = "{.status.conditions[?(@.type==\"ScalingActive\")].status}"
 equals = "True"
 
 [[check]]
-name = "The smallest number of pods is ready"
+name = "The minimum number of pods is ready"
 points = 2
 why = "The autoscaler must point to the Deployment `{{app}}`; then it raises it to `{{min}}` replicas by itself."
 kind = "script"
@@ -114,7 +114,7 @@ run = '''n=$(kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.status.read
 equals = "enough"
 
 [[check]]
-name = "It does not hurry to remove pods"
+name = "Pods are not removed in a hurry"
 points = 1
 why = "`spec.behavior.scaleDown.stabilizationWindowSeconds` must be `{{wait}}`."
 kind = "field"
@@ -130,22 +130,22 @@ url = "https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-
 [translation.ru]
 title = "Готовы к утреннему наплыву"
 question = '''
-Каждое утро в девять начинается наплыв заказов на кофе, и каждое утро сервис еле дышит. Пусть он растёт сам.
+Каждое утро в девять начинается наплыв заказов на кофе, и каждое утро сервис еле дышит. Пусть масштабируется сам.
 
 В пространстве имён `{{ns}}` заказы принимает Deployment `{{app}}`.
 
-1. Создайте для него HorizontalPodAutoscaler `{{app}}`: не меньше `{{min}}` и не больше `{{max}}` реплик, средняя загрузка процессора – `{{target}}` процентов.
-2. Автомасштабирование должно действительно работать, то есть знать текущую загрузку. Если нужно, измените Deployment: контейнер должен запрашивать `50m` процессора.
+1. Создайте для него HorizontalPodAutoscaler `{{app}}`: не меньше `{{min}}` и не больше `{{max}}` реплик, средняя загрузка процессора — `{{target}}` процентов.
+2. Автомасштабирование должно действительно работать, то есть знать текущую загрузку. Если нужно, измените Deployment: контейнер должен запрашивать `50m` CPU.
 3. После наплыва нужно подождать `{{wait}}` секунд, прежде чем убирать поды.
 
-Первое измерение занимает около минуты.
+Первое измерение появится примерно через минуту.
 '''
 explanation = '''
-Загрузка – это доля **от запроса**. Если запрос процессора не задан, сравнивать не с чем: `kubectl get hpa` показывает `<unknown>`, и автомасштабирование бездействует.
+Загрузка — это доля **от запроса**. Если запрос процессора не задан, сравнивать не с чем: `kubectl get hpa` показывает `<unknown>`, и автомасштабирование бездействует.
 
-`stabilizationWindowSeconds` не даёт убирать поды в каждую короткую паузу, чтобы через минуту запускать их снова.
+`stabilizationWindowSeconds` не даёт убирать поды при каждой короткой паузе, чтобы через минуту запускать их снова.
 
-**На экзамене:** `kubectl autoscale` создаст почти весь объект за вас, а `behavior` можно добавить через `kubectl edit`. `<unknown>` в первую минуту – это нормально. Если он не исчезает, проверьте запросы и сервер метрик.
+**На экзамене:** `kubectl autoscale` создаст почти весь объект за вас, а `behavior` можно добавить через `kubectl edit`. `<unknown>` в первую минуту — это нормально. Если он не исчезает, проверьте запросы и сервер метрик.
 '''
 hints = [
   "`kubectl -n {{ns}} get hpa` показывает `<unknown>`? Причину подскажет `kubectl describe hpa`.",
@@ -153,31 +153,31 @@ hints = [
   "Время ожидания задаётся в `spec.behavior.scaleDown.stabilizationWindowSeconds`.",
 ]
 checks = [
-  ["Границы такие, как договорились", "Сравните `minReplicas`, `maxReplicas` и `averageUtilization` с заданием."],
+  ["Границы заданы верно", "Сравните `minReplicas`, `maxReplicas` и `averageUtilization` с заданием."],
   ["Автомасштабирование знает загрузку", "Без запроса процессора проценты считать не от чего. Если вы только что его задали, подождите минуту и проверьте снова."],
-  ["Готово наименьшее число подов", "Автомасштабирование должно ссылаться на Deployment `{{app}}`: тогда оно само поднимет число реплик до `{{min}}`."],
+  ["Минимальное число подов готово", "Автомасштабирование должно ссылаться на Deployment `{{app}}`: тогда оно само поднимет число реплик до `{{min}}`."],
   ["Поды убираются без спешки", "`spec.behavior.scaleDown.stabilizationWindowSeconds` должно быть `{{wait}}`."],
 ]
 
 [translation.uk]
 title = "Готові до ранкового напливу"
 question = """
-Щоранку о дев'ятій починається наплив замовлень на каву, і щоранку сервіс ледве дихає. Нехай він зростає сам.
+Щоранку о дев’ятій починається наплив замовлень на каву, і щоранку сервіс ледве дихає. Хай масштабується сам.
 
 У просторі імен `{{ns}}` замовлення приймає Deployment `{{app}}`.
 
-1. Створіть для нього HorizontalPodAutoscaler `{{app}}`: не менше `{{min}}` і не більше `{{max}}` реплік, середнє завантаження процесора – `{{target}}` відсотків.
-2. Автомасштабування має справді працювати, тобто знати поточне завантаження. Якщо треба, змініть Deployment: контейнер має запитувати `50m` процесора.
+1. Створіть для нього HorizontalPodAutoscaler `{{app}}`: не менше `{{min}}` і не більше `{{max}}` реплік, середнє завантаження процесора — `{{target}}` відсотків.
+2. Автомасштабування має справді працювати, тобто знати поточне завантаження. Якщо треба, змініть Deployment: контейнер має запитувати `50m` CPU.
 3. Після напливу слід почекати `{{wait}}` секунд, перш ніж прибирати поди.
 
-Перше вимірювання триває близько хвилини.
+Перше вимірювання з’явиться приблизно за хвилину.
 """
 explanation = """
-Завантаження – це частка **від запиту**. Якщо запит процесора не задано, порівнювати немає з чим: `kubectl get hpa` показує `<unknown>`, і автомасштабування нічого не робить.
+Завантаження — це частка **від запиту**. Якщо запит процесора не задано, нема з чим порівнювати: `kubectl get hpa` показує `<unknown>`, і автомасштабування нічого не робить.
 
-`stabilizationWindowSeconds` не дає прибирати поди в кожну коротку паузу, щоб за хвилину запускати їх знову.
+`stabilizationWindowSeconds` не дає прибирати поди під час кожної короткої паузи, щоб за хвилину запускати їх знову.
 
-**На іспиті:** `kubectl autoscale` створить майже весь об'єкт за вас, а `behavior` можна додати через `kubectl edit`. `<unknown>` у першу хвилину – це нормально. Якщо він не зникає, перевірте запити і сервер метрик.
+**На іспиті:** `kubectl autoscale` створить майже весь об’єкт за вас, а `behavior` можна додати через `kubectl edit`. `<unknown>` у першу хвилину — це нормально. Якщо він не зникає, перевірте запити і сервер метрик.
 """
 hints = [
   "`kubectl -n {{ns}} get hpa` показує `<unknown>`? Причину підкаже `kubectl describe hpa`.",
@@ -185,8 +185,8 @@ hints = [
   "Час очікування задають у `spec.behavior.scaleDown.stabilizationWindowSeconds`.",
 ]
 checks = [
-  ["Межі такі, як домовлялися", "Порівняйте `minReplicas`, `maxReplicas` і `averageUtilization` із завданням."],
-  ["Автомасштабування знає завантаження", "Без запиту процесора відсотки рахувати немає від чого. Якщо ви щойно його задали, зачекайте хвилину й перевірте знову."],
-  ["Готова найменша кількість подів", "Автомасштабування має посилатися на Deployment `{{app}}`: тоді воно саме підніме кількість реплік до `{{min}}`."],
+  ["Межі задано правильно", "Порівняйте `minReplicas`, `maxReplicas` і `averageUtilization` із завданням."],
+  ["Автомасштабування знає завантаження", "Без запиту процесора відсотки нема від чого рахувати. Якщо ви щойно його задали, зачекайте хвилину й перевірте знову."],
+  ["Мінімальна кількість подів готова", "Автомасштабування має посилатися на Deployment `{{app}}`: тоді воно саме підніме кількість реплік до `{{min}}`."],
   ["Поди прибираються без поспіху", "`spec.behavior.scaleDown.stabilizationWindowSeconds` має бути `{{wait}}`."],
 ]

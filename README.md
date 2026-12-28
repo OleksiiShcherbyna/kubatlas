@@ -49,14 +49,15 @@ cd kubatlas
 cargo run --release -p kubatlas
 ```
 
-Open a task, press **Make the lab** and wait a few minutes the first time. After that a task is ready in seconds.
+Open a task, press **Create the lab** and wait a few minutes the first time. After that a task is ready in seconds.
 
 ## Tasks
 
 | | Now | |
 |---|---|---|
-| Written for Kubatlas | 8 | CKA, all five domains, three languages. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
-| Taken over, being rewritten | 375 | From kube-forge and KubeKosh, for all five exams, in English. Tick “Also show tasks that are being rewritten”. They are for practice only and are never drawn for an exam. |
+| Practical tasks | 8 | CKA, all five domains, three languages. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| Questions | 80 | 40 each for KCNA and KCSA, three languages, each with an explanation and a link to read more. They need no lab. |
+| Drafts, being rewritten | 295 | From kube-forge and KubeKosh, for CKA, CKAD and CKS, in English. Tick “Show drafts too”. They are for practice only and are never drawn for an exam. |
 
 Some tasks count for CKAD and CKS as well. More are on the way.
 

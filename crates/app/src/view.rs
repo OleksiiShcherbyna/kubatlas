@@ -15,6 +15,7 @@ use kubatlas_lab::Step;
 use crate::app::{App, LabState, MULTIPASS, Message, Page, Phase, Sitting, Stage, Tab, Work};
 use crate::logo::Logo;
 use crate::theme::{self, BODY, Colors, LARGE, Look, SMALL, TITLE};
+use crate::words;
 
 type View<'a> = Element<'a, Message>;
 
@@ -272,7 +273,11 @@ impl App {
             return side.into();
         };
         let (all, solved) = self.standing(&exam.id);
-        let mut facts = format!("{all} {} · {solved} {}", w.ready, w.solved);
+        let mut facts = format!(
+            "{all} {} · {}: {solved}",
+            words::tasks(self.language, all),
+            w.solved
+        );
         if let Some(version) = &exam.kubernetes {
             facts.push_str(&format!(" · Kubernetes {version}"));
         }
@@ -313,7 +318,7 @@ impl App {
             .collect();
         tasks.sort_by_key(|t| (t.status == Status::Imported, t.level, &t.id));
         let head = row![
-            strong(&domain.name, LARGE),
+            strong(domain.title(self.language), LARGE),
             space::horizontal(),
             small(format!("{}% {}", domain.weight, w.of_exam), c.soft),
         ]
@@ -383,7 +388,10 @@ impl App {
         ]
         .spacing(12);
         if let Some((exam, domain, _)) = task.topics.first().and_then(|t| self.curriculum.find(t)) {
-            facts = facts.push(small(format!("{} · {}", exam.short, domain.name), c.soft));
+            facts = facts.push(small(
+                format!("{} · {}", exam.short, domain.title(self.language)),
+                c.soft,
+            ));
         }
         let mut tabs = row![].spacing(4);
         let all: &[(Tab, &str)] = match task.kind() {
@@ -478,7 +486,13 @@ impl App {
             content = content.push(self.choices(work));
         }
         if !work.task.docs.is_empty() {
-            let mut docs = column![small(w.docs, c.soft)].spacing(2);
+            // Only the exams with practical tasks let one read the documentation.
+            let label = if work.task.kind() == Kind::Question {
+                w.read_more
+            } else {
+                w.docs
+            };
+            let mut docs = column![small(label, c.soft)].spacing(2);
             for doc in &work.task.docs {
                 docs = docs.push(
                     button(text(&doc.label).size(BODY).color(c.accent))
@@ -501,6 +515,10 @@ impl App {
     fn choices<'a>(&'a self, work: &'a Work) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let mut list = column![].spacing(8);
+        let right = work.right_answers().len();
+        if right > 1 {
+            list = list.push(small(format!("{}: {right}", w.choose), c.soft));
+        }
         for (i, choice) in work.task.choices.iter().enumerate() {
             let picked = work.picked.contains(&i);
             // After the answer the right ones are shown, and a wrong pick is marked.
@@ -509,10 +527,15 @@ impl App {
                 Some(_) if picked => Some(c.bad),
                 _ => None,
             };
-            let look = if picked { Look::Chosen } else { Look::Plain };
+            let look = match work.answered {
+                Some(_) if choice.correct => Look::Right,
+                Some(_) if picked => Look::Wrong,
+                None if picked => Look::Chosen,
+                _ => Look::Plain,
+            };
             let line = row![
                 dot(tone.unwrap_or(if picked { c.accent } else { c.line }), 9.0),
-                text(&choice.text).size(BODY).color(c.text)
+                container(self.prose(&work.reading.choices[i])).width(Fill)
             ]
             .spacing(12)
             .align_y(Center);
@@ -609,7 +632,7 @@ impl App {
     fn report<'a>(&'a self, work: &'a Work, report: &'a Report) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let (earned, total) = (report.earned(), report.total());
-        let (words, tone) = if report.passed() {
+        let (outcome, tone) = if report.passed() {
             (w.all_right, c.good)
         } else {
             (w.not_yet, c.warn)
@@ -618,9 +641,9 @@ impl App {
         let mut list = column![
             column![
                 row![
-                    strong(words, LARGE).color(tone),
+                    strong(outcome, LARGE).color(tone),
                     space::horizontal(),
-                    text(format!("{earned} / {total} {}", w.points)).size(BODY),
+                    text(words::points(self.language, earned, total)).size(BODY),
                 ]
                 .align_y(Center),
                 bar(c, share * self.arrived(), tone, 6.0),
@@ -641,7 +664,7 @@ impl App {
                     if !why.is_empty() {
                         said = said.push(text(plain(why)).size(BODY).color(c.soft));
                     }
-                    for (label, value) in [(w.wanted, wanted), (w.found, found)] {
+                    for (label, value) in [(w.wanted, w.said(wanted)), (w.found, w.said(found))] {
                         if !value.is_empty() {
                             said = said.push(
                                 row![
@@ -670,8 +693,17 @@ impl App {
                     w.answer,
                     (!work.picked.is_empty()).then_some(Message::Answer),
                 ),
-                Some(true) => space().into(),
-                Some(false) => press(c, Look::Plain, w.again, Some(Message::Retry)),
+                Some(right) => {
+                    let mut line = row![].spacing(8);
+                    if let Some(next) = self.next_question(work) {
+                        let open = Message::Open(next.id.clone());
+                        line = line.push(press(c, Look::Primary, w.next, Some(open)));
+                    }
+                    if !right {
+                        line = line.push(press(c, Look::Plain, w.again, Some(Message::Retry)));
+                    }
+                    line.into()
+                }
             };
         }
         let on = self.lab_state == LabState::Running && !self.busy && work.task.needs.is_empty();
@@ -807,8 +839,11 @@ impl App {
         let lab = exam.kind == ExamKind::Questions || self.lab_state == LabState::Running;
         let mut plan = column![
             row![
-                fact(count.to_string(), w.ready),
-                fact(minutes.to_string(), w.minutes),
+                fact(count.to_string(), words::tasks(self.language, count)),
+                fact(
+                    minutes.to_string(),
+                    words::minutes(self.language, minutes as usize)
+                ),
                 fact(format!("{}%", exam.passing), w.needed),
             ]
             .spacing(44)
@@ -968,7 +1003,7 @@ impl App {
                     small(
                         self.curriculum
                             .exam(&sitting.exam)
-                            .map_or(String::new(), |e| format!("{}% {}", e.passing, w.needed)),
+                            .map_or(String::new(), |e| format!("{}: {}%", w.needed, e.passing)),
                         c.soft
                     )
                 ]
@@ -1007,6 +1042,16 @@ impl App {
             if let Some(report) = work.report.as_ref().filter(|r| !r.passed()) {
                 entry = entry.push(self.report(work, report));
             }
+            if work.task.kind() == Kind::Question && share < 1.0 {
+                // What one learns from is the mistake.
+                entry = entry
+                    .push(self.prose(&work.reading.question))
+                    .push(small(w.right_answer, c.good));
+                for i in work.right_answers() {
+                    entry = entry.push(self.prose(&work.reading.choices[i]));
+                }
+                entry = entry.push(self.prose(&work.reading.explanation));
+            }
             tasks = tasks.push(
                 container(entry)
                     .padding(14)
@@ -1032,7 +1077,7 @@ impl App {
                 list = list.push(
                     column![
                         row![
-                            text(&domain.name).size(BODY),
+                            text(domain.title(self.language)).size(BODY),
                             space::horizontal(),
                             small(format!("{percent}%"), c.soft)
                         ],
