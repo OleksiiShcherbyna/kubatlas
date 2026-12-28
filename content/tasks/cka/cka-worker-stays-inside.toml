@@ -95,7 +95,7 @@ spec:
     - protocol: TCP
       port: 53
 YAML
-kubectl -n {{ns}} exec worker -- nc -z -w 3 db {{port}} && echo "the database answers"
+for i in $(seq 20); do kubectl -n {{ns}} exec worker -- nc -z -w 3 db {{port}} && echo "the database answers" && break; sleep 1; done
 '''
 explanation = '''
 As soon as a policy with `Egress` selects a pod, everything that leaves it is blocked except what is listed. DNS is the part people forget. Without it `worker` cannot find the name `db`, and it looks as if the rule for the database were wrong.

@@ -88,7 +88,7 @@ spec:
     - ipBlock:
         cidr: 10.0.0.0/8
 YAML
-kubectl -n {{shut}} exec clerk -- wget -qO- -T 5 http://salaries/
+for i in $(seq 20); do kubectl -n {{shut}} exec clerk -- wget -qO- -T 5 http://salaries/ && break; sleep 1; done
 '''
 explanation = '''
 NetworkPolicies know only permissions. "Everything except" is therefore written as a permission with a hole: `cidr: 0.0.0.0/0` and `except`. There is no rule that would forbid.

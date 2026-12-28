@@ -78,7 +78,7 @@ spec:
     - protocol: TCP
       port: 9100
 YAML
-kubectl -n {{watch}} exec scraper -- nc -z -w 3 vault.{{ns}} 9100 && echo "the window is open"
+for i in $(seq 20); do kubectl -n {{watch}} exec scraper -- nc -z -w 3 vault.{{ns}} 9100 && echo "the window is open" && break; sleep 1; done
 '''
 explanation = '''
 An empty `podSelector: {}` means every pod of the namespace, also those that come later. With both types and no rules at all, nothing gets in and nothing gets out. This is where every closed namespace begins.
