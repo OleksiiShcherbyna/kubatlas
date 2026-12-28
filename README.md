@@ -115,7 +115,7 @@ At a glance you see how far you are, and how your practice exams went.
 
 | | Now | |
 |---|---|---|
-| **Practical tasks** | 76 | 46 count for CKA, 46 for CKAD and 34 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| **Practical tasks** | 82 | 51 count for CKA, 48 for CKAD and 34 for CKS, and every line of the official curriculum has at least one task or question. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
 | **Questions** | 143 | 74 for KCNA and 69 for KCSA; some also help with CKA, CKAD and CKS. |
 
 ## Hints, one at a time
@@ -139,6 +139,8 @@ Afterwards you get a score for each domain, and you can open every task and see 
 <p align="center">
   <img src="docs/pictures/score.png" width="920" alt="The score of a practice exam">
 </p>
+
+Before you begin, the page tells you what is good to know for this very exam: how the day goes, and the commands that save the most time.
 
 ## Questions that explain
 

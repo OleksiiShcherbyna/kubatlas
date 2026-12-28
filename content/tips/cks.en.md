@@ -1,0 +1,6 @@
+- Strict pods for a whole namespace: `k label ns shop pod-security.kubernetes.io/enforce=restricted`.
+- A hardened container has `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities: {drop: [ALL]}` and `seccompProfile: {type: RuntimeDefault}`. Who does not need the API gets `automountServiceAccountToken: false`.
+- Copy `/etc/kubernetes/manifests/kube-apiserver.yaml` to another folder before you change it. If the server does not come back: `crictl ps -a`, `crictl logs`.
+- Audit: `secrets` only at the level `Metadata`, and the first rule that fits decides.
+- Encryption: a new key stands first, `identity: {}` last, then `k get secrets -A -o json | k replace -f -`.
+- Images: `trivy image --severity HIGH,CRITICAL …`, and name them by `@sha256:…`.

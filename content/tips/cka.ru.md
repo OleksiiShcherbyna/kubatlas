@@ -1,0 +1,5 @@
+- Права: `k -n shop create role r --verb=get,list --resource=pods`, проверка `k auth can-i list pods -n shop --as=system:serviceaccount:shop:robot`.
+- Масштаб и лимиты: `k -n shop autoscale deploy web --min=1 --max=5 --cpu=70%`, `k -n shop create quota q --hard=pods=8`.
+- Gateway API: сначала `k get gateway,gatewayclass -A`. HTTPRoute находит свой Gateway через `parentRefs`.
+- etcd: `etcdctl snapshot save` делает копию, `etcdutl snapshot restore --data-dir …` разворачивает её в новую папку.
+- Узел `NotReady`: `systemctl status kubelet`, затем `journalctl -u kubelet`. Не стартует управляющий узел: `crictl ps -a` и `/etc/kubernetes/manifests`.

@@ -189,9 +189,10 @@ fn pictures(code: &str, language: Language, dark: bool) {
             page(&mut app, &name(exam));
         }
         app.part = None;
+        drop(app.update(Message::ExamFor("cks".into())));
         app.page = Page::ExamIntro;
-        app.exam = "cks".into();
         page(&mut app, &name("exam"));
+        sizes(&mut app, &name("exam"));
         app.exam = "cka".into();
         app.lab_state = LabState::Running;
         drop(app.update(Message::Begin));

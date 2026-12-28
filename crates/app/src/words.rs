@@ -79,6 +79,7 @@ words! {
     shell_open: "Open it again", "Відкрити знову", "Открыть снова";
     exam: "Practice exam", "Пробний іспит", "Пробный экзамен";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";
+    good_to_know: "Good to know", "Варто знати", "Полезно знать";
     exam_short: "There are fewer finished tasks than at the real exam for now, so there is less time too.", "Готових завдань поки менше, ніж на справжньому іспиті, тому й часу менше.", "Готовых заданий пока меньше, чем на настоящем экзамене, поэтому и времени меньше.";
     exam_none: "There are no finished tasks for this exam yet.", "Для цього іспиту ще немає готових завдань.", "Для этого экзамена ещё нет готовых заданий.";
     exam_lab: "Turn the lab on first.", "Спершу ввімкніть лабораторію.", "Сначала включите лабораторию.";

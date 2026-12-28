@@ -1,0 +1,5 @@
+- **Who does what.** `kube-apiserver` takes every request, `etcd` remembers, `kube-scheduler` picks the node, `kube-controller-manager` brings things to the wanted state.
+- **On each node** the `kubelet` starts the pods, `kube-proxy` leads Services to them, and the runtime, usually containerd, runs the containers.
+- **Three interfaces:** CRI for containers, CNI for the network, CSI for storage.
+- **Seeing what goes on:** logs, metrics and traces. Prometheus fetches the metrics itself, OpenTelemetry collects all three.
+- **SLI** is what you measure, **SLO** what you aim at, **SLA** what you promised. The error budget is what is left between 100% and the SLO.

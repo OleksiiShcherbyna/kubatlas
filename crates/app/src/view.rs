@@ -1346,7 +1346,8 @@ impl App {
                 .align_y(Center),
             );
         }
-        column![plan, parts].spacing(FAR).into()
+        let tips = column![strong(w.good_to_know, LARGE), self.prose(&self.tips)].spacing(GAP);
+        column![plan, parts, tips].spacing(FAR).into()
     }
 
     fn sitting(&self) -> View<'_> {

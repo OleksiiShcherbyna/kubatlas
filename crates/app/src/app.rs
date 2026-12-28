@@ -291,6 +291,8 @@ pub struct App {
     pub folded: BTreeSet<String>,
     /// The part of the exam that is shown alone.
     pub part: Option<String>,
+    /// What is good to know before the exam that is chosen.
+    pub tips: Vec<markdown::Item>,
     /// What the titles of the tasks are searched for.
     pub find: String,
 }
@@ -518,6 +520,7 @@ impl App {
             filter: Filter::All,
             folded: BTreeSet::new(),
             part: None,
+            tips: Vec::new(),
             find: String::new(),
         }
     }
@@ -636,9 +639,20 @@ impl App {
         Subscription::batch(all)
     }
 
+    /// Reads the tips for the exam that is chosen, in the language of the window.
+    fn read_tips(&mut self) {
+        let words = crate::tips::of(&self.exam, self.language);
+        self.tips = markdown::parse(&apart(&words)).collect();
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Go(page) => self.go(page),
+            Message::Go(page) => {
+                if page == Page::ExamIntro {
+                    self.read_tips();
+                }
+                self.go(page);
+            }
             Message::Exam(id) => {
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
@@ -650,6 +664,7 @@ impl App {
             }
             Message::ExamFor(id) => {
                 self.exam = id;
+                self.read_tips();
                 self.part = None;
                 self.find.clear();
             }
@@ -704,6 +719,7 @@ impl App {
             Message::Enter => {}
             Message::Language(language) => {
                 self.language = language;
+                self.read_tips();
                 let sitting = self.sitting.iter_mut().flat_map(|s| &mut s.works);
                 for work in self.work.iter_mut().chain(sitting) {
                     work.reading = Reading::of(&work.task.words(language));

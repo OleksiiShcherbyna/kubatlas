@@ -66,7 +66,8 @@ jobs:
           target/release/kubatlas-get
           rm -rf dist
           ls -la ~/.local/bin ~/.local/share/Kubatlas ~/.local/share/kubatlas/lab
-      - run: sudo snap install multipass
+      # The store does not always answer at once.
+      - run: for i in 1 2 3 4; do sudo snap install multipass && break; sleep 20; done; snap list multipass
       # The server may talk to this machine and to nobody else: a download would fail.
       - run: |
           for i in $(seq 30); do multipass list >/dev/null 2>&1 && break; sleep 2; done

@@ -12,6 +12,7 @@ mod settings;
 mod shell;
 mod smooth;
 mod theme;
+mod tips;
 mod view;
 mod words;
 

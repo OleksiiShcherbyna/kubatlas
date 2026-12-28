@@ -1,0 +1,5 @@
+- **The four layers** from outside in: cloud, cluster, container, code. An inner one cannot make up for a hole in an outer one.
+- **The way of a request:** who are you, are you allowed to, then the admission: first those who change it, then those who check it.
+- **Audit levels** from little to much: `None`, `Metadata`, `Request`, `RequestResponse`. For `secrets` stop at `Metadata`.
+- **Supply chain:** name images by digest, keep an SBOM, sign with Cosign, scan with Trivy. SLSA says how far the build itself can be trusted.
+- **At run time:** seccomp limits the system calls, AppArmor the files and rights, NetworkPolicy the connections, and Falco reports what is odd.

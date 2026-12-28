@@ -1,0 +1,6 @@
+- Суворі правила для всього простору імен: `k label ns shop pod-security.kubernetes.io/enforce=restricted`.
+- Захищений контейнер має `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities: {drop: [ALL]}` і `seccompProfile: {type: RuntimeDefault}`. Кому API не потрібен, тому `automountServiceAccountToken: false`.
+- Перед зміною скопіюйте `/etc/kubernetes/manifests/kube-apiserver.yaml` в іншу теку. Сервер не піднявся: `crictl ps -a`, `crictl logs`.
+- Аудит: `secrets` лише на рівні `Metadata`, а вирішує перше правило, що підходить.
+- Шифрування: новий ключ стоїть першим, `identity: {}` останнім, далі `k get secrets -A -o json | k replace -f -`.
+- Образи: `trivy image --severity HIGH,CRITICAL …`, а називайте їх через `@sha256:…`.
