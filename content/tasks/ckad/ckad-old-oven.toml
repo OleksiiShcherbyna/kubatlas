@@ -1,0 +1,195 @@
+id = "ckad-old-oven"
+title = "The old oven needs its time"
+topics = ["ckad/application-observability-and-maintenance/implement-probes-and-health-checks", "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+level = "medium"
+minutes = 9
+question = '''
+The oven in the namespace `{{ns}}` takes about `{{warm}}` seconds to warm up. Kubernetes has no patience: it asks at the wrong door, hears nothing, and switches the oven off again and again.
+
+The Deployment `{{app}}` listens on port `8080`. Once it is warm, `/healthz` says that it lives and `/ready` that it takes orders. Change its container:
+
+1. **Startup:** ask `/healthz` every `2` seconds and give it up to `60` seconds before anybody loses patience.
+2. **Liveness:** ask `/healthz` every `10` seconds. After `3` failures in a row the container is started anew. At present it asks at `/wrong-door`.
+3. **Readiness:** ask `/ready` every `5` seconds. As long as there is no answer, customers must not be sent to this pod.
+
+Do not change the command.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: oven
+        image: busybox:1.37
+        command: [sh, -c, "mkdir /www; sleep {{warm}}; echo alive > /www/healthz; echo open > /www/ready; exec httpd -f -p 8080 -h /www"]
+        ports: [{containerPort: 8080}]
+        livenessProbe:
+          httpGet: {path: /wrong-door, port: 8080}
+          periodSeconds: 2
+          failureThreshold: 2
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+'''
+solution = '''
+kubectl -n {{ns}} describe pods | grep -i unhealthy
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {"containers": [{
+  "name": "oven",
+  "startupProbe":   {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 2, "failureThreshold": 30},
+  "livenessProbe":  {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 10, "failureThreshold": 3},
+  "readinessProbe": {"httpGet": {"path": "/ready", "port": 8080}, "periodSeconds": 5}
+}]}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
+'''
+explanation = '''
+Three questions, three consequences:
+
+- **startupProbe:** are you up at last? Until it says yes, the other two stay silent. If the time runs out (`periodSeconds` times `failureThreshold`), the container is started anew.
+- **livenessProbe:** are you still alive? If not, the container is started anew. It should only ask about the program itself, never about the database behind it, or one trouble there restarts every pod.
+- **readinessProbe:** can you take customers right now? If not, the pod disappears from the Service and comes back later. Nothing is restarted.
+
+`initialDelaySeconds` is the older way to give a program time. It always waits just as long, even if the program is up sooner, and it is too short on a slow day. The startup probe is better for this.
+
+An answer with a code from 200 to 399 counts as yes.
+
+**At the exam:** `kubectl describe pod` shows failed probes at the bottom as `Unhealthy`, with the code that came back. A `404` means that the path is wrong.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pods` shows below why the container keeps being restarted.",
+  "The patience of a probe is `periodSeconds` times `failureThreshold`. Which number gives 60 seconds at a step of 2?",
+  "`startupProbe`, `livenessProbe` and `readinessProbe` stand side by side in the container and have the same fields.",
+]
+
+[params]
+ns = { choice = ["bakehouse", "pizzeria", "canteen"] }
+app = { choice = ["oven", "stove", "furnace"] }
+warm = { min = 8, max = 14 }
+
+[[check]]
+name = "The oven got its time and was not switched off"
+points = 3
+why = "The startup probe asks `/healthz` every 2 seconds, up to 30 times. Then the new pod becomes ready without a restart."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=50s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].startupProbe.httpGet.path} {.spec.template.spec.containers[0].startupProbe.periodSeconds} {.spec.template.spec.containers[0].startupProbe.failureThreshold}{"\n"}'
+kubectl -n {{ns}} get pods -l app={{app}} --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].status.containerStatuses[0].ready} {.items[-1:].status.containerStatuses[0].restartCount}'
+'''
+equals = "/healthz 2 30\ntrue 0"
+
+[[check]]
+name = "A dead oven is started anew"
+points = 2
+why = "The liveness probe asks `/healthz` every 10 seconds and gives up after 3 failures."
+kind = "script"
+run = "kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.httpGet.path} {.spec.template.spec.containers[0].livenessProbe.periodSeconds} {.spec.template.spec.containers[0].livenessProbe.failureThreshold}'"
+equals = "/healthz 10 3"
+
+[[check]]
+name = "Customers come only when it is ready"
+points = 3
+why = "The readiness probe asks `/ready` every 5 seconds, and the shop answers through its Service."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.path} {.spec.template.spec.containers[0].readinessProbe.periodSeconds}{"\n"}'
+for i in $(seq 25); do a=$(curl -s --max-time 2 "http://$(kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.clusterIP}')/ready"); [ "$a" = open ] && break; sleep 1; done; echo "$a"
+'''
+equals = "/ready 5\nopen"
+
+[[doc]]
+label = "Configure Liveness, Readiness and Startup Probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q04"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Старой печи нужно время"
+question = '''
+Печь в пространстве имён `{{ns}}` разогревается около `{{warm}}` секунд. У Kubernetes терпения нет: он стучится не в ту дверь, ничего не слышит и выключает печь снова и снова.
+
+Deployment `{{app}}` слушает порт `8080`. Когда печь тёплая, `/healthz` отвечает, что она жива, а `/ready`, что она принимает заказы. Измените её контейнер:
+
+1. **Запуск:** спрашивайте `/healthz` каждые `2` секунды и дайте до `60` секунд, прежде чем терять терпение.
+2. **Жизнь:** спрашивайте `/healthz` каждые `10` секунд. После `3` неудач подряд контейнер перезапускают. Сейчас он спрашивает `/wrong-door`.
+3. **Готовность:** спрашивайте `/ready` каждые `5` секунд. Пока ответа нет, покупателей к этому поду отправлять нельзя.
+
+Команду не меняйте.
+'''
+explanation = '''
+Три вопроса, три последствия:
+
+- **startupProbe:** ты уже поднялась? Пока ответа «да» нет, две другие пробы молчат. Если время вышло (`periodSeconds` умножить на `failureThreshold`), контейнер перезапускают.
+- **livenessProbe:** ты ещё жива? Если нет, контейнер перезапускают. Спрашивать стоит только о самой программе, а не о базе данных за ней, иначе одна беда там перезапустит все поды.
+- **readinessProbe:** можешь сейчас принять покупателей? Если нет, под исчезает из Service и вернётся позже. Ничего не перезапускается.
+
+`initialDelaySeconds` это старый способ дать программе время. Он всегда ждёт одинаково, даже если программа поднялась раньше, а в тяжёлый день его не хватит. Проба запуска для этого лучше.
+
+Ответ с кодом от 200 до 399 считается за «да».
+
+**На экзамене:** `kubectl describe pod` внизу показывает неудачные пробы как `Unhealthy`, вместе с кодом ответа. `404` значит, что неверен путь.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pods` внизу покажет, почему контейнер всё время перезапускают.",
+  "Терпение пробы это `periodSeconds`, умноженное на `failureThreshold`. Какое число даст 60 секунд при шаге 2?",
+  "`startupProbe`, `livenessProbe` и `readinessProbe` стоят рядом в контейнере, и поля у них одинаковые.",
+]
+checks = [
+  ["Печь получила своё время, и её не выключили", "Проба запуска спрашивает `/healthz` каждые 2 секунды, до 30 раз. Тогда новый под становится готов без перезапуска."],
+  ["Погасшую печь запускают заново", "Проба жизни спрашивает `/healthz` каждые 10 секунд и сдаётся после 3 неудач."],
+  ["Покупатели приходят, только когда она готова", "Проба готовности спрашивает `/ready` каждые 5 секунд, а через Service приходит ответ."],
+]
+
+[translation.uk]
+title = "Старій печі потрібен час"
+question = '''
+Піч у просторі імен `{{ns}}` розігрівається близько `{{warm}}` секунд. У Kubernetes терпіння немає: він стукає не в ті двері, нічого не чує й вимикає піч знову і знову.
+
+Deployment `{{app}}` слухає порт `8080`. Коли піч тепла, `/healthz` відповідає, що вона жива, а `/ready`, що вона приймає замовлення. Змініть її контейнер:
+
+1. **Запуск:** питайте `/healthz` кожні `2` секунди й дайте до `60` секунд, перш ніж втрачати терпіння.
+2. **Життя:** питайте `/healthz` кожні `10` секунд. Після `3` невдач поспіль контейнер перезапускають. Зараз він питає `/wrong-door`.
+3. **Готовність:** питайте `/ready` кожні `5` секунд. Поки відповіді немає, покупців до цього пода відправляти не можна.
+
+Команду не змінюйте.
+'''
+explanation = '''
+Три запитання, три наслідки:
+
+- **startupProbe:** ти вже піднялася? Поки відповіді «так» немає, дві інші проби мовчать. Якщо час вийшов (`periodSeconds` помножити на `failureThreshold`), контейнер перезапускають.
+- **livenessProbe:** ти ще жива? Якщо ні, контейнер перезапускають. Питати варто лише про саму програму, а не про базу даних за нею, інакше одна біда там перезапустить усі поди.
+- **readinessProbe:** можеш зараз прийняти покупців? Якщо ні, под зникає із Service і повернеться пізніше. Нічого не перезапускається.
+
+`initialDelaySeconds` це старий спосіб дати програмі час. Він завжди чекає однаково, навіть якщо програма піднялася раніше, а важкого дня його не вистачить. Проба запуску для цього краща.
+
+Відповідь із кодом від 200 до 399 вважається за «так».
+
+**На іспиті:** `kubectl describe pod` унизу показує невдалі проби як `Unhealthy`, разом із кодом відповіді. `404` означає, що неправильний шлях.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pods` унизу покаже, чому контейнер весь час перезапускають.",
+  "Терпіння проби це `periodSeconds`, помножене на `failureThreshold`. Яке число дасть 60 секунд за кроку 2?",
+  "`startupProbe`, `livenessProbe` і `readinessProbe` стоять поруч у контейнері, і поля в них однакові.",
+]
+checks = [
+  ["Піч отримала свій час, і її не вимкнули", "Проба запуску питає `/healthz` кожні 2 секунди, до 30 разів. Тоді новий под стає готовим без перезапуску."],
+  ["Згаслу піч запускають знову", "Проба життя питає `/healthz` кожні 10 секунд і здається після 3 невдач."],
+  ["Покупці приходять, лише коли вона готова", "Проба готовності питає `/ready` кожні 5 секунд, а через Service приходить відповідь."],
+]

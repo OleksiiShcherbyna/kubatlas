@@ -1,0 +1,192 @@
+id = "cks-look-but-do-not-touch"
+title = "Look, but do not touch"
+topics = ["cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure", "cka/cluster-architecture-installation-configuration/manage-role-based-access-control", "ckad/application-environment-configuration-and-security/understand-authentication-authorization-and-admission-control"]
+level = "medium"
+minutes = 9
+question = '''
+The support team on the ground floor may help, but it has been handed a master key. In the namespace `{{ns}}` the ServiceAccount `{{sa}}` works under the Role `{{role}}`, and with it can run commands inside pods, delete pods and throw away Secrets.
+
+Rewrite the Role `{{role}}`. In `{{ns}}` the team may do exactly this and nothing more:
+
+1. **Pods and their logs:** `get` and `list` the pods, `get` the logs.
+2. **EndpointSlices:** `get` and `list`, to see where a Service leads.
+3. **ConfigMaps:** `get`, `list`, `create` and `update`, but not `delete`.
+4. **Secrets:** `get`, and only the one called `{{secret}}`.
+
+The RoleBinding is right and stays as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount {{sa}}
+kubectl -n {{ns}} create secret generic {{secret}} --from-literal=phone=112
+kubectl -n {{ns}} create secret generic payroll --from-literal=total=1000000
+kubectl -n {{ns}} create configmap opening-hours --from-literal=monday=9-17
+kubectl -n {{ns}} create role {{role}} --verb='*' --resource=pods,pods/exec,pods/log,secrets,configmaps
+kubectl -n {{ns}} create rolebinding {{role}} --role={{role}} --serviceaccount={{ns}}:{{sa}}
+'''
+solution = '''
+kubectl -n {{ns}} describe role {{role}}
+kubectl apply -f - <<'YAML'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{role}}
+  namespace: {{ns}}
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list]
+- apiGroups: [""]
+  resources: [pods/log]
+  verbs: [get]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, list, create, update]
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [{{secret}}]
+  verbs: [get]
+YAML
+kubectl -n {{ns}} auth can-i --list --as=system:serviceaccount:{{ns}}:{{sa}}
+'''
+explanation = '''
+RBAC only knows permission, never prohibition. What no rule allows is refused. So a right is taken away by deleting it from the rule.
+
+Three things here are easily missed:
+
+- **Subresources** have rights of their own. `pods` does not include `pods/log`, and whoever may `create` on `pods/exec` sits inside the container, reads its Secrets and uses its token.
+- **Groups:** EndpointSlices belong to `discovery.k8s.io`, not to the core group `""`. With the wrong group the rule is accepted and does nothing.
+- **Names:** `resourceNames` narrows a rule down to single objects. That works for `get`, `update` and `delete`, but hardly for `list` and not for `create`, because there is no name to compare with yet.
+
+Beware of `list` on Secrets: the list contains their contents too.
+
+**At the exam:** `kubectl auth can-i VERB THING -n NS --as=system:serviceaccount:NS:NAME` proves every line. Ask also for what must **not** work.
+'''
+hints = [
+  "`kubectl -n {{ns}} auth can-i --list --as=system:serviceaccount:{{ns}}:{{sa}}` shows what the team may do at present.",
+  "Logs are the subresource `pods/log`. `kubectl api-resources | grep endpointslices` shows the group of the second item.",
+  "For a single Secret a rule needs `resourceNames`, and a rule of its own, or it would count for the ConfigMaps too.",
+]
+
+[params]
+ns = { choice = ["help-desk", "ground-floor", "service-point"] }
+sa = { choice = ["support", "first-aid", "night-desk"] }
+role = { choice = ["helper", "assistant", "caretaker"] }
+secret = { choice = ["emergency-number", "duty-phone", "hotline"] }
+
+[[check]]
+name = "The team can still help"
+points = 4
+why = "Pods, their logs, EndpointSlices, ConfigMaps and the Secret `{{secret}}` must be open to the extent that was asked for."
+kind = "script"
+run = '''
+can() { kubectl -n {{ns}} auth can-i "$@" --as=system:serviceaccount:{{ns}}:{{sa}} 2>/dev/null; }
+for q in "list pods" "get pods/log" "list endpointslices.discovery.k8s.io" "create configmaps" "update configmaps" "get secrets/{{secret}}"; do
+  [ "$(can $q)" = yes ] || echo "refused: $q"
+done
+echo done
+'''
+equals = "done"
+
+[[check]]
+name = "The master key is gone"
+points = 4
+why = "No commands in pods, no deleting, no other Secrets, and nothing outside of what was asked for."
+kind = "script"
+run = '''
+can() { kubectl -n {{ns}} auth can-i "$@" --as=system:serviceaccount:{{ns}}:{{sa}} 2>/dev/null; }
+for q in "create pods/exec" "get pods/exec" "create pods" "delete pods" "delete configmaps" "list secrets" "get secrets/payroll" "delete secrets/{{secret}}" "delete endpointslices.discovery.k8s.io" "list deployments.apps"; do
+  [ "$(can $q)" = yes ] && echo "allowed: $q"
+done
+echo done
+'''
+equals = "done"
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q25"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Смотреть можно, трогать нельзя"
+question = '''
+Служба поддержки на первом этаже должна помогать, но ей выдали ключ от всех дверей. В пространстве имён `{{ns}}` ServiceAccount `{{sa}}` работает с ролью Role `{{role}}` и может выполнять команды внутри подов, удалять поды и выбрасывать Secret.
+
+Перепишите Role `{{role}}`. В `{{ns}}` поддержке можно ровно это и ничего больше:
+
+1. **Поды и их логи:** `get` и `list` для подов, `get` для логов.
+2. **EndpointSlice:** `get` и `list`, чтобы видеть, куда ведёт Service.
+3. **ConfigMap:** `get`, `list`, `create` и `update`, но не `delete`.
+4. **Secret:** `get`, и только для одного, `{{secret}}`.
+
+RoleBinding правильный и остаётся как есть.
+'''
+explanation = '''
+RBAC умеет только разрешать, запретов в нём нет. Что не разрешено ни одним правилом, то отклоняется. Поэтому право забирают, вычёркивая его из правила.
+
+Три вещи здесь легко упустить:
+
+- **Подресурсы** имеют собственные права. `pods` не включает `pods/log`, а тот, кому можно `create` для `pods/exec`, сидит внутри контейнера, читает его Secret и пользуется его токеном.
+- **Группы:** EndpointSlice относится к `discovery.k8s.io`, а не к основной группе `""`. С неверной группой правило примут, но работать оно не будет.
+- **Имена:** `resourceNames` сужает правило до отдельных объектов. Это работает для `get`, `update` и `delete`, почти не работает для `list` и совсем не работает для `create`, ведь имени для сравнения ещё нет.
+
+Осторожно с `list` для Secret: в списке приходит и их содержимое.
+
+**На экзамене:** `kubectl auth can-i VERB THING -n NS --as=system:serviceaccount:NS:NAME` проверит каждую строку. Спросите и о том, что работать **не** должно.
+'''
+hints = [
+  "`kubectl -n {{ns}} auth can-i --list --as=system:serviceaccount:{{ns}}:{{sa}}` покажет, что поддержке можно сейчас.",
+  "Логи это подресурс `pods/log`. Группу для второго пункта покажет `kubectl api-resources | grep endpointslices`.",
+  "Для одного Secret нужен `resourceNames`, и в отдельном правиле, иначе он подействует и на ConfigMap.",
+]
+checks = [
+  ["Поддержка по-прежнему может помогать", "Поды, их логи, EndpointSlice, ConfigMap и Secret `{{secret}}` должны быть открыты ровно настолько, насколько просили."],
+  ["Ключа от всех дверей больше нет", "Никаких команд в подах, никаких удалений, никаких других Secret и ничего сверх того, что просили."],
+]
+
+[translation.uk]
+title = "Дивитися можна, чіпати не можна"
+question = '''
+Служба підтримки на першому поверсі має допомагати, але їй видали ключ від усіх дверей. У просторі імен `{{ns}}` ServiceAccount `{{sa}}` працює з роллю Role `{{role}}` і може виконувати команди всередині подів, видаляти поди й викидати Secret.
+
+Перепишіть Role `{{role}}`. У `{{ns}}` підтримці можна рівно це й нічого більше:
+
+1. **Поди та їхні логи:** `get` і `list` для подів, `get` для логів.
+2. **EndpointSlice:** `get` і `list`, щоб бачити, куди веде Service.
+3. **ConfigMap:** `get`, `list`, `create` і `update`, але не `delete`.
+4. **Secret:** `get`, і лише для одного, `{{secret}}`.
+
+RoleBinding правильний і лишається як є.
+'''
+explanation = '''
+RBAC уміє тільки дозволяти, заборон у ньому немає. Що не дозволено жодним правилом, те відхиляється. Тому право забирають, викреслюючи його з правила.
+
+Три речі тут легко пропустити:
+
+- **Підресурси** мають власні права. `pods` не включає `pods/log`, а той, кому можна `create` для `pods/exec`, сидить усередині контейнера, читає його Secret і користується його токеном.
+- **Групи:** EndpointSlice належить до `discovery.k8s.io`, а не до основної групи `""`. З неправильною групою правило приймуть, але працювати воно не буде.
+- **Імена:** `resourceNames` звужує правило до окремих об’єктів. Це працює для `get`, `update` і `delete`, майже не працює для `list` і зовсім не працює для `create`, адже імені для порівняння ще немає.
+
+Обережно з `list` для Secret: у списку приходить і їхній вміст.
+
+**На іспиті:** `kubectl auth can-i VERB THING -n NS --as=system:serviceaccount:NS:NAME` перевірить кожен рядок. Спитайте й про те, що працювати **не** повинно.
+'''
+hints = [
+  "`kubectl -n {{ns}} auth can-i --list --as=system:serviceaccount:{{ns}}:{{sa}}` покаже, що підтримці можна зараз.",
+  "Логи це підресурс `pods/log`. Групу для другого пункту покаже `kubectl api-resources | grep endpointslices`.",
+  "Для одного Secret потрібен `resourceNames`, і в окремому правилі, інакше він подіє й на ConfigMap.",
+]
+checks = [
+  ["Підтримка й далі може допомагати", "Поди, їхні логи, EndpointSlice, ConfigMap і Secret `{{secret}}` мають бути відкриті рівно настільки, наскільки просили."],
+  ["Ключа від усіх дверей більше немає", "Жодних команд у подах, жодних видалень, жодних інших Secret і нічого понад те, що просили."],
+]

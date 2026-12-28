@@ -1,0 +1,187 @@
+id = "ckad-errands-before-lunch"
+title = "Four errands before lunch"
+topics = ["ckad/application-observability-and-maintenance/use-built-in-cli-tools-to-monitor-kubernetes-applications", "ckad/application-design-and-build/choose-and-use-the-right-workload-resource", "cka/troubleshooting/troubleshoot-clusters-and-nodes"]
+level = "easy"
+minutes = 7
+question = '''
+Small things that are done in a minute if you know the command. All of it is in the namespace `{{ns}}`.
+
+1. In the pod `{{pod}}` create the empty file `/tmp/ready`. The program in it has been waiting for that all morning.
+2. Fetch the file `/data/{{file}}` from the same pod to the node: `/opt/kubatlas/errands/{{file}}`.
+3. The CronJob `{{cron}}` was paused for the holidays, and nobody has woken it since. Let it run again.
+4. Save the list of all nodes with their addresses and versions, as `kubectl get nodes -o wide` prints it, in `/opt/kubatlas/errands/nodes.txt`. An old list is there already and has to go.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas/errands
+echo "STALE: list before the move" > /opt/kubatlas/errands/nodes.txt
+chmod -R 777 /opt/kubatlas
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: {{pod}}, namespace: {{ns}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sh, -c, "mkdir /data; echo bread, milk, {{item}} > /data/{{file}}; until [ -f /tmp/ready ]; do sleep 1; done; echo off we go; sleep infinity"]
+    readinessProbe: {exec: {command: [ls, /data/{{file}}]}, periodSeconds: 1}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: {{cron}}, namespace: {{ns}}}
+spec:
+  schedule: "0 6 * * *"
+  suspend: true
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers: [{name: bell, image: "busybox:1.37", command: [echo, wake up]}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod {{pod}} --timeout=60s
+'''
+cleanup = "rm -rf /opt/kubatlas"
+solution = '''
+kubectl -n {{ns}} exec {{pod}} -- touch /tmp/ready
+kubectl -n {{ns}} cp {{pod}}:/data/{{file}} /opt/kubatlas/errands/{{file}}
+kubectl -n {{ns}} patch cronjob {{cron}} -p '{"spec": {"suspend": false}}'
+kubectl get nodes -o wide > /opt/kubatlas/errands/nodes.txt
+cat /opt/kubatlas/errands/*
+'''
+explanation = '''
+- `kubectl exec POD -- COMMAND` runs a command inside the container. Everything after `--` belongs to the command. For redirections such as `>` you need a shell: `-- sh -c 'echo hi > /tmp/file'`, or your own shell takes the `>` for itself.
+- `kubectl cp POD:/path /path` copies in both directions. It uses `tar` inside the container; if the image has none, `kubectl exec POD -- cat FILE > file` helps.
+- `suspend: true` stops a CronJob without deleting it. Runs missed in the meantime are not made up for, unless `startingDeadlineSeconds` allows it.
+- `-o wide` adds columns: for nodes the addresses, the system and the container runtime.
+
+In scripts `kubectl wait --for=condition=Ready pod/NAME --timeout=60s` saves you from guessing how long a `sleep` has to be. For Deployments the condition is `Available`, for Jobs `Complete`.
+
+**At the exam:** what you change with `exec` lives only as long as the container. If a task asks for something lasting, it belongs into the manifest.
+'''
+hints = [
+  "`kubectl exec --help` and `kubectl cp --help` begin with examples.",
+  "The pause of a CronJob is a field in its `spec`. `kubectl -n {{ns}} get cronjob` shows it in the column `SUSPEND`.",
+  "Write the output of a command into a file with `>`; it replaces what was there.",
+]
+
+[params]
+ns = { choice = ["saturday", "market-day", "household"] }
+pod = { choice = ["errand-boy", "bicycle", "shopper"] }
+file = { choice = ["list.txt", "basket.txt", "note.txt"] }
+item = { choice = ["honey", "cheese", "apples"] }
+cron = { choice = ["alarm-clock", "rooster", "church-bell"] }
+
+[[check]]
+name = "The program has stopped waiting"
+points = 2
+why = "The file `/tmp/ready` must exist inside the pod `{{pod}}`."
+kind = "script"
+run = "for i in $(seq 8); do a=$(kubectl -n {{ns}} logs {{pod}}); [ -n \"$a\" ] && break; sleep 1; done; echo \"$a\""
+equals = "off we go"
+
+[[check]]
+name = "The list was fetched from the pod"
+points = 2
+why = "`/opt/kubatlas/errands/{{file}}` must have the same contents as the file in the pod."
+kind = "script"
+run = "cat /opt/kubatlas/errands/{{file}}"
+equals = "bread, milk, {{item}}"
+
+[[check]]
+name = "The CronJob is awake again"
+points = 2
+why = "`spec.suspend` of `{{cron}}` must be `false`, and its schedule the same as before."
+kind = "script"
+run = "kubectl -n {{ns}} get cronjob {{cron}} -o jsonpath='{.spec.suspend} {.spec.schedule}'"
+equals = "false 0 6 * * *"
+
+[[check]]
+name = "The list of nodes is fresh"
+points = 2
+why = "`nodes.txt` must hold the header, every node and the columns that `-o wide` adds, and no trace of the old list."
+kind = "script"
+run = '''
+f=/opt/kubatlas/errands/nodes.txt
+rows=$(($(kubectl get nodes --no-headers | wc -l) + 1))
+[ "$(grep -c . $f)" = "$rows" ] && head -1 $f | grep -q CONTAINER-RUNTIME && ! grep -q STALE $f && echo fresh || echo old
+'''
+equals = "fresh"
+
+[[doc]]
+label = "kubectl Quick Reference"
+url = "https://kubernetes.io/docs/reference/kubectl/quick-reference/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "kubectl-cp-basics"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Четыре поручения до обеда"
+question = '''
+Мелочи, которые делаются за минуту, если знать команду. Всё находится в пространстве имён `{{ns}}`.
+
+1. В поде `{{pod}}` создайте пустой файл `/tmp/ready`. Программа внутри ждёт его всё утро.
+2. Заберите файл `/data/{{file}}` из того же пода на узел: `/opt/kubatlas/errands/{{file}}`.
+3. CronJob `{{cron}}` приостановили на праздники, и с тех пор его никто не разбудил. Пусть снова работает.
+4. Сохраните список всех узлов с адресами и версиями, каким его печатает `kubectl get nodes -o wide`, в `/opt/kubatlas/errands/nodes.txt`. Старый список там уже есть, от него надо избавиться.
+'''
+explanation = '''
+- `kubectl exec POD -- COMMAND` выполняет команду внутри контейнера. Всё, что после `--`, относится к команде. Для перенаправления, например `>`, нужна оболочка: `-- sh -c 'echo hi > /tmp/file'`, иначе `>` заберёт себе ваша собственная.
+- `kubectl cp POD:/path /path` копирует в обе стороны. Внутри контейнера ему нужен `tar`; если его нет в образе, поможет `kubectl exec POD -- cat FILE > file`.
+- `suspend: true` останавливает CronJob, не удаляя его. Пропущенные запуски не навёрстываются, если этого не разрешает `startingDeadlineSeconds`.
+- `-o wide` добавляет колонки: для узлов это адреса, система и среда контейнеров.
+
+В скриптах `kubectl wait --for=condition=Ready pod/NAME --timeout=60s` избавляет от гадания, каким должен быть `sleep`. Для Deployment условие называется `Available`, для Job `Complete`.
+
+**На экзамене:** то, что вы изменили через `exec`, живёт не дольше контейнера. Если в задании нужно что-то постоянное, его место в манифесте.
+'''
+hints = [
+  "`kubectl exec --help` и `kubectl cp --help` начинаются с примеров.",
+  "Пауза CronJob это поле в его `spec`. `kubectl -n {{ns}} get cronjob` показывает её в колонке `SUSPEND`.",
+  "Вывод команды записывают в файл через `>`; прежнее содержимое при этом заменяется.",
+]
+checks = [
+  ["Программа больше не ждёт", "Внутри пода `{{pod}}` должен быть файл `/tmp/ready`."],
+  ["Список забрали из пода", "В `/opt/kubatlas/errands/{{file}}` должно быть то же, что и в файле внутри пода."],
+  ["CronJob снова не спит", "У `{{cron}}` поле `spec.suspend` должно быть `false`, а расписание прежним."],
+  ["Список узлов свежий", "В `nodes.txt` должны быть заголовок, каждый узел и колонки, которые добавляет `-o wide`, и никаких следов старого списка."],
+]
+
+[translation.uk]
+title = "Чотири доручення до обіду"
+question = '''
+Дрібниці, які робляться за хвилину, якщо знати команду. Усе лежить у просторі імен `{{ns}}`.
+
+1. У поді `{{pod}}` створіть порожній файл `/tmp/ready`. Програма всередині чекає на нього весь ранок.
+2. Заберіть файл `/data/{{file}}` з того самого пода на вузол: `/opt/kubatlas/errands/{{file}}`.
+3. CronJob `{{cron}}` призупинили на свята, і відтоді його ніхто не розбудив. Нехай знову працює.
+4. Збережіть список усіх вузлів з адресами й версіями, яким його друкує `kubectl get nodes -o wide`, у `/opt/kubatlas/errands/nodes.txt`. Старий список там уже є, його треба позбутися.
+'''
+explanation = '''
+- `kubectl exec POD -- COMMAND` виконує команду всередині контейнера. Усе, що після `--`, належить до команди. Для перенаправлення, наприклад `>`, потрібна оболонка: `-- sh -c 'echo hi > /tmp/file'`, інакше `>` забере собі ваша власна.
+- `kubectl cp POD:/path /path` копіює в обидва боки. Усередині контейнера йому потрібен `tar`; якщо його немає в образі, допоможе `kubectl exec POD -- cat FILE > file`.
+- `suspend: true` зупиняє CronJob, не видаляючи його. Пропущені запуски не надолужуються, якщо цього не дозволяє `startingDeadlineSeconds`.
+- `-o wide` додає колонки: для вузлів це адреси, система й середовище контейнерів.
+
+У скриптах `kubectl wait --for=condition=Ready pod/NAME --timeout=60s` позбавляє від ворожіння, яким має бути `sleep`. Для Deployment умова зветься `Available`, для Job `Complete`.
+
+**На іспиті:** те, що ви змінили через `exec`, живе не довше за контейнер. Якщо в завданні потрібно щось постійне, його місце в маніфесті.
+'''
+hints = [
+  "`kubectl exec --help` і `kubectl cp --help` починаються з прикладів.",
+  "Пауза CronJob це поле в його `spec`. `kubectl -n {{ns}} get cronjob` показує її в колонці `SUSPEND`.",
+  "Вивід команди записують у файл через `>`; попередній вміст при цьому замінюється.",
+]
+checks = [
+  ["Програма більше не чекає", "Усередині пода `{{pod}}` має бути файл `/tmp/ready`."],
+  ["Список забрали з пода", "У `/opt/kubatlas/errands/{{file}}` має бути те саме, що й у файлі всередині пода."],
+  ["CronJob знову не спить", "У `{{cron}}` поле `spec.suspend` має бути `false`, а розклад таким самим."],
+  ["Список вузлів свіжий", "У `nodes.txt` мають бути заголовок, кожен вузол і колонки, які додає `-o wide`, і жодних слідів старого списку."],
+]

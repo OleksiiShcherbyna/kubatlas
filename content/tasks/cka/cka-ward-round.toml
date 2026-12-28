@@ -1,0 +1,200 @@
+id = "cka-ward-round"
+title = "The morning ward round"
+topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "cka/troubleshooting/manage-and-evaluate-container-output-streams", "ckad/application-observability-and-maintenance/debugging-in-kubernetes", "ckad/application-environment-configuration-and-security/define-resource-requirements"]
+level = "medium"
+minutes = 9
+question = '''
+Three patients in the namespace `{{ns}}`, and not one of them can get up. Each has something different. Find out what, and cure the Deployment, not the pod.
+
+1. `fever` starts and falls over at once. The program itself is fine; only the way it is called is wrong. It should run `sleep infinity`.
+2. `cough` does not even start. There is a slip in the name of its image: `busybox:1.37` was meant. While you are there: its image has a fixed version, so the node should fetch it **only if it is not there yet**.
+3. `appetite` works for a moment and is then shut down by force. It needs `{{memory}}` as its memory limit. The program must not be changed.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fever, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: fever}}
+  template:
+    metadata: {labels: {app: fever}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: main, image: "busybox:1.37", command: [/bin/slep, infinity]}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cough, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: cough}}
+  template:
+    metadata: {labels: {app: cough}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: main, image: "busybox:{{slip}}", imagePullPolicy: Always, command: [sleep, infinity]}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: appetite, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: appetite}}
+  template:
+    metadata: {labels: {app: appetite}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sh, -c, "dd if=/dev/zero of=/dev/null bs=48M count=1 || exit 1; echo full; sleep infinity"]
+        resources:
+          requests: {memory: 16Mi}
+          limits: {memory: 24Mi}
+YAML
+'''
+solution = '''
+kubectl -n {{ns}} get pods
+kubectl -n {{ns}} describe pods | grep -E '^Name:|Reason:|Message:|Image:' 
+
+kubectl -n {{ns}} patch deployment fever --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/command", "value": ["sleep", "infinity"]}]'
+kubectl -n {{ns}} patch deployment cough -p '{"spec": {"template": {"spec": {"containers": [{"name": "main", "image": "busybox:1.37", "imagePullPolicy": "IfNotPresent"}]}}}}'
+kubectl -n {{ns}} set resources deployment appetite --limits=memory={{memory}}
+
+for d in fever cough appetite; do kubectl -n {{ns}} rollout status deployment $d --timeout=90s; done
+'''
+explanation = '''
+The column `STATUS` already says where to look:
+
+- `RunContainerError`, `CrashLoopBackOff`: the image is there, but the program does not start or ends. `kubectl logs --previous` shows its last words, `kubectl describe` a wrong command.
+- `ErrImagePull`, `ImagePullBackOff`: the image did not arrive. The name, the version or the access is wrong. There are no logs, because nothing ever ran.
+- `OOMKilled` (exit code 137): the program wanted more memory than its limit allows, and the kernel ended it. Raise the limit, or make the program more modest.
+
+`BackOff` only means that Kubernetes waits longer and longer between two attempts.
+
+With `IfNotPresent` the node uses the image it has. This is right for a fixed version. For `:latest` Kubernetes takes `Always` on its own, since nobody can know what is behind it today.
+
+**At the exam:** `kubectl set image` and `kubectl set resources` are quicker than an editor. Never cure the pod: the Deployment would make the next one just as ill.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods` names three different illnesses. `describe` tells more about each.",
+  "The command stands in the pod template of the Deployment. `kubectl -n {{ns}} edit deployment fever` gets you there.",
+  "`kubectl set resources --help` shows how to set a limit without an editor.",
+]
+
+[params]
+ns = { choice = ["ward-three", "sickbay", "clinic"] }
+slip = { choice = ["1.73", "1.37-alpin", "v1.37"] }
+memory = { choice = ["96Mi", "128Mi", "160Mi"] }
+
+[[check]]
+name = "The fever is gone"
+points = 2
+why = "The command of `fever` must be `sleep infinity`, and its pod must be ready."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment fever --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment fever -o jsonpath='{.status.readyReplicas} {.spec.template.spec.containers[0].image}'
+'''
+equals = "1 busybox:1.37"
+
+[[check]]
+name = "The cough is gone, and the image is not fetched every time"
+points = 3
+why = "`cough` needs `busybox:1.37` and `imagePullPolicy: IfNotPresent`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment cough --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment cough -o jsonpath='{.status.readyReplicas} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].imagePullPolicy}'
+'''
+equals = "1 busybox:1.37 IfNotPresent"
+
+[[check]]
+name = "The appetite is satisfied"
+points = 3
+why = "The memory limit of `appetite` must be `{{memory}}`, and the program must have finished its meal."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment appetite --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment appetite -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}{"\n"}'
+kubectl -n {{ns}} logs deployment/appetite 2>/dev/null | grep -x full
+'''
+equals = "{{memory}}\nfull"
+
+[[doc]]
+label = "Debug Pods"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q19"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Утренний обход"
+question = '''
+В пространстве имён `{{ns}}` три пациента, и ни один не может встать. У каждого своя болезнь. Выясните, какая, и лечите Deployment, а не под.
+
+1. `fever` запускается и тут же падает. Сама программа в порядке, неверно лишь то, как её вызывают. Она должна выполнять `sleep infinity`.
+2. `cough` даже не запускается. В имени образа описка: имелся в виду `busybox:1.37`. Заодно: версия образа зафиксирована, поэтому узел должен скачивать его, **только если его ещё нет**.
+3. `appetite` работает мгновение, а потом его останавливают силой. Ему нужен предел памяти `{{memory}}`. Саму программу менять нельзя.
+'''
+explanation = '''
+Уже колонка `STATUS` говорит, где искать:
+
+- `RunContainerError`, `CrashLoopBackOff`: образ на месте, но программа не запускается или завершается. `kubectl logs --previous` покажет её последние слова, `kubectl describe` неверную команду.
+- `ErrImagePull`, `ImagePullBackOff`: образ не доехал. Неверны имя, версия или доступ. Логов нет, потому что ничего и не работало.
+- `OOMKilled` (код выхода 137): программа захотела больше памяти, чем разрешает предел, и ядро её остановило. Поднимите предел или сделайте программу скромнее.
+
+`BackOff` означает лишь, что Kubernetes ждёт между попытками всё дольше.
+
+При `IfNotPresent` узел берёт образ, который у него уже есть. Для зафиксированной версии это правильно. Для `:latest` Kubernetes сам выбирает `Always`, ведь никто не знает, что за ним скрывается сегодня.
+
+**На экзамене:** `kubectl set image` и `kubectl set resources` быстрее редактора. Никогда не лечите под: Deployment сделает следующий таким же больным.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods` назовёт три разные болезни. О каждой больше расскажет `describe`.",
+  "Команда стоит в шаблоне пода у Deployment. Туда ведёт `kubectl -n {{ns}} edit deployment fever`.",
+  "`kubectl set resources --help` покажет, как задать предел без редактора.",
+]
+checks = [
+  ["Лихорадка прошла", "Команда у `fever` должна быть `sleep infinity`, а его под готов."],
+  ["Кашель прошёл, и образ не скачивается каждый раз", "`cough` нужны `busybox:1.37` и `imagePullPolicy: IfNotPresent`."],
+  ["Аппетит утолён", "Предел памяти у `appetite` должен быть `{{memory}}`, а программа должна доесть свой обед."],
+]
+
+[translation.uk]
+title = "Ранковий обхід"
+question = '''
+У просторі імен `{{ns}}` троє пацієнтів, і жоден не може встати. У кожного своя хвороба. З’ясуйте, яка, і лікуйте Deployment, а не под.
+
+1. `fever` запускається й одразу падає. Сама програма справна, неправильно лише те, як її викликають. Вона має виконувати `sleep infinity`.
+2. `cough` навіть не запускається. В імені образу описка: мався на увазі `busybox:1.37`. Заразом: версію образу зафіксовано, тому вузол має завантажувати його, **лише якщо його ще немає**.
+3. `appetite` працює мить, а потім його зупиняють силоміць. Йому потрібна межа пам’яті `{{memory}}`. Саму програму змінювати не можна.
+'''
+explanation = '''
+Уже колонка `STATUS` каже, де шукати:
+
+- `RunContainerError`, `CrashLoopBackOff`: образ на місці, але програма не запускається або завершується. `kubectl logs --previous` покаже її останні слова, `kubectl describe` неправильну команду.
+- `ErrImagePull`, `ImagePullBackOff`: образ не доїхав. Неправильні ім’я, версія або доступ. Логів немає, бо нічого й не працювало.
+- `OOMKilled` (код виходу 137): програма захотіла більше пам’яті, ніж дозволяє межа, і ядро її зупинило. Підніміть межу або зробіть програму скромнішою.
+
+`BackOff` означає лише, що Kubernetes чекає між спробами дедалі довше.
+
+З `IfNotPresent` вузол бере образ, який у нього вже є. Для зафіксованої версії це правильно. Для `:latest` Kubernetes сам обирає `Always`, адже ніхто не знає, що за ним ховається сьогодні.
+
+**На іспиті:** `kubectl set image` і `kubectl set resources` швидші за редактор. Ніколи не лікуйте под: Deployment зробить наступний таким самим хворим.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods` назве три різні хвороби. Про кожну більше розповість `describe`.",
+  "Команда стоїть у шаблоні пода в Deployment. Туди веде `kubectl -n {{ns}} edit deployment fever`.",
+  "`kubectl set resources --help` покаже, як задати межу без редактора.",
+]
+checks = [
+  ["Гарячка минула", "Команда у `fever` має бути `sleep infinity`, а його под готовий."],
+  ["Кашель минув, і образ не завантажується щоразу", "`cough` потрібні `busybox:1.37` і `imagePullPolicy: IfNotPresent`."],
+  ["Апетит утамовано", "Межа пам’яті в `appetite` має бути `{{memory}}`, а програма має доїсти свій обід."],
+]
