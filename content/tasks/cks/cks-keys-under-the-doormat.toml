@@ -39,7 +39,7 @@ kubectl -n {{ns}} patch rolebinding {{role}} --type=merge \
   -p '{"subjects": [{"kind": "ServiceAccount", "name": "{{sa}}", "namespace": "{{ns}}"}]}'
 printf '%s\n' {{ns}}-{{open}} {{role}} > /opt/course/{{ns}}/bindings.txt
 # Now nobody may do it any more, except for the one.
-kubectl -n {{ns}} auth can-i list pods --as=system:anonymous --as-group=system:unauthenticated || true
+kubectl -n {{ns}} get pods --as=system:anonymous --as-group=system:unauthenticated || true
 kubectl -n {{ns}} auth can-i list secrets --as=system:serviceaccount:{{ns}}:{{sa}}
 '''
 explanation = '''
@@ -49,7 +49,7 @@ The first binding was a ClusterRoleBinding. It does not turn up in `kubectl -n {
 
 Some bindings to these groups come with Kubernetes, for example `system:public-info-viewer`: they show the version and the health of the server. They are harmless and are created anew at every start.
 
-**At the exam:** `kubectl auth can-i --list --as=NAME --as-group=GROUP -n NAMESPACE` shows at once what somebody may do. Check at the end both sides: what must be gone and what must still work.
+**At the exam:** `kubectl auth can-i --list --as=NAME --as-group=GROUP -n NAMESPACE` shows at once what somebody may do. Strangers may not even ask that: for them try the thing itself, `kubectl get pods --as=system:anonymous`. Check at the end both sides: what must be gone and what must still work.
 '''
 hints = [
   "`kubectl get clusterrolebindings,rolebindings -A -o wide` shows the groups too. Look for `system:unauthenticated` and `system:authenticated`.",
@@ -69,9 +69,19 @@ points = 3
 why = "Without a name nobody may read pods or ConfigMaps in `{{ns}}`."
 kind = "script"
 run = '''
-for q in "list pods" "get configmaps" "list services"; do kubectl -n {{ns}} auth can-i $q --as=system:anonymous --as-group=system:unauthenticated 2>/dev/null; done | sort | uniq -c | xargs
+for q in "list pods" "get configmaps" "list services"; do
+  set -- $q
+  kubectl create -o jsonpath='{.status.allowed}{"\n"}' -f - <<YAML
+apiVersion: authorization.k8s.io/v1
+kind: SubjectAccessReview
+spec:
+  user: system:anonymous
+  groups: ["system:unauthenticated"]
+  resourceAttributes: {namespace: {{ns}}, verb: $1, resource: $2}
+YAML
+done | sort | uniq -c | xargs
 '''
-equals = "3 no"
+equals = "3 false"
 
 [[check]]
 name = "A name alone opens no Secrets"
@@ -127,7 +137,7 @@ explanation = '''
 
 Некоторые привязки к этим группам идут вместе с Kubernetes, например `system:public-info-viewer`: по ним видно версию и здоровье сервера. Они безвредны и создаются заново при каждом запуске.
 
-**На экзамене:** `kubectl auth can-i --list --as=ИМЯ --as-group=ГРУППА -n ПРОСТРАНСТВО` сразу покажет, что кому можно. В конце проверьте обе стороны: чего больше нельзя и что должно работать.
+**На экзамене:** `kubectl auth can-i --list --as=ИМЯ --as-group=ГРУППА -n ПРОСТРАНСТВО` сразу покажет, что кому можно. Незнакомцам нельзя даже спросить: для них попробуйте само действие, `kubectl get pods --as=system:anonymous`. В конце проверьте обе стороны: чего больше нельзя и что должно работать.
 '''
 hints = [
   "`kubectl get clusterrolebindings,rolebindings -A -o wide` показывает и группы. Ищите `system:unauthenticated` и `system:authenticated`.",
@@ -160,7 +170,7 @@ explanation = '''
 
 Деякі прив’язки до цих груп ідуть разом із Kubernetes, наприклад `system:public-info-viewer`: за ними видно версію та здоров’я сервера. Вони безпечні й створюються заново під час кожного запуску.
 
-**На іспиті:** `kubectl auth can-i --list --as=ІМ’Я --as-group=ГРУПА -n ПРОСТІР` одразу покаже, що кому можна. Наприкінці перевірте обидва боки: чого більше не можна і що має працювати.
+**На іспиті:** `kubectl auth can-i --list --as=ІМ’Я --as-group=ГРУПА -n ПРОСТІР` одразу покаже, що кому можна. Незнайомцям не можна навіть спитати: для них спробуйте саму дію, `kubectl get pods --as=system:anonymous`. Наприкінці перевірте обидва боки: чого більше не можна і що має працювати.
 '''
 hints = [
   "`kubectl get clusterrolebindings,rolebindings -A -o wide` показує й групи. Шукайте `system:unauthenticated` і `system:authenticated`.",
