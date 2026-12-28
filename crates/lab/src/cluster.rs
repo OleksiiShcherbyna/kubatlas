@@ -31,6 +31,9 @@ const SYSTEM: [&str; 4] = [
 /// What Kubernetes puts into the cluster by itself at its start.
 const MANIFESTS: &str = "/var/lib/rancher/k3s/server/manifests";
 
+/// What the pods of the tasks are made from.
+const IMAGE: &str = "docker.io/library/busybox:1.37";
+
 /// The service that keeps Kubernetes running.
 const UNIT: &str = "[Unit]
 Description=Kubernetes for practice
@@ -226,9 +229,23 @@ fn removal(first: &Inventory, now: &Inventory) -> Vec<String> {
     let namespace = |o: &str| o.starts_with("namespace/");
     let definition = |o: &str| o.starts_with("customresourcedefinition");
     let default: Vec<&String> = now.default.difference(&first.default).collect();
+    // What runs in a namespace may take half a minute to say goodbye. Nobody waits for that.
+    let spaces: Vec<String> = pick(&namespace)
+        .iter()
+        .filter_map(|o| Some(quote(o.split_once('/')?.1)))
+        .collect();
+    let hurry = (!spaces.is_empty()).then(|| {
+        let all = spaces.join(" ");
+        format!(
+            "kubectl delete namespace --ignore-not-found --wait=false {all} >/dev/null\n\
+             for n in {all}; do kubectl -n $n delete pods --all --force --grace-period=0 \
+             --wait=false >/dev/null 2>&1 || true; done"
+        )
+    });
     [
         // A broken webhook would refuse everything that comes after it.
         delete("", &pick(&hook)),
+        hurry,
         delete("", &pick(&namespace)),
         delete("-n default", &default),
         delete("", &pick(&|o| !hook(o) && !namespace(o) && !definition(o))),
@@ -389,6 +406,13 @@ impl<H: Host> Lab<H> {
         }
         let [known] = self.ask([&format!("cat {BASELINE}")])?;
         if known.is_empty() {
+            // The tasks start from it. Without the internet it came with the program.
+            let _ = self.commands(
+                &[format!(
+                    "k3s crictl inspecti {IMAGE} >/dev/null 2>&1 || k3s crictl pull {IMAGE} >/dev/null"
+                )],
+                Duration::from_secs(180),
+            );
             self.commands(
                 &[format!(
                     "printf %s {} | kubectl apply -f - >/dev/null",
@@ -532,7 +556,9 @@ mod tests {
             &["service/kubernetes", "pod/web"],
         );
         let commands = removal(&first, &now);
-        let order = ["/no'", "/market'", "pod/web'", "/reader'", "/a.b'"];
+        let order = [
+            "/no'", "--force", "/market'", "pod/web'", "/reader'", "/a.b'",
+        ];
         assert_eq!(commands.len(), order.len(), "{commands:?}");
         for (command, part) in commands.iter().zip(order) {
             assert!(command.contains(part), "{command} has no {part}");

@@ -113,6 +113,19 @@ impl Report {
         !self.outcomes.is_empty() && self.earned() == self.total()
     }
 
+    /// Something is right now that was not right in `before`, the report of the untouched
+    /// cluster. Without that nothing was done, and what was right from the start earns nothing.
+    #[must_use]
+    pub fn beyond(&self, before: &Self) -> bool {
+        self.outcomes.iter().enumerate().any(|(i, now)| {
+            now.verdict == Verdict::Passed
+                && before
+                    .outcomes
+                    .get(i)
+                    .is_none_or(|b| b.verdict != Verdict::Passed)
+        })
+    }
+
     /// The cluster did not answer for some of it.
     #[must_use]
     pub fn unsure(&self) -> bool {
@@ -128,9 +141,23 @@ impl Report {
 /// # Errors
 /// The machine does not answer.
 pub fn grade<H: Host>(lab: &Lab<H>, task: &Task, patience: Duration) -> Result<Report> {
+    grade_telling(lab, task, patience, &mut |_| ())
+}
+
+/// The same, and tells what it has found so far every time it is going to look again.
+///
+/// # Errors
+/// The machine does not answer.
+pub fn grade_telling<H: Host>(
+    lab: &Lab<H>,
+    task: &Task,
+    patience: Duration,
+    tell: &mut dyn FnMut(&Report),
+) -> Result<Report> {
     let start = Instant::now();
     let mut report = look(lab, &task.checks)?;
     while !report.passed() && start.elapsed() < patience {
+        tell(&report);
         std::thread::sleep(Duration::from_secs(2));
         // All of them, not only the failed ones: what was right may not be any more.
         report = look(lab, &task.checks)?;
@@ -355,6 +382,29 @@ mod tests {
             assert_eq!(passed(&traffic, answer(0, "closed", "")), !allowed);
             assert!(!passed(&traffic, answer(1, "", "pods \"p\" not found")));
         }
+    }
+
+    #[test]
+    fn what_was_right_from_the_start_is_no_work() {
+        let bad = || Verdict::Failed {
+            wanted: Said::Origin,
+            found: Said::Raw("x".into()),
+            why: String::new(),
+        };
+        let report = |verdicts: Vec<Verdict>| Report {
+            outcomes: verdicts
+                .into_iter()
+                .map(|verdict| Outcome {
+                    name: "n".into(),
+                    points: 1,
+                    verdict,
+                })
+                .collect(),
+        };
+        let before = report(vec![Verdict::Passed, bad()]);
+        assert!(!before.beyond(&before));
+        assert!(!report(vec![bad(), bad()]).beyond(&before));
+        assert!(report(vec![bad(), Verdict::Passed]).beyond(&before));
     }
 
     #[test]

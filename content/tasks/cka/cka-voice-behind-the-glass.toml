@@ -49,9 +49,11 @@ kubectl -n {{ns}} logs deploy/radio -c meter --tail=5 || true
 kubectl -n {{ns}} exec deploy/radio -c speaker -- netstat -tln
 
 # The speaker is to listen on every address, the meter on a port of its own.
-kubectl -n {{ns}} get deployment radio -o yaml \
-  | sed -e 's/127\.0\.0\.1:{{port}}/{{port}}/' -e '/listeners 42/s/-p {{port}}/-p 9100/' \
-  | kubectl apply -f -
+kubectl -n {{ns}} patch deployment radio -p '{"spec": {"template": {"spec": {"containers": [
+  {"name": "speaker", "command": ["sh", "-c",
+    "mkdir /www; echo {{word}} > /www/index.html; exec httpd -f -p {{port}} -h /www"]},
+  {"name": "meter", "command": ["sh", "-c",
+    "mkdir /www; echo listeners 42 > /www/index.html; exec httpd -f -p 9100 -h /www"]}]}}}}'
 kubectl -n {{ns}} rollout status deployment radio --timeout=120s
 
 # Try it from the other namespace, without any Service.

@@ -1,7 +1,7 @@
 //! A virtual machine made with Multipass, which runs on macOS, Windows and Linux: a real Linux
 //! server with systemd and SSH, as at the exam.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::cluster::{NODE, quote};
@@ -75,6 +75,80 @@ impl Multipass {
 }
 
 impl Multipass {
+    /// Where is written down that the machine was made here.
+    fn note(&self) -> Option<PathBuf> {
+        Some(
+            dirs::data_dir()?
+                .join("kubatlas")
+                .join(format!("made-{}", self.name)),
+        )
+    }
+
+    /// Without it the machine itself is asked, so it does not matter if this fails.
+    fn take_note(&self) {
+        if let Some(note) = self.note()
+            && let Some(folder) = note.parent()
+        {
+            let _ = std::fs::create_dir_all(folder);
+            let _ = std::fs::write(note, "");
+        }
+    }
+
+    fn drop_note(&self) {
+        if let Some(note) = self.note() {
+            let _ = std::fs::remove_file(note);
+        }
+    }
+
+    fn list(&self) -> Result<String> {
+        let out = self.ask(&["list", "--format", "csv"], "", Duration::from_secs(30))?;
+        if out.code == 0 {
+            Ok(out.stdout)
+        } else {
+            Err(Error::Failed(out.last_words()))
+        }
+    }
+
+    fn purge(&self) -> Result<()> {
+        // Only this machine: a general `purge` would also take what others have deleted.
+        self.must(
+            &["delete", "--purge", &self.name],
+            "",
+            Duration::from_secs(120),
+        )
+    }
+
+    /// A deleted machine keeps its name until it is purged. If it is ours the name is freed.
+    fn empty_the_bin(&self) -> Result<()> {
+        if !in_the_bin(&self.list()?, &self.name) {
+            return Ok(());
+        }
+        if !self.noted() {
+            // It has to run to say whose it is.
+            self.must(&["recover", &self.name], "", Duration::from_secs(60))?;
+            let ours = self.start().and_then(|()| {
+                let script = format!("test -f {MARK} && echo ours || echo other");
+                self.exec(&script, Duration::from_secs(60))
+            });
+            if !ours.is_ok_and(|out| out.stdout.trim() == "ours") {
+                self.must(&["delete", &self.name], "", Duration::from_secs(120))?;
+                return Err(Error::NotOurs);
+            }
+        }
+        self.purge()
+    }
+
+    fn make(&self, image: Option<&Path>) -> Result<()> {
+        if let Some(image) = image {
+            let done = self.launch(&format!("file://{}", image.display()));
+            // Where Multipass may not read the file, nothing is made and Ubuntu is downloaded.
+            if done.is_ok() || self.state()? != State::Absent {
+                return done;
+            }
+        }
+        self.launch("24.04")
+    }
+
     fn launch(&self, image: &str) -> Result<()> {
         self.must(
             &[
@@ -99,6 +173,13 @@ impl Multipass {
     }
 }
 
+/// Whether the machine was deleted but not purged.
+fn in_the_bin(list: &str, name: &str) -> bool {
+    list.lines()
+        .map(|l| l.split(','))
+        .any(|mut f| f.next() == Some(name) && f.next() == Some("Deleted"))
+}
+
 /// Finds the state in the answer of `multipass list --format csv`.
 fn state_in(list: &str, name: &str) -> State {
     list.lines()
@@ -106,28 +187,29 @@ fn state_in(list: &str, name: &str) -> State {
         .find(|f| f.first() == Some(&name))
         .map_or(State::Absent, |f| match f.get(1) {
             Some(&"Running") => State::Running,
+            // In the bin of Multipass; `create` empties it.
+            Some(&"Deleted") => State::Absent,
             _ => State::Stopped,
         })
 }
 
 impl Host for Multipass {
     fn state(&self) -> Result<State> {
-        let out = self.ask(&["list", "--format", "csv"], "", Duration::from_secs(30))?;
-        if out.code != 0 {
-            return Err(Error::Failed(out.last_words()));
-        }
-        Ok(state_in(&out.stdout, &self.name))
+        Ok(state_in(&self.list()?, &self.name))
+    }
+
+    fn noted(&self) -> bool {
+        self.note().is_some_and(|n| n.exists())
     }
 
     fn create(&self, image: Option<&Path>) -> Result<()> {
-        if let Some(image) = image {
-            let done = self.launch(&format!("file://{}", image.display()));
-            // Where Multipass may not read the file, nothing is made and Ubuntu is downloaded.
-            if done.is_ok() || self.state()? != State::Absent {
-                return done;
-            }
+        self.empty_the_bin()?;
+        self.take_note();
+        let made = self.make(image);
+        if made.is_err() && self.state().is_ok_and(|s| s == State::Absent) {
+            self.drop_note();
         }
-        self.launch("24.04")
+        made
     }
 
     fn start(&self) -> Result<()> {
@@ -139,12 +221,12 @@ impl Host for Multipass {
     }
 
     fn remove(&self) -> Result<()> {
-        // Only this machine: a general `purge` would also take what others have deleted.
-        self.must(
-            &["delete", "--purge", &self.name],
-            "",
-            Duration::from_secs(120),
-        )
+        let list = self.list()?;
+        if state_in(&list, &self.name) != State::Absent || in_the_bin(&list, &self.name) {
+            self.purge()?;
+        }
+        self.drop_note();
+        Ok(())
     }
 
     fn exec(&self, script: &str, timeout: Duration) -> Result<Output> {
@@ -199,5 +281,9 @@ mod tests {
         assert_eq!(state_in(list, "kubernetes"), State::Running);
         assert_eq!(state_in(list, "kube"), State::Absent);
         assert_eq!(state_in("", "kubatlas"), State::Absent);
+        let deleted = "Name,State\nkubatlas,Deleted,--,,,\nother,Stopped";
+        assert_eq!(state_in(deleted, "kubatlas"), State::Absent);
+        assert!(in_the_bin(deleted, "kubatlas"));
+        assert!(!in_the_bin(deleted, "other") && !in_the_bin(list, "kubatlas"));
     }
 }

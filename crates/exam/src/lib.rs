@@ -1,11 +1,75 @@
 //! A practice exam: which tasks, how long, what score.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use kubatlas_content::{Exam, ExamKind, Kind, Library, Seed, Task};
 use serde::{Deserialize, Serialize};
+
+/// What a setup makes under a name that only one task in a cluster can have.
+fn places(setup: &str) -> BTreeSet<String> {
+    let made = [
+        "create namespace ",
+        "create ns ",
+        "create clusterrole ",
+        "create clusterrolebinding ",
+    ];
+    let named = made.iter().flat_map(|command| {
+        setup.match_indices(command).filter_map(move |(at, _)| {
+            let rest = &setup[at + command.len()..];
+            rest.split_whitespace().next().map(str::to_owned)
+        })
+    });
+    let folders = setup
+        .match_indices("/opt/course/")
+        .filter_map(|(at, start)| {
+            let rest = &setup[at + start.len()..];
+            let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && !"-_{}".contains(c));
+            let name = &rest[..end.unwrap_or(rest.len())];
+            (!name.is_empty()).then(|| format!("{start}{name}"))
+        });
+    // Those that change are drawn so that they differ.
+    named.chain(folders).collect()
+}
+
+/// The same, but only what is called like that at every attempt.
+fn fixed_places(task: &Task) -> BTreeSet<String> {
+    let mut all = places(&task.setup);
+    all.retain(|p| !p.contains('{'));
+    all
+}
+
+/// Draws the tasks of a practice exam with their names and numbers, so that no two of them get
+/// into each other's way in one cluster.
+#[must_use]
+pub fn sit(library: &Library, exam: &Exam, seed: &Seed) -> Vec<Task> {
+    let drawn = draw(library, exam, seed);
+    let mut taken: BTreeSet<String> = drawn.iter().flat_map(|t| fixed_places(t)).collect();
+    drawn
+        .into_iter()
+        .map(|task| {
+            let fixed = fixed_places(task);
+            let draws = (0..50).map(|n| match n {
+                0 => task.drawn(seed),
+                n => task.drawn(&Seed(format!("{}/{n}", seed.0))),
+            });
+            let mut last = None;
+            for one in draws {
+                let new: BTreeSet<String> =
+                    places(&one.setup).difference(&fixed).cloned().collect();
+                let free = new.is_disjoint(&taken);
+                last = Some((one, new));
+                if free {
+                    break;
+                }
+            }
+            let (one, new) = last.unwrap_or_else(|| (task.clone(), BTreeSet::new()));
+            taken.extend(new);
+            one
+        })
+        .collect()
+}
 
 /// Draws the tasks of a practice exam: the same seed gives the same exam, and the domains get as
 /// many tasks as their official weights ask for. Fewer come back only when all are used up.
@@ -26,6 +90,7 @@ pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task>
                 .filter(|t| {
                     t.kind() == wanted
                         && t.needs.is_empty()
+                        && !t.alone
                         && t.topics.iter().any(|topic| topic.starts_with(&place))
                 })
                 .collect();
@@ -43,10 +108,21 @@ pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task>
     wanted.sort_by_key(|(count, pool)| pool.len().saturating_sub(*count));
     let mut drawn: Vec<&Task> = Vec::new();
     let mut take = |pool: &mut Vec<&'a Task>, count: usize| {
-        pool.retain(|t| !drawn.iter().any(|d| d.id == t.id));
-        let count = count.min(pool.len());
-        drawn.extend(pool.drain(..count));
-        count
+        let mut taken = 0;
+        for task in std::mem::take(pool) {
+            let fixed = fixed_places(task);
+            let clash = |d: &&Task| d.id == task.id || !fixed_places(d).is_disjoint(&fixed);
+            if drawn.iter().any(clash) {
+                continue;
+            }
+            if taken < count {
+                drawn.push(task);
+                taken += 1;
+            } else {
+                pool.push(task);
+            }
+        }
+        taken
     };
     let mut missing = exam.length;
     for (count, pool) in &mut wanted {
@@ -247,11 +323,29 @@ mod tests {
             };
             let there = library
                 .of(&exam.id)
-                .filter(|t| t.kind() == kind && t.needs.is_empty())
+                .filter(|t| t.kind() == kind && t.needs.is_empty() && !t.alone)
                 .count();
             for seed in 0..20 {
                 let drawn = draw(&library, exam, &Seed(seed.to_string()));
                 assert_eq!(drawn.len(), exam.length.min(there), "{}", exam.id);
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_tasks_of_an_exam_want_the_same_place() {
+        let library = Library::built_in().unwrap();
+        for exam in &Curriculum::official().exams {
+            for seed in 0..60 {
+                let tasks = sit(&library, exam, &Seed(seed.to_string()));
+                let mut taken = BTreeMap::new();
+                for task in &tasks {
+                    assert!(!task.alone);
+                    for place in places(&task.setup) {
+                        let before = taken.insert(place.clone(), &task.id);
+                        assert_eq!(before, None, "{} {seed}: {place} {}", exam.id, task.id);
+                    }
+                }
             }
         }
     }

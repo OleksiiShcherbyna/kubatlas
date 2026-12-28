@@ -24,6 +24,7 @@ Kubatlas: practice for the Kubernetes exams
 For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
+  exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster
 
   --here                      the lab is this machine, which is thrown away afterwards
 ";
@@ -67,6 +68,11 @@ fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
     if before.passed() {
         return Err("passes before anything is done".into());
     }
+    solve(lab, task).map(|_| ())
+}
+
+fn solve<H: Host>(lab: &Lab<H>, task: &Task) -> Result<Report, String> {
+    let text = |e: kubatlas_lab::Error| e.to_string();
     let out = lab
         .exec(
             &format!(
@@ -89,7 +95,7 @@ fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
             .collect();
         return Err(failed.join("; "));
     }
-    Ok(())
+    Ok(after)
 }
 
 fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
@@ -118,15 +124,61 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
             }
         }
     }
-    if std::env::var_os("GITHUB_ACTIONS").is_some() && !bad.is_empty() {
-        // An annotation can be read without signing in, a log cannot.
-        println!("::warning title={prefix} do not work::{}", bad.join("%0A"));
-    }
+    tell_github(&format!("{prefix} do not work"), &bad);
     println!(
         "\n{good} work, {} do not, {skipped} cannot be tried yet",
         bad.len()
     );
     Ok(bad.is_empty())
+}
+
+/// Prepares a whole practice exam in one cluster, as the window does, and looks at it before
+/// anything is done: every task has to come up, and nothing may count as solved. Then it solves
+/// all of them side by side.
+fn exam<H: Host>(lab: &Lab<H>, id: &str, seed: &Seed) -> Outcome {
+    let (library, curriculum) = (library()?, Curriculum::official());
+    let exam = curriculum.exam(id).ok_or("which exam?")?;
+    let tasks = kubatlas_exam::sit(&library, exam, seed);
+    let mut bad = Vec::new();
+    lab.reset()?;
+    let mut ready = Vec::new();
+    for task in &tasks {
+        let start = Instant::now();
+        match lab.add(&task.setup, &task.cleanup) {
+            Ok(()) => {
+                println!("ready {} ({:.0} s)", task.id, start.elapsed().as_secs_f32());
+                ready.push((task, grade(lab, task, Duration::ZERO)?));
+            }
+            Err(e) => bad.push(format!("{}: setup: {e}", task.id)),
+        }
+    }
+    for (task, before) in &ready {
+        let now = grade(lab, task, Duration::ZERO)?;
+        if now.beyond(before) {
+            bad.push(format!("{}: is given points for nothing", task.id));
+        }
+    }
+    for (task, before) in &ready {
+        match solve(lab, task) {
+            Ok(after) if after.beyond(before) => println!("ok    {}", task.id),
+            Ok(_) => bad.push(format!("{}: solved, but not beyond the start", task.id)),
+            Err(e) => bad.push(format!("{}: {e}", task.id)),
+        }
+    }
+    for line in &bad {
+        println!("FAIL  {line}");
+    }
+    tell_github(&format!("exam {id} {}", seed.0), &bad);
+    println!("{} tasks, {} problems", tasks.len(), bad.len());
+    Ok(bad.is_empty())
+}
+
+/// An annotation can be read without signing in, a log cannot.
+fn tell_github(title: &str, bad: &[String]) {
+    if std::env::var_os("GITHUB_ACTIONS").is_some() && !bad.is_empty() {
+        let text = bad.join("\n").replace('%', "%25").replace('\n', "%0A");
+        println!("::warning title={title}::{text}");
+    }
 }
 
 fn lint() -> Outcome {
@@ -192,9 +244,13 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
                 .status()?;
             return Ok(status.success());
         }
+        "exam" => {
+            let seed = Seed(two.cloned().unwrap_or_else(|| "practice".into()));
+            return exam(&lab, one.map_or("", String::as_str), &seed);
+        }
         "verify" => return verify(&lab, one.map_or("", String::as_str)),
         "down" => lab.host().stop()?,
-        "remove" if one.is_some_and(|a| a == "--yes") => lab.host().remove()?,
+        "remove" if one.is_some_and(|a| a == "--yes") => lab.delete()?,
         "remove" => return Err("this deletes the lab with everything on it; add --yes".into()),
         _ => {
             print!("{HELP}");

@@ -23,6 +23,9 @@ pub struct Task {
     /// What the cluster needs beyond a plain one: `istio`, `falco`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
+    /// It changes the node for everyone on it, so nothing else can stand beside it in an exam.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone: bool,
     /// What is asked, in Markdown.
     pub question: String,
     /// Prepares the cluster (bash).

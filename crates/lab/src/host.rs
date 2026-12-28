@@ -32,6 +32,14 @@ pub trait Host: Send + Sync {
     /// # Errors
     /// It cannot be deleted.
     fn remove(&self) -> Result<()>;
+    /// Whether it is known on this side that Kubatlas made it, without asking the machine.
+    fn noted(&self) -> bool {
+        false
+    }
+    /// How long to wait before a silent machine is asked again.
+    fn pause(&self) -> Duration {
+        Duration::from_secs(3)
+    }
     /// Runs a bash script as root. The script is sent through standard input, so it is not left
     /// on the machine for the learner to find.
     ///

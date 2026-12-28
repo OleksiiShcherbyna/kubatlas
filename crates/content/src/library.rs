@@ -164,6 +164,11 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
         );
     }
     say(task.minutes == 0, "no time".into());
+    let closes = ["kubectl cordon", "kubectl taint", "kubectl drain"];
+    say(
+        !task.alone && closes.iter().any(|c| task.setup.contains(c)),
+        "it closes the node, so it needs `alone = true`".into(),
+    );
     say(task.question.trim().is_empty(), "no question".into());
     for (name, param) in &task.params {
         say(

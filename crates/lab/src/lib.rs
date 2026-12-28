@@ -23,6 +23,9 @@ pub const K3S: &str = "v1.37.4+k3s1";
 /// The mark that says a machine was made for practice.
 pub(crate) const MARK: &str = "/etc/kubatlas/lab";
 
+/// How often a machine that has just been started is asked before it counts as silent.
+const PATIENCE: u32 = 10;
+
 /// What can go wrong with the lab.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -104,14 +107,33 @@ impl<H: Host> Lab<H> {
         }
     }
 
+    /// Looks for the mark on the machine. Only a clear "no" makes it a machine of someone else:
+    /// one that has just been started may not answer yet, and one that starts for the first time
+    /// may not have written the mark.
     fn check_ours(&self) -> Result<()> {
-        let out = self
-            .host
-            .exec(&format!("test -f {MARK}"), Duration::from_secs(20))?;
-        if out.code == 0 {
-            Ok(())
-        } else {
-            Err(Error::NotOurs)
+        let script = format!(
+            "test -f {MARK} || timeout 200 cloud-init status --wait >/dev/null 2>&1\n\
+             test -f {MARK} && echo ours || echo other"
+        );
+        let mut tries = 0;
+        loop {
+            let out = self.host.exec(&script, Duration::from_secs(240));
+            tries += 1;
+            match out {
+                Ok(out) if out.code == 0 && out.stdout.trim() == "ours" => return Ok(()),
+                Ok(out) if out.code == 0 && out.stdout.trim() == "other" => {
+                    if !self.host.noted() {
+                        return Err(Error::NotOurs);
+                    }
+                    // We made it, but it was interrupted before it could write the mark.
+                    let mark = format!("install -D /dev/null {MARK}");
+                    return self.must(&mark, Duration::from_secs(60)).map(|_| ());
+                }
+                Ok(out) if tries >= PATIENCE => return Err(Error::Failed(out.last_words())),
+                Err(e @ Error::Missing(_)) => return Err(e),
+                Err(e) if tries >= PATIENCE => return Err(e),
+                _ => std::thread::sleep(self.host.pause()),
+            }
         }
     }
 
@@ -147,20 +169,28 @@ impl<H: Host> Lab<H> {
     /// The machine is not ours, or something cannot be removed.
     pub fn reset(&self) -> Result<()> {
         self.check_ours()?;
-        self.clean()
+        // Kubernetes can need a second go: while one of its parts restarts, things stay behind.
+        self.clean().or_else(|_| self.clean())
     }
 
-    /// Deletes the machine with everything on it, if it is ours.
+    /// Deletes the machine with everything on it, if it is ours. Afterwards its name is free.
     ///
     /// # Errors
     /// It is not ours, or it cannot be deleted.
     pub fn delete(&self) -> Result<()> {
-        if self.host.state()? == State::Stopped {
-            // Only on a running machine can be seen whose it is.
-            self.host.start()?;
+        let state = self.host.state()?;
+        if state != State::Absent && !self.host.noted() {
+            if state == State::Stopped {
+                // Only on a running machine can be seen whose it is.
+                self.host.start()?;
+            }
+            self.check_ours()?;
         }
-        self.check_ours()?;
-        self.host.remove()
+        self.host.remove()?;
+        match self.host.state()? {
+            State::Absent => Ok(()),
+            _ => Err(Error::Failed("the machine is still there".into())),
+        }
     }
 
     /// Prepares a task: a clean cluster, then its setup. What `cleanup` takes away again goes with
@@ -182,13 +212,22 @@ impl<H: Host> Lab<H> {
     ) -> Result<()> {
         self.reset()?;
         for (setup, cleanup) in tasks {
-            // Before the setup, for that can stop halfway.
-            if !cleanup.trim().is_empty() {
-                self.remember(cleanup)?;
-            }
-            if !setup.trim().is_empty() {
-                self.must(setup, Duration::from_secs(300))?;
-            }
+            self.add(setup, cleanup)?;
+        }
+        Ok(())
+    }
+
+    /// Prepares one more task beside those that are there.
+    ///
+    /// # Errors
+    /// Its setup fails.
+    pub fn add(&self, setup: &str, cleanup: &str) -> Result<()> {
+        // Before the setup, for that can stop halfway.
+        if !cleanup.trim().is_empty() {
+            self.remember(cleanup)?;
+        }
+        if !setup.trim().is_empty() {
+            self.must(setup, Duration::from_secs(300))?;
         }
         Ok(())
     }
@@ -207,12 +246,22 @@ mod tests {
     struct Fake {
         state: State,
         ours: bool,
+        /// How often it does not answer yet.
+        silent: Mutex<u32>,
+        removed: Mutex<bool>,
         seen: Mutex<Vec<String>>,
     }
 
     impl Host for Fake {
         fn state(&self) -> Result<State> {
-            Ok(self.state)
+            Ok(if *self.removed.lock().unwrap() {
+                State::Absent
+            } else {
+                self.state
+            })
+        }
+        fn pause(&self) -> Duration {
+            Duration::ZERO
         }
         fn create(&self, _: Option<&std::path::Path>) -> Result<()> {
             Ok(())
@@ -228,11 +277,25 @@ mod tests {
             Ok(())
         }
         fn remove(&self) -> Result<()> {
+            *self.removed.lock().unwrap() = true;
             Ok(())
         }
         fn exec(&self, script: &str, _: Duration) -> Result<Output> {
             self.seen.lock().unwrap().push(script.to_owned());
-            let code = i32::from(script.starts_with("test -f") && !self.ours);
+            if script.starts_with("test -f") {
+                let mut silent = self.silent.lock().unwrap();
+                let (code, word) = match (*silent, self.ours) {
+                    (0, true) => (0, "ours"),
+                    (0, false) => (0, "other"),
+                    _ => (2, ""),
+                };
+                *silent = silent.saturating_sub(1);
+                return Ok(Output {
+                    code,
+                    stdout: format!("{word}\n"),
+                    stderr: String::new(),
+                });
+            }
             // The answers of a small new cluster on which one task has left a namespace.
             let part = |command: &str| {
                 if command.contains("--version") {
@@ -259,7 +322,7 @@ mod tests {
                 }
             });
             Ok(Output {
-                code,
+                code: 0,
                 stdout: stdout.collect(),
                 stderr: String::new(),
             })
@@ -276,6 +339,8 @@ mod tests {
         Lab::new(Fake {
             state,
             ours,
+            silent: Mutex::default(),
+            removed: Mutex::default(),
             seen: Mutex::default(),
         })
     }
@@ -289,6 +354,18 @@ mod tests {
         assert!(matches!(lab.delete(), Err(Error::NotOurs)));
         let seen = lab.host().seen.lock().unwrap();
         assert!(seen.iter().all(|s| s.starts_with("test -f")), "{seen:?}");
+    }
+
+    #[test]
+    fn a_machine_that_is_still_starting_is_not_taken_for_a_foreign_one() {
+        let lab = lab(State::Stopped, true);
+        *lab.host().silent.lock().unwrap() = 3;
+        lab.delete().unwrap();
+        assert_eq!(lab.host().state().unwrap(), State::Absent);
+        *lab.host().silent.lock().unwrap() = 1000;
+        *lab.host().removed.lock().unwrap() = false;
+        let silent = lab.delete();
+        assert!(matches!(silent, Err(Error::Failed(_))), "{silent:?}");
     }
 
     #[test]

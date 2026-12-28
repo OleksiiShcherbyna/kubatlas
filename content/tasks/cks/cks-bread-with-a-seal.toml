@@ -13,6 +13,7 @@ In the namespace `{{ns}}` nobody knows exactly which images are running. Three t
 setup = '''
 set -e
 mkdir -p /opt/course/{{ns}}
+k3s crictl inspecti docker.io/library/busybox:1.37 >/dev/null 2>&1 || k3s crictl pull docker.io/library/busybox:1.37 >/dev/null
 d=$(k3s ctr -n k8s.io images ls name==docker.io/library/busybox:1.37 | awk 'NR == 2 {print $3}')
 k3s ctr -n k8s.io images tag docker.io/library/busybox:1.37 docker.io/library/busybox@$d >/dev/null 2>&1 || true
 echo "docker.io/library/busybox@$d" > /opt/course/{{ns}}/approved.txt
