@@ -13,7 +13,7 @@ use kubatlas_grader::{Report, Verdict};
 use kubatlas_lab::Step;
 
 use crate::app::{App, LabState, Message, Page, Phase, Sitting, Stage, Tab, Work};
-use crate::icon::{Icon, icon};
+use crate::icon::{Icon, icon, popping};
 use crate::logo::Logo;
 use crate::smooth::{self, Ring, arrive, choice, meter};
 use crate::theme::{
@@ -249,7 +249,8 @@ impl App {
                 .style(theme::tinted(c.bad)),
             );
         }
-        window = window.push(container(arrive(self.arrived(), c.ground, page)).height(Fill));
+        window =
+            window.push(container(arrive(self.arrived(), self.way, c.ground, page)).height(Fill));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking))
             && self.page == Page::Exam;
         if asking {
@@ -801,7 +802,8 @@ impl App {
             .spacing(8)
         ]
         .spacing(14);
-        for (outcome, (name, why)) in report.outcomes.iter().zip(&work.reading.checks) {
+        let rows = report.outcomes.iter().zip(&work.reading.checks);
+        for (nth, (outcome, (name, why))) in rows.enumerate() {
             let (mark, color) = match outcome.verdict {
                 Verdict::Passed => (Icon::Right, c.good),
                 Verdict::Failed { .. } => (Icon::Wrong, c.bad),
@@ -828,7 +830,7 @@ impl App {
                 }
                 Verdict::Unknown(_) => said = said.push(text(w.unknown).size(BODY).color(c.soft)),
             }
-            list = list.push(row![icon(mark, color, 18.0), said].spacing(GAP));
+            list = list.push(row![popping(mark, color, 18.0, nth), said].spacing(GAP));
         }
         list.into()
     }

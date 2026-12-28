@@ -14,6 +14,7 @@ use iced::{
     Theme, Vector, border, touch, window,
 };
 
+use crate::icon::Play;
 use crate::theme::{self, Colors, Look, Paint};
 
 /// How long a colour or a mark is on its way.
@@ -28,7 +29,7 @@ pub fn keep_still(still: bool) {
     STILL.store(still, Ordering::Relaxed);
 }
 
-fn still() -> bool {
+pub fn still() -> bool {
     STILL.load(Ordering::Relaxed)
 }
 
@@ -141,7 +142,7 @@ impl<T: Between> Glide<T> {
 }
 
 /// The moment of a frame, if this event is one.
-fn frame(event: &Event) -> Option<Instant> {
+pub fn frame(event: &Event) -> Option<Instant> {
     match event {
         Event::Window(window::Event::RedrawRequested(at)) => Some(*at),
         _ => None,
@@ -322,6 +323,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         }
         if state.over != over {
             state.over = over;
+            if let (true, true, Some(inner)) =
+                (over, self.message.is_some(), layout.children().next())
+            {
+                let content = self.content.as_widget_mut();
+                content.operate(&mut tree.children[0], inner, renderer, &mut Play);
+            }
             shell.request_redraw();
         }
         if let Some(at) = frame(event) {
@@ -759,21 +766,24 @@ impl<'a, Message: 'a> From<Meter> for Element<'a, Message> {
     }
 }
 
-/// A page that rises into its place out of the colour of the ground. Nothing is laid out anew.
+/// A page that glides into its place out of the colour of the ground, from where `way` says. Nothing is laid out anew.
 pub struct Arrive<'a, Message> {
     content: Element<'a, Message>,
     t: f32,
+    way: Vector,
     ground: Color,
 }
 
 pub fn arrive<'a, Message>(
     t: f32,
+    way: Vector,
     ground: Color,
     content: impl Into<Element<'a, Message>>,
 ) -> Arrive<'a, Message> {
     Arrive {
         content: content.into(),
         t,
+        way,
         ground,
     }
 }
@@ -854,7 +864,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Arrive<'_, Message> {
         }
         let bounds = layout.bounds();
         renderer.with_layer(bounds, |renderer| {
-            renderer.with_translation(Vector::new(0.0, (1.0 - self.t) * 10.0), |renderer| {
+            renderer.with_translation(self.way * (1.0 - self.t), |renderer| {
                 content.draw(tree, renderer, theme, style, layout, cursor, viewport);
             });
         });

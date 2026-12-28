@@ -1,11 +1,12 @@
 //! What the window knows and what happens in it.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iced::widget::markdown;
-use iced::{Animation, Subscription, Task, Theme, animation};
+use iced::{Animation, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
     Curriculum, Exam, ExamKind, Kind, Language, Library, Seed, Status, Task as Exercise,
     Translation,
@@ -35,6 +36,32 @@ pub enum Page {
     Exam,
     Progress,
     Settings,
+}
+
+impl Page {
+    /// Where it lies from left to right: a task lies behind the list it is opened from.
+    fn place(self) -> u8 {
+        match self {
+            Self::Practice => 0,
+            Self::Task => 1,
+            Self::ExamIntro => 2,
+            Self::Exam => 3,
+            Self::Progress => 4,
+            Self::Settings => 5,
+        }
+    }
+}
+
+const AHEAD: Vector = Vector::new(36.0, 0.0);
+const BELOW: Vector = Vector::new(0.0, 14.0);
+
+/// What lies further on comes from the right, what lies before from the left.
+fn sideways(order: Ordering) -> Vector {
+    match order {
+        Ordering::Greater => AHEAD,
+        Ordering::Less => AHEAD * -1.0,
+        Ordering::Equal => BELOW,
+    }
 }
 
 /// How the lab is doing.
@@ -259,6 +286,8 @@ pub struct App {
     pub installing: bool,
     /// From a page that is just coming to one that is there.
     pub arrival: Animation<bool>,
+    /// From where it comes, in points.
+    pub way: Vector,
 }
 
 /// What happens.
@@ -465,6 +494,7 @@ impl App {
                 .quick()
                 .easing(animation::Easing::EaseOutCubic)
                 .go(true, now),
+            way: BELOW,
         }
     }
 
@@ -519,19 +549,22 @@ impl App {
         }
     }
 
-    fn arrive(&mut self) {
+    /// Lets what is new glide in from there.
+    fn arrive(&mut self, way: Vector) {
         let now = Instant::now();
+        self.way = way;
         self.frame = now;
         self.arrival = Animation::new(self.progress.settings.calm)
-            .quick()
+            .duration(Duration::from_millis(280))
             .easing(animation::Easing::EaseOutCubic)
             .go(true, now);
     }
 
     fn go(&mut self, page: Page) {
         if self.page != page {
+            let way = sideways(page.place().cmp(&self.page.place()));
             self.page = page;
-            self.arrive();
+            self.arrive(way);
         }
     }
 
@@ -574,9 +607,11 @@ impl App {
         match message {
             Message::Go(page) => self.go(page),
             Message::Exam(id) => {
+                let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
+                let way = sideways(place(&id).cmp(&place(&self.exam)));
                 self.exam = id;
                 self.page = Page::Practice;
-                self.arrive();
+                self.arrive(way);
             }
             Message::ExamFor(id) => self.exam = id,
             Message::Open(id) => {
@@ -595,7 +630,7 @@ impl App {
                 if let Some(id) = self.work.as_ref().and_then(|w| self.another(w)) {
                     self.asked.insert(id.clone());
                     // The next page comes in like any other.
-                    self.arrive();
+                    self.arrive(AHEAD);
                     return self.update(Message::Open(id));
                 }
             }
@@ -1000,7 +1035,7 @@ impl App {
                     self.progress.checked(&id, percent(points), seconds());
                     self.save();
                 }
-                self.arrive();
+                self.arrive(BELOW);
             }
             Message::Checked(_, Err(e)) => {
                 work.stage = Stage::Working;
@@ -1012,7 +1047,7 @@ impl App {
                 let id = work.task.id.clone();
                 self.progress.checked(&id, percent(points), seconds());
                 self.save();
-                self.arrive();
+                self.arrive(BELOW);
             }
             Message::Retry => {
                 work.answered = None;
@@ -1034,8 +1069,9 @@ impl App {
         };
         match message {
             Message::Turn(to) if to < sitting.works.len() => {
+                let way = sideways(to.cmp(&sitting.at));
                 sitting.at = to;
-                self.arrive();
+                self.arrive(way);
             }
             Message::Flag => {
                 if !sitting.flags.remove(&sitting.at) {
@@ -1162,7 +1198,7 @@ impl App {
         });
         sitting.phase = Phase::Done(result);
         self.save();
-        self.arrive();
+        self.arrive(BELOW);
     }
 
     /// Finished tasks of an exam: how many there are and how many are solved.

@@ -15,6 +15,8 @@ use crate::shell::Terminal;
 
 fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, path: &Path) {
     crate::load_font();
+    // What pops up is already there.
+    crate::smooth::keep_still(true);
     let settings = iced::Settings {
         default_font: crate::FONT,
         ..iced::Settings::default()
