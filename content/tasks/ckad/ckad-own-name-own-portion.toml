@@ -1,0 +1,175 @@
+id = "ckad-own-name-own-portion"
+title = "A name and a portion of its own"
+topics = ["ckad/application-environment-configuration-and-security/understand-serviceaccounts", "ckad/application-environment-configuration-and-security/define-resource-requirements", "cks/system-hardening/using-least-privilege-identity-and-access-management"]
+level = "medium"
+minutes = 8
+question = '''
+In the namespace `{{ns}}` a small program is to ask the API regularly which pods there are. So far it has neither a name nor a portion that would be its due.
+
+1. Create the ServiceAccount `{{sa}}`. It may only do two things: `get` and `list` for `pods`, and only in `{{ns}}`.
+2. Create the Pod `{{pod}}` with the image `busybox:1.37` and the command `sleep infinity`. It runs under the name of this ServiceAccount.
+3. It is promised `{{cpu}}` of CPU and `64Mi` of memory. More than `200m` and `128Mi` it never gets.
+
+The ServiceAccount `default` stays without rights.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment tables --image=busybox:1.37 --replicas=2 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment tables --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} create serviceaccount {{sa}}
+kubectl -n {{ns}} create role see-pods --verb=get,list --resource=pods
+kubectl -n {{ns}} create rolebinding see-pods --role=see-pods --serviceaccount={{ns}}:{{sa}}
+
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{ns}}
+spec:
+  serviceAccountName: {{sa}}
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sleep, infinity]
+    resources:
+      requests: {cpu: {{cpu}}, memory: 64Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod/{{pod}} --timeout=90s
+kubectl -n {{ns}} exec {{pod}} -- cat /sys/fs/cgroup/memory.max
+'''
+explanation = '''
+Without anything being said, a pod runs as `default`. Whatever right you give that one is given to every pod in the namespace that did not ask for anything. So: a ServiceAccount of its own for each program that talks to the API, and `automountServiceAccountToken: false` for all the others.
+
+The token lies in the container at `/var/run/secrets/kubernetes.io/serviceaccount/token`. It is valid for a limited time and is renewed by the kubelet. A program has to read it anew now and then and must not remember it for ever.
+
+`requests` are what the scheduler counts on when it looks for a node. `limits` are what the kernel enforces, and it does so in two ways: too much CPU, and the program is slowed down; too much memory, and it is killed (`OOMKilled`). If both are equal for all containers, the pod is `Guaranteed` and is the last to go when memory runs short on the node.
+
+**At the exam:** let `kubectl run NAME --image=... --dry-run=client -o yaml` write the frame. The options for resources and ServiceAccount no longer exist there, these lines you add by hand.
+'''
+hints = [
+  "Three commands without YAML: `kubectl create serviceaccount`, `kubectl create role --verb=get,list --resource=pods`, `kubectl create rolebinding --serviceaccount={{ns}}:{{sa}}`.",
+  "`serviceAccountName` stands directly under `spec`, `resources` in the container.",
+  "Test the rights without the pod: `kubectl -n {{ns}} auth can-i list pods --as=system:serviceaccount:{{ns}}:{{sa}}`.",
+]
+
+[params]
+ns = { choice = ["canteen", "refectory", "field-kitchen"] }
+sa = { choice = ["counter-of-plates", "head-waiter", "stock-keeper"] }
+pod = { choice = ["tally", "roll-call", "headcount"] }
+cpu = { choice = ["50m", "80m", "100m"] }
+
+[[check]]
+name = "The pod has a name and a portion"
+points = 3
+why = "ServiceAccount `{{sa}}`, `requests` of `{{cpu}}` and `64Mi`, `limits` of `200m` and `128Mi`, and it must run."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.spec.serviceAccountName} {.status.phase} {.spec.containers[0].resources.requests.cpu} {.spec.containers[0].resources.requests.memory} {.spec.containers[0].resources.limits.cpu} {.spec.containers[0].resources.limits.memory}'
+'''
+equals = "{{sa}} Running {{cpu}} 64Mi 200m 128Mi"
+
+[[check]]
+name = "Its token opens the list"
+points = 3
+why = "With the token from the pod the API has to answer the question about the pods in `{{ns}}`."
+kind = "script"
+run = '''
+t=$(kubectl -n {{ns}} exec {{pod}} -- cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+curl -sk -m 10 -H "Authorization: Bearer $t" https://127.0.0.1:6443/api/v1/namespaces/{{ns}}/pods | python3 -c '
+import sys, json
+print(sorted({p["metadata"]["name"].split("-")[0] for p in json.load(sys.stdin).get("items", [])}))'
+'''
+equals = "['{{pod}}', 'tables']"
+
+[[check]]
+name = "And opens nothing else"
+points = 3
+why = "Only `get` and `list` for `pods` in `{{ns}}`. `default` gets nothing."
+kind = "script"
+run = '''
+u=system:serviceaccount:{{ns}}:{{sa}}; for q in "list pods -n {{ns}}" "get pods -n {{ns}}" "delete pods -n {{ns}}" "get secrets -n {{ns}}" "list pods -n default"; do kubectl auth can-i $q --as=$u 2>/dev/null; done | xargs
+kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:default 2>/dev/null
+'''
+equals = "yes yes no no no\nno"
+
+[[doc]]
+label = "Configure Service Accounts for Pods"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/"
+
+[[doc]]
+label = "Resource Management for Pods and Containers"
+url = "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "serviceaccount-pod"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Своё имя и своя порция"
+question = '''
+В пространстве имён `{{ns}}` маленькая программа должна регулярно спрашивать у API, какие есть поды. Пока у неё нет ни имени, ни положенной порции.
+
+1. Создайте ServiceAccount `{{sa}}`. Ему можно только две вещи: `get` и `list` для `pods`, и только в `{{ns}}`.
+2. Создайте Pod `{{pod}}` с образом `busybox:1.37` и командой `sleep infinity`. Он работает под именем этого ServiceAccount.
+3. Ему обещаны `{{cpu}}` процессора и `64Mi` памяти. Больше `200m` и `128Mi` он не получит никогда.
+
+ServiceAccount `default` остаётся без прав.
+'''
+explanation = '''
+Если ничего не сказать, под работает как `default`. Любое право, выданное ему, получает каждый под пространства имён, который ни о чём не просил. Поэтому каждой программе, которая говорит с API, свой ServiceAccount, а всем остальным `automountServiceAccountToken: false`.
+
+Токен лежит в контейнере: `/var/run/secrets/kubernetes.io/serviceaccount/token`. Он действует недолго, и kubelet его обновляет. Программа должна время от времени читать его заново, а не помнить вечно.
+
+На `requests` рассчитывает планировщик, когда ищет узел. За `limits` следит ядро, причём по-разному: лишний процессор, и программу притормозят; лишняя память, и её убьют (`OOMKilled`). Если у всех контейнеров они равны, под получает класс `Guaranteed`, и при нехватке памяти на узле его тронут последним.
+
+**На экзамене:** каркас пусть напишет `kubectl run NAME --image=... --dry-run=client -o yaml`. Параметров для ресурсов и ServiceAccount там больше нет, эти строки добавляют руками.
+'''
+hints = [
+  "Три команды без YAML: `kubectl create serviceaccount`, `kubectl create role --verb=get,list --resource=pods`, `kubectl create rolebinding --serviceaccount={{ns}}:{{sa}}`.",
+  "`serviceAccountName` стоит прямо в `spec`, `resources` у контейнера.",
+  "Права можно проверить и без пода: `kubectl -n {{ns}} auth can-i list pods --as=system:serviceaccount:{{ns}}:{{sa}}`.",
+]
+checks = [
+  ["У пода есть имя и порция", "ServiceAccount `{{sa}}`, `requests` `{{cpu}}` и `64Mi`, `limits` `200m` и `128Mi`, и под должен работать."],
+  ["Токен открывает список", "По токену из пода API должен отвечать на вопрос о подах в `{{ns}}`."],
+  ["И больше ничего не открывает", "Только `get` и `list` для `pods` в `{{ns}}`. У `default` нет ничего."],
+]
+
+[translation.uk]
+title = "Своє ім’я і своя порція"
+question = '''
+У просторі імен `{{ns}}` маленька програма має регулярно питати в API, які є поди. Поки що вона не має ні імені, ні належної порції.
+
+1. Створіть ServiceAccount `{{sa}}`. Йому можна лише дві речі: `get` і `list` для `pods`, і лише в `{{ns}}`.
+2. Створіть Pod `{{pod}}` з образом `busybox:1.37` і командою `sleep infinity`. Він працює під іменем цього ServiceAccount.
+3. Йому обіцяно `{{cpu}}` процесора й `64Mi` пам’яті. Більше ніж `200m` і `128Mi` він не отримає ніколи.
+
+ServiceAccount `default` лишається без прав.
+'''
+explanation = '''
+Якщо нічого не сказати, под працює як `default`. Будь-яке право, видане йому, отримує кожен под простору імен, який ні про що не просив. Тому кожній програмі, яка говорить з API, свій ServiceAccount, а всім іншим `automountServiceAccountToken: false`.
+
+Токен лежить у контейнері: `/var/run/secrets/kubernetes.io/serviceaccount/token`. Він діє недовго, і kubelet його оновлює. Програма має час від часу читати його заново, а не пам’ятати вічно.
+
+На `requests` розраховує планувальник, коли шукає вузол. За `limits` стежить ядро, причому по-різному: зайвий процесор, і програму пригальмують; зайва пам’ять, і її вб’ють (`OOMKilled`). Якщо в усіх контейнерів вони рівні, под отримує клас `Guaranteed`, і за нестачі пам’яті на вузлі його зачеплять останнім.
+
+**На іспиті:** каркас нехай напише `kubectl run NAME --image=... --dry-run=client -o yaml`. Параметрів для ресурсів і ServiceAccount там більше немає, ці рядки додають руками.
+'''
+hints = [
+  "Три команди без YAML: `kubectl create serviceaccount`, `kubectl create role --verb=get,list --resource=pods`, `kubectl create rolebinding --serviceaccount={{ns}}:{{sa}}`.",
+  "`serviceAccountName` стоїть просто в `spec`, `resources` у контейнера.",
+  "Права можна перевірити й без пода: `kubectl -n {{ns}} auth can-i list pods --as=system:serviceaccount:{{ns}}:{{sa}}`.",
+]
+checks = [
+  ["Под має ім’я і порцію", "ServiceAccount `{{sa}}`, `requests` `{{cpu}}` і `64Mi`, `limits` `200m` і `128Mi`, і под має працювати."],
+  ["Токен відкриває список", "За токеном із пода API має відповідати на питання про поди в `{{ns}}`."],
+  ["І більше нічого не відкриває", "Лише `get` і `list` для `pods` у `{{ns}}`. `default` не має нічого."],
+]

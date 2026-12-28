@@ -1,0 +1,203 @@
+id = "cks-first-word-counts"
+title = "The first word counts"
+topics = ["cks/system-hardening/minimize-host-os-footprint", "cks/cluster-setup/use-cis-benchmark-to-review-the-security-configuration-of-kubernetes-components", "cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp"]
+level = "medium"
+minutes = 10
+question = '''
+The node `{{dir}}` failed the audit in two places.
+
+**SSH.** Its configuration lies in `/opt/course/{{dir}}/sshd_config`. Somebody has already added a line about root, and still the auditor says that root may sign in. It has to say:
+
+- root may not sign in at all, and nobody with a password;
+- no forwarding of windows (`X11Forwarding`), and at most `{{tries}}` attempts (`MaxAuthTries`);
+- the rest stays as it is.
+
+This is only a copy. The SSH of the lab itself you leave alone. Test the copy with `sudo sshd -T -f FILE`: it prints what really holds.
+
+**The kernel.** In `/etc/sysctl.d/99-{{dir}}.conf`, this time for real:
+
+- packets with a forged sender are dropped (`rp_filter` = 1);
+- redirections from strangers are ignored (`accept_redirects` = 0);
+- only root may read the messages of the kernel (`dmesg_restrict` = 1).
+
+It has to hold now and after a restart.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/sshd_config <<'F'
+# Taken over from the old node
+Port 22
+PermitRootLogin yes
+PasswordAuthentication yes
+X11Forwarding yes
+MaxAuthTries 10
+ClientAliveInterval 300
+
+# Hardened after the audit
+PermitRootLogin no
+Subsystem sftp /usr/lib/openssh/sftp-server
+F
+for k in net.ipv4.conf.all.rp_filter net.ipv4.conf.all.accept_redirects kernel.dmesg_restrict; do echo "$k = $(sysctl -n $k)"; done > /opt/kubatlas/{{dir}}-sysctl
+printf '%s\n' '# Hardening of the node' 'net.ipv4.conf.all.rp_filter = 0' 'net.ipv4.conf.all.accept_redirects = 1' 'kernel.dmesg_restrict = 0' > /etc/sysctl.d/99-{{dir}}.conf
+sysctl -q -p /etc/sysctl.d/99-{{dir}}.conf
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -f /etc/sysctl.d/99-{{dir}}.conf; [ -f /opt/kubatlas/{{dir}}-sysctl ] && sysctl -q -p /opt/kubatlas/{{dir}}-sysctl
+'''
+solution = '''
+cd /opt/course/{{dir}}
+sed -i -e '/^PermitRootLogin yes/d' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' \
+  -e 's/^X11Forwarding .*/X11Forwarding no/' -e 's/^MaxAuthTries .*/MaxAuthTries {{tries}}/' sshd_config
+sudo sshd -T -f $PWD/sshd_config | grep -iE 'rootlogin|passwordauth|x11forw|maxauth'
+
+sudo sed -i -e 's/rp_filter = .*/rp_filter = 1/' -e 's/accept_redirects = .*/accept_redirects = 0/' \
+  -e 's/dmesg_restrict = .*/dmesg_restrict = 1/' /etc/sysctl.d/99-{{dir}}.conf
+sudo sysctl -p /etc/sysctl.d/99-{{dir}}.conf
+'''
+explanation = '''
+In `sshd_config` the **first** value found counts, all later ones are ignored. So a hardened line at the end achieves nothing as long as the old one stands above. With `sysctl` it is the other way round: there the last one wins. That is why you never trust the file but ask the program: `sshd -T` and `sysctl NAME`.
+
+A file under `/etc/sysctl.d` is read at the start of the machine. Whoever only edits it changes nothing today; whoever only runs `sysctl -w` loses it tomorrow. You need both, and `sysctl -p FILE` does it in one go.
+
+On a node every additional door counts: whoever becomes root there has all its pods and their secrets. The CIS Benchmark is a long list of such doors, and `kube-bench` walks through it by itself.
+
+**At the exam:** `kube-bench run --targets node --check 4.2.6` shows a single item and says at once what to do.
+'''
+hints = [
+  "`grep -n PermitRootLogin sshd_config` finds two lines. Which one comes first?",
+  "Put the three kernel settings into the file and then load it: `sudo sysctl -p /etc/sysctl.d/99-{{dir}}.conf`.",
+  "Compare what holds: `sudo sshd -T -f /opt/course/{{dir}}/sshd_config | grep -i root`. The path has to be an absolute one.",
+]
+
+[params]
+dir = { choice = ["node-north", "node-south", "node-west"] }
+tries = { choice = ["3", "4"] }
+
+[[check]]
+name = "SSH lets in only those with a key"
+points = 4
+why = "`sshd -T` has to show `no` for root, passwords and X11, and `{{tries}}` attempts."
+kind = "script"
+run = '''
+mkdir -p /run/sshd; $(command -v sshd || echo /usr/sbin/sshd) -T -f /opt/course/{{dir}}/sshd_config 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication|x11forwarding|maxauthtries|clientaliveinterval) ' | sort | awk '{print $2}' | xargs
+'''
+equals = "300 {{tries}} no no no"
+
+[[check]]
+name = "The file is right"
+points = 2
+why = "All three settings have to stand in `/etc/sysctl.d/99-{{dir}}.conf`, once each."
+kind = "script"
+run = '''
+grep -v '^ *#' /etc/sysctl.d/99-{{dir}}.conf | tr -d ' ' | grep . | sort | xargs
+'''
+equals = "kernel.dmesg_restrict=1 net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.all.rp_filter=1"
+
+[[check]]
+name = "The kernel knows about it already"
+points = 3
+why = "The values have to hold now too, not only after the next start."
+kind = "script"
+run = '''
+sysctl -n net.ipv4.conf.all.rp_filter net.ipv4.conf.all.accept_redirects kernel.dmesg_restrict | xargs
+'''
+equals = "1 0 1"
+
+[[doc]]
+label = "Using sysctls in a Kubernetes Cluster"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/"
+
+[[doc]]
+label = "CIS Benchmarks for Kubernetes"
+url = "https://www.cisecurity.org/benchmark/kubernetes"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q30"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Верят первому слову"
+question = '''
+Узел `{{dir}}` не прошёл проверку в двух местах.
+
+**SSH.** Его настройки лежат в `/opt/course/{{dir}}/sshd_config`. Строку про root уже кто-то добавил, а аудитор всё равно говорит, что root может войти. Нужно вот что:
+
+- root не входит совсем, и никто не входит по паролю;
+- никакой передачи окон (`X11Forwarding`) и не больше `{{tries}}` попыток (`MaxAuthTries`);
+- остальное без изменений.
+
+Это только копия. SSH самой лаборатории не трогайте. Копию проверяйте через `sudo sshd -T -f FILE`: он покажет, что действует на самом деле.
+
+**Ядро.** В `/etc/sysctl.d/99-{{dir}}.conf`, на этот раз по-настоящему:
+
+- пакеты с поддельным отправителем отбрасываются (`rp_filter` = 1);
+- перенаправления от чужих не принимаются (`accept_redirects` = 0);
+- сообщения ядра читает только root (`dmesg_restrict` = 1).
+
+Действовать это должно и сейчас, и после перезагрузки.
+'''
+explanation = '''
+В `sshd_config` действует **первое** найденное значение, все следующие пропускают. Поэтому строгая строка в конце ничего не даёт, пока выше стоит старая. У `sysctl` наоборот: побеждает последнее. Так что верьте не файлу, а программе: `sshd -T` и `sysctl NAME`.
+
+Файлы из `/etc/sysctl.d` читают при запуске машины. Кто только поправил файл, сегодня ничего не изменил. Кто только выполнил `sysctl -w`, завтра всё потеряет. Нужно и то и другое, и `sysctl -p FILE` делает это разом.
+
+На узле важна каждая лишняя дверь: кто станет там root, получит все его поды и их секреты. CIS Benchmark это длинный список таких дверей, и `kube-bench` проходит его сам.
+
+**На экзамене:** `kube-bench run --targets node --check 4.2.6` покажет один пункт и сразу скажет, что делать.
+'''
+hints = [
+  "`grep -n PermitRootLogin sshd_config` найдёт две строки. Какая из них первая?",
+  "Впишите три настройки ядра в файл и загрузите его: `sudo sysctl -p /etc/sysctl.d/99-{{dir}}.conf`.",
+  "Сверьте, что действует: `sudo sshd -T -f /opt/course/{{dir}}/sshd_config | grep -i root`. Путь нужен полный.",
+]
+checks = [
+  ["SSH пускает только с ключом", "`sshd -T` должен показать `no` для root, паролей и X11 и `{{tries}}` попытки."],
+  ["Файл верен", "Все три настройки должны стоять в `/etc/sysctl.d/99-{{dir}}.conf`, каждая один раз."],
+  ["Ядро уже знает", "Значения должны действовать и сейчас, а не только после следующего запуска."],
+]
+
+[translation.uk]
+title = "Вірять першому слову"
+question = '''
+Вузол `{{dir}}` не пройшов перевірку у двох місцях.
+
+**SSH.** Його налаштування лежать у `/opt/course/{{dir}}/sshd_config`. Рядок про root уже хтось додав, а аудитор усе одно каже, що root може увійти. Треба ось що:
+
+- root не входить зовсім, і ніхто не входить за паролем;
+- жодного передавання вікон (`X11Forwarding`) і не більше ніж `{{tries}}` спроби (`MaxAuthTries`);
+- решта без змін.
+
+Це лише копія. SSH самої лабораторії не чіпайте. Копію перевіряйте через `sudo sshd -T -f FILE`: він покаже, що діє насправді.
+
+**Ядро.** У `/etc/sysctl.d/99-{{dir}}.conf`, цього разу по-справжньому:
+
+- пакети з підробленим відправником відкидаються (`rp_filter` = 1);
+- перенаправлення від чужих не приймаються (`accept_redirects` = 0);
+- повідомлення ядра читає лише root (`dmesg_restrict` = 1).
+
+Діяти це має і зараз, і після перезавантаження.
+'''
+explanation = '''
+У `sshd_config` діє **перше** знайдене значення, усі наступні пропускають. Тому суворий рядок у кінці нічого не дає, доки вище стоїть старий. У `sysctl` навпаки: перемагає останнє. Тож вірте не файлу, а програмі: `sshd -T` і `sysctl NAME`.
+
+Файли з `/etc/sysctl.d` читають під час запуску машини. Хто лише виправив файл, сьогодні нічого не змінив. Хто лише виконав `sysctl -w`, завтра все втратить. Потрібне і те й інше, і `sysctl -p FILE` робить це разом.
+
+На вузлі важать кожні зайві двері: хто стане там root, отримає всі його поди та їхні секрети. CIS Benchmark це довгий список таких дверей, і `kube-bench` проходить його сам.
+
+**На іспиті:** `kube-bench run --targets node --check 4.2.6` покаже один пункт і одразу скаже, що робити.
+'''
+hints = [
+  "`grep -n PermitRootLogin sshd_config` знайде два рядки. Який із них перший?",
+  "Впишіть три налаштування ядра у файл і завантажте його: `sudo sysctl -p /etc/sysctl.d/99-{{dir}}.conf`.",
+  "Звірте, що діє: `sudo sshd -T -f /opt/course/{{dir}}/sshd_config | grep -i root`. Шлях потрібен повний.",
+]
+checks = [
+  ["SSH пускає лише з ключем", "`sshd -T` має показати `no` для root, паролів і X11 та `{{tries}}` спроби."],
+  ["Файл правильний", "Усі три налаштування мають стояти в `/etc/sysctl.d/99-{{dir}}.conf`, кожне один раз."],
+  ["Ядро вже знає", "Значення мають діяти й зараз, а не лише після наступного запуску."],
+]

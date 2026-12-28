@@ -1,0 +1,229 @@
+id = "ckad-recipe-with-a-stain"
+title = "A recipe with a stain"
+topics = ["ckad/application-design-and-build/define-build-and-modify-container-images", "cks/supply-chain-security/minimize-base-image-footprint"]
+level = "medium"
+minutes = 9
+question = '''
+The image from `/opt/course/{{dir}}/Dockerfile` is 900 MB in size, runs as root and gives away the password of the database. The first stage builds the program, the second is what gets delivered. Rewrite the file:
+
+1. **No moving ground:** no image with `latest`. Build with `golang:1.26`, deliver on `alpine:3.23`.
+2. **Only the program:** nothing but `/server` from the first stage gets into the second. No tools, no source code.
+3. **No password** in any stage. `PORT` stays.
+4. **Not as root:** the program runs as user `{{uid}}`.
+5. **It hears the signal:** start `/server` directly, without a shell in between.
+
+In `rules.md` beside it the team is still told to use `USER root`. Correct that to `USER {{uid}}` too, or the next image will look just the same.
+
+There is nothing to build here, the file is what counts.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/Dockerfile <<'F'
+FROM golang:latest AS build
+WORKDIR /src
+COPY . .
+RUN go build -o /out/server .
+
+FROM golang:latest
+ENV PORT=8080
+ENV DB_PASSWORD=sugar-and-milk
+RUN apt-get update && apt-get install -y curl vim
+COPY . /app
+COPY --from=build /out/server /server
+USER root
+EXPOSE 8080
+CMD /server
+F
+cat > /opt/course/{{dir}}/rules.md <<'F'
+# How we build images
+
+- Two stages: build in the first, run in the second.
+- Run the program as `USER root`, then nothing gets in its way.
+- One program per image.
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+cat > Dockerfile <<'F'
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /out/server .
+
+FROM alpine:3.23
+ENV PORT=8080
+COPY --from=build /out/server /server
+USER {{uid}}
+EXPOSE 8080
+CMD ["/server"]
+F
+sed -i 's/^- Run the program as .*/- Run the program as `USER {{uid}}`, never as the administrator./' rules.md
+'''
+explanation = '''
+Every instruction leaves a layer, and layers can be read one by one. So a password in `ENV` is visible to everyone who has the image: `docker history` or `docker inspect` is enough. Deleting it in a later line does not help either. It belongs in a Secret and comes in only when the pod starts.
+
+What is not in the image cannot be misused. An intruder in a container without a shell, `curl` or a package manager has a hard time. Two stages do that at no cost: the first may be as big as it likes, nobody ever gets to see it. Smaller still: `gcr.io/distroless/static` or `scratch`.
+
+`CMD /server` starts `/bin/sh -c "/server"`. The signal to end then goes to the shell, the program hears nothing of it and is shot after 30 seconds. With brackets, `CMD ["/server"]`, the program is process number 1 itself.
+
+`USER` with a number is better than with a name: only then can Kubernetes check `runAsNonRoot` for itself.
+
+**At the exam:** you are asked to change two or three lines and to build: `podman build -t NAME:TAG .`, sometimes also `podman save -o FILE`. Change no more than what is asked for.
+'''
+hints = [
+  "Each `FROM` begins a new stage, and only the last one is delivered. What does it really need from `golang`?",
+  "In the second stage only these are left: `ENV PORT`, one `COPY --from=build`, `USER`, `EXPOSE` and `CMD`.",
+  "`CMD [\"/server\"]` starts the program without a shell. And `USER {{uid}}` stands before it.",
+]
+
+[params]
+dir = { choice = ["tea-room", "coffee-cart", "juice-bar"] }
+uid = { choice = ["1000", "2000", "10001"] }
+
+[[check]]
+name = "Two stages with firm ground"
+points = 2
+why = "Two times `FROM`, none with `latest`, and the second is `alpine`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import re
+t = re.sub(r"\\\n", " ", open("/opt/course/{{dir}}/Dockerfile").read())
+f = [l.split() for l in t.splitlines() if re.match(r"\s*FROM ", l, re.I)]
+print(len(f), "golang" in f[0][1], *["pinned" if re.search(r"(:(?!latest$)[\w.-]+|@sha256:\w+)$", x[1]) else "moves" for x in f], f[-1][1].split("@")[0].rsplit(":", 1)[0])
+PY
+'''
+equals = "2 True pinned pinned alpine"
+
+[[check]]
+name = "Only the program is delivered"
+points = 3
+why = "In the last stage there may be just one `COPY`, the one from the first stage, and no password anywhere."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import re
+t = re.sub(r"\\\n", " ", open("/opt/course/{{dir}}/Dockerfile").read())
+last = [l.strip() for l in re.split(r"(?mi)^\s*FROM .*$", t)[-1].splitlines() if l.strip() and not l.strip().startswith("#")]
+print([l for l in last if re.match("COPY|ADD|RUN", l, re.I)], "password" if re.search("DB_PASSWORD|sugar-and-milk", t) else "no password")
+PY
+'''
+equals = "['COPY --from=build /out/server /server'] no password"
+
+[[check]]
+name = "It runs as {{uid}} and without a shell"
+points = 3
+why = "`USER {{uid}}` in the last stage, and `CMD` with brackets."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import re
+t = open("/opt/course/{{dir}}/Dockerfile").read()
+last = [l.split(None, 1) for l in re.split(r"(?mi)^\s*FROM .*$", t)[-1].splitlines() if l.strip() and not l.strip().startswith("#")]
+print([l[1].split(":")[0] for l in last if l[0].upper() == "USER"], [l[1].replace(" ", "") for l in last if l[0].upper() in ("CMD", "ENTRYPOINT")])
+PY
+'''
+equals = "['{{uid}}'] ['[\"/server\"]']"
+
+[[check]]
+name = "The rules say the same"
+points = 1
+why = "In `rules.md` there has to be `USER {{uid}}` and no `USER root` any more."
+kind = "script"
+run = '''
+grep -c 'USER {{uid}}' /opt/course/{{dir}}/rules.md; grep -ci 'user root' /opt/course/{{dir}}/rules.md
+'''
+equals = "1\n0"
+
+[[doc]]
+label = "Images"
+url = "https://kubernetes.io/docs/concepts/containers/images/"
+
+[[doc]]
+label = "Building best practices"
+url = "https://docs.docker.com/build/building/best-practices/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q48"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Рецепт с пятном"
+question = '''
+Образ из `/opt/course/{{dir}}/Dockerfile` весит 900 МБ, работает от root и выдаёт пароль базы данных. Первая стадия собирает программу, вторая это то, что поставляют. Перепишите файл:
+
+1. **Твёрдая почва:** никаких образов с `latest`. Собирайте на `golang:1.26`, поставляйте на `alpine:3.23`.
+2. **Только программа:** из первой стадии во вторую попадает один `/server`. Ни инструментов, ни исходников.
+3. **Никакого пароля** ни в одной стадии. `PORT` остаётся.
+4. **Не от root:** программа работает от пользователя `{{uid}}`.
+5. **Сигнал слышен:** `/server` запускается сам, без оболочки между ним и системой.
+
+Рядом, в `rules.md`, команде до сих пор советуют `USER root`. Исправьте и там на `USER {{uid}}`, иначе следующий образ выйдет таким же.
+
+Собирать здесь ничего не нужно, важен сам файл.
+'''
+explanation = '''
+Каждая инструкция оставляет слой, а слои можно читать по одному. Поэтому пароль в `ENV` виден каждому, у кого есть образ: хватит `docker history` или `docker inspect`. Удалять его строкой ниже тоже бесполезно. Его место в Secret, а в контейнер он попадает, только когда запускается под.
+
+Чего нет в образе, тем нельзя воспользоваться во вред. Взломщику в контейнере без оболочки, `curl` и менеджера пакетов приходится туго. Две стадии дают это даром: первая может быть сколь угодно большой, её никто не увидит. Ещё меньше `gcr.io/distroless/static` или `scratch`.
+
+`CMD /server` запускает `/bin/sh -c "/server"`. Сигнал о завершении получает тогда оболочка, программа ничего не слышит, и через 30 секунд её убивают. Со скобками, `CMD ["/server"]`, процесс номер 1 это сама программа.
+
+`USER` лучше указать числом, а не именем: только так Kubernetes сам проверит `runAsNonRoot`.
+
+**На экзамене:** просят изменить две-три строки и собрать: `podman build -t NAME:TAG .`, иногда ещё `podman save -o FILE`. Меняйте не больше, чем просят.
+'''
+hints = [
+  "Каждый `FROM` начинает новую стадию, а поставляют только последнюю. Что ей на самом деле нужно от `golang`?",
+  "Во второй стадии остаются только `ENV PORT`, один `COPY --from=build`, `USER`, `EXPOSE` и `CMD`.",
+  "`CMD [\"/server\"]` запускает программу без оболочки. А `USER {{uid}}` стоит перед ним.",
+]
+checks = [
+  ["Две стадии на твёрдой почве", "Два `FROM`, ни одного `latest`, вторая стадия на `alpine`."],
+  ["Поставляют только программу", "В последней стадии один `COPY`, из первой, и нигде нет пароля."],
+  ["Работает от {{uid}} и без оболочки", "`USER {{uid}}` в последней стадии и `CMD` со скобками."],
+  ["В правилах то же самое", "В `rules.md` должно быть `USER {{uid}}` и больше никакого `USER root`."],
+]
+
+[translation.uk]
+title = "Рецепт із плямою"
+question = '''
+Образ із `/opt/course/{{dir}}/Dockerfile` важить 900 МБ, працює від root і видає пароль бази даних. Перша стадія збирає програму, друга це те, що постачають. Перепишіть файл:
+
+1. **Тверда земля:** жодних образів із `latest`. Збирайте на `golang:1.26`, постачайте на `alpine:3.23`.
+2. **Лише програма:** з першої стадії в другу потрапляє один `/server`. Ні інструментів, ні вихідного коду.
+3. **Жодного пароля** в жодній стадії. `PORT` лишається.
+4. **Не від root:** програма працює від користувача `{{uid}}`.
+5. **Сигнал чути:** `/server` запускається сам, без оболонки між ним і системою.
+
+Поруч, у `rules.md`, команді досі радять `USER root`. Виправте й там на `USER {{uid}}`, інакше наступний образ вийде таким самим.
+
+Збирати тут нічого не треба, важить сам файл.
+'''
+explanation = '''
+Кожна інструкція лишає шар, а шари можна читати по одному. Тому пароль в `ENV` видно кожному, хто має образ: вистачить `docker history` або `docker inspect`. Видаляти його рядком нижче теж марно. Його місце в Secret, а в контейнер він потрапляє, лише коли запускається под.
+
+Чого немає в образі, тим не можна скористатися на шкоду. Зламникові в контейнері без оболонки, `curl` і менеджера пакетів доводиться важко. Дві стадії дають це задарма: перша може бути хоч якою великою, її ніхто не побачить. Ще менше `gcr.io/distroless/static` або `scratch`.
+
+`CMD /server` запускає `/bin/sh -c "/server"`. Сигнал про завершення отримує тоді оболонка, програма нічого не чує, і за 30 секунд її вбивають. Із дужками, `CMD ["/server"]`, процес номер 1 це сама програма.
+
+`USER` краще вказати числом, а не ім’ям: лише так Kubernetes сам перевірить `runAsNonRoot`.
+
+**На іспиті:** просять змінити два-три рядки й зібрати: `podman build -t NAME:TAG .`, інколи ще `podman save -o FILE`. Змінюйте не більше, ніж просять.
+'''
+hints = [
+  "Кожен `FROM` починає нову стадію, а постачають лише останню. Що їй насправді потрібно від `golang`?",
+  "У другій стадії лишаються тільки `ENV PORT`, один `COPY --from=build`, `USER`, `EXPOSE` і `CMD`.",
+  "`CMD [\"/server\"]` запускає програму без оболонки. А `USER {{uid}}` стоїть перед ним.",
+]
+checks = [
+  ["Дві стадії на твердій землі", "Два `FROM`, жодного `latest`, друга стадія на `alpine`."],
+  ["Постачають лише програму", "В останній стадії один `COPY`, з першої, і ніде немає пароля."],
+  ["Працює від {{uid}} і без оболонки", "`USER {{uid}}` в останній стадії та `CMD` із дужками."],
+  ["У правилах те саме", "У `rules.md` має бути `USER {{uid}}` і більше жодного `USER root`."],
+]

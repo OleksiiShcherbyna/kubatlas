@@ -1,0 +1,320 @@
+id = "cks-diary-of-the-gatekeeper"
+title = "The gatekeeper's diary"
+topics = ["cks/monitoring-logging-and-runtime-security/use-kubernetes-audit-logs-to-monitor-access"]
+level = "hard"
+minutes = 14
+question = '''
+The API server of the cluster `{{dir}}` is to keep a diary, but its policy writes down the wrong things: the secrets in full, and of changes to rights nothing at all. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster.
+
+**The policy**, `audit/policy.yaml`:
+
+1. Requests for `secrets` always at the level `Metadata`, no matter who makes them. The content must never get into the log.
+2. Nothing about `/healthz*`, `/livez*` and `/readyz*`. Also nothing when the group `system:nodes` reads (`get`, `list`, `watch`).
+3. Changes (`create`, `update`, `patch`, `delete`) to `configmaps`, `rolebindings` and `clusterrolebindings` with the full request and answer.
+4. Everything else at the level `Metadata`. `omitStages` stays.
+
+**The API server**, `manifests/kube-apiserver.yaml`: it has to use the policy, write to `/var/log/kubernetes/audit.log` and keep the logs for `{{days}}` days. It runs in a container, so it must be able to see the files.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D/audit $D/manifests
+cat > $D/audit/policy.yaml <<'YAML'
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: ["RequestReceived"]
+rules:
+- level: RequestResponse
+  nonResourceURLs: ["/healthz*", "/livez*", "/readyz*"]
+- level: RequestResponse
+  resources: [{group: "", resources: ["secrets"]}]
+- level: Metadata
+  resources: [{group: "", resources: ["configmaps"]}]
+- level: RequestResponse
+  resources: [{group: "legacy.example.io", resources: ["events"]}]
+YAML
+cat > $D/manifests/kube-apiserver.yaml <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-apiserver
+  namespace: kube-system
+  labels: {component: kube-apiserver, tier: control-plane}
+spec:
+  hostNetwork: true
+  priorityClassName: system-node-critical
+  containers:
+  - name: kube-apiserver
+    image: registry.k8s.io/kube-apiserver:v1.37.4
+    command:
+    - kube-apiserver
+    - --advertise-address=10.0.0.4
+    - --authorization-mode=Node,RBAC
+    - --client-ca-file=/etc/kubernetes/pki/ca.crt
+    - --enable-admission-plugins=NodeRestriction
+    - --etcd-servers=https://127.0.0.1:2379
+    - --secure-port=6443
+    - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt
+    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key
+    volumeMounts:
+    - name: pki
+      mountPath: /etc/kubernetes/pki
+      readOnly: true
+  volumes:
+  - name: pki
+    hostPath: {path: /etc/kubernetes/pki, type: DirectoryOrCreate}
+YAML
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+cat > audit/policy.yaml <<'YAML'
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: ["RequestReceived"]
+rules:
+# Secrets first: nothing further down may swallow them.
+- level: Metadata
+  resources: [{group: "", resources: ["secrets"]}]
+- level: None
+  nonResourceURLs: ["/healthz*", "/livez*", "/readyz*"]
+- level: None
+  userGroups: ["system:nodes"]
+  verbs: ["get", "list", "watch"]
+- level: RequestResponse
+  verbs: ["create", "update", "patch", "delete"]
+  resources:
+  - {group: "", resources: ["configmaps"]}
+  - {group: "rbac.authorization.k8s.io", resources: ["rolebindings", "clusterrolebindings"]}
+- level: Metadata
+YAML
+sed -i -e 's|^    - --authorization-mode.*|&\
+    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\
+    - --audit-log-path=/var/log/kubernetes/audit.log\
+    - --audit-log-maxage={{days}}|' -e 's|^    volumeMounts:|&\
+    - {name: audit, mountPath: /etc/kubernetes/audit, readOnly: true}\
+    - {name: audit-log, mountPath: /var/log/kubernetes}|' -e 's|^  volumes:|&\
+  - {name: audit, hostPath: {path: /etc/kubernetes/audit, type: Directory}}\
+  - {name: audit-log, hostPath: {path: /var/log/kubernetes, type: DirectoryOrCreate}}|' manifests/kube-apiserver.yaml
+'''
+explanation = '''
+The policy is read from the top, and the **first** rule that fits decides. That is why the secrets stand first here: if the rule for the nodes came before, nobody would notice a node that reads strange secrets. And that is why the general rule without any conditions stands last.
+
+There are four levels: `None`, `Metadata` (who, when, what), `Request` (with the content of the request) and `RequestResponse` (with the answer too). For secrets anything beyond `Metadata` is a leak: whoever may read the log could read all passwords.
+
+Do not exempt your own admins, for example the group `system:masters`. It saves space, but an intruder with an admin's key is then invisible.
+
+The third part goes wrong most often: flags are right, but the volume is missing. The policy needs `hostPath` and `volumeMount`, and the folder for the log has to be writable.
+
+**At the exam:** make a copy of the manifest, but not in `/etc/kubernetes/manifests`. After saving, wait for the API server. If it does not come back: `crictl ps -a`, `crictl logs` and `/var/log/pods`.
+'''
+hints = [
+  "Sort the rules by hand: first `secrets`, then the two with `level: None`, then the changes, and last a rule with nothing but `level: Metadata`.",
+  "The group for bindings is called `rbac.authorization.k8s.io`; for `secrets` and `configmaps` it is empty: `group: \"\"`.",
+  "Three flags: `--audit-policy-file`, `--audit-log-path`, `--audit-log-maxage`. And two volumes of the type `hostPath`, one for the policy and one for the log, the latter without `readOnly`.",
+]
+
+[params]
+dir = { choice = ["amber", "cobalt", "crimson"] }
+days = { choice = ["14", "30", "45"] }
+
+[[check]]
+name = "Secrets stay secret"
+points = 3
+why = "Every request for `secrets` at the level `Metadata`, also when a node reads them."
+kind = "script"
+run = '''
+python3 - <<'PY'
+D = "/opt/course/{{dir}}"
+import yaml
+P = yaml.safe_load(open(D + "/audit/policy.yaml"))
+def fits(r, e):
+    if r.get("users") and e["user"] not in r["users"]: return False
+    if r.get("userGroups") and not set(r["userGroups"]) & set(e["groups"]): return False
+    if r.get("verbs") and e["verb"] not in r["verbs"]: return False
+    if "url" in e:
+        if r.get("resources") or r.get("namespaces"): return False
+        return not r.get("nonResourceURLs") or any(e["url"] == u or u == "*" or u.endswith("*") and e["url"].startswith(u[:-1]) for u in r["nonResourceURLs"])
+    if r.get("nonResourceURLs"): return False
+    if r.get("namespaces") and e["ns"] not in r["namespaces"]: return False
+    if not r.get("resources"): return True
+    return any(x.get("group", "") == e["group"] and (not x.get("resources") or e["kind"] in x["resources"] or "*" in x["resources"]) and not x.get("resourceNames") for x in r["resources"])
+def level(verb, kind=None, group="", who="anna", groups=("system:authenticated",), url=None, ns="shop"):
+    e = dict(verb=verb, user=who, groups=groups, **({"url": url} if url else {"kind": kind, "group": group, "ns": ns}))
+    return next((r["level"] for r in P["rules"] if fits(r, e)), "None")
+node = ("system:nodes", "system:authenticated")
+print("secrets", {level(v, "secrets") for v in ("get", "list", "create", "delete")} | {level("get", "secrets", who="system:node:one", groups=node)})
+PY
+'''
+equals = "secrets {'Metadata'}"
+
+[[check]]
+name = "No noise"
+points = 2
+why = "Probes and reading nodes get the level `None`. But what nodes write has to be recorded."
+kind = "script"
+run = '''
+python3 - <<'PY'
+D = "/opt/course/{{dir}}"
+import yaml
+P = yaml.safe_load(open(D + "/audit/policy.yaml"))
+def fits(r, e):
+    if r.get("users") and e["user"] not in r["users"]: return False
+    if r.get("userGroups") and not set(r["userGroups"]) & set(e["groups"]): return False
+    if r.get("verbs") and e["verb"] not in r["verbs"]: return False
+    if "url" in e:
+        if r.get("resources") or r.get("namespaces"): return False
+        return not r.get("nonResourceURLs") or any(e["url"] == u or u == "*" or u.endswith("*") and e["url"].startswith(u[:-1]) for u in r["nonResourceURLs"])
+    if r.get("nonResourceURLs"): return False
+    if r.get("namespaces") and e["ns"] not in r["namespaces"]: return False
+    if not r.get("resources"): return True
+    return any(x.get("group", "") == e["group"] and (not x.get("resources") or e["kind"] in x["resources"] or "*" in x["resources"]) and not x.get("resourceNames") for x in r["resources"])
+def level(verb, kind=None, group="", who="anna", groups=("system:authenticated",), url=None, ns="shop"):
+    e = dict(verb=verb, user=who, groups=groups, **({"url": url} if url else {"kind": kind, "group": group, "ns": ns}))
+    return next((r["level"] for r in P["rules"] if fits(r, e)), "None")
+node = ("system:nodes", "system:authenticated")
+print("probes", {level("get", url=u) for u in ("/healthz", "/livez/ping", "/readyz")})
+print("nodes read", {level(v, "pods", who="system:node:one", groups=node) for v in ("get", "list", "watch")}, "and write", level("patch", "pods", who="system:node:one", groups=node))
+PY
+'''
+equals = "probes {'None'}\nnodes read {'None'} and write Metadata"
+
+[[check]]
+name = "Changes in full, the rest in brief"
+points = 3
+why = "ConfigMaps and bindings with `RequestResponse` when they change, everything else `Metadata`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+D = "/opt/course/{{dir}}"
+import yaml
+P = yaml.safe_load(open(D + "/audit/policy.yaml"))
+def fits(r, e):
+    if r.get("users") and e["user"] not in r["users"]: return False
+    if r.get("userGroups") and not set(r["userGroups"]) & set(e["groups"]): return False
+    if r.get("verbs") and e["verb"] not in r["verbs"]: return False
+    if "url" in e:
+        if r.get("resources") or r.get("namespaces"): return False
+        return not r.get("nonResourceURLs") or any(e["url"] == u or u == "*" or u.endswith("*") and e["url"].startswith(u[:-1]) for u in r["nonResourceURLs"])
+    if r.get("nonResourceURLs"): return False
+    if r.get("namespaces") and e["ns"] not in r["namespaces"]: return False
+    if not r.get("resources"): return True
+    return any(x.get("group", "") == e["group"] and (not x.get("resources") or e["kind"] in x["resources"] or "*" in x["resources"]) and not x.get("resourceNames") for x in r["resources"])
+def level(verb, kind=None, group="", who="anna", groups=("system:authenticated",), url=None, ns="shop"):
+    e = dict(verb=verb, user=who, groups=groups, **({"url": url} if url else {"kind": kind, "group": group, "ns": ns}))
+    return next((r["level"] for r in P["rules"] if fits(r, e)), "None")
+R = "rbac.authorization.k8s.io"; W = ("create", "update", "patch", "delete")
+print("changes", {level(v, k, g) for v in W for k, g in (("configmaps", ""), ("rolebindings", R), ("clusterrolebindings", R))})
+print("rest", {level("get", "configmaps"), level("list", "pods"), level("create", "deployments", "apps"), level("get", url="/version")}, P["omitStages"])
+PY
+'''
+equals = "changes {'RequestResponse'}\nrest {'Metadata'} ['RequestReceived']"
+
+[[check]]
+name = "The API server keeps the diary"
+points = 3
+why = "It needs the three flags, a volume with the policy and one for the log that can be written to."
+kind = "script"
+run = '''
+python3 - <<'PY'
+D = "/opt/course/{{dir}}"
+import yaml
+pod = yaml.safe_load(open(D + "/manifests/kube-apiserver.yaml"))["spec"]
+box = pod["containers"][0]
+flags = dict(a[2:].split("=", 1) for a in box["command"] + box.get("args", []) if "=" in a)
+def seen(path, write=False):
+    host = {v["name"]: v.get("hostPath", {}).get("path", "?").rstrip("/") for v in pod["volumes"]}
+    for m in box["volumeMounts"]:
+        to = m["mountPath"].rstrip("/")
+        if (path == to or path.startswith(to + "/")) and host.get(m["name"]) == to:
+            return not (write and m.get("readOnly"))
+    return False
+print(flags.get("audit-policy-file"), flags.get("audit-log-maxage"), flags.get("audit-log-path"))
+print("sees the policy:", seen("/etc/kubernetes/audit/policy.yaml"), "may write the log:", seen("/var/log/kubernetes/audit.log", True), "still has its keys:", seen("/etc/kubernetes/pki/ca.crt"))
+PY
+'''
+equals = "/etc/kubernetes/audit/policy.yaml {{days}} /var/log/kubernetes/audit.log\nsees the policy: True may write the log: True still has its keys: True"
+
+[[doc]]
+label = "Auditing"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q51"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Дневник привратника"
+question = '''
+API-сервер кластера `{{dir}}` должен вести дневник, но политика записывает не то: секреты целиком, а об изменении прав ни слова. Папка `/opt/course/{{dir}}` на узле это `/etc/kubernetes` того кластера.
+
+**Политика**, `audit/policy.yaml`:
+
+1. Запросы к `secrets` всегда на уровне `Metadata`, кто бы их ни делал. Содержимое в журнал попадать не должно.
+2. Ничего о `/healthz*`, `/livez*` и `/readyz*`. И ничего, когда читает группа `system:nodes` (`get`, `list`, `watch`).
+3. Изменения (`create`, `update`, `patch`, `delete`) в `configmaps`, `rolebindings` и `clusterrolebindings` вместе с полным запросом и ответом.
+4. Всё остальное на уровне `Metadata`. `omitStages` остаётся.
+
+**API-сервер**, `manifests/kube-apiserver.yaml`: он должен использовать политику, писать в `/var/log/kubernetes/audit.log` и хранить журналы `{{days}}` дней. Работает он в контейнере, поэтому файлы должны быть ему видны.
+'''
+explanation = '''
+Политику читают сверху, и решает **первое** подходящее правило. Поэтому секреты стоят первыми: окажись правило об узлах выше, никто не заметил бы узел, который читает чужие секреты. И поэтому общее правило без условий стоит последним.
+
+Уровней четыре: `None`, `Metadata` (кто, когда, что), `Request` (ещё и содержимое запроса) и `RequestResponse` (ещё и ответ). Для секретов всё, что больше `Metadata`, это утечка: кто читает журнал, прочёл бы все пароли.
+
+Не делайте исключения для своих администраторов, например для группы `system:masters`. Место это сбережёт, но взломщик с ключом администратора станет невидимкой.
+
+Чаще всего ошибаются в третьей части: флаги верные, а тома нет. Политике нужны `hostPath` и `volumeMount`, а папка для журнала должна быть доступна для записи.
+
+**На экзамене:** сделайте копию манифеста, но не в `/etc/kubernetes/manifests`. После сохранения дождитесь API-сервера. Не поднялся: `crictl ps -a`, `crictl logs` и `/var/log/pods`.
+'''
+hints = [
+  "Расставьте правила: сначала `secrets`, потом два с `level: None`, потом изменения, а последним правило, где есть только `level: Metadata`.",
+  "Группа для привязок называется `rbac.authorization.k8s.io`, а у `secrets` и `configmaps` она пустая: `group: \"\"`.",
+  "Три флага: `--audit-policy-file`, `--audit-log-path`, `--audit-log-maxage`. И два тома `hostPath`: для политики и для журнала, второй без `readOnly`.",
+]
+checks = [
+  ["Секреты остаются секретами", "Каждый запрос к `secrets` на уровне `Metadata`, даже если читает узел."],
+  ["Без шума", "Для проб и для читающих узлов уровень `None`. Но что узлы пишут, должно попадать в журнал."],
+  ["Изменения целиком, остальное кратко", "ConfigMap и привязки при изменении с `RequestResponse`, всё прочее `Metadata`."],
+  ["API-сервер ведёт дневник", "Нужны три флага, том с политикой и том для журнала, в который можно писать."],
+]
+
+[translation.uk]
+title = "Щоденник воротаря"
+question = '''
+API-сервер кластера `{{dir}}` має вести щоденник, але політика записує не те: секрети повністю, а про зміну прав ані слова. Тека `/opt/course/{{dir}}` на вузлі це `/etc/kubernetes` того кластера.
+
+**Політика**, `audit/policy.yaml`:
+
+1. Запити до `secrets` завжди на рівні `Metadata`, хоч би хто їх робив. Вміст у журнал потрапляти не повинен.
+2. Нічого про `/healthz*`, `/livez*` і `/readyz*`. І нічого, коли читає група `system:nodes` (`get`, `list`, `watch`).
+3. Зміни (`create`, `update`, `patch`, `delete`) у `configmaps`, `rolebindings` і `clusterrolebindings` разом із повним запитом і відповіддю.
+4. Усе інше на рівні `Metadata`. `omitStages` лишається.
+
+**API-сервер**, `manifests/kube-apiserver.yaml`: він має використовувати політику, писати в `/var/log/kubernetes/audit.log` і зберігати журнали `{{days}}` днів. Працює він у контейнері, тому файли мають бути йому видні.
+'''
+explanation = '''
+Політику читають згори, і вирішує **перше** правило, що підходить. Тому секрети стоять першими: якби правило про вузли було вище, ніхто не помітив би вузол, який читає чужі секрети. І тому загальне правило без умов стоїть останнім.
+
+Рівнів чотири: `None`, `Metadata` (хто, коли, що), `Request` (ще й вміст запиту) і `RequestResponse` (ще й відповідь). Для секретів усе, що більше за `Metadata`, це витік: хто читає журнал, прочитав би всі паролі.
+
+Не робіть винятку для своїх адміністраторів, наприклад для групи `system:masters`. Місце це заощадить, але зламник із ключем адміністратора стане невидимкою.
+
+Найчастіше помиляються в третій частині: прапорці правильні, а тому немає. Політиці потрібні `hostPath` і `volumeMount`, а тека для журналу має бути доступна для запису.
+
+**На іспиті:** зробіть копію маніфесту, але не в `/etc/kubernetes/manifests`. Після збереження дочекайтеся API-сервера. Не піднявся: `crictl ps -a`, `crictl logs` і `/var/log/pods`.
+'''
+hints = [
+  "Розставте правила: спершу `secrets`, потім два з `level: None`, потім зміни, а останнім правило, де є лише `level: Metadata`.",
+  "Група для прив’язок називається `rbac.authorization.k8s.io`, а в `secrets` і `configmaps` вона порожня: `group: \"\"`.",
+  "Три прапорці: `--audit-policy-file`, `--audit-log-path`, `--audit-log-maxage`. І два томи `hostPath`: для політики й для журналу, другий без `readOnly`.",
+]
+checks = [
+  ["Секрети лишаються секретами", "Кожен запит до `secrets` на рівні `Metadata`, навіть якщо читає вузол."],
+  ["Без шуму", "Для проб і для вузлів, що читають, рівень `None`. Але те, що вузли пишуть, має потрапляти в журнал."],
+  ["Зміни повністю, решта коротко", "ConfigMap і прив’язки під час зміни з `RequestResponse`, усе інше `Metadata`."],
+  ["API-сервер веде щоденник", "Потрібні три прапорці, том із політикою і том для журналу, у який можна писати."],
+]

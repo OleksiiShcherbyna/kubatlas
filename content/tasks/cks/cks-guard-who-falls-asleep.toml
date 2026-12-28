@@ -1,0 +1,232 @@
+id = "cks-guard-who-falls-asleep"
+title = "The guard who falls asleep"
+topics = ["cks/supply-chain-security/secure-your-supply-chain"]
+level = "hard"
+minutes = 11
+question = '''
+In the cluster `{{dir}}` a service at `guard.company.example` is to decide which images may start. Everything is half done. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster.
+
+1. **If the guard is asleep, the door stays shut:** in `admission/config.yaml` images must be refused when the service does not answer. A permission is remembered for `{{ttl}}` seconds, not for an hour.
+2. **The right address:** the configuration names a file that does not exist. The right one is `admission/guard.yaml`. And the guard is to be asked over `https` only.
+3. **Switch it on:** in `manifests/kube-apiserver.yaml` turn on the plugin `ImagePolicyWebhook`, without losing the one that is there already, and give the API server the configuration. It has to see the folder `/etc/kubernetes/admission`.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D/admission $D/manifests
+cat > $D/admission/config.yaml <<'YAML'
+apiVersion: apiserver.config.k8s.io/v1
+kind: AdmissionConfiguration
+plugins:
+- name: ImagePolicyWebhook
+  configuration:
+    imagePolicy:
+      kubeConfigFile: /etc/kubernetes/admission/old-guard.yaml
+      allowTTL: 3600
+      denyTTL: 30
+      retryBackoff: 500
+      defaultAllow: true
+YAML
+cat > $D/admission/guard.yaml <<'YAML'
+apiVersion: v1
+kind: Config
+clusters:
+- name: guard
+  cluster:
+    certificate-authority: /etc/kubernetes/admission/ca.crt
+    server: http://guard.company.example/check
+users:
+- name: apiserver
+  user:
+    client-certificate: /etc/kubernetes/admission/client.crt
+    client-key: /etc/kubernetes/admission/client.key
+contexts:
+- name: guard
+  context: {cluster: guard, user: apiserver}
+current-context: guard
+YAML
+cat > $D/manifests/kube-apiserver.yaml <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-apiserver
+  namespace: kube-system
+  labels: {component: kube-apiserver, tier: control-plane}
+spec:
+  hostNetwork: true
+  priorityClassName: system-node-critical
+  containers:
+  - name: kube-apiserver
+    image: registry.k8s.io/kube-apiserver:v1.37.4
+    command:
+    - kube-apiserver
+    - --advertise-address=10.0.0.4
+    - --authorization-mode=Node,RBAC
+    - --client-ca-file=/etc/kubernetes/pki/ca.crt
+    - --enable-admission-plugins=NodeRestriction
+    - --etcd-servers=https://127.0.0.1:2379
+    - --secure-port=6443
+    - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt
+    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key
+    volumeMounts:
+    - name: pki
+      mountPath: /etc/kubernetes/pki
+      readOnly: true
+  volumes:
+  - name: pki
+    hostPath: {path: /etc/kubernetes/pki, type: DirectoryOrCreate}
+YAML
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+sed -i -e 's/old-guard.yaml/guard.yaml/' -e 's/allowTTL: .*/allowTTL: {{ttl}}/' \
+  -e 's/defaultAllow: true/defaultAllow: false/' admission/config.yaml
+sed -i 's|http://guard|https://guard|' admission/guard.yaml
+sed -i -e 's|plugins=NodeRestriction|plugins=NodeRestriction,ImagePolicyWebhook\
+    - --admission-control-config-file=/etc/kubernetes/admission/config.yaml|' -e 's|^    volumeMounts:|&\
+    - {name: admission, mountPath: /etc/kubernetes/admission, readOnly: true}|' -e 's|^  volumes:|&\
+  - {name: admission, hostPath: {path: /etc/kubernetes/admission, type: Directory}}|' manifests/kube-apiserver.yaml
+'''
+explanation = '''
+`defaultAllow` decides what happens when the guard does not answer. With `true` it is enough to disturb the service, and any image gets in: that is called failing open. With `false` the cluster would rather refuse. The price is that the service then has to be as reliable as the API server itself, otherwise nobody can start a pod, not even the one with the guard in it.
+
+Three files hang together here, and each names the next: the manifest names the `AdmissionConfiguration`, that names a kubeconfig, and the kubeconfig names the address and certificates. If one link is missing, the API server does not start. All paths are those **inside the container**.
+
+Besides this plugin there are the general webhooks: `ValidatingWebhookConfiguration` with `failurePolicy: Fail` or `Ignore` is the same question under another name. For simple rules, such as "only from our registry", a `ValidatingAdmissionPolicy` is enough. It needs no service at all.
+
+**At the exam:** a favourite. Go from file to file and tick off every path. Then look at whether the API server comes back.
+'''
+hints = [
+  "Three values in `admission/config.yaml`: `defaultAllow`, `allowTTL` and `kubeConfigFile`.",
+  "The flag `--enable-admission-plugins` takes a list with commas. Add to it, do not replace it.",
+  "The second flag is `--admission-control-config-file`. And one volume with its mount for `/etc/kubernetes/admission`.",
+]
+
+[params]
+dir = { choice = ["falcon", "heron", "osprey"] }
+ttl = { choice = ["20", "30", "60"] }
+
+[[check]]
+name = "Without an answer nobody gets in"
+points = 3
+why = "`defaultAllow: false`, `allowTTL: {{ttl}}`, and the rest unchanged."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+c = yaml.safe_load(open("/opt/course/{{dir}}/admission/config.yaml"))
+p = c["plugins"]; i = p[0]["configuration"]["imagePolicy"]
+print(c["kind"], len(p), p[0]["name"], i["defaultAllow"], i["allowTTL"], i["denyTTL"])
+PY
+'''
+equals = "AdmissionConfiguration 1 ImagePolicyWebhook False {{ttl}} 30"
+
+[[check]]
+name = "The address is right"
+points = 2
+why = "`kubeConfigFile` has to name the existing file, and in it the server must begin with `https`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml, os
+D = "/opt/course/{{dir}}"
+f = yaml.safe_load(open(D + "/admission/config.yaml"))["plugins"][0]["configuration"]["imagePolicy"]["kubeConfigFile"]
+print(f, os.path.exists(f.replace("/etc/kubernetes", D)))
+print(yaml.safe_load(open(D + "/admission/guard.yaml"))["clusters"][0]["cluster"]["server"])
+PY
+'''
+equals = "/etc/kubernetes/admission/guard.yaml True\nhttps://guard.company.example/check"
+
+[[check]]
+name = "The API server asks the guard"
+points = 4
+why = "Both plugins, `--admission-control-config-file`, and a volume with the folder."
+kind = "script"
+run = '''
+python3 - <<'PY'
+D = "/opt/course/{{dir}}"
+import yaml
+pod = yaml.safe_load(open(D + "/manifests/kube-apiserver.yaml"))["spec"]
+box = pod["containers"][0]
+flags = dict(a[2:].split("=", 1) for a in box["command"] + box.get("args", []) if "=" in a)
+def seen(path, write=False):
+    host = {v["name"]: v.get("hostPath", {}).get("path", "?").rstrip("/") for v in pod["volumes"]}
+    for m in box["volumeMounts"]:
+        to = m["mountPath"].rstrip("/")
+        if (path == to or path.startswith(to + "/")) and host.get(m["name"]) == to:
+            return not (write and m.get("readOnly"))
+    return False
+print(*sorted(flags["enable-admission-plugins"].split(",")), flags.get("admission-control-config-file"))
+print(seen("/etc/kubernetes/admission/config.yaml"), seen("/etc/kubernetes/pki/ca.crt"))
+PY
+'''
+equals = "ImagePolicyWebhook NodeRestriction /etc/kubernetes/admission/config.yaml\nTrue True"
+
+[[doc]]
+label = "ImagePolicyWebhook"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q50"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Охранник, который засыпает"
+question = '''
+В кластере `{{dir}}` служба по адресу `guard.company.example` должна решать, какие образы можно запускать. Всё сделано наполовину. Папка `/opt/course/{{dir}}` на узле это `/etc/kubernetes` того кластера.
+
+1. **Охранник спит, дверь закрыта:** по `admission/config.yaml` образам нужно отказывать, если служба не отвечает. Разрешение помнят `{{ttl}}` секунд, а не час.
+2. **Верный адрес:** в настройках назван файл, которого нет. Нужный это `admission/guard.yaml`. И спрашивать охранника можно только по `https`.
+3. **Включить:** в `manifests/kube-apiserver.yaml` включите плагин `ImagePolicyWebhook`, не потеряв того, что уже есть, и передайте API-серверу настройки. Папка `/etc/kubernetes/admission` должна быть ему видна.
+'''
+explanation = '''
+`defaultAllow` решает, что будет, если охранник молчит. При `true` достаточно помешать службе, и пройдёт любой образ: по-английски это называют fail open. При `false` кластер лучше откажет. Цена такая: служба должна быть не менее надёжной, чем сам API-сервер, иначе никто не запустит ни одного пода, даже под с самим охранником.
+
+Здесь цепочка из трёх файлов, и каждый называет следующий: манифест называет `AdmissionConfiguration`, она называет kubeconfig, а в kubeconfig стоят адрес и сертификаты. Нет одного звена, и API-сервер не запустится. Все пути указаны так, как они видны **внутри контейнера**.
+
+Кроме этого плагина есть общие вебхуки: `ValidatingWebhookConfiguration` с `failurePolicy: Fail` или `Ignore` это тот же вопрос под другим именем. А для простых правил, вроде «только из нашего реестра», хватит `ValidatingAdmissionPolicy`. Ей никакая служба не нужна.
+
+**На экзамене:** любимая тема. Идите от файла к файлу и отмечайте каждый путь. Потом посмотрите, вернулся ли API-сервер.
+'''
+hints = [
+  "Три значения в `admission/config.yaml`: `defaultAllow`, `allowTTL` и `kubeConfigFile`.",
+  "Флаг `--enable-admission-plugins` принимает список через запятую. Дополните его, а не замените.",
+  "Второй флаг это `--admission-control-config-file`. И один том с подключением для `/etc/kubernetes/admission`.",
+]
+checks = [
+  ["Нет ответа, нет входа", "`defaultAllow: false`, `allowTTL: {{ttl}}`, остальное без изменений."],
+  ["Адрес верный", "В `kubeConfigFile` должен стоять существующий файл, а в нём адрес на `https`."],
+  ["API-сервер спрашивает охранника", "Нужны оба плагина, `--admission-control-config-file` и том с папкой."],
+]
+
+[translation.uk]
+title = "Охоронець, який засинає"
+question = '''
+У кластері `{{dir}}` служба за адресою `guard.company.example` має вирішувати, які образи можна запускати. Усе зроблено наполовину. Тека `/opt/course/{{dir}}` на вузлі це `/etc/kubernetes` того кластера.
+
+1. **Охоронець спить, двері зачинені:** за `admission/config.yaml` образам треба відмовляти, якщо служба не відповідає. Дозвіл пам’ятають `{{ttl}}` секунд, а не годину.
+2. **Правильна адреса:** у налаштуваннях названо файл, якого немає. Потрібний це `admission/guard.yaml`. І питати охоронця можна лише через `https`.
+3. **Увімкнути:** у `manifests/kube-apiserver.yaml` увімкніть плагін `ImagePolicyWebhook`, не втративши того, що вже є, і передайте API-серверу налаштування. Тека `/etc/kubernetes/admission` має бути йому видна.
+'''
+explanation = '''
+`defaultAllow` вирішує, що буде, якщо охоронець мовчить. За `true` досить завадити службі, і пройде будь-який образ: англійською це називають fail open. За `false` кластер радше відмовить. Ціна така: служба має бути не менш надійною, ніж сам API-сервер, інакше ніхто не запустить жодного пода, навіть пода із самим охоронцем.
+
+Тут ланцюжок із трьох файлів, і кожен називає наступний: маніфест називає `AdmissionConfiguration`, вона називає kubeconfig, а в kubeconfig стоять адреса й сертифікати. Немає однієї ланки, і API-сервер не запуститься. Усі шляхи вказано так, як вони видні **всередині контейнера**.
+
+Крім цього плагіна є загальні вебхуки: `ValidatingWebhookConfiguration` з `failurePolicy: Fail` або `Ignore` це те саме питання під іншим ім’ям. А для простих правил, як-от «лише з нашого реєстру», вистачить `ValidatingAdmissionPolicy`. Їй жодна служба не потрібна.
+
+**На іспиті:** улюблена тема. Ідіть від файлу до файлу й позначайте кожен шлях. Потім подивіться, чи повернувся API-сервер.
+'''
+hints = [
+  "Три значення в `admission/config.yaml`: `defaultAllow`, `allowTTL` і `kubeConfigFile`.",
+  "Прапорець `--enable-admission-plugins` приймає список через кому. Доповніть його, а не замініть.",
+  "Другий прапорець це `--admission-control-config-file`. І один том із під’єднанням для `/etc/kubernetes/admission`.",
+]
+checks = [
+  ["Немає відповіді, немає входу", "`defaultAllow: false`, `allowTTL: {{ttl}}`, решта без змін."],
+  ["Адреса правильна", "У `kubeConfigFile` має стояти файл, який існує, а в ньому адреса на `https`."],
+  ["API-сервер питає охоронця", "Потрібні обидва плагіни, `--admission-control-config-file` і том із текою."],
+]

@@ -1,0 +1,198 @@
+id = "cks-carved-in-stone"
+title = "Carved in stone"
+topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets", "ckad/application-environment-configuration-and-security/understand-configmaps"]
+level = "medium"
+minutes = 9
+question = '''
+Some settings in the namespace `{{ns}}` must not change unnoticed.
+
+1. The ConfigMap `login` says who checks passwords. Leave its content alone, but make it immutable.
+2. Create the Secret `db-creds` with the key `password` and the value `super-secret`, immutable from the start.
+3. In the ConfigMap `rules-v1` a session lasts `24h`. It should be `{{wait}}`, but this one is already carved in stone. Make a new edition, `rules-v2`, immutable too and otherwise the same, switch the Deployment `{{app}}` over to it, and then throw `rules-v1` away.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: login, namespace: {{ns}}}
+data: {issuer: "https://id.company.example", session: 8h}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rules-v1, namespace: {{ns}}}
+immutable: true
+data: {session: 24h, greeting: welcome}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - {name: main, image: "busybox:1.37", command: [sleep, infinity], envFrom: [{configMapRef: {name: rules-v1}}]}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} patch configmap login -p '{"immutable": true}'
+
+kubectl -n {{ns}} create secret generic db-creds --from-literal=password=super-secret --dry-run=client -o yaml \
+  | sed '$a immutable: true' | kubectl apply -f -
+
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rules-v2
+  namespace: {{ns}}
+immutable: true
+data:
+  session: {{wait}}
+  greeting: welcome
+YAML
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/envFrom/0/configMapRef/name", "value": "rules-v2"}]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} delete configmap rules-v1
+'''
+explanation = '''
+`immutable: true` is a one-way street: neither the content nor the field itself can be changed any more, by nobody. There remains only deleting and creating anew. So it protects against slips and against a quiet change, but not against somebody who may delete. That is decided by RBAC.
+
+A second advantage shows only in big clusters: the kubelet need not watch such objects any more, and that takes a good deal of load off the API server.
+
+The way with a new name is not a makeshift, it is the better way in general. A changed ConfigMap does not restart anything: some pods see the old state, some the new. With a new name the Deployment rolls out, and `rollout undo` brings the old settings back, as long as the old edition still exists. Kustomize does exactly that with its generators and appends a checksum to the name.
+
+**At the exam:** `immutable` stands at the very top beside `data`, not under `metadata`.
+'''
+hints = [
+  "`kubectl -n {{ns}} edit configmap login`: `immutable: true` stands at the same level as `data`.",
+  "Let `kubectl create secret generic ... --dry-run=client -o yaml` write the Secret, and add the line.",
+  "`kubectl -n {{ns}} get configmap rules-v1 -o yaml` is your template for `rules-v2`. In the Deployment change `envFrom`.",
+]
+
+[params]
+ns = { choice = ["town-hall", "registry-office", "courthouse"] }
+app = { choice = ["herald", "crier", "scribe"] }
+wait = { choice = ["15m", "30m", "45m"] }
+
+[[check]]
+name = "login is locked"
+points = 2
+why = "`immutable: true`, with the content unchanged."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get configmap login -o jsonpath='{.immutable} {.data.issuer} {.data.session}'
+'''
+equals = "true https://id.company.example 8h"
+
+[[check]]
+name = "The Secret is locked from the start"
+points = 2
+why = "`db-creds` needs the password `super-secret` and `immutable: true`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get secret db-creds -o jsonpath='{.immutable} {.data.password}' | { read a b; echo $a $(echo $b | base64 -d); }
+'''
+equals = "true super-secret"
+
+[[check]]
+name = "The program follows the new rules"
+points = 3
+why = "In the running pod `session` has to be `{{wait}}`, and it has to come from `rules-v2`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'echo $session $greeting'
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].envFrom[*].configMapRef.name}'
+'''
+equals = "{{wait}} welcome\nrules-v2"
+
+[[check]]
+name = "The new edition is in force, the old one gone"
+points = 1
+why = "`rules-v2` is immutable, `rules-v1` deleted."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get configmap rules-v2 -o jsonpath='{.immutable}'; echo; kubectl -n {{ns}} get configmap rules-v1 --ignore-not-found -o name | wc -l | tr -d ' '
+'''
+equals = "true\n0"
+
+[[doc]]
+label = "Immutable ConfigMaps"
+url = "https://kubernetes.io/docs/concepts/configuration/configmap/#configmap-immutable"
+
+[[doc]]
+label = "Immutable Secrets"
+url = "https://kubernetes.io/docs/concepts/configuration/secret/#secret-immutable"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q27"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Высечено в камне"
+question = '''
+Некоторые настройки в пространстве имён `{{ns}}` не должны меняться незаметно.
+
+1. ConfigMap `login` говорит, кто проверяет пароли. Содержимое не трогайте, но сделайте его неизменяемым.
+2. Создайте Secret `db-creds` с ключом `password` и значением `super-secret`, неизменяемый с самого начала.
+3. По ConfigMap `rules-v1` сеанс длится `24h`. Нужно `{{wait}}`, но этот уже высечен в камне. Сделайте новую редакцию, `rules-v2`, тоже неизменяемую и в остальном такую же, переведите на неё Deployment `{{app}}`, а `rules-v1` потом выбросьте.
+'''
+explanation = '''
+`immutable: true` это дорога в одну сторону: ни содержимое, ни само поле больше не изменит никто. Остаётся только удалить и создать заново. Значит, это защита от оплошностей и от тихой подмены, но не от того, кому можно удалять. Это решает RBAC.
+
+Вторая польза видна лишь в больших кластерах: за такими объектами kubelet больше не следит, и API-серверу становится заметно легче.
+
+Новое имя это не обходной путь, а вообще лучший способ. Изменённый ConfigMap ничего не перезапускает: одни поды видят старое, другие новое. С новым именем Deployment выкатывается как положено, а `rollout undo` вернёт старые настройки, пока жива старая редакция. Генераторы Kustomize так и делают: дописывают к имени контрольную сумму.
+
+**На экзамене:** `immutable` стоит на самом верху рядом с `data`, а не в `metadata`.
+'''
+hints = [
+  "`kubectl -n {{ns}} edit configmap login`: `immutable: true` стоит на одном уровне с `data`.",
+  "Пусть Secret напишет `kubectl create secret generic ... --dry-run=client -o yaml`, а строку добавьте сами.",
+  "Образец для `rules-v2` даст `kubectl -n {{ns}} get configmap rules-v1 -o yaml`. В Deployment поменяйте `envFrom`.",
+]
+checks = [
+  ["login закрыт", "`immutable: true`, содержимое прежнее."],
+  ["Secret закрыт с самого начала", "В `db-creds` нужны пароль `super-secret` и `immutable: true`."],
+  ["Программа живёт по новым правилам", "В работающем поде `session` должно быть `{{wait}}`, и взято оно должно быть из `rules-v2`."],
+  ["Новая редакция в силе, старой нет", "`rules-v2` неизменяемый, `rules-v1` удалён."],
+]
+
+[translation.uk]
+title = "Викарбувано в камені"
+question = '''
+Деякі налаштування в просторі імен `{{ns}}` не повинні мінятися непомітно.
+
+1. ConfigMap `login` каже, хто перевіряє паролі. Вмісту не чіпайте, але зробіть його незмінним.
+2. Створіть Secret `db-creds` з ключем `password` і значенням `super-secret`, незмінний від самого початку.
+3. За ConfigMap `rules-v1` сеанс триває `24h`. Треба `{{wait}}`, але цей уже викарбувано в камені. Зробіть нову редакцію, `rules-v2`, теж незмінну й в усьому іншому таку саму, переведіть на неї Deployment `{{app}}`, а `rules-v1` потім викиньте.
+'''
+explanation = '''
+`immutable: true` це дорога в один бік: ні вмісту, ні самого поля більше не змінить ніхто. Лишається тільки видалити й створити заново. Отже, це захист від недогляду й від тихої підміни, але не від того, кому можна видаляти. Це вирішує RBAC.
+
+Другу користь видно лише у великих кластерах: за такими об’єктами kubelet більше не стежить, і API-серверу стає помітно легше.
+
+Нове ім’я це не обхідний шлях, а взагалі кращий спосіб. Змінений ConfigMap нічого не перезапускає: одні поди бачать старе, інші нове. З новим ім’ям Deployment викочується як слід, а `rollout undo` поверне старі налаштування, доки жива стара редакція. Генератори Kustomize так і роблять: дописують до імені контрольну суму.
+
+**На іспиті:** `immutable` стоїть на самому верху поруч із `data`, а не в `metadata`.
+'''
+hints = [
+  "`kubectl -n {{ns}} edit configmap login`: `immutable: true` стоїть на одному рівні з `data`.",
+  "Нехай Secret напише `kubectl create secret generic ... --dry-run=client -o yaml`, а рядок додайте самі.",
+  "Взірець для `rules-v2` дасть `kubectl -n {{ns}} get configmap rules-v1 -o yaml`. У Deployment змініть `envFrom`.",
+]
+checks = [
+  ["login закрито", "`immutable: true`, вміст той самий."],
+  ["Secret закрито від самого початку", "У `db-creds` потрібні пароль `super-secret` та `immutable: true`."],
+  ["Програма живе за новими правилами", "У поді, що працює, `session` має бути `{{wait}}`, і взято його має бути з `rules-v2`."],
+  ["Нова редакція чинна, старої немає", "`rules-v2` незмінний, `rules-v1` видалено."],
+]

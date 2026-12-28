@@ -1,0 +1,222 @@
+id = "cks-number-nobody-may-dial"
+title = "The number nobody may dial"
+topics = ["cks/cluster-setup/protect-node-metadata-and-endpoints", "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access", "cks/system-hardening/minimize-external-access-to-the-network"]
+level = "medium"
+minutes = 9
+question = '''
+In the cloud every machine can ask at `169.254.169.254` who it is, and often gets access keys for the whole account along with the answer. Pods can do that too, unless somebody forbids it.
+
+1. In the namespace `{{open}}` create the NetworkPolicy `deny-metadata`. For **all** pods there: they may go out anywhere, except to `169.254.169.254`.
+2. In `{{shut}}` the NetworkPolicy `egress-internal-only` has the wrong range in it and allows the whole internet. Correct it: the pods may only reach `10.0.0.0/8`, the network of the company and the cluster.
+'''
+setup = '''
+set -e
+kubectl create namespace {{open}}
+kubectl create namespace {{shut}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: salaries, namespace: {{shut}}}
+spec:
+  selector: {matchLabels: {app: salaries}}
+  template:
+    metadata: {labels: {app: salaries}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'numbers' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"numbers $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: salaries, namespace: {{shut}}}
+spec: {selector: {app: salaries}, ports: [{name: http, port: 80, targetPort: 80}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: phone, namespace: {{open}}, labels: {app: phone}}
+spec: {terminationGracePeriodSeconds: 1, containers: [{name: main, image: "busybox:1.37", command: [sleep, infinity]}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: clerk, namespace: {{shut}}, labels: {app: clerk}}
+spec: {terminationGracePeriodSeconds: 1, containers: [{name: main, image: "busybox:1.37", command: [sleep, infinity]}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: egress-internal-only, namespace: {{shut}}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+YAML
+kubectl -n {{shut}} rollout status deployment salaries --timeout=120s
+kubectl -n {{open}} wait --for=condition=Ready pod/phone --timeout=120s
+kubectl -n {{shut}} wait --for=condition=Ready pod/clerk --timeout=120s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-metadata
+  namespace: {{open}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [169.254.169.254/32]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-internal-only
+  namespace: {{shut}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 10.0.0.0/8
+YAML
+kubectl -n {{shut}} exec clerk -- wget -qO- -T 5 http://salaries/
+'''
+explanation = '''
+NetworkPolicies know only permissions. "Everything except" is therefore written as a permission with a hole: `cidr: 0.0.0.0/0` and `except`. There is no rule that would forbid.
+
+That is also the trap: if several policies select the same pod, their permissions **add up**. Had both policies been in one namespace, the first one would have opened up the internet for the second one's pods as well. With `kubectl get netpol` you therefore always look at all of them.
+
+Whoever locks outgoing traffic easily locks out DNS too. Here it works, because the address of CoreDNS lies in `10.0.0.0/8`. With narrower ranges you need a rule of its own for port 53, UDP and TCP.
+
+The cloud offers a second lock: on AWS IMDSv2 with a hop limit of 1 keeps pods away from the address, GKE has a metadata server of its own for it. Take both. Pods with `hostNetwork` are not covered by any NetworkPolicy.
+
+**At the exam:** the documentation page has an example with `ipBlock` and `except`. Copy that one.
+'''
+hints = [
+  "`podSelector: {}` stands for all pods of the namespace, and `policyTypes: [Egress]` for outgoing traffic.",
+  "The permission with a hole: `ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}`.",
+  "`kubectl -n {{shut}} edit networkpolicy egress-internal-only`: one line is enough. Afterwards test that the pods still find each other.",
+]
+
+[params]
+open = { choice = ["call-centre", "newsroom", "travel-desk"] }
+shut = { choice = ["payroll", "personnel", "accounts"] }
+
+[[check]]
+name = "Only the one number is locked"
+points = 4
+why = "All pods in `{{open}}` must get everywhere, except to `169.254.169.254`."
+kind = "script"
+run = '''
+kubectl -n {{open}} get networkpolicy -o json | python3 -c '
+import sys, json, ipaddress as i
+P = json.load(sys.stdin)["items"]
+def out(ip):
+    blocks = [t["ipBlock"] for p in P for r in p["spec"].get("egress", []) for t in r.get("to", [{"ipBlock": {"cidr": "0.0.0.0/0"}}]) if "ipBlock" in t]
+    a = i.ip_address(ip)
+    return any(a in i.ip_network(b["cidr"]) and not any(a in i.ip_network(e) for e in b.get("except", [])) for b in blocks)
+print(*[p["metadata"]["name"] for p in P], P and P[0]["spec"]["podSelector"], P and P[0]["spec"]["policyTypes"])
+print("metadata", out("169.254.169.254"), "neighbour", out("169.254.169.253"), "world", out("9.9.9.9"), "cluster", out("10.42.0.9"))'
+'''
+equals = "deny-metadata {} ['Egress']\nmetadata False neighbour True world True cluster True"
+
+[[check]]
+name = "Payroll stays in the house"
+points = 3
+why = "`egress-internal-only` may only allow `10.0.0.0/8`, and no other policy may add to that."
+kind = "script"
+run = '''
+kubectl -n {{shut}} get networkpolicy -o jsonpath='{range .items[*]}{.metadata.name} {.spec.egress[*].to[*].ipBlock.cidr} {.spec.podSelector}{end}'
+'''
+equals = "egress-internal-only 10.0.0.0/8 {}"
+
+[[check]]
+name = "Inside the house everyone still talks"
+points = 2
+why = "The pods have to find each other by name as before."
+kind = "script"
+run = '''
+kubectl -n {{shut}} exec clerk -- wget -qO- -T 5 http://salaries/
+kubectl -n {{open}} exec phone -- wget -qO- -T 5 http://salaries.{{shut}}/
+'''
+equals = "numbers\nnumbers"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-network-policy-metadata"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Номер, по которому нельзя звонить"
+question = '''
+В облаке любая машина может спросить у `169.254.169.254`, кто она такая, и часто вместе с ответом получает ключи от всей учётной записи. Поды тоже могут, если им не запретить.
+
+1. В пространстве имён `{{open}}` создайте NetworkPolicy `deny-metadata`. Она касается **всех** подов: наружу можно куда угодно, кроме `169.254.169.254`.
+2. В `{{shut}}` у NetworkPolicy `egress-internal-only` указан не тот диапазон, и открыт весь интернет. Исправьте: поды должны доставать только до `10.0.0.0/8`, сети компании и кластера.
+'''
+explanation = '''
+NetworkPolicy умеет только разрешать. Поэтому «всё, кроме» записывают как разрешение с дырой: `cidr: 0.0.0.0/0` и `except`. Запрещающих правил не бывает.
+
+Здесь же и ловушка: если под выбирают несколько политик, их разрешения **складываются**. Лежи обе в одном пространстве имён, первая открыла бы интернет и подам второй. Поэтому смотрите всегда на все сразу: `kubectl get netpol`.
+
+Закрывая исходящее, легко закрыть и DNS. Здесь он работает, потому что адрес CoreDNS входит в `10.0.0.0/8`. Для более узких диапазонов нужно отдельное правило: порт 53, UDP и TCP.
+
+У облака есть и второй замок: на AWS IMDSv2 с hop limit 1 не подпускает поды к этому адресу, у GKE для этого собственный сервер метаданных. Возьмите оба. На поды с `hostNetwork` не действует ни одна NetworkPolicy.
+
+**На экзамене:** на странице документации есть пример с `ipBlock` и `except`. Его и копируйте.
+'''
+hints = [
+  "`podSelector: {}` значит все поды пространства имён, `policyTypes: [Egress]` исходящий трафик.",
+  "Разрешение с дырой: `ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}`.",
+  "`kubectl -n {{shut}} edit networkpolicy egress-internal-only`: хватит одной строки. Потом проверьте, что поды по-прежнему находят друг друга.",
+]
+checks = [
+  ["Закрыт только один номер", "Всем подам в `{{open}}` можно куда угодно, кроме `169.254.169.254`."],
+  ["Зарплаты остаются в доме", "`egress-internal-only` должна разрешать только `10.0.0.0/8`, и другие политики не должны ничего добавлять."],
+  ["Внутри дома все разговаривают", "Поды должны, как и раньше, находить друг друга по имени."],
+]
+
+[translation.uk]
+title = "Номер, за яким не можна дзвонити"
+question = '''
+У хмарі будь-яка машина може спитати в `169.254.169.254`, хто вона така, і часто разом із відповіддю отримує ключі від усього облікового запису. Поди теж можуть, якщо їм не заборонити.
+
+1. У просторі імен `{{open}}` створіть NetworkPolicy `deny-metadata`. Вона стосується **всіх** подів: назовні можна куди завгодно, крім `169.254.169.254`.
+2. У `{{shut}}` NetworkPolicy `egress-internal-only` має не той діапазон, і відкрито весь інтернет. Виправте: поди мають діставати лише до `10.0.0.0/8`, мережі компанії та кластера.
+'''
+explanation = '''
+NetworkPolicy вміє лише дозволяти. Тому «все, крім» записують як дозвіл із діркою: `cidr: 0.0.0.0/0` і `except`. Правил, що забороняють, не буває.
+
+Тут же й пастка: якщо под вибирають кілька політик, їхні дозволи **додаються**. Якби обидві лежали в одному просторі імен, перша відкрила б інтернет і подам другої. Тому дивіться завжди на всі разом: `kubectl get netpol`.
+
+Закриваючи вихідне, легко закрити й DNS. Тут він працює, бо адреса CoreDNS входить у `10.0.0.0/8`. Для вужчих діапазонів потрібне окреме правило: порт 53, UDP і TCP.
+
+Хмара має і другий замок: на AWS IMDSv2 з hop limit 1 не підпускає поди до цієї адреси, GKE має для цього власний сервер метаданих. Візьміть обидва. На поди з `hostNetwork` не діє жодна NetworkPolicy.
+
+**На іспиті:** на сторінці документації є приклад з `ipBlock` і `except`. Його й копіюйте.
+'''
+hints = [
+  "`podSelector: {}` означає всі поди простору імен, `policyTypes: [Egress]` вихідний трафік.",
+  "Дозвіл із діркою: `ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}`.",
+  "`kubectl -n {{shut}} edit networkpolicy egress-internal-only`: вистачить одного рядка. Потім перевірте, що поди й далі знаходять одне одного.",
+]
+checks = [
+  ["Закрито лише один номер", "Усім подам у `{{open}}` можна куди завгодно, крім `169.254.169.254`."],
+  ["Зарплати лишаються в домі", "`egress-internal-only` має дозволяти лише `10.0.0.0/8`, і інші політики не повинні нічого додавати."],
+  ["Усередині дому всі розмовляють", "Поди мають, як і раніше, знаходити одне одного за іменем."],
+]

@@ -1,0 +1,201 @@
+id = "cka-drill-that-failed"
+title = "The drill that failed"
+topics = ["cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters", "cka/troubleshooting/troubleshoot-cluster-components"]
+level = "medium"
+minutes = 10
+question = '''
+Once a year the team practises what to do when etcd has lost its data. This time nothing worked: the instructions are out of date. They lie on the node in `/opt/course/{{dir}}`.
+
+1. **The script** `restore.sh` uses a command that no longer exists in that place, an old snapshot, and restores into the current folder. It has to use `etcdutl`, the checked snapshot `/opt/course/{{dir}}/backup/{{snap}}` and the new data folder `/var/lib/etcd-restored`. The three announcements and the safeguards at the top stay.
+2. **The manifest** `manifests/etcd.yaml` is a copy of the one from the control plane. After the restoration etcd has to work with `/var/lib/etcd-restored` of the node.
+
+You need not run anything here: the cluster of the lab does without etcd. The script is tried out during the check, with a stand-in for `etcdutl`.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D/backup $D/manifests
+head -c 20000 /dev/urandom > $D/backup/{{snap}}
+cat > $D/restore.sh <<'SH'
+#!/usr/bin/env bash
+# What to do when etcd has lost its data. Keep calm.
+set -euo pipefail
+
+SNAPSHOT=/backup/old/snapshot-2023.db
+
+echo "1. The API server is to be stopped by now: its manifest lies outside of manifests/"
+echo "2. Restore the snapshot"
+ETCDCTL_API=3 etcdctl snapshot restore "$SNAPSHOT"
+echo "3. Point etcd to the new folder and bring the API server back"
+SH
+cat > $D/manifests/etcd.yaml <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: etcd, namespace: kube-system}
+spec:
+  hostNetwork: true
+  containers:
+  - name: etcd
+    image: registry.k8s.io/etcd:3.6.6-0
+    command:
+    - etcd
+    - --name=controlplane
+    - --data-dir=/var/lib/etcd
+    - --listen-client-urls=https://127.0.0.1:2379
+    - --cert-file=/etc/kubernetes/pki/etcd/server.crt
+    - --key-file=/etc/kubernetes/pki/etcd/server.key
+    - --trusted-ca-file=/etc/kubernetes/pki/etcd/ca.crt
+    volumeMounts:
+    - {name: etcd-data, mountPath: /var/lib/etcd}
+    - {name: etcd-certs, mountPath: /etc/kubernetes/pki/etcd}
+  volumes:
+  - name: etcd-data
+    hostPath: {path: /var/lib/etcd, type: DirectoryOrCreate}
+  - name: etcd-certs
+    hostPath: {path: /etc/kubernetes/pki/etcd, type: DirectoryOrCreate}
+YAML
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+ls -l backup
+sed -i -e 's|^SNAPSHOT=.*|SNAPSHOT=/opt/course/{{dir}}/backup/{{snap}}|' \
+  -e 's|^ETCDCTL_API=3 etcdctl snapshot restore.*|etcdutl snapshot restore "$SNAPSHOT" --data-dir=/var/lib/etcd-restored|' restore.sh
+cat restore.sh
+# etcd goes on seeing /var/lib/etcd, but the node puts the new folder there.
+sed -i 's|hostPath: {path: /var/lib/etcd,|hostPath: {path: /var/lib/etcd-restored,|' manifests/etcd.yaml
+'''
+explanation = '''
+`etcdctl` talks to a running etcd over the network, `etcdutl` works with the files on the disk. Taking a snapshot is a matter for the first, restoring one for the second. Since version 3.6 `etcdctl snapshot restore` no longer exists, only old instructions still have it.
+
+One never restores into the folder that is in use. A new one next to it leaves you the way back, if the snapshot turns out to be bad. Without `--data-dir` a folder `default.etcd` would appear wherever you happen to stand.
+
+In the manifest it is enough to change the `hostPath`: etcd goes on seeing `/var/lib/etcd`, only something else lies behind it. Whoever changes `--data-dir` instead has to change `mountPath` too, otherwise etcd starts with an empty folder that vanishes with the container. That is the most frequent mistake, and it looks at first as if all had gone well.
+
+A snapshot knows only what was there at that time. After restoring, restart the scheduler, the controller manager and the kubelets, so that nobody goes on working with newer memories.
+
+**At the exam:** `etcdutl snapshot status FILE -w table` shows whether the snapshot is any good. Then restore, change the manifest and wait for a minute.
+'''
+hints = [
+  "Compare: `etcdutl snapshot restore FILE --data-dir=FOLDER`. `ETCDCTL_API=3` is not needed any more.",
+  "Only two lines of the script have to change: `SNAPSHOT=` and the one with the command.",
+  "In the manifest look at three places that belong together: `--data-dir`, `mountPath` and `hostPath`. Changing the last is enough.",
+]
+
+[params]
+dir = { choice = ["fire-drill", "night-drill", "storm-drill"] }
+snap = { choice = ["monday.db", "before-upgrade.db", "last-good.db"] }
+
+[[check]]
+name = "The script restores correctly"
+points = 4
+why = "`etcdutl snapshot restore` with the checked snapshot and `--data-dir=/var/lib/etcd-restored`, once."
+kind = "script"
+run = '''
+t=$(mktemp -d); for c in etcdctl etcdutl; do printf '#!/bin/sh\necho "%s $*" | tr "=" " " >> %s/log\n' $c $t > $t/$c; chmod +x $t/$c; done
+PATH=$t:$PATH timeout 10 bash /opt/course/{{dir}}/restore.sh >/dev/null 2>&1 || echo "the script fails"
+cat $t/log 2>/dev/null | awk '{d = ""; r = ""; for (i = 1; i <= NF; i++) if ($i == "--data-dir") {d = $(i + 1); i++} else r = r $i " "; print r "into " d}'; rm -r $t
+'''
+equals = "etcdutl snapshot restore /opt/course/{{dir}}/backup/{{snap}} into /var/lib/etcd-restored"
+
+[[check]]
+name = "The instructions are still whole"
+points = 1
+why = "The first line, `set -euo pipefail` and the three announcements have to stay."
+kind = "script"
+run = '''
+head -1 /opt/course/{{dir}}/restore.sh; grep -c '^set -euo pipefail' /opt/course/{{dir}}/restore.sh; grep -c '^echo "[123]\.' /opt/course/{{dir}}/restore.sh
+'''
+equals = "#!/usr/bin/env bash\n1\n3"
+
+[[check]]
+name = "etcd finds the restored data"
+points = 4
+why = "What stands in `--data-dir` has to lead by way of the volume to `/var/lib/etcd-restored` on the node."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+s = yaml.safe_load(open("/opt/course/{{dir}}/manifests/etcd.yaml"))["spec"]; c = s["containers"][0]
+d = next(a.split("=")[1] for a in c["command"] if a.startswith("--data-dir=")).rstrip("/")
+m = [x for x in c["volumeMounts"] if d == x["mountPath"].rstrip("/") or d.startswith(x["mountPath"].rstrip("/") + "/")]
+host = {v["name"]: v["hostPath"]["path"].rstrip("/") for v in s["volumes"]}
+print("etcd reads", (host[m[0]["name"]] + d[len(m[0]["mountPath"].rstrip("/")):]) if m else "a folder that vanishes with the container")
+print("certificates", host.get("etcd-certs"))
+PY
+'''
+equals = "etcd reads /var/lib/etcd-restored\ncertificates /etc/kubernetes/pki/etcd"
+
+[[doc]]
+label = "Restoring an etcd cluster"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q16"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Учения, которые провалились"
+question = '''
+Раз в год команда репетирует, что делать, если etcd потерял данные. В этот раз не получилось ничего: инструкция устарела. Лежит она на узле в `/opt/course/{{dir}}`.
+
+1. **Скрипт** `restore.sh` вызывает команду, которой там больше нет, берёт старый снимок и восстанавливает в текущую папку. Нужны `etcdutl`, проверенный снимок `/opt/course/{{dir}}/backup/{{snap}}` и новая папка данных `/var/lib/etcd-restored`. Три объявления и предохранители в начале остаются.
+2. **Манифест** `manifests/etcd.yaml` это копия того, что на control plane. После восстановления etcd должен работать с `/var/lib/etcd-restored` на узле.
+
+Запускать ничего не нужно: кластер лаборатории обходится без etcd. Скрипт испытают при проверке, с заменой вместо `etcdutl`.
+'''
+explanation = '''
+`etcdctl` говорит по сети с работающим etcd, `etcdutl` работает с файлами на диске. Снять снимок это дело первого, восстановить дело второго. С версии 3.6 команды `etcdctl snapshot restore` больше нет, она живёт только в старых инструкциях.
+
+В папку, которой пользуются, никогда не восстанавливают. Новая рядом оставит путь назад, если снимок окажется плохим. А без `--data-dir` папка `default.etcd` появится там, где вы в эту минуту стоите.
+
+В манифесте достаточно поменять `hostPath`: etcd по-прежнему видит `/var/lib/etcd`, просто за ним лежит другое. Кто меняет `--data-dir`, должен поменять и `mountPath`, иначе etcd запустится с пустой папкой, которая исчезнет вместе с контейнером. Это самая частая ошибка, и поначалу кажется, что всё получилось.
+
+Снимок помнит только то, что было тогда. После восстановления перезапустите scheduler, controller manager и kubelet, чтобы никто не работал с более свежими воспоминаниями.
+
+**На экзамене:** годится ли снимок, покажет `etcdutl snapshot status FILE -w table`. Потом восстановите, поправьте манифест и подождите минуту.
+'''
+hints = [
+  "Сравните: `etcdutl snapshot restore FILE --data-dir=FOLDER`. `ETCDCTL_API=3` больше не нужен.",
+  "В скрипте меняются только две строки: `SNAPSHOT=` и сама команда.",
+  "В манифесте три места связаны между собой: `--data-dir`, `mountPath` и `hostPath`. Достаточно изменить последнее.",
+]
+checks = [
+  ["Скрипт восстанавливает верно", "`etcdutl snapshot restore` с проверенным снимком и `--data-dir=/var/lib/etcd-restored`, один раз."],
+  ["Инструкция цела", "Первая строка, `set -euo pipefail` и три объявления должны остаться."],
+  ["etcd находит восстановленные данные", "То, что стоит в `--data-dir`, должно через том вести в `/var/lib/etcd-restored` на узле."],
+]
+
+[translation.uk]
+title = "Навчання, які провалилися"
+question = '''
+Раз на рік команда репетирує, що робити, якщо etcd втратив дані. Цього разу не вийшло нічого: інструкція застаріла. Лежить вона на вузлі в `/opt/course/{{dir}}`.
+
+1. **Скрипт** `restore.sh` викликає команду, якої там більше немає, бере старий знімок і відновлює в поточну теку. Потрібні `etcdutl`, перевірений знімок `/opt/course/{{dir}}/backup/{{snap}}` і нова тека даних `/var/lib/etcd-restored`. Три оголошення й запобіжники на початку лишаються.
+2. **Маніфест** `manifests/etcd.yaml` це копія того, що на control plane. Після відновлення etcd має працювати з `/var/lib/etcd-restored` на вузлі.
+
+Запускати нічого не треба: кластер лабораторії обходиться без etcd. Скрипт випробують під час перевірки, із заміною замість `etcdutl`.
+'''
+explanation = '''
+`etcdctl` говорить мережею з etcd, що працює, `etcdutl` працює з файлами на диску. Зняти знімок це справа першого, відновити справа другого. Від версії 3.6 команди `etcdctl snapshot restore` більше немає, вона живе лише в старих інструкціях.
+
+У теку, якою користуються, ніколи не відновлюють. Нова поруч лишить шлях назад, якщо знімок виявиться поганим. А без `--data-dir` тека `default.etcd` з’явиться там, де ви цієї хвилини стоїте.
+
+У маніфесті досить змінити `hostPath`: etcd і далі бачить `/var/lib/etcd`, просто за ним лежить інше. Хто міняє `--data-dir`, має змінити й `mountPath`, інакше etcd запуститься з порожньою текою, яка зникне разом із контейнером. Це найчастіша помилка, і спочатку здається, що все вийшло.
+
+Знімок пам’ятає лише те, що було тоді. Після відновлення перезапустіть scheduler, controller manager і kubelet, щоб ніхто не працював зі свіжішими спогадами.
+
+**На іспиті:** чи годиться знімок, покаже `etcdutl snapshot status FILE -w table`. Потім відновіть, виправте маніфест і зачекайте хвилину.
+'''
+hints = [
+  "Порівняйте: `etcdutl snapshot restore FILE --data-dir=FOLDER`. `ETCDCTL_API=3` більше не потрібен.",
+  "У скрипті змінюються лише два рядки: `SNAPSHOT=` і сама команда.",
+  "У маніфесті три місця пов’язані між собою: `--data-dir`, `mountPath` і `hostPath`. Досить змінити останнє.",
+]
+checks = [
+  ["Скрипт відновлює правильно", "`etcdutl snapshot restore` з перевіреним знімком і `--data-dir=/var/lib/etcd-restored`, один раз."],
+  ["Інструкція ціла", "Перший рядок, `set -euo pipefail` і три оголошення мають лишитися."],
+  ["etcd знаходить відновлені дані", "Те, що стоїть у `--data-dir`, має через том вести в `/var/lib/etcd-restored` на вузлі."],
+]

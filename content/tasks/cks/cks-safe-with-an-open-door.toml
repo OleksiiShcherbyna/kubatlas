@@ -1,0 +1,248 @@
+id = "cks-safe-with-an-open-door"
+title = "A safe with its door open"
+topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets"]
+level = "hard"
+minutes = 12
+question = '''
+The cluster `{{dir}}` has a key for its Secrets, and still they lie in etcd in plain text. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster.
+
+1. **The order:** change `enc/config.yaml` so that new Secrets are encrypted with `aescbc`. Old ones in plain text must remain readable.
+2. **A new key:** somebody has seen `key-first`. Create a key of your own called `{{key}}`, 32 random bytes in base64. From now on it encrypts. What was encrypted with `key-first` must remain readable.
+3. **Switch it on:** in `manifests/kube-apiserver.yaml` the API server has to use the file, and to see it.
+4. **The old ones:** write to `rewrite.sh` the one command that writes all Secrets of all namespaces anew, so that they are encrypted too. Do not run it.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D/enc $D/manifests
+old=$(head -c 32 /dev/urandom | base64 -w0); echo "$old" | sha256sum | cut -d' ' -f1 > /opt/kubatlas/{{dir}}-old
+cat > $D/enc/config.yaml <<YAML
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+- resources:
+  - secrets
+  providers:
+  - identity: {}
+  - aescbc:
+      keys:
+      - name: key-first
+        secret: $old
+YAML
+cat > $D/manifests/kube-apiserver.yaml <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-apiserver
+  namespace: kube-system
+  labels: {component: kube-apiserver, tier: control-plane}
+spec:
+  hostNetwork: true
+  priorityClassName: system-node-critical
+  containers:
+  - name: kube-apiserver
+    image: registry.k8s.io/kube-apiserver:v1.37.4
+    command:
+    - kube-apiserver
+    - --advertise-address=10.0.0.4
+    - --authorization-mode=Node,RBAC
+    - --client-ca-file=/etc/kubernetes/pki/ca.crt
+    - --enable-admission-plugins=NodeRestriction
+    - --etcd-servers=https://127.0.0.1:2379
+    - --secure-port=6443
+    - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt
+    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key
+    volumeMounts:
+    - name: pki
+      mountPath: /etc/kubernetes/pki
+      readOnly: true
+  volumes:
+  - name: pki
+    hostPath: {path: /etc/kubernetes/pki, type: DirectoryOrCreate}
+YAML
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+old=$(awk '/secret:/ {print $2}' enc/config.yaml)
+cat > enc/config.yaml <<YAML
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+- resources:
+  - secrets
+  providers:
+  - aescbc:
+      keys:
+      - name: {{key}}
+        secret: $(head -c 32 /dev/urandom | base64)
+      - name: key-first
+        secret: $old
+  - identity: {}
+YAML
+sed -i -e 's|^    - --authorization-mode.*|&\
+    - --encryption-provider-config=/etc/kubernetes/enc/config.yaml|' -e 's|^    volumeMounts:|&\
+    - {name: enc, mountPath: /etc/kubernetes/enc, readOnly: true}|' -e 's|^  volumes:|&\
+  - {name: enc, hostPath: {path: /etc/kubernetes/enc, type: Directory}}|' manifests/kube-apiserver.yaml
+echo 'kubectl get secrets -A -o json | kubectl replace -f -' > rewrite.sh
+'''
+explanation = '''
+The first provider in the list **writes**, all of them **read**. That is the whole trick. With `identity` in front nothing gets encrypted, although the file looks so important. The same holds for the keys within a provider: the first one encrypts, the others only open.
+
+That also gives the way to change a key without an outage: add the new one behind, restart all API servers, move it to the front, restart again, write everything anew, and only then remove the old one. With a single API server you can do the first two steps at once.
+
+Encryption works only when writing. What lies in etcd stays as it is until it is written again, and the command from the fourth item does just that.
+
+The key lies in a file on the same machine. That helps against a stolen backup of etcd, but not against somebody who has the node. Whoever needs more takes `kms` with a key outside.
+
+**At the exam:** prove it with etcd: `etcdctl get /registry/secrets/NAMESPACE/NAME | hexdump -C`. It has to begin with `k8s:enc:aescbc:v1:`.
+'''
+hints = [
+  "`head -c 32 /dev/urandom | base64` gives a key. Shorter or longer ones are refused by `aescbc`.",
+  "The order from top to bottom: `aescbc` with `{{key}}` and then `key-first`, and only after that `identity: {}`.",
+  "One flag, `--encryption-provider-config`, and one volume of the type `hostPath` for `/etc/kubernetes/enc`. For the rest: `kubectl get secrets -A -o json | kubectl ...`.",
+]
+
+[params]
+dir = { choice = ["granite", "basalt", "marble"] }
+key = { choice = ["key-autumn", "key-winter", "key-second"] }
+
+[[check]]
+name = "Encrypting comes first"
+points = 3
+why = "`aescbc` has to stand before `identity`, and both must be there."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+c = yaml.safe_load(open("/opt/course/{{dir}}/enc/config.yaml"))["resources"][0]
+print(*c["resources"], [k for p in c["providers"] for k in p])
+PY
+'''
+equals = "secrets ['aescbc', 'identity']"
+
+[[check]]
+name = "The new key writes, the old one still opens"
+points = 3
+why = "First `{{key}}` with 32 bytes of its own, behind it the unchanged `key-first`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml, base64, hashlib
+c = yaml.safe_load(open("/opt/course/{{dir}}/enc/config.yaml"))["resources"][0]
+keys = [k for p in c["providers"] if "aescbc" in p for k in p["aescbc"]["keys"]]
+print(*[k["name"] for k in keys], *[len(base64.b64decode(k["secret"], validate=True)) for k in keys])
+print("old key kept:", hashlib.sha256((keys[-1]["secret"] + "\n").encode()).hexdigest() == open("/opt/kubatlas/{{dir}}-old").read().strip(), "new one:", keys[0]["secret"] != keys[-1]["secret"])
+PY
+'''
+equals = "{{key}} key-first 32 32\nold key kept: True new one: True"
+
+[[check]]
+name = "The API server uses the file"
+points = 3
+why = "It needs `--encryption-provider-config` and a volume with `/etc/kubernetes/enc`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+D = "/opt/course/{{dir}}"
+import yaml
+pod = yaml.safe_load(open(D + "/manifests/kube-apiserver.yaml"))["spec"]
+box = pod["containers"][0]
+flags = dict(a[2:].split("=", 1) for a in box["command"] + box.get("args", []) if "=" in a)
+def seen(path, write=False):
+    host = {v["name"]: v.get("hostPath", {}).get("path", "?").rstrip("/") for v in pod["volumes"]}
+    for m in box["volumeMounts"]:
+        to = m["mountPath"].rstrip("/")
+        if (path == to or path.startswith(to + "/")) and host.get(m["name"]) == to:
+            return not (write and m.get("readOnly"))
+    return False
+print(flags.get("encryption-provider-config"), seen("/etc/kubernetes/enc/config.yaml"), seen("/etc/kubernetes/pki/ca.crt"))
+PY
+'''
+equals = "/etc/kubernetes/enc/config.yaml True True"
+
+[[check]]
+name = "The old Secrets are written anew"
+points = 1
+why = "`rewrite.sh` has to read all Secrets of all namespaces and pass them on to `kubectl replace -f -`."
+kind = "script"
+run = '''
+grep -v '^#' /opt/course/{{dir}}/rewrite.sh | tr -s ' \n' ' ' | grep -qE 'kubectl get secrets? (.*)(-A|--all-namespaces)(.*)\| ?kubectl replace (.*)-f ?-' && echo rewrites || echo "leaves them as they are"
+'''
+equals = "rewrites"
+
+[[doc]]
+label = "Encrypting Confidential Data at Rest"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q11"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Сейф с открытой дверцей"
+question = '''
+У кластера `{{dir}}` есть ключ для Secret, и всё равно они лежат в etcd открытым текстом. Папка `/opt/course/{{dir}}` на узле это `/etc/kubernetes` того кластера.
+
+1. **Порядок:** измените `enc/config.yaml` так, чтобы новые Secret шифровались через `aescbc`. Старые, записанные открыто, должны и дальше читаться.
+2. **Новый ключ:** `key-first` кто-то видел. Создайте свой ключ с именем `{{key}}`, 32 случайных байта в base64. С этого дня шифрует он. То, что зашифровано ключом `key-first`, должно и дальше читаться.
+3. **Включить:** в `manifests/kube-apiserver.yaml` API-сервер должен использовать этот файл и видеть его.
+4. **Старые записи:** запишите в `rewrite.sh` одну команду, которая перезапишет все Secret во всех пространствах имён, чтобы зашифровались и они. Выполнять её не нужно.
+'''
+explanation = '''
+Первый провайдер в списке **пишет**, все остальные только **читают**. В этом весь секрет. Если впереди `identity`, не шифруется ничего, как бы важно ни выглядел файл. С ключами внутри провайдера то же самое: первый шифрует, остальные лишь открывают.
+
+Отсюда и способ сменить ключ без остановки: добавить новый в конец, перезапустить все API-серверы, переставить его вперёд, снова перезапустить, всё перезаписать и только потом убрать старый. Если API-сервер один, первые два шага можно сделать разом.
+
+Шифруется только то, что записывают. Что уже лежит в etcd, остаётся прежним, пока его не запишут снова. Это и делает команда из четвёртого пункта.
+
+Ключ лежит в файле на той же машине. От украденной копии etcd это спасёт, от того, кто получил узел, нет. Кому нужно больше, берёт `kms` с ключом снаружи.
+
+**На экзамене:** проверьте по etcd: `etcdctl get /registry/secrets/NAMESPACE/NAME | hexdump -C`. Начинаться должно с `k8s:enc:aescbc:v1:`.
+'''
+hints = [
+  "Ключ даст `head -c 32 /dev/urandom | base64`. Более короткие и более длинные `aescbc` не примет.",
+  "Порядок сверху вниз: `aescbc` с `{{key}}`, затем `key-first`, и только потом `identity: {}`.",
+  "Один флаг, `--encryption-provider-config`, и один том `hostPath` для `/etc/kubernetes/enc`. А дальше `kubectl get secrets -A -o json | kubectl ...`.",
+]
+checks = [
+  ["Сначала шифрование", "`aescbc` должен стоять перед `identity`, и нужны оба."],
+  ["Новый ключ пишет, старый открывает", "Первым `{{key}}` со своими 32 байтами, за ним нетронутый `key-first`."],
+  ["API-сервер использует файл", "Нужны `--encryption-provider-config` и том с `/etc/kubernetes/enc`."],
+  ["Старые Secret перезапишут", "`rewrite.sh` должен прочитать все Secret всех пространств имён и передать их в `kubectl replace -f -`."],
+]
+
+[translation.uk]
+title = "Сейф із відчиненими дверцятами"
+question = '''
+Кластер `{{dir}}` має ключ для Secret, і все одно вони лежать в etcd відкритим текстом. Тека `/opt/course/{{dir}}` на вузлі це `/etc/kubernetes` того кластера.
+
+1. **Порядок:** змініть `enc/config.yaml` так, щоб нові Secret шифрувалися через `aescbc`. Старі, записані відкрито, мають і далі читатися.
+2. **Новий ключ:** `key-first` хтось бачив. Створіть свій ключ з ім’ям `{{key}}`, 32 випадкові байти в base64. Відтепер шифрує він. Те, що зашифровано ключем `key-first`, має і далі читатися.
+3. **Увімкнути:** у `manifests/kube-apiserver.yaml` API-сервер має використовувати цей файл і бачити його.
+4. **Старі записи:** запишіть у `rewrite.sh` одну команду, яка перезапише всі Secret в усіх просторах імен, щоб зашифрувалися і вони. Виконувати її не треба.
+'''
+explanation = '''
+Перший провайдер у списку **пише**, усі інші лише **читають**. У цьому весь секрет. Якщо попереду `identity`, не шифрується нічого, хоч який поважний вигляд має файл. Із ключами всередині провайдера те саме: перший шифрує, решта лише відкривають.
+
+Звідси й спосіб змінити ключ без зупинки: додати новий у кінець, перезапустити всі API-сервери, переставити його вперед, знову перезапустити, усе перезаписати і лише потім прибрати старий. Якщо API-сервер один, перші два кроки можна зробити разом.
+
+Шифрується лише те, що записують. Що вже лежить в etcd, лишається таким, доки його не запишуть знову. Це й робить команда з четвертого пункту.
+
+Ключ лежить у файлі на тій самій машині. Від украденої копії etcd це врятує, від того, хто отримав вузол, ні. Кому треба більше, бере `kms` із ключем назовні.
+
+**На іспиті:** перевірте за etcd: `etcdctl get /registry/secrets/NAMESPACE/NAME | hexdump -C`. Починатися має з `k8s:enc:aescbc:v1:`.
+'''
+hints = [
+  "Ключ дасть `head -c 32 /dev/urandom | base64`. Коротших і довших `aescbc` не прийме.",
+  "Порядок згори вниз: `aescbc` з `{{key}}`, потім `key-first`, і лише тоді `identity: {}`.",
+  "Один прапорець, `--encryption-provider-config`, і один том `hostPath` для `/etc/kubernetes/enc`. А далі `kubectl get secrets -A -o json | kubectl ...`.",
+]
+checks = [
+  ["Спершу шифрування", "`aescbc` має стояти перед `identity`, і потрібні обидва."],
+  ["Новий ключ пише, старий відкриває", "Першим `{{key}}` зі своїми 32 байтами, за ним незмінений `key-first`."],
+  ["API-сервер використовує файл", "Потрібні `--encryption-provider-config` і том із `/etc/kubernetes/enc`."],
+  ["Старі Secret перезапишуть", "`rewrite.sh` має прочитати всі Secret усіх просторів імен і передати їх у `kubectl replace -f -`."],
+]

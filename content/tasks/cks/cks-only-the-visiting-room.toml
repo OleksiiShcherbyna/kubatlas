@@ -141,7 +141,7 @@ kind = "script"
 run = '''
 for u in status.example/admin/ status.example/ status.debug/admin/ status.debug/healthz/; do curl -s -m 5 -o /dev/null -w '%{http_code} ' -H "Host: ${u%%/*}" http://localhost/${u#*/}; done
 '''
-equals = "404 404 404 404 "
+equals = "404 404 404 404"
 
 [[check]]
 name = "The permission is a narrow one"
@@ -151,7 +151,7 @@ kind = "script"
 run = '''
 kubectl -n {{apps}} get referencegrant -o jsonpath='{range .items[*]}{.metadata.name}: {range .spec.from[*]}{.kind}/{.namespace} {end}{range .spec.to[*]}{.kind}/{.name} {end}{end}'
 '''
-equals = "allow-gates: HTTPRoute/gates Service/{{svc}} "
+equals = "allow-gates: HTTPRoute/gates Service/{{svc}}"
 
 [[doc]]
 label = "ReferenceGrant"
