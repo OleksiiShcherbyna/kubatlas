@@ -196,7 +196,9 @@ pub fn find(from: &str) -> Result<Release> {
     let path = work.0.join("latest.json");
     get(from, "latest.json", &path, &mut |_| ())?;
     let text = fs::read(&path)?;
-    if !PUBLIC_KEY.trim().is_empty() {
+    // A folder of this computer is the choice of whoever sits at it; what comes over the network
+    // has to be signed.
+    if from.starts_with("https://") && !PUBLIC_KEY.trim().is_empty() {
         let path = work.0.join("latest.json.sig");
         get(from, "latest.json.sig", &path, &mut |_| ())?;
         genuine(&text, &fs::read_to_string(path)?, PUBLIC_KEY)?;

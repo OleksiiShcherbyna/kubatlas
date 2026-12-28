@@ -3,6 +3,7 @@
 
 mod frame;
 mod icons;
+mod key;
 mod lab;
 mod pack;
 
@@ -24,7 +25,11 @@ fn main() -> Outcome {
             (Some(from), Some(to)) => frame::make(Path::new(&from), Path::new(&to)),
             _ => Err("cargo xtask frame <picture> <finished picture>".into()),
         },
-        Some("describe") => pack::describe(&root().join("dist")),
+        Some("describe") => pack::describe(
+            &root().join("dist"),
+            std::env::args().nth(2).as_deref() == Some("signed"),
+        ),
+        Some("key") => key::make(&root().join("crates/update/release.pub")),
         Some("app") => pack::open(&root()),
         Some("pack") => pack::make(&root()),
         _ => Err("cargo xtask icons: the icon files from assets/icon.png\n\
@@ -32,7 +37,9 @@ fn main() -> Outcome {
                   \x20                with `cluster` only those of Kubernetes\n\
                   cargo xtask app: builds the program and opens it, on a Mac with its icon\n\
                   cargo xtask pack: the files of a release from a finished release build\n\
-                  cargo xtask describe: latest.json for the files in dist\n\
+                  cargo xtask describe: latest.json for the files in dist;\n\
+                  \x20                with `signed` it fails without the key\n\
+                  cargo xtask key: the pair of keys that releases are signed with, once and for all\n\
                   cargo xtask frame: a picture of a page as it is in the README"
             .into()),
     }

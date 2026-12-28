@@ -11,6 +11,9 @@ use crate::Outcome;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The half that every copy of the program carries.
+const PUBLIC_KEY: &str = include_str!("../../update/release.pub");
+
 /// Runs a program of the system and minds how it ended.
 fn call(program: &str, args: &[&str]) -> Outcome {
     let status = Command::new(program).args(args).status()?;
@@ -181,7 +184,7 @@ pub fn make(root: &Path) -> Outcome {
 }
 
 /// Writes `latest.json` for the files of a release, and signs it if there is a key.
-pub fn describe(folder: &Path) -> Outcome {
+pub fn describe(folder: &Path, signed: bool) -> Outcome {
     let mut files = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
@@ -215,11 +218,18 @@ pub fn describe(folder: &Path) -> Outcome {
     };
     let text = serde_json::to_string_pretty(&release)?;
     fs::write(folder.join("latest.json"), &text)?;
-    if let Ok(key) = std::env::var("KUBATLAS_RELEASE_KEY")
-        && let Some(key) = bytes(&key).and_then(|k| k.try_into().ok())
-    {
-        let key: [u8; 32] = key;
-        let signature = SigningKey::from_bytes(&key).sign(text.as_bytes());
+    let key = std::env::var("KUBATLAS_RELEASE_KEY").unwrap_or_default();
+    let key: Option<[u8; 32]> = bytes(&key).and_then(|k| k.try_into().ok());
+    let key = key.map(|key| SigningKey::from_bytes(&key));
+    if signed {
+        // Installed copies would refuse what is not signed with the other half.
+        let ours = key.as_ref().map(|k| hex(k.verifying_key().to_bytes()));
+        if ours.as_deref() != Some(PUBLIC_KEY.trim()) {
+            return Err("KUBATLAS_RELEASE_KEY is missing or does not belong to release.pub".into());
+        }
+    }
+    if let Some(key) = key {
+        let signature = key.sign(text.as_bytes());
         fs::write(folder.join("latest.json.sig"), hex(signature.to_bytes()))?;
         println!("signed");
     }
