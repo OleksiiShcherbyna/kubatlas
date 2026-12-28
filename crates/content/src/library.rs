@@ -40,7 +40,22 @@ fn files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> {
     Ok(())
 }
 
+include!(concat!(env!("OUT_DIR"), "/built_in.rs"));
+
 impl Library {
+    /// The tasks that are part of the program.
+    ///
+    /// # Errors
+    /// One of them is damaged, which a test makes sure of on every build.
+    pub fn built_in() -> Result<Self> {
+        let mut tasks = BUILT_IN
+            .iter()
+            .map(|(path, text)| toml::from_str(text).map_err(|e| Error::format(Path::new(path), e)))
+            .collect::<Result<Vec<Task>>>()?;
+        tasks.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(Self { tasks })
+    }
+
     /// Reads every `*.toml` under these folders.
     ///
     /// # Errors
@@ -253,6 +268,11 @@ mod tests {
         let problems = shipped().problems(&Curriculum::official());
         let text: Vec<String> = problems.iter().map(ToString::to_string).collect();
         assert!(problems.is_empty(), "{}", text.join("\n"));
+    }
+
+    #[test]
+    fn the_program_carries_all_of_them() {
+        assert_eq!(Library::built_in().unwrap().tasks, shipped().tasks);
     }
 
     #[test]

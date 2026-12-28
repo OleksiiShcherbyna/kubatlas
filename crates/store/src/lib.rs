@@ -59,6 +59,18 @@ pub struct Progress {
     pub tasks: BTreeMap<String, TaskRecord>,
     /// Oldest first.
     pub exams: Vec<ExamRecord>,
+    /// How the window is set up.
+    pub settings: Settings,
+}
+
+/// How the window is set up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// `en`, `uk` or `ru`. Empty: that of the system.
+    pub language: String,
+    /// Light colours instead of dark ones.
+    pub light: bool,
 }
 
 impl Progress {

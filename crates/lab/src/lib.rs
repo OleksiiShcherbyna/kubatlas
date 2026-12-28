@@ -142,11 +142,19 @@ impl<H: Host> Lab<H> {
     /// # Errors
     /// The cluster cannot be cleaned, or the setup fails.
     pub fn prepare(&self, setup: &str) -> Result<()> {
+        self.prepare_all([setup])
+    }
+
+    /// Prepares several tasks side by side in one clean cluster, as an exam needs.
+    ///
+    /// # Errors
+    /// The cluster cannot be cleaned, or a setup fails.
+    pub fn prepare_all<'a>(&self, setups: impl IntoIterator<Item = &'a str>) -> Result<()> {
         self.reset()?;
-        if setup.trim().is_empty() {
-            return Ok(());
+        for setup in setups.into_iter().filter(|s| !s.trim().is_empty()) {
+            self.must(setup, Duration::from_secs(300))?;
         }
-        self.must(setup, Duration::from_secs(300)).map(|_| ())
+        Ok(())
     }
 
     /// The program that opens a shell for the learner.

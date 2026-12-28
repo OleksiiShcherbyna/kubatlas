@@ -32,11 +32,14 @@ For those who write tasks:
 type Outcome = Result<bool, Box<dyn std::error::Error>>;
 
 fn library() -> Result<Library, kubatlas_content::Error> {
-    let root = std::env::var_os("KUBATLAS_CONTENT").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"),
-        Into::into,
-    );
-    Library::read(&[&root.join("tasks"), &root.join("imported")])
+    // Those who write tasks see their changes without building the program again.
+    match std::env::var_os("KUBATLAS_CONTENT") {
+        Some(dir) => {
+            let dir = Path::new(&dir);
+            Library::read(&[&dir.join("tasks"), &dir.join("imported")])
+        }
+        None => Library::built_in(),
+    }
 }
 
 fn print_report(report: &Report) {
@@ -114,9 +117,11 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
                 println!("ok    {} ({:.0} s)", task.id, start.elapsed().as_secs_f32());
             }
             Err(why) => {
+                let why = why.replace('\n', " ");
                 println!("FAIL  {}: {why}", task.id);
                 ready_failed |= task.status == Status::Ready;
-                bad.push(&task.id);
+                let short: String = why.chars().take(400).collect();
+                bad.push(format!("{}: {short}", task.id));
             }
         }
     }
