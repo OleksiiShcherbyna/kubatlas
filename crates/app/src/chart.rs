@@ -72,7 +72,7 @@ fn height(seed: u32, at: Point, tall: f32) -> f32 {
         wave *= 0.48;
     }
     let shore = (at.y / tall - 0.5).abs() * 2.0;
-    sum * 0.92 + shore * shore * 0.24 - 0.02
+    sum * 0.92 + shore * shore * 0.30 - 0.02
 }
 
 /// The heights at all points of the net.

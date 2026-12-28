@@ -204,7 +204,11 @@ impl App {
             Kind::Task => self.beside_terminal(side.into(), size),
             Kind::Question => {
                 let page = container(side).max_width(800);
-                container(page).padding(WIDE).height(Fill).into()
+                container(page)
+                    .padding(WIDE)
+                    .center_x(Fill)
+                    .height(Fill)
+                    .into()
             }
         };
         column![bar, rule(c), below].into()

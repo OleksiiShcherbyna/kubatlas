@@ -77,7 +77,7 @@ An atlas is a book of charts, and here each exam has one, with a coast of its ow
 
 ## A solution you can follow
 
-First a hint, then a better one. The solution comes in steps, each with its reason, and one press puts a step into the clipboard or straight into the terminal.
+First a hint, then a better one. The solution comes in steps with the reason below them, and one press puts a step into the clipboard or straight into the terminal.
 
 <p align="center">
   <img src="docs/pictures/solution.png" width="940" alt="A solution in steps, with coloured code">

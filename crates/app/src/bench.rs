@@ -16,7 +16,7 @@ use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
 use crate::view::{
     View, disc, dot, effort, exam_of, link, loud, press, press_with, ring, round, rule, scrolling,
-    small, strong, tabs, text, upright, working,
+    small, strong, tabs, text, working,
 };
 use crate::words;
 
@@ -64,9 +64,10 @@ impl App {
             let page = column![head, card].spacing(WIDE).max_width(800);
             return container(page)
                 .padding(padding::horizontal(WIDE).bottom(WIDE))
+                .center_x(Fill)
                 .into();
         }
-        if size.width >= 1180.0 {
+        if size.width >= 1100.0 {
             head = head.push(self.stepper(work));
         }
         if let Some(clock) = self.task_clock(work) {
@@ -105,8 +106,8 @@ impl App {
                 .padding(padding::all(20).top(GAP).left(WIDE).right(GAP))
                 .width(Length::FillPortion(share))
                 .height(Fill),
-            upright(self.colors()),
             container(self.lab_side())
+                .padding(padding::all(GAP).left(0))
                 .width(Length::FillPortion(100 - share))
                 .height(Fill),
         ]
@@ -415,17 +416,18 @@ impl App {
         };
         match work.stage {
             Stage::Preparing => waiting(w.preparing),
+            // The button is at the right then, where the terminal will be.
+            Stage::Fresh if running => space().into(),
             Stage::Checking => waiting(w.checking),
             Stage::Fresh => {
                 // One button, however far the cluster is. It does what is missing.
                 let (note, ready) = match self.lab_state {
-                    LabState::Running => (w.start_ready, true),
                     LabState::Stopped => (w.start_off, true),
                     LabState::Absent => (w.start_none, true),
                     LabState::Missing if self.installing => return waiting(w.waiting),
                     LabState::Missing => (w.start_missing, true),
                     LabState::Busy(_) => return waiting(w.waiting),
-                    LabState::Unknown | LabState::Leaving | LabState::Going => ("", false),
+                    _ => ("", false),
                 };
                 let start = (on && ready).then_some(Message::Start);
                 row![
@@ -476,9 +478,39 @@ impl App {
 
     // ---- The cluster -----------------------------------------------------------------------
 
+    /// Until a task is prepared there is nothing of it in the cluster. So there is no terminal
+    /// yet, but the button that prepares it.
+    fn not_ready(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let work = self.work.as_ref().filter(|_| self.page == Page::Task)?;
+        if self.lab_state != LabState::Running {
+            return None;
+        }
+        let words = match work.stage {
+            Stage::Working | Stage::Checking => return None,
+            Stage::Preparing => column![strong(w.preparing, 20.0), working(c)],
+            Stage::Fresh => {
+                let on = !self.busy && work.task.needs.is_empty();
+                column![
+                    loud(w.not_ready, 24.0),
+                    text(w.not_ready_why).size(BODY).color(c.soft),
+                    press(c, Look::Primary, w.start, on.then_some(Message::Start)),
+                ]
+            }
+        };
+        let panel = container(words.spacing(20).max_width(400))
+            .center(Fill)
+            .padding(WIDE)
+            .style(theme::inlay(c, c.side));
+        Some(panel.into())
+    }
+
     /// The terminal, or the one place that shows how the cluster comes into being.
     fn lab_side(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
+        if let Some(panel) = self.not_ready() {
+            return panel;
+        }
         if let (LabState::Running, Some(terminal)) = (self.lab_state, &self.terminal) {
             let inside: View<'_> = if terminal.ended {
                 let dark = theme::DARK;
@@ -499,7 +531,7 @@ impl App {
                 .padding(padding::all(ROOM).right(NEAR))
                 .width(Fill)
                 .height(Fill)
-                .style(theme::plain(theme::TERMINAL))
+                .style(theme::inlay(c, theme::TERMINAL))
                 .into();
         }
         let mut words = column![loud(w.lab, 24.0), text(w.lab_text).size(BODY).color(c.soft)]
@@ -537,7 +569,7 @@ impl App {
         container(words)
             .center(Fill)
             .padding(WIDE)
-            .style(theme::plain(c.side))
+            .style(theme::inlay(c, c.side))
             .into()
     }
 

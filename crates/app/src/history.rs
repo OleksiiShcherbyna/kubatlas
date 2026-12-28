@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use iced::widget::{canvas, column, container, row};
+use iced::widget::{canvas, column, container, row, space};
 use iced::{Center, Fill, Length};
 use kubatlas_exam::clock_face;
 
@@ -10,7 +10,7 @@ use crate::app::{App, Message};
 use crate::sitting::NUMBER;
 use crate::smooth::{self, Columns, meter};
 use crate::theme::{BODY, GAP, LARGE, Look, NEAR, ROOM, TITLE};
-use crate::view::{MARGIN, View, loud, page, rule, section, small, strong, tag, text};
+use crate::view::{MARGIN, View, loud, page, section, small, strong, tag, text};
 
 impl App {
     pub fn history(&self) -> View<'_> {
@@ -31,33 +31,30 @@ impl App {
         ]
         .spacing(ROOM);
 
-        let mut exams = column![];
-        let first = self.exams().next().map_or("", |e| e.id.as_str());
-        for exam in self.exams() {
-            let (all, done) = self.standing(&exam.id);
-            let share = done as f32 / all.max(1) as f32;
-            let line = row![
-                strong(&exam.short, BODY).width(64),
-                text(&exam.name)
-                    .size(14.0)
-                    .color(c.soft)
-                    .width(Length::FillPortion(3)),
-                container(meter(share, c.line, c.chart.course, 3.0)).width(Length::FillPortion(2)),
-                small(format!("{done} / {all}"), c.soft)
-                    .width(56)
-                    .align_x(iced::alignment::Horizontal::Right),
-            ]
-            .spacing(ROOM)
-            .align_y(Center);
-            if exam.id != first {
-                exams = exams.push(rule(c));
+        // Every exam with its chart, three in a row.
+        let mut exams = column![].spacing(ROOM);
+        let all: Vec<_> = self.exams().collect();
+        for part in all.chunks(3) {
+            let mut line = row![].spacing(ROOM);
+            for exam in part {
+                let (all, done) = self.standing(&exam.id);
+                let name = row![
+                    strong(&exam.short, BODY).width(Fill),
+                    small(format!("{done} / {all}"), c.soft),
+                ]
+                .align_y(Center);
+                let chart = container(self.chart(exam)).height(128);
+                line = line.push(
+                    smooth::press(c, Look::Quiet, column![chart, name].spacing(NEAR))
+                        .padding(NEAR)
+                        .width(Length::FillPortion(1))
+                        .on_press(Message::Exam(exam.id.clone())),
+                );
             }
-            exams = exams.push(
-                smooth::press(c, Look::Quiet, line)
-                    .padding([11, 0])
-                    .width(Fill)
-                    .on_press(Message::Exam(exam.id.clone())),
-            );
+            for _ in part.len()..3 {
+                line = line.push(space().width(Length::FillPortion(1)));
+            }
+            exams = exams.push(line);
         }
         let content = column![
             loud(w.progress, TITLE),
@@ -66,7 +63,7 @@ impl App {
             section(c, w.topics, self.topic_table()),
             section(c, w.history, self.past_exams()),
         ];
-        page(c, 860.0, content.spacing(MARGIN))
+        page(c, 960.0, content.spacing(MARGIN))
     }
 
     /// The topics of the exam that is chosen, with how much of each is done.

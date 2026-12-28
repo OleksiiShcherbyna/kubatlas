@@ -25,7 +25,7 @@ impl App {
             self.section(w.version, self.version_settings()),
         ]
         .spacing(MARGIN);
-        page(c, 720.0, content)
+        page(c, 760.0, content)
     }
 
     /// A card with one line for each setting.

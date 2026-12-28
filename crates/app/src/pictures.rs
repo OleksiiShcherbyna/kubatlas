@@ -193,6 +193,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
         work.began = None;
         work.tab = Tab::Hints;
         work.hints = 2;
+        page(&mut app, &name("fresh"));
         app.lab_state = LabState::Absent;
         page(&mut app, &name("hints"));
 
@@ -471,6 +472,35 @@ fn one_button_starts_a_task_in_every_state() {
         app.lab_state = state;
         assert!(matches!(click(&app, "Start"), Message::Start), "{state:?}");
     }
+}
+
+/// A command typed before the task is prepared would find nothing in the cluster. So there is no
+/// terminal until then, and nothing that types into it.
+#[test]
+fn there_is_no_terminal_before_the_task_is_prepared() {
+    let mut app = fresh();
+    app.lab_state = LabState::Running;
+    with_terminal(&mut app);
+    drop(app.update(Message::Open("cka-quiet-storefront".into())));
+    app.work.as_mut().expect("just opened").solution_shown = true;
+    drop(app.update(Message::Tab(Tab::Solution)));
+    let types = |app: &App| {
+        let size = Size::new(1400.0, 1500.0);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        for y in (8..1500).step_by(14) {
+            for x in (240..860).step_by(14) {
+                ui.point_at(iced::Point::new(x as f32, y as f32));
+                let _ = ui.simulate(iced_test::simulator::click());
+            }
+        }
+        ui.into_messages().any(|m| matches!(m, Message::Type(_)))
+    };
+    assert!(found(&app, "The task is not set up yet"));
+    assert!(!types(&app));
+    drop(app.update(Message::Prepared("cka-quiet-storefront".into(), Ok(()))));
+    drop(app.update(Message::Tab(Tab::Solution)));
+    assert!(!found(&app, "The task is not set up yet"));
+    assert!(types(&app));
 }
 
 /// When everything has arrived, no page asks for another frame: an open window costs nothing.

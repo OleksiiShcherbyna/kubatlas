@@ -158,7 +158,8 @@ words! {
     lab_going: "being deleted", "видаляється", "удаляется";
     lab_looking: "one moment", "хвилинку", "минутку";
     lab_why: "It turns on by itself when you start a task or an exam. Turn it off when you are done for today: that frees 3 GB of memory. Your progress stays.", "Він вмикається сам, коли ви починаєте завдання чи іспит. Вимкніть його, коли на сьогодні досить: звільниться 3 ГБ пам’яті. Прогрес залишиться.", "Он включается сам, когда вы начинаете задание или экзамен. Выключите его, когда на сегодня хватит: освободится 3 ГБ памяти. Прогресс останется.";
-    start_ready: "The cluster is prepared, then your time begins.", "Спершу підготуємо кластер, потім піде час.", "Сначала подготовим кластер, потом пойдёт время.";
+    not_ready: "The task is not set up yet", "Завдання ще не підготовлене", "Задание ещё не подготовлено";
+    not_ready_why: "Press Start. Kubatlas puts everything the task needs into the cluster, the terminal opens here, and your time begins.", "Натисніть «Почати». Kubatlas створить у кластері все, що потрібно для завдання, тут відкриється термінал і піде час.", "Нажмите «Начать». Kubatlas создаст в кластере всё, что нужно для задания, здесь откроется терминал и пойдёт время.";
     start_off: "The cluster is turned on first, then your time begins.", "Спершу ввімкнемо кластер, потім піде час.", "Сначала включим кластер, потом пойдёт время.";
     start_none: "The cluster is created first. That takes a few minutes, once.", "Спершу створимо кластер. Це кілька хвилин, і лише один раз.", "Сначала создадим кластер. Это несколько минут, и только один раз.";
     start_missing: "Multipass is installed first, the free program the cluster runs in.", "Спершу встановимо Multipass, безплатну програму, у якій працює кластер.", "Сначала установим Multipass, бесплатную программу, в которой работает кластер.";

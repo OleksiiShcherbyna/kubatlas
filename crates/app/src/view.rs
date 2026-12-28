@@ -7,7 +7,7 @@ use iced::widget::{
 use iced::{Center, Color, Element, Fill, Shrink, Size, border, padding};
 use kubatlas_content::{Exam, Language, Level, Place, Task as Exercise};
 
-use crate::app::{App, LabState, Message, Page, Phase};
+use crate::app::{App, LabState, Message, Page, Phase, Stage, Work};
 use crate::chart::Chart;
 use crate::code::Step;
 use crate::icon::{Icon, icon};
@@ -19,6 +19,8 @@ use crate::theme::{
 
 /// The strip at the top by which the window is moved. The buttons of the window lie on it.
 const TOP: f32 = 30.0;
+/// What is left of the window around the sheet with the pages.
+const RIM: f32 = 8.0;
 /// The same during an exam, when it holds the name of it and the state of the cluster.
 const BAR: f32 = 48.0;
 /// How wide the pages at the left are, with their names and without.
@@ -96,12 +98,6 @@ pub fn link<'a>(c: Colors, words: &'a str, message: Message) -> View<'a> {
 /// A thin line across.
 pub fn rule<'a>(c: Colors) -> View<'a> {
     let line = container(space()).width(Fill).height(1);
-    line.style(theme::plain(c.line)).into()
-}
-
-/// A thin line from above to below.
-pub fn upright<'a>(c: Colors) -> View<'a> {
-    let line = container(space()).width(1).height(Fill);
     line.style(theme::plain(c.line)).into()
 }
 
@@ -252,10 +248,12 @@ pub fn scrolling<'a>(c: Colors, content: impl Into<View<'a>>) -> View<'a> {
     .into()
 }
 
-/// The same as a whole page, no wider than is good to read.
+/// The same as a whole page, in the middle and no wider than is good to read.
 pub fn page<'a>(c: Colors, width: f32, content: impl Into<View<'a>>) -> View<'a> {
     let column = container(content).width(Fill).max_width(width);
-    let middle = container(column).padding(padding::horizontal(MARGIN).top(GAP).bottom(MARGIN));
+    let middle = container(column)
+        .padding(padding::horizontal(MARGIN).top(GAP).bottom(MARGIN))
+        .center_x(Fill);
     scrollable(middle)
         .direction(narrow())
         .style(theme::scroll(c))
@@ -366,7 +364,7 @@ impl App {
             _ => SIDE,
         };
         let top = if sitting { BAR } else { TOP };
-        let inside = Size::new(size.width - side, size.height - top);
+        let inside = Size::new(size.width - side - 2.0 * RIM, size.height - top - 2.0 * RIM);
         let page = match self.page {
             Page::Practice => self.practice(inside),
             Page::Task => self.bench(inside),
@@ -397,11 +395,16 @@ impl App {
         }
         let page = arrive(self.arrived(), self.way, c.ground, page);
         let window = window.push(container(page).height(Fill));
+        let sheet = container(container(window).width(Fill).height(Fill).clip(true))
+            .padding(1)
+            .style(theme::sheet(c));
+        let left = if side > 0.0 { 0.0 } else { RIM };
+        let sheet = container(sheet).padding(padding::all(RIM).left(left));
         let mut all = row![];
         if side > 0.0 {
-            all = all.push(self.side(side)).push(upright(c));
+            all = all.push(self.side(side));
         }
-        let window = container(all.push(window)).style(theme::plain(c.ground));
+        let window = container(all.push(sheet)).style(theme::plain(c.side));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking));
         if asking && self.page == Page::Exam {
             stack![window, self.finish_question()].into()
@@ -730,15 +733,15 @@ impl App {
         let c = self.colors();
         let style = markdown::Style {
             font: theme::TEXT,
-            inline_code_font: theme::CODE,
+            inline_code_font: theme::TERM,
             code_block_font: theme::CODE,
+            // Only the letters and their colour: a field behind them makes a text restless.
             inline_code_highlight: markdown::Highlight {
-                // Not green: in an answer that would say it is right.
-                background: c.raised.into(),
-                border: border::rounded(6),
+                background: Color::TRANSPARENT.into(),
+                border: border::rounded(0),
             },
-            inline_code_padding: padding::left(2).right(2),
-            inline_code_color: c.text,
+            inline_code_padding: padding::all(0),
+            inline_code_color: c.accent,
             link_color: c.accent,
         };
         let mut settings = markdown::Settings::with_text_size(BODY + 1.0, style);
@@ -750,7 +753,10 @@ impl App {
     /// The steps of a solution, each on a card of its own with what can be done with it.
     pub fn steps<'a>(&'a self, steps: &'a [Step]) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let there = self.terminal.as_ref().is_some_and(|t| !t.ended);
+        // Before the task is prepared its commands would find nothing in the cluster.
+        let ready = |w: &Work| matches!(w.stage, Stage::Working | Stage::Checking);
+        let there = self.terminal.as_ref().is_some_and(|t| !t.ended)
+            && (self.page != Page::Task || self.work.as_ref().is_some_and(ready));
         let mut list = column![].spacing(GAP);
         for (i, step) in steps.iter().enumerate() {
             let copied = self
@@ -763,36 +769,32 @@ impl App {
                 (Icon::Copy, w.copy)
             };
             let tool = |which, name, message| {
-                let line = row![icon(which, c.soft, 14.0), small(name, c.soft)];
-                smooth::press(c, Look::Quiet, line.spacing(6).align_y(Center))
-                    .padding([5, 10])
-                    .on_press(message)
+                let button = round(c, Look::Quiet, which, Some(message));
+                explained(c, button, name, tooltip::Position::Top)
             };
-            let head = row![
-                disc(
-                    c.hue.wash,
-                    26.0,
-                    strong((i + 1).to_string(), SMALL).color(c.accent)
-                ),
-                text(step.note.as_str()).size(BODY).width(Fill),
-            ]
-            .spacing(GAP)
-            .align_y(Center);
             let mut tools = row![tool(which, name, Message::Copy(step.code.clone()))];
             if there {
                 let into = tool(Icon::Terminal, w.type_in, Message::Type(step.code.clone()));
                 tools = tools.push(into);
             }
+            let head = row![
+                strong((i + 1).to_string(), BODY + 1.0)
+                    .color(c.chart.course)
+                    .width(14),
+                text(step.note.as_str()).size(BODY).width(Fill),
+                tools,
+            ]
+            .spacing(NEAR)
+            .align_y(Center);
             let mut lines = column![];
             for line in &step.lines {
                 lines = lines.push(code_line(c, line));
             }
-            let lines = column![lines, container(tools).align_right(Fill)].spacing(NEAR);
             let code = container(lines)
-                .padding(padding::all(ROOM).bottom(NEAR).right(NEAR))
+                .padding([GAP, ROOM])
                 .width(Fill)
                 .style(theme::field(c.code.back, theme::RADIUS));
-            list = list.push(column![head, code].spacing(NEAR));
+            list = list.push(column![head, code].spacing(TIGHT));
         }
         list.into()
     }

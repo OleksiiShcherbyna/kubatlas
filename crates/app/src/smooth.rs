@@ -380,6 +380,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         let quad = renderer::Quad {
             bounds: layout.bounds(),
             border: edge,
+            // What is to be pressed stands a little above the page.
+            shadow: if self.message.is_some() && matches!(self.look, Look::Primary | Look::Plain) {
+                iced::Shadow {
+                    color: self.colors.shadow.scale_alpha(0.7 * self.seen),
+                    offset: Vector::new(0.0, 1.0),
+                    blur_radius: 2.5,
+                }
+            } else {
+                iced::Shadow::default()
+            },
             ..renderer::Quad::default()
         };
         if paint.back.a > 0.0 || paint.edge.a > 0.0 {

@@ -197,6 +197,11 @@ pub const LOUD: Font = Font {
     ..crate::ONEST
 };
 pub const CODE: Font = crate::MONO;
+/// Code within a sentence.
+pub const TERM: Font = Font {
+    weight: Weight::Semibold,
+    ..crate::MONO
+};
 
 /// Text sizes.
 pub const SMALL: f32 = 13.0;
@@ -205,8 +210,8 @@ pub const LARGE: f32 = 18.0;
 pub const TITLE: f32 = 28.0;
 
 /// The corners of a button and of a card.
-pub const RADIUS: f32 = 6.0;
-pub const CARD: f32 = 6.0;
+pub const RADIUS: f32 = 8.0;
+pub const CARD: f32 = 12.0;
 
 /// Every distance is one of these.
 pub const TIGHT: f32 = 4.0;
@@ -264,6 +269,29 @@ pub fn plain(back: Color) -> impl Fn(&Theme) -> container::Style {
 pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         border: border::rounded(CARD).width(1).color(c.line),
+        ..container::Style::default()
+    }
+}
+
+/// The sheet the pages lie on.
+pub fn sheet(c: Colors) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(c.ground.into()),
+        border: border::rounded(CARD).width(1).color(c.line),
+        shadow: Shadow {
+            color: c.shadow.scale_alpha(0.35),
+            offset: Vector::new(0.0, 1.0),
+            blur_radius: 6.0,
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The terminal, and what stands in its place.
+pub fn inlay(c: Colors, back: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(back.into()),
+        border: border::rounded(CARD - 2.0).width(1).color(c.line),
         ..container::Style::default()
     }
 }
@@ -381,7 +409,7 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
         Look::Answer => (c.ground, c.text, c.line),
         Look::Plain if !on => (c.raised, c.faint, none),
         Look::Plain if near => (c.raised, c.text, c.mark),
-        Look::Plain => (none, c.text, c.mark),
+        Look::Plain => (c.ground, c.text, c.line),
         // The mark of the chosen one is drawn by what holds them all.
         Look::Chosen => (none, c.text, none),
         Look::Word if near => (none, c.text, none),

@@ -165,7 +165,12 @@ fn apart(text: &str) -> String {
                     out.push_str(part);
                 } else {
                     // A line may end between the words of a command, but not within `-n`.
-                    out.push_str(&part.replace('-', &format!("-{JOIN}")));
+                    let mut part = part.replace('-', &format!("-{JOIN}"));
+                    // Nor within a path, unless it is as long as a line.
+                    if part.chars().count() < 40 {
+                        part = part.replace('/', &format!("/{JOIN}"));
+                    }
+                    out.push_str(&part);
                 }
                 if parts.peek().is_some() {
                     if words && part.ends_with(|c: char| c.is_ascii_punctuation()) {

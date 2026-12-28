@@ -91,10 +91,42 @@ pub fn steps(solution: &str) -> Vec<Step> {
             continue;
         }
         raw.push(line);
-        lines.push(read(line, &mut inside));
+        lines.extend(fold(read(line, &mut inside)));
     }
     close(&mut raw, &mut lines);
     all
+}
+
+/// As many letters as a line of a solution has at most, if there is a flag to end it before.
+const WIDE: usize = 58;
+
+/// Goes on in the next line before a flag when a line is long, as one would write it by hand.
+/// Only what is shown changes: what is copied stays one line.
+fn fold(line: Vec<(Kind, String)>) -> Vec<Vec<(Kind, String)>> {
+    let long = |part: &[(Kind, String)]| part.iter().map(|(_, t)| t.chars().count()).sum::<usize>();
+    if long(&line) <= WIDE {
+        return vec![line];
+    }
+    let mut lines = Vec::new();
+    let mut now: Vec<(Kind, String)> = Vec::new();
+    let starts = |i: usize| line[i].0 == Kind::Flag && line[i].1.starts_with("--");
+    for i in 0..line.len() {
+        let next = (i + 1..line.len())
+            .find(|n| starts(*n))
+            .unwrap_or(line.len());
+        let words = now.iter().any(|(_, t)| !t.trim().is_empty());
+        let free = now.last().is_some_and(|(_, t)| t.ends_with(' '));
+        if starts(i) && words && free && long(&now) + long(&line[i..next]) > WIDE {
+            now.push((Kind::Sign, "\\".into()));
+            lines.push(std::mem::replace(
+                &mut now,
+                vec![(Kind::Plain, "    ".into())],
+            ));
+        }
+        now.push(line[i].clone());
+    }
+    lines.push(now);
+    lines
 }
 
 fn push(out: &mut Vec<(Kind, String)>, kind: Kind, text: &str) {
@@ -353,6 +385,22 @@ mod tests {
         assert_eq!(all[1].lines[0][0], (Kind::Command, "kubectl".into()));
     }
 
+    #[test]
+    fn a_long_line_goes_on_before_a_flag() {
+        let code = "kubectl create clusterrolebinding site-tour --clusterrole=site-tour --serviceaccount=a:b";
+        let all = steps(code);
+        let lines = all[0].lines.iter();
+        let lines: Vec<String> = lines
+            .map(|line| line.iter().map(|(_, t)| t.as_str()).collect())
+            .collect();
+        let wanted = [
+            "kubectl create clusterrolebinding site-tour \\",
+            "    --clusterrole=site-tour --serviceaccount=a:b",
+        ];
+        assert_eq!(lines, wanted);
+        assert_eq!(all[0].code, code, "what is copied stays one line");
+    }
+
     /// Whatever a solution looks like: nothing is lost and nothing is added.
     #[test]
     fn every_solution_comes_out_as_it_went_in() {
@@ -363,7 +411,13 @@ mod tests {
                     .iter()
                     .map(|line| line.iter().map(|(_, text)| text.as_str()).collect())
                     .collect();
-                assert_eq!(again.join("\n"), step.code, "{}", task.id);
+                // A long line may go on in the next one.
+                let whole = |code: &str| {
+                    let lines = code.split("\\\n");
+                    lines.map(str::trim_start).collect::<String>()
+                };
+                let again = whole(&again.join("\n"));
+                assert_eq!(again, whole(&step.code), "{}", task.id);
                 assert!(!step.code.contains("\t"), "{}", task.id);
             }
         }
