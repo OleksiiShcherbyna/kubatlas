@@ -92,10 +92,10 @@ spec:
   failurePolicy: Fail
   reinvocationPolicy: Never
   mutations:
-  - patchType: ApplyConfiguration
-    applyConfiguration:
+  - patchType: JSONPatch
+    jsonPatch:
       expression: >-
-        Object{spec: Object.spec{containers: [Object.spec.containers{name: "istio-proxy", image: "busybox:1.37", command: ["sleep", "infinity"]}]}}
+        [JSONPatch{op: "add", path: "/spec/containers/-", value: Object.spec.containers{name: "istio-proxy", image: "busybox:1.37", command: ["sleep", "infinity"]} }]
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
