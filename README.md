@@ -1,29 +1,171 @@
-<div align="center">
+<p align="center">
+  <img src="assets/icon-256.png" width="112" alt="">
+</p>
 
-<img src="assets/icon-256.png" width="128" alt="">
+<h1 align="center">Kubatlas</h1>
 
-# Kubatlas
+<p align="center">
+  <b>Prepare for the Kubernetes exams in a real cluster on your own computer.</b><br>
+  CKA · CKAD · CKS · KCNA · KCSA. For macOS, Windows and Linux. Free and open source.
+</p>
 
-**Prepare for the Kubernetes exams in a real cluster on your own computer.**
+<p align="center">
+  <a href="https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/OleksiiShcherbyna/kubatlas/ci.yml?branch=main&style=flat-square&label=build"></a>
+  <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-2a9d8f?style=flat-square&logo=kubernetes&logoColor=white">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20browser%20inside-e8833a?style=flat-square&logo=rust&logoColor=white">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-3fb87f?style=flat-square"></a>
+</p>
 
-CKA · CKAD · CKS · KCNA · KCSA
+<p align="center">
+  <a href="#install"><img alt="Install on macOS" src="https://img.shields.io/badge/Install-macOS-2a9d8f?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="#install"><img alt="Install on Windows" src="https://img.shields.io/badge/Install-Windows-2a9d8f?style=for-the-badge"></a>
+  <a href="#install"><img alt="Install on Linux" src="https://img.shields.io/badge/Install-Linux-2a9d8f?style=for-the-badge&logo=linux&logoColor=white"></a>
+</p>
 
-[![CI](https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2a9d8f)](LICENSE)
-![Kubernetes 1.37](https://img.shields.io/badge/Kubernetes-1.37-2a9d8f)
-![Written in Rust](https://img.shields.io/badge/written%20in-Rust-2a9d8f)
+<p align="center">
+  <img src="docs/pictures/check.png" width="920" alt="A task with the result of its check on the left and a terminal on the right">
+</p>
 
-English · Українська · Русский
+<p align="center">
+  <a href="#it-looks-at-what-works">Checks</a> ·
+  <a href="#a-cluster-with-one-button">Lab</a> ·
+  <a href="#the-whole-curriculum">Curriculum</a> ·
+  <a href="#hints-one-at-a-time">Hints</a> ·
+  <a href="#a-practice-exam">Exam</a> ·
+  <a href="#questions-that-explain">Questions</a> ·
+  <a href="#in-your-language">Languages</a> ·
+  <a href="#install">Install</a>
+</p>
 
-</div>
+---
 
-![A task with the result of its check on the left and a terminal on the right](docs/pictures/check.png)
+## It looks at what works
 
 A shop is down, and you have a terminal. You find out why, you mend it, and you press **Check**. Kubatlas does not compare your answer with a text. It asks the cluster whether things **work** now, and if they do not, it tells you what it expected, what it found and where to look.
 
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**The result counts**<br>
+The Service has to answer. The network policy has to block. The robot must not be able to read secrets any more.
+
+</td>
+<td width="50%" valign="top">
+
+**Your way is fine**<br>
+`kubectl edit`, a manifest or a patch: whatever leads there is right.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**New every time**<br>
+Names and numbers change with each attempt. You learn the idea, not the answer.
+
+</td>
+<td width="50%" valign="top">
+
+**Nothing to peek at**<br>
+Solutions and checks are never copied to the server you work on.
+
+</td>
+</tr>
+</table>
+
+## A cluster with one button
+
+Press **Create the lab**, and a small Linux server with Kubernetes 1.37 is made on your computer. Break it as much as you like: nothing outside it changes, and Kubatlas never touches a cluster it did not make.
+
+<p align="center">
+  <img src="docs/pictures/lab.png" width="920" alt="The lab is being created">
+</p>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**It works on a train**<br>
+What the lab needs comes along with the installation. After that no internet is needed.
+
+</td>
+<td width="50%" valign="top">
+
+**It cleans up**<br>
+Each task starts in a clean cluster. Switch the lab off when you are done, or delete it in the settings.
+
+</td>
+</tr>
+</table>
+
+## The whole curriculum
+
+Every exam with its official domains and their weights. You see at a glance where you are strong and where there is work left.
+
+<p align="center">
+  <img src="docs/pictures/practice.png" width="920" alt="The five exams and the list of tasks by domain">
+</p>
+
+| | Now | |
+|---|---|---|
+| **Practical tasks** | 34 | 28 count for CKA, 23 for CKAD and 9 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| **Questions** | 127 | 71 for KCNA and 56 for KCSA; some also help with CKA, CKAD and CKS. |
+| **Drafts** | 157 | Being rewritten, in English. Turn them on in the settings. They never come up in an exam. |
+
+## Hints, one at a time
+
+First a question, then a direction, and only at the end nearly the answer. The solution comes with an explanation of why it is right, and with a line on what saves time at the exam.
+
+<p align="center">
+  <img src="docs/pictures/hints.png" width="920" alt="Two hints for a task">
+</p>
+
+## A practice exam
+
+Drawn by the official weights of the domains, against the clock and without hints. Skip a task, flag it, come back to it later.
+
+<p align="center">
+  <img src="docs/pictures/sitting.png" width="920" alt="A practice exam with the time left and the numbers of the tasks">
+</p>
+
+Afterwards you get a score for each domain, and you can open every task and see what was missing.
+
+<p align="center">
+  <img src="docs/pictures/score.png" width="920" alt="The score of a practice exam">
+</p>
+
+## Questions that explain
+
+For KCNA and KCSA there are questions that come up at random, with their answers in another order each time. Right or wrong, you learn why, and a link leads to the documentation. They need no lab at all.
+
+<p align="center">
+  <img src="docs/pictures/question.png" width="920" alt="A question with its explanation">
+</p>
+
+## In your language
+
+English, Ukrainian and Russian, in light and in dark colours. The names of Kubernetes stay as they are, because that is how you will meet them at the exam.
+
+<p align="center">
+  <img src="docs/pictures/light.png" width="920" alt="A task in Ukrainian in light colours">
+</p>
+
+<p align="center">
+  <img src="docs/pictures/russian.png" width="920" alt="A question in Russian">
+</p>
+
+## Make it yours
+
+Language, colours, the size of the text, less motion for those who prefer calm. New versions are installed with one click. There is no account, and your progress stays on your computer.
+
+<p align="center">
+  <img src="docs/pictures/settings.png" width="920" alt="The settings">
+</p>
+
 ## Install
 
-> The first release is on its way. Until it is out, these lines have nothing to fetch: [build it yourself](#how-it-is-built).
+> The first release is on its way. Until it is out, these lines have nothing to fetch: [build it yourself](#build-it-yourself).
 
 One line. No account, no administrator, no browser. The same line brings Kubatlas up to date.
 
@@ -47,38 +189,24 @@ f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/kubatlas/releases
 
 It fetches the program and then everything the lab needs, about 1 GB: Ubuntu, Kubernetes and the images of the tasks. After that you can practise on a train. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
 
-Then open a task and press **Create the lab**. If [Multipass](https://canonical.com/multipass), which runs the Linux server, is not on your computer yet, Kubatlas starts its installer, your system asks for the password once, and the rest happens by itself. The questions for KCNA and KCSA need no lab at all.
+Then open a task and press **Create the lab**. If [Multipass](https://canonical.com/multipass), which runs the Linux server, is not on your computer yet, Kubatlas starts its installer, your system asks for the password once, and the rest happens by itself.
 
 The lab takes 2 processor cores, 3 GB of memory and up to 15 GB of disk space.
 
-## Why Kubatlas
+## Build it yourself
 
-- **A real cluster, one button away.** Kubernetes 1.37 on a small Linux server of its own. Kubatlas never touches a cluster it did not make.
-- **Checks that look at the result.** The Service has to answer. The network policy has to block. The robot must not be able to read secrets any more.
-- **A new task every time.** Names and numbers change with each attempt, and questions come up at random with their answers shuffled. You learn the idea, not the answer.
-- **Hints one at a time.** First a question, then a direction. The solution comes with an explanation of why it is right.
-- **Practice exams.** Drawn by the official weights of the domains, against the clock, without hints, with a score for each domain.
-- **Honest secrets.** Solutions and checks are never copied to the server you work on.
-- **Light on your computer.** One native program written in Rust. It draws only when something moves.
-- **Three languages.** English, Ukrainian and Russian.
+You need [Rust](https://rustup.rs):
 
-| Every domain of the curriculum | A practice exam against the clock |
-|---|---|
-| ![The list of tasks by domain](docs/pictures/practice.png) | ![A practice exam](docs/pictures/sitting.png) |
-| **A score for each domain** | **Light colours** |
-| ![The score of a practice exam](docs/pictures/score.png) | ![A task in Ukrainian in light colours](docs/pictures/light.png) |
-| **Questions with an explanation** | **The lab makes itself** |
-| ![A question in Russian](docs/pictures/question.png) | ![The lab is being created](docs/pictures/lab.png) |
+```sh
+git clone https://github.com/OleksiiShcherbyna/kubatlas
+cd kubatlas
+cargo xtask lab                # everything for the lab, once; you may leave it out
+cargo run --release -p kubatlas
+```
 
-## Tasks
-
-| | Now | |
-|---|---|---|
-| Practical tasks | 27 | 21 count for CKA, 19 for CKAD and 9 for CKS, in three languages. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
-| Questions | 127 | 71 for KCNA and 56 for KCSA; some also help with CKA, CKAD and CKS. Three languages, each with an explanation and a link to read more. |
-| Drafts, being rewritten | 192 | For CKA, CKAD and CKS, in English. Turn them on in the settings. They never come up in an exam. |
-
-## From the command line
+<details>
+<summary><b>From the command line</b></summary>
+<br>
 
 Everything but the window works in a terminal too:
 
@@ -93,7 +221,11 @@ kubatlas down                        # switch the lab off
 kubatlas remove --yes                # delete the lab
 ```
 
-## How it is built
+</details>
+
+<details>
+<summary><b>How it is built</b></summary>
+<br>
 
 | Crate | What it does |
 |---|---|
@@ -110,14 +242,7 @@ kubatlas remove --yes                # delete the lab
 
 The terminal is that of [Tessarum](https://github.com/OleksiiShcherbyna/tessarum).
 
-To build it yourself you need [Rust](https://rustup.rs):
-
-```sh
-git clone https://github.com/OleksiiShcherbyna/kubatlas
-cd kubatlas
-cargo xtask lab                # everything for the lab, once; you may leave it out
-cargo run --release -p kubatlas
-```
+</details>
 
 ## Add a task
 
