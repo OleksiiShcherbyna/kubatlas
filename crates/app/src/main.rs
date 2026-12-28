@@ -68,6 +68,7 @@ fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title("Kubatlas")
         .theme(App::theme)
+        .style(App::style)
         .subscription(App::subscription)
         .scale_factor(App::scale)
         .default_font(FONT)
@@ -77,6 +78,13 @@ fn main() -> iced::Result {
             // macOS takes the icon from the bundle.
             icon: iced::window::icon::from_rgba(ICON.to_vec(), 64, 64).ok(),
             min_size: Some(iced::Size::new(960.0, 620.0)),
+            // The buttons of the window lie on our own bar.
+            #[cfg(target_os = "macos")]
+            platform_specific: iced::window::settings::PlatformSpecific {
+                title_hidden: true,
+                titlebar_transparent: true,
+                fullsize_content_view: true,
+            },
             ..iced::window::Settings::default()
         })
         .run()

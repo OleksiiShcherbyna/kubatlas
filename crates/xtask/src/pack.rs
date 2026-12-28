@@ -54,9 +54,11 @@ fn tar_gz(folder: &Path, to: &Path) -> Outcome {
     Ok(())
 }
 
-/// `Kubatlas.app`, packed for the installer and in a disk image.
-fn mac(root: &Path, dist: &Path, stage: &Path) -> Outcome {
-    let app = stage.join(NAME);
+/// `Kubatlas.app` with its icon, made anew.
+fn bundle(root: &Path, app: &Path) -> Outcome {
+    if app.exists() {
+        fs::remove_dir_all(app)?;
+    }
     let (programs, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
     fs::create_dir_all(&programs)?;
     fs::create_dir_all(&resources)?;
@@ -70,7 +72,27 @@ fn mac(root: &Path, dist: &Path, stage: &Path) -> Outcome {
     fs::write(app.join("Contents/Info.plist"), info_plist())?;
     // Signed for no one: without any signature Apple silicon refuses to start it.
     let path = app.to_string_lossy();
-    call("codesign", &["--force", "--sign", "-", &path])?;
+    call("codesign", &["--force", "--sign", "-", &path])
+}
+
+/// Builds the program and opens it, on a Mac as an application with its icon.
+pub fn open(root: &Path) -> Outcome {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    if !cfg!(target_os = "macos") {
+        return call(&cargo, &["run", "--release", "-p", "kubatlas"]);
+    }
+    call(&cargo, &["build", "--release", "-p", "kubatlas"])?;
+    let app = root.join("dist").join(NAME);
+    bundle(root, &app)?;
+    let path = app.to_string_lossy();
+    println!("{path}");
+    call("open", &["-n", &path])
+}
+
+/// The application, packed for the installer and in a disk image.
+fn mac(root: &Path, dist: &Path, stage: &Path) -> Outcome {
+    let app = stage.join(NAME);
+    bundle(root, &app)?;
     tar_gz(&app, &dist.join(format!("Kubatlas-{}.tar.gz", platform())))?;
     #[cfg(unix)]
     std::os::unix::fs::symlink("/Applications", stage.join("Applications"))?;

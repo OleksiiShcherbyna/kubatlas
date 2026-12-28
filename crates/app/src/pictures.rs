@@ -31,7 +31,12 @@ fn page(app: &mut App, name: &str) {
     app.frame = Instant::now() + Duration::from_secs(5);
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     let path = Path::new(&out).join(name);
-    shoot(app.view(), &app.theme(), Size::new(1360.0, 860.0), &path);
+    shoot(
+        app.view(),
+        &crate::theme::theme(app.dark),
+        Size::new(1360.0, 860.0),
+        &path,
+    );
 }
 
 /// The same page in the smallest window, a middling and a large one.
@@ -40,7 +45,12 @@ fn sizes(app: &mut App, name: &str) {
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     for (width, height) in [(960.0, 620.0), (1080.0, 760.0), (1920.0, 1080.0)] {
         let path = Path::new(&out).join(name.replace(".png", &format!("-{width}.png")));
-        shoot(app.view(), &app.theme(), Size::new(width, height), &path);
+        shoot(
+            app.view(),
+            &crate::theme::theme(app.dark),
+            Size::new(width, height),
+            &path,
+        );
     }
 }
 
@@ -81,22 +91,28 @@ sleep 30"##;
 #[test]
 #[ignore = "writes files; run by hand"]
 fn english() {
-    pictures(Language::English, true);
+    pictures("en", Language::English, true);
+}
+
+#[test]
+#[ignore = "writes files; run by hand"]
+fn english_by_day() {
+    pictures("day", Language::English, false);
 }
 
 #[test]
 #[ignore = "writes files; run by hand"]
 fn ukrainian() {
-    pictures(Language::Ukrainian, false);
+    pictures("uk", Language::Ukrainian, false);
 }
 
 #[test]
 #[ignore = "writes files; run by hand"]
 fn russian() {
-    pictures(Language::Russian, true);
+    pictures("ru", Language::Russian, true);
 }
 
-fn pictures(language: Language, dark: bool) {
+fn pictures(code: &str, language: Language, dark: bool) {
     let library = Library::built_in().expect("tasks");
     let seed = Seed("atlas".into());
     let storefront = library
@@ -105,7 +121,7 @@ fn pictures(language: Language, dark: bool) {
         .clone();
     let mut app = App::with(library);
     {
-        let name = |what: &str| format!("{}-{what}.png", language.code());
+        let name = |what: &str| format!("{code}-{what}.png");
         app.language = language;
         app.dark = dark;
         app.exam = "cka".into();
@@ -163,7 +179,9 @@ fn pictures(language: Language, dark: bool) {
         app.lab_state = LabState::Absent;
 
         app.page = Page::ExamIntro;
+        app.exam = "cks".into();
         page(&mut app, &name("exam"));
+        app.exam = "cka".into();
         app.lab_state = LabState::Running;
         drop(app.update(Message::Begin));
         drop(app.update(Message::ExamReady(Ok(()))));
@@ -197,10 +215,12 @@ fn pictures(language: Language, dark: bool) {
         sizes(&mut app, &name("score"));
         app.page = Page::Progress;
         page(&mut app, &name("progress"));
+        app.exam = "ckad".into();
         app.page = Page::Settings;
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
 
+        app.exam = "kcna".into();
         drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
         drop(app.update(Message::Pick(0)));
         drop(app.update(Message::Answer));
@@ -279,4 +299,84 @@ fn speed() {
     pages(&mut app, "kcna list");
     drop(app.update(Message::Open("cka-quiet-storefront".into())));
     pages(&mut app, "task");
+}
+
+/// The practice page with hands on it: a part is closed and opened, and one level is chosen.
+#[test]
+fn a_part_folds_and_a_level_is_chosen() {
+    crate::load_font();
+    crate::smooth::keep_still(false);
+    let mut app = App::with(Library::built_in().expect("tasks"));
+    app.frame = Instant::now() + Duration::from_secs(5);
+    let size = Size::new(1360.0, 3000.0);
+    let first = "An auditor comes to visit";
+    let part = "Cluster Architecture, Installation & Configuration";
+    let fold = {
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        ui.find(first).expect("it is open at first");
+        ui.click(part).expect("the heading");
+        ui.into_messages().next().expect("a message")
+    };
+    drop(app.update(fold.clone()));
+    {
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        assert!(ui.find(first).is_err(), "it is closed");
+    }
+    drop(app.update(fold));
+    let easy = {
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        ui.find(first).expect("it is open again");
+        ui.click("Easy").expect("the level");
+        ui.into_messages().next().expect("a message")
+    };
+    drop(app.update(easy));
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+    assert!(ui.find(first).is_err(), "this one is not easy");
+}
+
+/// What is under a heading that is closed moves up in many small steps and then stops.
+#[test]
+fn a_list_folds_softly() {
+    use iced::advanced::widget::operation::{self, Operation};
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, mouse, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use iced_test::selector::Selector;
+    crate::load_font();
+    crate::smooth::keep_still(false);
+    let made = iced::Renderer::new(crate::FONT, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let start = Instant::now();
+    let mut cache = Cache::default();
+    let mut places = Vec::new();
+    for ms in (0..400).step_by(16) {
+        let rows = iced::widget::column![iced::widget::space().height(200)];
+        let open = ms == 0;
+        let list =
+            iced::widget::column![crate::smooth::fold(open, rows), crate::view::text("below")];
+        let view: Element<'_, Message> = list.into();
+        let mut ui = UserInterface::build(view, Size::new(300.0, 600.0), cache, &mut renderer);
+        let frame = Event::Window(window::Event::RedrawRequested(
+            start + Duration::from_millis(ms),
+        ));
+        drop(ui.update(
+            &[frame],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        ));
+        let mut find = Selector::find("below");
+        ui.operate(&renderer, &mut operation::black_box(&mut find));
+        let operation::Outcome::Some(Some(found)) = find.finish() else {
+            panic!("the text is gone");
+        };
+        places.push(iced_test::selector::Bounded::bounds(&found).y);
+        cache = ui.into_cache();
+    }
+    assert_eq!(places.first(), Some(&200.0));
+    assert_eq!(places.last(), Some(&0.0));
+    assert!(places.windows(2).all(|two| two[1] <= two[0]), "{places:?}");
+    let between = places.iter().filter(|y| **y > 0.0 && **y < 200.0);
+    assert!(between.count() >= 8, "{places:?}");
 }

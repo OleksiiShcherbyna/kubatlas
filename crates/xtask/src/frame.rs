@@ -15,8 +15,6 @@ const ROOM: u32 = 90;
 const ROUND: f32 = 18.0;
 /// How round the corners of the whole picture are.
 const OUTER: f32 = 44.0;
-/// The bar at the top of the window with its three buttons.
-const BAR: u32 = 44;
 
 type Rgb = [f32; 3];
 
@@ -25,32 +23,17 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// Dusk for dark pages, morning for light ones: a slope of two colours with glows and waves on it.
-fn ground(width: u32, height: u32, dark: bool) -> RgbaImage {
+/// A pastel slope with glows and waves on it.
+fn ground(width: u32, height: u32) -> RgbaImage {
     // From where, to where; the glows: left above, right above, right below, left below.
-    let (from, to, glows): (Rgb, Rgb, [Rgb; 4]) = if dark {
-        (
-            [18.0, 70.0, 96.0],
-            [58.0, 44.0, 122.0],
-            [
-                [64.0, 204.0, 180.0],
-                [70.0, 110.0, 214.0],
-                [214.0, 120.0, 150.0],
-                [22.0, 118.0, 128.0],
-            ],
-        )
-    } else {
-        (
-            [176.0, 228.0, 220.0],
-            [200.0, 206.0, 246.0],
-            [
-                [255.0, 226.0, 178.0],
-                [178.0, 214.0, 250.0],
-                [246.0, 200.0, 216.0],
-                [150.0, 222.0, 208.0],
-            ],
-        )
-    };
+    let from = [196.0, 234.0, 224.0];
+    let to = [214.0, 208.0, 246.0];
+    let glows: [Rgb; 4] = [
+        [253.0, 230.0, 190.0],
+        [186.0, 216.0, 248.0],
+        [248.0, 204.0, 217.0],
+        [168.0, 224.0, 210.0],
+    ];
     let (w, h) = (width as f32, height as f32);
     // Where each wave runs, how high it is and how far it reaches, and how bright it is.
     let waves = [
@@ -92,38 +75,28 @@ fn inside(x: f32, y: f32, w: f32, h: f32, round: f32) -> f32 {
     (0.5 - out).clamp(0.0, 1.0)
 }
 
-/// The page below the bar that every window has.
-fn window(page: &RgbaImage, dark: bool) -> RgbaImage {
-    // The bar takes the colour of the top of the page.
-    let bar = |x: u32| *page.get_pixel(x, 2);
-    let line = if dark { 24.0 } else { -20.0 };
-    let edge = |x: u32| {
-        let [r, g, b, _] = bar(x).0.map(|v| (f32::from(v) + line) as u8);
-        Rgba([r, g, b, 255])
-    };
-    let mut all = RgbaImage::from_fn(page.width(), page.height() + BAR, |x, _| bar(x));
-    imageops::overlay(&mut all, page, 0, i64::from(BAR));
-    for x in 0..all.width() {
-        all.put_pixel(x, BAR - 1, edge(x));
-    }
+/// Puts the three buttons of the window on the empty part of its bar.
+fn window(page: &mut RgbaImage) {
     let buttons: [Rgb; 3] = [
         [255.0, 95.0, 87.0],
         [254.0, 188.0, 46.0],
         [40.0, 200.0, 64.0],
     ];
-    let middle = BAR as f32 / 2.0;
+    // In points of the window.
+    let scale = page.width() as f32 / 1360.0;
     for (i, color) in buttons.into_iter().enumerate() {
-        let center = 28.0 + i as f32 * 28.0;
-        for (x, y) in (0..BAR).flat_map(|y| (0..28).map(move |x| (x, y))) {
-            let x = x + center as u32 - 14;
-            let away = (x as f32 + 0.5 - center).hypot(y as f32 + 0.5 - middle);
-            let under = all.get_pixel(x, y).0;
-            let share = (8.5 - away).clamp(0.0, 1.0);
-            let [r, g, b] = mix([0, 1, 2].map(|i| f32::from(under[i])), color, share);
-            all.put_pixel(x, y, Rgba([r as u8, g as u8, b as u8, 255]));
+        let (x, y) = ((20.0 + i as f32 * 20.0) * scale, 14.0 * scale);
+        let reach = 8.0 * scale;
+        for at_y in (y - reach) as u32..=(y + reach) as u32 {
+            for at_x in (x - reach) as u32..=(x + reach) as u32 {
+                let away = (at_x as f32 + 0.5 - x).hypot(at_y as f32 + 0.5 - y);
+                let point = page.get_pixel_mut(at_x, at_y);
+                let under = [0, 1, 2].map(|i| f32::from(point.0[i]));
+                let [r, g, b] = mix(under, color, 6.0 * scale + 0.5 - away);
+                *point = Rgba([r as u8, g as u8, b as u8, 255]);
+            }
         }
     }
-    all
 }
 
 /// Puts the picture of a page into its frame.
@@ -133,15 +106,14 @@ pub fn make(from: &Path, to: &Path) -> Outcome {
     let dark = page.get_pixel(page.width() / 5, page.height() - 4).0[0] < 128;
     let width = WIDTH - 2 * ROOM;
     let height = page.height() * width / page.width();
-    let page = imageops::resize(&page, width, height, FilterType::Lanczos3);
-    let mut page = window(&page, dark);
-    let height = page.height();
+    let mut page = imageops::resize(&page, width, height, FilterType::Lanczos3);
+    window(&mut page);
     let (w, h) = (width as f32, height as f32);
     let shape = |x: u32, y: u32| inside(x as f32 + 0.5, y as f32 + 0.5, w, h, ROUND);
     for (x, y, point) in page.enumerate_pixels_mut() {
         point.0[3] = (shape(x, y) * 255.0) as u8;
     }
-    let mut picture = ground(WIDTH, height + 2 * ROOM, dark);
+    let mut picture = ground(WIDTH, height + 2 * ROOM);
     // The shadow is soft, so a small one that is blurred and enlarged looks the same.
     let mut shadow = RgbaImage::new(picture.width() / 4, picture.height() / 4);
     let strength = if dark { 150.0 } else { 70.0 };

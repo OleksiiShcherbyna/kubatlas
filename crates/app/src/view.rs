@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use iced::widget::{
-    canvas, column, container, markdown, mouse_area, opaque, responsive, row, rule, scrollable,
-    space, stack, text as fragment, tooltip,
+    canvas, column, container, markdown, mouse_area, opaque, responsive, row, scrollable, space,
+    stack, text as fragment, tooltip,
 };
 use iced::{Center, Color, Element, Fill, Length, Shrink, border, padding};
 use kubatlas_content::{Domain, Exam, ExamKind, Kind, Language, Level, Status, Task as Exercise};
@@ -12,14 +12,24 @@ use kubatlas_exam::{Score, clock_face};
 use kubatlas_grader::{Report, Verdict};
 use kubatlas_lab::Step;
 
-use crate::app::{App, LabState, Message, Page, Phase, Sitting, Stage, Tab, Work};
+use crate::app::{App, Filter, LabState, Message, Page, Phase, Sitting, Stage, Tab, Work};
 use crate::icon::{Icon, icon, popping};
 use crate::logo::Logo;
-use crate::smooth::{self, Ring, arrive, choice, meter};
+use crate::smooth::{self, Comb, Ring, arrive, choice, fold, meter};
 use crate::theme::{
-    self, BODY, Colors, FAR, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE,
+    self, BODY, Colors, FAR, GAP, LARGE, Look, NEAR, RADIUS, ROOM, SMALL, TIGHT, TITLE, WIDE,
 };
 use crate::words;
+
+/// Above what lies on the bar of the window. On macOS the buttons of the window are there; the
+/// pictures are drawn with room for them on every system.
+const TOP: f32 = if cfg!(any(target_os = "macos", test)) {
+    30.0
+} else {
+    8.0
+};
+/// How wide the list of exams is.
+const EXAMS: f32 = 244.0;
 
 pub type View<'a> = Element<'a, Message>;
 
@@ -114,11 +124,11 @@ fn tabs<'a>(
             inside = inside.push(text(name).size(BODY));
         }
         let button = smooth::press(c, look, inside)
-            .padding([6, 14])
+            .padding([7, 15])
             .on_press(message);
         if which.is_some() && narrow && chosen != Some(i) {
             let words = container(small(name, c.text))
-                .padding([5, 10])
+                .padding([6, 11])
                 .style(theme::afloat(c));
             let tip = tooltip(button, words, tooltip::Position::Bottom).gap(NEAR);
             line = line.push(tip);
@@ -165,10 +175,10 @@ fn badge<'a>(words: String, ink: Color, back: Color) -> View<'a> {
     .into()
 }
 
-fn tag<'a>(c: Colors, words: &'a str, tone: Color) -> View<'a> {
+fn tag<'a>(c: Colors, words: impl fragment::IntoFragment<'a>, tone: Color) -> View<'a> {
     container(small(words, tone))
-        .padding([3, 9])
-        .style(theme::tinted(c, tone))
+        .padding([3, 10])
+        .style(theme::field(theme::hue_of(c, tone).wash, 12.0))
         .into()
 }
 
@@ -206,7 +216,13 @@ pub fn page<'a>(c: Colors, width: f32, content: impl Into<View<'a>>) -> View<'a>
 
 impl App {
     pub fn colors(&self) -> Colors {
-        theme::colors(self.dark)
+        theme::colors(self.dark, self.place())
+    }
+
+    /// Which of the exams is chosen.
+    fn place(&self) -> usize {
+        let mut exams = self.curriculum.exams.iter();
+        exams.position(|e| e.id == self.exam).unwrap_or(0)
     }
 
     /// From 0 to 1 while a page is coming.
@@ -231,10 +247,7 @@ impl App {
             Page::Progress => self.history(),
             Page::Settings => self.settings(),
         };
-        let mut window = column![
-            self.header(width),
-            rule::horizontal(1).style(theme::line(c)),
-        ];
+        let mut window = column![self.header(width)];
         if let Some(notice) = &self.notice {
             window = window.push(
                 container(
@@ -247,20 +260,19 @@ impl App {
                     .align_y(Center),
                 )
                 .padding([NEAR, WIDE])
-                .style(theme::tinted(c, c.bad)),
+                .style(theme::plain(theme::hue_of(c, c.bad).wash)),
             );
         }
-        window = window.push(container(arrive(self.arrived(), self.way, c, page)).height(Fill));
+        let page = container(arrive(self.arrived(), self.way, c.ground, page)).height(Fill);
+        // The exams stay where they are while the page beside them changes.
+        window = window.push(if matches!(self.page, Page::Practice | Page::ExamIntro) {
+            View::from(row![self.exams(), page])
+        } else {
+            page.into()
+        });
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking))
             && self.page == Page::Exam;
-        let [slope, glows] = theme::scene(c, 1.0);
-        let ground = |layer: iced::Gradient| {
-            move |_: &iced::Theme| container::Style {
-                background: Some(layer.into()),
-                ..container::Style::default()
-            }
-        };
-        let window = container(container(window).style(ground(glows))).style(ground(slope));
+        let window = container(window).style(theme::plain(c.ground));
         if asking {
             stack![window, self.finish_question()].into()
         } else {
@@ -268,11 +280,12 @@ impl App {
         }
     }
 
+    /// The dark bar: the buttons of the window, where one is, the lab and the language.
     fn header(&self, width: f32) -> View<'_> {
-        let (c, w) = (self.colors(), self.words());
+        let (c, w) = (theme::bar_colors(self.place()), self.words());
         let mut left = row![
-            canvas(Logo { tile: false }).width(28).height(28),
-            strong("Kubatlas", LARGE),
+            canvas(Logo { tile: false }).width(26).height(26),
+            strong("Kubatlas", LARGE).color(c.text),
         ]
         .spacing(GAP)
         .align_y(Center);
@@ -303,23 +316,34 @@ impl App {
             Language::Ukrainian => ("UK", Message::Language(l)),
             Language::Russian => ("RU", Message::Language(l)),
         });
-        container(
-            row![
-                left,
-                space::horizontal(),
-                self.lab_pill(width < 1280.0),
-                segments(c, language, codes),
-            ]
-            .spacing(ROOM)
-            .align_y(Center),
-        )
-        .padding([GAP, WIDE])
-        .style(theme::panel(c))
-        .into()
+        let (sky, other) = if self.dark {
+            (Icon::Sun, false)
+        } else {
+            (Icon::Moon, true)
+        };
+        let day = smooth::press(c, Look::Quiet, icon(sky, c.soft, 18.0))
+            .padding(9)
+            .on_press(Message::Theme(other));
+        let line = row![
+            left,
+            space::horizontal(),
+            self.lab_pill(width < 1280.0),
+            day,
+            segments(c, language, codes),
+        ]
+        .spacing(ROOM)
+        .align_y(Center);
+        let bar = container(line)
+            .padding(padding::horizontal(WIDE).top(TOP).bottom(NEAR))
+            .style(theme::plain(theme::BAR));
+        mouse_area(bar)
+            .on_press(Message::Drag)
+            .on_double_click(Message::Zoom)
+            .into()
     }
 
     fn lab_pill(&self, narrow: bool) -> View<'_> {
-        let (c, w) = (self.colors(), self.words());
+        let (c, w) = (theme::bar_colors(self.place()), self.words());
         let (tone, state) = match self.lab_state {
             LabState::Unknown => (c.faint, "…"),
             LabState::Missing => (c.warn, w.lab_missing),
@@ -351,59 +375,102 @@ impl App {
 
     // ---- Practice --------------------------------------------------------------------------
 
-    fn practice(&self) -> View<'_> {
+    /// The exams, at the left of what belongs to the chosen one.
+    fn exams(&self) -> View<'_> {
         let c = self.colors();
-        let mut cards = row![].spacing(GAP);
-        for exam in &self.curriculum.exams {
-            cards = cards.push(self.exam_card(exam));
+        let mut list = column![].spacing(TIGHT);
+        for (exam, hue) in self.curriculum.exams.iter().zip(c.exams) {
+            list = list.push(self.exam_entry(exam, hue));
         }
-        let here = self.curriculum.exams.iter().position(|e| e.id == self.exam);
-        let mut content = column![choice(c, here, cards).framed()].spacing(WIDE + NEAR);
+        let list = choice(c, Some(self.place()), list).washed();
         // What all this is made for, so that one can see whether it is up to date.
-        let mut about = concat!("Kubatlas ", env!("CARGO_PKG_VERSION")).to_owned();
-        if let Some(exam) = self.current_exam() {
-            content = content.push(self.practice_head(exam));
-            for domain in &exam.domains {
-                content = content.push(self.domain(exam, domain));
-            }
-            if let Some(version) = &exam.kubernetes {
-                about.push_str(&format!(". {} Kubernetes {version}", self.words().made_for));
-            }
-        }
-        page(c, 1080.0, content.push(small(about, c.faint)))
+        let version = concat!("Kubatlas ", env!("CARGO_PKG_VERSION"));
+        let foot = container(small(version, c.faint)).padding([0, 14]);
+        container(column![list, space::vertical(), foot])
+            .padding(padding::all(ROOM).top(WIDE))
+            .width(EXAMS)
+            .height(Fill)
+            .into()
     }
 
     /// One of the exams, with how much of it is done.
-    fn exam_card<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+    fn exam_entry<'a>(&'a self, exam: &'a Exam, hue: theme::Hue) -> View<'a> {
         let c = self.colors();
         let (all, solved) = self.standing(&exam.id);
-        let here = exam.id == self.exam;
-        let share = solved as f32 / all.max(1) as f32;
-        let place = self.curriculum.exams.iter().position(|e| e.id == exam.id);
-        let tone = *place.and_then(|i| c.exams.get(i)).unwrap_or(&c.accent);
         let ring = canvas(Ring {
-            share,
-            back: theme::with_alpha(tone, 0.24),
-            tone,
+            share: solved as f32 / all.max(1) as f32,
+            back: hue.fill.scale_alpha(if self.dark { 0.3 } else { 0.55 }),
+            tone: hue.bar,
+            width: 4.5,
+            core: Color::TRANSPARENT,
         });
-        let percent = small(format!("{:.0}%", share * 100.0), c.soft);
-        let ring = stack![
-            ring.width(48).height(48),
-            container(percent).center(48).padding(0)
-        ];
-        let ink = if here { tone } else { c.text };
+        let here = exam.id == self.exam;
         let words = column![
-            strong(&exam.short, LARGE).color(ink),
+            strong(&exam.short, LARGE).color(if here { hue.ink } else { c.text }),
             small(format!("{solved} / {all}"), c.soft)
         ]
         .spacing(2);
-        let inside = row![ring, words].spacing(GAP).align_y(Center);
-        smooth::press(c, Look::Card, inside)
-            .padding(GAP)
+        let inside = row![ring.width(40).height(40), words]
+            .spacing(14)
+            .align_y(Center);
+        // On the page of the practice exam one chooses for which one.
+        let message = if self.page == Page::ExamIntro {
+            Message::ExamFor(exam.id.clone())
+        } else {
+            Message::Exam(exam.id.clone())
+        };
+        let look = if here { Look::Chosen } else { Look::Quiet };
+        smooth::press(c, look, inside)
+            .padding([GAP, 14.0])
             .radius(theme::ROUND)
             .width(Fill)
-            .on_press(Message::Exam(exam.id.clone()))
+            .on_press(message)
             .into()
+    }
+
+    fn practice(&self) -> View<'_> {
+        let c = self.colors();
+        let Some(exam) = self.current_exam() else {
+            return space().into();
+        };
+        let mut content = column![self.practice_head(exam), self.filters()].spacing(ROOM);
+        for domain in &exam.domains {
+            content = content.push(self.domain(exam, domain));
+        }
+        page(c, 1040.0, content)
+    }
+
+    /// A pastel card with hexagons on it that opens a page.
+    fn banner<'a>(&self, inside: impl Into<View<'a>>) -> View<'a> {
+        let c = self.colors();
+        let comb = canvas(Comb { tone: c.hue.bar }).width(Fill).height(Fill);
+        let inside = container(inside).padding([WIDE, 28.0]).width(Fill);
+        let all = stack![inside].push_under(comb).width(Fill);
+        container(all)
+            .clip(true)
+            .style(theme::field(c.hue.wash, 22.0))
+            .into()
+    }
+
+    /// A ring with the share in its middle.
+    fn dial<'a>(&self, share: f32, shown: String, tone: theme::Hue, side: f32) -> View<'a> {
+        let c = self.colors();
+        let ring = canvas(Ring {
+            share,
+            back: if self.dark {
+                tone.fill.scale_alpha(0.25)
+            } else {
+                c.panel
+            },
+            tone: tone.bar,
+            width: side / 11.0,
+            core: tone.wash,
+        });
+        stack![
+            ring.width(side).height(side),
+            container(strong(shown, side / 4.6).color(tone.ink)).center(side)
+        ]
+        .into()
     }
 
     fn practice_head<'a>(&'a self, exam: &'a Exam) -> View<'a> {
@@ -421,27 +488,40 @@ impl App {
             ExamKind::Tasks => w.random_task,
             ExamKind::Questions => w.random_question,
         };
-        let content = column![
-            row![
-                column![
-                    strong(&exam.name, TITLE),
-                    text(facts).size(BODY).color(c.soft)
-                ]
-                .spacing(TIGHT)
-                .width(Fill),
-                press_with(
-                    c,
-                    Look::Primary,
-                    Icon::Random,
-                    random,
-                    (all > 0).then_some(Message::Random)
-                ),
+        let random = press_with(
+            c,
+            Look::Primary,
+            Icon::Random,
+            random,
+            (all > 0).then_some(Message::Random),
+        );
+        let share = solved as f32 / all.max(1) as f32;
+        let words = column![
+            column![
+                strong(&exam.name, TITLE),
+                text(facts).size(BODY).color(c.soft)
             ]
-            .spacing(ROOM)
-            .align_y(Center),
+            .spacing(6),
+            random
         ]
-        .spacing(ROOM);
-        content.into()
+        .spacing(20)
+        .width(Fill);
+        let dial = self.dial(share, format!("{:.0}%", share * 100.0), c.hue, 104.0);
+        self.banner(row![words, dial].spacing(WIDE).align_y(Center))
+    }
+
+    fn filters(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let all = [
+            (w.all, Filter::All),
+            (w.to_do, Filter::ToDo),
+            (w.easy, Filter::Only(Level::Easy)),
+            (w.medium, Filter::Only(Level::Medium)),
+            (w.hard, Filter::Only(Level::Hard)),
+        ];
+        let here = all.iter().position(|(_, f)| *f == self.filter);
+        let names = all.map(|(name, filter)| (name, Message::Filter(filter)));
+        segments(c, here, names)
     }
 
     fn domain<'a>(&'a self, exam: &'a Exam, domain: &'a Domain) -> View<'a> {
@@ -459,39 +539,46 @@ impl App {
         let (all, solved) = ready.fold((0, 0), |(all, solved), t| {
             (all + 1, solved + usize::from(self.progress.solved(&t.id)))
         });
+        let none = if tasks.is_empty() {
+            w.no_tasks
+        } else {
+            w.nothing_here
+        };
+        tasks.retain(|t| match self.filter {
+            Filter::All => true,
+            Filter::ToDo => !self.progress.solved(&t.id),
+            Filter::Only(level) => t.level == level,
+        });
+        let open = !self.folded.contains(&place);
+        let mark = if open { Icon::Open } else { Icon::Forward };
+        let share = solved as f32 / all.max(1) as f32;
         let head = row![
+            icon(mark, c.faint, 18.0),
             strong(domain.title(self.language), LARGE).width(Fill),
             small(format!("{}% {}", domain.weight, w.of_exam), c.soft),
-            container(meter(
-                solved as f32 / all.max(1) as f32,
-                c.raised,
-                theme::bar(c, c.accent),
-                6.0
-            ))
-            .width(96),
+            container(meter(share, c.raised, c.hue.bar, 6.0)).width(84),
             small(format!("{solved} / {all}"), c.soft)
                 .width(44)
                 .align_x(iced::alignment::Horizontal::Right),
         ]
-        .spacing(ROOM)
+        .spacing(GAP)
         .align_y(Center);
-        let mut rows = column![].spacing(2);
+        let head = smooth::press(c, Look::Quiet, head)
+            .padding([GAP, GAP])
+            .width(Fill)
+            .on_press(Message::Fold(place));
+        let mut rows = column![];
         if tasks.is_empty() {
-            rows = rows
-                .push(container(text(w.no_tasks).size(BODY).color(c.faint)).padding([GAP, GAP]));
+            rows = rows.push(container(text(none).size(BODY).color(c.faint)).padding([GAP, 42.0]));
         }
         for task in tasks {
             rows = rows.push(self.task_row(task));
         }
-        column![
-            head,
-            container(rows)
-                .padding(NEAR)
-                .width(Fill)
-                .style(theme::card(c))
-        ]
-        .spacing(NEAR)
-        .into()
+        container(column![head, fold(open, rows)])
+            .padding(NEAR)
+            .width(Fill)
+            .style(theme::card(c))
+            .into()
     }
 
     fn task_row<'a>(&'a self, task: &'a Exercise) -> View<'a> {
@@ -507,8 +594,8 @@ impl App {
             .map_or(task.title.as_str(), |t| t.title.as_str());
         let tone = match task.level {
             Level::Easy => c.good,
-            Level::Medium => c.soft,
-            Level::Hard => c.warn,
+            Level::Medium => c.warn,
+            Level::Hard => c.bad,
         };
         let right = iced::alignment::Horizontal::Right;
         let mut line = row![mark, text(title).size(BODY).width(Fill)]
@@ -518,10 +605,10 @@ impl App {
             line = line.push(tag(c, w.draft, c.faint));
         }
         line = line
-            .push(small(w.level(task.level), tone).width(64).align_x(right))
+            .push(container(tag(c, w.level(task.level), tone)).center_x(84))
             .push(
                 small(format!("{} {}", task.minutes, w.minutes), c.soft)
-                    .width(52)
+                    .width(48)
                     .align_x(right),
             );
         smooth::press(c, Look::Quiet, line)
@@ -539,11 +626,17 @@ impl App {
         };
         let (c, w) = (self.colors(), self.words());
         let task = &work.task;
+        let tone = match task.level {
+            Level::Easy => c.good,
+            Level::Medium => c.warn,
+            Level::Hard => c.bad,
+        };
         let mut facts = row![
-            small(w.level(task.level), c.soft),
+            tag(c, w.level(task.level), tone),
             small(format!("{} {}", task.minutes, w.minutes), c.soft),
         ]
-        .spacing(GAP);
+        .spacing(GAP)
+        .align_y(Center);
         if let Some((exam, domain, _)) = task.topics.first().and_then(|t| self.curriculum.find(t)) {
             facts = facts.push(small(
                 format!("{}, {}", exam.short, domain.title(self.language)),
@@ -573,12 +666,12 @@ impl App {
             let (all, solved) = self.standing(exam_of(task));
             let share = solved as f32 / all.max(1) as f32;
             top = top
-                .push(container(meter(share, c.raised, theme::bar(c, c.accent), 6.0)).width(160))
+                .push(container(meter(share, c.raised, c.hue.bar, 6.0)).width(160))
                 .push(small(format!("{solved} / {all}"), c.soft));
         }
         left = left
             .push(beside_bar(top))
-            .push(column![strong(&work.reading.title, 22.0), facts].spacing(6));
+            .push(column![strong(&work.reading.title, 22.0), facts].spacing(NEAR));
         if task.kind() == Kind::Task {
             let here = names.iter().position(|(_, tab, _)| *tab == work.tab);
             left = left.push(tabs(
@@ -589,11 +682,7 @@ impl App {
             ));
         }
         if matches!(work.stage, Stage::Preparing | Stage::Checking) {
-            left = left.push(beside_bar(smooth::running(
-                c.raised,
-                theme::bar(c, c.accent),
-                4.0,
-            )));
+            left = left.push(beside_bar(smooth::running(c.raised, c.hue.bar, 4.0)));
         }
         let left = left.push(content).push(self.actions(work));
         match task.kind() {
@@ -688,9 +777,9 @@ impl App {
             let picked = work.picked.contains(&i);
             // After the answer the right ones are shown, and a wrong pick is marked.
             let (look, ink, back) = match work.answered {
-                Some(_) if choice.correct => (Look::Right, c.ground, c.good),
-                Some(_) if picked => (Look::Wrong, c.ground, c.bad),
-                None if picked => (Look::Picked, c.on_accent, c.accent),
+                Some(_) if choice.correct => (Look::Right, c.on_accent, c.signs[0].fill),
+                Some(_) if picked => (Look::Wrong, c.on_accent, c.signs[2].fill),
+                None if picked => (Look::Picked, c.on_accent, c.hue.fill),
                 _ => (Look::Answer, c.soft, c.raised),
             };
             let line = row![
@@ -737,14 +826,14 @@ impl App {
             list = list.push(
                 container(
                     row![
-                        badge((i + 1).to_string(), c.accent, theme::chosen(c)),
+                        badge((i + 1).to_string(), c.accent, c.hue.wash),
                         container(self.prose(hint)).width(Fill)
                     ]
                     .spacing(GAP),
                 )
                 .padding(ROOM)
                 .width(Fill)
-                .style(theme::card(c)),
+                .style(theme::field(c.raised, RADIUS)),
             );
         }
         if all == 0 {
@@ -943,7 +1032,7 @@ impl App {
                 .padding([10, 12])
                 .width(Fill)
                 .height(Fill)
-                .style(theme::sheet(theme::terminal(self.dark), c))
+                .style(theme::sheet(theme::TERMINAL, c))
                 .into();
         }
         let mut words = column![
@@ -962,7 +1051,7 @@ impl App {
             LabState::Missing if self.installing => {
                 words = words
                     .push(text(w.lab_wait).size(BODY).align_x(Center))
-                    .push(smooth::running(c.raised, theme::bar(c, c.accent), 6.0))
+                    .push(smooth::running(c.raised, c.hue.bar, 6.0))
                     .push(press(c, Look::Plain, w.lab_look, Some(Message::LabLook)));
             }
             LabState::Missing => {
@@ -1002,7 +1091,11 @@ impl App {
                 ));
             }
         }
-        container(words).center(Fill).padding(24).into()
+        container(words)
+            .center(Fill)
+            .padding(24)
+            .style(theme::card(c))
+            .into()
     }
 
     /// What the lab takes, and whether anything is left to download.
@@ -1018,13 +1111,7 @@ impl App {
     /// The steps of a lab being made: done, under way, still to come.
     fn lab_steps(&self, now: Step) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let mut list = column![meter(
-            self.lab_share(now),
-            c.raised,
-            theme::bar(c, c.accent),
-            6.0
-        )]
-        .spacing(GAP);
+        let mut list = column![meter(self.lab_share(now), c.raised, c.hue.bar, 6.0)].spacing(GAP);
         for (step, name) in [
             (Step::Machine, w.step_machine),
             (Step::Kubernetes, w.step_kubernetes),
@@ -1053,21 +1140,16 @@ impl App {
 
     fn exam_intro(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let here = self.curriculum.exams.iter().position(|e| e.id == self.exam);
-        // Choosing here must not lead away from this page.
-        let names = self.curriculum.exams.iter();
-        let names = names.map(|e| (e.short.as_str(), Message::ExamFor(e.id.clone())));
-        let kinds = segments(c, here, names);
-        let mut content = column![
-            strong(w.exam, TITLE),
-            text(w.exam_text).size(BODY + 1.0).color(c.soft),
-            kinds,
-        ]
-        .spacing(WIDE);
+        let mut head = column![strong(w.exam, TITLE)].spacing(6);
+        if let Some(exam) = self.current_exam() {
+            head = head.push(text(&exam.name).size(LARGE).color(c.accent));
+        }
+        head = head.push(text(w.exam_text).size(BODY).color(c.soft));
+        let mut content = column![self.banner(container(head).max_width(600))].spacing(ROOM);
         if let (Some(exam), Some((count, minutes))) = (self.current_exam(), self.exam_plan()) {
             content = content.push(self.plan(exam, count, minutes));
         }
-        page(c, 680.0, content)
+        page(c, 1040.0, content)
     }
 
     fn plan<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
@@ -1080,7 +1162,11 @@ impl App {
                 .into();
         }
         let fact = |number: String, name: &'a str| {
-            column![strong(number, TITLE), small(name, c.soft)].spacing(2)
+            let words = column![strong(number, 30.0).color(c.accent), small(name, c.soft)];
+            container(words.spacing(2))
+                .padding([ROOM, 20.0])
+                .width(Fill)
+                .style(theme::field(c.raised, RADIUS))
         };
         let lab = exam.kind == ExamKind::Questions || self.lab_state == LabState::Running;
         let mut plan = column![
@@ -1092,9 +1178,9 @@ impl App {
                 ),
                 fact(format!("{}%", exam.passing), w.needed),
             ]
-            .spacing(48)
+            .spacing(GAP)
         ]
-        .spacing(16);
+        .spacing(20);
         if count < exam.length {
             plan = plan.push(small(w.exam_short, c.soft));
         }
@@ -1137,7 +1223,7 @@ impl App {
             return space().into();
         };
         let wait = |words| {
-            let bar = container(smooth::running(c.raised, theme::bar(c, c.accent), 6.0)).width(260);
+            let bar = container(smooth::running(c.raised, c.hue.bar, 6.0)).width(260);
             container(
                 column![text(words).size(LARGE).color(c.soft), bar]
                     .spacing(ROOM)
@@ -1253,7 +1339,7 @@ impl App {
         let shade = container(opaque(card))
             .center(Fill)
             .style(|_| container::Style {
-                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.5).into()),
+                background: Some(Color::from_rgba8(23, 26, 37, 0.45).into()),
                 ..container::Style::default()
             });
         opaque(mouse_area(shade).on_press(Message::Finish(false)))
@@ -1266,27 +1352,27 @@ impl App {
         } else {
             (w.failed, c.warn)
         };
-        let shown = (f64::from(score.percent) * f64::from(self.arrived())).round();
-        let mut content = column![
-            row![
-                strong(format!("{shown}%"), 52.0).color(tone),
-                column![
-                    strong(words, 22.0),
-                    small(
-                        self.curriculum
-                            .exam(&sitting.exam)
-                            .map_or(String::new(), |e| format!("{}: {}%", w.needed, e.passing)),
-                        c.soft
-                    )
-                ]
-                .spacing(2),
-            ]
-            .spacing(18)
-            .align_y(Center),
+        let hue = theme::hue_of(c, tone);
+        let shown = f32::from(score.percent as u16) * self.arrived();
+        let mark = self.curriculum.exam(&sitting.exam);
+        let mark = mark.map_or(String::new(), |e| format!("{}: {}%", w.needed, e.passing));
+        let head = row![
+            self.dial(shown / 100.0, format!("{shown:.0}%"), hue, 132.0),
+            column![strong(words, 30.0), text(mark).size(BODY).color(c.soft)].spacing(6),
         ]
-        .spacing(22);
-        content = content.push(self.domains(&sitting.exam, &score.domains));
-        let mut tasks = column![].spacing(10);
+        .spacing(WIDE)
+        .align_y(Center);
+        let head = container(head)
+            .padding(WIDE)
+            .width(Fill)
+            .style(theme::field(hue.wash, 22.0));
+        let mut content = column![head].spacing(ROOM);
+        let domains = container(self.domains(&sitting.exam, &score.domains))
+            .padding(WIDE)
+            .width(Fill)
+            .style(theme::card(c));
+        content = content.push(domains);
+        let mut tasks = column![].spacing(GAP);
         for work in &sitting.works {
             let share = work.points().share();
             let tone = if share >= 1.0 {
@@ -1374,32 +1460,26 @@ impl App {
 
     fn history(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let mut lines = column![].spacing(ROOM);
-        for exam in &self.curriculum.exams {
+        let mut tiles = row![].spacing(GAP);
+        for (exam, hue) in self.curriculum.exams.iter().zip(c.exams) {
             let (all, done) = self.standing(&exam.id);
-            if all == 0 {
-                continue;
-            }
-            lines = lines.push(
-                row![
-                    strong(&exam.short, BODY).width(56),
-                    bar(c, done as f32 / all as f32 * self.arrived(), c.accent, 8.0),
-                    small(format!("{done} / {all}"), c.soft)
-                        .width(56)
-                        .align_x(iced::alignment::Horizontal::Right),
-                ]
-                .spacing(ROOM)
-                .align_y(Center),
+            let share = done as f32 / all.max(1) as f32 * self.arrived();
+            let words = column![
+                strong(&exam.short, LARGE).color(hue.ink),
+                small(format!("{done} / {all}"), c.soft)
+            ]
+            .spacing(2)
+            .align_x(Center);
+            let dial = self.dial(share, format!("{:.0}%", share * 100.0), hue, 84.0);
+            let tile = column![dial, words].spacing(GAP).align_x(Center);
+            tiles = tiles.push(
+                container(tile)
+                    .padding([20, 0])
+                    .center_x(Fill)
+                    .style(theme::field(hue.wash, theme::ROUND)),
             );
         }
-        let solved = column![
-            strong(w.tasks_solved, LARGE),
-            container(lines)
-                .padding(WIDE)
-                .width(Fill)
-                .style(theme::card(c))
-        ]
-        .spacing(GAP);
+        let solved = column![strong(w.tasks_solved, LARGE), tiles].spacing(GAP);
         let mut exams = column![strong(w.history, LARGE)].spacing(GAP);
         if self.progress.exams.is_empty() {
             exams = exams.push(text(w.no_history).size(BODY).color(c.soft));
@@ -1428,7 +1508,7 @@ impl App {
             );
         }
         let content = column![strong(w.progress, TITLE), solved, exams].spacing(FAR);
-        page(c, 680.0, content)
+        page(c, 860.0, content)
     }
 }
 

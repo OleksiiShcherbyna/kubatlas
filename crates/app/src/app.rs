@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use iced::widget::markdown;
 use iced::{Animation, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
-    Curriculum, Exam, ExamKind, Kind, Language, Library, Seed, Status, Task as Exercise,
+    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Status, Task as Exercise,
     Translation,
 };
 use kubatlas_exam::{Clock, Points, Score, draw, score};
@@ -288,12 +288,30 @@ pub struct App {
     pub arrival: Animation<bool>,
     /// From where it comes, in points.
     pub way: Vector,
+    pub filter: Filter,
+    /// Parts of exams that are closed.
+    pub folded: BTreeSet<String>,
+}
+
+/// Which tasks of an exam are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    ToDo,
+    Only(Level),
 }
 
 /// What happens.
 #[derive(Debug, Clone)]
 pub enum Message {
     Go(Page),
+    Filter(Filter),
+    /// Opens or closes the part of an exam with this name.
+    Fold(String),
+    /// The window is to follow the pointer.
+    Drag,
+    /// The window is to fill the screen, or no longer.
+    Zoom,
     /// Its tasks are to be shown.
     Exam(String),
     /// A practice exam of this kind is to be prepared.
@@ -495,6 +513,8 @@ impl App {
                 .easing(animation::Easing::EaseOutCubic)
                 .go(true, now),
             way: BELOW,
+            filter: Filter::All,
+            folded: BTreeSet::new(),
         }
     }
 
@@ -502,8 +522,18 @@ impl App {
         words::of(self.language)
     }
 
+    /// The theme of the system's own parts: the bar of the window is dark on light pages too.
     pub fn theme(&self) -> Theme {
-        crate::theme::theme(self.dark)
+        crate::theme::theme(true)
+    }
+
+    /// The ground of the window, and the text that has no colour of its own.
+    pub fn style(&self, _: &Theme) -> iced::theme::Style {
+        let c = self.colors();
+        iced::theme::Style {
+            background_color: c.ground,
+            text_color: c.text,
+        }
     }
 
     /// The exam that is chosen.
@@ -614,6 +644,16 @@ impl App {
                 self.arrive(way);
             }
             Message::ExamFor(id) => self.exam = id,
+            Message::Filter(filter) => self.filter = filter,
+            Message::Fold(part) => {
+                if !self.folded.remove(&part) {
+                    self.folded.insert(part);
+                }
+            }
+            Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
+            Message::Zoom => {
+                return iced::window::oldest().and_then(iced::window::toggle_maximize);
+            }
             Message::Open(id) => {
                 if let Some(task) = self.library.get(&id) {
                     self.work = Some(Work::new(task, &Seed::fresh(), self.language));

@@ -101,17 +101,23 @@ Each task starts in a clean cluster. Switch the lab off when you are done, or de
 
 ## The whole curriculum
 
-Every exam with its official domains and their weights. You see at a glance where you are strong and where there is work left.
+Every exam with its official domains and their weights. Each exam has a colour of its own, so you always know where you are. Close the parts you are done with, or show only what is still to do, or only the hard ones.
 
 <p align="center">
-  <img src="docs/pictures/practice.png" width="920" alt="The five exams and the list of tasks by domain">
+  <img src="docs/pictures/practice.png" width="920" alt="The five exams on the left, and the tasks of the chosen one by domain">
+</p>
+
+At a glance you see how far you are, and how your practice exams went.
+
+<p align="center">
+  <img src="docs/pictures/progress.png" width="920" alt="Five coloured tiles with the progress in each exam">
 </p>
 
 | | Now | |
 |---|---|---|
-| **Practical tasks** | 41 | 34 count for CKA, 29 for CKAD and 11 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
-| **Questions** | 127 | 71 for KCNA and 56 for KCSA; some also help with CKA, CKAD and CKS. |
-| **Drafts** | 139 | Being rewritten, in English. Turn them on in the settings. They never come up in an exam. |
+| **Practical tasks** | 46 | 39 count for CKA, 34 for CKAD and 12 for CKS. Every build solves them on a live cluster: the checks must fail before the solution and pass after it. |
+| **Questions** | 143 | 74 for KCNA and 69 for KCSA; some also help with CKA, CKAD and CKS. |
+| **Drafts** | 74 | Being rewritten, in English. Turn them on in the settings. They never come up in an exam. |
 
 ## Hints, one at a time
 
@@ -148,11 +154,11 @@ For KCNA and KCSA there are questions that come up at random, with their answers
 English, Ukrainian and Russian, in light and in dark colours. The names of Kubernetes stay as they are, because that is how you will meet them at the exam.
 
 <p align="center">
-  <img src="docs/pictures/light.png" width="920" alt="A task in Ukrainian in light colours">
+  <img src="docs/pictures/light.png" width="920" alt="A task in Ukrainian">
 </p>
 
 <p align="center">
-  <img src="docs/pictures/russian.png" width="920" alt="A question in Russian">
+  <img src="docs/pictures/russian.png" width="920" alt="A question in Russian, in dark colours">
 </p>
 
 ## Make it yours
@@ -162,6 +168,10 @@ Language, colours, the size of the text, less motion for those who prefer calm. 
 <p align="center">
   <img src="docs/pictures/settings.png" width="920" alt="The settings">
 </p>
+
+## Small and quick
+
+About 11 MB on the disk and a 7 MB download, written in Rust with no browser inside. It draws only while something moves, so an open window costs next to nothing.
 
 ## Install
 
@@ -201,8 +211,10 @@ You need [Rust](https://rustup.rs):
 git clone https://github.com/OleksiiShcherbyna/kubatlas
 cd kubatlas
 cargo xtask lab                # everything for the lab, once; you may leave it out
-cargo run --release -p kubatlas
+cargo xtask app
 ```
+
+The last line builds the program and opens it. On a Mac it is `dist/Kubatlas.app`, with its icon: drag it to your applications if you want to keep it.
 
 <details>
 <summary><b>From the command line</b></summary>

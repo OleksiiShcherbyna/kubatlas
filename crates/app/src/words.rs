@@ -21,6 +21,9 @@ words! {
     night: "Dark", "Темна", "Тёмная";
     minutes: "min", "хв", "мин";
     solved: "solved", "розв’язано", "решено";
+    all: "All", "Усі", "Все";
+    to_do: "To do", "Ще не розв’язані", "Ещё не решённые";
+    nothing_here: "Nothing of this kind here.", "Таких тут немає.", "Таких здесь нет.";
     easy: "Easy", "Легке", "Лёгкое";
     medium: "Medium", "Середнє", "Среднее";
     hard: "Hard", "Складне", "Сложное";
@@ -121,7 +124,6 @@ words! {
     random_task: "Random task", "Випадкове завдання", "Случайное задание";
     random_question: "Random question", "Випадкове питання", "Случайный вопрос";
     keys: "Keys: 1 to 9 pick an answer, Enter confirms", "Клавіші: від 1 до 9 обирають відповідь, Enter підтверджує", "Клавиши: от 1 до 9 выбирают ответ, Enter подтверждает";
-    made_for: "Tasks for the exam on", "Завдання до іспиту на", "Задания к экзамену на";
     settings: "Settings", "Налаштування", "Настройки";
     look: "Appearance", "Вигляд", "Вид";
     colours: "Colours", "Кольори", "Цвета";

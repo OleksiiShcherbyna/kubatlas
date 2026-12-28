@@ -38,6 +38,9 @@ pub enum Icon {
     Start,
     Check,
     Power,
+    Open,
+    Sun,
+    Moon,
 }
 
 impl Icon {
@@ -66,6 +69,9 @@ impl Icon {
             Self::Start => include_bytes!("../assets/icons/play.svg"),
             Self::Check => include_bytes!("../assets/icons/check.svg"),
             Self::Power => include_bytes!("../assets/icons/power.svg"),
+            Self::Open => include_bytes!("../assets/icons/chevron-down.svg"),
+            Self::Sun => include_bytes!("../assets/icons/sun.svg"),
+            Self::Moon => include_bytes!("../assets/icons/moon.svg"),
         }
     }
 }
@@ -90,7 +96,7 @@ impl Icon {
     /// How long its movement takes.
     fn time(self) -> Duration {
         Duration::from_millis(match self {
-            Self::Settings | Self::Again | Self::Exam | Self::Flag => 700,
+            Self::Settings | Self::Sun | Self::Moon | Self::Again | Self::Exam | Self::Flag => 700,
             _ => 450,
         })
     }
@@ -103,9 +109,9 @@ impl Icon {
         let swing = |times: f32| (t * times * TAU).sin() * (1.0 - t);
         let turned = 1.0 - (1.0 - t).powi(3);
         let (turn, shift, scale) = match self {
-            Self::Settings => (turned, (0.0, 0.0), 1.0),
+            Self::Settings | Self::Sun => (turned, (0.0, 0.0), 1.0),
             Self::Again => (-turned, (0.0, 0.0), 1.0),
-            Self::Exam => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
+            Self::Exam | Self::Moon => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
             Self::Flag => (swing(2.0) * 0.05, (0.0, 0.0), 1.0),
             Self::Practice => (-away * 0.07, (0.0, -away * 0.16), 1.0),
             Self::Progress | Self::Lab => (0.0, (0.0, -away * 0.18), 1.0),
@@ -114,6 +120,7 @@ impl Icon {
             Self::Forward | Self::Next | Self::Start => (0.0, (away * 0.25, 0.0), 1.0),
             Self::Link => (0.0, (away * 0.15, -away * 0.15), 1.0),
             Self::Wrong => (0.0, (swing(2.5) * 0.18, 0.0), 1.0),
+            Self::Open => (0.0, (0.0, away * 0.2), 1.0),
             Self::Hint => (swing(1.5) * 0.03, (0.0, 0.0), 1.0 + away * 0.25),
             Self::Right | Self::Check | Self::Result | Self::Begun => {
                 (0.0, (0.0, 0.0), 1.0 + away * 0.18)

@@ -19,6 +19,8 @@ use crate::theme::{self, Colors, Look, Paint};
 
 /// How long a colour or a mark is on its way.
 const QUICK: Duration = Duration::from_millis(170);
+/// How long something folds.
+const FOLDING: Duration = Duration::from_millis(240);
 /// How long a bar grows.
 const CALM: Duration = Duration::from_millis(550);
 
@@ -81,6 +83,7 @@ impl Between for Paint {
             back: self.back.between(to.back, t),
             text: self.text.between(to.text, t),
             edge: self.edge.between(to.edge, t),
+            rise: mix(self.rise, to.rise, t),
         }
     }
 }
@@ -160,18 +163,28 @@ fn fill(renderer: &mut Renderer, bounds: Rectangle, back: Color, edge: Border) {
     }
 }
 
-/// Draws what lies behind the whole window.
-fn scene(renderer: &mut Renderer, bounds: Rectangle, colors: Colors, alpha: f32) {
-    for layer in theme::scene(colors, alpha) {
-        let quad = renderer::Quad {
-            bounds,
-            ..renderer::Quad::default()
-        };
-        renderer.fill_quad(quad, Background::Gradient(layer));
+/// The same with a shadow under it, `rise` high.
+fn lifted(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    back: Color,
+    edge: Border,
+    colors: Colors,
+    rise: f32,
+) {
+    if rise <= 0.0 {
+        return fill(renderer, bounds, back, edge);
     }
+    let quad = renderer::Quad {
+        bounds,
+        border: edge,
+        shadow: theme::shadow(colors, rise),
+        ..renderer::Quad::default()
+    };
+    renderer.fill_quad(quad, Background::Color(back));
 }
 
-/// A button whose colours flow from one state to the next.
+/// A button whose colours flow from one state to the next, and that comes up to the pointer.
 pub struct Press<'a, Message> {
     content: Element<'a, Message>,
     colors: Colors,
@@ -364,24 +377,35 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         let paint = state.paint.get(self.paint(state));
         let edge = Border {
             color: paint.edge,
-            width: 1.0,
+            // An edge that is not seen would still leave a pale line in the shadow.
+            width: if paint.edge.a > 0.0 { 1.0 } else { 0.0 },
             radius: border::radius(self.radius),
         };
-        fill(renderer, layout.bounds(), paint.back, edge);
-        if let Some(inner) = layout.children().next() {
-            let style = renderer::Style {
-                text_color: paint.text,
-            };
-            let content = self.content.as_widget();
-            content.draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                &style,
-                inner,
-                cursor,
-                viewport,
-            );
+        let inside = |renderer: &mut Renderer| {
+            let bounds = layout.bounds();
+            lifted(renderer, bounds, paint.back, edge, self.colors, paint.rise);
+            if let Some(inner) = layout.children().next() {
+                let style = renderer::Style {
+                    text_color: paint.text,
+                };
+                let content = self.content.as_widget();
+                content.draw(
+                    &tree.children[0],
+                    renderer,
+                    theme,
+                    &style,
+                    inner,
+                    cursor,
+                    viewport,
+                );
+            }
+        };
+        // Level at rest, up under the pointer, down when pressed.
+        let up = paint.rise * (paint.rise - 1.0);
+        if up == 0.0 {
+            inside(renderer);
+        } else {
+            renderer.with_translation(Vector::new(0.0, -up), inside);
         }
     }
 
@@ -412,7 +436,7 @@ pub struct Choice<'a, Message> {
     content: Element<'a, Message>,
     colors: Colors,
     chosen: Option<usize>,
-    framed: bool,
+    washed: bool,
 }
 
 /// `content` is the row or the column itself: its children are what can be chosen.
@@ -425,14 +449,14 @@ pub fn choice<'a, Message>(
         content: content.into(),
         colors,
         chosen,
-        framed: false,
+        washed: false,
     }
 }
 
 impl<Message> Choice<'_, Message> {
-    /// A frame around the chosen one instead of a ground behind it.
-    pub fn framed(mut self) -> Self {
-        self.framed = true;
+    /// A wash of the accent behind the chosen one instead of a small card.
+    pub fn washed(mut self) -> Self {
+        self.washed = true;
         self
     }
 
@@ -536,9 +560,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
             let corner = layout.bounds().position();
             glide.get(place) + Vector::new(corner.x, corner.y)
         });
-        if let (Some(place), false) = (place, self.framed) {
-            let back = theme::chosen(self.colors);
-            fill(renderer, place, back, border::rounded(theme::RADIUS));
+        let c = self.colors;
+        match place {
+            Some(place) if self.washed => {
+                fill(renderer, place, c.hue.wash, border::rounded(theme::ROUND));
+            }
+            Some(place) => {
+                let round = border::rounded(theme::RADIUS);
+                lifted(renderer, place, c.thumb, round, c, 0.6);
+            }
+            None => {}
         }
         let content = self.content.as_widget();
         content.draw(
@@ -550,15 +581,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
             cursor,
             viewport,
         );
-        if let (Some(place), true) = (place, self.framed) {
-            let edge = border::rounded(theme::ROUND)
-                .width(2)
-                .color(self.colors.accent);
-            // In a layer of its own, for it lies over the cards.
-            renderer.with_layer(*viewport, |renderer| {
-                fill(renderer, place, Color::TRANSPARENT, edge);
-            });
-        }
     }
 
     fn mouse_interaction(
@@ -585,6 +607,10 @@ pub struct Ring {
     pub share: f32,
     pub back: Color,
     pub tone: Color,
+    /// Of its line.
+    pub width: f32,
+    /// What fills it.
+    pub core: Color,
 }
 
 #[derive(Default)]
@@ -636,15 +662,19 @@ impl<Message> canvas::Program<Message> for Ring {
     ) -> Vec<canvas::Geometry> {
         let mut drawing = canvas::Frame::new(renderer, bounds.size());
         let center = drawing.center();
-        let radius = bounds.width.min(bounds.height) / 2.0 - 3.0;
+        let radius = bounds.width.min(bounds.height) / 2.0 - self.width / 2.0 - 1.0;
         let line = |color| canvas::Stroke {
             style: canvas::Style::Solid(color),
-            width: 4.0,
+            width: self.width,
             line_cap: canvas::LineCap::Round,
             line_join: canvas::LineJoin::Round,
             ..canvas::Stroke::default()
         };
-        drawing.stroke(&Self::outline(1.0, center, radius), line(self.back));
+        let whole = Self::outline(1.0, center, radius);
+        if self.core.a > 0.0 {
+            drawing.fill(&whole, self.core);
+        }
+        drawing.stroke(&whole, line(self.back));
         let share = state.0.get(self.share);
         if share > 0.0 {
             drawing.stroke(&Self::outline(share, center, radius), line(self.tone));
@@ -777,25 +807,240 @@ impl<'a, Message: 'a> From<Meter> for Element<'a, Message> {
     }
 }
 
+/// Something under a heading that opens and closes.
+pub struct Fold<'a, Message> {
+    content: Element<'a, Message>,
+    open: bool,
+}
+
+pub fn fold<'a, Message>(
+    open: bool,
+    content: impl Into<Element<'a, Message>>,
+) -> Fold<'a, Message> {
+    Fold {
+        content: content.into(),
+        open,
+    }
+}
+
+impl<Message> Fold<'_, Message> {
+    fn aim(&self) -> f32 {
+        f32::from(u8::from(self.open))
+    }
+}
+
+/// What is folded away is not under the pointer either.
+fn within(cursor: mouse::Cursor, bounds: Rectangle) -> mouse::Cursor {
+    if cursor.is_over(bounds) {
+        cursor
+    } else {
+        mouse::Cursor::Unavailable
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Glide<f32>>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Glide::<f32>::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(self.content.as_widget().size().width, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let t = tree.state.downcast_ref::<Glide<f32>>().get(self.aim());
+        let content = self.content.as_widget_mut();
+        let inside = content.layout(&mut tree.children[0], renderer, limits);
+        let size = inside.size();
+        layout::Node::with_children(Size::new(size.width, size.height * t), vec![inside])
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let (true, Some(inner)) = (self.open, layout.children().next()) {
+            let content = self.content.as_widget_mut();
+            content.operate(&mut tree.children[0], inner, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let glide = tree.state.downcast_mut::<Glide<f32>>();
+        if let Some(at) = frame(event) {
+            let before = glide.get(self.aim());
+            if glide.step(self.aim(), at, FOLDING) {
+                shell.request_redraw();
+            }
+            if glide.get(before) != before {
+                shell.invalidate_layout();
+            }
+        }
+        if let (true, Some(inner)) = (glide.get(self.aim()) > 0.0, layout.children().next()) {
+            let content = self.content.as_widget_mut();
+            content.update(
+                &mut tree.children[0],
+                event,
+                inner,
+                within(cursor, layout.bounds()),
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let t = tree.state.downcast_ref::<Glide<f32>>().get(self.aim());
+        let bounds = layout.bounds();
+        let (Some(inner), Some(seen)) = (layout.children().next(), bounds.intersection(viewport))
+        else {
+            return;
+        };
+        let content = self.content.as_widget();
+        let cursor = within(cursor, bounds);
+        let inside = |renderer: &mut Renderer| {
+            content.draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                inner,
+                cursor,
+                &seen,
+            );
+        };
+        if t >= 1.0 {
+            inside(renderer);
+        } else if t > 0.0 {
+            renderer.with_layer(seen, inside);
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let Some(inner) = layout.children().next() else {
+            return mouse::Interaction::default();
+        };
+        let cursor = within(cursor, layout.bounds());
+        let content = self.content.as_widget();
+        content.mouse_interaction(&tree.children[0], inner, cursor, viewport, renderer)
+    }
+}
+
+impl<'a, Message: 'a> From<Fold<'a, Message>> for Element<'a, Message> {
+    fn from(fold: Fold<'a, Message>) -> Self {
+        Self::new(fold)
+    }
+}
+
+/// Hexagons that come out of the right side of a card and get lost to the left.
+pub struct Comb {
+    pub tone: Color,
+}
+
+impl<Message> canvas::Program<Message> for Comb {
+    type State = ();
+
+    fn draw(
+        &self,
+        (): &(),
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut drawing = canvas::Frame::new(renderer, bounds.size());
+        let radius = 34.0;
+        let (step, down) = (radius * 3.0_f32.sqrt(), radius * 1.5);
+        for line in 0..=(bounds.height / down) as usize + 1 {
+            let shift = if line % 2 == 0 { 0.0 } else { step / 2.0 };
+            for nth in 0..8 {
+                let x = bounds.width - nth as f32 * step - shift;
+                let near = 1.0 - (bounds.width - x) / (8.5 * step);
+                let center = Point::new(x, line as f32 * down);
+                // The corners of the card are round, and nothing may stick out of them.
+                let level = center.y > radius && center.y < bounds.height - radius;
+                if !level && x > bounds.width - radius {
+                    continue;
+                }
+                let edge = canvas::Stroke {
+                    style: canvas::Style::Solid(theme::with_alpha(self.tone, near * near * 0.34)),
+                    width: 1.5,
+                    ..canvas::Stroke::default()
+                };
+                drawing.stroke(&Ring::outline(1.0, center, radius - 3.0), edge);
+            }
+        }
+        vec![drawing.into_geometry()]
+    }
+}
+
 /// A page that glides into its place out of the colour of the ground, from where `way` says. Nothing is laid out anew.
 pub struct Arrive<'a, Message> {
     content: Element<'a, Message>,
     t: f32,
     way: Vector,
-    colors: Colors,
+    ground: Color,
 }
 
 pub fn arrive<'a, Message>(
     t: f32,
     way: Vector,
-    colors: Colors,
+    ground: Color,
     content: impl Into<Element<'a, Message>>,
 ) -> Arrive<'a, Message> {
     Arrive {
         content: content.into(),
         t,
         way,
-        colors,
+        ground,
     }
 }
 
@@ -879,10 +1124,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Arrive<'_, Message> {
                 content.draw(tree, renderer, theme, style, layout, cursor, viewport);
             });
         });
-        // The scene once more, as if the page came out of it. It reaches over the whole window, and
-        // only the part behind the page is seen.
         renderer.with_layer(bounds, |renderer| {
-            scene(renderer, *viewport, self.colors, (1.0 - self.t) * 0.9);
+            let veil = theme::with_alpha(self.ground, (1.0 - self.t) * 0.9);
+            fill(renderer, bounds, veil, Border::default());
         });
     }
 
