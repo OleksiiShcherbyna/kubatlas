@@ -1,0 +1,165 @@
+id = "ckad-kitchen-behind-glass"
+title = "The kitchen behind glass"
+topics = [
+  "ckad/application-environment-configuration-and-security/understand-application-security",
+  "cks/minimize-microservice-vulnerabilities/use-appropriate-pod-security-standards",
+  "cks/monitoring-logging-and-runtime-security/ensure-immutability-of-containers-at-runtime",
+]
+level = "hard"
+minutes = 9
+question = '''
+From today the namespace `{{ns}}` is open to inspection: everything in it must follow the strictest Pod Security Standard. The Deployment `{{app}}` is far from it. It runs as root and with full privileges, and all it does is write the time to `/tmp/stamp`.
+
+1. Label the namespace so that pods which break the standard `restricted` are **refused**.
+2. Change the Deployment so that it runs under this rule. The user must be `{{uid}}`, and the root file system of the container must be read-only.
+3. The program must go on writing to `/tmp`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sh, -c, "while true; do date > /tmp/stamp; sleep 2; done"]
+        securityContext: {privileged: true}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+# What would the rule say? The server answers without changing anything.
+kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=restricted
+kubectl label --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=restricted
+
+# In an editor: kubectl -n {{ns}} edit deployment {{app}}
+kubectl -n {{ns}} patch deployment {{app}} --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/securityContext", "value": {
+    "runAsNonRoot": true, "runAsUser": {{uid}},
+    "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true,
+    "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"}}},
+  {"op": "add", "path": "/spec/template/spec/volumes", "value": [{"name": "tmp", "emptyDir": {}}]},
+  {"op": "add", "path": "/spec/template/spec/containers/0/volumeMounts", "value": [{"name": "tmp", "mountPath": "/tmp"}]}
+]'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+Pod Security Admission reads labels of the namespace. `enforce` refuses pods, `warn` and `audit` only speak up. It looks at **pods**, not at Deployments. That is why a Deployment that breaks the rule is accepted, and then no pod appears. The reason is in the events of the ReplicaSet.
+
+`restricted` asks for four things: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` and a seccomp profile. A read-only root file system is not among them, but it is a good habit: whoever breaks in cannot leave anything behind. Give the program an `emptyDir` where it really has to write.
+
+**At the exam:** a refused pod lists everything it lacks in one message. Read it and work through the list.
+'''
+hints = [
+  "The label begins with `pod-security.kubernetes.io/`. The part after the slash decides whether pods are refused or only a warning is shown.",
+  "If no new pod appears, `kubectl -n {{ns}} describe replicaset` tells what the standard still misses.",
+  "With a read-only root file system the program needs a volume at `/tmp`. An `emptyDir` is enough.",
+]
+
+[params]
+ns = { choice = ["kitchen", "bakehouse", "dairy"] }
+app = { choice = ["oven", "mixer", "scales"] }
+uid = { choice = ["10001", "20001", "30001"] }
+
+[[check]]
+name = "Pods that break the standard are refused"
+points = 2
+why = "The namespace needs the label `pod-security.kubernetes.io/enforce=restricted`. With `warn` or `audit` such pods still get in."
+kind = "script"
+run = "kubectl -n {{ns}} run trial --image=busybox:1.37 --privileged --dry-run=server 2>&1 || true"
+contains = ["violates PodSecurity", "restricted"]
+
+[[check]]
+name = "The program runs as the right user and writes"
+points = 3
+why = "A pod must be running with the user `{{uid}}` and be able to write `/tmp/stamp`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1 || { echo "not ready"; exit; }
+kubectl -n {{ns}} exec deployment/{{app}} -- sh -c 'id -u; test -s /tmp/stamp && echo writes || echo "no stamp"'
+'''
+equals = "{{uid}}\nwrites"
+
+[[check]]
+name = "The root file system is locked"
+points = 2
+why = "`readOnlyRootFilesystem: true` belongs into the `securityContext` of the container, not of the pod."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}"
+equals = "true"
+
+[[doc]]
+label = "Pod Security Standards"
+url = "https://kubernetes.io/docs/concepts/security/pod-security-standards/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q01"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Кухня за стеклом"
+question = '''
+С сегодняшнего дня пространство имён `{{ns}}` открыто для проверок: всё в нём должно отвечать самому строгому стандарту безопасности подов. Deployment `{{app}}` далёк от этого. Он работает от имени root с полными привилегиями, а делает всего одно: записывает время в `/tmp/stamp`.
+
+1. Поставьте на пространство имён метку, чтобы поды, которые нарушают стандарт `restricted`, **не принимались**.
+2. Измените Deployment так, чтобы он работал при этом правиле. Пользователь должен быть `{{uid}}`, а корневая файловая система контейнера должна быть доступна только для чтения.
+3. Программа должна по-прежнему писать в `/tmp`.
+'''
+explanation = '''
+Pod Security Admission читает метки пространства имён. `enforce` не пускает поды, `warn` и `audit` только сообщают о нарушении. Проверяются именно **поды**, а не Deployment. Поэтому Deployment с нарушениями будет принят, но ни одного пода не появится. Причина записана в событиях ReplicaSet.
+
+`restricted` требует четыре вещи: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` и профиль seccomp. Корневой системы только для чтения среди них нет, но это хорошая привычка: взломщик ничего не сможет после себя оставить. Там, где программе правда нужно писать, дайте ей `emptyDir`.
+
+**На экзамене:** отказ перечисляет всё, чего поду не хватает, одним сообщением. Прочитайте его и пройдите по списку.
+'''
+hints = [
+  "Метка начинается с `pod-security.kubernetes.io/`. Часть после косой черты решает, отказывать подам или только предупреждать.",
+  "Если новый под не появляется, `kubectl -n {{ns}} describe replicaset` подскажет, чего ещё требует стандарт.",
+  "Когда корневая система только для чтения, программе нужен том в `/tmp`. Достаточно `emptyDir`.",
+]
+checks = [
+  ["Поды с нарушениями не принимаются", "Пространству имён нужна метка `pod-security.kubernetes.io/enforce=restricted`. С `warn` или `audit` такие поды всё равно проходят."],
+  ["Программа работает от нужного пользователя и пишет", "Должен работать под с пользователем `{{uid}}`, которому удаётся записать `/tmp/stamp`."],
+  ["Корневая система закрыта для записи", "`readOnlyRootFilesystem: true` указывают в `securityContext` контейнера, а не пода."],
+]
+
+[translation.uk]
+title = "Кухня за склом"
+question = '''
+Відсьогодні простір імен `{{ns}}` відкритий для перевірок: усе в ньому має відповідати найсуворішому стандартові безпеки подів. Deployment `{{app}}` далекий від цього. Він працює від імені root із повними привілеями, а робить лише одне: записує час у `/tmp/stamp`.
+
+1. Поставте на простір імен мітку, щоб поди, які порушують стандарт `restricted`, **не приймалися**.
+2. Змініть Deployment так, щоб він працював за цього правила. Користувач має бути `{{uid}}`, а коренева файлова система контейнера має бути доступна лише для читання.
+3. Програма має й далі писати в `/tmp`.
+'''
+explanation = '''
+Pod Security Admission читає мітки простору імен. `enforce` не пускає поди, `warn` і `audit` лише повідомляють про порушення. Перевіряються саме **поди**, а не Deployment. Тому Deployment із порушеннями буде прийнято, але жодного пода не з’явиться. Причину записано в подіях ReplicaSet.
+
+`restricted` вимагає чотири речі: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` і профіль seccomp. Кореневої системи лише для читання серед них немає, але це добра звичка: зламник нічого не зможе по собі лишити. Там, де програмі справді треба писати, дайте їй `emptyDir`.
+
+**На іспиті:** відмова перелічує все, чого бракує поду, одним повідомленням. Прочитайте його й пройдіть за списком.
+'''
+hints = [
+  "Мітка починається з `pod-security.kubernetes.io/`. Частина після скісної риски вирішує, відмовляти подам чи лише попереджати.",
+  "Якщо новий под не з’являється, `kubectl -n {{ns}} describe replicaset` підкаже, чого ще вимагає стандарт.",
+  "Коли коренева система лише для читання, програмі потрібен том у `/tmp`. Досить `emptyDir`.",
+]
+checks = [
+  ["Поди з порушеннями не приймаються", "Простору імен потрібна мітка `pod-security.kubernetes.io/enforce=restricted`. З `warn` або `audit` такі поди все одно проходять."],
+  ["Програма працює від потрібного користувача й пише", "Має працювати под із користувачем `{{uid}}`, якому вдається записати `/tmp/stamp`."],
+  ["Коренева система закрита для запису", "`readOnlyRootFilesystem: true` вказують у `securityContext` контейнера, а не пода."],
+]

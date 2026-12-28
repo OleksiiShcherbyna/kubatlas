@@ -1,0 +1,193 @@
+id = "ckad-menu-before-opening"
+title = "The menu before the doors open"
+topics = [
+  "ckad/application-design-and-build/understand-multi-container-pod-design-patterns",
+  "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes",
+]
+level = "medium"
+minutes = 8
+question = '''
+The restaurant opens its doors before the menu has arrived. The Deployment `{{app}}` in the namespace `{{ns}}` shows its guests an empty page.
+
+The menu of the day is kept by the Service `office` in the same namespace: `http://office/menu.txt`.
+
+Change the Deployment `{{app}}`:
+
+1. Add the init container `fetch` with the image `busybox:1.37`. It gets the menu and saves it as `index.html`. As long as `office` does not answer, it keeps trying and the restaurant stays closed.
+2. The container `{{app}}` shows the files in `/www`. It must find the menu there. Do not change its command.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create configmap menu --from-literal=menu.txt='Today: {{dish}}'
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: office, labels: {app: office}}
+spec:
+  terminationGracePeriodSeconds: 1
+  volumes: [{name: menu, configMap: {name: menu}}]
+  containers: [{name: office, image: "busybox:1.37", command: [httpd, -f, -p, "8080", -h, /menu], volumeMounts: [{name: menu, mountPath: /menu}]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: office}
+spec: {selector: {app: office}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: {{app}}
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www; exec httpd -f -p 8080 -h /www"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}}
+spec: {selector: {app: {{app}}}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {
+  "volumes": [{"name": "menu", "emptyDir": {}}],
+  "initContainers": [{
+    "name": "fetch", "image": "busybox:1.37",
+    "command": ["sh", "-c", "until wget -q -O /work/index.html http://office/menu.txt; do sleep 2; done"],
+    "volumeMounts": [{"name": "menu", "mountPath": "/work"}]}],
+  "containers": [{"name": "{{app}}", "volumeMounts": [{"name": "menu", "mountPath": "/www"}]}]
+}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+explanation = '''
+Init containers run one after another, and each must end with success before the next begins. Only then do the ordinary containers start. This is the place for everything that has to be ready first: waiting for a neighbour, fetching a file, preparing a folder.
+
+Each container has a file system of its own. What the init container saves is seen by the other only through a common volume, and an `emptyDir` is made for that: it lives exactly as long as the pod. It may be mounted at different places in the two containers.
+
+The loop `until … do sleep 2; done` is patient. Without it the init container would fail and be started again with longer and longer pauses.
+
+**At the exam:** a pod in the status `Init:0/1` waits for its init container. Its log needs the name: `kubectl logs POD -c fetch`.
+'''
+hints = [
+  "`initContainers` stands beside `containers` and looks the same.",
+  "Both containers need the same volume. An `emptyDir` will do, mounted at `/www` in the container `{{app}}`.",
+  "busybox has `wget`: `wget -q -O FILE URL`. Put it into a loop that goes on until it succeeds.",
+]
+
+[params]
+ns = { choice = ["bistro", "canteen", "tavern"] }
+app = { choice = ["dining", "terrace", "counter"] }
+dish = { choice = ["pumpkin soup with ginger", "dumplings with cherries", "baked trout with lemon"] }
+
+[[check]]
+name = "The guests see the menu"
+points = 4
+why = "The Service `{{app}}` must show the menu. Did the init container save it into the volume that is mounted at `/www`?"
+kind = "http"
+service = "{{app}}"
+namespace = "{{ns}}"
+port = "80"
+contains = "Today: {{dish}}"
+
+[[check]]
+name = "The menu is fetched before the doors open"
+points = 2
+why = "The first init container must be called `fetch` and get the menu from the Service `office`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.initContainers[0].name} {.spec.template.spec.initContainers[0].image} {.spec.template.spec.initContainers[0].command} {.spec.template.spec.initContainers[0].args}"
+contains = ["fetch", "busybox:1.37", "office"]
+
+[[check]]
+name = "The restaurant itself was not rebuilt"
+points = 1
+why = "The command of the container `{{app}}` must stay as it was."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[*].name} {.spec.template.spec.containers[0].command[2]}"
+equals = "{{app}} mkdir -p /www; exec httpd -f -p 8080 -h /www"
+
+[[doc]]
+label = "Init Containers"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q08"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Меню до открытия дверей"
+question = '''
+Ресторан открывает двери раньше, чем приносят меню. Deployment `{{app}}` в пространстве имён `{{ns}}` показывает гостям пустую страницу.
+
+Меню дня хранит Service `office` в том же пространстве имён: `http://office/menu.txt`.
+
+Измените Deployment `{{app}}`:
+
+1. Добавьте init-контейнер `fetch` с образом `busybox:1.37`. Он получает меню и сохраняет его как `index.html`. Пока `office` не отвечает, он пробует снова, а ресторан остаётся закрытым.
+2. Контейнер `{{app}}` показывает файлы из `/www`. Меню он должен найти там. Его команду не меняйте.
+'''
+explanation = '''
+Init-контейнеры выполняются по очереди, и каждый должен успешно завершиться, прежде чем начнётся следующий. Только потом запускаются обычные контейнеры. Здесь место всему, что должно быть готово заранее: дождаться соседа, получить файл, подготовить папку.
+
+У каждого контейнера своя файловая система. То, что сохранил init-контейнер, другой увидит только через общий том. Для этого и нужен `emptyDir`: он живёт ровно столько, сколько под. В двух контейнерах его можно смонтировать в разные места.
+
+Цикл `until … do sleep 2; done` терпелив. Без него init-контейнер завершился бы с ошибкой, и его запускали бы снова со всё более долгими паузами.
+
+**На экзамене:** под в статусе `Init:0/1` ждёт свой init-контейнер. Чтобы прочитать его лог, укажите имя: `kubectl logs ПОД -c fetch`.
+'''
+hints = [
+  "`initContainers` стоит рядом с `containers` и выглядит так же.",
+  "Обоим контейнерам нужен один и тот же том. Подойдёт `emptyDir`, в контейнере `{{app}}` смонтируйте его в `/www`.",
+  "В busybox есть `wget`: `wget -q -O ФАЙЛ АДРЕС`. Поместите его в цикл, который идёт до первого успеха.",
+]
+checks = [
+  ["Гости видят меню", "Service `{{app}}` должен показывать меню. Сохранил ли его init-контейнер на том, который смонтирован в `/www`?"],
+  ["Меню получают до открытия дверей", "Первый init-контейнер должен называться `fetch` и брать меню у Service `office`."],
+  ["Сам ресторан не перестраивали", "Команда контейнера `{{app}}` должна остаться прежней."],
+]
+
+[translation.uk]
+title = "Меню до відкриття дверей"
+question = '''
+Ресторан відчиняє двері раніше, ніж приносять меню. Deployment `{{app}}` у просторі імен `{{ns}}` показує гостям порожню сторінку.
+
+Меню дня зберігає Service `office` у тому самому просторі імен: `http://office/menu.txt`.
+
+Змініть Deployment `{{app}}`:
+
+1. Додайте init-контейнер `fetch` з образом `busybox:1.37`. Він отримує меню й зберігає його як `index.html`. Доки `office` не відповідає, він пробує знову, а ресторан лишається зачиненим.
+2. Контейнер `{{app}}` показує файли з `/www`. Меню він має знайти там. Його команду не змінюйте.
+'''
+explanation = '''
+Init-контейнери виконуються по черзі, і кожен має успішно завершитися, перш ніж почнеться наступний. Лише потім запускаються звичайні контейнери. Тут місце всьому, що має бути готове заздалегідь: дочекатися сусіда, отримати файл, підготувати папку.
+
+Кожен контейнер має власну файлову систему. Те, що зберіг init-контейнер, інший побачить лише через спільний том. Для цього й потрібен `emptyDir`: він живе рівно стільки, скільки под. У двох контейнерах його можна змонтувати в різні місця.
+
+Цикл `until … do sleep 2; done` терплячий. Без нього init-контейнер завершився б із помилкою, і його запускали б знову з дедалі довшими паузами.
+
+**На іспиті:** под у статусі `Init:0/1` чекає на свій init-контейнер. Щоб прочитати його лог, вкажіть назву: `kubectl logs ПОД -c fetch`.
+'''
+hints = [
+  "`initContainers` стоїть поруч із `containers` і має такий самий вигляд.",
+  "Обом контейнерам потрібен той самий том. Підійде `emptyDir`, у контейнері `{{app}}` змонтуйте його в `/www`.",
+  "У busybox є `wget`: `wget -q -O ФАЙЛ АДРЕСА`. Помістіть його в цикл, який триває до першого успіху.",
+]
+checks = [
+  ["Гості бачать меню", "Service `{{app}}` має показувати меню. Чи зберіг його init-контейнер на том, який змонтовано в `/www`?"],
+  ["Меню отримують до відкриття дверей", "Перший init-контейнер має називатися `fetch` і брати меню в Service `office`."],
+  ["Сам ресторан не перебудовували", "Команда контейнера `{{app}}` має лишитися такою самою."],
+]

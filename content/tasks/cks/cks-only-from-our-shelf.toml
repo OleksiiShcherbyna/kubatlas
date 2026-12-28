@@ -1,0 +1,194 @@
+id = "cks-only-from-our-shelf"
+title = "Only from our own shelf"
+topics = [
+  "cks/supply-chain-security/secure-your-supply-chain",
+  "ckad/application-environment-configuration-and-security/understand-authentication-authorization-and-admission-control",
+]
+level = "hard"
+minutes = 10
+question = '''
+Last month somebody started an image from the internet that turned out to dig for coins. In checked namespaces only images from our own registry may run from now on.
+
+1. Create the ValidatingAdmissionPolicy `{{policy}}`. When a pod is created or updated, the image of **every** container in it must begin with `{{registry}}/`. Init containers count too.
+2. Bind it with the ValidatingAdmissionPolicyBinding `{{policy}}`, so that pods which break the rule are refused. It counts only in namespaces with the label `supply=checked`.
+
+The namespace `{{ns}}` has this label already, the namespace `workshop` has not.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl label namespace {{ns}} supply=checked
+kubectl create namespace workshop
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{policy}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE, UPDATE]
+      resources: [pods]
+  validations:
+  - expression: "object.spec.containers.all(c, c.image.startsWith('{{registry}}/'))"
+    message: "images must come from {{registry}}"
+  - expression: "!has(object.spec.initContainers) || object.spec.initContainers.all(c, c.image.startsWith('{{registry}}/'))"
+    message: "images of init containers must come from {{registry}}"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{policy}}
+spec:
+  policyName: {{policy}}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        supply: checked
+YAML
+
+# The server needs a few seconds before the rule counts.
+for i in $(seq 30); do
+  kubectl -n {{ns}} run trial --image=busybox:1.37 --dry-run=server 2>&1 | grep -q "must come from" && break
+  sleep 1
+done
+kubectl -n {{ns}} run trial --image=busybox:1.37 --dry-run=server || true
+'''
+explanation = '''
+Between "you may" and "it is saved" the API server asks its admission rules. A ValidatingAdmissionPolicy is such a rule written in CEL, and it needs neither a webhook nor a program of its own.
+
+The policy says **what** is right, the binding says **where** it counts and what happens otherwise. Without a binding a policy does nothing at all. `validationActions` may be `Deny`, `Warn` or `Audit`, and it is wise to begin with `Warn` in a living cluster.
+
+Two gaps are often left open. Init containers have a list of their own, and it is missing in most pods, hence `has(…)`. And the slash at the end of `{{registry}}/` matters: without it an image from `{{registry}}.evil.org` would get through.
+
+**At the exam:** the older way to the same goal is the admission plugin `ImagePolicyWebhook`, which asks a service outside. Know both.
+'''
+hints = [
+  "You need two objects: the policy with the rule and the binding that says where it counts. The documentation has an example of both.",
+  "`object.spec.containers.all(c, c.image.startsWith('…'))` looks at every container. The list of init containers may be missing: ask with `has(object.spec.initContainers)`.",
+  "The binding takes `validationActions: [Deny]` and, under `matchResources`, a `namespaceSelector`. After a change wait a few seconds.",
+]
+
+[params]
+ns = { choice = ["payments", "storefront", "warehouse"] }
+policy = { choice = ["our-shelf-only", "trusted-images", "own-registry"] }
+registry = { choice = ["registry.example.com", "images.example.com", "shelf.example.com"] }
+
+[[check]]
+name = "A foreign image is refused"
+points = 3
+why = "Policy and binding must both be there, the binding must `Deny` and select the namespaces with `supply=checked`."
+kind = "script"
+run = "kubectl -n {{ns}} run trial --image=busybox:1.37 --dry-run=server 2>&1 || true"
+contains = ["ValidatingAdmissionPolicy", "{{policy}}", "denied"]
+
+[[check]]
+name = "An image from our shelf gets in"
+points = 2
+why = "The rule refuses good pods too. Most pods have no init containers: ask with `has(…)` first. The policy must exist as well."
+kind = "script"
+run = '''
+kubectl get validatingadmissionpolicybinding {{policy}} -o name >/dev/null || exit
+kubectl -n {{ns}} run trial --image={{registry}}/shop:1.0 --dry-run=server -o name 2>&1 || true
+'''
+equals = "pod/trial"
+
+[[check]]
+name = "Init containers are looked at too"
+points = 2
+why = "`initContainers` is a list of its own and needs a rule of its own."
+kind = "script"
+run = '''
+printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: trial, namespace: {{ns}}}\nspec: {initContainers: [{name: i, image: "busybox:1.37"}], containers: [{name: c, image: "{{registry}}/shop:1.0"}]}\n' | kubectl create --dry-run=server -f - 2>&1 || true
+'''
+contains = ["ValidatingAdmissionPolicy", "denied"]
+
+[[check]]
+name = "The workshop is left in peace"
+points = 1
+why = "The binding must select only namespaces with the label `supply=checked`."
+kind = "script"
+run = '''
+kubectl get validatingadmissionpolicybinding {{policy}} -o name >/dev/null || exit
+kubectl -n workshop run trial --image=busybox:1.37 --dry-run=server -o name 2>&1 || true
+'''
+equals = "pod/trial"
+
+[[doc]]
+label = "Validating Admission Policy"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q43"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Только с нашей полки"
+question = '''
+В прошлом месяце кто-то запустил образ из интернета, который, как оказалось, добывал криптовалюту. Теперь в проверяемых пространствах имён можно запускать только образы из нашего реестра.
+
+1. Создайте ValidatingAdmissionPolicy `{{policy}}`. Когда под создают или изменяют, образ **каждого** его контейнера должен начинаться с `{{registry}}/`. Init-контейнеры тоже считаются.
+2. Привяжите её через ValidatingAdmissionPolicyBinding `{{policy}}` так, чтобы поды с нарушением не принимались. Действовать она должна только в пространствах имён с меткой `supply=checked`.
+
+У пространства имён `{{ns}}` такая метка уже есть, у `workshop` её нет.
+'''
+explanation = '''
+Между «вам можно» и «сохранено» API-сервер спрашивает правила допуска. ValidatingAdmissionPolicy и есть такое правило, написанное на CEL. Ему не нужны ни вебхук, ни отдельная программа.
+
+Политика говорит, **что** правильно, а привязка, **где** это действует и что будет при нарушении. Без привязки политика не делает вообще ничего. В `validationActions` можно указать `Deny`, `Warn` или `Audit`, и в живом кластере разумно начинать с `Warn`.
+
+Часто остаются две лазейки. У init-контейнеров отдельный список, и в большинстве подов его нет, отсюда `has(…)`. И важна косая черта в конце `{{registry}}/`: без неё прошёл бы образ с `{{registry}}.evil.org`.
+
+**На экзамене:** к той же цели ведёт и более старый путь, плагин допуска `ImagePolicyWebhook`, который спрашивает внешнюю службу. Знать стоит оба.
+'''
+hints = [
+  "Нужны два объекта: политика с правилом и привязка, которая говорит, где оно действует. В документации есть примеры обоих.",
+  "`object.spec.containers.all(c, c.image.startsWith('…'))` проверяет каждый контейнер. Списка init-контейнеров может не быть: спросите через `has(object.spec.initContainers)`.",
+  "В привязке укажите `validationActions: [Deny]`, а в `matchResources` нужный `namespaceSelector`. После изменения подождите несколько секунд.",
+]
+checks = [
+  ["Чужой образ не принимают", "Нужны и политика, и привязка. Привязка должна отказывать (`Deny`) и выбирать пространства имён с `supply=checked`."],
+  ["Образ с нашей полки проходит", "Правило отказывает и хорошим подам. У большинства подов нет init-контейнеров: сначала спросите через `has(…)`. Политика тоже должна существовать."],
+  ["Init-контейнеры тоже проверяются", "`initContainers` это отдельный список, и ему нужно своё правило."],
+  ["Мастерскую не трогают", "Привязка должна выбирать только пространства имён с меткой `supply=checked`."],
+]
+
+[translation.uk]
+title = "Лише з нашої полиці"
+question = '''
+Минулого місяця хтось запустив образ з інтернету, який, як виявилося, добував криптовалюту. Відтепер у просторах імен під наглядом можна запускати лише образи з нашого реєстру.
+
+1. Створіть ValidatingAdmissionPolicy `{{policy}}`. Коли под створюють або змінюють, образ **кожного** його контейнера має починатися з `{{registry}}/`. Init-контейнери теж рахуються.
+2. Прив’яжіть її через ValidatingAdmissionPolicyBinding `{{policy}}` так, щоб поди з порушенням не приймалися. Діяти вона має лише у просторах імен із міткою `supply=checked`.
+
+Простір імен `{{ns}}` таку мітку вже має, `workshop` ні.
+'''
+explanation = '''
+Між «вам можна» і «збережено» API-сервер питає правила допуску. ValidatingAdmissionPolicy і є таким правилом, написаним на CEL. Йому не потрібні ні вебхук, ні окрема програма.
+
+Політика каже, **що** правильно, а прив’язка, **де** це діє і що буде в разі порушення. Без прив’язки політика не робить узагалі нічого. У `validationActions` можна вказати `Deny`, `Warn` або `Audit`, і в живому кластері розумно починати з `Warn`.
+
+Часто лишаються дві шпарини. Init-контейнери мають окремий список, і в більшості подів його немає, звідси `has(…)`. І важлива скісна риска в кінці `{{registry}}/`: без неї пройшов би образ із `{{registry}}.evil.org`.
+
+**На іспиті:** до тієї самої мети веде й давніший шлях, плагін допуску `ImagePolicyWebhook`, який питає зовнішню службу. Знати варто обидва.
+'''
+hints = [
+  "Потрібні два об’єкти: політика з правилом і прив’язка, яка каже, де воно діє. У документації є приклади обох.",
+  "`object.spec.containers.all(c, c.image.startsWith('…'))` перевіряє кожен контейнер. Списку init-контейнерів може не бути: спитайте через `has(object.spec.initContainers)`.",
+  "У прив’язці вкажіть `validationActions: [Deny]`, а в `matchResources` потрібний `namespaceSelector`. Після зміни зачекайте кілька секунд.",
+]
+checks = [
+  ["Чужий образ не приймають", "Потрібні й політика, і прив’язка. Прив’язка має відмовляти (`Deny`) і вибирати простори імен із `supply=checked`."],
+  ["Образ із нашої полиці проходить", "Правило відмовляє й добрим подам. Більшість подів не має init-контейнерів: спочатку спитайте через `has(…)`. Політика теж має існувати."],
+  ["Init-контейнери теж перевіряються", "`initContainers` це окремий список, і йому потрібне своє правило."],
+  ["Майстерню не чіпають", "Прив’язка має вибирати лише простори імен із міткою `supply=checked`."],
+]

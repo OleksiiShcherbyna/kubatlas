@@ -1,0 +1,184 @@
+id = "ckad-new-edition-at-once"
+title = "A new edition, all at once"
+topics = [
+  "ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies",
+  "cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks",
+]
+level = "medium"
+minutes = 8
+question = '''
+The newspaper brings out its second edition. Readers must never see a mixture: either all get the first edition or all get the second. And if something goes wrong, the way back has to take a second.
+
+In the namespace `{{ns}}` the Deployment `{{app}}-blue` prints the first edition, and the Service `{{app}}` leads to it.
+
+1. Create the Deployment `{{app}}-green`: a copy of `{{app}}-blue` with the label `edition: green` in place of `edition: blue`, and with the value `second edition` in the variable `EDITION`. It has as many replicas as the blue one.
+2. When all green pods are ready, switch the Service `{{app}}` over to them.
+3. The blue Deployment keeps running with all its replicas, in case it is needed again.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}-blue, labels: {app: {{app}}, edition: blue}}
+spec:
+  replicas: {{count}}
+  selector: {matchLabels: {app: {{app}}, edition: blue}}
+  template:
+    metadata: {labels: {app: {{app}}, edition: blue}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: press
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo "$EDITION" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        env: [{name: EDITION, value: first edition}]
+        readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}}
+spec: {selector: {app: {{app}}, edition: blue}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}}-blue --timeout=150s
+'''
+solution = '''
+# A copy with other labels and another text.
+kubectl -n {{ns}} get deployment {{app}}-blue -o yaml \
+  | sed -e 's/{{app}}-blue/{{app}}-green/' -e 's/edition: blue/edition: green/' -e 's/first edition/second edition/' \
+  | grep -v -e 'resourceVersion:' -e 'uid:' -e 'creationTimestamp:' \
+  | kubectl create -f -
+kubectl -n {{ns}} rollout status deployment {{app}}-green --timeout=120s
+
+# Everybody at once.
+kubectl -n {{ns}} set selector service {{app}} 'app={{app}},edition=green'
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
+'''
+explanation = '''
+This is called blue-green. Both editions run side by side, and the Service decides which one is seen. Its selector is changed in one step, so nobody gets a mixture, and the way back is the same step the other way round.
+
+The price is double the resources while both are running. A rolling update needs less, but for a while it serves both versions. A canary shows the new version to only a part of the readers.
+
+The label `edition` must stand in three places of the new Deployment: in its own `metadata`, in `spec.selector.matchLabels` and in the pod template. The last two must agree, and the selector cannot be changed later.
+
+**At the exam:** check with `kubectl get endpointslices` or `curl` where the Service leads *after* you have switched it.
+'''
+hints = [
+  "Save the blue Deployment with `kubectl -n {{ns}} get deployment {{app}}-blue -o yaml > green.yaml` and change the copy.",
+  "In the copy the labels change in three places, and `resourceVersion` and `uid` have to go.",
+  "The Service needs one change only: `edition: green` in its selector.",
+]
+
+[params]
+ns = { choice = ["newsroom", "printing", "gazette"] }
+app = { choice = ["morning", "herald", "courier"] }
+count = { choice = ["2", "3"] }
+
+[[check]]
+name = "Readers get the second edition"
+points = 3
+why = "The selector of the Service `{{app}}` must lead to the green pods, and they must print `second edition`."
+kind = "http"
+service = "{{app}}"
+namespace = "{{ns}}"
+port = "80"
+contains = "second edition"
+
+[[check]]
+name = "The Service leads to all green pods and to no others"
+points = 2
+why = "The Service must select by both labels, `app={{app}}` and `edition=green`."
+kind = "script"
+run = '''
+want=$(kubectl -n {{ns}} get pods -l app={{app}},edition=green -o jsonpath='{range .items[*]}{.status.podIP}{"\n"}{end}' | sort)
+have=$(kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}} -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\n"}{end}' | sort)
+[ -n "$want" ] && [ "$want" = "$have" ] && echo "$have" | grep -c . || echo different
+'''
+equals = "{{count}}"
+
+[[check]]
+name = "The green edition is complete"
+points = 1
+why = "The Deployment `{{app}}-green` needs `{{count}}` ready replicas, as many as the blue one."
+kind = "ready"
+resource = "deployment/{{app}}-green"
+namespace = "{{ns}}"
+replicas = "{{count}}"
+
+[[check]]
+name = "The way back is open"
+points = 1
+why = "The Deployment `{{app}}-blue` must keep running unchanged with all its replicas."
+kind = "ready"
+resource = "deployment/{{app}}-blue"
+namespace = "{{ns}}"
+replicas = "{{count}}"
+
+[[doc]]
+label = "Labels and Selectors"
+url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/"
+
+[translation.ru]
+title = "Новый выпуск, сразу для всех"
+question = '''
+Газета печатает второй выпуск. Смеси читатели видеть не должны: либо у всех первый выпуск, либо у всех второй. А если что-то пойдёт не так, вернуться нужно за секунду.
+
+В пространстве имён `{{ns}}` первый выпуск печатает Deployment `{{app}}-blue`, и к нему ведёт Service `{{app}}`.
+
+1. Создайте Deployment `{{app}}-green`: копию `{{app}}-blue` с меткой `edition: green` вместо `edition: blue` и со значением `second edition` в переменной `EDITION`. Реплик у него столько же, сколько у синего.
+2. Когда все зелёные поды будут готовы, переключите на них Service `{{app}}`.
+3. Синий Deployment продолжает работать со всеми репликами на случай, если он снова понадобится.
+'''
+explanation = '''
+Такой способ называется blue-green. Оба выпуска работают рядом, а какой из них увидят, решает Service. Его селектор меняется за один шаг, поэтому смеси не получит никто, а путь назад такой же шаг в обратную сторону.
+
+Цена этому двойной расход ресурсов, пока работают оба. Постепенное обновление обходится дешевле, но какое-то время отвечают обе версии. Канарейка показывает новую версию только части читателей.
+
+Метка `edition` нужна в трёх местах нового Deployment: в его собственных `metadata`, в `spec.selector.matchLabels` и в шаблоне пода. Последние две должны совпадать, а селектор потом изменить нельзя.
+
+**На экзамене:** через `kubectl get endpointslices` или `curl` проверьте, куда ведёт Service, уже *после* переключения.
+'''
+hints = [
+  "Сохраните синий Deployment через `kubectl -n {{ns}} get deployment {{app}}-blue -o yaml > green.yaml` и измените копию.",
+  "В копии метки меняются в трёх местах, а `resourceVersion` и `uid` нужно убрать.",
+  "В Service меняется только одно: `edition: green` в селекторе.",
+]
+checks = [
+  ["Читатели получают второй выпуск", "Селектор Service `{{app}}` должен вести к зелёным подам, а они должны печатать `second edition`."],
+  ["Service ведёт ко всем зелёным подам и ни к каким другим", "Service должен выбирать по обеим меткам: `app={{app}}` и `edition=green`."],
+  ["Зелёный выпуск в полном составе", "У Deployment `{{app}}-green` должно быть `{{count}}` готовых реплик, столько же, сколько у синего."],
+  ["Путь назад открыт", "Deployment `{{app}}-blue` должен работать без изменений со всеми репликами."],
+]
+
+[translation.uk]
+title = "Новий випуск, одразу для всіх"
+question = '''
+Газета друкує другий випуск. Суміші читачі бачити не повинні: або в усіх перший випуск, або в усіх другий. А якщо щось піде не так, повернутися треба за секунду.
+
+У просторі імен `{{ns}}` перший випуск друкує Deployment `{{app}}-blue`, і до нього веде Service `{{app}}`.
+
+1. Створіть Deployment `{{app}}-green`: копію `{{app}}-blue` з міткою `edition: green` замість `edition: blue` і зі значенням `second edition` у змінній `EDITION`. Реплік у нього стільки ж, скільки в синього.
+2. Коли всі зелені поди будуть готові, перемкніть на них Service `{{app}}`.
+3. Синій Deployment працює далі з усіма репліками на випадок, якщо він знову знадобиться.
+'''
+explanation = '''
+Такий спосіб називається blue-green. Обидва випуски працюють поруч, а який із них побачать, вирішує Service. Його селектор змінюється за один крок, тому суміші не отримає ніхто, а шлях назад такий самий крок у зворотний бік.
+
+Ціна цьому подвійна витрата ресурсів, доки працюють обидва. Поступове оновлення обходиться дешевше, але якийсь час відповідають обидві версії. Канарка показує нову версію лише частині читачів.
+
+Мітка `edition` потрібна у трьох місцях нового Deployment: у його власних `metadata`, у `spec.selector.matchLabels` і в шаблоні пода. Останні дві мають збігатися, а селектор потім змінити не можна.
+
+**На іспиті:** через `kubectl get endpointslices` або `curl` перевірте, куди веде Service, вже *після* перемикання.
+'''
+hints = [
+  "Збережіть синій Deployment через `kubectl -n {{ns}} get deployment {{app}}-blue -o yaml > green.yaml` і змініть копію.",
+  "У копії мітки змінюються у трьох місцях, а `resourceVersion` і `uid` треба прибрати.",
+  "У Service змінюється лише одне: `edition: green` у селекторі.",
+]
+checks = [
+  ["Читачі отримують другий випуск", "Селектор Service `{{app}}` має вести до зелених подів, а вони мають друкувати `second edition`."],
+  ["Service веде до всіх зелених подів і до жодних інших", "Service має вибирати за обома мітками: `app={{app}}` і `edition=green`."],
+  ["Зелений випуск у повному складі", "Deployment `{{app}}-green` повинен мати `{{count}}` готові репліки, стільки ж, скільки синій."],
+  ["Шлях назад відкритий", "Deployment `{{app}}-blue` має працювати без змін з усіма репліками."],
+]

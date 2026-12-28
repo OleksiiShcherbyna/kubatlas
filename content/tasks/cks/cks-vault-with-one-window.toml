@@ -1,0 +1,219 @@
+id = "cks-vault-with-one-window"
+title = "A vault with one small window"
+topics = [
+  "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access",
+  "cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques",
+]
+level = "medium"
+minutes = 8
+question = '''
+The namespace `{{ns}}` holds what nobody else needs to see. By default nothing should get in or out. Only the monitoring may look through one small window.
+
+1. Create the NetworkPolicy `closed` in `{{ns}}`. It counts for **all** pods and blocks everything that comes in and everything that goes out.
+2. Create the NetworkPolicy `{{policy}}` in `{{ns}}`. Pods of the namespace `{{watch}}`, whichever they are, reach the pods with the label `app=vault` on TCP port `9100`, and on no other port.
+
+Do not change the namespaces or their labels.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create namespace {{watch}}
+kubectl create namespace street
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: vault, namespace: {{ns}}, labels: {app: vault}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: vault, image: "busybox:1.37", command: [sh, -c, "mkdir /www; httpd -p 9100 -h /www; exec httpd -f -p 8200 -h /www"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vault, namespace: {{ns}}}
+spec: {selector: {app: vault}, ports: [{name: metrics, port: 9100}, {name: api, port: 8200}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: scraper, namespace: {{watch}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: scraper, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: passer-by, namespace: street, labels: {app: passer-by}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: passer-by, image: "busybox:1.37", command: [sh, -c, "mkdir /www; exec httpd -f -p 8080 -h /www"]}]
+YAML
+for ns in {{ns}} {{watch}} street; do kubectl -n $ns wait --for=condition=Ready pod --all --timeout=120s; done
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: closed
+  namespace: {{ns}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{policy}}
+  namespace: {{ns}}
+spec:
+  podSelector:
+    matchLabels:
+      app: vault
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{watch}}
+    ports:
+    - protocol: TCP
+      port: 9100
+YAML
+kubectl -n {{watch}} exec scraper -- nc -z -w 3 vault.{{ns}} 9100 && echo "the window is open"
+'''
+explanation = '''
+An empty `podSelector: {}` means every pod of the namespace, also those that come later. With both types and no rules at all, nothing gets in and nothing gets out. This is where every closed namespace begins.
+
+Policies only add up. The second one does not weaken the first: it adds one permission, and everything else stays closed. That is why each needs its own name and a single task.
+
+The answers of the vault come back although `Egress` is closed. A policy looks at who opens a connection, and answers belong to a connection that was let in.
+
+**At the exam:** after a default deny also try what should **not** work. A forgotten `ports` opens the whole pod, and nothing complains.
+'''
+hints = [
+  "Which `podSelector` means all pods? The first policy needs no rules at all, only both `policyTypes`.",
+  "Every namespace has the label `kubernetes.io/metadata.name` with its own name.",
+  "In the second policy `from` and `ports` belong to the same entry of `ingress`.",
+]
+
+[params]
+ns = { choice = ["treasure", "strongroom", "safe"] }
+watch = { choice = ["monitoring", "observers"] }
+policy = { choice = ["window", "metrics-only", "peephole"] }
+
+[[check]]
+name = "Monitoring sees the numbers"
+points = 3
+why = "The policy `{{policy}}` must let the namespace `{{watch}}` in on port `9100`."
+kind = "traffic"
+from = "scraper"
+namespace = "{{watch}}"
+host = "vault.{{ns}}.svc.cluster.local"
+port = "9100"
+allowed = true
+
+[[check]]
+name = "Monitoring sees nothing but the numbers"
+points = 2
+why = "The rule needs `ports`: without it every port is open."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pod vault -o jsonpath='{.status.podIP}')
+kubectl -n {{watch}} exec scraper -- sh -c "nc -z -w 3 $ip 8200 && echo open || echo closed" 2>/dev/null
+'''
+equals = "closed"
+
+[[check]]
+name = "Nobody from the street gets in"
+points = 2
+why = "The policy `closed` must select all pods and have the type `Ingress`, and the other one must name the right namespace."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pod vault -o jsonpath='{.status.podIP}')
+kubectl -n street exec passer-by -- sh -c "nc -z -w 3 $ip 9100 && echo open || echo closed" 2>/dev/null
+'''
+equals = "closed"
+
+[[check]]
+name = "Nothing gets out"
+points = 2
+why = "The policy `closed` needs the type `Egress` as well."
+kind = "script"
+run = '''
+ip=$(kubectl -n street get pod passer-by -o jsonpath='{.status.podIP}')
+kubectl -n {{ns}} exec vault -- sh -c "nc -z -w 3 $ip 8080 && echo open || echo closed" 2>/dev/null
+kubectl -n {{ns}} get networkpolicy closed -o jsonpath='{.spec.podSelector}'
+'''
+equals = "closed\n{}"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q14"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Хранилище с одним окошком"
+question = '''
+В пространстве имён `{{ns}}` хранится то, что никому больше видеть не нужно. По умолчанию ничто не должно ни входить, ни выходить. Только мониторингу можно заглянуть в маленькое окошко.
+
+1. Создайте в `{{ns}}` NetworkPolicy `closed`. Она действует на **все** поды и блокирует всё, что входит, и всё, что выходит.
+2. Создайте в `{{ns}}` NetworkPolicy `{{policy}}`. Любые поды из пространства имён `{{watch}}` достают до подов с меткой `app=vault` на TCP-порту `9100` и ни на каком другом.
+
+Сами пространства имён и их метки не меняйте.
+'''
+explanation = '''
+Пустой `podSelector: {}` означает все поды пространства имён, в том числе будущие. Если указаны оба типа и нет ни одного правила, ничто не войдёт и ничто не выйдет. С этого начинается любое закрытое пространство имён.
+
+Политики только складываются. Вторая не ослабляет первую: она добавляет одно разрешение, а всё остальное остаётся закрытым. Поэтому у каждой своё имя и одна задача.
+
+Ответы хранилища возвращаются, хотя `Egress` закрыт. Политика смотрит на то, кто открывает соединение, а ответ относится к соединению, которое уже впустили.
+
+**На экзамене:** закрыв всё, проверьте и то, что работать **не должно**. Забытый `ports` открывает под целиком, и никто об этом не предупредит.
+'''
+hints = [
+  "Какой `podSelector` означает все поды? Первой политике правила не нужны вовсе, только оба `policyTypes`.",
+  "У каждого пространства имён есть метка `kubernetes.io/metadata.name` с его именем.",
+  "Во второй политике `from` и `ports` относятся к одному элементу `ingress`.",
+]
+checks = [
+  ["Мониторинг видит показатели", "Политика `{{policy}}` должна впускать пространство имён `{{watch}}` на порт `9100`."],
+  ["Кроме показателей мониторинг не видит ничего", "В правиле нужны `ports`: без них открыты все порты."],
+  ["С улицы не войти", "Политика `closed` должна выбирать все поды и иметь тип `Ingress`, а во второй должно быть названо верное пространство имён."],
+  ["Наружу ничего не выходит", "Политике `closed` нужен ещё и тип `Egress`."],
+]
+
+[translation.uk]
+title = "Сховище з одним віконцем"
+question = '''
+У просторі імен `{{ns}}` зберігається те, чого нікому більше бачити не треба. Типово ніщо не має ні входити, ні виходити. Лише моніторингові можна зазирнути в маленьке віконце.
+
+1. Створіть у `{{ns}}` NetworkPolicy `closed`. Вона діє на **всі** поди й блокує все, що входить, і все, що виходить.
+2. Створіть у `{{ns}}` NetworkPolicy `{{policy}}`. Будь-які поди з простору імен `{{watch}}` дістаються подів із міткою `app=vault` на TCP-порту `9100` і на жодному іншому.
+
+Самі простори імен та їхні мітки не змінюйте.
+'''
+explanation = '''
+Порожній `podSelector: {}` означає всі поди простору імен, зокрема й майбутні. Якщо вказано обидва типи й немає жодного правила, ніщо не ввійде й ніщо не вийде. З цього починається кожен закритий простір імен.
+
+Політики лише додаються. Друга не послаблює першу: вона додає один дозвіл, а все інше лишається закритим. Тому кожна має свою назву й одне завдання.
+
+Відповіді сховища повертаються, хоча `Egress` закрито. Політика дивиться на те, хто відкриває з’єднання, а відповідь належить до з’єднання, яке вже впустили.
+
+**На іспиті:** закривши все, перевірте й те, що працювати **не повинно**. Забутий `ports` відкриває под цілком, і ніхто про це не попередить.
+'''
+hints = [
+  "Який `podSelector` означає всі поди? Першій політиці правила не потрібні зовсім, лише обидва `policyTypes`.",
+  "Кожен простір імен має мітку `kubernetes.io/metadata.name` зі своєю назвою.",
+  "У другій політиці `from` і `ports` належать до одного елемента `ingress`.",
+]
+checks = [
+  ["Моніторинг бачить показники", "Політика `{{policy}}` має впускати простір імен `{{watch}}` на порт `9100`."],
+  ["Крім показників моніторинг не бачить нічого", "У правилі потрібні `ports`: без них відкрито всі порти."],
+  ["З вулиці не ввійти", "Політика `closed` має вибирати всі поди й мати тип `Ingress`, а в другій має бути названо правильний простір імен."],
+  ["Назовні нічого не виходить", "Політиці `closed` потрібен ще й тип `Egress`."],
+]

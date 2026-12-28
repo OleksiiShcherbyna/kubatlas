@@ -1,0 +1,200 @@
+id = "ckad-rules-of-the-guest-house"
+title = "The rules of the guest house"
+topics = [
+  "ckad/application-environment-configuration-and-security/understand-requests-limits-quotas",
+  "ckad/application-environment-configuration-and-security/define-resource-requirements",
+  "cka/workloads-scheduling/configure-pod-admission-and-scheduling",
+  "cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques",
+]
+level = "medium"
+minutes = 8
+question = '''
+One guest ate the whole breakfast, and the others went hungry. The namespace `{{ns}}` needs house rules.
+
+1. Create the ResourceQuota `house` in `{{ns}}`. All pods together may request at most `{{memory}}Mi` of memory and `500m` of CPU, their memory limits may add up to `512Mi`, and there may be no more than `8` pods.
+2. Create the LimitRange `manners` in `{{ns}}`. A container that says nothing gets a request of `50m` CPU and `32Mi` memory and a limit of `64Mi` memory.
+3. The Deployment `{{app}}` was there before the rules and says nothing about its needs. Start its pods anew, so that the rules count for them too. Do not change its resources.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: {{app}}, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: house
+  namespace: {{ns}}
+spec:
+  hard:
+    requests.cpu: 500m
+    requests.memory: {{memory}}Mi
+    limits.memory: 512Mi
+    pods: "8"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: manners
+  namespace: {{ns}}
+spec:
+  limits:
+  - type: Container
+    defaultRequest:
+      cpu: 50m
+      memory: 32Mi
+    default:
+      memory: 64Mi
+YAML
+
+kubectl -n {{ns}} rollout restart deployment {{app}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} describe quota house
+'''
+explanation = '''
+The two belong together. A **ResourceQuota** counts what the whole namespace asks for. As soon as it counts memory, a pod that names no memory is refused, because it cannot be counted. A **LimitRange** fills the gap: it writes the usual values into every container that says nothing.
+
+Both work at the moment a pod is created. Pods that run already are left alone, which is why the Deployment had to be restarted.
+
+In a LimitRange the names are a trap: `defaultRequest` is the request, and `default` on its own is the **limit**.
+
+**At the exam:** when a Deployment has fewer pods than it should and no pod shows an error, look at the events of the ReplicaSet. `exceeded quota` is written there.
+'''
+hints = [
+  "`kubectl create quota house --hard=… --dry-run=client -o yaml` writes the quota. The names are `requests.cpu`, `requests.memory`, `limits.memory` and `pods`.",
+  "In a LimitRange of the type `Container`, `defaultRequest` stands for the request and `default` for the limit.",
+  "Rules count for new pods only. `kubectl rollout restart` makes new ones.",
+]
+
+[params]
+ns = { choice = ["guests", "lodgers", "visitors-wing"] }
+app = { choice = ["breakfast", "laundry", "reception"] }
+memory = { choice = ["256", "320", "384"] }
+
+[[check]]
+name = "The namespace has its limits"
+points = 2
+why = "Compare every value of the ResourceQuota `house` with the question."
+kind = "field"
+resource = "resourcequota/house"
+namespace = "{{ns}}"
+path = "{.spec.hard.requests\\.cpu} {.spec.hard.requests\\.memory} {.spec.hard.limits\\.memory} {.spec.hard.pods}"
+equals = "500m {{memory}}Mi 512Mi 8"
+
+[[check]]
+name = "The pods of the Deployment follow the rules"
+points = 3
+why = "Both pods must be new ones and have the values of the LimitRange. Restart the Deployment after the LimitRange is there."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1 || { echo "not ready"; exit; }
+kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.containers[0].resources.requests.cpu} {.spec.containers[0].resources.requests.memory} {.spec.containers[0].resources.limits.memory}{"\n"}{end}'
+'''
+equals = "50m 32Mi 64Mi\n50m 32Mi 64Mi"
+
+[[check]]
+name = "Whoever wants too much is refused"
+points = 2
+why = "The quota must refuse a pod that requests more memory than the whole namespace may have."
+kind = "script"
+run = '''
+printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: glutton, namespace: {{ns}}}\nspec: {containers: [{name: a, image: "busybox:1.37", resources: {requests: {cpu: 10m, memory: 500Mi}, limits: {memory: 500Mi}}}]}\n' | kubectl create --dry-run=server -f - 2>&1 || true
+'''
+contains = ["exceeded quota", "house"]
+
+[[check]]
+name = "The Deployment itself says nothing about resources"
+points = 1
+why = "The values must come from the LimitRange, not from the Deployment `{{app}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get limitrange manners -o name
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].resources}' | grep -c '[a-z]' || true
+'''
+equals = "limitrange/manners\n0"
+
+[[doc]]
+label = "Resource Quotas"
+url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q17"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Правила гостевого дома"
+question = '''
+Один гость съел весь завтрак, и остальные остались голодными. Пространству имён `{{ns}}` нужны правила.
+
+1. Создайте в `{{ns}}` ResourceQuota `house`. Все поды вместе могут запросить не больше `{{memory}}Mi` памяти и `500m` процессора, сумма их лимитов памяти не выше `512Mi`, а подов не больше `8`.
+2. Создайте в `{{ns}}` LimitRange `manners`. Контейнер, который ничего не указал, получает запрос `50m` процессора и `32Mi` памяти и лимит `64Mi` памяти.
+3. Deployment `{{app}}` появился раньше правил и о своих потребностях молчит. Запустите его поды заново, чтобы правила действовали и на них. Ресурсы в нём не меняйте.
+'''
+explanation = '''
+Эти двое работают в паре. **ResourceQuota** считает, сколько просит всё пространство имён. Как только в ней появилась память, под, который о памяти молчит, не примут: его не посчитать. **LimitRange** закрывает этот пробел и вписывает обычные значения в каждый контейнер, который ничего не указал.
+
+Оба действуют в момент создания пода. Работающие поды никто не трогает, поэтому Deployment и пришлось перезапустить.
+
+Названия в LimitRange с подвохом: `defaultRequest` это запрос, а просто `default` это **лимит**.
+
+**На экзамене:** если подов у Deployment меньше, чем нужно, и ни один не показывает ошибку, посмотрите на события ReplicaSet. Там и написано `exceeded quota`.
+'''
+hints = [
+  "`kubectl create quota house --hard=… --dry-run=client -o yaml` напишет квоту. Имена такие: `requests.cpu`, `requests.memory`, `limits.memory` и `pods`.",
+  "В LimitRange типа `Container` `defaultRequest` означает запрос, а `default` лимит.",
+  "Правила действуют только на новые поды. Их создаст `kubectl rollout restart`.",
+]
+checks = [
+  ["У пространства имён есть пределы", "Сравните каждое значение в ResourceQuota `house` с условием."],
+  ["Поды Deployment живут по правилам", "Оба пода должны быть новыми и со значениями из LimitRange. Перезапустите Deployment, когда LimitRange уже есть."],
+  ["Кто хочет слишком много, тому отказывают", "Квота должна отказать поду, который просит больше памяти, чем положено всему пространству имён."],
+  ["Сам Deployment о ресурсах молчит", "Значения должны прийти из LimitRange, а не из Deployment `{{app}}`."],
+]
+
+[translation.uk]
+title = "Правила гостьового дому"
+question = '''
+Один гість з’їв увесь сніданок, і решта лишилися голодними. Просторові імен `{{ns}}` потрібні правила.
+
+1. Створіть у `{{ns}}` ResourceQuota `house`. Усі поди разом можуть запросити не більше ніж `{{memory}}Mi` пам’яті та `500m` процесора, сума їхніх лімітів пам’яті не вища за `512Mi`, а подів не більше ніж `8`.
+2. Створіть у `{{ns}}` LimitRange `manners`. Контейнер, який нічого не вказав, отримує запит `50m` процесора й `32Mi` пам’яті та ліміт `64Mi` пам’яті.
+3. Deployment `{{app}}` з’явився раніше за правила й про свої потреби мовчить. Запустіть його поди знову, щоб правила діяли й на них. Ресурси в ньому не змінюйте.
+'''
+explanation = '''
+Ці двоє працюють у парі. **ResourceQuota** рахує, скільки просить увесь простір імен. Щойно в ній з’явилася пам’ять, под, який про пам’ять мовчить, не приймуть: його не порахувати. **LimitRange** закриває цю прогалину й вписує звичайні значення в кожен контейнер, який нічого не вказав.
+
+Обидва діють тоді, коли под створюють. Подів, які вже працюють, ніхто не чіпає, тому Deployment і довелося перезапустити.
+
+Назви в LimitRange мають пастку: `defaultRequest` це запит, а просто `default` це **ліміт**.
+
+**На іспиті:** якщо подів у Deployment менше, ніж треба, і жоден не показує помилки, подивіться на події ReplicaSet. Там і написано `exceeded quota`.
+'''
+hints = [
+  "`kubectl create quota house --hard=… --dry-run=client -o yaml` напише квоту. Назви такі: `requests.cpu`, `requests.memory`, `limits.memory` і `pods`.",
+  "У LimitRange типу `Container` `defaultRequest` означає запит, а `default` ліміт.",
+  "Правила діють лише на нові поди. Їх створить `kubectl rollout restart`.",
+]
+checks = [
+  ["Простір імен має межі", "Порівняйте кожне значення в ResourceQuota `house` з умовою."],
+  ["Поди Deployment живуть за правилами", "Обидва поди мають бути новими й зі значеннями з LimitRange. Перезапустіть Deployment, коли LimitRange уже є."],
+  ["Хто хоче забагато, тому відмовляють", "Квота має відмовити поду, який просить більше пам’яті, ніж належить усьому простору імен."],
+  ["Сам Deployment про ресурси мовчить", "Значення мають прийти з LimitRange, а не з Deployment `{{app}}`."],
+]

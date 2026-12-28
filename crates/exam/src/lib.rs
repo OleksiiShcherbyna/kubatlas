@@ -8,7 +8,7 @@ use kubatlas_content::{Exam, ExamKind, Kind, Library, Seed, Status, Task};
 use serde::{Deserialize, Serialize};
 
 /// Draws the tasks of a practice exam: the same seed gives the same exam, and the domains get as
-/// many tasks as their official weights ask for. Fewer come back when a domain has too few.
+/// many tasks as their official weights ask for. Fewer come back only when all are used up.
 #[must_use]
 pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task> {
     let wanted = match exam.kind {
@@ -35,11 +35,27 @@ pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task>
         })
         .collect();
     let weights: Vec<u32> = exam.domains.iter().map(|d| d.weight).collect();
+    let mut wanted: Vec<_> = shares(&weights, exam.length)
+        .into_iter()
+        .zip(&mut pools)
+        .collect();
+    // A task can stand under two domains but is asked only once, so the domains with the least to
+    // spare choose first.
+    wanted.sort_by_key(|(count, pool)| pool.len().saturating_sub(*count));
     let mut drawn: Vec<&Task> = Vec::new();
-    for (pool, count) in pools.iter_mut().zip(shares(&weights, exam.length)) {
-        // A task can stand under two domains; it is asked only once.
+    let mut take = |pool: &mut Vec<&'a Task>, count: usize| {
         pool.retain(|t| !drawn.iter().any(|d| d.id == t.id));
-        drawn.extend(pool.iter().take(count));
+        let count = count.min(pool.len());
+        drawn.extend(pool.drain(..count));
+        count
+    };
+    let mut missing = exam.length;
+    for (count, pool) in &mut wanted {
+        missing -= take(pool, *count);
+    }
+    // What one domain lacks the others give, so that the exam is as long as the real one.
+    for (_, pool) in wanted.iter_mut().rev() {
+        missing -= take(pool, missing);
     }
     drawn.sort_by_key(|t| (seed.number(&format!("order/{}", t.id)), &t.id));
     drawn
@@ -220,6 +236,25 @@ mod tests {
         one.sort();
         one.dedup();
         assert_eq!(one.len(), exam.length);
+    }
+
+    #[test]
+    fn an_exam_is_whole_as_long_as_there_are_tasks() {
+        let library = Library::built_in().unwrap();
+        for exam in &Curriculum::official().exams {
+            let kind = match exam.kind {
+                ExamKind::Tasks => Kind::Task,
+                ExamKind::Questions => Kind::Question,
+            };
+            let there = library
+                .of(&exam.id)
+                .filter(|t| t.status == Status::Ready && t.kind() == kind && t.needs.is_empty())
+                .count();
+            for seed in 0..20 {
+                let drawn = draw(&library, exam, &Seed(seed.to_string()));
+                assert_eq!(drawn.len(), exam.length.min(there), "{}", exam.id);
+            }
+        }
     }
 
     #[test]

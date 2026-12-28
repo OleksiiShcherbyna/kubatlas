@@ -1,0 +1,175 @@
+id = "cks-scribe-may-not-build"
+title = "The scribe may write but not build"
+topics = [
+  "cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp",
+]
+level = "hard"
+minutes = 8
+question = '''
+The program `{{pod}}` only ever writes into one file. If it suddenly starts to make folders, somebody else is at the controls. The kernel can forbid it.
+
+A colleague has prepared a seccomp profile: `/opt/kubatlas/{{profile}}.json`.
+
+1. Put the profile on the node where the kubelet looks for such files, in the subfolder `profiles`. You may need `sudo`.
+2. Create the pod `{{pod}}` in the namespace `{{ns}}` with the image `busybox:1.37`, which runs `sleep infinity` under this profile.
+3. Try it: `mkdir` must fail in the pod, writing a file must work.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/kubatlas
+cat > /opt/kubatlas/{{profile}}.json <<'JSON'
+{
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    {"names": ["mkdir", "mkdirat"], "action": "SCMP_ACT_ERRNO"}
+  ]
+}
+JSON
+chmod -R a+rX /opt/kubatlas
+'''
+cleanup = "rm -rf /opt/kubatlas /var/lib/kubelet/seccomp/profiles/{{profile}}.json"
+solution = '''
+sudo mkdir -p /var/lib/kubelet/seccomp/profiles
+sudo cp /opt/kubatlas/{{profile}}.json /var/lib/kubelet/seccomp/profiles/
+
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{ns}}
+spec:
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    seccompProfile:
+      type: Localhost
+      localhostProfile: profiles/{{profile}}.json
+  containers:
+  - name: {{pod}}
+    image: busybox:1.37
+    command: [sleep, infinity]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod/{{pod}} --timeout=60s
+
+kubectl -n {{ns}} exec {{pod}} -- touch /tmp/letter
+kubectl -n {{ns}} exec {{pod}} -- mkdir /tmp/house || echo "refused by the kernel"
+'''
+explanation = '''
+Every program talks to the kernel through system calls, and seccomp decides which of them are let through. The profile here allows everything and answers `mkdir` with "not permitted". In real life it is done the other way round: `defaultAction` forbids, and what the program needs is listed.
+
+The kubelet looks for profiles of the type `Localhost` in `/var/lib/kubelet/seccomp`, and `localhostProfile` is a path **relative** to that folder. The file must be on every node where the pod may run.
+
+If the file is not there, the pod does not start and stays in `CreateContainerError`. That is on purpose: rather no program at all than one without its protection.
+
+**At the exam:** when no file is given, `type: RuntimeDefault` is the profile of the container runtime and blocks the most dangerous calls. AppArmor has a similar field beside it: `appArmorProfile`.
+'''
+hints = [
+  "The documentation page about seccomp names the folder of the kubelet: `/var/lib/kubelet/seccomp`.",
+  "The pod needs `securityContext.seccompProfile` with the type `Localhost`. The path in `localhostProfile` begins after that folder.",
+  "If the pod stays in `CreateContainerError`, `kubectl describe pod` shows which file the kubelet was looking for.",
+]
+
+[params]
+ns = { choice = ["scriptorium", "writing-room", "archive-hall"] }
+pod = { choice = ["scribe", "copyist", "clerk"] }
+profile = { choice = ["no-building", "write-only", "no-folders"] }
+
+[[check]]
+name = "The kernel refuses to make folders"
+points = 4
+why = "In the pod `mkdir` must fail with `Operation not permitted`. Does the pod really run under the profile?"
+kind = "script"
+run = "kubectl -n {{ns}} exec {{pod}} -- mkdir /tmp/trial-$$ 2>&1 || true"
+contains = ["Operation not permitted"]
+
+[[check]]
+name = "Writing still works"
+points = 1
+why = "The pod must run and be able to write files."
+kind = "script"
+run = "kubectl -n {{ns}} exec {{pod}} -- sh -c 'echo hello > /tmp/trial && cat /tmp/trial'"
+equals = "hello"
+
+[[check]]
+name = "The pod names the profile on the node"
+points = 2
+why = "The type must be `Localhost` and the path `profiles/{{profile}}.json`. It may stand on the pod or on the container."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.spec.securityContext.seccompProfile.type} {.spec.securityContext.seccompProfile.localhostProfile} {.spec.containers[0].securityContext.seccompProfile.type} {.spec.containers[0].securityContext.seccompProfile.localhostProfile}' | tr -s ' ' | sed 's/^ //; s/ $//'
+'''
+equals = "Localhost profiles/{{profile}}.json"
+
+[[doc]]
+label = "Restrict a Container's Syscalls with seccomp"
+url = "https://kubernetes.io/docs/tutorials/security/seccomp/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "cks-seccomp-profile"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Писарю можно писать, но не строить"
+question = '''
+Программа `{{pod}}` всегда пишет только в один файл. Если она вдруг начнёт создавать папки, значит, управляет ею кто-то другой. Запретить это может ядро.
+
+Коллега подготовил профиль seccomp: `/opt/kubatlas/{{profile}}.json`.
+
+1. Положите профиль на узел туда, где такие файлы ищет kubelet, в подпапку `profiles`. Может понадобиться `sudo`.
+2. Создайте в пространстве имён `{{ns}}` под `{{pod}}` с образом `busybox:1.37`, который выполняет `sleep infinity` под этим профилем.
+3. Проверьте: `mkdir` в поде должен завершаться ошибкой, а запись в файл должна работать.
+'''
+explanation = '''
+Любая программа говорит с ядром через системные вызовы, а seccomp решает, какие из них пропустить. Здешний профиль разрешает всё, а на `mkdir` отвечает «не разрешено». В жизни поступают наоборот: `defaultAction` запрещает, а всё, что программе нужно, перечислено.
+
+Профили типа `Localhost` kubelet ищет в `/var/lib/kubelet/seccomp`, и `localhostProfile` это путь **относительно** этой папки. Файл должен лежать на каждом узле, где под может оказаться.
+
+Если файла нет, под не запустится и останется в `CreateContainerError`. Так задумано: лучше совсем без программы, чем с программой без защиты.
+
+**На экзамене:** если файл не дан, есть `type: RuntimeDefault`, профиль самой среды запуска, который закрывает самые опасные вызовы. У AppArmor рядом похожее поле: `appArmorProfile`.
+'''
+hints = [
+  "На странице документации о seccomp названа папка kubelet: `/var/lib/kubelet/seccomp`.",
+  "Поду нужен `securityContext.seccompProfile` с типом `Localhost`. Путь в `localhostProfile` начинается после этой папки.",
+  "Если под остаётся в `CreateContainerError`, `kubectl describe pod` покажет, какой файл искал kubelet.",
+]
+checks = [
+  ["Ядро не даёт создавать папки", "В поде `mkdir` должен завершаться ошибкой `Operation not permitted`. Действительно ли под работает под этим профилем?"],
+  ["Писать по-прежнему можно", "Под должен работать и уметь записывать файлы."],
+  ["В поде указан профиль с узла", "Тип должен быть `Localhost`, а путь `profiles/{{profile}}.json`. Указать их можно у пода или у контейнера."],
+]
+
+[translation.uk]
+title = "Писареві можна писати, але не будувати"
+question = '''
+Програма `{{pod}}` завжди пише лише в один файл. Якщо вона раптом почне створювати папки, отже, керує нею хтось інший. Заборонити це може ядро.
+
+Колега підготував профіль seccomp: `/opt/kubatlas/{{profile}}.json`.
+
+1. Покладіть профіль на вузол туди, де такі файли шукає kubelet, у підпапку `profiles`. Може знадобитися `sudo`.
+2. Створіть у просторі імен `{{ns}}` под `{{pod}}` з образом `busybox:1.37`, який виконує `sleep infinity` під цим профілем.
+3. Перевірте: `mkdir` у поді має завершуватися помилкою, а запис у файл має працювати.
+'''
+explanation = '''
+Кожна програма говорить з ядром через системні виклики, а seccomp вирішує, які з них пропустити. Тутешній профіль дозволяє все, а на `mkdir` відповідає «не дозволено». У житті роблять навпаки: `defaultAction` забороняє, а все, що програмі потрібно, перелічено.
+
+Профілі типу `Localhost` kubelet шукає в `/var/lib/kubelet/seccomp`, і `localhostProfile` це шлях **відносно** цієї папки. Файл має лежати на кожному вузлі, де под може опинитися.
+
+Якщо файлу немає, под не запуститься й лишиться в `CreateContainerError`. Так задумано: краще зовсім без програми, ніж із програмою без захисту.
+
+**На іспиті:** якщо файл не дано, є `type: RuntimeDefault`, профіль самого середовища запуску, який закриває найнебезпечніші виклики. AppArmor має поруч схоже поле: `appArmorProfile`.
+'''
+hints = [
+  "На сторінці документації про seccomp названо папку kubelet: `/var/lib/kubelet/seccomp`.",
+  "Подові потрібен `securityContext.seccompProfile` із типом `Localhost`. Шлях у `localhostProfile` починається після цієї папки.",
+  "Якщо под лишається в `CreateContainerError`, `kubectl describe pod` покаже, який файл шукав kubelet.",
+]
+checks = [
+  ["Ядро не дає створювати папки", "У поді `mkdir` має завершуватися помилкою `Operation not permitted`. Чи справді под працює під цим профілем?"],
+  ["Писати й далі можна", "Под має працювати й уміти записувати файли."],
+  ["У поді вказано профіль із вузла", "Тип має бути `Localhost`, а шлях `profiles/{{profile}}.json`. Вказати їх можна в пода або в контейнера."],
+]

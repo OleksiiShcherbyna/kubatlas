@@ -1,0 +1,198 @@
+id = "ckad-key-nobody-asked-for"
+title = "A key nobody asked for"
+topics = [
+  "ckad/application-environment-configuration-and-security/understand-serviceaccounts",
+  "cks/cluster-hardening/exercise-caution-in-using-service-accounts-e-g-disable-defaults-minimize-permissions-on-newly-created-ones",
+]
+level = "easy"
+minutes = 5
+question = '''
+The Deployment `{{app}}` in the namespace `{{ns}}` only shows pictures. It never talks to the Kubernetes API, and yet a key to it lies in every one of its pods.
+
+1. Create the ServiceAccount `{{sa}}`, which hands out no token to its pods.
+2. Let the Deployment `{{app}}` run under this account.
+3. The ServiceAccount `default` of this namespace is not to hand out tokens to new pods either.
+
+The Deployment `watcher` does need its token. It has an account of its own and must go on working.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount watcher
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: {{app}}, image: "busybox:1.37", command: [sleep, infinity]}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: watcher}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: watcher}}
+  template:
+    metadata: {labels: {app: watcher}}
+    spec:
+      serviceAccountName: watcher
+      terminationGracePeriodSeconds: 1
+      containers: [{name: watcher, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Available deployment --all --timeout=120s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{sa}}
+  namespace: {{ns}}
+automountServiceAccountToken: false
+YAML
+kubectl -n {{ns}} set serviceaccount deployment {{app}} {{sa}}
+kubectl -n {{ns}} patch serviceaccount default -p '{"automountServiceAccountToken": false}'
+
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} exec deployment/{{app}} -- ls /var/run/secrets/kubernetes.io/serviceaccount || echo "no key, as wanted"
+'''
+explanation = '''
+Unless told otherwise, Kubernetes puts a token into every pod, and a pod that names no account gets the one called `default`. Whoever breaks into the program finds the key and may try every door it fits.
+
+`automountServiceAccountToken: false` can stand on the account or in the pod template. If both say something, the pod wins. On the account it counts for all pods that will ever use it.
+
+The setting matters only when a pod is created. Pods that run already keep their token until they are replaced.
+
+**At the exam:** the field of a ServiceAccount stands at the top level, beside `metadata`, for there is no `spec`.
+'''
+hints = [
+  "`kubectl explain serviceaccount` shows the field you need. A ServiceAccount has no `spec`.",
+  "`kubectl -n {{ns}} set serviceaccount deployment {{app}} {{sa}}` changes the account of a Deployment.",
+  "Look into a new pod: is there anything in `/var/run/secrets/kubernetes.io/serviceaccount`?",
+]
+
+[params]
+ns = { choice = ["exhibition", "photo-wall", "showroom"] }
+app = { choice = ["slides", "frames", "posters"] }
+sa = { choice = ["no-keys", "quiet-one", "plain"] }
+
+[[check]]
+name = "No key lies in the pods any more"
+points = 3
+why = "The current pod still has a token, or it does not run under `{{sa}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=20s >/dev/null 2>&1 || { echo "not ready"; exit; }
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.serviceAccountName}{"\n"}'
+kubectl -n {{ns}} exec deployment/{{app}} -- sh -c 'test -e /var/run/secrets/kubernetes.io/serviceaccount/token && echo token || echo "no token"'
+'''
+equals = "{{sa}}\nno token"
+
+[[check]]
+name = "The account itself hands out no token"
+points = 1
+why = "Set `automountServiceAccountToken: false` on the ServiceAccount `{{sa}}`, not only in the Deployment."
+kind = "field"
+resource = "serviceaccount/{{sa}}"
+namespace = "{{ns}}"
+path = "{.automountServiceAccountToken}"
+equals = "false"
+
+[[check]]
+name = "The default account hands out no token"
+points = 2
+why = "Set `automountServiceAccountToken: false` on the ServiceAccount `default` of `{{ns}}` too."
+kind = "field"
+resource = "serviceaccount/default"
+namespace = "{{ns}}"
+path = "{.automountServiceAccountToken}"
+equals = "false"
+
+[[check]]
+name = "The watcher still has its key"
+points = 1
+why = "The Deployment `watcher` must keep its own account and its token."
+kind = "script"
+run = "kubectl -n {{ns}} exec deployment/watcher -- sh -c 'test -s /var/run/secrets/kubernetes.io/serviceaccount/token && echo token'"
+equals = "token"
+
+[[doc]]
+label = "Configure Service Accounts for Pods"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q10"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Ключ, о котором никто не просил"
+question = '''
+Deployment `{{app}}` в пространстве имён `{{ns}}` только показывает картинки. К API Kubernetes он не обращается никогда, и всё-таки в каждом его поде лежит ключ от этого API.
+
+1. Создайте ServiceAccount `{{sa}}`, который не выдаёт своим подам токен.
+2. Переведите Deployment `{{app}}` на эту учётную запись.
+3. ServiceAccount `default` в этом пространстве имён тоже не должен выдавать токены новым подам.
+
+А вот Deployment `watcher` токен нужен. У него своя учётная запись, и он должен работать дальше.
+'''
+explanation = '''
+Если не сказано иное, Kubernetes кладёт токен в каждый под, а под без указанной учётной записи получает `default`. Взломав программу, злоумышленник найдёт ключ и попробует открыть им все двери, к которым он подходит.
+
+`automountServiceAccountToken: false` можно написать в учётной записи или в шаблоне пода. Если указано и там, и там, решает под. В учётной записи настройка действует на все поды, которые ею когда-нибудь воспользуются.
+
+Настройка важна только в момент создания пода. Уже работающие поды сохраняют токен, пока их не заменят.
+
+**На экзамене:** у ServiceAccount это поле стоит на верхнем уровне, рядом с `metadata`: `spec` у него нет.
+'''
+hints = [
+  "`kubectl explain serviceaccount` покажет нужное поле. У ServiceAccount нет `spec`.",
+  "`kubectl -n {{ns}} set serviceaccount deployment {{app}} {{sa}}` меняет учётную запись у Deployment.",
+  "Загляните в новый под: есть ли что-нибудь в `/var/run/secrets/kubernetes.io/serviceaccount`?",
+]
+checks = [
+  ["В подах больше нет ключа", "В нынешнем поде ещё есть токен, или под работает не под именем `{{sa}}`."],
+  ["Учётная запись сама не выдаёт токен", "Укажите `automountServiceAccountToken: false` у ServiceAccount `{{sa}}`, а не только в Deployment."],
+  ["Запись default не выдаёт токен", "Укажите `automountServiceAccountToken: false` и у ServiceAccount `default` в `{{ns}}`."],
+  ["У watcher ключ остался", "Deployment `watcher` должен сохранить свою учётную запись и токен."],
+]
+
+[translation.uk]
+title = "Ключ, про який ніхто не просив"
+question = '''
+Deployment `{{app}}` у просторі імен `{{ns}}` лише показує картинки. До API Kubernetes він не звертається ніколи, і все-таки в кожному його поді лежить ключ від цього API.
+
+1. Створіть ServiceAccount `{{sa}}`, який не видає своїм подам токен.
+2. Переведіть Deployment `{{app}}` на цей обліковий запис.
+3. ServiceAccount `default` у цьому просторі імен теж не має видавати токени новим подам.
+
+А от Deployment `watcher` токен потрібен. Він має свій обліковий запис і повинен працювати далі.
+'''
+explanation = '''
+Якщо не сказано інакше, Kubernetes кладе токен у кожен под, а под без указаного облікового запису отримує `default`. Зламавши програму, зловмисник знайде ключ і спробує відчинити ним усі двері, до яких він підходить.
+
+`automountServiceAccountToken: false` можна написати в обліковому записі або в шаблоні пода. Якщо вказано і там, і там, вирішує под. В обліковому записі налаштування діє на всі поди, які ним коли-небудь скористаються.
+
+Налаштування важить лише тоді, коли под створюють. Поди, які вже працюють, зберігають токен, доки їх не замінять.
+
+**На іспиті:** у ServiceAccount це поле стоїть на верхньому рівні, поруч із `metadata`: `spec` він не має.
+'''
+hints = [
+  "`kubectl explain serviceaccount` покаже потрібне поле. ServiceAccount не має `spec`.",
+  "`kubectl -n {{ns}} set serviceaccount deployment {{app}} {{sa}}` змінює обліковий запис у Deployment.",
+  "Зазирніть у новий под: чи є щось у `/var/run/secrets/kubernetes.io/serviceaccount`?",
+]
+checks = [
+  ["У подах більше немає ключа", "У теперішньому поді ще є токен, або под працює не під іменем `{{sa}}`."],
+  ["Обліковий запис сам не видає токен", "Вкажіть `automountServiceAccountToken: false` у ServiceAccount `{{sa}}`, а не лише в Deployment."],
+  ["Запис default не видає токен", "Вкажіть `automountServiceAccountToken: false` і в ServiceAccount `default` у `{{ns}}`."],
+  ["У watcher ключ лишився", "Deployment `watcher` має зберегти свій обліковий запис і токен."],
+]

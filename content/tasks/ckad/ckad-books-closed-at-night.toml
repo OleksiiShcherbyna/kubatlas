@@ -1,0 +1,159 @@
+id = "ckad-books-closed-at-night"
+title = "The books are closed at night"
+topics = [
+  "ckad/application-design-and-build/choose-and-use-the-right-workload-resource",
+  "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments",
+]
+level = "medium"
+minutes = 7
+question = '''
+Every night somebody stays late in the office to close the books. Kubernetes can do that.
+
+1. In the namespace `{{ns}}` create the CronJob `{{name}}` with the image `busybox:1.37`. Every day at `{{hour}}:30` it runs `sh -c "echo books closed"`.
+2. If one run has not finished yet, the next one must **not** start beside it.
+3. A run that fails is tried again at most `2` times, and a run that takes longer than `{{limit}}` seconds is stopped.
+4. Do not wait for the night: start one run by hand now. The Job is called `{{name}}-now` and is made from the CronJob.
+'''
+setup = "kubectl create namespace {{ns}}"
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{name}}
+  namespace: {{ns}}
+spec:
+  schedule: "30 {{hour}} * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: {{limit}}
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: books
+            image: busybox:1.37
+            command: [sh, -c, "echo books closed"]
+YAML
+kubectl -n {{ns}} create job {{name}}-now --from=cronjob/{{name}}
+kubectl -n {{ns}} wait --for=condition=Complete job/{{name}}-now --timeout=60s
+kubectl -n {{ns}} logs job/{{name}}-now
+'''
+explanation = '''
+A CronJob makes Jobs, and a Job makes pods. Each of the three has its own `spec`, and most mistakes come from a field that stands one level too high or too low. When to run and whether to overlap belongs to the CronJob. How often to try and how long to wait belongs to the Job. What to run belongs to the pod.
+
+The five fields of the schedule are minute, hour, day of the month, month and day of the week. `30 {{hour}} * * *` has the minutes first, which is easily written the wrong way round.
+
+**At the exam:** `kubectl create job NAME --from=cronjob/NAME` proves in seconds that the CronJob works. `kubectl create cronjob … --dry-run=client -o yaml` writes the skeleton.
+'''
+hints = [
+  "`kubectl create cronjob {{name}} --image=busybox:1.37 --schedule=… --dry-run=client -o yaml` gives you a skeleton to add to.",
+  "`concurrencyPolicy` stands beside `schedule`. `backoffLimit` and `activeDeadlineSeconds` belong under `jobTemplate.spec`.",
+  "The Job for now: `kubectl -n {{ns}} create job {{name}}-now --from=cronjob/{{name}}`.",
+]
+
+[params]
+ns = { choice = ["bookkeeping", "treasury", "back-office"] }
+name = { choice = ["close-books", "day-end", "evening-run"] }
+hour = { choice = ["20", "21", "22"] }
+limit = { choice = ["90", "120", "300"] }
+
+[[check]]
+name = "The run by hand has succeeded"
+points = 3
+why = "The Job `{{name}}-now` must be made from the CronJob, finish and print `books closed`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get job {{name}}-now -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name} {.status.succeeded}{"\n"}'
+kubectl -n {{ns}} logs job/{{name}}-now
+'''
+equals = "CronJob/{{name}} 1\nbooks closed"
+
+[[check]]
+name = "It runs at the right time and never twice at once"
+points = 2
+why = "Minutes come first in the schedule, then hours. Two runs at once are ruled out by `concurrencyPolicy: Forbid`."
+kind = "field"
+resource = "cronjob/{{name}}"
+namespace = "{{ns}}"
+path = "{.spec.schedule} {.spec.concurrencyPolicy}"
+equals = "30 {{hour}} * * * Forbid"
+
+[[check]]
+name = "Failures and long runs have a limit"
+points = 2
+why = "`backoffLimit` and `activeDeadlineSeconds` belong to the Job, under `jobTemplate.spec`."
+kind = "field"
+resource = "cronjob/{{name}}"
+namespace = "{{ns}}"
+path = "{.spec.jobTemplate.spec.backoffLimit} {.spec.jobTemplate.spec.activeDeadlineSeconds}"
+equals = "2 {{limit}}"
+
+[[doc]]
+label = "CronJob"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "ckad-lite/q07"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Книги закрывают ночью"
+question = '''
+Каждый вечер кто-то задерживается в конторе, чтобы закрыть бухгалтерские книги. Это может делать Kubernetes.
+
+1. Создайте в пространстве имён `{{ns}}` CronJob `{{name}}` с образом `busybox:1.37`. Каждый день в `{{hour}}:30` он выполняет `sh -c "echo books closed"`.
+2. Если предыдущий запуск ещё не закончился, следующий **не должен** начинаться рядом с ним.
+3. После неудачи запуск повторяется не больше `2` раз, а запуск, который длится дольше `{{limit}}` секунд, останавливается.
+4. Не ждите ночи: запустите один раз вручную прямо сейчас. Job называется `{{name}}-now` и создаётся из этого CronJob.
+'''
+explanation = '''
+CronJob создаёт Job, а Job создаёт поды. У каждого из трёх свой `spec`, и большинство ошибок возникает, когда поле стоит на уровень выше или ниже, чем нужно. Когда запускать и можно ли накладываться, решает CronJob. Сколько раз пробовать и сколько ждать, решает Job. Что запускать, описано в поде.
+
+Пять полей расписания: минута, час, день месяца, месяц, день недели. В `30 {{hour}} * * *` минуты идут первыми, и здесь легко ошибиться.
+
+**На экзамене:** `kubectl create job ИМЯ --from=cronjob/ИМЯ` за несколько секунд покажет, что CronJob работает. А `kubectl create cronjob … --dry-run=client -o yaml` напишет заготовку.
+'''
+hints = [
+  "`kubectl create cronjob {{name}} --image=busybox:1.37 --schedule=… --dry-run=client -o yaml` даёт заготовку, которую остаётся дополнить.",
+  "`concurrencyPolicy` стоит рядом с `schedule`. `backoffLimit` и `activeDeadlineSeconds` нужны в `jobTemplate.spec`.",
+  "Запуск прямо сейчас: `kubectl -n {{ns}} create job {{name}}-now --from=cronjob/{{name}}`.",
+]
+checks = [
+  ["Ручной запуск удался", "Job `{{name}}-now` должен быть создан из CronJob, завершиться и напечатать `books closed`."],
+  ["Запуск в нужное время и никогда по два сразу", "В расписании сначала минуты, потом часы. Два запуска сразу исключает `concurrencyPolicy: Forbid`."],
+  ["У неудач и долгих запусков есть предел", "`backoffLimit` и `activeDeadlineSeconds` относятся к Job, их место в `jobTemplate.spec`."],
+]
+
+[translation.uk]
+title = "Книги закривають уночі"
+question = '''
+Щовечора хтось затримується в конторі, щоб закрити бухгалтерські книги. Це може робити Kubernetes.
+
+1. Створіть у просторі імен `{{ns}}` CronJob `{{name}}` з образом `busybox:1.37`. Щодня о `{{hour}}:30` він виконує `sh -c "echo books closed"`.
+2. Якщо попередній запуск ще не закінчився, наступний **не повинен** починатися поруч із ним.
+3. Після невдачі запуск повторюється не більше ніж `2` рази, а запуск, який триває довше за `{{limit}}` секунд, зупиняється.
+4. Не чекайте ночі: запустіть один раз вручну просто зараз. Job називається `{{name}}-now` і створюється з цього CronJob.
+'''
+explanation = '''
+CronJob створює Job, а Job створює поди. Кожен із трьох має свій `spec`, і більшість помилок виникає, коли поле стоїть на рівень вище або нижче, ніж треба. Коли запускати й чи можна накладатися, вирішує CronJob. Скільки разів пробувати й скільки чекати, вирішує Job. Що запускати, описано в поді.
+
+П’ять полів розкладу: хвилина, година, день місяця, місяць, день тижня. У `30 {{hour}} * * *` хвилини йдуть першими, і тут легко помилитися.
+
+**На іспиті:** `kubectl create job НАЗВА --from=cronjob/НАЗВА` за кілька секунд покаже, що CronJob працює. А `kubectl create cronjob … --dry-run=client -o yaml` напише заготовку.
+'''
+hints = [
+  "`kubectl create cronjob {{name}} --image=busybox:1.37 --schedule=… --dry-run=client -o yaml` дає заготовку, яку лишається доповнити.",
+  "`concurrencyPolicy` стоїть поруч зі `schedule`. `backoffLimit` і `activeDeadlineSeconds` потрібні в `jobTemplate.spec`.",
+  "Запуск просто зараз: `kubectl -n {{ns}} create job {{name}}-now --from=cronjob/{{name}}`.",
+]
+checks = [
+  ["Ручний запуск удався", "Job `{{name}}-now` має бути створений із CronJob, завершитися й надрукувати `books closed`."],
+  ["Запуск у потрібний час і ніколи по два одразу", "У розкладі спочатку хвилини, потім години. Два запуски одразу виключає `concurrencyPolicy: Forbid`."],
+  ["Невдачі й довгі запуски мають межу", "`backoffLimit` і `activeDeadlineSeconds` належать до Job, їхнє місце в `jobTemplate.spec`."],
+]
