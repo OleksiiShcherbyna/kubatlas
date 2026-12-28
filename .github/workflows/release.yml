@@ -27,27 +27,14 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p kubatlas -p kubatlas-cli
-      - name: Pack
-        shell: bash
-        run: |
-          mkdir out
-          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          case "$RUNNER_OS" in
-            macOS)
-              packaging/mac.sh
-              cp "dist/Kubatlas-$v-macos.dmg" "out/Kubatlas-$v-macos-arm64.dmg" ;;
-            Windows)
-              7z a "out/Kubatlas-$v-windows-x86_64.zip" ./target/release/kubatlas.exe ./target/release/kubatlas-cli.exe LICENSE NOTICE ;;
-            Linux)
-              mkdir "Kubatlas-$v"
-              cp target/release/kubatlas target/release/kubatlas-cli packaging/kubatlas.desktop LICENSE NOTICE "Kubatlas-$v/"
-              cp assets/icon-256.png "Kubatlas-$v/kubatlas.png"
-              tar czf "out/Kubatlas-$v-linux-x86_64.tar.gz" "Kubatlas-$v" ;;
-          esac
+      - run: cargo xtask pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.os }}
-          path: out/*
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.tar.gz
 
   publish:
     needs: build

@@ -3,9 +3,22 @@
 
 use std::time::Duration;
 
-use crate::{Error, Host, Output, Result, Shell, State, run};
+use crate::cluster::NODE;
+use crate::{Error, Host, MARK, Output, Result, Shell, State, run};
 
-const CLOUD_INIT: &str = include_str!("scripts/cloud-init.yaml");
+/// What a new machine sets up by itself.
+fn first_start() -> String {
+    format!(
+        "#cloud-config
+hostname: {NODE}
+package_update: true
+packages: [bash-completion, jq, vim, nano, tmux]
+write_files:
+  - path: {MARK}
+    content: Made by Kubatlas for practice.
+"
+    )
+}
 
 /// A virtual machine named `kubatlas`.
 #[derive(Debug, Clone)]
@@ -96,7 +109,7 @@ impl Host for Multipass {
                 "--cloud-init",
                 "-",
             ],
-            CLOUD_INIT,
+            &first_start(),
             Duration::from_secs(20 * 60),
         )
     }

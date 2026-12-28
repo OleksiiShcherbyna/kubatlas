@@ -88,6 +88,7 @@ kubatlas remove --yes                # delete the lab
 | `exam` | draws a practice exam by the official weights, keeps the time, adds up the score |
 | `store` | progress and history |
 | `cli` | all of it from the command line |
+| `xtask` | makes the icons and the files of a release |
 
 The terminal is that of [Tessarum](https://github.com/OleksiiShcherbyna/tessarum).
 

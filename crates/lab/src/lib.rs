@@ -2,6 +2,7 @@
 //! else. The program never touches a cluster it did not make.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod cluster;
 mod host;
 mod local;
 mod multipass;
@@ -19,10 +20,6 @@ pub const K3S: &str = "v1.37.4+k3s1";
 
 /// The mark that says a machine was made for practice.
 pub(crate) const MARK: &str = "/etc/kubatlas/lab";
-
-const INSTALL: &str = include_str!("scripts/install.sh");
-const BASELINE: &str = include_str!("scripts/baseline.sh");
-const RESET: &str = include_str!("scripts/reset.sh");
 
 /// What can go wrong with the lab.
 #[derive(Debug, thiserror::Error)]
@@ -121,9 +118,9 @@ impl<H: Host> Lab<H> {
             State::Running => self.check_ours()?,
         }
         tell(Step::Kubernetes);
-        self.must(&INSTALL.replace("@K3S@", K3S), Duration::from_secs(15 * 60))?;
+        self.install()?;
         tell(Step::Settling);
-        self.must(BASELINE, Duration::from_secs(5 * 60))?;
+        self.settle()?;
         tell(Step::Ready);
         Ok(())
     }
@@ -134,7 +131,7 @@ impl<H: Host> Lab<H> {
     /// The machine is not ours, or something cannot be removed.
     pub fn reset(&self) -> Result<()> {
         self.check_ours()?;
-        self.must(RESET, Duration::from_secs(180)).map(|_| ())
+        self.clean()
     }
 
     /// Prepares a task: a clean cluster, then its setup.
@@ -193,9 +190,34 @@ mod tests {
         fn exec(&self, script: &str, _: Duration) -> Result<Output> {
             self.seen.lock().unwrap().push(script.to_owned());
             let code = i32::from(script.starts_with("test -f") && !self.ours);
+            // The answers of a small new cluster on which one task has left a namespace.
+            let part = |command: &str| {
+                if command.contains("--version") {
+                    K3S
+                } else if command.contains("cat /etc/kubatlas/baseline") {
+                    "namespace/default\nnamespace/kube-system"
+                } else if command.contains("conditions") {
+                    "True"
+                } else if command.contains("get deployments") {
+                    "coredns 1/1\nlocal-path-provisioner 1/1\nmetrics-server 1/1"
+                } else if command.contains("get 'namespaces'") {
+                    "namespace/default\nnamespace/kube-system\nnamespace/market"
+                } else if command.contains("--namespaced=false") {
+                    "namespaces"
+                } else {
+                    ""
+                }
+            };
+            let stdout = script.lines().map(|line| {
+                if line.contains("--- kubatlas ---") {
+                    "--- kubatlas ---\n".to_owned()
+                } else {
+                    format!("{}\n", part(line))
+                }
+            });
             Ok(Output {
                 code,
-                stdout: String::new(),
+                stdout: stdout.collect(),
                 stderr: String::new(),
             })
         }
@@ -230,9 +252,11 @@ mod tests {
         let lab = lab(State::Running, true);
         lab.prepare("echo setup").unwrap();
         let seen = lab.host().seen.lock().unwrap();
-        assert_eq!(seen.len(), 3);
-        assert_eq!(seen[1], RESET);
-        assert_eq!(seen[2], "echo setup");
+        assert!(seen[0].starts_with("test -f"));
+        let clean = &seen[seen.len() - 2];
+        assert!(clean.contains("kubectl delete") && clean.contains("'namespace/market'"));
+        assert!(!clean.contains("kube-system"), "{clean}");
+        assert_eq!(seen[seen.len() - 1], "echo setup");
     }
 
     #[test]

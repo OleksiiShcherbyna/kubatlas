@@ -1,0 +1,454 @@
+//! Kubernetes on the machine: how it is installed, when it is ready and how it is made new again.
+//!
+//! The decisions are taken here; the machine only gets single commands.
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use crate::{Error, Host, K3S, Lab, Result};
+
+/// The name of the only node, as at the exam.
+pub(crate) const NODE: &str = "controlplane";
+
+const KUBECONFIG: &str = "/etc/rancher/k3s/k3s.yaml";
+/// What a new cluster has. A reset takes away everything else.
+const BASELINE: &str = "/etc/kubatlas/baseline";
+/// Where a program waits until its checksum is known to be right.
+const DOWNLOAD: &str = "/var/lib/kubatlas-download";
+const RELEASES: &str = "https://github.com/k3s-io/k3s/releases/download";
+/// What a new cluster runs and a task may need at once.
+const SYSTEM: [&str; 3] = ["coredns", "local-path-provisioner", "metrics-server"];
+
+/// The service that keeps Kubernetes running.
+const UNIT: &str = "[Unit]
+Description=Kubernetes for practice
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=notify
+ExecStartPre=-/sbin/modprobe br_netfilter
+ExecStart=/usr/local/bin/k3s server --disable=traefik --disable=servicelb --write-kubeconfig-mode=644 --node-name=controlplane
+KillMode=process
+Delegate=yes
+LimitNOFILE=1048576
+TasksMax=infinity
+TimeoutStartSec=0
+Restart=always
+RestartSec=5s
+[Install]
+WantedBy=multi-user.target
+";
+
+/// What the shell of the learner reads: `k` and completion, as at the exam.
+const PROFILE: &str = "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+alias k=kubectl
+if [ -n \"${BASH_VERSION:-}\" ] && [ -t 0 ]; then
+  . <(kubectl completion bash)
+  complete -o default -F __start_kubectl k
+fi
+";
+
+/// Kinds that belong to the cluster itself or cannot be deleted in a useful way.
+const KEEP_KINDS: [&str; 12] = [
+    "nodes",
+    "certificatesigningrequests",
+    "apiservices",
+    "csinodes",
+    "flowschemas",
+    "prioritylevelconfigurations",
+    "events",
+    "leases",
+    "endpoints",
+    "endpointslices",
+    "podmetrics",
+    "nodemetrics",
+];
+
+/// Separates the answers of several commands that went over in one go.
+const NEXT: &str = "--- kubatlas ---";
+
+/// Something as one word for the shell, whatever is in it.
+pub(crate) fn quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+fn write(path: &str, content: &str) -> String {
+    format!("printf %s {} > {}", quote(content), quote(path))
+}
+
+/// The file of k3s and the list of checksums for a processor.
+fn build_for(machine: &str) -> Option<(&'static str, &'static str)> {
+    match machine {
+        "aarch64" => Some(("k3s-arm64", "sha256sum-arm64.txt")),
+        "x86_64" => Some(("k3s", "sha256sum-amd64.txt")),
+        _ => None,
+    }
+}
+
+/// The checksum of a file in a list as `sha256sum` writes it.
+fn sum_of<'a>(list: &'a str, file: &str) -> Option<&'a str> {
+    list.lines().find_map(|line| {
+        let (sum, name) = line.split_once(' ')?;
+        (name.trim_start_matches([' ', '*']) == file).then_some(sum)
+    })
+}
+
+/// Whether every node and every part of the system runs.
+fn settled(nodes: &str, deployments: &str) -> bool {
+    let nodes_ready = !nodes.trim().is_empty() && nodes.lines().all(|l| l.trim() == "True");
+    let runs = |app: &&str| {
+        deployments
+            .lines()
+            .filter_map(|line| line.trim().split_once(' '))
+            .filter_map(|(name, count)| Some((name, count.split_once('/')?)))
+            .any(|(name, (have, want))| name == *app && have == want)
+    };
+    nodes_ready && SYSTEM.iter().all(runs)
+}
+
+/// The kinds a reset looks at, from the answer of `kubectl api-resources -o name`.
+fn kinds(answer: &str) -> String {
+    let wanted = answer.lines().map(str::trim).filter(|kind| {
+        let plain = kind.split('.').next().unwrap_or_default();
+        // The numbers of the metrics server are called like the things they measure.
+        !kind.is_empty() && !kind.contains(".metrics.k8s.io") && !KEEP_KINDS.contains(&plain)
+    });
+    wanted.collect::<Vec<_>>().join(",")
+}
+
+/// Everything in the cluster that a task can have made.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Inventory {
+    /// Without a namespace, as `kind/name`.
+    cluster: BTreeSet<String>,
+    /// In the namespace `default`.
+    default: BTreeSet<String>,
+}
+
+impl Inventory {
+    fn read(cluster: &str, default: &str) -> Self {
+        let set = |text: &str| {
+            let lines = text.lines().map(str::trim);
+            lines.filter(|l| !l.is_empty()).map(str::to_owned).collect()
+        };
+        Self {
+            cluster: set(cluster),
+            default: set(default),
+        }
+    }
+
+    /// As it is kept on the machine.
+    fn to_text(&self) -> String {
+        let default = self.default.iter().map(|o| format!("default:{o}\n"));
+        let cluster = self.cluster.iter().map(|o| format!("{o}\n"));
+        cluster.chain(default).collect()
+    }
+
+    fn from_text(text: &str) -> Self {
+        let mut all = Self::default();
+        for line in text.lines().filter(|l| !l.is_empty()) {
+            match line.strip_prefix("default:") {
+                Some(object) => all.default.insert(object.to_owned()),
+                None => all.cluster.insert(line.to_owned()),
+            };
+        }
+        all
+    }
+}
+
+/// The commands that take away what is there now and was not there at first.
+fn removal(first: &Inventory, now: &Inventory) -> Vec<String> {
+    let delete = |what: &str, objects: &[&String]| {
+        let names: Vec<String> = objects.iter().map(|o| quote(o)).collect();
+        (!names.is_empty()).then(|| {
+            format!(
+                "kubectl delete {what} --ignore-not-found --timeout=120s {} >/dev/null",
+                names.join(" ")
+            )
+        })
+    };
+    let own = |object: &&String| {
+        // Kubernetes and k3s make these for themselves, and at any time.
+        let name = object.split_once('/').map_or("", |(_, name)| name);
+        !name.starts_with("system:") && !name.starts_with("k3s")
+    };
+    let new: Vec<&String> = now.cluster.difference(&first.cluster).filter(own).collect();
+    let pick = |test: &dyn Fn(&str) -> bool| -> Vec<&String> {
+        new.iter().copied().filter(|o| test(o)).collect()
+    };
+    let hook = |o: &str| o.contains("webhookconfiguration");
+    let namespace = |o: &str| o.starts_with("namespace/");
+    let definition = |o: &str| o.starts_with("customresourcedefinition");
+    let default: Vec<&String> = now.default.difference(&first.default).collect();
+    [
+        // A broken webhook would refuse everything that comes after it.
+        delete("", &pick(&hook)),
+        delete("", &pick(&namespace)),
+        delete("-n default", &default),
+        delete("", &pick(&|o| !hook(o) && !namespace(o) && !definition(o))),
+        // Last, for with it go all things of its kind.
+        delete("", &pick(&definition)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The commands that make the node usable again, from its taints, one key in a line.
+fn node_repair(taints: &str) -> Vec<String> {
+    let mut all = vec![format!("kubectl uncordon {NODE} >/dev/null")];
+    let keys: BTreeSet<&str> = taints
+        .lines()
+        .map(str::trim)
+        // Those of Kubernetes come and go by themselves.
+        .filter(|key| !key.is_empty() && !key.starts_with("node.kubernetes.io/"))
+        .collect();
+    all.extend(keys.into_iter().map(|key| {
+        format!(
+            "kubectl taint node {NODE} {} >/dev/null",
+            quote(&format!("{key}-"))
+        )
+    }));
+    all
+}
+
+impl<H: Host> Lab<H> {
+    /// Runs commands one after another, up to the first that fails.
+    fn commands(&self, commands: &[String], timeout: Duration) -> Result<String> {
+        let script = format!(
+            "export KUBECONFIG={KUBECONFIG}\nset -e\n{}\n",
+            commands.join("\n")
+        );
+        self.must(&script, timeout)
+    }
+
+    /// Asks several things in one go. A question without an answer gives an empty one.
+    fn ask<const N: usize>(&self, questions: [&str; N]) -> Result<[String; N]> {
+        let mut script = format!("export KUBECONFIG={KUBECONFIG}\n");
+        for question in questions {
+            script.push_str(&format!("{question} 2>/dev/null\necho; echo '{NEXT}'\n"));
+        }
+        let out = self.must(&script, Duration::from_secs(60))?;
+        let mut answers = out.split(NEXT).map(|a| a.trim().to_owned());
+        Ok(std::array::from_fn(|_| answers.next().unwrap_or_default()))
+    }
+
+    /// Installs Kubernetes, or another version of it, and starts it.
+    pub(crate) fn install(&self) -> Result<()> {
+        let [version, machine] = self.ask(["k3s --version", "uname -m"])?;
+        if !version.contains(K3S) {
+            let (file, sums) = build_for(&machine)
+                .ok_or_else(|| Error::Failed(format!("k3s has no build for {machine:?}")))?;
+            let from = format!("{RELEASES}/{}", K3S.replace('+', "%2B"));
+            let get = "curl -fsSL --retry 5 --retry-all-errors";
+            let sums =
+                self.commands(&[format!("{get} {from}/{sums}")], Duration::from_secs(120))?;
+            let found = self.commands(
+                &[
+                    format!("mkdir -p {DOWNLOAD}"),
+                    format!("{get} -o {DOWNLOAD}/k3s {from}/{file}"),
+                    format!("sha256sum {DOWNLOAD}/k3s"),
+                ],
+                Duration::from_secs(12 * 60),
+            )?;
+            let right =
+                sum_of(&sums, file).is_some_and(|wanted| found.split(' ').next() == Some(wanted));
+            if !right {
+                self.commands(&[format!("rm -rf {DOWNLOAD}")], Duration::from_secs(20))?;
+                return Err(Error::Failed("the download of k3s is damaged".into()));
+            }
+            self.commands(
+                &[
+                    format!("install -m 755 {DOWNLOAD}/k3s /usr/local/bin/k3s"),
+                    format!("rm -rf {DOWNLOAD}"),
+                    "ln -sf k3s /usr/local/bin/kubectl".into(),
+                    "ln -sf k3s /usr/local/bin/crictl".into(),
+                    write("/etc/systemd/system/k3s.service", UNIT),
+                    "systemctl daemon-reload".into(),
+                ],
+                Duration::from_secs(60),
+            )?;
+        }
+        let bashrc = "/etc/bash.bashrc";
+        let line = ". /etc/profile.d/kubatlas.sh";
+        self.commands(
+            &[
+                "systemctl enable --now k3s 2>&1".into(),
+                "mkdir -p /opt/course".into(),
+                "chmod 777 /opt/course".into(),
+                write("/etc/profile.d/kubatlas.sh", PROFILE),
+                format!(
+                    "grep -qxF {0} {bashrc} || echo {0} >> {bashrc}",
+                    quote(line)
+                ),
+            ],
+            Duration::from_secs(240),
+        )
+        .map(|_| ())
+    }
+
+    /// Waits until everything runs, and notes what a new cluster has.
+    pub(crate) fn settle(&self) -> Result<()> {
+        let limit = Duration::from_secs(5 * 60);
+        let start = Instant::now();
+        loop {
+            let [nodes, deployments] = self.ask([
+                r#"kubectl get nodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'"#,
+                r#"kubectl -n kube-system get deployments -o jsonpath='{range .items[*]}{.metadata.name} {.status.availableReplicas}/{.spec.replicas}{"\n"}{end}'"#,
+            ])?;
+            if settled(&nodes, &deployments) {
+                break;
+            }
+            if start.elapsed() > limit {
+                return Err(Error::Timeout(limit));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let [known] = self.ask([&format!("cat {BASELINE}")])?;
+        if known.is_empty() {
+            let (new, _) = self.inventory()?;
+            let draft = format!("{BASELINE}.new");
+            self.commands(
+                &[
+                    write(&draft, &new.to_text()),
+                    // In one step, so that half a list is never taken for a whole one.
+                    format!("mv {draft} {BASELINE}"),
+                ],
+                Duration::from_secs(30),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// What is in the cluster, and the taints of the node.
+    fn inventory(&self) -> Result<(Inventory, String)> {
+        let [cluster, namespaced] = self.ask([
+            "kubectl api-resources --namespaced=false --verbs=list,delete -o name",
+            "kubectl api-resources --namespaced=true --verbs=list,delete -o name",
+        ])?;
+        let [cluster, default, taints] = self.ask([
+            &format!("kubectl get {} -o name", quote(&kinds(&cluster))),
+            &format!("kubectl get {} -n default -o name", quote(&kinds(&namespaced))),
+            &format!(
+                r#"kubectl get node {NODE} -o jsonpath='{{range .spec.taints[*]}}{{.key}}{{"\n"}}{{end}}'"#
+            ),
+        ])?;
+        let all = Inventory::read(&cluster, &default);
+        // Every cluster has it. Without it the answer is no answer, and "nothing to remove"
+        // would be a lie.
+        if all.cluster.contains("namespace/default") {
+            Ok((all, taints))
+        } else {
+            Err(Error::Failed("the cluster does not answer".into()))
+        }
+    }
+
+    /// Takes away everything that was not there when the lab was new.
+    pub(crate) fn clean(&self) -> Result<()> {
+        let [known] = self.ask([&format!("cat {BASELINE}")])?;
+        let first = Inventory::from_text(&known);
+        // Without the list a reset would delete the cluster itself.
+        if !first.cluster.contains("namespace/kube-system") {
+            return Err(Error::Failed("no record of the new cluster".into()));
+        }
+        let (now, taints) = self.inventory()?;
+        let mut commands = removal(&first, &now);
+        commands.extend(node_repair(&taints));
+        commands.push("mkdir -p /opt/course".into());
+        commands.push("find /opt/course -mindepth 1 -delete".into());
+        self.commands(&commands, Duration::from_secs(300))
+            .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inventory(cluster: &[&str], default: &[&str]) -> Inventory {
+        Inventory::read(&cluster.join("\n"), &default.join("\n"))
+    }
+
+    #[test]
+    fn a_word_stays_one_word() {
+        assert_eq!(quote("it's $HOME"), r"'it'\''s $HOME'");
+    }
+
+    #[test]
+    fn the_checksum_is_that_of_the_very_file() {
+        let list = "aa  k3s-airgap-images.tar\nbb  k3s\ncc *k3s-arm64\n";
+        assert_eq!(sum_of(list, "k3s"), Some("bb"));
+        assert_eq!(sum_of(list, "k3s-arm64"), Some("cc"));
+        assert_eq!(sum_of(list, "k3s-armhf"), None);
+    }
+
+    #[test]
+    fn it_is_settled_when_all_of_it_runs() {
+        let all = "coredns 1/1\nlocal-path-provisioner 1/1\nmetrics-server 1/1";
+        assert!(settled("True", all));
+        assert!(!settled("", all));
+        assert!(!settled("True\nFalse", all));
+        assert!(!settled("True", "coredns 1/1\nlocal-path-provisioner 1/1"));
+        // Before the first pod runs the number is not there at all.
+        assert!(!settled(
+            "True",
+            &all.replace("metrics-server 1/1", "metrics-server /1")
+        ));
+    }
+
+    #[test]
+    fn a_reset_leaves_the_cluster_itself_alone() {
+        let answer = "namespaces\nnodes\nnodes.metrics.k8s.io\npersistentvolumes\n\
+                      clusterroles.rbac.authorization.k8s.io\n";
+        assert_eq!(
+            kinds(answer),
+            "namespaces,persistentvolumes,clusterroles.rbac.authorization.k8s.io"
+        );
+        assert_eq!(
+            kinds("pods\npods.metrics.k8s.io\nevents\nevents.events.k8s.io"),
+            "pods"
+        );
+    }
+
+    #[test]
+    fn only_what_is_new_is_removed_and_in_a_good_order() {
+        let first = inventory(
+            &["namespace/default", "namespace/kube-system"],
+            &["service/kubernetes"],
+        );
+        assert!(removal(&first, &first).is_empty());
+        let now = inventory(
+            &[
+                "namespace/default",
+                "namespace/kube-system",
+                "namespace/market",
+                "clusterrole.rbac.authorization.k8s.io/system:new",
+                "clusterrole.rbac.authorization.k8s.io/reader",
+                "customresourcedefinition.apiextensions.k8s.io/a.b",
+                "validatingwebhookconfiguration.admissionregistration.k8s.io/no",
+            ],
+            &["service/kubernetes", "pod/web"],
+        );
+        let commands = removal(&first, &now);
+        let order = ["/no'", "/market'", "pod/web'", "/reader'", "/a.b'"];
+        assert_eq!(commands.len(), order.len(), "{commands:?}");
+        for (command, part) in commands.iter().zip(order) {
+            assert!(command.contains(part), "{command} has no {part}");
+        }
+        let all = commands.join("\n");
+        assert!(!all.contains("system:") && !all.contains("service/kubernetes"));
+    }
+
+    #[test]
+    fn the_list_survives_being_kept() {
+        let all = inventory(&["namespace/default"], &["service/kubernetes"]);
+        assert_eq!(Inventory::from_text(&all.to_text()), all);
+    }
+
+    #[test]
+    fn taints_of_a_task_go_and_those_of_kubernetes_stay() {
+        let commands = node_repair("gpu\nnode.kubernetes.io/unschedulable\ngpu\n");
+        assert_eq!(commands.len(), 2);
+        assert!(commands[1].contains("'gpu-'"));
+    }
+}
