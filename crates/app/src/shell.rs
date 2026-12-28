@@ -46,7 +46,7 @@ fn palette() -> Palette {
     let c = crate::theme::DARK;
     Palette {
         foreground: rgb(c.text),
-        background: rgb(c.ground),
+        background: rgb(crate::theme::TERMINAL),
         cursor: rgb(c.accent),
         min_contrast: 3.0,
         ..Palette::default()
@@ -193,13 +193,14 @@ impl Terminal {
     pub fn view(&self, focused: bool) -> Element<'_, Message> {
         let c = crate::theme::DARK;
         let view = TerminalView {
-            opacity: 1.0,
+            // The ground is that of the card it lies in.
+            opacity: 0.0,
             snapshot: &self.snapshot,
             metrics: self.metrics,
             selection: self.selection,
             font: FONT,
             cursor_color: rgb(c.accent),
-            selection_color: rgb(c.line),
+            selection_color: rgb(crate::theme::SELECTED),
             focused,
             bindings: &self.bindings,
             middle_click_paste: true,

@@ -160,6 +160,17 @@ fn fill(renderer: &mut Renderer, bounds: Rectangle, back: Color, edge: Border) {
     }
 }
 
+/// Draws what lies behind the whole window.
+fn scene(renderer: &mut Renderer, bounds: Rectangle, colors: Colors, alpha: f32) {
+    for layer in theme::scene(colors, alpha) {
+        let quad = renderer::Quad {
+            bounds,
+            ..renderer::Quad::default()
+        };
+        renderer.fill_quad(quad, Background::Gradient(layer));
+    }
+}
+
 /// A button whose colours flow from one state to the next.
 pub struct Press<'a, Message> {
     content: Element<'a, Message>,
@@ -771,20 +782,20 @@ pub struct Arrive<'a, Message> {
     content: Element<'a, Message>,
     t: f32,
     way: Vector,
-    ground: Color,
+    colors: Colors,
 }
 
 pub fn arrive<'a, Message>(
     t: f32,
     way: Vector,
-    ground: Color,
+    colors: Colors,
     content: impl Into<Element<'a, Message>>,
 ) -> Arrive<'a, Message> {
     Arrive {
         content: content.into(),
         t,
         way,
-        ground,
+        colors,
     }
 }
 
@@ -868,12 +879,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Arrive<'_, Message> {
                 content.draw(tree, renderer, theme, style, layout, cursor, viewport);
             });
         });
-        let veil = Color {
-            a: (1.0 - self.t) * 0.9,
-            ..self.ground
-        };
+        // The scene once more, as if the page came out of it. It reaches over the whole window, and
+        // only the part behind the page is seen.
         renderer.with_layer(bounds, |renderer| {
-            fill(renderer, bounds, veil, Border::default())
+            scene(renderer, *viewport, self.colors, (1.0 - self.t) * 0.9);
         });
     }
 

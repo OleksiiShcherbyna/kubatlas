@@ -392,13 +392,14 @@ impl<H: Host> Lab<H> {
         if !first.cluster.contains("namespace/kube-system") {
             return Err(Error::Failed("no record of the new cluster".into()));
         }
-        let (now, taints) = self.inventory()?;
-        // First, for some of it needs the objects that are removed next. A failure there must not
-        // keep the rest from being cleaned.
-        let mut commands = vec![format!(
+        // Before anything is counted, for it takes away some of what would be counted. A failure
+        // there must not keep the rest from being cleaned.
+        let tasks = format!(
             "if [ -f {CLEANUP} ]; then bash {CLEANUP} >/dev/null 2>&1 || true; rm -f {CLEANUP}; fi"
-        )];
-        commands.extend(removal(&first, &now));
+        );
+        self.commands(&[tasks], Duration::from_secs(120))?;
+        let (now, taints) = self.inventory()?;
+        let mut commands = removal(&first, &now);
         commands.extend(node_repair(&taints));
         commands.push("mkdir -p /opt/course".into());
         commands.push("find /opt/course -mindepth 1 -delete".into());

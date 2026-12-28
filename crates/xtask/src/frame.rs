@@ -95,16 +95,16 @@ fn inside(x: f32, y: f32, w: f32, h: f32, round: f32) -> f32 {
 /// The page below the bar that every window has.
 fn window(page: &RgbaImage, dark: bool) -> RgbaImage {
     // The bar takes the colour of the top of the page.
-    let bar = *page.get_pixel(page.width() / 2, 2);
+    let bar = |x: u32| *page.get_pixel(x, 2);
     let line = if dark { 24.0 } else { -20.0 };
-    let edge = Rgba([0, 1, 2, 3].map(|i| match i {
-        3 => 255,
-        _ => (f32::from(bar.0[i]) + line) as u8,
-    }));
-    let mut all = RgbaImage::from_pixel(page.width(), page.height() + BAR, bar);
+    let edge = |x: u32| {
+        let [r, g, b, _] = bar(x).0.map(|v| (f32::from(v) + line) as u8);
+        Rgba([r, g, b, 255])
+    };
+    let mut all = RgbaImage::from_fn(page.width(), page.height() + BAR, |x, _| bar(x));
     imageops::overlay(&mut all, page, 0, i64::from(BAR));
     for x in 0..all.width() {
-        all.put_pixel(x, BAR - 1, edge);
+        all.put_pixel(x, BAR - 1, edge(x));
     }
     let buttons: [Rgb; 3] = [
         [255.0, 95.0, 87.0],

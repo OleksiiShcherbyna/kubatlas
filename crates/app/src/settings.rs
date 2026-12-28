@@ -171,7 +171,7 @@ impl App {
             }
             Update::Unknown => Some(look()),
             Update::Looking => {
-                said = said.push(smooth::running(c.raised, c.accent, 4.0));
+                said = said.push(smooth::running(c.raised, theme::bar(c, c.accent), 4.0));
                 Some(press(c, Look::Plain, w.looking, None))
             }
             Update::Latest => {
@@ -188,9 +188,12 @@ impl App {
                 ))
             }
             Update::Coming(share) => {
-                said = said
-                    .push(note(w.coming.into()))
-                    .push(meter(*share, c.raised, c.accent, 6.0));
+                said = said.push(note(w.coming.into())).push(meter(
+                    *share,
+                    c.raised,
+                    theme::bar(c, c.accent),
+                    6.0,
+                ));
                 None
             }
             Update::Ready => {

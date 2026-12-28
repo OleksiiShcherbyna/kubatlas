@@ -4,7 +4,8 @@ use iced::widget::{container, rule, scrollable, toggler};
 use std::cell::Cell;
 
 use iced::font::Weight;
-use iced::{Background, Border, Color, Font, Theme, border};
+use iced::gradient::{Gradient, Linear};
+use iced::{Background, Border, Color, Degrees, Font, Theme, border};
 use kubatlas_content::Language;
 
 const fn hex(v: u32) -> Color {
@@ -15,56 +16,98 @@ const fn hex(v: u32) -> Color {
     )
 }
 
-/// The colours of one theme.
+const fn veil(v: u32, a: f32) -> Color {
+    Color { a, ..hex(v) }
+}
+
+/// The colours of one theme. What lies on the scene lets it through: `panel`, `raised`, `hover`
+/// and `line` are veils, and text is read against them on every part of the scene.
 #[derive(Debug, Clone, Copy)]
 pub struct Colors {
+    /// From the left above to the right below: the slope behind the whole window.
+    pub scene: [Color; 4],
+    /// The glows in the other two corners: right above, left below.
+    pub glows: [Color; 2],
+    /// One plain colour for what must cover everything under it.
     pub ground: Color,
     pub panel: Color,
     pub raised: Color,
     pub hover: Color,
     pub line: Color,
+    /// A mark that is there and says nothing yet. Icons know no veils, so it is a plain colour.
+    pub mark: Color,
     pub text: Color,
     pub soft: Color,
     pub faint: Color,
     pub accent: Color,
+    /// Of the button that says what to do next.
+    pub button: Color,
     pub on_accent: Color,
     pub good: Color,
     pub warn: Color,
     pub bad: Color,
+    /// The same for bars, which nobody has to read: accent, good, warn and bad.
+    pub bars: [Color; 4],
+    /// One for each exam, in the order they are shown.
+    pub exams: [Color; 5],
 }
 
-/// A night sea chart.
+/// Dusk: from the sea over the blue hour to the last red.
 pub const DARK: Colors = Colors {
-    ground: hex(0x141b24),
-    panel: hex(0x1a232e),
-    raised: hex(0x222d3a),
-    hover: hex(0x293646),
-    line: hex(0x2d3a49),
-    text: hex(0xe3e9f0),
-    soft: hex(0xaab7c5),
-    faint: hex(0x8a99aa),
-    accent: hex(0x6cc5b5),
-    on_accent: hex(0x0c2621),
-    good: hex(0x7cc99b),
-    warn: hex(0xe0b870),
-    bad: hex(0xee8e92),
+    scene: [hex(0x0e3840), hex(0x142646), hex(0x26204b), hex(0x442542)],
+    glows: [veil(0x24407f, 0.42), veil(0x0f5254, 0.40)],
+    ground: hex(0x151c2c),
+    panel: veil(0x0f1624, 0.66),
+    raised: veil(0xcfe0ff, 0.08),
+    hover: veil(0xcfe0ff, 0.13),
+    line: veil(0xcfe0ff, 0.14),
+    mark: hex(0x48586f),
+    text: hex(0xeaf0f8),
+    soft: hex(0xbdc9da),
+    faint: hex(0xacb9cd),
+    accent: hex(0x86e4d3),
+    button: hex(0x74d6c4),
+    on_accent: hex(0x08251f),
+    good: hex(0x86d8a6),
+    warn: hex(0xefc67e),
+    bad: hex(0xf9a3a8),
+    bars: [hex(0x6fd3c1), hex(0x86d8a6), hex(0xefc67e), hex(0xf9a3a8)],
+    exams: [
+        hex(0x74d6c4),
+        hex(0x8fbcff),
+        hex(0xc3aaff),
+        hex(0xf2c888),
+        hex(0xf9a8c4),
+    ],
 };
 
-/// The same chart by day.
+/// Morning: mint, sky, lavender and rose.
 pub const LIGHT: Colors = Colors {
-    ground: hex(0xf5f6f4),
-    panel: hex(0xfefefd),
-    raised: hex(0xecefed),
-    hover: hex(0xe3e9e6),
-    line: hex(0xdbe1de),
-    text: hex(0x26323c),
-    soft: hex(0x4c5b68),
-    faint: hex(0x5d6b78),
-    accent: hex(0x1f7568),
+    scene: [hex(0xcdf0e8), hex(0xd3e8fc), hex(0xe0defa), hex(0xf8dde9)],
+    glows: [veil(0xbcdafc, 0.60), veil(0xb4ecdf, 0.60)],
+    ground: hex(0xf6f9fd),
+    panel: veil(0xffffff, 0.78),
+    raised: veil(0x1d4a6b, 0.07),
+    hover: veil(0x1d4a6b, 0.12),
+    line: veil(0x1d4a6b, 0.14),
+    mark: hex(0xaebfd0),
+    text: hex(0x1d2a38),
+    soft: hex(0x3f4f60),
+    faint: hex(0x4a5a6c),
+    accent: hex(0x0b594f),
+    button: hex(0x127a6c),
     on_accent: hex(0xffffff),
-    good: hex(0x2b7149),
-    warn: hex(0x7d5a16),
-    bad: hex(0xb23f4c),
+    good: hex(0x1b613a),
+    warn: hex(0x6d4a08),
+    bad: hex(0xa32a3a),
+    bars: [hex(0x1c9c8a), hex(0x34a56b), hex(0xe0992c), hex(0xdc5d72)],
+    exams: [
+        hex(0x0b594f),
+        hex(0x1f55a8),
+        hex(0x6240ab),
+        hex(0x744a06),
+        hex(0xa02a62),
+    ],
 };
 
 /// The fonts of one language.
@@ -126,11 +169,37 @@ pub const ROOM: f32 = 16.0;
 pub const WIDE: f32 = 24.0;
 pub const FAR: f32 = 32.0;
 
+/// The ground of the terminal, and what is selected in it.
+pub const TERMINAL: Color = hex(0x101726);
+pub const SELECTED: Color = hex(0x33456a);
+
 pub fn colors(dark: bool) -> Colors {
     if dark { DARK } else { LIGHT }
 }
 
-fn with_alpha(c: Color, a: f32) -> Color {
+/// What lies behind the whole window, as layers from the lowest up.
+pub fn scene(c: Colors, alpha: f32) -> [Gradient; 2] {
+    let faded = |color: Color| Color {
+        a: color.a * alpha,
+        ..color
+    };
+    let slope = c
+        .scene
+        .into_iter()
+        .zip([0.0, 0.35, 0.68, 1.0])
+        .fold(Linear::new(Degrees(120.0)), |slope, (color, at)| {
+            slope.add_stop(at, faded(color))
+        });
+    let [above, below] = c.glows;
+    let glows = Linear::new(Degrees(40.0))
+        .add_stop(0.0, faded(below))
+        .add_stop(0.45, with_alpha(below, 0.0))
+        .add_stop(0.55, with_alpha(above, 0.0))
+        .add_stop(1.0, faded(above));
+    [slope.into(), glows.into()]
+}
+
+pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
@@ -168,6 +237,32 @@ pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// A card on the scene that holds half of the window.
+pub fn sheet(back: Color, c: Colors) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(back)),
+        border: Border {
+            color: c.line,
+            width: 1.0,
+            radius: border::radius(ROUND),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A card above everything else: nothing shows through it.
+pub fn afloat(c: Colors) -> impl Fn(&Theme) -> container::Style {
+    move |theme| container::Style {
+        background: Some(Background::Color(c.ground)),
+        ..card(c)(theme)
+    }
+}
+
+/// Behind the terminal, which is dark on light pages too.
+pub fn terminal(dark: bool) -> Color {
+    with_alpha(TERMINAL, if dark { 0.80 } else { 1.0 })
+}
+
 /// The common ground of several of which one is chosen.
 pub fn track(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
@@ -192,10 +287,29 @@ pub fn toggle(c: Colors) -> impl Fn(&Theme, toggler::Status) -> toggler::Style {
     }
 }
 
+/// The colour of a bar that speaks in `tone`.
+pub fn bar(c: Colors, tone: Color) -> Color {
+    let tones = [c.accent, c.good, c.warn, c.bad];
+    let place = tones.iter().position(|t| *t == tone);
+    place.map_or(tone, |i| c.bars[i])
+}
+
+/// A panel with a share of `tone` in it.
+fn tint(c: Colors, tone: Color, share: f32) -> Color {
+    let tone = bar(c, tone);
+    let mix = |a: f32, b: f32| a + (b - a) * share;
+    Color {
+        r: mix(c.panel.r, tone.r),
+        g: mix(c.panel.g, tone.g),
+        b: mix(c.panel.b, tone.b),
+        a: mix(c.panel.a, 1.0),
+    }
+}
+
 /// A box with a tint of `tone`: a result, a warning.
-pub fn tinted(tone: Color) -> impl Fn(&Theme) -> container::Style {
+pub fn tinted(c: Colors, tone: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: Some(Background::Color(with_alpha(tone, 0.12))),
+        background: Some(Background::Color(tint(c, tone, 0.13))),
         border: border::rounded(RADIUS),
         ..container::Style::default()
     }
@@ -238,7 +352,7 @@ pub struct Paint {
 
 /// Behind the chosen one of several.
 pub fn chosen(c: Colors) -> Color {
-    with_alpha(c.accent, 0.15)
+    with_alpha(c.bars[0], 0.13)
 }
 
 pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
@@ -249,12 +363,12 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
     };
     let (back, text, edge) = match look {
         Look::Primary if !on => (c.raised, c.faint, none),
-        Look::Primary if down => (blend(c.accent, c.ground, 0.22), c.on_accent, none),
-        Look::Primary if over => (blend(c.accent, c.ground, 0.10), c.on_accent, none),
-        Look::Primary => (c.accent, c.on_accent, none),
-        Look::Right => (with_alpha(c.good, 0.13), c.text, with_alpha(c.good, 0.55)),
-        Look::Wrong => (with_alpha(c.bad, 0.13), c.text, with_alpha(c.bad, 0.55)),
-        Look::Picked => (chosen(c), c.text, with_alpha(c.accent, 0.70)),
+        Look::Primary if down => (blend(c.button, c.text, 0.22), c.on_accent, none),
+        Look::Primary if over => (blend(c.button, c.text, 0.10), c.on_accent, none),
+        Look::Primary => (c.button, c.on_accent, none),
+        Look::Right => (tint(c, c.good, 0.14), c.text, with_alpha(c.good, 0.55)),
+        Look::Wrong => (tint(c, c.bad, 0.14), c.text, with_alpha(c.bad, 0.55)),
+        Look::Picked => (tint(c, c.accent, 0.16), c.text, with_alpha(c.accent, 0.70)),
         Look::Plain if !on => (c.raised, c.faint, none),
         Look::Answer if !on => (c.panel, c.soft, c.line),
         Look::Plain | Look::Answer if down => (c.line, c.text, with_alpha(c.accent, 0.35)),
@@ -318,16 +432,45 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    /// What is seen where `top` lies on `under`.
+    fn over(top: Color, under: Color) -> Color {
+        let mix = |a: f32, b: f32| b + (a - b) * top.a;
+        Color::from_rgb(
+            mix(top.r, under.r),
+            mix(top.g, under.g),
+            mix(top.b, under.b),
+        )
+    }
+
     #[test]
     fn every_text_can_be_read() {
-        for c in [DARK, LIGHT] {
-            for back in [c.ground, c.panel, c.raised] {
-                for text in [c.text, c.soft, c.faint, c.accent, c.good, c.warn, c.bad] {
-                    let got = contrast(text, back);
-                    assert!(got >= 4.5, "{text:?} on {back:?}: {got}");
-                }
+        for (dark, c) in [(true, DARK), (false, LIGHT)] {
+            // Every part of the scene, with either glow on it or none.
+            let mut scene = c.scene.to_vec();
+            for glow in c.glows {
+                scene.extend(c.scene.map(|at| over(glow, at)));
             }
-            assert!(contrast(c.on_accent, c.accent) >= 4.5);
+            for at in scene {
+                let panel = over(c.panel, at);
+                let tints = [c.accent, c.good, c.warn, c.bad].map(|t| over(tint(c, t, 0.14), at));
+                let plain = [at, over(c.raised, at), panel, over(c.raised, panel)];
+                for under in plain {
+                    let got = contrast(c.accent, over(chosen(c), under));
+                    assert!(got >= 4.5, "chosen on {under:?}: {got}");
+                }
+                for back in plain.into_iter().chain(tints) {
+                    let words = [c.text, c.soft, c.faint, c.accent, c.good, c.warn, c.bad];
+                    for text in words.into_iter().chain(c.exams) {
+                        let got = contrast(text, back);
+                        assert!(got >= 4.5, "{text:?} on {back:?}: {got}");
+                    }
+                }
+                let back = over(terminal(dark), at);
+                assert!(contrast(DARK.text, back) >= 9.0, "terminal: {back:?}");
+            }
+            for back in [c.accent, c.button] {
+                assert!(contrast(c.on_accent, back) >= 4.5);
+            }
         }
     }
 }

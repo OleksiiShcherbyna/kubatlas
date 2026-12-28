@@ -119,7 +119,7 @@ fn tabs<'a>(
         if which.is_some() && narrow && chosen != Some(i) {
             let words = container(small(name, c.text))
                 .padding([5, 10])
-                .style(theme::card(c));
+                .style(theme::afloat(c));
             let tip = tooltip(button, words, tooltip::Position::Bottom).gap(NEAR);
             line = line.push(tip);
             continue;
@@ -145,7 +145,7 @@ pub fn dot<'a>(color: Color, size: f32) -> View<'a> {
 }
 
 fn bar<'a>(c: Colors, share: f32, tone: Color, height: f32) -> View<'a> {
-    meter(share, c.raised, tone, height).into()
+    meter(share, c.raised, theme::bar(c, tone), height).into()
 }
 
 /// A letter or a mark in a small square.
@@ -165,10 +165,10 @@ fn badge<'a>(words: String, ink: Color, back: Color) -> View<'a> {
     .into()
 }
 
-fn tag<'a>(words: &'a str, tone: Color) -> View<'a> {
+fn tag<'a>(c: Colors, words: &'a str, tone: Color) -> View<'a> {
     container(small(words, tone))
         .padding([3, 9])
-        .style(theme::tinted(tone))
+        .style(theme::tinted(c, tone))
         .into()
 }
 
@@ -246,13 +246,20 @@ impl App {
                     .align_y(Center),
                 )
                 .padding([NEAR, WIDE])
-                .style(theme::tinted(c.bad)),
+                .style(theme::tinted(c, c.bad)),
             );
         }
-        window =
-            window.push(container(arrive(self.arrived(), self.way, c.ground, page)).height(Fill));
+        window = window.push(container(arrive(self.arrived(), self.way, c, page)).height(Fill));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking))
             && self.page == Page::Exam;
+        let [slope, glows] = theme::scene(c, 1.0);
+        let ground = |layer: iced::Gradient| {
+            move |_: &iced::Theme| container::Style {
+                background: Some(layer.into()),
+                ..container::Style::default()
+            }
+        };
+        let window = container(container(window).style(ground(glows))).style(ground(slope));
         if asking {
             stack![window, self.finish_question()].into()
         } else {
@@ -371,17 +378,19 @@ impl App {
         let (all, solved) = self.standing(&exam.id);
         let here = exam.id == self.exam;
         let share = solved as f32 / all.max(1) as f32;
+        let place = self.curriculum.exams.iter().position(|e| e.id == exam.id);
+        let tone = *place.and_then(|i| c.exams.get(i)).unwrap_or(&c.accent);
         let ring = canvas(Ring {
             share,
-            back: c.line,
-            tone: c.accent,
+            back: theme::with_alpha(tone, 0.24),
+            tone,
         });
         let percent = small(format!("{:.0}%", share * 100.0), c.soft);
         let ring = stack![
             ring.width(48).height(48),
             container(percent).center(48).padding(0)
         ];
-        let ink = if here { c.accent } else { c.text };
+        let ink = if here { tone } else { c.text };
         let words = column![
             strong(&exam.short, LARGE).color(ink),
             small(format!("{solved} / {all}"), c.soft)
@@ -455,7 +464,7 @@ impl App {
             container(meter(
                 solved as f32 / all.max(1) as f32,
                 c.raised,
-                c.accent,
+                theme::bar(c, c.accent),
                 6.0
             ))
             .width(96),
@@ -489,7 +498,7 @@ impl App {
         let mark = match self.progress.tasks.get(&task.id) {
             Some(r) if r.best >= 100 => icon(Icon::Right, c.good, 18.0),
             Some(r) if r.tries > 0 => icon(Icon::Begun, c.warn, 18.0),
-            _ => icon(Icon::Untouched, c.line, 18.0),
+            _ => icon(Icon::Untouched, c.mark, 18.0),
         };
         let title = task
             .translation
@@ -505,7 +514,7 @@ impl App {
             .spacing(GAP)
             .align_y(Center);
         if task.status == Status::Imported {
-            line = line.push(tag(w.draft, c.faint));
+            line = line.push(tag(c, w.draft, c.faint));
         }
         line = line
             .push(small(w.level(task.level), tone).width(64).align_x(right))
@@ -563,7 +572,7 @@ impl App {
             let (all, solved) = self.standing(exam_of(task));
             let share = solved as f32 / all.max(1) as f32;
             top = top
-                .push(container(meter(share, c.raised, c.accent, 6.0)).width(160))
+                .push(container(meter(share, c.raised, theme::bar(c, c.accent), 6.0)).width(160))
                 .push(small(format!("{solved} / {all}"), c.soft));
         }
         left = left
@@ -579,7 +588,11 @@ impl App {
             ));
         }
         if matches!(work.stage, Stage::Preparing | Stage::Checking) {
-            left = left.push(beside_bar(smooth::running(c.raised, c.accent, 4.0)));
+            left = left.push(beside_bar(smooth::running(
+                c.raised,
+                theme::bar(c, c.accent),
+                4.0,
+            )));
         }
         let left = left.push(content).push(self.actions(work));
         match task.kind() {
@@ -598,12 +611,13 @@ impl App {
                 .padding(padding::all(WIDE).vertical(ROOM).right(WIDE - ROOM))
                 .width(Length::FillPortion(42))
                 .height(Fill)
-                .style(theme::panel(c)),
-            rule::vertical(1).style(theme::line(c)),
+                .style(theme::sheet(c.panel, c)),
             container(self.lab_side())
                 .width(Length::FillPortion(58))
                 .height(Fill),
         ]
+        .spacing(GAP)
+        .padding(GAP)
         .into()
     }
 
@@ -634,7 +648,7 @@ impl App {
                 container(text(format!("{} {names}", w.needs)).size(BODY))
                     .padding(ROOM)
                     .width(Fill)
-                    .style(theme::tinted(c.warn)),
+                    .style(theme::tinted(c, c.warn)),
             );
         }
         if work.task.kind() == Kind::Question {
@@ -708,7 +722,7 @@ impl App {
                 )
                 .padding(ROOM)
                 .width(Fill)
-                .style(theme::tinted(tone)),
+                .style(theme::tinted(c, tone)),
             );
         }
         list.into()
@@ -928,10 +942,7 @@ impl App {
                 .padding([10, 12])
                 .width(Fill)
                 .height(Fill)
-                .style(theme::panel(Colors {
-                    panel: theme::DARK.ground,
-                    ..c
-                }))
+                .style(theme::sheet(theme::terminal(self.dark), c))
                 .into();
         }
         let mut words = column![
@@ -950,7 +961,7 @@ impl App {
             LabState::Missing if self.installing => {
                 words = words
                     .push(text(w.lab_wait).size(BODY).align_x(Center))
-                    .push(smooth::running(c.raised, c.accent, 6.0))
+                    .push(smooth::running(c.raised, theme::bar(c, c.accent), 6.0))
                     .push(press(c, Look::Plain, w.lab_look, Some(Message::LabLook)));
             }
             LabState::Missing => {
@@ -1006,7 +1017,13 @@ impl App {
     /// The steps of a lab being made: done, under way, still to come.
     fn lab_steps(&self, now: Step) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let mut list = column![meter(self.lab_share(now), c.raised, c.accent, 6.0)].spacing(GAP);
+        let mut list = column![meter(
+            self.lab_share(now),
+            c.raised,
+            theme::bar(c, c.accent),
+            6.0
+        )]
+        .spacing(GAP);
         for (step, name) in [
             (Step::Machine, w.step_machine),
             (Step::Kubernetes, w.step_kubernetes),
@@ -1016,14 +1033,15 @@ impl App {
                 std::cmp::Ordering::Less => (icon(Icon::Right, c.good, 18.0), c.soft, c.good),
                 std::cmp::Ordering::Equal => (icon(Icon::Begun, c.accent, 18.0), c.text, c.accent),
                 std::cmp::Ordering::Greater => {
-                    (icon(Icon::Untouched, c.line, 18.0), c.faint, c.line)
+                    (icon(Icon::Untouched, c.mark, 18.0), c.faint, c.line)
                 }
             };
             let mut line = row![mark, text(name).size(BODY).color(ink).width(Fill)]
                 .spacing(GAP)
                 .align_y(Center);
             if step == now {
-                line = line.push(container(smooth::running(c.raised, tone, 4.0)).width(72));
+                line = line
+                    .push(container(smooth::running(c.raised, theme::bar(c, tone), 4.0)).width(72));
             }
             list = list.push(container(line).height(24).align_y(Center));
         }
@@ -1057,7 +1075,7 @@ impl App {
             return container(text(w.exam_none).size(BODY))
                 .padding(16)
                 .width(Fill)
-                .style(theme::tinted(c.warn))
+                .style(theme::tinted(c, c.warn))
                 .into();
         }
         let fact = |number: String, name: &'a str| {
@@ -1118,7 +1136,7 @@ impl App {
             return space().into();
         };
         let wait = |words| {
-            let bar = container(smooth::running(c.raised, c.accent, 6.0)).width(260);
+            let bar = container(smooth::running(c.raised, theme::bar(c, c.accent), 6.0)).width(260);
             container(
                 column![text(words).size(LARGE).color(c.soft), bar]
                     .spacing(ROOM)
@@ -1183,7 +1201,7 @@ impl App {
             beside_bar(meter(
                 share,
                 c.raised,
-                if hurry { c.bad } else { c.accent },
+                theme::bar(c, if hurry { c.bad } else { c.accent }),
                 4.0
             )),
             numbers.wrap().vertical_spacing(TIGHT),
@@ -1230,7 +1248,7 @@ impl App {
         )
         .padding(WIDE)
         .width(Shrink)
-        .style(theme::card(c));
+        .style(theme::afloat(c));
         let shade = container(opaque(card))
             .center(Fill)
             .style(|_| container::Style {
