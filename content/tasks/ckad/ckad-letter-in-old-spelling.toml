@@ -1,0 +1,303 @@
+id = "ckad-letter-in-old-spelling"
+title = "A letter in old spelling"
+topics = ["ckad/application-observability-and-maintenance/understand-api-depreciations"]
+level = "medium"
+minutes = 9
+question = '''
+The `{{ns}}` is moving from a cluster that is years old. All that is left of its settings is the file `/opt/course/old.yaml`, and this cluster understands not a word of it: `no matches for kind`.
+
+1. Bring all four objects in the file up to versions that this cluster knows. No `beta` is to be left.
+2. Keep the meaning: the same names, times, numbers and targets.
+3. Apply the file. The Deployment and the Service `{{app}}` in the namespace `{{ns}}` are already there, and `http://{{app}}.example` has to lead to them.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'welcome' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"welcome $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{name: http, port: 80, targetPort: 80}]}
+YAML
+cat > /opt/course/old.yaml <<'YAML'
+apiVersion: networking.k8s.io/v1beta1
+kind: Ingress
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  rules:
+  - host: {{app}}.example
+    http:
+      paths:
+      - path: /
+        backend:
+          serviceName: {{app}}
+          servicePort: 80
+---
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata:
+  name: nightly
+  namespace: {{ns}}
+spec:
+  schedule: "15 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: job
+            image: busybox:1.37
+            command: ["echo", "done"]
+---
+apiVersion: policy/v1beta1
+kind: PodDisruptionBudget
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: {{app}}
+---
+apiVersion: autoscaling/v2beta1
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  scaleTargetRef:
+    apiVersion: extensions/v1beta1
+    kind: Deployment
+    name: {{app}}
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      targetAverageUtilization: 70
+YAML
+chmod a+rw /opt/course/old.yaml
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+cat > /opt/course/old.yaml <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  rules:
+  - host: {{app}}.example
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{app}}
+            port:
+              number: 80
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly
+  namespace: {{ns}}
+spec:
+  schedule: "15 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: job
+            image: busybox:1.37
+            command: ["echo", "done"]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: {{app}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{app}}
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+YAML
+kubectl apply -f /opt/course/old.yaml
+'''
+explanation = '''
+An API begins as alpha, becomes beta and at last stable. Beta versions are announced as deprecated and are gone some releases later. The objects in the cluster survive that, for they are stored independently of the version. Your **files** do not.
+
+It is seldom enough to change the line `apiVersion`:
+
+- Ingress: `serviceName` and `servicePort` became `service.name` and `service.port.number`, and `pathType` became required.
+- HorizontalPodAutoscaler: `targetAverageUtilization` moved into `target`. Do not overlook the old version in `scaleTargetRef`: the file is accepted with it, but the autoscaler does not find its Deployment.
+- CronJob and PodDisruptionBudget only got a new version. But with `policy/v1` an empty selector `{}` means all pods, and before it meant none.
+
+**At the exam:** `kubectl api-resources` names the version of today, `kubectl explain ingress.spec.rules.http.paths --recursive` the fields. For deprecated versions that still work `kubectl apply` prints a warning. The plugin `kubectl convert` rewrites files, but you have to install it yourself.
+'''
+hints = [
+  "`kubectl api-resources | grep -E 'ingress|cronjob|poddis|horizontal'` shows the versions of today.",
+  "For the CronJob and the PodDisruptionBudget a new `apiVersion` is enough. For the other two compare the fields: `kubectl explain ingress.spec.rules.http.paths.backend` and `kubectl explain hpa.spec.metrics.resource`.",
+  "Ingress: `pathType: Prefix` and `backend.service.name` with `port.number`. Autoscaler: `target: {type: Utilization, averageUtilization: 70}`, and in `scaleTargetRef` the version `apps/v1`.",
+]
+
+[params]
+ns = { choice = ["museum", "gallery", "library"] }
+app = { choice = ["tickets", "catalogue", "guides"] }
+
+[[check]]
+name = "The cluster understands the file"
+points = 2
+why = "`kubectl apply --dry-run=server -f /opt/course/old.yaml` has to work, and no `beta` may be left."
+kind = "script"
+run = '''
+kubectl apply --dry-run=server -f /opt/course/old.yaml >/dev/null 2>&1 && echo "the cluster takes the file" || echo "the cluster refuses the file"
+grep -c '^apiVersion:.*beta' /opt/course/old.yaml
+'''
+equals = "the cluster takes the file\n0"
+
+[[check]]
+name = "The Ingress leads to the Service"
+points = 3
+why = "`backend.service.name`, `port.number` and `pathType` are needed."
+kind = "script"
+run = '''
+for i in $(seq 15); do a=$(curl -s -m 3 -H 'Host: {{app}}.example' http://localhost/); [ "$a" = welcome ] && break; sleep 1; done; echo "$a"
+'''
+equals = "welcome"
+
+[[check]]
+name = "Time and budget are kept"
+points = 1
+why = "The CronJob keeps its schedule and the PodDisruptionBudget its number and its selector."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get cronjob nightly -o jsonpath='{.spec.schedule}{"\n"}'
+kubectl -n {{ns}} get pdb {{app}} -o jsonpath='{.spec.minAvailable} {.spec.selector.matchLabels.app}'
+'''
+equals = "15 3 * * *\n1 {{app}}"
+
+[[check]]
+name = "The autoscaler finds its target"
+points = 2
+why = "The Deployment lives in `apps/v1`, and the limit of 70 percent now stands under `target`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get hpa {{app}} -o jsonpath='{.spec.scaleTargetRef.apiVersion} {.spec.scaleTargetRef.name} {.spec.minReplicas}-{.spec.maxReplicas} {.spec.metrics[0].resource.name} {.spec.metrics[0].resource.target.averageUtilization}'
+'''
+equals = "apps/v1 {{app}} 1-4 cpu 70"
+
+[[doc]]
+label = "Deprecated API Migration Guide"
+url = "https://kubernetes.io/docs/reference/using-api/deprecation-guide/"
+
+[translation.ru]
+title = "Письмо в старой орфографии"
+question = '''
+`{{ns}}` переезжает из кластера, которому много лет. От настроек остался только файл `/opt/course/old.yaml`, и этот кластер не понимает в нём ни слова: `no matches for kind`.
+
+1. Переведите все четыре объекта в файле на версии, которые этот кластер знает. Ни одной `beta` остаться не должно.
+2. Смысл сохраните: те же имена, время, числа и цели.
+3. Примените файл. Deployment и Service `{{app}}` в пространстве имён `{{ns}}` уже есть, и `http://{{app}}.example` должен вести к ним.
+'''
+explanation = '''
+API начинает с альфы, потом становится бетой и наконец стабильным. Бета-версии объявляют устаревшими, а через несколько выпусков убирают. Объектам в кластере это не вредит: они хранятся независимо от версии. А вот вашим **файлам** вредит.
+
+Поменять одну строку `apiVersion` обычно мало:
+
+- Ingress: `serviceName` и `servicePort` превратились в `service.name` и `service.port.number`, а `pathType` стал обязательным.
+- HorizontalPodAutoscaler: `targetAverageUtilization` переехал внутрь `target`. Не пропустите старую версию в `scaleTargetRef`: файл с ней примут, но свой Deployment автомасштабирование не найдёт.
+- У CronJob и PodDisruptionBudget сменилась только версия. Но в `policy/v1` пустой селектор `{}` значит все поды, а раньше значил ни одного.
+
+**На экзамене:** `kubectl api-resources` назовёт сегодняшнюю версию, `kubectl explain ingress.spec.rules.http.paths --recursive` поля. Если устаревшая версия ещё работает, `kubectl apply` напечатает предупреждение. Плагин `kubectl convert` переписывает файлы, но ставить его нужно самому.
+'''
+hints = [
+  "`kubectl api-resources | grep -E 'ingress|cronjob|poddis|horizontal'` покажет сегодняшние версии.",
+  "Для CronJob и PodDisruptionBudget хватит новой `apiVersion`. У двух других сравните поля: `kubectl explain ingress.spec.rules.http.paths.backend` и `kubectl explain hpa.spec.metrics.resource`.",
+  "Ingress: `pathType: Prefix` и `backend.service.name` с `port.number`. Автомасштабирование: `target: {type: Utilization, averageUtilization: 70}`, а в `scaleTargetRef` версия `apps/v1`.",
+]
+checks = [
+  ["Кластер понимает файл", "`kubectl apply --dry-run=server -f /opt/course/old.yaml` должна пройти, и ни одной `beta` остаться не должно."],
+  ["Ingress ведёт к Service", "Нужны `backend.service.name`, `port.number` и `pathType`."],
+  ["Время и запас сохранены", "У CronJob прежнее расписание, у PodDisruptionBudget прежние число и селектор."],
+  ["Автомасштабирование находит цель", "Deployment живёт в `apps/v1`, а предел в 70 процентов теперь стоит внутри `target`."],
+]
+
+[translation.uk]
+title = "Лист у старому правописі"
+question = '''
+`{{ns}}` переїжджає з кластера, якому багато років. Від налаштувань лишився тільки файл `/opt/course/old.yaml`, і цей кластер не розуміє в ньому ані слова: `no matches for kind`.
+
+1. Переведіть усі чотири об’єкти у файлі на версії, які цей кластер знає. Жодної `beta` лишитися не повинно.
+2. Зміст збережіть: ті самі імена, час, числа й цілі.
+3. Застосуйте файл. Deployment і Service `{{app}}` у просторі імен `{{ns}}` уже є, і `http://{{app}}.example` має вести до них.
+'''
+explanation = '''
+API починає з альфи, потім стає бетою і нарешті стабільним. Бета-версії оголошують застарілими, а через кілька випусків прибирають. Об’єктам у кластері це не шкодить: вони зберігаються незалежно від версії. А от вашим **файлам** шкодить.
+
+Змінити один рядок `apiVersion` зазвичай замало:
+
+- Ingress: `serviceName` і `servicePort` перетворилися на `service.name` і `service.port.number`, а `pathType` став обов’язковим.
+- HorizontalPodAutoscaler: `targetAverageUtilization` переїхав усередину `target`. Не пропустіть стару версію в `scaleTargetRef`: файл із нею приймуть, але свій Deployment автомасштабування не знайде.
+- У CronJob і PodDisruptionBudget змінилася лише версія. Але в `policy/v1` порожній селектор `{}` означає всі поди, а раніше означав жодного.
+
+**На іспиті:** `kubectl api-resources` назве сьогоднішню версію, `kubectl explain ingress.spec.rules.http.paths --recursive` поля. Якщо застаріла версія ще працює, `kubectl apply` надрукує попередження. Плагін `kubectl convert` переписує файли, але ставити його треба самому.
+'''
+hints = [
+  "`kubectl api-resources | grep -E 'ingress|cronjob|poddis|horizontal'` покаже сьогоднішні версії.",
+  "Для CronJob і PodDisruptionBudget вистачить нової `apiVersion`. У двох інших порівняйте поля: `kubectl explain ingress.spec.rules.http.paths.backend` і `kubectl explain hpa.spec.metrics.resource`.",
+  "Ingress: `pathType: Prefix` і `backend.service.name` з `port.number`. Автомасштабування: `target: {type: Utilization, averageUtilization: 70}`, а в `scaleTargetRef` версія `apps/v1`.",
+]
+checks = [
+  ["Кластер розуміє файл", "`kubectl apply --dry-run=server -f /opt/course/old.yaml` має пройти, і жодної `beta` лишитися не повинно."],
+  ["Ingress веде до Service", "Потрібні `backend.service.name`, `port.number` і `pathType`."],
+  ["Час і запас збережено", "У CronJob попередній розклад, у PodDisruptionBudget попередні число й селектор."],
+  ["Автомасштабування знаходить ціль", "Deployment живе в `apps/v1`, а межа 70 відсотків тепер стоїть усередині `target`."],
+]

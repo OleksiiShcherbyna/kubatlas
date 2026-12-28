@@ -1,0 +1,175 @@
+id = "cka-ground-before-the-house"
+title = "The ground before the house"
+topics = ["cka/cluster-architecture-installation-configuration/prepare-underlying-infrastructure-for-installing-a-kubernetes-cluster"]
+level = "medium"
+minutes = 9
+question = '''
+A colleague prepared this machine for Kubernetes and went on holiday halfway through. Finish the work, so that everything is right now **and** after the next restart. The machine itself stays on.
+
+1. The swap file `/swap.kubatlas` ({{size}} MB) is in use and is mounted at every start. Neither is to happen any more.
+2. The kernel modules `overlay` and `br_netfilter` have to be loaded at every start. The file for it is `/etc/modules-load.d/k8s.conf`, and it has an error in it.
+3. Bridged traffic has to pass iptables, and the machine has to forward IPv4 packets. The settings belong in `/etc/sysctl.d/99-k8s.conf`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/kubatlas
+cp -n /etc/fstab /opt/kubatlas/fstab.before
+[ -e /etc/modules-load.d/k8s.conf ] && cp -n /etc/modules-load.d/k8s.conf /opt/kubatlas/modules.before
+modprobe br_netfilter
+dd if=/dev/zero of=/swap.kubatlas bs=1M count={{size}} status=none
+chmod 600 /swap.kubatlas; mkswap /swap.kubatlas >/dev/null; swapon /swap.kubatlas
+echo '/swap.kubatlas none swap sw 0 0' >> /etc/fstab
+echo 'br_netfliter' > /etc/modules-load.d/k8s.conf
+printf 'net.ipv4.ip_forward = 0\n#net.bridge.bridge-nf-call-iptables = 1\n' > /etc/sysctl.d/99-k8s.conf
+sysctl -qw net.bridge.bridge-nf-call-iptables=0
+'''
+cleanup = '''
+swapoff /swap.kubatlas 2>/dev/null
+rm -f /swap.kubatlas /etc/modules-load.d/k8s.conf /etc/sysctl.d/99-k8s.conf
+[ -e /opt/kubatlas/modules.before ] && mv /opt/kubatlas/modules.before /etc/modules-load.d/k8s.conf
+[ -e /opt/kubatlas/fstab.before ] && cat /opt/kubatlas/fstab.before > /etc/fstab && rm -f /opt/kubatlas/fstab.before
+sysctl -qw net.ipv4.ip_forward=1 net.bridge.bridge-nf-call-iptables=1
+true
+'''
+solution = '''
+# No swap, neither now nor after a restart.
+sudo swapoff /swap.kubatlas
+sudo sed -i 's|^/swap.kubatlas|#&|' /etc/fstab
+
+# The modules, now and at every start.
+printf 'overlay\nbr_netfilter\n' | sudo tee /etc/modules-load.d/k8s.conf
+sudo modprobe -a overlay br_netfilter
+
+# The settings of the network, now and at every start.
+printf 'net.ipv4.ip_forward = 1\nnet.bridge.bridge-nf-call-iptables = 1\n' | sudo tee /etc/sysctl.d/99-k8s.conf
+sudo sysctl -p /etc/sysctl.d/99-k8s.conf
+'''
+explanation = '''
+Before `kubeadm init` a machine needs three things, and each of them in two places: **now** in the running kernel and **later** in a file that is read at the start. Whoever does only one half gets a cluster that dies at the first restart.
+
+By default the kubelet refuses to start while there is swap: the scheduler counts on real memory. Swap can be allowed with `failSwapOn: false` and `memorySwap`, but then one has to want it.
+
+`br_netfilter` makes packets that cross the bridge of a node visible to iptables. Without it Services fail in an odd way: from another node they answer, from the same node they do not. The setting `net.bridge.bridge-nf-call-iptables` exists only once the module is loaded, so the order matters.
+
+`ip_forward` lets a node pass on packets that are not meant for itself, and that is what all traffic of pods is.
+
+**At the exam:** `kubeadm init` checks all this itself and names what is missing. `sysctl --system` reads all files again, `lsmod | grep br_netfilter` shows the module.
+'''
+hints = [
+  "Look at both sides: `swapon --show` and `/etc/fstab`, `lsmod` and `/etc/modules-load.d/`, `sysctl` and `/etc/sysctl.d/`.",
+  "Read the name of the module in the file letter by letter. Each module gets a line of its own.",
+  "`sudo swapoff /swap.kubatlas`, comment out its line in `/etc/fstab`, and after changing the settings `sudo sysctl -p /etc/sysctl.d/99-k8s.conf`.",
+]
+
+[params]
+size = { choice = ["32", "48", "64"] }
+
+[[check]]
+name = "No swap, now or later"
+points = 2
+why = "The file must not be in use, and its line in `/etc/fstab` has to go or be commented out."
+kind = "script"
+run = '''
+grep -q '^/swap.kubatlas ' /proc/swaps && echo "in use" || echo "off now"
+grep -Eq '^[[:space:]]*/swap.kubatlas[[:space:]]' /etc/fstab && echo "back after a restart" || echo "off for good"
+'''
+equals = "off now\noff for good"
+
+[[check]]
+name = "Both modules at every start"
+points = 2
+why = "`/etc/modules-load.d/k8s.conf` has to name `overlay` and `br_netfilter`, spelled correctly, one on each line."
+kind = "script"
+run = '''
+sed 's/[#;].*//' /etc/modules-load.d/k8s.conf | tr -d ' \t\r' | grep . | sort -u | tr '\n' ' '; echo
+for m in overlay br_netfilter; do [ -d /sys/module/$m ] && echo "$m is there"; done
+'''
+equals = "br_netfilter overlay \noverlay is there\nbr_netfilter is there"
+
+[[check]]
+name = "Packets find their way"
+points = 3
+why = "Both settings have to be 1, in the file and in the running kernel."
+kind = "script"
+run = '''
+python3 - <<'PY'
+want = {}
+for line in open("/etc/sysctl.d/99-k8s.conf"):
+    line = line.split("#")[0].split(";")[0]
+    if "=" in line:
+        k, v = line.split("=", 1); want[k.strip().replace("/", ".")] = v.strip()
+for k in ("net.ipv4.ip_forward", "net.bridge.bridge-nf-call-iptables"):
+    print(k, "file", want.get(k), "now", open("/proc/sys/" + k.replace(".", "/")).read().strip())
+PY
+'''
+equals = "net.ipv4.ip_forward file 1 now 1\nnet.bridge.bridge-nf-call-iptables file 1 now 1"
+
+[[doc]]
+label = "Container Runtimes"
+url = "https://kubernetes.io/docs/setup/production-environment/container-runtimes/"
+
+[[doc]]
+label = "Installing kubeadm"
+url = "https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/"
+
+[translation.ru]
+title = "Земля под дом"
+question = '''
+Коллега готовил эту машину под Kubernetes и на полпути ушёл в отпуск. Доведите дело до конца, чтобы всё было верно и сейчас, **и** после следующей перезагрузки. Саму машину не выключайте.
+
+1. Файл подкачки `/swap.kubatlas` ({{size}} МБ) используется и подключается при каждом запуске. Ни того ни другого больше быть не должно.
+2. Модули ядра `overlay` и `br_netfilter` должны загружаться при каждом запуске. Для этого есть файл `/etc/modules-load.d/k8s.conf`, но в нём ошибка.
+3. Трафик через мост должен проходить через iptables, а машина должна пересылать пакеты IPv4. Место этим настройкам в `/etc/sysctl.d/99-k8s.conf`.
+'''
+explanation = '''
+Перед `kubeadm init` машине нужны три вещи, и каждая в двух местах: **сейчас** в работающем ядре и **потом** в файле, который читают при запуске. Кто сделал только половину, получит кластер, который умрёт при первой перезагрузке.
+
+По умолчанию kubelet не запускается, пока есть подкачка: планировщик рассчитывает на настоящую память. Подкачку можно разрешить через `failSwapOn: false` и `memorySwap`, но это должно быть осознанное решение.
+
+Благодаря `br_netfilter` iptables видит пакеты, которые идут через мост узла. Без него Service ломается странно: с другого узла отвечает, а с того же нет. Настройка `net.bridge.bridge-nf-call-iptables` появляется только вместе с модулем, поэтому порядок важен.
+
+`ip_forward` разрешает узлу передавать дальше пакеты, которые предназначены не ему, а это и есть весь трафик подов.
+
+**На экзамене:** `kubeadm init` сам всё это проверяет и называет, чего не хватает. `sysctl --system` перечитывает все файлы, `lsmod | grep br_netfilter` покажет модуль.
+'''
+hints = [
+  "Смотрите с обеих сторон: `swapon --show` и `/etc/fstab`, `lsmod` и `/etc/modules-load.d/`, `sysctl` и `/etc/sysctl.d/`.",
+  "Прочитайте имя модуля в файле по буквам. Каждому модулю нужна своя строка.",
+  "`sudo swapoff /swap.kubatlas`, закомментируйте его строку в `/etc/fstab`, а после правки настроек выполните `sudo sysctl -p /etc/sysctl.d/99-k8s.conf`.",
+]
+checks = [
+  ["Подкачки нет ни сейчас, ни потом", "Файл не должен использоваться, а его строку в `/etc/fstab` нужно убрать или закомментировать."],
+  ["Оба модуля при каждом запуске", "В `/etc/modules-load.d/k8s.conf` должны стоять `overlay` и `br_netfilter`, без опечаток, каждый на своей строке."],
+  ["Пакеты находят дорогу", "Обе настройки должны быть равны 1, и в файле, и в работающем ядре."],
+]
+
+[translation.uk]
+title = "Земля під дім"
+question = '''
+Колега готував цю машину під Kubernetes і на півдорозі пішов у відпустку. Доведіть справу до кінця, щоб усе було правильно і зараз, **і** після наступного перезавантаження. Саму машину не вимикайте.
+
+1. Файл підкачки `/swap.kubatlas` ({{size}} МБ) використовується й підключається під час кожного запуску. Ні того, ні іншого більше бути не повинно.
+2. Модулі ядра `overlay` і `br_netfilter` мають завантажуватися під час кожного запуску. Для цього є файл `/etc/modules-load.d/k8s.conf`, але в ньому помилка.
+3. Трафік через міст має проходити через iptables, а машина має пересилати пакети IPv4. Місце цим налаштуванням у `/etc/sysctl.d/99-k8s.conf`.
+'''
+explanation = '''
+Перед `kubeadm init` машині потрібні три речі, і кожна у двох місцях: **зараз** у ядрі, що працює, і **потім** у файлі, який читають під час запуску. Хто зробив лише половину, отримає кластер, що помре після першого перезавантаження.
+
+Типово kubelet не запускається, поки є підкачка: планувальник розраховує на справжню пам’ять. Підкачку можна дозволити через `failSwapOn: false` і `memorySwap`, але це має бути свідоме рішення.
+
+Завдяки `br_netfilter` iptables бачить пакети, що йдуть через міст вузла. Без нього Service ламається дивно: з іншого вузла відповідає, а з того самого ні. Налаштування `net.bridge.bridge-nf-call-iptables` з’являється лише разом із модулем, тому порядок важливий.
+
+`ip_forward` дозволяє вузлу передавати далі пакети, призначені не йому, а це і є весь трафік подів.
+
+**На іспиті:** `kubeadm init` сам усе це перевіряє й називає, чого бракує. `sysctl --system` перечитує всі файли, `lsmod | grep br_netfilter` покаже модуль.
+'''
+hints = [
+  "Дивіться з обох боків: `swapon --show` і `/etc/fstab`, `lsmod` і `/etc/modules-load.d/`, `sysctl` і `/etc/sysctl.d/`.",
+  "Прочитайте назву модуля у файлі по літерах. Кожному модулю потрібен свій рядок.",
+  "`sudo swapoff /swap.kubatlas`, закоментуйте його рядок в `/etc/fstab`, а після зміни налаштувань виконайте `sudo sysctl -p /etc/sysctl.d/99-k8s.conf`.",
+]
+checks = [
+  ["Підкачки немає ні зараз, ні потім", "Файл не повинен використовуватися, а його рядок в `/etc/fstab` треба прибрати або закоментувати."],
+  ["Обидва модулі під час кожного запуску", "У `/etc/modules-load.d/k8s.conf` мають бути `overlay` і `br_netfilter`, без помилок, кожен на своєму рядку."],
+  ["Пакети знаходять дорогу", "Обидва налаштування мають дорівнювати 1, і у файлі, і в ядрі, що працює."],
+]

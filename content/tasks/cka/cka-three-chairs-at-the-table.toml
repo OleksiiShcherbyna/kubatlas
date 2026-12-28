@@ -1,0 +1,263 @@
+id = "cka-three-chairs-at-the-table"
+title = "Three chairs at the table"
+topics = ["cka/cluster-architecture-installation-configuration/create-and-manage-kubernetes-clusters-using-kubeadm", "cka/cluster-architecture-installation-configuration/implement-and-configure-a-highly-available-control-plane"]
+level = "hard"
+minutes = 14
+question = '''
+The company `{{dir}}` gets a new cluster, and it has to survive the loss of a server. There will be three control planes: `cp-1`, `cp-2` and `cp-3` with the addresses `192.168.50.11`, `.12` and `.13`. A load balancer stands in front of them, known as `api.{{dir}}.example`.
+
+The servers are still on their way, so here you only prepare the files in `/opt/course/{{dir}}`.
+
+1. `kubeadm.yaml`: version `v1.37.{{patch}}`. All nodes speak to the API through the load balancer, port `6443`. Pods get the network `{{net}}.0.0/16`; the one for Services stays.
+2. In the same file: the runtime is containerd with the socket `/run/containerd/containerd.sock`, and the kubelet uses the cgroup driver `systemd`.
+3. `haproxy.cfg`: the load balancer has to know all three servers, each with a `check`.
+4. `init.sh`: the command for the first server. It takes everything from `kubeadm.yaml` and puts the certificates where the other two can fetch them.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D
+cat > $D/kubeadm.yaml <<'YAML'
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: 192.168.50.11
+  bindPort: 6443
+nodeRegistration:
+  name: cp-1
+  criSocket: unix:///var/run/dockershim.sock
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: v1.36.0
+networking:
+  podSubnet: 10.96.0.0/16
+  serviceSubnet: 10.96.0.0/12
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: cgroupfs
+YAML
+cat > $D/haproxy.cfg <<'CFG'
+defaults
+  timeout connect 5s
+  timeout client 1h
+  timeout server 1h
+
+frontend kube-api
+  mode tcp
+  bind *:6443
+  default_backend control-plane
+
+backend control-plane
+  mode tcp
+  balance roundrobin
+  server cp-1 192.168.50.11:6443 check
+CFG
+printf '#!/bin/sh\nkubeadm init --pod-network-cidr=10.96.0.0/16\n' > $D/init.sh
+chmod -R a+rwX $D
+'''
+solution = '''
+cd /opt/course/{{dir}}
+cat > kubeadm.yaml <<'YAML'
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: 192.168.50.11
+  bindPort: 6443
+nodeRegistration:
+  name: cp-1
+  criSocket: unix:///run/containerd/containerd.sock
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: v1.37.{{patch}}
+controlPlaneEndpoint: api.{{dir}}.example:6443
+networking:
+  podSubnet: {{net}}.0.0/16
+  serviceSubnet: 10.96.0.0/12
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
+YAML
+cat >> haproxy.cfg <<'CFG'
+  server cp-2 192.168.50.12:6443 check
+  server cp-3 192.168.50.13:6443 check
+CFG
+printf '#!/bin/sh\nkubeadm init --config kubeadm.yaml --upload-certs\n' > init.sh
+'''
+explanation = '''
+`controlPlaneEndpoint` is the most important line. The address goes into the certificates and into every kubeconfig. Leave it out, and all nodes learn the address of `cp-1`: when that one dies, the other two are alive and nobody finds them. Adding it later is hard work, so set it even when there is only one control plane for now.
+
+Why **three**? etcd needs a majority. Of three members one may fail, of two not a single one, and of four again only one.
+
+The load balancer works in the mode `tcp`: the connection stays encrypted up to the API server. `check` takes a dead server out.
+
+Networks for pods and Services must not overlap, or some addresses lead to two places. The earlier `10.96.0.0/16` lay in the middle of `10.96.0.0/12`.
+
+`--upload-certs` puts the certificates into the cluster, encrypted, for two hours. After that: `kubeadm init phase upload-certs --upload-certs`. The other two then join with `kubeadm join … --control-plane --certificate-key …`. Together with `--config` most other flags are not allowed, so the network belongs in the file.
+
+**At the exam:** `kubeadm config print init-defaults` gives you a file to begin with, and `kubeadm token create --print-join-command` the command for workers.
+'''
+hints = [
+  "What stands in every kubeconfig as the address of the cluster? It has to be the load balancer, not one of the three servers.",
+  "`controlPlaneEndpoint` and `networking` belong to `ClusterConfiguration`, `criSocket` to `InitConfiguration`, `cgroupDriver` to `KubeletConfiguration`.",
+  "The command: `kubeadm init --config kubeadm.yaml --upload-certs`. The flag for the network has to go, it cannot be mixed with `--config`.",
+]
+
+[params]
+dir = { choice = ["harbour", "orchard", "foundry"] }
+patch = { choice = ["1", "2", "3"] }
+net = { choice = ["10.50", "10.60", "10.70"] }
+
+[[check]]
+name = "One address for all"
+points = 3
+why = "The version, and `controlPlaneEndpoint` with the name of the load balancer and its port. `cp-1` keeps its name and address."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+D = {d["kind"]: d for d in yaml.safe_load_all(open("/opt/course/{{dir}}/kubeadm.yaml")) if d}
+c, i = D["ClusterConfiguration"], D["InitConfiguration"]
+print(c.get("kubernetesVersion"), c.get("controlPlaneEndpoint"))
+print(i["nodeRegistration"].get("name"), i["localAPIEndpoint"].get("advertiseAddress"))
+PY
+'''
+equals = "v1.37.{{patch}} api.{{dir}}.example:6443\ncp-1 192.168.50.11"
+
+[[check]]
+name = "Two networks that do not overlap"
+points = 2
+why = "`podSubnet` has to be the new network, `serviceSubnet` stays as it was."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml, ipaddress
+D = {d["kind"]: d for d in yaml.safe_load_all(open("/opt/course/{{dir}}/kubeadm.yaml")) if d}
+n = D["ClusterConfiguration"]["networking"]
+print("pods", n["podSubnet"], "services", n["serviceSubnet"], "overlap", ipaddress.ip_network(n["podSubnet"]).overlaps(ipaddress.ip_network(n["serviceSubnet"])))
+PY
+'''
+equals = "pods {{net}}.0.0/16 services 10.96.0.0/12 overlap False"
+
+[[check]]
+name = "The kubelet and the runtime understand each other"
+points = 2
+why = "The socket is that of containerd, and both have to use the cgroup driver `systemd`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import yaml
+D = {d["kind"]: d for d in yaml.safe_load_all(open("/opt/course/{{dir}}/kubeadm.yaml")) if d}
+print(D["InitConfiguration"]["nodeRegistration"]["criSocket"].replace("/var/run/", "/run/"), D["KubeletConfiguration"]["cgroupDriver"])
+PY
+'''
+equals = "unix:///run/containerd/containerd.sock systemd"
+
+[[check]]
+name = "The load balancer and the first step"
+points = 3
+why = "Three servers with `check` in the backend, and a command with `--config` and `--upload-certs`."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import shlex
+part, servers, mode = "", set(), set()
+for line in open("/opt/course/{{dir}}/haproxy.cfg"):
+    w = line.split("#")[0].split()
+    if not w: continue
+    if w[0] in ("defaults", "frontend", "backend", "global", "listen"): part = " ".join(w)
+    if part == "backend control-plane" and w[0] == "server": servers.add((w[2], "check" in w))
+    if w[0] == "mode": mode.add(w[1])
+print("servers", " ".join(a for a, seen in sorted(servers) if seen), "mode", *sorted(mode))
+lines = [shlex.split(l, comments=True) for l in open("/opt/course/{{dir}}/init.sh")]
+cmd = [l for l in lines if "kubeadm" in l][-1]
+cmd = [x for a in cmd for x in a.split("=", 1)]
+at = cmd.index("--config") + 1 if "--config" in cmd else 0
+print("config", bool(at) and cmd[at].endswith("kubeadm.yaml"), "certificates shared", "--upload-certs" in cmd, "no mix", "--pod-network-cidr" not in cmd)
+PY
+'''
+equals = "servers 192.168.50.11:6443 192.168.50.12:6443 192.168.50.13:6443 mode tcp\nconfig True certificates shared True no mix True"
+
+[[doc]]
+label = "Creating Highly Available Clusters with kubeadm"
+url = "https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/"
+
+[[doc]]
+label = "kubeadm Configuration (v1beta4)"
+url = "https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/"
+
+[translation.ru]
+title = "Три стула за столом"
+question = '''
+Компания `{{dir}}` получает новый кластер, и он должен пережить потерю сервера. Управляющих узлов будет три: `cp-1`, `cp-2` и `cp-3` с адресами `192.168.50.11`, `.12` и `.13`. Перед ними стоит балансировщик по имени `api.{{dir}}.example`.
+
+Серверы ещё в пути, поэтому здесь вы только готовите файлы в `/opt/course/{{dir}}`.
+
+1. `kubeadm.yaml`: версия `v1.37.{{patch}}`. Все узлы обращаются к API через балансировщик, порт `6443`. Подам отдаём сеть `{{net}}.0.0/16`, сеть для Service остаётся прежней.
+2. В том же файле: среда выполнения containerd с сокетом `/run/containerd/containerd.sock`, а kubelet использует драйвер cgroup `systemd`.
+3. `haproxy.cfg`: балансировщик должен знать все три сервера, каждый с `check`.
+4. `init.sh`: команда для первого сервера. Она берёт всё из `kubeadm.yaml` и кладёт сертификаты туда, где их заберут два других.
+'''
+explanation = '''
+Самая важная строка здесь `controlPlaneEndpoint`. Этот адрес попадает в сертификаты и в каждый kubeconfig. Без него все узлы запомнят адрес `cp-1`: он упадёт, два других будут живы, но никто их не найдёт. Добавлять строку потом тяжело, поэтому задавайте её, даже если управляющий узел пока один.
+
+Почему **три**? etcd нужно большинство. Из трёх участников можно потерять одного, из двух ни одного, а из четырёх опять только одного.
+
+Балансировщик работает в режиме `tcp`: соединение остаётся зашифрованным до самого API-сервера. `check` убирает из списка мёртвый сервер.
+
+Сети подов и Service не должны пересекаться, иначе часть адресов ведёт в два места. Прежняя `10.96.0.0/16` лежала прямо внутри `10.96.0.0/12`.
+
+`--upload-certs` кладёт сертификаты в кластер, в зашифрованном виде и на два часа. Позже поможет `kubeadm init phase upload-certs --upload-certs`. Затем два других сервера присоединяются командой `kubeadm join … --control-plane --certificate-key …`. Вместе с `--config` большинство других флагов запрещено, поэтому сеть указывают в файле.
+
+**На экзамене:** `kubeadm config print init-defaults` даст файл, с которого можно начать, а `kubeadm token create --print-join-command` готовую команду для рабочих узлов.
+'''
+hints = [
+  "Какой адрес кластера стоит в каждом kubeconfig? Это должен быть балансировщик, а не один из трёх серверов.",
+  "`controlPlaneEndpoint` и `networking` относятся к `ClusterConfiguration`, `criSocket` к `InitConfiguration`, `cgroupDriver` к `KubeletConfiguration`.",
+  "Команда: `kubeadm init --config kubeadm.yaml --upload-certs`. Флаг с сетью нужно убрать, с `--config` он не сочетается.",
+]
+checks = [
+  ["Один адрес для всех", "Версия и `controlPlaneEndpoint` с именем балансировщика и портом. Имя и адрес `cp-1` не меняются."],
+  ["Две сети, которые не пересекаются", "В `podSubnet` должна стоять новая сеть, `serviceSubnet` остаётся прежней."],
+  ["Kubelet и среда выполнения понимают друг друга", "Сокет от containerd, а драйвер cgroup у обоих `systemd`."],
+  ["Балансировщик и первый шаг", "Три сервера с `check` в backend и команда с `--config` и `--upload-certs`."],
+]
+
+[translation.uk]
+title = "Три стільці за столом"
+question = '''
+Компанія `{{dir}}` отримує новий кластер, і він має пережити втрату сервера. Керівних вузлів буде три: `cp-1`, `cp-2` і `cp-3` з адресами `192.168.50.11`, `.12` і `.13`. Перед ними стоїть балансувальник на ім’я `api.{{dir}}.example`.
+
+Сервери ще в дорозі, тому тут ви лише готуєте файли в `/opt/course/{{dir}}`.
+
+1. `kubeadm.yaml`: версія `v1.37.{{patch}}`. Усі вузли звертаються до API через балансувальник, порт `6443`. Подам віддаємо мережу `{{net}}.0.0/16`, мережа для Service лишається та сама.
+2. У тому самому файлі: середовище виконання containerd із сокетом `/run/containerd/containerd.sock`, а kubelet використовує драйвер cgroup `systemd`.
+3. `haproxy.cfg`: балансувальник має знати всі три сервери, кожен із `check`.
+4. `init.sh`: команда для першого сервера. Вона бере все з `kubeadm.yaml` і кладе сертифікати туди, де їх заберуть два інші.
+'''
+explanation = '''
+Найважливіший рядок тут `controlPlaneEndpoint`. Ця адреса потрапляє в сертифікати й у кожен kubeconfig. Без неї всі вузли запам’ятають адресу `cp-1`: він впаде, два інші будуть живі, але ніхто їх не знайде. Додавати рядок потім важко, тому задавайте його, навіть якщо керівний вузол поки один.
+
+Чому **три**? etcd потрібна більшість. Із трьох учасників можна втратити одного, із двох жодного, а з чотирьох знову лише одного.
+
+Балансувальник працює в режимі `tcp`: з’єднання лишається зашифрованим аж до API-сервера. `check` прибирає зі списку мертвий сервер.
+
+Мережі подів і Service не повинні перетинатися, інакше частина адрес веде у два місця. Попередня `10.96.0.0/16` лежала просто всередині `10.96.0.0/12`.
+
+`--upload-certs` кладе сертифікати в кластер, у зашифрованому вигляді й на дві години. Пізніше допоможе `kubeadm init phase upload-certs --upload-certs`. Далі два інші сервери приєднуються командою `kubeadm join … --control-plane --certificate-key …`. Разом із `--config` більшість інших прапорців заборонена, тому мережу вказують у файлі.
+
+**На іспиті:** `kubeadm config print init-defaults` дасть файл, з якого можна почати, а `kubeadm token create --print-join-command` готову команду для робочих вузлів.
+'''
+hints = [
+  "Яка адреса кластера стоїть у кожному kubeconfig? Це має бути балансувальник, а не один із трьох серверів.",
+  "`controlPlaneEndpoint` і `networking` належать до `ClusterConfiguration`, `criSocket` до `InitConfiguration`, `cgroupDriver` до `KubeletConfiguration`.",
+  "Команда: `kubeadm init --config kubeadm.yaml --upload-certs`. Прапорець із мережею треба прибрати, з `--config` він не поєднується.",
+]
+checks = [
+  ["Одна адреса для всіх", "Версія та `controlPlaneEndpoint` з ім’ям балансувальника й портом. Ім’я та адреса `cp-1` не змінюються."],
+  ["Дві мережі, що не перетинаються", "У `podSubnet` має стояти нова мережа, `serviceSubnet` лишається попередньою."],
+  ["Kubelet і середовище виконання розуміють одне одного", "Сокет від containerd, а драйвер cgroup в обох `systemd`."],
+  ["Балансувальник і перший крок", "Три сервери з `check` у backend і команда з `--config` та `--upload-certs`."],
+]

@@ -1,0 +1,184 @@
+id = "cka-voice-behind-the-glass"
+title = "A voice behind the glass"
+topics = ["cka/services-networking/understand-connectivity-between-pods"]
+level = "medium"
+minutes = 8
+question = '''
+In the namespace `{{ns}}` the Deployment `radio` is on the air, but nobody hears it. The pod has two containers: `speaker` with the broadcast and `meter` with the number of listeners. One of them keeps falling over, and the other one talks only to itself.
+
+1. Both containers have to run.
+2. The broadcast has to be heard at the address of the pod, port `{{port}}`, from any namespace. Try it from the pod `listener` in `{{far}}`.
+3. The number of listeners has to be found at the same address, port `9100`.
+
+Do not make a Service and do not use the network of the node: this is only about pods.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create namespace {{far}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: radio, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: radio}}
+  template:
+    metadata: {labels: {app: radio}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: speaker
+        image: busybox:1.37
+        command: [sh, -c, "mkdir /www; echo {{word}} > /www/index.html; exec httpd -f -p 127.0.0.1:{{port}} -h /www"]
+      - name: meter
+        image: busybox:1.37
+        command: [sh, -c, "sleep 2; mkdir /www; echo listeners 42 > /www/index.html; exec httpd -f -p {{port}} -h /www"]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: listener, namespace: {{far}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - {name: shell, image: busybox:1.37, command: [sleep, infinity]}
+YAML
+kubectl -n {{far}} wait --for=condition=Ready pod/listener --timeout=120s
+'''
+solution = '''
+kubectl -n {{ns}} logs deploy/radio -c meter --tail=5 || true
+kubectl -n {{ns}} exec deploy/radio -c speaker -- netstat -tln
+
+# The speaker is to listen on every address, the meter on a port of its own.
+kubectl -n {{ns}} get deployment radio -o yaml \
+  | sed -e 's/127\.0\.0\.1:{{port}}/{{port}}/' -e '/listeners 42/s/-p {{port}}/-p 9100/' \
+  | kubectl apply -f -
+kubectl -n {{ns}} rollout status deployment radio --timeout=120s
+
+# Try it from the other namespace, without any Service.
+ip=$(kubectl -n {{ns}} get pods -l app=radio --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].status.podIP}')
+kubectl -n {{far}} exec listener -- wget -qO- -T 3 http://$ip:{{port}}
+'''
+explanation = '''
+In Kubernetes every pod has an address of its own, and every pod reaches every other one at it, across nodes and namespaces, without translation. A namespace is no wall; only a NetworkPolicy is.
+
+But a packet that arrives still needs somebody who listens. `127.0.0.1` means "only from inside this pod". Such a program works in every test with `kubectl exec` and in `kubectl port-forward`, and still nobody outside reaches it. It has to listen on `0.0.0.0`, here simply `-p {{port}}`.
+
+The containers of one pod **share** the network: the same address, the same ports, the same `localhost`. That is why two of them cannot take the same port: the second one gets "Address already in use". In return they reach each other at `localhost`.
+
+**At the exam:** `kubectl get pods -o wide` shows the addresses. "Connection refused" means: the way is fine, nobody listens. A timeout means: the packet was lost, look for a NetworkPolicy.
+'''
+hints = [
+  "Look at the log of the container that falls over, and at `netstat -tln` in the one that runs. At which address does it listen?",
+  "Two containers in a pod have one network between them, so each needs a port of its own. And `127.0.0.1` cannot be reached from outside the pod.",
+  "`kubectl -n {{ns}} edit deployment radio`: for `speaker` `-p {{port}}` instead of `-p 127.0.0.1:{{port}}`, for `meter` `-p 9100`.",
+]
+
+[params]
+ns = { choice = ["studio", "newsroom", "theatre"] }
+far = { choice = ["suburb", "seaside", "mountain"] }
+port = { choice = ["8080", "8090", "9000"] }
+word = { choice = ["good-evening", "good-morning", "stay-tuned"] }
+
+[[check]]
+name = "Both containers run"
+points = 2
+why = "They share one network, so they cannot listen on the same port."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment radio --timeout=40s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment radio -o jsonpath='{.status.readyReplicas} of {.spec.replicas}, containers: {.spec.template.spec.containers[*].name}'
+'''
+equals = "1 of 1, containers: speaker meter"
+
+[[check]]
+name = "The broadcast is heard far away"
+points = 3
+why = "`speaker` has to listen on all addresses, not only on `127.0.0.1`."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pods -l app=radio --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].status.podIP}')
+kubectl -n {{far}} exec listener -- wget -qO- -T 3 http://$ip:{{port}} 2>&1 | tail -1
+'''
+equals = "{{word}}"
+
+[[check]]
+name = "So is the number of listeners"
+points = 2
+why = "`meter` has to answer on port `9100` at the address of the pod, without `hostNetwork`."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pods -l app=radio --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].status.podIP}')
+kubectl -n {{far}} exec listener -- wget -qO- -T 3 http://$ip:9100 2>&1 | tail -1
+echo "own network: $(kubectl -n {{ns}} get deployment radio -o jsonpath='{.spec.template.spec.hostNetwork}' | grep -q true && echo no || echo yes)"
+'''
+equals = "listeners 42\nown network: yes"
+
+[[doc]]
+label = "Cluster Networking"
+url = "https://kubernetes.io/docs/concepts/cluster-administration/networking/"
+
+[[doc]]
+label = "Pods and shared networking"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/#pod-networking"
+
+[translation.ru]
+title = "Голос за стеклом"
+question = '''
+В пространстве имён `{{ns}}` Deployment `radio` вышел в эфир, но его никто не слышит. В поде два контейнера: `speaker` с передачей и `meter` с числом слушателей. Один всё время падает, а другой разговаривает сам с собой.
+
+1. Оба контейнера должны работать.
+2. Передача должна быть слышна по адресу пода, порт `{{port}}`, из любого пространства имён. Проверьте из пода `listener` в `{{far}}`.
+3. Число слушателей должно быть доступно по тому же адресу, порт `9100`.
+
+Service не создавайте и сеть узла не используйте: речь только о подах.
+'''
+explanation = '''
+В Kubernetes у каждого пода свой адрес, и по нему его достаёт любой другой под, через узлы и пространства имён, без подмены адресов. Пространство имён не стена, стеной бывает только NetworkPolicy.
+
+Но пришедшему пакету нужен ещё и тот, кто слушает. `127.0.0.1` значит «только изнутри этого пода». Такая программа проходит любую проверку через `kubectl exec` и `kubectl port-forward`, а снаружи до неё всё равно не достучаться. Слушать нужно на `0.0.0.0`, здесь это просто `-p {{port}}`.
+
+Контейнеры одного пода **делят** сеть: один адрес, одни порты, один `localhost`. Поэтому двое не могут занять один порт: второй получит «Address already in use». Зато друг до друга они достают через `localhost`.
+
+**На экзамене:** `kubectl get pods -o wide` покажет адреса. «Connection refused» значит: дорога есть, но никто не слушает. Таймаут значит: пакет потерялся, ищите NetworkPolicy.
+'''
+hints = [
+  "Посмотрите журнал контейнера, который падает, и `netstat -tln` в том, что работает. На каком адресе он слушает?",
+  "У двух контейнеров пода одна сеть на двоих, поэтому каждому нужен свой порт. А до `127.0.0.1` снаружи пода не достать.",
+  "`kubectl -n {{ns}} edit deployment radio`: у `speaker` поставьте `-p {{port}}` вместо `-p 127.0.0.1:{{port}}`, у `meter` `-p 9100`.",
+]
+checks = [
+  ["Оба контейнера работают", "Сеть у них одна, поэтому слушать один и тот же порт они не могут."],
+  ["Передачу слышно издалека", "`speaker` должен слушать на всех адресах, а не только на `127.0.0.1`."],
+  ["Число слушателей тоже", "`meter` должен отвечать на порту `9100` по адресу пода, без `hostNetwork`."],
+]
+
+[translation.uk]
+title = "Голос за склом"
+question = '''
+У просторі імен `{{ns}}` Deployment `radio` вийшов в ефір, але його ніхто не чує. У поді два контейнери: `speaker` із передачею та `meter` із кількістю слухачів. Один весь час падає, а інший розмовляє сам із собою.
+
+1. Обидва контейнери мають працювати.
+2. Передачу має бути чути за адресою пода, порт `{{port}}`, з будь-якого простору імен. Перевірте з пода `listener` у `{{far}}`.
+3. Кількість слухачів має бути доступна за тією самою адресою, порт `9100`.
+
+Service не створюйте й мережу вузла не використовуйте: ідеться лише про поди.
+'''
+explanation = '''
+У Kubernetes кожен под має власну адресу, і за нею його дістає будь-який інший под, через вузли й простори імен, без підміни адрес. Простір імен не стіна, стіною буває лише NetworkPolicy.
+
+Але пакету, що надійшов, потрібен іще й той, хто слухає. `127.0.0.1` означає «лише зсередини цього пода». Така програма проходить будь-яку перевірку через `kubectl exec` і `kubectl port-forward`, а ззовні до неї все одно не достукатися. Слухати треба на `0.0.0.0`, тут це просто `-p {{port}}`.
+
+Контейнери одного пода **ділять** мережу: одна адреса, одні порти, один `localhost`. Тому двоє не можуть зайняти один порт: другий отримає «Address already in use». Зате один одного вони дістають через `localhost`.
+
+**На іспиті:** `kubectl get pods -o wide` покаже адреси. «Connection refused» означає: дорога є, але ніхто не слухає. Таймаут означає: пакет загубився, шукайте NetworkPolicy.
+'''
+hints = [
+  "Подивіться журнал контейнера, який падає, і `netstat -tln` у тому, що працює. На якій адресі він слухає?",
+  "Два контейнери пода мають одну мережу на двох, тому кожному потрібен свій порт. А до `127.0.0.1` ззовні пода не дістатися.",
+  "`kubectl -n {{ns}} edit deployment radio`: у `speaker` поставте `-p {{port}}` замість `-p 127.0.0.1:{{port}}`, у `meter` `-p 9100`.",
+]
+checks = [
+  ["Обидва контейнери працюють", "Мережа в них одна, тому слухати той самий порт вони не можуть."],
+  ["Передачу чути здалеку", "`speaker` має слухати на всіх адресах, а не лише на `127.0.0.1`."],
+  ["Кількість слухачів теж", "`meter` має відповідати на порту `9100` за адресою пода, без `hostNetwork`."],
+]

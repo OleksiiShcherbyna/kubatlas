@@ -1,0 +1,210 @@
+id = "cka-parcel-from-the-pantry"
+title = "A parcel from the pantry"
+topics = ["cka/cluster-architecture-installation-configuration/use-helm-and-kustomize-to-install-cluster-components", "ckad/application-deployment/use-the-helm-package-manager-to-deploy-existing-packages"]
+level = "medium"
+minutes = 10
+question = '''
+The bakery in the namespace `{{ns}}` gets its programs as Helm charts. The charts lie in a repository at `http://localhost:8879`.
+
+1. Add the repository under the name `pantry`.
+2. Install the chart `bakery` from it as the release `{{rel}}` into the namespace `{{ns}}`: version `1.2.0`, not the newest one, with `{{count}}` replicas and the greeting `{{word}}`.
+3. Since the last upgrade the release `oven` in the same namespace hangs. Take it back to the last version that worked.
+'''
+setup = '''
+set -e
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas/charts /opt/kubatlas/bakery/templates
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+H=/opt/kubatlas/helm; cd /opt/kubatlas
+cat > bakery/values.yaml <<'YAML'
+replicas: 1
+greeting: hello
+image: busybox:1.37
+YAML
+cat > bakery/templates/all.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-bakery"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata: {labels: {app: "{{ .Release.Name }}"}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: {{ .Values.image }}
+        command: [sh, -c, "mkdir /www; echo {{ .Values.greeting }} from {{ .Chart.Version }} > /www/index.html; exec httpd -f -p 80 -h /www"]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: "{{ .Release.Name }}-bakery"}
+spec: {selector: {app: "{{ .Release.Name }}"}, ports: [{port: 80}]}
+YAML
+for v in 1.1.0 1.2.0 2.0.0; do
+  printf 'apiVersion: v2\nname: bakery\ndescription: A small bakery\nversion: %s\n' $v > bakery/Chart.yaml
+  $H package bakery -d charts >/dev/null
+done
+$H repo index charts
+systemctl stop kubatlas-charts 2>/dev/null || true
+systemd-run --quiet --unit=kubatlas-charts --collect python3 -m http.server 8879 --bind 127.0.0.1 --directory /opt/kubatlas/charts
+kubectl create namespace {{ns}}
+$H -n {{ns}} install oven charts/bakery-1.1.0.tgz --set greeting=old-recipe --wait --timeout 90s >/dev/null
+$H -n {{ns}} upgrade oven charts/bakery-1.1.0.tgz --set greeting={{word}} --wait --timeout 90s >/dev/null
+$H -n {{ns}} upgrade oven charts/bakery-1.1.0.tgz --set greeting={{word}},image=busybox:1.37-crispy >/dev/null
+'''
+cleanup = '''
+systemctl stop kubatlas-charts 2>/dev/null
+rm -rf /opt/kubatlas/charts /opt/kubatlas/bakery
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+'''
+solution = '''
+helm repo add pantry http://localhost:8879
+helm repo update
+helm search repo pantry --versions
+helm show values pantry/bakery --version 1.2.0
+
+helm -n {{ns}} install {{rel}} pantry/bakery --version 1.2.0 --set replicas={{count}},greeting={{word}} --wait
+
+helm -n {{ns}} history oven
+helm -n {{ns}} rollback oven 2 --wait
+'''
+explanation = '''
+A **chart** is the package, a **release** is one installation of it with a name of its own, and a **revision** is one state of a release. Every `install`, `upgrade` and `rollback` makes a new revision.
+
+`helm show values` names what can be set. The version of the chart has to be given: without `--version` you get the newest one, here `2.0.0`.
+
+Upgrades keep the settings only as long as you set nothing. As soon as there is one `--set`, everything else goes back to the values of the chart, unless you add `--reuse-values`. Many a release has lost its settings that way.
+
+A rollback does not erase anything: it makes revision 4 with the content of revision 2. By hand, with `kubectl set image`, the pod would run too, but Helm would know nothing about it, and the next upgrade would bring the error back.
+
+**At the exam:** `helm list -A` finds releases in all namespaces, `helm history` shows the revisions, `helm template` writes the manifests without installing them.
+'''
+hints = [
+  "Four commands are enough: `helm repo add`, `helm install`, `helm history`, `helm rollback`. Do not forget the namespace.",
+  "What the chart can be told is shown by `helm show values pantry/bakery --version 1.2.0`. And `helm -n {{ns}} history oven` shows which revision came before the bad one.",
+  "`helm -n {{ns}} install {{rel}} pantry/bakery --version 1.2.0 --set replicas={{count}},greeting={{word}}`, then `helm -n {{ns}} rollback oven 2`.",
+]
+
+[params]
+ns = { choice = ["village", "station", "market"] }
+rel = { choice = ["corner", "bridge", "garden"] }
+word = { choice = ["fresh-bread", "warm-buns", "rye-loaf"] }
+count = { choice = ["2", "3"] }
+
+[[check]]
+name = "The right version is installed"
+points = 3
+why = "The release `{{rel}}` has to come from the chart `bakery-1.2.0`. Without `--version` you get the newest one."
+kind = "script"
+run = '''
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+/opt/kubatlas/helm -n {{ns}} list -o json | python3 -c 'import sys,json; print(*[r["chart"]+" "+r["status"] for r in json.load(sys.stdin) if r["name"]=="{{rel}}"])'
+'''
+equals = "bakery-1.2.0 deployed"
+
+[[check]]
+name = "With the settings asked for"
+points = 2
+why = "The number of replicas and the greeting are set with `--set replicas=…,greeting=…` or with a file."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{rel}}-bakery --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment {{rel}}-bakery -o jsonpath='{.status.readyReplicas} ready{"\n"}'
+curl -s -m 5 http://$(kubectl -n {{ns}} get service {{rel}}-bakery -o jsonpath='{.spec.clusterIP}')
+'''
+equals = "{{count}} ready\n{{word}} from 1.2.0"
+
+[[check]]
+name = "The oven is warm again"
+points = 3
+why = "The release `oven` has to be back at the state of revision 2, through Helm and not by hand."
+kind = "script"
+run = '''
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+/opt/kubatlas/helm -n {{ns}} get values oven -o json | python3 -c 'import sys,json; v=json.load(sys.stdin) or {}; print(v.get("greeting"), v.get("image","the usual image"))'
+kubectl -n {{ns}} rollout status deployment oven-bakery --timeout=30s >/dev/null 2>&1 && echo "nothing hangs" || echo "still hangs"
+curl -s -m 5 http://$(kubectl -n {{ns}} get service oven-bakery -o jsonpath='{.spec.clusterIP}')
+'''
+equals = "{{word}} the usual image\nnothing hangs\n{{word}} from 1.1.0"
+
+[[doc]]
+label = "Using Helm"
+url = "https://helm.sh/docs/intro/using_helm/"
+
+[[doc]]
+label = "helm rollback"
+url = "https://helm.sh/docs/helm/helm_rollback/"
+
+[translation.ru]
+title = "Посылка из кладовой"
+question = '''
+Пекарня в пространстве имён `{{ns}}` получает программы в виде чартов Helm. Чарты лежат в репозитории по адресу `http://localhost:8879`.
+
+1. Добавьте репозиторий под именем `pantry`.
+2. Установите из него чарт `bakery` как релиз `{{rel}}` в пространство имён `{{ns}}`: версия `1.2.0`, а не самая новая, реплик `{{count}}`, приветствие `{{word}}`.
+3. Релиз `oven` в том же пространстве имён завис после последнего обновления. Верните его к последней версии, которая работала.
+'''
+explanation = '''
+**Чарт** это пакет, **релиз** это одна его установка со своим именем, а **ревизия** это одно состояние релиза. Каждый `install`, `upgrade` и `rollback` создаёт новую ревизию.
+
+`helm show values` покажет, что можно настроить. Версию чарта нужно указать: без `--version` вы получите самую новую, здесь `2.0.0`.
+
+При обновлении прежние настройки живут, только пока вы ничего не задаёте. Стоит добавить один `--set`, и всё остальное вернётся к значениям чарта, если не написать `--reuse-values`. Так потеряли настройки очень многих релизов.
+
+Откат ничего не стирает: он создаёт ревизию 4 с содержимым ревизии 2. Если поправить образ руками через `kubectl set image`, под тоже заработает, но Helm об этом не узнает, и следующее обновление вернёт ошибку.
+
+**На экзамене:** `helm list -A` найдёт релизы во всех пространствах имён, `helm history` покажет ревизии, `helm template` выведет манифесты без установки.
+'''
+hints = [
+  "Хватит четырёх команд: `helm repo add`, `helm install`, `helm history`, `helm rollback`. Не забудьте про пространство имён.",
+  "Что можно настроить, покажет `helm show values pantry/bakery --version 1.2.0`. А `helm -n {{ns}} history oven` покажет, какая ревизия была перед неудачной.",
+  "`helm -n {{ns}} install {{rel}} pantry/bakery --version 1.2.0 --set replicas={{count}},greeting={{word}}`, затем `helm -n {{ns}} rollback oven 2`.",
+]
+checks = [
+  ["Установлена нужная версия", "Релиз `{{rel}}` должен быть из чарта `bakery-1.2.0`. Без `--version` ставится самая новая."],
+  ["С нужными настройками", "Число реплик и приветствие задаются через `--set replicas=…,greeting=…` или файлом."],
+  ["Печь снова тёплая", "Релиз `oven` должен вернуться к состоянию ревизии 2, и через Helm, а не руками."],
+]
+
+[translation.uk]
+title = "Посилка з комори"
+question = '''
+Пекарня в просторі імен `{{ns}}` отримує програми у вигляді чартів Helm. Чарти лежать у репозиторії за адресою `http://localhost:8879`.
+
+1. Додайте репозиторій під іменем `pantry`.
+2. Встановіть із нього чарт `bakery` як реліз `{{rel}}` у простір імен `{{ns}}`: версія `1.2.0`, а не найновіша, реплік `{{count}}`, привітання `{{word}}`.
+3. Реліз `oven` у тому самому просторі імен завис після останнього оновлення. Поверніть його до останньої версії, яка працювала.
+'''
+explanation = '''
+**Чарт** це пакет, **реліз** це одне його встановлення з власним іменем, а **ревізія** це один стан релізу. Кожен `install`, `upgrade` і `rollback` створює нову ревізію.
+
+`helm show values` покаже, що можна налаштувати. Версію чарту треба вказати: без `--version` ви отримаєте найновішу, тут `2.0.0`.
+
+Під час оновлення попередні налаштування живуть, лише поки ви нічого не задаєте. Варто додати один `--set`, і все інше повернеться до значень чарту, якщо не написати `--reuse-values`. Так утратили налаштування дуже багато релізів.
+
+Відкат нічого не стирає: він створює ревізію 4 із вмістом ревізії 2. Якщо виправити образ руками через `kubectl set image`, под теж запрацює, але Helm про це не дізнається, і наступне оновлення поверне помилку.
+
+**На іспиті:** `helm list -A` знайде релізи в усіх просторах імен, `helm history` покаже ревізії, `helm template` виведе маніфести без встановлення.
+'''
+hints = [
+  "Вистачить чотирьох команд: `helm repo add`, `helm install`, `helm history`, `helm rollback`. Не забудьте про простір імен.",
+  "Що можна налаштувати, покаже `helm show values pantry/bakery --version 1.2.0`. А `helm -n {{ns}} history oven` покаже, яка ревізія була перед невдалою.",
+  "`helm -n {{ns}} install {{rel}} pantry/bakery --version 1.2.0 --set replicas={{count}},greeting={{word}}`, потім `helm -n {{ns}} rollback oven 2`.",
+]
+checks = [
+  ["Встановлено потрібну версію", "Реліз `{{rel}}` має бути з чарту `bakery-1.2.0`. Без `--version` ставиться найновіша."],
+  ["Із потрібними налаштуваннями", "Кількість реплік і привітання задають через `--set replicas=…,greeting=…` або файлом."],
+  ["Піч знову тепла", "Реліз `oven` має повернутися до стану ревізії 2, і через Helm, а не руками."],
+]

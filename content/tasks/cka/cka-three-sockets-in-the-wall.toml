@@ -1,0 +1,192 @@
+id = "cka-three-sockets-in-the-wall"
+title = "Three sockets in the wall"
+topics = ["cka/cluster-architecture-installation-configuration/understand-extension-interfaces"]
+level = "medium"
+minutes = 9
+question = '''
+Kubernetes does not run containers, lay networks or provide disks itself. For each of them there is a socket, and somebody plugs something in: CRI, CNI and CSI. Find out what is plugged in here.
+
+1. Write the file `/opt/course/sockets.txt` with three lines:
+   - `cri=` the container runtime with its version, just as the node reports it;
+   - `cni=` the type of the first plugin in the CNI configuration that the runtime of this node reads;
+   - `csi=` the driver of `{{vendor}}` whose volumes do **not** have to be attached to a node.
+2. The StorageClass `{{class}}` was meant for the other driver of `{{vendor}}`, but no volume ever came of it. Repair it and keep all its other settings.
+'''
+setup = '''
+set -e
+for n in block file; do cat <<YAML; done | kubectl apply -f -
+---
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata: {name: $n.csi.{{vendor}}.example}
+spec: {attachRequired: $([ $n = block ] && echo true || echo false), podInfoOnMount: false, volumeLifecycleModes: [Persistent]}
+YAML
+kubectl apply -f - <<'YAML'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: {{class}}, labels: {team: storage}}
+provisioner: blok.csi.{{vendor}}.example
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+parameters: {tier: ssd}
+YAML
+'''
+solution = '''
+# CRI: the node itself says which runtime it uses.
+cri=$(kubectl get node controlplane -o jsonpath='{.status.nodeInfo.containerRuntimeVersion}')
+
+# CNI: the first plugin in the configuration that the runtime reads.
+dir=$(sudo crictl info -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["config"]["cni"]["confDir"])')
+cni=$(sudo cat $dir/*.conflist | python3 -c 'import sys,json; print(json.load(sys.stdin)["plugins"][0]["type"])')
+
+# CSI: the driver whose volumes need not be attached to a node first.
+csi=$(kubectl get csidrivers -o jsonpath='{.items[?(@.spec.attachRequired==false)].metadata.name}' | tr ' ' '\n' | grep {{vendor}})
+
+printf 'cri=%s\ncni=%s\ncsi=%s\n' "$cri" "$cni" "$csi" > /opt/course/sockets.txt
+
+# The provisioner of a class cannot be changed, so the class is made anew.
+kubectl get storageclass {{class}} -o yaml | sed 's/blok\.csi/block.csi/' > /tmp/class.yaml
+kubectl replace --force -f /tmp/class.yaml
+rm /tmp/class.yaml
+'''
+explanation = '''
+Three interfaces, three places to look:
+
+- **CRI**, containers. The kubelet speaks to the runtime over a socket. `kubectl get nodes -o wide` shows the runtime, and `crictl` speaks to it directly.
+- **CNI**, the network. The runtime reads the first file in the folder with the configuration and calls the programs named there. Usually that is `/etc/cni/net.d`, but not here: k3s has a folder of its own, and `crictl info` names it. If the folder is empty, the node stays `NotReady` with "cni plugin not initialized".
+- **CSI**, storage. Every driver announces itself with a `CSIDriver`. `attachRequired: false` is typical of network file systems: they are mounted, and nothing has to be attached.
+
+A StorageClass finds its driver only by the name in `provisioner`. Nobody checks whether such a driver exists: the claim simply waits forever. The field cannot be changed, so the class has to be deleted and made anew. Volumes that exist already do not mind.
+
+**At the exam:** `kubectl replace --force -f file.yaml` deletes and creates in one step.
+'''
+hints = [
+  "`kubectl get nodes -o wide`, `sudo crictl info` and `kubectl get csidrivers` answer the first part.",
+  "In the output of `crictl info` look for `confDir`. In that folder lies a file with a list of `plugins`; the first `type` counts.",
+  "Compare `provisioner` with the names of the drivers letter by letter. Then: `kubectl get storageclass {{class}} -o yaml > class.yaml`, correct it, `kubectl replace --force -f class.yaml`.",
+]
+
+[params]
+vendor = { choice = ["acme", "globex", "initech"] }
+class = { choice = ["fast", "quick", "rapid"] }
+
+[[check]]
+name = "CRI"
+points = 2
+why = "The line `cri=` has to say the same as the column CONTAINER-RUNTIME of `kubectl get nodes -o wide`."
+kind = "script"
+run = '''
+want=$(kubectl get node controlplane -o jsonpath='{.status.nodeInfo.containerRuntimeVersion}')
+[ "$(sed -n 's/^cri=//p' /opt/course/sockets.txt)" = "$want" ] && echo "the runtime is right" || echo "the runtime is something else"
+'''
+equals = "the runtime is right"
+
+[[check]]
+name = "CNI"
+points = 2
+why = "The line `cni=` is the `type` of the first plugin in the file that `confDir` leads to."
+kind = "script"
+run = '''
+sed -n 's/^cni=//p' /opt/course/sockets.txt
+'''
+equals = "flannel"
+
+[[check]]
+name = "CSI"
+points = 1
+why = "Look at the column ATTACHREQUIRED of `kubectl get csidrivers`."
+kind = "script"
+run = '''
+sed -n 's/^csi=//p' /opt/course/sockets.txt
+'''
+equals = "file.csi.{{vendor}}.example"
+
+[[check]]
+name = "The class finds its driver"
+points = 3
+why = "`provisioner` has to be the exact name of the driver, and everything else has to stay."
+kind = "script"
+run = '''
+kubectl get storageclass {{class}} -o jsonpath='{.provisioner} {.reclaimPolicy} {.volumeBindingMode} {.parameters.tier} {.metadata.labels.team}'
+'''
+equals = "block.csi.{{vendor}}.example Retain WaitForFirstConsumer ssd storage"
+
+[[doc]]
+label = "Network Plugins"
+url = "https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/"
+
+[[doc]]
+label = "Container Runtime Interface"
+url = "https://kubernetes.io/docs/concepts/containers/cri/"
+
+[[doc]]
+label = "Storage Classes"
+url = "https://kubernetes.io/docs/concepts/storage/storage-classes/"
+
+[translation.ru]
+title = "Три розетки в стене"
+question = '''
+Kubernetes сам не запускает контейнеры, не прокладывает сеть и не выдаёт диски. Для каждого дела есть розетка, и кто-то в неё что-то включает: CRI, CNI и CSI. Выясните, что включено здесь.
+
+1. Создайте файл `/opt/course/sockets.txt` с тремя строками:
+   - `cri=` среда выполнения контейнеров с версией, как о ней сообщает узел;
+   - `cni=` тип первого плагина в конфигурации CNI, которую читает среда выполнения этого узла;
+   - `csi=` драйвер `{{vendor}}`, тома которого **не** нужно подключать к узлу.
+2. StorageClass `{{class}}` предназначался для другого драйвера `{{vendor}}`, но ни одного тома так и не появилось. Почините его, остальные настройки сохраните.
+'''
+explanation = '''
+Три интерфейса, три места, куда смотреть:
+
+- **CRI**, контейнеры. Kubelet говорит со средой выполнения через сокет. `kubectl get nodes -o wide` покажет её название, а `crictl` обращается к ней напрямую.
+- **CNI**, сеть. Среда выполнения читает первый файл в папке с конфигурацией и вызывает названные там программы. Обычно это `/etc/cni/net.d`, но не здесь: у k3s своя папка, и её называет `crictl info`. Если папка пуста, узел остаётся `NotReady` с сообщением «cni plugin not initialized».
+- **CSI**, хранилище. Каждый драйвер заявляет о себе объектом `CSIDriver`. `attachRequired: false` обычен для сетевых файловых систем: их монтируют, подключать нечего.
+
+StorageClass находит свой драйвер только по имени в `provisioner`. Существует ли такой драйвер, никто не проверяет: заявка просто ждёт вечно. Изменить это поле нельзя, поэтому класс удаляют и создают заново. Уже созданным томам это не мешает.
+
+**На экзамене:** `kubectl replace --force -f file.yaml` удаляет и создаёт за один шаг.
+'''
+hints = [
+  "На первую часть ответят `kubectl get nodes -o wide`, `sudo crictl info` и `kubectl get csidrivers`.",
+  "В выводе `crictl info` найдите `confDir`. В этой папке лежит файл со списком `plugins`, вам нужен первый `type`.",
+  "Сравните `provisioner` с именами драйверов по буквам. Затем: `kubectl get storageclass {{class}} -o yaml > class.yaml`, исправьте, `kubectl replace --force -f class.yaml`.",
+]
+checks = [
+  ["CRI", "В строке `cri=` должно стоять то же, что в колонке CONTAINER-RUNTIME у `kubectl get nodes -o wide`."],
+  ["CNI", "Строка `cni=` это `type` первого плагина в файле, к которому ведёт `confDir`."],
+  ["CSI", "Посмотрите на колонку ATTACHREQUIRED в `kubectl get csidrivers`."],
+  ["Класс находит свой драйвер", "В `provisioner` должно стоять точное имя драйвера, а всё остальное должно сохраниться."],
+]
+
+[translation.uk]
+title = "Три розетки в стіні"
+question = '''
+Kubernetes сам не запускає контейнери, не прокладає мережу й не видає диски. Для кожної справи є розетка, і хтось у неї щось вмикає: CRI, CNI і CSI. З’ясуйте, що ввімкнено тут.
+
+1. Створіть файл `/opt/course/sockets.txt` із трьома рядками:
+   - `cri=` середовище виконання контейнерів із версією, як про нього повідомляє вузол;
+   - `cni=` тип першого плагіна в конфігурації CNI, яку читає середовище виконання цього вузла;
+   - `csi=` драйвер `{{vendor}}`, томи якого **не** треба під’єднувати до вузла.
+2. StorageClass `{{class}}` призначався для іншого драйвера `{{vendor}}`, але жодного тому так і не з’явилося. Полагодьте його, решту налаштувань збережіть.
+'''
+explanation = '''
+Три інтерфейси, три місця, куди дивитися:
+
+- **CRI**, контейнери. Kubelet говорить із середовищем виконання через сокет. `kubectl get nodes -o wide` покаже його назву, а `crictl` звертається до нього напряму.
+- **CNI**, мережа. Середовище виконання читає перший файл у теці з конфігурацією й викликає названі там програми. Зазвичай це `/etc/cni/net.d`, але не тут: у k3s своя тека, і її називає `crictl info`. Якщо тека порожня, вузол лишається `NotReady` з повідомленням «cni plugin not initialized».
+- **CSI**, сховище. Кожен драйвер заявляє про себе об’єктом `CSIDriver`. `attachRequired: false` звичний для мережевих файлових систем: їх монтують, під’єднувати нічого.
+
+StorageClass знаходить свій драйвер лише за ім’ям у `provisioner`. Чи існує такий драйвер, ніхто не перевіряє: заявка просто чекає вічно. Змінити це поле не можна, тому клас видаляють і створюють заново. Уже створеним томам це не заважає.
+
+**На іспиті:** `kubectl replace --force -f file.yaml` видаляє і створює за один крок.
+'''
+hints = [
+  "На першу частину відповідять `kubectl get nodes -o wide`, `sudo crictl info` і `kubectl get csidrivers`.",
+  "У виводі `crictl info` знайдіть `confDir`. У цій теці лежить файл зі списком `plugins`, вам потрібен перший `type`.",
+  "Порівняйте `provisioner` з іменами драйверів по літерах. Далі: `kubectl get storageclass {{class}} -o yaml > class.yaml`, виправте, `kubectl replace --force -f class.yaml`.",
+]
+checks = [
+  ["CRI", "У рядку `cri=` має стояти те саме, що в колонці CONTAINER-RUNTIME у `kubectl get nodes -o wide`."],
+  ["CNI", "Рядок `cni=` це `type` першого плагіна у файлі, до якого веде `confDir`."],
+  ["CSI", "Подивіться на колонку ATTACHREQUIRED у `kubectl get csidrivers`."],
+  ["Клас знаходить свій драйвер", "У `provisioner` має стояти точне ім’я драйвера, а все інше має зберегтися."],
+]
