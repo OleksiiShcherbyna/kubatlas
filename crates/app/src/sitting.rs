@@ -409,15 +409,17 @@ impl App {
 
     fn domains<'a>(&'a self, exam: &str, percents: &'a BTreeMap<String, u32>) -> View<'a> {
         let c = self.colors();
-        let hue = self.tone(exam);
         let mut list = column![].spacing(20);
         let known = self.curriculum.exam(exam);
+        // What still needs work is seen at once.
+        let mark = known.map_or(66, |e| e.passing);
         for domain in known.iter().flat_map(|e| &e.domains) {
             if let Some(percent) = percents.get(&domain.id) {
                 let share = *percent as f32 / 100.0 * self.arrived();
+                let hue = c.signs[usize::from(*percent < mark)];
                 let name = row![
                     text(domain.title(self.language)).size(BODY).width(Fill),
-                    strong(format!("{percent}%"), BODY)
+                    strong(format!("{percent}%"), BODY).color(hue.ink)
                 ];
                 list = list.push(column![name, meter(share, c.raised, hue.bar, 8.0)].spacing(6));
             }
