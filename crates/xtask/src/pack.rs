@@ -1,9 +1,11 @@
 //! The file people download, made from a finished `cargo build --release`.
 
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use ed25519_dalek::{Signer, SigningKey};
+use kubatlas_update::{File, NAME, Release, bytes, hex, platform, sum_of};
 
 use crate::Outcome;
 
@@ -43,100 +45,162 @@ fn info_plist() -> String {
     )
 }
 
-/// `Kubatlas.app` in a disk image.
-fn mac(root: &Path, dist: &Path) -> Outcome {
-    let stage = dist.join("image");
-    if stage.exists() {
-        fs::remove_dir_all(&stage)?;
-    }
-    let app = stage.join("Kubatlas.app");
+/// Packs a folder under its own name.
+fn tar_gz(folder: &Path, to: &Path) -> Outcome {
+    let packed = flate2::write::GzEncoder::new(fs::File::create(to)?, flate2::Compression::best());
+    let mut tar = tar::Builder::new(packed);
+    tar.append_dir_all(folder.file_name().unwrap_or_default(), folder)?;
+    tar.into_inner()?.finish()?;
+    Ok(())
+}
+
+/// `Kubatlas.app`, packed for the installer and in a disk image.
+fn mac(root: &Path, dist: &Path, stage: &Path) -> Outcome {
+    let app = stage.join(NAME);
     let (programs, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
     fs::create_dir_all(&programs)?;
     fs::create_dir_all(&resources)?;
-    fs::copy(
-        root.join("target/release/kubatlas"),
-        programs.join("kubatlas"),
-    )?;
-    fs::copy(
-        root.join("assets/kubatlas.icns"),
-        resources.join("kubatlas.icns"),
-    )?;
+    let built = root.join("target/release/kubatlas");
+    fs::copy(built, programs.join("kubatlas"))?;
+    let icon = root.join("assets/kubatlas.icns");
+    fs::copy(icon, resources.join("kubatlas.icns"))?;
     for file in ["LICENSE", "NOTICE"] {
         fs::copy(root.join(file), resources.join(file))?;
     }
     fs::write(app.join("Contents/Info.plist"), info_plist())?;
     // Signed for no one: without any signature Apple silicon refuses to start it.
-    call(
-        "codesign",
-        &["--force", "--sign", "-", &app.to_string_lossy()],
-    )?;
+    let path = app.to_string_lossy();
+    call("codesign", &["--force", "--sign", "-", &path])?;
+    tar_gz(&app, &dist.join(format!("Kubatlas-{}.tar.gz", platform())))?;
     #[cfg(unix)]
     std::os::unix::fs::symlink("/Applications", stage.join("Applications"))?;
-    let image = dist.join(format!(
-        "Kubatlas-{VERSION}-macos-{}.dmg",
-        std::env::consts::ARCH
-    ));
+    let image = dist.join(format!("Kubatlas-{}.dmg", platform()));
+    let (stage, image) = (stage.to_string_lossy(), image.to_string_lossy());
+    let how = [
+        "create", "-quiet", "-ov", "-volname", "Kubatlas", "-format", "UDZO",
+    ];
     call(
         "hdiutil",
-        &[
-            "create",
-            "-quiet",
-            "-ov",
-            "-volname",
-            "Kubatlas",
-            "-format",
-            "UDZO",
-            "-srcfolder",
-            &stage.to_string_lossy(),
-            &image.to_string_lossy(),
-        ],
+        &[&how[..], &["-srcfolder", &stage, &image]].concat(),
     )
 }
 
-fn windows(root: &Path, dist: &Path) -> Outcome {
-    let file = fs::File::create(dist.join(format!("Kubatlas-{VERSION}-windows-x86_64.zip")))?;
+/// A folder with the program and what belongs to it.
+fn folder(root: &Path, stage: &Path, files: &[(&str, &str)]) -> Outcome<PathBuf> {
+    let folder = stage.join(NAME);
+    fs::create_dir_all(&folder)?;
+    for (from, name) in files {
+        fs::copy(root.join(from), folder.join(name)).map_err(|e| format!("{from}: {e}"))?;
+    }
+    Ok(folder)
+}
+
+fn windows(root: &Path, dist: &Path, stage: &Path) -> Outcome {
+    let files = [
+        ("target/release/kubatlas.exe", "kubatlas.exe"),
+        ("target/release/kubatlas-cli.exe", "kubatlas-cli.exe"),
+        ("LICENSE", "LICENSE"),
+        ("NOTICE", "NOTICE"),
+    ];
+    let folder = folder(root, stage, &files)?;
+    let file = fs::File::create(dist.join(format!("Kubatlas-{}.zip", platform())))?;
     let mut zip = zip::ZipWriter::new(file);
-    for path in [
-        "target/release/kubatlas.exe",
-        "target/release/kubatlas-cli.exe",
-        "LICENSE",
-        "NOTICE",
-    ] {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
-        zip.write_all(&fs::read(root.join(path))?)?;
+    for (_, name) in files {
+        zip.start_file(
+            format!("{NAME}/{name}"),
+            zip::write::SimpleFileOptions::default(),
+        )?;
+        std::io::copy(&mut fs::File::open(folder.join(name))?, &mut zip)?;
     }
     zip.finish()?;
     Ok(())
 }
 
-fn linux(root: &Path, dist: &Path) -> Outcome {
-    let name = format!("Kubatlas-{VERSION}-linux-x86_64.tar.gz");
-    let file = fs::File::create(dist.join(name))?;
-    let packed = flate2::write::GzEncoder::new(file, flate2::Compression::best());
-    let mut tar = tar::Builder::new(packed);
-    for (path, name) in [
+fn linux(root: &Path, dist: &Path, stage: &Path) -> Outcome {
+    let files = [
         ("target/release/kubatlas", "kubatlas"),
         ("target/release/kubatlas-cli", "kubatlas-cli"),
         ("packaging/kubatlas.desktop", "kubatlas.desktop"),
         ("assets/icon-256.png", "kubatlas.png"),
         ("LICENSE", "LICENSE"),
         ("NOTICE", "NOTICE"),
-    ] {
-        tar.append_path_with_name(root.join(path), format!("Kubatlas-{VERSION}/{name}"))?;
-    }
-    tar.into_inner()?.finish()?;
-    Ok(())
+    ];
+    let folder = folder(root, stage, &files)?;
+    tar_gz(
+        &folder,
+        &dist.join(format!("Kubatlas-{}.tar.gz", platform())),
+    )
 }
 
 pub fn make(root: &Path) -> Outcome {
     let dist = root.join("dist");
-    fs::create_dir_all(&dist)?;
+    let stage = dist.join("stage");
+    if stage.exists() {
+        fs::remove_dir_all(&stage)?;
+    }
+    fs::create_dir_all(&stage)?;
     match std::env::consts::OS {
-        "macos" => mac(root, &dist),
-        "windows" => windows(root, &dist),
-        _ => linux(root, &dist),
+        "macos" => mac(root, &dist, &stage),
+        "windows" => windows(root, &dist, &stage),
+        _ => linux(root, &dist, &stage),
     }?;
+    fs::remove_dir_all(&stage)?;
+    let lab = dist.join("lab");
+    if kubatlas_lab::Supply::at(lab.clone()).is_some() {
+        // Its files are packed already; to try it again only takes time.
+        let mut tar = tar::Builder::new(fs::File::create(
+            dist.join(format!("Kubatlas-lab-{}.tar", platform())),
+        )?);
+        tar.append_dir_all("lab", lab)?;
+        tar.finish()?;
+    }
     println!("done: {}", dist.display());
+    Ok(())
+}
+
+/// Writes `latest.json` for the files of a release, and signs it if there is a key.
+pub fn describe(folder: &Path) -> Outcome {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let stem = ["tar.gz", "zip", "tar"]
+            .iter()
+            .find_map(|end| name.strip_suffix(&format!(".{end}")));
+        let Some(rest) = stem.and_then(|s| s.strip_prefix("Kubatlas-")) else {
+            continue;
+        };
+        let (part, platform) = match rest.strip_prefix("lab-") {
+            Some(platform) => ("lab", platform),
+            None => ("kubatlas", rest),
+        };
+        files.push(File {
+            part: part.into(),
+            platform: platform.into(),
+            sha256: sum_of(&path)?,
+            size: fs::metadata(&path)?.len(),
+            name,
+        });
+    }
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    let release = Release {
+        version: VERSION.into(),
+        files,
+    };
+    let text = serde_json::to_string_pretty(&release)?;
+    fs::write(folder.join("latest.json"), &text)?;
+    if let Ok(key) = std::env::var("KUBATLAS_RELEASE_KEY")
+        && let Some(key) = bytes(&key).and_then(|k| k.try_into().ok())
+    {
+        let key: [u8; 32] = key;
+        let signature = SigningKey::from_bytes(&key).sign(text.as_bytes());
+        fs::write(folder.join("latest.json.sig"), hex(signature.to_bytes()))?;
+        println!("signed");
+    }
+    println!("{text}");
     Ok(())
 }

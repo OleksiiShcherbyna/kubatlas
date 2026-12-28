@@ -3,9 +3,10 @@
 //! The decisions are taken here; the machine only gets single commands.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::{Error, Host, K3S, Lab, Result};
+use crate::{Error, Host, K3S, Lab, Result, Supply};
 
 /// The name of the only node, as at the exam.
 pub(crate) const NODE: &str = "controlplane";
@@ -15,6 +16,8 @@ const KUBECONFIG: &str = "/etc/rancher/k3s/k3s.yaml";
 const BASELINE: &str = "/etc/kubatlas/baseline";
 /// Where a program waits until its checksum is known to be right.
 const DOWNLOAD: &str = "/var/lib/kubatlas-download";
+/// Images that Kubernetes takes in at its start.
+const IMAGES: &str = "/var/lib/rancher/k3s/agent/images";
 const RELEASES: &str = "https://github.com/k3s-io/k3s/releases/download";
 /// What a new cluster runs and a task may need at once.
 const SYSTEM: [&str; 3] = ["coredns", "local-path-provisioner", "metrics-server"];
@@ -233,29 +236,59 @@ impl<H: Host> Lab<H> {
         Ok(std::array::from_fn(|_| answers.next().unwrap_or_default()))
     }
 
+    /// Copies a file onto the machine and makes sure that it came over whole.
+    fn bring(&self, from: &Path, name: &str, to: &str, sums: &str) -> Result<()> {
+        self.host().put(from, to)?;
+        self.check_sum(to, name, sums)
+    }
+
+    /// Removes a file on the machine that is not what the list of checksums says.
+    fn check_sum(&self, path: &str, name: &str, sums: &str) -> Result<()> {
+        let found = self.commands(&[format!("sha256sum {path}")], Duration::from_secs(120))?;
+        if sum_of(sums, name).is_some_and(|wanted| found.split(' ').next() == Some(wanted)) {
+            return Ok(());
+        }
+        self.commands(&[format!("rm -f {path}")], Duration::from_secs(20))?;
+        Err(Error::Failed(format!("{name} is damaged")))
+    }
+
     /// Installs Kubernetes, or another version of it, and starts it.
     pub(crate) fn install(&self) -> Result<()> {
         let [version, machine] = self.ask(["k3s --version", "uname -m"])?;
         if !version.contains(K3S) {
             let (file, sums) = build_for(&machine)
                 .ok_or_else(|| Error::Failed(format!("k3s has no build for {machine:?}")))?;
-            let from = format!("{RELEASES}/{}", K3S.replace('+', "%2B"));
-            let get = "curl -fsSL --retry 5 --retry-all-errors";
-            let sums =
-                self.commands(&[format!("{get} {from}/{sums}")], Duration::from_secs(120))?;
-            let found = self.commands(
-                &[
-                    format!("mkdir -p {DOWNLOAD}"),
-                    format!("{get} -o {DOWNLOAD}/k3s {from}/{file}"),
-                    format!("sha256sum {DOWNLOAD}/k3s"),
-                ],
-                Duration::from_secs(12 * 60),
+            self.commands(
+                &[format!("mkdir -p {DOWNLOAD} {IMAGES}")],
+                Duration::from_secs(20),
             )?;
-            let right =
-                sum_of(&sums, file).is_some_and(|wanted| found.split(' ').next() == Some(wanted));
-            if !right {
-                self.commands(&[format!("rm -rf {DOWNLOAD}")], Duration::from_secs(20))?;
-                return Err(Error::Failed("the download of k3s is damaged".into()));
+            let brought = self
+                .supply
+                .as_ref()
+                .and_then(|s| Some((s, s.file(Supply::K3S)?)));
+            if let Some((supply, k3s)) = brought {
+                self.bring(
+                    &k3s,
+                    Supply::K3S,
+                    &format!("{DOWNLOAD}/k3s"),
+                    &supply.sums(),
+                )?;
+                for name in [Supply::SYSTEM, Supply::TASKS] {
+                    if let Some(images) = supply.file(name) {
+                        // Kubernetes takes in what lies in this folder when it starts.
+                        self.bring(&images, name, &format!("{IMAGES}/{name}"), &supply.sums())?;
+                    }
+                }
+            } else {
+                let from = format!("{RELEASES}/{}", K3S.replace('+', "%2B"));
+                let get = "curl -fsSL --retry 5 --retry-all-errors";
+                let sums =
+                    self.commands(&[format!("{get} {from}/{sums}")], Duration::from_secs(120))?;
+                self.commands(
+                    &[format!("{get} -o {DOWNLOAD}/k3s {from}/{file}")],
+                    Duration::from_secs(12 * 60),
+                )?;
+                self.check_sum(&format!("{DOWNLOAD}/k3s"), file, &sums)?;
             }
             self.commands(
                 &[

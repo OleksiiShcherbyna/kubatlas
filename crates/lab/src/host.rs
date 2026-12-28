@@ -1,5 +1,6 @@
 //! The machine a lab is on.
 
+use std::path::Path;
 use std::time::Duration;
 
 use crate::{Output, Result, State};
@@ -11,11 +12,11 @@ pub trait Host: Send + Sync {
     /// # Errors
     /// It cannot be found out.
     fn state(&self) -> Result<State>;
-    /// Makes it.
+    /// Makes it, from this image of Ubuntu if there is one.
     ///
     /// # Errors
     /// It cannot be made.
-    fn create(&self) -> Result<()>;
+    fn create(&self, image: Option<&Path>) -> Result<()>;
     /// Switches it on.
     ///
     /// # Errors
@@ -37,6 +38,11 @@ pub trait Host: Send + Sync {
     /// # Errors
     /// The machine does not answer in time.
     fn exec(&self, script: &str, timeout: Duration) -> Result<Output>;
+    /// Copies a file onto it, as root.
+    ///
+    /// # Errors
+    /// The file cannot be read or written.
+    fn put(&self, from: &Path, to: &str) -> Result<()>;
     /// The program that opens a shell for the learner.
     fn shell(&self) -> Shell;
 }

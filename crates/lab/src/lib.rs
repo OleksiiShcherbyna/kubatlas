@@ -7,6 +7,7 @@ mod host;
 mod local;
 mod multipass;
 mod run;
+mod supply;
 
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ pub use host::{Host, Shell, Step};
 pub use local::Local;
 pub use multipass::Multipass;
 pub use run::{Output, run};
+pub use supply::Supply;
 
 /// The version of k3s the lab runs: the Kubernetes of the current exams.
 pub const K3S: &str = "v1.37.4+k3s1";
@@ -58,12 +60,25 @@ pub enum State {
 /// The cluster and what is done with it, whatever machine it is on.
 pub struct Lab<H> {
     host: H,
+    supply: Option<Supply>,
 }
 
 impl<H: Host> Lab<H> {
     /// A lab on this machine.
     pub fn new(host: H) -> Self {
-        Self { host }
+        Self { host, supply: None }
+    }
+
+    /// The same, made from files that are already here instead of downloads.
+    #[must_use]
+    pub fn with(mut self, supply: Option<Supply>) -> Self {
+        self.supply = supply;
+        self
+    }
+
+    /// The files it is made from, if they are here.
+    pub fn supply(&self) -> Option<&Supply> {
+        self.supply.as_ref()
     }
 
     /// Where it runs.
@@ -108,7 +123,8 @@ impl<H: Host> Lab<H> {
         match self.host.state()? {
             State::Absent => {
                 tell(Step::Machine);
-                self.host.create()?;
+                let image = self.supply.as_ref().and_then(|s| s.file(Supply::UBUNTU));
+                self.host.create(image.as_deref())?;
             }
             State::Stopped => {
                 tell(Step::Machine);
@@ -132,6 +148,19 @@ impl<H: Host> Lab<H> {
     pub fn reset(&self) -> Result<()> {
         self.check_ours()?;
         self.clean()
+    }
+
+    /// Deletes the machine with everything on it, if it is ours.
+    ///
+    /// # Errors
+    /// It is not ours, or it cannot be deleted.
+    pub fn delete(&self) -> Result<()> {
+        if self.host.state()? == State::Stopped {
+            // Only on a running machine can be seen whose it is.
+            self.host.start()?;
+        }
+        self.check_ours()?;
+        self.host.remove()
     }
 
     /// Prepares a task: a clean cluster, then its setup.
@@ -175,7 +204,11 @@ mod tests {
         fn state(&self) -> Result<State> {
             Ok(self.state)
         }
-        fn create(&self) -> Result<()> {
+        fn create(&self, _: Option<&std::path::Path>) -> Result<()> {
+            Ok(())
+        }
+        fn put(&self, _: &std::path::Path, to: &str) -> Result<()> {
+            self.seen.lock().unwrap().push(format!("put {to}"));
             Ok(())
         }
         fn start(&self) -> Result<()> {
@@ -243,6 +276,7 @@ mod tests {
         assert!(matches!(lab.reset(), Err(Error::NotOurs)));
         assert!(matches!(lab.prepare("rm -rf /"), Err(Error::NotOurs)));
         assert!(matches!(lab.up(&mut |_| ()), Err(Error::NotOurs)));
+        assert!(matches!(lab.delete(), Err(Error::NotOurs)));
         let seen = lab.host().seen.lock().unwrap();
         assert!(seen.iter().all(|s| s.starts_with("test -f")), "{seen:?}");
     }

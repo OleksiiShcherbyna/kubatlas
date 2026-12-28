@@ -1,5 +1,6 @@
 //! This very machine, for machines that are thrown away afterwards: the checks on GitHub.
 
+use std::path::Path;
 use std::time::Duration;
 
 use crate::{Error, Host, MARK, Output, Result, Shell, State, run};
@@ -18,7 +19,7 @@ impl Host for Local {
         }
     }
 
-    fn create(&self) -> Result<()> {
+    fn create(&self, _: Option<&Path>) -> Result<()> {
         Err(Error::NotOurs)
     }
 
@@ -36,6 +37,16 @@ impl Host for Local {
 
     fn exec(&self, script: &str, timeout: Duration) -> Result<Output> {
         run("sudo", &["bash", "-s"], script, timeout)
+    }
+
+    fn put(&self, from: &Path, to: &str) -> Result<()> {
+        let from = from.to_string_lossy();
+        let out = run("sudo", &["cp", &from, to], "", Duration::from_secs(300))?;
+        if out.code == 0 {
+            Ok(())
+        } else {
+            Err(Error::Failed(out.last_words()))
+        }
     }
 
     fn shell(&self) -> Shell {

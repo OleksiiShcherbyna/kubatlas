@@ -1,18 +1,18 @@
 //! A virtual machine made with Multipass, which runs on macOS, Windows and Linux: a real Linux
 //! server with systemd and SSH, as at the exam.
 
+use std::path::Path;
 use std::time::Duration;
 
 use crate::cluster::NODE;
+use crate::run::run_with;
 use crate::{Error, Host, MARK, Output, Result, Shell, State, run};
 
-/// What a new machine sets up by itself.
+/// What a new machine sets up by itself. The editors, `jq` and `tmux` are part of Ubuntu's image.
 fn first_start() -> String {
     format!(
         "#cloud-config
 hostname: {NODE}
-package_update: true
-packages: [bash-completion, jq, vim, nano, tmux]
 write_files:
   - path: {MARK}
     content: Made by Kubatlas for practice.
@@ -71,6 +71,31 @@ impl Multipass {
     }
 }
 
+impl Multipass {
+    fn launch(&self, image: &str) -> Result<()> {
+        self.must(
+            &[
+                "launch",
+                image,
+                "--name",
+                &self.name,
+                "--cpus",
+                "2",
+                "--memory",
+                "3G",
+                "--disk",
+                "15G",
+                "--timeout",
+                "900",
+                "--cloud-init",
+                "-",
+            ],
+            &first_start(),
+            Duration::from_secs(20 * 60),
+        )
+    }
+}
+
 /// Finds the state in the answer of `multipass list --format csv`.
 fn state_in(list: &str, name: &str) -> State {
     list.lines()
@@ -91,27 +116,15 @@ impl Host for Multipass {
         Ok(state_in(&out.stdout, &self.name))
     }
 
-    fn create(&self) -> Result<()> {
-        self.must(
-            &[
-                "launch",
-                "24.04",
-                "--name",
-                &self.name,
-                "--cpus",
-                "2",
-                "--memory",
-                "3G",
-                "--disk",
-                "15G",
-                "--timeout",
-                "900",
-                "--cloud-init",
-                "-",
-            ],
-            &first_start(),
-            Duration::from_secs(20 * 60),
-        )
+    fn create(&self, image: Option<&Path>) -> Result<()> {
+        if let Some(image) = image {
+            let done = self.launch(&format!("file://{}", image.display()));
+            // Where Multipass may not read the file, nothing is made and Ubuntu is downloaded.
+            if done.is_ok() || self.state()? != State::Absent {
+                return done;
+            }
+        }
+        self.launch("24.04")
     }
 
     fn start(&self) -> Result<()> {
@@ -137,6 +150,31 @@ impl Host for Multipass {
             script,
             timeout,
         )
+    }
+
+    fn put(&self, from: &Path, to: &str) -> Result<()> {
+        let to = format!("of={to}");
+        let out = run_with(
+            &program(),
+            &[
+                "exec",
+                "-n",
+                &self.name,
+                "--",
+                "sudo",
+                "dd",
+                &to,
+                "bs=1M",
+                "status=none",
+            ],
+            std::fs::File::open(from)?,
+            Duration::from_secs(10 * 60),
+        )?;
+        if out.code == 0 {
+            Ok(())
+        } else {
+            Err(Error::Failed(out.last_words()))
+        }
     }
 
     fn shell(&self) -> Shell {

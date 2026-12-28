@@ -1,6 +1,6 @@
 //! Runs a program with a limit on how long it may take.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -63,6 +63,17 @@ fn wait(child: &mut Child, timeout: Duration) -> Result<i32> {
 /// # Errors
 /// It cannot be started or does not end in time.
 pub fn run(program: &str, args: &[&str], input: &str, timeout: Duration) -> Result<Output> {
+    let input = std::io::Cursor::new(input.to_owned());
+    run_with(program, args, input, timeout)
+}
+
+/// The same with an input that is too large for the memory, such as a file.
+pub(crate) fn run_with(
+    program: &str,
+    args: &[&str],
+    mut input: impl Read + Send + 'static,
+    timeout: Duration,
+) -> Result<Output> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -79,11 +90,10 @@ pub fn run(program: &str, args: &[&str], input: &str, timeout: Duration) -> Resu
     let stdout = child.stdout.take().map(drain);
     let stderr = child.stderr.take().map(drain);
     if let Some(mut stdin) = child.stdin.take() {
-        let input = input.to_owned();
         // On a thread of its own: a program that writes before it reads would block both.
         std::thread::spawn(move || {
             // A program that does not read to the end closes the pipe; that is its right.
-            let _ = stdin.write_all(input.as_bytes());
+            let _ = std::io::copy(&mut input, &mut stdin);
         });
     }
     let code = wait(&mut child, timeout)?;

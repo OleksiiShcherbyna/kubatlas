@@ -53,7 +53,7 @@ sleep 30"##;
         program: "sh".into(),
         args: vec!["-c".into(), script.into()],
     };
-    let mut terminal = Terminal::open(1, shell).expect("a shell");
+    let mut terminal = Terminal::open(1, shell, 14).expect("a shell");
     drop(
         terminal.update(crate::shell::Message::Event(term_ui::Message::Resize {
             cols: 90,
@@ -142,6 +142,10 @@ fn pictures(language: Language, dark: bool) {
         app.lab_state = LabState::Absent;
         page(&mut app, &name("hints"));
 
+        app.lab_state = LabState::Busy(kubatlas_lab::Step::Kubernetes);
+        page(&mut app, &name("making"));
+        app.lab_state = LabState::Absent;
+
         app.page = Page::ExamIntro;
         page(&mut app, &name("exam"));
         app.lab_state = LabState::Running;
@@ -175,6 +179,8 @@ fn pictures(language: Language, dark: bool) {
         page(&mut app, &name("score"));
         app.page = Page::Progress;
         page(&mut app, &name("progress"));
+        app.page = Page::Settings;
+        page(&mut app, &name("settings"));
 
         drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
         drop(app.update(Message::Pick(0)));

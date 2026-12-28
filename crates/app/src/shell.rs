@@ -90,9 +90,13 @@ fn follow(feed: &Feed) -> impl Stream<Item = Message> + use<> {
     })
 }
 
+fn cells(size: u16) -> CellMetrics {
+    CellMetrics::measure(FONT, f32::from(size)).with_line_padding(2.0)
+}
+
 impl Terminal {
     /// Starts a shell.
-    pub fn open(id: u64, shell: Shell) -> Result<Self, String> {
+    pub fn open(id: u64, shell: Shell, size: u16) -> Result<Self, String> {
         let session = Session::spawn(SessionConfig {
             program: Some(shell.program),
             args: shell.args,
@@ -106,11 +110,16 @@ impl Terminal {
             id,
             session: Arc::new(session),
             snapshot,
-            metrics: CellMetrics::measure(FONT, 14.0).with_line_padding(2.0),
+            metrics: cells(size),
             bindings: Bindings::from_config(&std::collections::BTreeMap::new()).0,
             selection: None,
             ended: false,
         })
+    }
+
+    /// Another size of the text. The widget then tells how many lines have room.
+    pub fn resize(&mut self, size: u16) {
+        self.metrics = cells(size);
     }
 
     fn look(&mut self) {

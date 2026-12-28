@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kubatlas_content::{Curriculum, Kind, Library, Seed, Status, Task, import};
 use kubatlas_grader::{Report, Verdict, grade};
-use kubatlas_lab::{Host, Lab, Local, Multipass, Step};
+use kubatlas_lab::{Host, Lab, Local, Multipass, Step, Supply};
 
 const HELP: &str = "\
 Kubatlas: practice for the Kubernetes exams
@@ -173,20 +173,25 @@ fn find(id: Option<&String>, seed: Option<&String>) -> Result<Task, Box<dyn std:
 }
 
 fn on<H: Host>(host: H, args: &[String]) -> Outcome {
-    let lab = Lab::new(host);
+    let lab = Lab::new(host).with(Supply::found());
     let (one, two) = (args.get(1), args.get(2));
     match args[0].as_str() {
-        "up" => lab.up(&mut |step| {
-            println!(
-                "{}",
-                match step {
-                    Step::Machine => "The machine…",
-                    Step::Kubernetes => "Kubernetes…",
-                    Step::Settling => "Waiting until everything runs…",
-                    Step::Ready => "Ready.",
-                }
-            );
-        })?,
+        "up" => {
+            if lab.supply().is_some() {
+                println!("From the files that came with the program.");
+            }
+            lab.up(&mut |step| {
+                println!(
+                    "{}",
+                    match step {
+                        Step::Machine => "The machine…",
+                        Step::Kubernetes => "Kubernetes…",
+                        Step::Settling => "Waiting until everything runs…",
+                        Step::Ready => "Ready.",
+                    }
+                );
+            })?;
+        }
         "start" => {
             let task = find(one, two)?;
             lab.prepare(&task.setup)?;

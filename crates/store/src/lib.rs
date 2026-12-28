@@ -64,13 +64,37 @@ pub struct Progress {
 }
 
 /// How the window is set up.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// `en`, `uk` or `ru`. Empty: that of the system.
     pub language: String,
     /// Light colours instead of dark ones.
     pub light: bool,
+    /// How large everything is, in percent.
+    pub scale: u16,
+    /// The size of the text in the terminal.
+    pub terminal: u16,
+    /// Nothing glides or grows.
+    pub calm: bool,
+    /// Drafts are listed too.
+    pub drafts: bool,
+    /// Does not look for a new version at the start.
+    pub quiet: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: String::new(),
+            light: false,
+            scale: 100,
+            terminal: 14,
+            calm: false,
+            drafts: false,
+            quiet: false,
+        }
+    }
 }
 
 impl Progress {

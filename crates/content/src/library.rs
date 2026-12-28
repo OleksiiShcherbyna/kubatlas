@@ -201,6 +201,15 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
         say(empty, format!("{:?} asks for nothing", check.name));
     }
     if task.status == Status::Ready {
+        for language in Language::ALL {
+            // People write such texts without them, and so do we.
+            let words = task.words(language);
+            let text = serde_json::to_string(&words).unwrap_or_default();
+            say(
+                text.contains(['\u{2013}', '\u{2014}']),
+                format!("a long dash in {}", language.code()),
+            );
+        }
         say(task.docs.is_empty(), "no link to the documentation".into());
         say(task.explanation.trim().is_empty(), "no explanation".into());
         if task.kind() == Kind::Task {

@@ -12,8 +12,9 @@ use kubatlas_content::{
 };
 use kubatlas_exam::{Clock, Points, Score, draw, score};
 use kubatlas_grader::{Report, grade};
-use kubatlas_lab::{Host, Lab, Multipass, State, Step};
+use kubatlas_lab::{Host, Lab, Multipass, State, Step, Supply};
 use kubatlas_store::{ExamRecord, Progress, Store};
+use kubatlas_update::Release;
 use tokio::sync::mpsc::Sender;
 
 use crate::shell::{self, Terminal};
@@ -33,6 +34,7 @@ pub enum Page {
     ExamIntro,
     Exam,
     Progress,
+    Settings,
 }
 
 /// How the lab is doing.
@@ -57,6 +59,28 @@ pub enum Tab {
     Result,
 }
 
+/// How it stands with a new version.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Update {
+    Unknown,
+    Looking,
+    /// This is the latest one.
+    Latest,
+    Found(Release),
+    /// On its way, from 0 to 1.
+    Coming(f32),
+    /// In place; it is there after a restart.
+    Ready,
+    Failed(String),
+}
+
+/// What is asked about twice, because it cannot be undone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sure {
+    DeleteLab,
+    ForgetProgress,
+}
+
 /// How far the work on a task is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
@@ -64,6 +88,39 @@ pub enum Stage {
     Preparing,
     Working,
     Checking,
+}
+
+/// Text in which code and the signs beside it are told apart. A word of Latin letters and signs
+/// alone is drawn in one font, so without this the full stop after code would look like code. The
+/// character between them is not seen and does not let the line break.
+fn apart(text: &str) -> String {
+    const JOIN: char = '\u{2060}';
+    let mut out = String::with_capacity(text.len());
+    let mut fenced = false;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced {
+            let mut parts = line.split('`').enumerate().peekable();
+            while let Some((i, part)) = parts.next() {
+                // Every second part is code.
+                let words = i % 2 == 0;
+                if words && i > 0 && part.starts_with(|c: char| c.is_ascii_punctuation()) {
+                    out.push(JOIN);
+                }
+                out.push_str(part);
+                if parts.peek().is_some() {
+                    if words && part.ends_with(|c: char| c.is_ascii_punctuation()) {
+                        out.push(JOIN);
+                    }
+                    out.push('`');
+                }
+            }
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// The words of a task, ready to be drawn.
@@ -78,7 +135,7 @@ pub struct Reading {
 
 impl Reading {
     fn of(words: &Translation) -> Self {
-        let read = |text: &str| markdown::parse(text).collect();
+        let read = |text: &str| markdown::parse(&apart(text)).collect();
         Self {
             title: words.title.clone(),
             question: read(&words.question),
@@ -192,6 +249,14 @@ pub struct App {
     pub busy: bool,
     pub now: u64,
     pub frame: Instant,
+    pub updates: Update,
+    pub sure: Option<Sure>,
+    /// Questions and tasks that came up at random since the program was opened.
+    asked: BTreeSet<String>,
+    /// When the current step of the lab began.
+    pub lab_since: Instant,
+    /// Multipass is being installed; as soon as it is there the lab is made.
+    pub installing: bool,
     /// From a page that is just coming to one that is there.
     pub arrival: Animation<bool>,
 }
@@ -205,15 +270,42 @@ pub enum Message {
     /// A practice exam of this kind is to be prepared.
     ExamFor(String),
     Open(String),
+    /// Any task of the chosen exam that is not solved yet.
+    Random,
+    /// Another question after this one.
+    Next,
+    /// The key for the answer with this number, or for going on.
+    Number(usize),
+    Enter,
     Language(Language),
-    Theme,
+    /// Dark colours or light ones.
+    Theme(bool),
     Drafts(bool),
+    Scale(u16),
+    TerminalSize(u16),
+    Calm(bool),
+    Quiet(bool),
+    /// Asks whether that is meant, or takes the question back.
+    Ask(Option<Sure>),
+    /// It is meant.
+    Do(Sure),
+    // A new version
+    UpdateLook,
+    UpdateFound(Result<Release, String>),
+    UpdateGet,
+    UpdateShare(f32),
+    UpdateDone(Result<(), String>),
+    Restart,
     Link(String),
     Dismiss,
+    Trouble(String),
     Frame(Instant),
     Tick,
     // The lab
     LabFound(LabState),
+    /// Multipass is to be installed.
+    LabInstall,
+    LabPoll,
     LabUp,
     LabStep(Step),
     LabReady(Result<(), String>),
@@ -257,6 +349,40 @@ fn say(tell: &Sender<Message>, message: Message) {
     let _ = tell.blocking_send(message);
 }
 
+/// Starts the version that is in place now.
+fn restart() -> std::io::Result<()> {
+    let target = kubatlas_update::installed().ok_or(std::io::ErrorKind::NotFound)?;
+    if cfg!(target_os = "macos") {
+        // `-n`: this one is still running.
+        let open = std::process::Command::new("/usr/bin/open");
+        { open }.arg("-n").arg(target).spawn()?;
+    } else {
+        let name = if cfg!(windows) {
+            "kubatlas.exe"
+        } else {
+            "kubatlas"
+        };
+        std::process::Command::new(target.join(name)).spawn()?;
+    }
+    Ok(())
+}
+
+/// What a key does where there is a question and no terminal.
+fn key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed { key, .. } = event else {
+        return None;
+    };
+    match key.as_ref() {
+        Key::Named(Named::Enter) => Some(Message::Enter),
+        Key::Character(c) => {
+            let n: usize = c.parse().ok()?;
+            n.checked_sub(1).map(Message::Number)
+        }
+        _ => None,
+    }
+}
+
 fn seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -284,6 +410,8 @@ impl App {
                     .into_iter()
                     .find(|l| l.code() == progress.settings.language)
                     .unwrap_or_else(words::system);
+                app.drafts = progress.settings.drafts;
+                crate::smooth::keep_still(progress.settings.calm);
                 app.progress = progress;
                 app.store = store;
             }
@@ -291,7 +419,18 @@ impl App {
             Some(Err(e)) => app.notice = Some(e.to_string()),
             None => {}
         }
-        (app, look_for_lab())
+        kubatlas_update::clean_up();
+        let look = if app.progress.settings.quiet || kubatlas_update::installed().is_none() {
+            Task::none()
+        } else {
+            app.update_version(Message::UpdateLook)
+        };
+        (app, Task::batch([look_for_lab(), look]))
+    }
+
+    /// How large everything is.
+    pub fn scale(&self) -> f32 {
+        f32::from(self.progress.settings.scale.clamp(80, 160)) / 100.0
     }
 
     /// A window with these tasks that knows nothing of this computer.
@@ -307,7 +446,7 @@ impl App {
             page: Page::Practice,
             exam: "cka".into(),
             drafts: false,
-            lab: Arc::new(Lab::new(Multipass::default())),
+            lab: Arc::new(Lab::new(Multipass::default()).with(Supply::found())),
             lab_state: LabState::Unknown,
             terminal: None,
             terminals: 0,
@@ -317,6 +456,11 @@ impl App {
             busy: false,
             now: seconds(),
             frame: now,
+            updates: Update::Unknown,
+            sure: None,
+            asked: BTreeSet::new(),
+            lab_since: now,
+            installing: false,
             arrival: Animation::new(false)
                 .quick()
                 .easing(animation::Easing::EaseOutCubic)
@@ -378,7 +522,7 @@ impl App {
     fn arrive(&mut self) {
         let now = Instant::now();
         self.frame = now;
-        self.arrival = Animation::new(false)
+        self.arrival = Animation::new(self.progress.settings.calm)
             .quick()
             .easing(animation::Easing::EaseOutCubic)
             .go(true, now);
@@ -404,6 +548,22 @@ impl App {
         {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
+        // The bar of the lab moves on by itself.
+        if matches!(self.lab_state, LabState::Busy(_)) {
+            all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
+        }
+        if self.installing {
+            all.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::LabPoll));
+        }
+        let open = match self.page {
+            Page::Exam => self.sitting.as_ref().and_then(|s| s.works.get(s.at)),
+            Page::Task => self.work.as_ref(),
+            _ => None,
+        };
+        // A task with a terminal needs the keys for the terminal.
+        if open.is_some_and(|w| w.task.kind() == Kind::Question) {
+            all.push(iced::keyboard::listen().filter_map(key));
+        }
         if let Some(terminal) = &self.terminal {
             all.push(terminal.subscription().map(Message::Terminal));
         }
@@ -425,6 +585,35 @@ impl App {
                     self.go(Page::Task);
                 }
             }
+            Message::Random => {
+                if let Some(id) = self.any(&self.exam, None, None) {
+                    self.asked.insert(id.clone());
+                    return self.update(Message::Open(id));
+                }
+            }
+            Message::Next => {
+                if let Some(id) = self.work.as_ref().and_then(|w| self.another(w)) {
+                    self.asked.insert(id.clone());
+                    // The next page comes in like any other.
+                    self.arrive();
+                    return self.update(Message::Open(id));
+                }
+            }
+            Message::Number(n) => {
+                let known = self.open_work_mut().map_or(0, |w| w.task.choices.len());
+                if n < known {
+                    return self.update(Message::Pick(n));
+                }
+            }
+            Message::Enter if self.page == Page::Task => {
+                let answered = self.work.as_ref().is_some_and(|w| w.answered.is_some());
+                return self.update(if answered {
+                    Message::Next
+                } else {
+                    Message::Answer
+                });
+            }
+            Message::Enter => {}
             Message::Language(language) => {
                 self.language = language;
                 let sitting = self.sitting.iter_mut().flat_map(|s| &mut s.works);
@@ -436,12 +625,28 @@ impl App {
                     .clone_into(&mut self.progress.settings.language);
                 self.save();
             }
-            Message::Theme => {
-                self.dark = !self.dark;
+            Message::Theme(dark) => {
+                self.dark = dark;
                 self.progress.settings.light = !self.dark;
                 self.save();
             }
-            Message::Drafts(on) => self.drafts = on,
+            Message::Drafts(on) => {
+                self.drafts = on;
+                self.progress.settings.drafts = on;
+                self.save();
+            }
+            Message::Scale(_)
+            | Message::TerminalSize(_)
+            | Message::Calm(_)
+            | Message::Quiet(_)
+            | Message::Ask(_)
+            | Message::Do(_) => return self.update_settings(message),
+            Message::UpdateLook
+            | Message::UpdateFound(_)
+            | Message::UpdateGet
+            | Message::UpdateShare(_)
+            | Message::UpdateDone(_)
+            | Message::Restart => return self.update_version(message),
             Message::Link(url) => {
                 // Only pages: a task must not be able to open anything else.
                 if url.starts_with("https://")
@@ -451,6 +656,7 @@ impl App {
                 }
             }
             Message::Dismiss => self.notice = None,
+            Message::Trouble(what) => self.notice = Some(what),
             Message::Frame(at) => self.frame = at,
             Message::Tick => {
                 self.now = seconds();
@@ -469,6 +675,8 @@ impl App {
             }
             Message::TerminalOpen => self.open_terminal(),
             Message::LabFound(_)
+            | Message::LabInstall
+            | Message::LabPoll
             | Message::LabUp
             | Message::LabStep(_)
             | Message::LabReady(_)
@@ -497,24 +705,132 @@ impl App {
 
     fn open_terminal(&mut self) {
         self.terminals += 1;
-        match Terminal::open(self.terminals, self.lab.shell()) {
+        match Terminal::open(
+            self.terminals,
+            self.lab.shell(),
+            self.progress.settings.terminal,
+        ) {
             Ok(terminal) => self.terminal = Some(terminal),
             Err(e) => self.notice = Some(e),
         }
     }
 
-    /// The next question of the same exam that is not solved yet, going round from this one.
-    pub fn next_question(&self, work: &Work) -> Option<&Exercise> {
+    /// Another question of the same exam, drawn at random.
+    pub fn another(&self, work: &Work) -> Option<String> {
         let exam = work.task.topics.first()?.split('/').next()?;
-        let all = &self.library.tasks;
-        let here = all.iter().position(|t| t.id == work.task.id)?;
-        all[here + 1..].iter().chain(&all[..here]).find(|t| {
-            t.kind() == Kind::Question
-                && t.status == Status::Ready
-                && t.needs.is_empty()
-                && !self.progress.solved(&t.id)
-                && t.topics.iter().any(|x| x.split('/').next() == Some(exam))
-        })
+        self.any(exam, Some(Kind::Question), Some(&work.task.id))
+    }
+
+    /// A finished task drawn at random. Those that did not come up yet go first, then those that
+    /// are not solved, and only then all of them.
+    fn any(&self, exam: &str, kind: Option<Kind>, but: Option<&str>) -> Option<String> {
+        let all: Vec<&Exercise> = self
+            .library
+            .of(exam)
+            .filter(|t| t.status == Status::Ready && t.needs.is_empty())
+            .filter(|t| kind.is_none_or(|k| t.kind() == k) && but != Some(t.id.as_str()))
+            .collect();
+        let open = |t: &&Exercise| !self.progress.solved(&t.id);
+        let fresh = |t: &&Exercise| open(t) && !self.asked.contains(&t.id);
+        let seed = Seed::fresh();
+        let least = |some: &mut dyn Iterator<Item = &Exercise>| {
+            some.min_by_key(|t| seed.number(&t.id))
+                .map(|t| t.id.clone())
+        };
+        least(&mut all.iter().copied().filter(fresh))
+            .or_else(|| least(&mut all.iter().copied().filter(open)))
+            .or_else(|| least(&mut all.iter().copied()))
+    }
+
+    fn update_settings(&mut self, message: Message) -> Task<Message> {
+        let settings = &mut self.progress.settings;
+        match message {
+            Message::Scale(percent) => settings.scale = percent,
+            Message::Quiet(quiet) => settings.quiet = quiet,
+            Message::Calm(calm) => {
+                settings.calm = calm;
+                crate::smooth::keep_still(calm);
+            }
+            Message::TerminalSize(size) => {
+                settings.terminal = size;
+                if let Some(terminal) = &mut self.terminal {
+                    terminal.resize(size);
+                }
+            }
+            Message::Ask(sure) => {
+                self.sure = sure;
+                return Task::none();
+            }
+            Message::Do(Sure::ForgetProgress) => {
+                self.sure = None;
+                self.progress.tasks.clear();
+                self.progress.exams.clear();
+                self.asked.clear();
+            }
+            Message::Do(Sure::DeleteLab) => {
+                self.sure = None;
+                self.terminal = None;
+                self.lab_state = LabState::Unknown;
+                let lab = Arc::clone(&self.lab);
+                let w = self.words();
+                return on_thread(move |tell| {
+                    if let Err(e) = lab.delete() {
+                        say(tell, Message::Trouble(w.trouble(&e)));
+                    }
+                    say(tell, Message::LabFound(find_lab()));
+                });
+            }
+            _ => {}
+        }
+        self.save();
+        Task::none()
+    }
+
+    fn update_version(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::UpdateLook => {
+                self.updates = Update::Looking;
+                return on_thread(|tell| {
+                    let found = kubatlas_update::find(kubatlas_update::LATEST);
+                    say(tell, Message::UpdateFound(found.map_err(|e| e.to_string())));
+                });
+            }
+            Message::UpdateFound(Ok(release)) => {
+                self.updates = if release.newer_than(env!("CARGO_PKG_VERSION")) {
+                    Update::Found(release)
+                } else {
+                    Update::Latest
+                };
+            }
+            Message::UpdateFound(Err(e)) => self.updates = Update::Failed(e),
+            Message::UpdateGet => {
+                let Update::Found(release) = &self.updates else {
+                    return Task::none();
+                };
+                let release = release.clone();
+                let Some(target) = kubatlas_update::installed() else {
+                    self.updates = Update::Failed(kubatlas_update::Error::NotOurs.to_string());
+                    return Task::none();
+                };
+                self.updates = Update::Coming(0.0);
+                return on_thread(move |tell| {
+                    let from = kubatlas_update::LATEST;
+                    let done = kubatlas_update::install(from, &release, &target, &mut |share| {
+                        say(tell, Message::UpdateShare(share));
+                    });
+                    say(tell, Message::UpdateDone(done.map_err(|e| e.to_string())));
+                });
+            }
+            Message::UpdateShare(share) => self.updates = Update::Coming(share),
+            Message::UpdateDone(Ok(())) => self.updates = Update::Ready,
+            Message::UpdateDone(Err(e)) => self.updates = Update::Failed(e),
+            Message::Restart => match restart() {
+                Ok(()) => return iced::exit(),
+                Err(e) => self.notice = Some(e.to_string()),
+            },
+            _ => {}
+        }
+        Task::none()
     }
 
     fn update_lab(&mut self, message: Message) -> Task<Message> {
@@ -522,24 +838,34 @@ impl App {
         match message {
             Message::LabFound(state) => {
                 self.lab_state = state;
+                if self.installing && state != LabState::Missing {
+                    self.installing = false;
+                    return self.update_lab(Message::LabUp);
+                }
                 if state == LabState::Running && self.terminal.is_none() {
                     // It may have been made by an older version, or not have come up fully.
                     return self.update_lab(Message::LabUp);
                 }
             }
+            Message::LabPoll if self.installing => return look_for_lab(),
+            Message::LabInstall => return self.install(),
             Message::LabLook => {
                 self.lab_state = LabState::Unknown;
                 return look_for_lab();
             }
             Message::LabUp => {
                 self.lab_state = LabState::Busy(Step::Machine);
+                self.lab_since = Instant::now();
                 let lab = Arc::clone(&self.lab);
                 return on_thread(move |tell| {
                     let done = lab.up(&mut |step| say(tell, Message::LabStep(step)));
                     say(tell, Message::LabReady(done.map_err(|e| w.trouble(&e))));
                 });
             }
-            Message::LabStep(step) => self.lab_state = LabState::Busy(step),
+            Message::LabStep(step) => {
+                self.lab_state = LabState::Busy(step);
+                self.lab_since = Instant::now();
+            }
             Message::LabReady(Ok(())) => {
                 self.lab_state = LabState::Running;
                 self.open_terminal();
@@ -563,6 +889,48 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// Whether the files of a lab came with the program.
+    pub fn lab_inside(&self) -> bool {
+        self.lab.supply().is_some()
+    }
+
+    /// Starts the installer of Multipass that came with the program, or opens the page to get it.
+    fn install(&mut self) -> Task<Message> {
+        self.installing = true;
+        if cfg!(target_os = "linux") {
+            // The system asks for the password in a window of its own.
+            return on_thread(|tell| {
+                let time = Duration::from_secs(15 * 60);
+                let done = kubatlas_lab::run("snap", &["install", "multipass"], "", time);
+                if !done.is_ok_and(|out| out.code == 0) {
+                    say(tell, Message::Link(MULTIPASS.into()));
+                }
+            });
+        }
+        let opened = match self.lab.supply().and_then(Supply::installer) {
+            Some(file) => open::that_detached(file),
+            None => open::that_detached(MULTIPASS),
+        };
+        if let Err(e) = opened {
+            self.installing = false;
+            self.notice = Some(e.to_string());
+        }
+        Task::none()
+    }
+
+    /// How far the making of the lab is, from 0 to 1. Within a step nobody knows, so it goes on
+    /// ever more slowly.
+    pub fn lab_share(&self, step: Step) -> f32 {
+        let (from, to, usual) = match step {
+            Step::Machine => (0.0, 0.55, 60.0),
+            Step::Kubernetes => (0.55, 0.8, 30.0),
+            Step::Settling => (0.8, 0.98, 30.0),
+            Step::Ready => (1.0, 1.0, 1.0),
+        };
+        let gone = self.lab_since.elapsed().as_secs_f32() / usual;
+        from + (to - from) * (1.0 - (-gone).exp())
     }
 
     fn update_task(&mut self, message: Message) -> Task<Message> {
@@ -864,9 +1232,44 @@ mod tests {
             app.work.as_ref().unwrap().picked.contains(&right),
             "it is answered already"
         );
-        let next = app.next_question(app.work.as_ref().unwrap()).unwrap();
-        assert!(next.id.starts_with("kcna-") && next.id != "kcna-memory-of-the-cluster");
+        send(&mut app, Message::Enter);
+        let next = app.work.as_ref().unwrap();
+        assert!(next.task.id.starts_with("kcna-") && next.task.id != "kcna-memory-of-the-cluster");
+        assert_eq!(next.answered, None);
         assert!(app.progress.solved("kcna-memory-of-the-cluster"));
+    }
+
+    #[test]
+    fn every_question_comes_up_once_before_any_comes_again() {
+        let mut app = app();
+        app.exam = "kcsa".into();
+        send(&mut app, Message::Random);
+        let all = app
+            .library
+            .of("kcsa")
+            .filter(|t| t.status == Status::Ready)
+            .count();
+        let mut order = vec![app.work.as_ref().unwrap().task.id.clone()];
+        for _ in 1..all {
+            send(&mut app, Message::Next);
+            order.push(app.work.as_ref().unwrap().task.id.clone());
+        }
+        let seen: BTreeSet<_> = order.iter().collect();
+        assert_eq!(seen.len(), all, "{order:?}");
+        let mut listed: Vec<_> = app.library.of("kcsa").map(|t| t.id.clone()).collect();
+        listed.retain(|id| seen.contains(id));
+        assert_ne!(order, listed, "not in the order of the list");
+        // When all have come up, it goes on.
+        send(&mut app, Message::Next);
+        assert_ne!(app.work.as_ref().unwrap().task.id, order[all - 1]);
+    }
+
+    #[test]
+    fn signs_beside_code_are_told_apart_from_it() {
+        assert_eq!(apart("a (`b`), c"), "a (\u{2060}`b`\u{2060}), c");
+        assert_eq!(apart("a `b` c\n"), "a `b` c\n");
+        let code = "```bash\necho `x`.\n```\n";
+        assert_eq!(apart(code), code);
     }
 
     #[test]

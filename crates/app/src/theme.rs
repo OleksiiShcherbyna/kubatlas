@@ -1,7 +1,11 @@
 //! Every colour, size and radius of the window, in one place.
 
-use iced::widget::{button, container, rule, scrollable};
-use iced::{Background, Border, Color, Theme, border};
+use iced::widget::{container, rule, scrollable, toggler};
+use std::cell::Cell;
+
+use iced::font::Weight;
+use iced::{Background, Border, Color, Font, Theme, border};
+use kubatlas_content::Language;
 
 const fn hex(v: u32) -> Color {
     Color::from_rgb(
@@ -31,37 +35,77 @@ pub struct Colors {
 
 /// A night sea chart.
 pub const DARK: Colors = Colors {
-    ground: hex(0x0e1620),
-    panel: hex(0x131d29),
-    raised: hex(0x1a2634),
-    hover: hex(0x223142),
-    line: hex(0x263648),
-    text: hex(0xe8eef5),
-    soft: hex(0xa9b8c9),
-    faint: hex(0x8496aa),
-    accent: hex(0x45c4b0),
-    on_accent: hex(0x06201c),
-    good: hex(0x55c48a),
-    warn: hex(0xe5b04a),
-    bad: hex(0xf27480),
+    ground: hex(0x141b24),
+    panel: hex(0x1a232e),
+    raised: hex(0x222d3a),
+    hover: hex(0x293646),
+    line: hex(0x2d3a49),
+    text: hex(0xe3e9f0),
+    soft: hex(0xaab7c5),
+    faint: hex(0x8a99aa),
+    accent: hex(0x6cc5b5),
+    on_accent: hex(0x0c2621),
+    good: hex(0x7cc99b),
+    warn: hex(0xe0b870),
+    bad: hex(0xee8e92),
 };
 
 /// The same chart by day.
 pub const LIGHT: Colors = Colors {
-    ground: hex(0xf4f6f8),
-    panel: hex(0xffffff),
-    raised: hex(0xebeff3),
-    hover: hex(0xdfe6ec),
-    line: hex(0xd3dce5),
-    text: hex(0x17212c),
-    soft: hex(0x44556a),
-    faint: hex(0x5a6b7e),
-    accent: hex(0x0b7567),
+    ground: hex(0xf5f6f4),
+    panel: hex(0xfefefd),
+    raised: hex(0xecefed),
+    hover: hex(0xe3e9e6),
+    line: hex(0xdbe1de),
+    text: hex(0x26323c),
+    soft: hex(0x4c5b68),
+    faint: hex(0x5d6b78),
+    accent: hex(0x1f7568),
     on_accent: hex(0xffffff),
-    good: hex(0x1a7448),
-    warn: hex(0x855b00),
-    bad: hex(0xc0344a),
+    good: hex(0x2b7149),
+    warn: hex(0x7d5a16),
+    bad: hex(0xb23f4c),
 };
+
+/// The fonts of one language.
+#[derive(Debug, Clone, Copy)]
+pub struct Face {
+    pub text: Font,
+    pub strong: Font,
+    pub code: Font,
+}
+
+impl Face {
+    pub fn of(language: Language) -> Self {
+        let weight = |font, weight| Font { weight, ..font };
+        match language {
+            Language::English => Self {
+                text: crate::UBUNTU,
+                strong: weight(crate::UBUNTU, Weight::Medium),
+                code: crate::UBUNTU_MONO,
+            },
+            Language::Ukrainian | Language::Russian => Self {
+                text: crate::FONT,
+                strong: weight(crate::FONT, Weight::Semibold),
+                code: Font::MONOSPACE,
+            },
+        }
+    }
+}
+
+thread_local! {
+    static FACE: Cell<Face> = Cell::new(Face::of(Language::English));
+}
+
+/// The fonts of the page that is being put together.
+pub fn face() -> Face {
+    FACE.get()
+}
+
+/// Sets them: the first thing a page does. Pages are put together on one thread, one at a time.
+pub fn set_face(language: Language) {
+    FACE.set(Face::of(language));
+}
 
 /// Text sizes.
 pub const SMALL: f32 = 13.0;
@@ -70,7 +114,15 @@ pub const LARGE: f32 = 18.0;
 pub const TITLE: f32 = 26.0;
 
 /// The corners of everything that has corners.
-pub const RADIUS: f32 = 8.0;
+pub const RADIUS: f32 = 10.0;
+
+/// Every distance is one of these.
+pub const TIGHT: f32 = 4.0;
+pub const NEAR: f32 = 8.0;
+pub const GAP: f32 = 12.0;
+pub const ROOM: f32 = 16.0;
+pub const WIDE: f32 = 24.0;
+pub const FAR: f32 = 32.0;
 
 pub fn colors(dark: bool) -> Colors {
     if dark { DARK } else { LIGHT }
@@ -114,6 +166,30 @@ pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// The common ground of several of which one is chosen.
+pub fn track(c: Colors) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(c.raised)),
+        border: border::rounded(RADIUS + 3.0),
+        ..container::Style::default()
+    }
+}
+
+pub fn toggle(c: Colors) -> impl Fn(&Theme, toggler::Status) -> toggler::Style {
+    move |theme, status| {
+        let on = match status {
+            toggler::Status::Active { is_toggled }
+            | toggler::Status::Hovered { is_toggled }
+            | toggler::Status::Disabled { is_toggled } => is_toggled,
+        };
+        toggler::Style {
+            background: (if on { c.accent } else { c.line }).into(),
+            foreground: (if on { c.on_accent } else { c.soft }).into(),
+            ..toggler::default(theme, status)
+        }
+    }
+}
+
 /// A box with a tint of `tone`: a result, a warning.
 pub fn tinted(tone: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
@@ -132,39 +208,67 @@ pub enum Look {
     Plain,
     /// Nothing but its text until the pointer is on it.
     Quiet,
-    /// The chosen one of several.
+    /// The chosen one of several, in a [`crate::smooth::choice`].
     Chosen,
+    /// What cannot be undone.
+    Danger,
+    /// Only words, in the colour of the accent.
+    Link,
+    /// An answer to a question.
+    Answer,
+    /// An answer that was picked.
+    Picked,
     /// An answer that turned out right.
     Right,
     /// An answer that turned out wrong.
     Wrong,
 }
 
-pub fn pressable(c: Colors, look: Look) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let (back, text) = match look {
-            Look::Primary if over => (with_alpha(c.accent, 0.88), c.on_accent),
-            Look::Primary => (c.accent, c.on_accent),
-            Look::Chosen => (with_alpha(c.accent, 0.16), c.accent),
-            Look::Right => (with_alpha(c.good, 0.16), c.text),
-            Look::Wrong => (with_alpha(c.bad, 0.16), c.text),
-            Look::Plain => (if over { c.hover } else { c.raised }, c.text),
-            Look::Quiet if over => (c.hover, c.text),
-            Look::Quiet => (Color::TRANSPARENT, c.soft),
-        };
-        let off = matches!(status, button::Status::Disabled);
-        button::Style {
-            background: Some(Background::Color(if off && look == Look::Primary {
-                c.raised
-            } else {
-                back
-            })),
-            text_color: if off { c.faint } else { text },
-            border: border::rounded(RADIUS),
-            ..button::Style::default()
-        }
-    }
+/// The colours of a button at one moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Paint {
+    pub back: Color,
+    pub text: Color,
+    pub edge: Color,
+}
+
+/// Behind the chosen one of several.
+pub fn chosen(c: Colors) -> Color {
+    with_alpha(c.accent, 0.15)
+}
+
+pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
+    let none = Color::TRANSPARENT;
+    let blend = |a: Color, b: Color, t: f32| {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Color::from_rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b))
+    };
+    let (back, text, edge) = match look {
+        Look::Primary if !on => (c.raised, c.faint, none),
+        Look::Primary if down => (blend(c.accent, c.ground, 0.22), c.on_accent, none),
+        Look::Primary if over => (blend(c.accent, c.ground, 0.10), c.on_accent, none),
+        Look::Primary => (c.accent, c.on_accent, none),
+        Look::Right => (with_alpha(c.good, 0.13), c.text, with_alpha(c.good, 0.55)),
+        Look::Wrong => (with_alpha(c.bad, 0.13), c.text, with_alpha(c.bad, 0.55)),
+        Look::Picked => (chosen(c), c.text, with_alpha(c.accent, 0.70)),
+        Look::Plain if !on => (c.raised, c.faint, none),
+        Look::Answer if !on => (c.panel, c.soft, c.line),
+        Look::Plain | Look::Answer if down => (c.line, c.text, with_alpha(c.accent, 0.35)),
+        Look::Plain | Look::Answer if over => (c.hover, c.text, with_alpha(c.accent, 0.35)),
+        Look::Plain => (c.raised, c.text, none),
+        Look::Answer => (c.panel, c.text, c.line),
+        // The mark behind the chosen one is drawn by what holds them all.
+        Look::Chosen => (none, c.accent, none),
+        Look::Danger if over => (with_alpha(c.bad, 0.28), c.text, with_alpha(c.bad, 0.7)),
+        Look::Danger => (with_alpha(c.bad, 0.15), c.bad, with_alpha(c.bad, 0.5)),
+        Look::Link if over => (none, c.text, none),
+        Look::Link => (none, c.accent, none),
+        Look::Quiet if !on => (none, c.faint, none),
+        Look::Quiet if down => (c.line, c.text, none),
+        Look::Quiet if over => (c.hover, c.text, none),
+        Look::Quiet => (none, c.soft, none),
+    };
+    Paint { back, text, edge }
 }
 
 pub fn line(c: Colors) -> impl Fn(&Theme) -> rule::Style {

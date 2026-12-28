@@ -1,0 +1,220 @@
+//! The page with the settings.
+
+use iced::widget::{column, container, row, rule, toggler};
+use iced::{Center, Fill};
+use kubatlas_content::Language;
+
+use crate::app::{App, LabState, Message, Sure, Update};
+use crate::smooth::{self, meter};
+use crate::theme::{self, BODY, FAR, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
+use crate::view::{View, page, press, segments, small, strong, text};
+
+/// Where the source is.
+const HOME: &str = "https://github.com/OleksiiShcherbyna/kubatlas";
+
+impl App {
+    pub fn settings(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let content = column![
+            strong(w.settings, TITLE),
+            self.section(w.look, self.look_settings()),
+            self.section(w.practice, self.practice_settings()),
+            self.section(w.lab, self.lab_settings()),
+            self.section(w.version, self.version_settings()),
+        ]
+        .spacing(FAR);
+        page(c, 760.0, content)
+    }
+
+    /// A heading and a card with one line for each setting.
+    fn section<'a>(&self, name: &'a str, lines: Vec<View<'a>>) -> View<'a> {
+        let c = self.colors();
+        let mut list = column![];
+        for (i, line) in lines.into_iter().enumerate() {
+            if i > 0 {
+                list = list.push(rule::horizontal(1).style(theme::line(c)));
+            }
+            list = list.push(container(line).padding([ROOM, WIDE]));
+        }
+        column![
+            strong(name, LARGE),
+            container(list).width(Fill).style(theme::card(c))
+        ]
+        .spacing(GAP)
+        .into()
+    }
+
+    /// What it is on the left, and what changes it on the right.
+    fn line<'a>(&self, name: &'a str, why: &'a str, control: impl Into<View<'a>>) -> View<'a> {
+        let c = self.colors();
+        let mut words = column![text(name).size(BODY)].spacing(TIGHT).width(Fill);
+        if !why.is_empty() {
+            words = words.push(small(why, c.soft));
+        }
+        row![words, control.into()]
+            .spacing(WIDE)
+            .align_y(Center)
+            .into()
+    }
+
+    fn switch<'a>(&self, on: bool, message: fn(bool) -> Message) -> View<'a> {
+        toggler(on)
+            .size(22)
+            .style(theme::toggle(self.colors()))
+            .on_toggle(message)
+            .into()
+    }
+
+    /// Something that cannot be undone: asked about before it is done.
+    fn dangerous<'a>(&self, name: &'a str, why: &'a str, what: Sure, possible: bool) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        if self.sure == Some(what) {
+            let answers = row![
+                press(c, Look::Danger, w.delete, Some(Message::Do(what))),
+                press(c, Look::Plain, w.cancel, Some(Message::Ask(None))),
+            ];
+            return self.line(name, w.really, answers.spacing(NEAR));
+        }
+        let ask = possible.then_some(Message::Ask(Some(what)));
+        self.line(name, why, press(c, Look::Plain, w.delete, ask))
+    }
+
+    fn look_settings(&self) -> Vec<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let settings = &self.progress.settings;
+        let language = Language::ALL.iter().position(|l| *l == self.language);
+        let languages = Language::ALL.map(|l| match l {
+            Language::English => ("English", Message::Language(l)),
+            Language::Ukrainian => ("Українська", Message::Language(l)),
+            Language::Russian => ("Русский", Message::Language(l)),
+        });
+        let day = [
+            (w.day, Message::Theme(false)),
+            (w.night, Message::Theme(true)),
+        ];
+        let scales = [(90, "90%"), (100, "100%"), (115, "115%"), (130, "130%")];
+        let scale = scales.iter().position(|(n, _)| *n == settings.scale);
+        let scales = scales.map(|(n, name)| (name, Message::Scale(n)));
+        let sizes = [(12, "12"), (14, "14"), (16, "16"), (18, "18")];
+        let size = sizes.iter().position(|(n, _)| *n == settings.terminal);
+        let sizes = sizes.map(|(n, name)| (name, Message::TerminalSize(n)));
+        vec![
+            self.line(w.language, w.language_why, segments(c, language, languages)),
+            self.line(
+                w.colours,
+                "",
+                segments(c, Some(usize::from(self.dark)), day),
+            ),
+            self.line(w.size, "", segments(c, scale, scales)),
+            self.line(w.terminal, "", segments(c, size, sizes)),
+            self.line(
+                w.calm,
+                w.calm_why,
+                self.switch(settings.calm, Message::Calm),
+            ),
+        ]
+    }
+
+    fn practice_settings(&self) -> Vec<View<'_>> {
+        let w = self.words();
+        let any = !self.progress.tasks.is_empty() || !self.progress.exams.is_empty();
+        let drafts = self.switch(self.drafts, Message::Drafts);
+        vec![
+            self.line(w.show_drafts, w.drafts_why, drafts),
+            self.dangerous(w.forget, w.forget_why, Sure::ForgetProgress, any),
+        ]
+    }
+
+    fn lab_settings(&self) -> Vec<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let (state, name, message) = match self.lab_state {
+            LabState::Unknown => ("…", w.lab_look, Some(Message::LabLook)),
+            LabState::Missing => (w.lab_missing, w.lab_get, Some(Message::LabInstall)),
+            LabState::Absent => (w.lab_none, w.lab_make, Some(Message::LabUp)),
+            LabState::Stopped => (w.lab_off, w.lab_start, Some(Message::LabUp)),
+            LabState::Running => (w.lab_on, w.lab_stop, Some(Message::LabStop)),
+            LabState::Busy(_) => (w.lab_busy, w.lab_make, None),
+        };
+        let message = message.filter(|_| !self.busy && !self.installing);
+        let files = if self.lab_inside() {
+            w.files_here
+        } else {
+            w.files_away
+        };
+        let there = matches!(self.lab_state, LabState::Stopped | LabState::Running);
+        vec![
+            self.line(state, files, press(c, Look::Plain, name, message)),
+            self.dangerous(
+                w.delete_lab,
+                w.delete_lab_why,
+                Sure::DeleteLab,
+                there && !self.busy,
+            ),
+        ]
+    }
+
+    fn version_settings(&self) -> Vec<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let name = strong(concat!("Kubatlas ", env!("CARGO_PKG_VERSION")), BODY);
+        let source = smooth::press(c, Look::Link, text("GitHub").size(SMALL))
+            .padding(0)
+            .on_press(Message::Link(HOME.into()));
+        let mut said = column![row![name, source].spacing(GAP).align_y(Center)]
+            .spacing(TIGHT)
+            .width(Fill);
+        let look = || press(c, Look::Plain, w.look_update, Some(Message::UpdateLook));
+        let note = |words: String| small(words, c.soft);
+        let button = match &self.updates {
+            _ if kubatlas_update::installed().is_none() => {
+                said = said.push(note(w.from_source.into()));
+                None
+            }
+            Update::Unknown => Some(look()),
+            Update::Looking => {
+                said = said.push(smooth::running(c.raised, c.accent, 4.0));
+                Some(press(c, Look::Plain, w.looking, None))
+            }
+            Update::Latest => {
+                said = said.push(note(w.latest.into()));
+                Some(look())
+            }
+            Update::Found(release) => {
+                said = said.push(note(format!("{} {}", w.there_is, release.version)));
+                Some(press(
+                    c,
+                    Look::Primary,
+                    w.get_update,
+                    Some(Message::UpdateGet),
+                ))
+            }
+            Update::Coming(share) => {
+                said = said
+                    .push(note(w.coming.into()))
+                    .push(meter(*share, c.raised, c.accent, 6.0));
+                None
+            }
+            Update::Ready => {
+                said = said.push(note(w.update_ready.into()));
+                Some(press(
+                    c,
+                    Look::Primary,
+                    w.restart_now,
+                    Some(Message::Restart),
+                ))
+            }
+            Update::Failed(why) => {
+                said = said.push(note(format!("{} {why}", w.update_failed)));
+                Some(look())
+            }
+        };
+        let mut version = row![said].spacing(WIDE).align_y(Center);
+        if let Some(button) = button {
+            version = version.push(button);
+        }
+        let auto = self.switch(!self.progress.settings.quiet, |on| Message::Quiet(!on));
+        vec![
+            version.into(),
+            self.line(w.auto_update, w.auto_update_why, auto),
+        ]
+    }
+}

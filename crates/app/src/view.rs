@@ -3,55 +3,87 @@
 use std::time::Duration;
 
 use iced::widget::{
-    button, canvas, checkbox, column, container, markdown, mouse_area, opaque, progress_bar, row,
-    rule, scrollable, space, stack, text,
+    canvas, column, container, markdown, mouse_area, opaque, row, rule, scrollable, space, stack,
+    text as fragment, toggler,
 };
-use iced::{Center, Color, Element, Fill, Font, Length, Padding, border, padding};
+use iced::{Center, Color, Element, Fill, Length, Shrink, border, padding};
 use kubatlas_content::{Domain, Exam, ExamKind, Kind, Language, Level, Status, Task as Exercise};
 use kubatlas_exam::{Score, clock_face};
 use kubatlas_grader::{Report, Verdict};
 use kubatlas_lab::Step;
 
-use crate::app::{App, LabState, MULTIPASS, Message, Page, Phase, Sitting, Stage, Tab, Work};
+use crate::app::{App, LabState, Message, Page, Phase, Sitting, Stage, Tab, Work};
 use crate::logo::Logo;
-use crate::theme::{self, BODY, Colors, LARGE, Look, SMALL, TITLE};
+use crate::smooth::{self, arrive, choice, meter};
+use crate::theme::{
+    self, BODY, Colors, FAR, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE,
+};
 use crate::words;
 
-type View<'a> = Element<'a, Message>;
+pub type View<'a> = Element<'a, Message>;
 
-const BOLD: Font = Font {
-    weight: iced::font::Weight::Semibold,
-    ..crate::FONT
-};
-
-fn strong<'a>(words: impl text::IntoFragment<'a>, size: f32) -> iced::widget::Text<'a> {
-    text(words).size(size).font(BOLD)
+/// Text in the font of the page.
+pub fn text<'a>(words: impl fragment::IntoFragment<'a>) -> iced::widget::Text<'a> {
+    iced::widget::text(words).font(theme::face().text)
 }
 
-fn small<'a>(words: impl text::IntoFragment<'a>, color: Color) -> iced::widget::Text<'a> {
+pub fn strong<'a>(words: impl fragment::IntoFragment<'a>, size: f32) -> iced::widget::Text<'a> {
+    text(words).size(size).font(theme::face().strong)
+}
+
+pub fn small<'a>(words: impl fragment::IntoFragment<'a>, color: Color) -> iced::widget::Text<'a> {
     text(words).size(SMALL).color(color)
 }
 
-fn press<'a>(
+pub fn press<'a>(
     c: Colors,
     look: Look,
-    words: impl text::IntoFragment<'a>,
+    words: impl fragment::IntoFragment<'a>,
     message: Option<Message>,
 ) -> View<'a> {
     let label = text(words).size(BODY);
     let label = if look == Look::Primary {
-        label.font(BOLD)
+        label.font(theme::face().strong)
     } else {
         label
     };
-    button(label)
-        .padding([8, 14])
-        .style(theme::pressable(c, look))
-        .on_press_maybe(message)
+    smooth::press(c, look, label).on_press(message).into()
+}
+
+/// A link: only its words, in the colour of the accent.
+fn link<'a>(c: Colors, words: &'a str, message: Message) -> View<'a> {
+    smooth::press(c, Look::Link, text(words).size(BODY))
+        .padding([4, 0])
+        .on_press(message)
         .into()
 }
 
-fn dot<'a>(color: Color, size: f32) -> View<'a> {
+/// Several of which one is chosen, in a row with a common ground.
+pub fn segments<'a>(
+    c: Colors,
+    chosen: Option<usize>,
+    names: impl IntoIterator<Item = (&'a str, Message)>,
+) -> View<'a> {
+    let mut line = row![].spacing(2);
+    for (i, (name, message)) in names.into_iter().enumerate() {
+        let look = if chosen == Some(i) {
+            Look::Chosen
+        } else {
+            Look::Quiet
+        };
+        line = line.push(
+            smooth::press(c, look, text(name).size(BODY))
+                .padding([6, 14])
+                .on_press(message),
+        );
+    }
+    container(choice(c, chosen, line))
+        .padding(3)
+        .style(theme::track(c))
+        .into()
+}
+
+pub fn dot<'a>(color: Color, size: f32) -> View<'a> {
     container(space())
         .width(size)
         .height(size)
@@ -64,19 +96,29 @@ fn dot<'a>(color: Color, size: f32) -> View<'a> {
 }
 
 fn bar<'a>(c: Colors, share: f32, tone: Color, height: f32) -> View<'a> {
-    progress_bar(0.0..=1.0, share)
-        .girth(height)
-        .style(move |_| progress_bar::Style {
-            background: c.raised.into(),
-            bar: tone.into(),
-            border: border::rounded(height / 2.0),
-        })
-        .into()
+    meter(share, c.raised, tone, height).into()
+}
+
+/// A letter or a mark in a small square.
+fn badge<'a>(words: String, ink: Color, back: Color) -> View<'a> {
+    container(
+        text(words)
+            .size(SMALL)
+            .font(theme::face().strong)
+            .color(ink),
+    )
+    .center(26)
+    .style(move |_| container::Style {
+        background: Some(back.into()),
+        border: border::rounded(NEAR),
+        ..container::Style::default()
+    })
+    .into()
 }
 
 fn tag<'a>(words: &'a str, tone: Color) -> View<'a> {
     container(small(words, tone))
-        .padding([2, 8])
+        .padding([3, 9])
         .style(theme::tinted(tone))
         .into()
 }
@@ -85,8 +127,16 @@ fn narrow() -> scrollable::Direction {
     scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(6).scroller_width(6))
 }
 
+/// Beside something that scrolls: ends where the text there ends, not where its bar is.
+fn beside_bar<'a>(content: impl Into<View<'a>>) -> View<'a> {
+    container(content)
+        .width(Fill)
+        .padding(padding::right(ROOM))
+        .into()
+}
+
 fn scrolling<'a>(c: Colors, content: impl Into<View<'a>>) -> View<'a> {
-    scrollable(container(content).padding(padding::right(14)).width(Fill))
+    scrollable(container(content).padding(padding::right(ROOM)).width(Fill))
         .direction(narrow())
         .style(theme::scroll(c))
         .height(Fill)
@@ -94,9 +144,9 @@ fn scrolling<'a>(c: Colors, content: impl Into<View<'a>>) -> View<'a> {
 }
 
 /// The same in the middle of the page and no wider than is good to read.
-fn page<'a>(c: Colors, width: f32, content: impl Into<View<'a>>) -> View<'a> {
+pub fn page<'a>(c: Colors, width: f32, content: impl Into<View<'a>>) -> View<'a> {
     let column = container(content).width(Fill).max_width(width);
-    let middle = container(column).padding([32, 24]).center_x(Fill);
+    let middle = container(column).padding([FAR, WIDE]).center_x(Fill);
     scrollable(middle)
         .direction(narrow())
         .style(theme::scroll(c))
@@ -106,7 +156,7 @@ fn page<'a>(c: Colors, width: f32, content: impl Into<View<'a>>) -> View<'a> {
 }
 
 impl App {
-    fn colors(&self) -> Colors {
+    pub fn colors(&self) -> Colors {
         theme::colors(self.dark)
     }
 
@@ -116,6 +166,7 @@ impl App {
     }
 
     pub fn view(&self) -> View<'_> {
+        theme::set_face(self.language);
         let c = self.colors();
         let page = match self.page {
             Page::Practice => self.practice(),
@@ -123,25 +174,25 @@ impl App {
             Page::ExamIntro => self.exam_intro(),
             Page::Exam => self.sitting(),
             Page::Progress => self.history(),
+            Page::Settings => self.settings(),
         };
-        // A new page rises into its place.
-        let rise = (1.0 - self.arrived()) * 14.0;
         let mut window = column![self.header(), rule::horizontal(1).style(theme::line(c)),];
         if let Some(notice) = &self.notice {
             window = window.push(
                 container(
                     row![
+                        dot(c.bad, 9.0),
                         text(notice).size(BODY).width(Fill),
                         press(c, Look::Quiet, self.words().close, Some(Message::Dismiss)),
                     ]
                     .spacing(12)
                     .align_y(Center),
                 )
-                .padding([6, 20])
+                .padding([NEAR, WIDE])
                 .style(theme::tinted(c.bad)),
             );
         }
-        window = window.push(container(page).padding(padding::top(rise)).height(Fill));
+        window = window.push(container(arrive(self.arrived(), c.ground, page)).height(Fill));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking))
             && self.page == Page::Exam;
         if asking {
@@ -157,50 +208,45 @@ impl App {
             canvas(Logo { tile: false }).width(28).height(28),
             strong("Kubatlas", LARGE),
         ]
-        .spacing(10)
+        .spacing(GAP)
         .align_y(Center);
         // During an exam there is nowhere else to go.
         if !self.sitting_now() {
-            left = left.push(space::horizontal().width(16));
-            for (page, name) in [
-                (Page::Practice, w.practice),
-                (Page::ExamIntro, w.exam),
-                (Page::Progress, w.progress),
-            ] {
-                let here = self.page == page
-                    || (page == Page::Practice && self.page == Page::Task)
-                    || (page == Page::ExamIntro && self.page == Page::Exam);
-                let look = if here { Look::Chosen } else { Look::Quiet };
-                left = left.push(press(c, look, name, Some(Message::Go(page))));
-            }
-        }
-        let mut languages = row![].spacing(2);
-        for language in Language::ALL {
-            let look = if language == self.language {
-                Look::Chosen
-            } else {
-                Look::Quiet
+            let here = match self.page {
+                Page::Practice | Page::Task => 0,
+                Page::ExamIntro | Page::Exam => 1,
+                Page::Progress => 2,
+                Page::Settings => 3,
             };
-            languages = languages.push(
-                button(small(language.code().to_uppercase(), c.text))
-                    .padding([6, 9])
-                    .style(theme::pressable(c, look))
-                    .on_press(Message::Language(language)),
-            );
+            let pages = [
+                (w.practice, Page::Practice),
+                (w.exam, Page::ExamIntro),
+                (w.progress, Page::Progress),
+                (w.settings, Page::Settings),
+            ];
+            left = left.push(space::horizontal().width(NEAR)).push(segments(
+                c,
+                Some(here),
+                pages.map(|(name, page)| (name, Message::Go(page))),
+            ));
         }
-        let other = if self.dark { w.day } else { w.night };
+        let language = Language::ALL.iter().position(|l| *l == self.language);
+        let codes = Language::ALL.map(|l| match l {
+            Language::English => ("EN", Message::Language(l)),
+            Language::Ukrainian => ("UK", Message::Language(l)),
+            Language::Russian => ("RU", Message::Language(l)),
+        });
         container(
             row![
                 left,
                 space::horizontal(),
                 self.lab_pill(),
-                languages,
-                press(c, Look::Quiet, other, Some(Message::Theme)),
+                segments(c, language, codes),
             ]
-            .spacing(14)
+            .spacing(ROOM)
             .align_y(Center),
         )
-        .padding([10, 20])
+        .padding([GAP, WIDE])
         .style(theme::panel(c))
         .into()
     }
@@ -216,13 +262,12 @@ impl App {
             LabState::Busy(_) => (c.warn, w.lab_busy),
         };
         let mut pill = row![dot(tone, 8.0), small(w.lab, c.soft), small(state, c.text)]
-            .spacing(7)
+            .spacing(NEAR)
             .align_y(Center);
         if self.lab_state == LabState::Running && !self.sitting_now() && !self.busy {
             pill = pill.push(
-                button(small(w.lab_stop, c.soft))
-                    .padding([4, 8])
-                    .style(theme::pressable(c, Look::Quiet))
+                smooth::press(c, Look::Quiet, small(w.lab_stop, c.soft))
+                    .padding([5, 10])
                     .on_press(Message::LabStop),
             );
         }
@@ -232,78 +277,118 @@ impl App {
     // ---- Practice --------------------------------------------------------------------------
 
     fn practice(&self) -> View<'_> {
-        let (c, w) = (self.colors(), self.words());
-        let mut side = column![].spacing(4);
+        let c = self.colors();
+        let mut list = column![].spacing(TIGHT);
         for exam in &self.curriculum.exams {
-            let (all, solved) = self.standing(&exam.id);
-            let look = if exam.id == self.exam {
-                Look::Chosen
-            } else {
-                Look::Quiet
-            };
-            let count = if all == 0 {
-                "–".to_owned()
-            } else {
-                format!("{solved} / {all}")
-            };
-            side = side.push(
-                button(
-                    column![
-                        row![
-                            strong(&exam.short, BODY),
-                            space::horizontal(),
-                            small(count, c.soft)
-                        ],
-                        small(&exam.name, c.soft),
-                    ]
-                    .spacing(3),
-                )
-                .padding([10, 12])
-                .width(Fill)
-                .style(theme::pressable(c, look))
-                .on_press(Message::Exam(exam.id.clone())),
-            );
+            list = list.push(self.exam_entry(exam));
         }
-        let side = container(side)
-            .width(268)
-            .height(Fill)
-            .padding(12)
-            .style(theme::panel(c));
+        let here = self.curriculum.exams.iter().position(|e| e.id == self.exam);
+        // What all this is made for, so that one can see whether it is up to date.
+        let mut about = column![small(
+            concat!("Kubatlas ", env!("CARGO_PKG_VERSION")),
+            c.soft
+        )]
+        .spacing(TIGHT);
+        if let Some(version) = self.current_exam().and_then(|e| e.kubernetes.as_ref()) {
+            let words = format!("{} Kubernetes {version}", self.words().made_for);
+            about = about.push(small(words, c.faint));
+        }
+        let side = container(column![
+            choice(c, here, list),
+            space::vertical(),
+            container(about).padding([0.0, GAP])
+        ])
+        .width(280)
+        .height(Fill)
+        .padding(ROOM)
+        .style(theme::panel(c));
         let Some(exam) = self.current_exam() else {
             return side.into();
         };
+        let mut content = column![self.practice_head(exam)].spacing(WIDE);
+        for domain in &exam.domains {
+            content = content.push(self.domain(exam, domain));
+        }
+        row![
+            side,
+            rule::vertical(1).style(theme::line(c)),
+            page(c, 920.0, content)
+        ]
+        .into()
+    }
+
+    /// One of the exams on the left, with how much of it is done.
+    fn exam_entry<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+        let c = self.colors();
+        let (all, solved) = self.standing(&exam.id);
+        let here = exam.id == self.exam;
+        let look = if here { Look::Chosen } else { Look::Quiet };
+        let share = solved as f32 / all.max(1) as f32;
+        let words = column![
+            row![
+                strong(&exam.short, BODY),
+                space::horizontal(),
+                small(format!("{solved} / {all}"), c.soft)
+            ]
+            .align_y(Center),
+            small(&exam.name, c.soft),
+            meter(share, c.line, c.accent, 4.0),
+        ]
+        .spacing(6);
+        smooth::press(c, look, words)
+            .padding([GAP, GAP])
+            .width(Fill)
+            .on_press(Message::Exam(exam.id.clone()))
+            .into()
+    }
+
+    fn practice_head<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
         let (all, solved) = self.standing(&exam.id);
         let mut facts = format!(
-            "{all} {} · {}: {solved}",
+            "{all} {}, {}: {solved}",
             words::tasks(self.language, all),
             w.solved
         );
         if let Some(version) = &exam.kubernetes {
-            facts.push_str(&format!(" · Kubernetes {version}"));
+            facts.push_str(&format!(", Kubernetes {version}"));
         }
-        let mut list = column![
-            column![
-                strong(&exam.name, TITLE),
-                text(facts).size(BODY).color(c.soft),
+        let random = match exam.kind {
+            ExamKind::Tasks => w.random_task,
+            ExamKind::Questions => w.random_question,
+        };
+        let mut content = column![
+            row![
+                column![
+                    strong(&exam.name, TITLE),
+                    text(facts).size(BODY).color(c.soft)
+                ]
+                .spacing(TIGHT)
+                .width(Fill),
+                press(
+                    c,
+                    Look::Primary,
+                    random,
+                    (all > 0).then_some(Message::Random)
+                ),
             ]
-            .spacing(4),
-            checkbox(self.drafts)
-                .label(w.show_drafts)
-                .text_size(BODY)
-                .size(17)
-                .on_toggle(Message::Drafts),
+            .spacing(ROOM)
+            .align_y(Center),
         ]
-        .spacing(16);
-        for domain in &exam.domains {
-            list = list.push(self.domain(exam, domain));
+        .spacing(ROOM);
+        let drafts = self.library.of(&exam.id);
+        if drafts.filter(|t| t.status == Status::Imported).count() > 0 {
+            content = content.push(
+                toggler(self.drafts)
+                    .label(w.show_drafts)
+                    .text_size(BODY)
+                    .size(20)
+                    .spacing(NEAR)
+                    .style(theme::toggle(c))
+                    .on_toggle(Message::Drafts),
+            );
         }
-        row![
-            side,
-            container(scrolling(c, list.max_width(960)))
-                .padding(Padding::from([24, 18]).left(32))
-                .width(Fill)
-        ]
-        .into()
+        content.into()
     }
 
     fn domain<'a>(&'a self, exam: &'a Exam, domain: &'a Domain) -> View<'a> {
@@ -317,25 +402,42 @@ impl App {
             .filter(|t| self.drafts || t.status == Status::Ready)
             .collect();
         tasks.sort_by_key(|t| (t.status == Status::Imported, t.level, &t.id));
+        let ready = tasks.iter().filter(|t| t.status == Status::Ready);
+        let (all, solved) = ready.fold((0, 0), |(all, solved), t| {
+            (all + 1, solved + usize::from(self.progress.solved(&t.id)))
+        });
         let head = row![
-            strong(domain.title(self.language), LARGE),
-            space::horizontal(),
+            strong(domain.title(self.language), LARGE).width(Fill),
             small(format!("{}% {}", domain.weight, w.of_exam), c.soft),
+            container(meter(
+                solved as f32 / all.max(1) as f32,
+                c.raised,
+                c.accent,
+                6.0
+            ))
+            .width(96),
+            small(format!("{solved} / {all}"), c.soft)
+                .width(44)
+                .align_x(iced::alignment::Horizontal::Right),
         ]
+        .spacing(ROOM)
         .align_y(Center);
         let mut rows = column![].spacing(2);
         if tasks.is_empty() {
-            rows =
-                rows.push(container(text(w.no_tasks).size(BODY).color(c.faint)).padding([8, 12]));
+            rows = rows
+                .push(container(text(w.no_tasks).size(BODY).color(c.faint)).padding([GAP, GAP]));
         }
         for task in tasks {
             rows = rows.push(self.task_row(task));
         }
         column![
             head,
-            container(rows).padding(6).width(Fill).style(theme::card(c))
+            container(rows)
+                .padding(NEAR)
+                .width(Fill)
+                .style(theme::card(c))
         ]
-        .spacing(8)
+        .spacing(NEAR)
         .into()
     }
 
@@ -355,21 +457,23 @@ impl App {
             Level::Medium => c.soft,
             Level::Hard => c.warn,
         };
+        let right = iced::alignment::Horizontal::Right;
         let mut line = row![mark, text(title).size(BODY).width(Fill)]
-            .spacing(12)
+            .spacing(GAP)
             .align_y(Center);
         if task.status == Status::Imported {
             line = line.push(tag(w.draft, c.faint));
         }
-        line = line.push(small(w.level(task.level), tone)).push(
-            small(format!("{} {}", task.minutes, w.minutes), c.soft)
-                .width(52)
-                .align_x(iced::alignment::Horizontal::Right),
-        );
-        button(line)
+        line = line
+            .push(small(w.level(task.level), tone).width(64).align_x(right))
+            .push(
+                small(format!("{} {}", task.minutes, w.minutes), c.soft)
+                    .width(52)
+                    .align_x(right),
+            );
+        smooth::press(c, Look::Quiet, line)
             .padding([10, 12])
             .width(Fill)
-            .style(theme::pressable(c, Look::Quiet))
             .on_press(Message::Open(task.id.clone()))
             .into()
     }
@@ -386,51 +490,56 @@ impl App {
             small(w.level(task.level), c.soft),
             small(format!("{} {}", task.minutes, w.minutes), c.soft),
         ]
-        .spacing(12);
+        .spacing(GAP);
         if let Some((exam, domain, _)) = task.topics.first().and_then(|t| self.curriculum.find(t)) {
             facts = facts.push(small(
-                format!("{} · {}", exam.short, domain.title(self.language)),
+                format!("{}, {}", exam.short, domain.title(self.language)),
                 c.soft,
             ));
         }
-        let mut tabs = row![].spacing(4);
-        let all: &[(Tab, &str)] = match task.kind() {
-            Kind::Task => &[
-                (Tab::Task, w.task),
-                (Tab::Hints, w.hints),
-                (Tab::Solution, w.solution),
-                (Tab::Result, w.result),
-            ],
-            Kind::Question => &[],
-        };
-        for (tab, name) in all {
-            let look = if *tab == work.tab {
-                Look::Chosen
-            } else {
-                Look::Quiet
-            };
-            tabs = tabs.push(press(c, look, *name, Some(Message::Tab(*tab))));
-        }
+        let tabs = [
+            (Tab::Task, w.task),
+            (Tab::Hints, w.hints),
+            (Tab::Solution, w.solution),
+            (Tab::Result, w.result),
+        ];
         let content = match work.tab {
             Tab::Task => self.question(work, false),
             Tab::Hints => self.hints(work),
             Tab::Solution => self.solution(work),
             Tab::Result => self.result(work),
         };
-        let left = column![
-            button(text(format!("‹ {}", w.back)).size(BODY))
-                .padding([4, 0])
-                .style(theme::pressable(c, Look::Quiet))
-                .on_press(Message::Go(Page::Practice)),
-            column![strong(&work.reading.title, 22.0), facts].spacing(5),
-            tabs,
-            content,
-            self.actions(work),
-        ]
-        .spacing(14);
+        let back = smooth::press(c, Look::Plain, text(format!("‹  {}", w.back)).size(BODY))
+            .padding([5, 12])
+            .on_press(Message::Go(Page::Practice));
+        let mut top = row![back, space::horizontal()].spacing(GAP).align_y(Center);
+        let mut left = column![].spacing(ROOM);
+        if task.kind() == Kind::Question {
+            // How far one is with all the questions of this exam.
+            let (all, solved) = self.standing(exam_of(task));
+            let share = solved as f32 / all.max(1) as f32;
+            top = top
+                .push(container(meter(share, c.raised, c.accent, 6.0)).width(160))
+                .push(small(format!("{solved} / {all}"), c.soft));
+        }
+        left = left
+            .push(beside_bar(top))
+            .push(column![strong(&work.reading.title, 22.0), facts].spacing(6));
+        if task.kind() == Kind::Task {
+            let here = tabs.iter().position(|(tab, _)| *tab == work.tab);
+            left = left.push(segments(
+                c,
+                here,
+                tabs.map(|(tab, name)| (name, Message::Tab(tab))),
+            ));
+        }
+        if matches!(work.stage, Stage::Preparing | Stage::Checking) {
+            left = left.push(beside_bar(smooth::running(c.raised, c.accent, 4.0)));
+        }
+        let left = left.push(content).push(self.actions(work));
         match task.kind() {
-            Kind::Question => container(left.max_width(760))
-                .padding([18, 24])
+            Kind::Question => container(left.max_width(760.0 + ROOM))
+                .padding([WIDE, WIDE])
                 .center_x(Fill)
                 .into(),
             Kind::Task => self.beside_terminal(left.into()),
@@ -441,7 +550,7 @@ impl App {
         let c = self.colors();
         row![
             container(left)
-                .padding([16, 20])
+                .padding(padding::all(WIDE).vertical(ROOM).right(WIDE - ROOM))
                 .width(Length::FillPortion(42))
                 .height(Fill)
                 .style(theme::panel(c)),
@@ -456,7 +565,9 @@ impl App {
     fn prose<'a>(&self, items: &'a [markdown::Item]) -> View<'a> {
         let c = self.colors();
         let style = markdown::Style {
-            font: crate::FONT,
+            font: theme::face().text,
+            inline_code_font: theme::face().code,
+            code_block_font: theme::face().code,
             inline_code_highlight: markdown::Highlight {
                 background: c.raised.into(),
                 border: border::rounded(4),
@@ -464,7 +575,6 @@ impl App {
             inline_code_padding: padding::left(1).right(1),
             inline_code_color: c.accent,
             link_color: c.accent,
-            ..markdown::Style::from_palette(self.theme().palette())
         };
         markdown::view(items, markdown::Settings::with_text_size(BODY + 1.0, style))
             .map(Message::Link)
@@ -472,12 +582,12 @@ impl App {
 
     fn question<'a>(&'a self, work: &'a Work, exam: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let mut content = column![self.prose(&work.reading.question)].spacing(18);
+        let mut content = column![self.prose(&work.reading.question)].spacing(WIDE);
         if !work.task.needs.is_empty() {
             let names = work.task.needs.join(", ");
             content = content.push(
                 container(text(format!("{} {names}", w.needs)).size(BODY))
-                    .padding(12)
+                    .padding(ROOM)
                     .width(Fill)
                     .style(theme::tinted(c.warn)),
             );
@@ -494,12 +604,7 @@ impl App {
             };
             let mut docs = column![small(label, c.soft)].spacing(2);
             for doc in &work.task.docs {
-                docs = docs.push(
-                    button(text(&doc.label).size(BODY).color(c.accent))
-                        .padding([3, 0])
-                        .style(theme::pressable(c, Look::Quiet))
-                        .on_press_with(|| Message::Link(doc.url.clone())),
-                );
+                docs = docs.push(link(c, &doc.label, Message::Link(doc.url.clone())));
             }
             content = content.push(docs);
         }
@@ -522,29 +627,24 @@ impl App {
         for (i, choice) in work.task.choices.iter().enumerate() {
             let picked = work.picked.contains(&i);
             // After the answer the right ones are shown, and a wrong pick is marked.
-            let tone = match work.answered {
-                Some(_) if choice.correct => Some(c.good),
-                Some(_) if picked => Some(c.bad),
-                _ => None,
-            };
-            let look = match work.answered {
-                Some(_) if choice.correct => Look::Right,
-                Some(_) if picked => Look::Wrong,
-                None if picked => Look::Chosen,
-                _ => Look::Plain,
+            let (look, ink, back) = match work.answered {
+                Some(_) if choice.correct => (Look::Right, c.ground, c.good),
+                Some(_) if picked => (Look::Wrong, c.ground, c.bad),
+                None if picked => (Look::Picked, c.on_accent, c.accent),
+                _ => (Look::Answer, c.soft, c.raised),
             };
             let line = row![
-                dot(tone.unwrap_or(if picked { c.accent } else { c.line }), 9.0),
+                badge((i + 1).to_string(), ink, back),
                 container(self.prose(&work.reading.choices[i])).width(Fill)
             ]
-            .spacing(12)
+            .spacing(GAP)
             .align_y(Center);
+            let pick = work.answered.is_none().then_some(Message::Pick(i));
             list = list.push(
-                button(line)
-                    .padding([12, 14])
+                smooth::press(c, look, line)
+                    .padding([GAP, ROOM])
                     .width(Fill)
-                    .style(theme::pressable(c, look))
-                    .on_press_maybe(work.answered.is_none().then_some(Message::Pick(i))),
+                    .on_press(pick),
             );
         }
         if let Some(right) = work.answered {
@@ -561,7 +661,7 @@ impl App {
                     ]
                     .spacing(8),
                 )
-                .padding(16)
+                .padding(ROOM)
                 .width(Fill)
                 .style(theme::tinted(tone)),
             );
@@ -577,12 +677,12 @@ impl App {
             list = list.push(
                 container(
                     row![
-                        strong((i + 1).to_string(), BODY).color(c.accent),
-                        self.prose(hint)
+                        badge((i + 1).to_string(), c.accent, theme::chosen(c)),
+                        container(self.prose(hint)).width(Fill)
                     ]
-                    .spacing(12),
+                    .spacing(GAP),
                 )
-                .padding(14)
+                .padding(ROOM)
                 .width(Fill)
                 .style(theme::card(c)),
             );
@@ -669,7 +769,7 @@ impl App {
                             said = said.push(
                                 row![
                                     small(label, c.faint).width(82),
-                                    text(value).size(SMALL).font(Font::MONOSPACE).width(Fill)
+                                    text(value).size(SMALL).font(theme::face().code).width(Fill)
                                 ]
                                 .spacing(8),
                             );
@@ -678,7 +778,7 @@ impl App {
                 }
                 Verdict::Unknown(_) => said = said.push(text(w.unknown).size(BODY).color(c.soft)),
             }
-            list = list.push(row![strong(mark, BODY).color(color).width(16), said].spacing(10));
+            list = list.push(row![strong(mark, BODY).color(color).width(ROOM), said].spacing(GAP));
         }
         list.into()
     }
@@ -687,17 +787,22 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         if work.task.kind() == Kind::Question {
             return match work.answered {
-                None => press(
-                    c,
-                    Look::Primary,
-                    w.answer,
-                    (!work.picked.is_empty()).then_some(Message::Answer),
-                ),
+                None => row![
+                    press(
+                        c,
+                        Look::Primary,
+                        w.answer,
+                        (!work.picked.is_empty()).then_some(Message::Answer),
+                    ),
+                    small(w.keys, c.faint),
+                ]
+                .spacing(ROOM)
+                .align_y(Center)
+                .into(),
                 Some(right) => {
-                    let mut line = row![].spacing(8);
-                    if let Some(next) = self.next_question(work) {
-                        let open = Message::Open(next.id.clone());
-                        line = line.push(press(c, Look::Primary, w.next, Some(open)));
+                    let mut line = row![].spacing(NEAR);
+                    if self.another(work).is_some() {
+                        line = line.push(press(c, Look::Primary, w.next, Some(Message::Next)));
                     }
                     if !right {
                         line = line.push(press(c, Look::Plain, w.again, Some(Message::Retry)));
@@ -750,40 +855,41 @@ impl App {
         let mut words = column![
             canvas(Logo { tile: false }).width(72).height(72),
             strong(w.lab_title, 22.0),
-            text(w.lab_text).size(BODY).color(c.soft),
+            text(w.lab_text).size(BODY).color(c.soft).align_x(Center),
         ]
-        .spacing(14)
+        .align_x(Center)
+        .spacing(ROOM)
         .max_width(440);
         match self.lab_state {
             LabState::Unknown | LabState::Running => {}
             LabState::Busy(step) => {
-                let (name, share) = match step {
-                    Step::Machine => (w.step_machine, 0.2),
-                    Step::Kubernetes => (w.step_kubernetes, 0.55),
-                    Step::Settling => (w.step_settling, 0.85),
-                    Step::Ready => (w.step_settling, 1.0),
-                };
+                words = words.push(self.lab_steps(step));
+            }
+            LabState::Missing if self.installing => {
                 words = words
-                    .push(text(name).size(BODY))
-                    .push(bar(c, share, c.accent, 6.0));
+                    .push(text(w.lab_wait).size(BODY).align_x(Center))
+                    .push(smooth::running(c.raised, c.accent, 6.0))
+                    .push(press(c, Look::Plain, w.lab_look, Some(Message::LabLook)));
             }
             LabState::Missing => {
-                words = words.push(text(w.lab_install).size(BODY)).push(
-                    row![
-                        press(
-                            c,
-                            Look::Primary,
-                            w.lab_get,
-                            Some(Message::Link(MULTIPASS.into()))
-                        ),
-                        press(c, Look::Plain, w.lab_look, Some(Message::LabLook)),
-                    ]
-                    .spacing(8),
-                );
+                words = words
+                    .push(text(w.lab_install).size(BODY).align_x(Center))
+                    .push(
+                        row![
+                            press(c, Look::Primary, w.lab_get, Some(Message::LabInstall)),
+                            press(c, Look::Plain, w.lab_look, Some(Message::LabLook)),
+                        ]
+                        .spacing(NEAR),
+                    );
             }
             LabState::Absent => {
                 words = words
-                    .push(text(w.lab_cost).size(BODY).color(c.soft))
+                    .push(
+                        text(self.lab_price())
+                            .size(BODY)
+                            .color(c.soft)
+                            .align_x(Center),
+                    )
                     .push(press(c, Look::Primary, w.lab_make, Some(Message::LabUp)));
             }
             LabState::Stopped => {
@@ -793,31 +899,56 @@ impl App {
         container(words).center(Fill).padding(24).into()
     }
 
+    /// What the lab takes, and whether anything is left to download.
+    pub fn lab_price(&self) -> &'static str {
+        let w = self.words();
+        if self.lab_inside() {
+            w.lab_inside
+        } else {
+            w.lab_cost
+        }
+    }
+
+    /// The steps of a lab being made: done, under way, still to come.
+    fn lab_steps(&self, now: Step) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let mut list = column![meter(self.lab_share(now), c.raised, c.accent, 6.0)].spacing(GAP);
+        for (step, name) in [
+            (Step::Machine, w.step_machine),
+            (Step::Kubernetes, w.step_kubernetes),
+            (Step::Settling, w.step_settling),
+        ] {
+            let (mark, ink, tone) = match step.cmp(&now) {
+                std::cmp::Ordering::Less => (dot(c.good, 9.0), c.soft, c.good),
+                std::cmp::Ordering::Equal => (dot(c.accent, 9.0), c.text, c.accent),
+                std::cmp::Ordering::Greater => (dot(c.line, 9.0), c.faint, c.line),
+            };
+            let mut line = row![mark, text(name).size(BODY).color(ink).width(Fill)]
+                .spacing(GAP)
+                .align_y(Center);
+            if step == now {
+                line = line.push(container(smooth::running(c.raised, tone, 4.0)).width(72));
+            }
+            list = list.push(container(line).height(24).align_y(Center));
+        }
+        list.into()
+    }
+
     // ---- The exam --------------------------------------------------------------------------
 
     fn exam_intro(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let mut choice = row![].spacing(6);
-        for exam in &self.curriculum.exams {
-            let look = if exam.id == self.exam {
-                Look::Chosen
-            } else {
-                Look::Quiet
-            };
-            // Choosing here must not lead away from this page.
-            choice = choice.push(press(
-                c,
-                look,
-                &exam.short,
-                Some(Message::ExamFor(exam.id.clone())),
-            ));
-        }
+        let here = self.curriculum.exams.iter().position(|e| e.id == self.exam);
+        // Choosing here must not lead away from this page.
+        let names = self.curriculum.exams.iter();
+        let names = names.map(|e| (e.short.as_str(), Message::ExamFor(e.id.clone())));
+        let kinds = segments(c, here, names);
         let mut content = column![
             strong(w.exam, TITLE),
             text(w.exam_text).size(BODY + 1.0).color(c.soft),
-            choice,
+            kinds,
         ]
-        .spacing(18);
+        .spacing(WIDE);
         if let (Some(exam), Some((count, minutes))) = (self.current_exam(), self.exam_plan()) {
             content = content.push(self.plan(exam, count, minutes));
         }
@@ -846,7 +977,7 @@ impl App {
                 ),
                 fact(format!("{}%", exam.passing), w.needed),
             ]
-            .spacing(44)
+            .spacing(48)
         ]
         .spacing(16);
         if count < exam.length {
@@ -856,21 +987,22 @@ impl App {
             let (words, message) = match self.lab_state {
                 LabState::Absent => (w.lab_make, Some(Message::LabUp)),
                 LabState::Stopped => (w.lab_start, Some(Message::LabUp)),
-                LabState::Missing => (w.lab_get, Some(Message::Link(MULTIPASS.into()))),
+                LabState::Missing if self.installing => (w.lab_wait, None),
+                LabState::Missing => (w.lab_get, Some(Message::LabInstall)),
                 LabState::Unknown | LabState::Running | LabState::Busy(_) => (w.lab_busy, None),
             };
-            plan = plan.push(small(w.exam_lab, c.warn));
+            plan = plan.push(text(w.exam_lab).size(BODY).color(c.warn));
             if self.lab_state == LabState::Absent {
-                plan = plan.push(small(w.lab_cost, c.soft));
+                plan = plan.push(small(self.lab_price(), c.soft));
             }
-            plan = plan.push(press(c, Look::Plain, words, message));
+            plan = plan.push(match self.lab_state {
+                LabState::Busy(step) => self.lab_steps(step),
+                _ => press(c, Look::Primary, words, message),
+            });
+        } else {
+            let begin = (!self.busy).then_some(Message::Begin);
+            plan = plan.push(press(c, Look::Primary, w.exam_start, begin));
         }
-        plan = plan.push(press(
-            c,
-            Look::Primary,
-            w.exam_start,
-            (lab && !self.busy).then_some(Message::Begin),
-        ));
         container(plan)
             .padding(24)
             .width(Fill)
@@ -884,9 +1016,14 @@ impl App {
             return space().into();
         };
         let wait = |words| {
-            container(text(words).size(LARGE).color(c.soft))
-                .center(Fill)
-                .into()
+            let bar = container(smooth::running(c.raised, c.accent, 6.0)).width(260);
+            container(
+                column![text(words).size(LARGE).color(c.soft), bar]
+                    .spacing(ROOM)
+                    .align_x(Center),
+            )
+            .center(Fill)
+            .into()
         };
         match &sitting.phase {
             Phase::Preparing => return wait(w.preparing),
@@ -899,36 +1036,51 @@ impl App {
         };
         let left = sitting.clock.left(self.now);
         let hurry = left < Duration::from_secs(300);
-        let mut numbers = row![].spacing(4);
-        for i in 0..sitting.works.len() {
+        let mut numbers = row![].spacing(TIGHT);
+        for (i, other) in sitting.works.iter().enumerate() {
             let look = if i == sitting.at {
-                Look::Chosen
-            } else {
+                Look::Picked
+            } else if other.picked.is_empty() {
                 Look::Quiet
+            } else {
+                Look::Plain
             };
             let color = if sitting.flags.contains(&i) {
                 c.warn
             } else {
                 c.text
             };
+            let number = small((i + 1).to_string(), color)
+                .width(Fill)
+                .align_x(Center);
             numbers = numbers.push(
-                button(small((i + 1).to_string(), color))
-                    .padding([5, 9])
-                    .style(theme::pressable(c, look))
+                smooth::press(c, look, number)
+                    .padding([6, 0])
+                    .width(34)
+                    .radius(NEAR)
                     .on_press(Message::Turn(i)),
             );
         }
+        let share = left.as_secs_f32() / sitting.clock.seconds.max(1) as f32;
         let flagged = sitting.flags.contains(&sitting.at);
         let side = column![
-            row![
-                strong(clock_face(left), TITLE).color(if hurry { c.bad } else { c.text }),
-                small(w.left, c.soft),
-                space::horizontal(),
-                press(c, Look::Plain, w.exam_finish, Some(Message::Finish(true))),
-            ]
-            .spacing(8)
-            .align_y(Center),
-            numbers.wrap(),
+            beside_bar(
+                row![
+                    strong(clock_face(left), TITLE).color(if hurry { c.bad } else { c.text }),
+                    small(w.left, c.soft),
+                    space::horizontal(),
+                    press(c, Look::Plain, w.exam_finish, Some(Message::Finish(true))),
+                ]
+                .spacing(8)
+                .align_y(Center)
+            ),
+            beside_bar(meter(
+                share,
+                c.raised,
+                if hurry { c.bad } else { c.accent },
+                4.0
+            )),
+            numbers.wrap().vertical_spacing(TIGHT),
             strong(&work.reading.title, 22.0),
             self.question(work, true),
             row![
@@ -946,18 +1098,18 @@ impl App {
                 ),
                 press(
                     c,
-                    if flagged { Look::Chosen } else { Look::Quiet },
+                    if flagged { Look::Picked } else { Look::Quiet },
                     w.flag,
                     Some(Message::Flag)
                 ),
             ]
             .spacing(8),
         ]
-        .spacing(14);
+        .spacing(ROOM);
         match work.task.kind() {
             Kind::Task => self.beside_terminal(side.into()),
-            Kind::Question => container(side.max_width(760))
-                .padding([18, 24])
+            Kind::Question => container(side.max_width(760.0 + ROOM))
+                .padding([WIDE, WIDE])
                 .center_x(Fill)
                 .into(),
         }
@@ -976,7 +1128,8 @@ impl App {
             ]
             .spacing(18),
         )
-        .padding(24)
+        .padding(WIDE)
+        .width(Shrink)
         .style(theme::card(c));
         let shade = container(opaque(card))
             .center(Fill)
@@ -1054,7 +1207,7 @@ impl App {
             }
             tasks = tasks.push(
                 container(entry)
-                    .padding(14)
+                    .padding(ROOM)
                     .width(Fill)
                     .style(theme::card(c)),
             );
@@ -1094,23 +1247,33 @@ impl App {
 
     fn history(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let mut solved = column![strong(w.tasks_solved, LARGE)].spacing(12);
+        let mut lines = column![].spacing(ROOM);
         for exam in &self.curriculum.exams {
             let (all, done) = self.standing(&exam.id);
             if all == 0 {
                 continue;
             }
-            solved = solved.push(
+            lines = lines.push(
                 row![
-                    text(&exam.short).size(BODY).width(60),
+                    strong(&exam.short, BODY).width(56),
                     bar(c, done as f32 / all as f32 * self.arrived(), c.accent, 8.0),
-                    small(format!("{done} / {all}"), c.soft).width(60),
+                    small(format!("{done} / {all}"), c.soft)
+                        .width(56)
+                        .align_x(iced::alignment::Horizontal::Right),
                 ]
-                .spacing(12)
+                .spacing(ROOM)
                 .align_y(Center),
             );
         }
-        let mut exams = column![strong(w.history, LARGE)].spacing(10);
+        let solved = column![
+            strong(w.tasks_solved, LARGE),
+            container(lines)
+                .padding(WIDE)
+                .width(Fill)
+                .style(theme::card(c))
+        ]
+        .spacing(GAP);
+        let mut exams = column![strong(w.history, LARGE)].spacing(GAP);
         if self.progress.exams.is_empty() {
             exams = exams.push(text(w.no_history).size(BODY).color(c.soft));
         }
@@ -1133,13 +1296,19 @@ impl App {
                     .spacing(12)
                     .align_y(Center),
                 )
-                .padding([12, 16])
+                .padding([GAP, WIDE])
                 .style(theme::card(c)),
             );
         }
-        let content = column![strong(w.progress, TITLE), solved, exams].spacing(28);
+        let content = column![strong(w.progress, TITLE), solved, exams].spacing(FAR);
         page(c, 680.0, content)
     }
+}
+
+/// The exam a task counts for first.
+fn exam_of(task: &Exercise) -> &str {
+    let topic = task.topics.first().map_or("", String::as_str);
+    topic.split('/').next().unwrap_or(topic)
 }
 
 /// Words with Markdown's marks for code taken away, where plain text is drawn.

@@ -7,7 +7,9 @@ mod app;
 mod logo;
 #[cfg(test)]
 mod pictures;
+mod settings;
 mod shell;
+mod smooth;
 mod theme;
 mod view;
 mod words;
@@ -15,8 +17,15 @@ mod words;
 use app::App;
 use iced::advanced::graphics::text::cosmic_text;
 
-/// The font of everything but the terminal and code.
+/// The font of everything but the terminal and code. English is set in the fonts of Ubuntu.
 const FONT: iced::Font = iced::Font::with_name("Source Sans 3");
+const UBUNTU: iced::Font = iced::Font::with_name("Ubuntu");
+const UBUNTU_MONO: iced::Font = iced::Font::with_name("Ubuntu Mono");
+const UBUNTU_FILES: [&[u8]; 3] = [
+    include_bytes!("../assets/fonts/ubuntu/Ubuntu-Regular.ttf"),
+    include_bytes!("../assets/fonts/ubuntu/Ubuntu-Medium.ttf"),
+    include_bytes!("../assets/fonts/ubuntu/UbuntuMono-Regular.ttf"),
+];
 const FONT_FILE: &[u8] = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf");
 
 /// The icon of the window: 64 by 64 points, four bytes each.
@@ -33,6 +42,9 @@ fn load_font() {
         // A poisoned lock still holds a list of fonts that can be used.
         let mut system = system.write().unwrap_or_else(|e| e.into_inner());
         system.load_font(FONT_FILE.into());
+        for file in UBUNTU_FILES {
+            system.load_font(file.into());
+        }
         let fonts = system.raw().db_mut();
         let ours = |f: &&cosmic_text::fontdb::FaceInfo| {
             f.families.iter().any(|(name, _)| name == "Source Sans 3")
@@ -54,6 +66,7 @@ fn main() -> iced::Result {
         .title("Kubatlas")
         .theme(App::theme)
         .subscription(App::subscription)
+        .scale_factor(App::scale)
         .default_font(FONT)
         .antialiasing(true)
         .window(iced::window::Settings {
