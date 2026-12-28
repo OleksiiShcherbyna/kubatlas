@@ -1,0 +1,239 @@
+id = "ckad-tasting-table"
+title = "The tasting table"
+topics = ["ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies", "ckad/services-and-networking/use-ingress-rules-to-expose-applications", "cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "hard"
+minutes = 10
+question = '''
+In the namespace `{{ns}}` there are two versions of a program, `recipe-v1` and `recipe-v2`, both on port `8080`. So far the HTTPRoute `{{route}}` leads all visitors of `taste.example` to the old one.
+
+Change the route so that:
+
+1. **The testers** always get the new version. You recognise them by the header `x-env: canary`. Their requests are to reach the program with the additional header `X-Gateway-Route: tasting`.
+2. **Everybody else** gets the new version in `{{share}}` of 100 cases, and the old one otherwise.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: recipe-v1, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: recipe-v1}}
+  template:
+    metadata: {labels: {app: recipe-v1}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'old recipe' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"old recipe $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recipe-v1, namespace: {{ns}}}
+spec: {selector: {app: recipe-v1}, ports: [{name: http, port: 8080, targetPort: 80}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: recipe-v2, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: recipe-v2}}
+  template:
+    metadata: {labels: {app: recipe-v2}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'new recipe' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"new recipe $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recipe-v2, namespace: {{ns}}}
+spec: {selector: {app: recipe-v2}, ports: [{name: http, port: 8080, targetPort: 80}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: front, namespace: {{ns}}}
+spec:
+  gatewayClassName: traefik
+  listeners: [{name: web, port: 80, protocol: HTTP}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{route}}, namespace: {{ns}}}
+spec:
+  parentRefs: [{name: front}]
+  hostnames: [taste.example]
+  rules:
+  - backendRefs: [{name: recipe-v1, port: 8080}]
+YAML
+kubectl -n {{ns}} rollout status deployment recipe-v1 --timeout=120s
+kubectl -n {{ns}} rollout status deployment recipe-v2 --timeout=120s
+'''
+solution = '''
+kubectl apply -f - <<YAML
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{route}}
+  namespace: {{ns}}
+spec:
+  parentRefs:
+  - name: front
+  hostnames: [taste.example]
+  rules:
+  - matches:
+    - headers:
+      - {name: x-env, value: canary}
+    filters:
+    - type: RequestHeaderModifier
+      requestHeaderModifier:
+        set:
+        - {name: X-Gateway-Route, value: tasting}
+    backendRefs:
+    - {name: recipe-v2, port: 8080}
+  - backendRefs:
+    - {name: recipe-v1, port: 8080, weight: $((100 - {{share}}))}
+    - {name: recipe-v2, port: 8080, weight: {{share}}}
+YAML
+sleep 3
+for i in $(seq 20); do curl -s -H 'Host: taste.example' http://localhost/; done | sort | uniq -c
+'''
+explanation = '''
+Two kinds of trial run stand here side by side. The header chooses **who** gets the new version, the weights choose **how many**. The first is good for your own people, the second shows how the new version bears up under real visitors.
+
+Weights are shares and not percentages: 9 and 1 do the same as 90 and 10. With weight `0` nobody gets there, so you can prepare a version and turn it on later by one number.
+
+The order of the rules does not matter: the more precise one wins. A rule with a header match is more precise than one without, so testers never fall under the shares.
+
+The second way, with two Deployments behind one Service, counts pods instead of requests. For a share of one per cent you would need a hundred pods.
+
+**At the exam:** count it, do not believe it: `for i in $(seq 20); do curl ...; done | sort | uniq -c`.
+'''
+hints = [
+  "You need two entries under `rules`: one with `matches` for the header, one without any `matches`.",
+  "`filters` with the type `RequestHeaderModifier` belongs in the rule for the testers, beside `backendRefs`.",
+  "In the second rule there are two entries in `backendRefs`, each with a `weight`. Together they should give 100.",
+]
+
+[params]
+ns = { choice = ["pastry", "brewery", "ice-cream"] }
+route = { choice = ["tasting", "new-recipe", "sampler"] }
+share = { choice = ["10", "20"] }
+
+[[check]]
+name = "Testers get the new version"
+points = 3
+why = "With the header `x-env: canary` every answer has to come from `recipe-v2`."
+kind = "script"
+run = '''
+for i in 1 2 3 4 5 6; do curl -s -m 5 -H 'Host: taste.example' -H 'x-env: canary' http://localhost/; done | sort -u
+'''
+equals = "new recipe"
+
+[[check]]
+name = "Their requests are marked"
+points = 2
+why = "The program has to receive `X-Gateway-Route: tasting`."
+kind = "script"
+run = '''
+curl -s -m 5 -H 'Host: taste.example' -H 'x-env: canary' http://localhost/cgi-bin/env | grep ^HTTP_X_GATEWAY_ROUTE
+'''
+equals = "HTTP_X_GATEWAY_ROUTE=tasting"
+
+[[check]]
+name = "The others get the agreed share"
+points = 4
+why = "Out of 100 requests without the header `{{share}}` should go to `recipe-v2`."
+kind = "script"
+run = '''
+n=$(for i in $(seq 50); do curl -s -m 5 -H 'Host: taste.example' http://localhost/; done | grep -c new)
+w=$((50 * {{share}} / 100)); [ $n -ge $((w - 2)) ] && [ $n -le $((w + 2)) ] && echo "as agreed" || echo "$n of 50"
+'''
+equals = "as agreed"
+
+[[doc]]
+label = "HTTP traffic splitting"
+url = "https://gateway-api.sigs.k8s.io/guides/traffic-splitting/"
+
+[[doc]]
+label = "HTTP header modifiers"
+url = "https://gateway-api.sigs.k8s.io/guides/http-header-modifier/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q50"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Стол для дегустации"
+question = '''
+В пространстве имён `{{ns}}` две версии одной программы, `recipe-v1` и `recipe-v2`, обе на порту `8080`. Пока HTTPRoute `{{route}}` ведёт всех гостей `taste.example` к старой.
+
+Измените маршрут так, чтобы:
+
+1. **Дегустаторы** всегда получали новую версию. Их узнают по заголовку `x-env: canary`. До программы их запросы должны доходить с ещё одним заголовком: `X-Gateway-Route: tasting`.
+2. **Все остальные** получали новую версию в `{{share}}` случаях из 100, а в прочих старую.
+'''
+explanation = '''
+Здесь рядом стоят два вида пробы. Заголовок решает, **кому** достанется новая версия, веса решают, **скольким**. Первое удобно для своих, второе показывает, как новая версия держится под настоящими посетителями.
+
+Веса это доли, а не проценты: 9 и 1 значат то же, что 90 и 10. С весом `0` туда не попадает никто, так что версию можно подготовить заранее и включить одним числом.
+
+Порядок правил не важен: побеждает более точное. Правило с заголовком точнее правила без него, поэтому дегустаторы никогда не попадают под доли.
+
+Другой способ, два Deployment за одним Service, считает не запросы, а поды. Для доли в один процент их понадобилась бы сотня.
+
+**На экзамене:** не верьте, а посчитайте: `for i in $(seq 20); do curl ...; done | sort | uniq -c`.
+'''
+hints = [
+  "Нужны две записи в `rules`: одна с `matches` по заголовку, вторая совсем без `matches`.",
+  "`filters` с типом `RequestHeaderModifier` место в правиле для дегустаторов, рядом с `backendRefs`.",
+  "Во втором правиле в `backendRefs` две записи, у каждой свой `weight`. Вместе пусть дают 100.",
+]
+checks = [
+  ["Дегустаторам новая версия", "С заголовком `x-env: canary` каждый ответ должен приходить от `recipe-v2`."],
+  ["Их запросы помечены", "Программа должна получать `X-Gateway-Route: tasting`."],
+  ["Остальным условленная доля", "Из 100 запросов без заголовка `{{share}}` должны попадать в `recipe-v2`."],
+]
+
+[translation.uk]
+title = "Стіл для дегустації"
+question = '''
+У просторі імен `{{ns}}` дві версії однієї програми, `recipe-v1` і `recipe-v2`, обидві на порту `8080`. Поки що HTTPRoute `{{route}}` веде всіх гостей `taste.example` до старої.
+
+Змініть маршрут так, щоб:
+
+1. **Дегустатори** завжди отримували нову версію. Їх упізнають за заголовком `x-env: canary`. До програми їхні запити мають доходити з іще одним заголовком: `X-Gateway-Route: tasting`.
+2. **Усі інші** отримували нову версію у `{{share}}` випадках зі 100, а в решті стару.
+'''
+explanation = '''
+Тут поруч стоять два види проби. Заголовок вирішує, **кому** дістанеться нова версія, ваги вирішують, **скільком**. Перше зручне для своїх, друге показує, як нова версія тримається під справжніми відвідувачами.
+
+Ваги це частки, а не відсотки: 9 і 1 означають те саме, що 90 і 10. З вагою `0` туди не потрапляє ніхто, тож версію можна підготувати заздалегідь і ввімкнути одним числом.
+
+Порядок правил не важить: перемагає точніше. Правило із заголовком точніше за правило без нього, тому дегустатори ніколи не потрапляють під частки.
+
+Інший спосіб, два Deployment за одним Service, рахує не запити, а поди. Для частки в один відсоток їх знадобилася б сотня.
+
+**На іспиті:** не вірте, а порахуйте: `for i in $(seq 20); do curl ...; done | sort | uniq -c`.
+'''
+hints = [
+  "Потрібні два записи в `rules`: один із `matches` за заголовком, другий зовсім без `matches`.",
+  "`filters` з типом `RequestHeaderModifier` місце в правилі для дегустаторів, поруч із `backendRefs`.",
+  "У другому правилі в `backendRefs` два записи, кожен зі своїм `weight`. Разом нехай дають 100.",
+]
+checks = [
+  ["Дегустаторам нова версія", "Із заголовком `x-env: canary` кожна відповідь має надходити від `recipe-v2`."],
+  ["Їхні запити позначені", "Програма має отримувати `X-Gateway-Route: tasting`."],
+  ["Решті домовлена частка", "Зі 100 запитів без заголовка `{{share}}` мають потрапляти в `recipe-v2`."],
+]

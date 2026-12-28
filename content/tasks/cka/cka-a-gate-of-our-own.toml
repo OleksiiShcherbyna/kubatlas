@@ -1,0 +1,212 @@
+id = "cka-a-gate-of-our-own"
+title = "A gate of our own"
+topics = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic", "ckad/services-and-networking/use-ingress-rules-to-expose-applications"]
+level = "medium"
+minutes = 10
+question = '''
+The Service `{{app}}` in the namespace `{{ns}}` is to be reached from outside, by way of the Gateway API. A controller already runs in the cluster, and its class is called `traefik`.
+
+1. **A class:** create the GatewayClass `shared-gates` for the same controller.
+2. **A gate:** create the Gateway `front` in `{{ns}}` with this class. It has one listener called `http` on port `80` for `HTTP`, and accepts routes only from its own namespace.
+3. **A sign:** create the HTTPRoute `{{app}}` in `{{ns}}`. Everything for the host `{{host}}` goes to the Service `{{app}}` on port `80`.
+
+Try it on the node: `curl -H 'Host: {{host}}' http://localhost/`
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'open today' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"open today $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{name: http, port: 80, targetPort: 80}]}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl get gatewayclass traefik -o jsonpath='{.spec.controllerName}{"\n"}'
+
+kubectl apply -f - <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: shared-gates
+spec:
+  controllerName: traefik.io/gateway-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: front
+  namespace: {{ns}}
+spec:
+  gatewayClassName: shared-gates
+  listeners:
+  - name: http
+    port: 80
+    protocol: HTTP
+    allowedRoutes:
+      namespaces: {from: Same}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  parentRefs:
+  - name: front
+  hostnames: ["{{host}}"]
+  rules:
+  - backendRefs:
+    - name: {{app}}
+      port: 80
+YAML
+kubectl -n {{ns}} wait --for=condition=Programmed gateway/front --timeout=60s
+sleep 3
+curl -s -H 'Host: {{host}}' http://localhost/
+'''
+explanation = '''
+The Gateway API spreads over three objects what used to be crammed into an Ingress, and each belongs to somebody else. The **GatewayClass** comes from whoever provides the controller, the **Gateway** from those who run the cluster, the **HTTPRoute** from the team with the application.
+
+They find each other from the bottom up. The route names its Gateway in `parentRefs`, the Gateway names its class in `gatewayClassName`. The Gateway in turn decides with `allowedRoutes` who may attach to it: `Same`, `All`, or a selection by label.
+
+If nothing works, read the `status`. The Gateway should be `Programmed`, the route `Accepted` and `ResolvedRefs`. An unknown Service shows up there in plain words, while `curl` only says 404 or 500.
+
+**At the exam:** the documentation has a ready example for all three objects. Copy it, change the names, look at the status.
+'''
+hints = [
+  "The name of the controller stands in the class that is there already: `kubectl get gatewayclass traefik -o yaml`.",
+  "The Gateway: `gatewayClassName`, and in `listeners` one entry with `name`, `port`, `protocol` and `allowedRoutes.namespaces.from`.",
+  "The route: `parentRefs` names the Gateway, `hostnames` the host, and `rules[].backendRefs` the Service with its port.",
+]
+
+[params]
+ns = { choice = ["market", "harbour", "old-port"] }
+app = { choice = ["bakery", "florist", "fishmonger"] }
+host = { choice = ["shop.example", "stall.example", "fresh.example"] }
+
+[[check]]
+name = "The class is accepted"
+points = 2
+why = "`shared-gates` needs the same `controllerName` as the class `traefik`, and the status `Accepted`."
+kind = "script"
+run = '''
+kubectl get gatewayclass shared-gates -o jsonpath='{.spec.controllerName} {.status.conditions[?(@.type=="Accepted")].status}'
+'''
+equals = "traefik.io/gateway-controller True"
+
+[[check]]
+name = "The gate stands"
+points = 3
+why = "One listener `http`, port `80`, `HTTP`, routes from `Same`, and the status `Programmed`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get gateway front -o jsonpath='{.spec.gatewayClassName} {.spec.listeners[*].name} {.spec.listeners[*].port} {.spec.listeners[*].protocol} {.spec.listeners[*].allowedRoutes.namespaces.from} {.status.conditions[?(@.type=="Programmed")].status}'
+'''
+equals = "shared-gates http 80 HTTP Same True"
+
+[[check]]
+name = "The sign leads to the shop"
+points = 4
+why = "`{{host}}` has to answer, any other host must get a 404."
+kind = "script"
+run = '''
+curl -s -m 5 -H 'Host: {{host}}' http://localhost/
+curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: other.example' http://localhost/
+'''
+equals = "open today\n404"
+
+[[doc]]
+label = "Gateway API"
+url = "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+
+[[doc]]
+label = "HTTP routing"
+url = "https://gateway-api.sigs.k8s.io/guides/http-routing/"
+
+[source]
+project = "KubeKosh"
+url = "https://github.com/zeborg/kubekosh"
+id = "gateway-api-class-task"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Собственные ворота"
+question = '''
+До Service `{{app}}` в пространстве имён `{{ns}}` нужно открыть дорогу снаружи, через Gateway API. Контроллер в кластере уже работает, его класс называется `traefik`.
+
+1. **Класс:** создайте GatewayClass `shared-gates` для того же контроллера.
+2. **Ворота:** создайте в `{{ns}}` Gateway `front` с этим классом. У него один listener с именем `http`, порт `80`, протокол `HTTP`, а маршруты он принимает только из своего пространства имён.
+3. **Указатель:** создайте в `{{ns}}` HTTPRoute `{{app}}`. Всё, что приходит для хоста `{{host}}`, идёт в Service `{{app}}` на порт `80`.
+
+Проверьте на узле: `curl -H 'Host: {{host}}' http://localhost/`
+'''
+explanation = '''
+То, что раньше втискивали в один Ingress, Gateway API раскладывает на три объекта, и у каждого свой хозяин. **GatewayClass** даёт тот, кто поставил контроллер, **Gateway** те, кто ведёт кластер, а **HTTPRoute** команда приложения.
+
+Находят они друг друга снизу вверх. Маршрут называет свой Gateway в `parentRefs`, Gateway называет класс в `gatewayClassName`. А кому можно к нему присоединяться, Gateway решает сам через `allowedRoutes`: `Same`, `All` или выбор по меткам.
+
+Если не работает, читайте `status`. У Gateway должно быть `Programmed`, у маршрута `Accepted` и `ResolvedRefs`. О неизвестном Service там сказано прямо, а `curl` ответит лишь 404 или 500.
+
+**На экзамене:** в документации есть готовый пример всех трёх объектов. Скопируйте, поменяйте имена, посмотрите на статус.
+'''
+hints = [
+  "Имя контроллера записано в классе, который уже есть: `kubectl get gatewayclass traefik -o yaml`.",
+  "Gateway: `gatewayClassName`, а в `listeners` одна запись с `name`, `port`, `protocol` и `allowedRoutes.namespaces.from`.",
+  "Маршрут: `parentRefs` называет Gateway, `hostnames` хост, а `rules[].backendRefs` Service и его порт.",
+]
+checks = [
+  ["Класс принят", "`shared-gates` нужен тот же `controllerName`, что у класса `traefik`, и статус `Accepted`."],
+  ["Ворота стоят", "Один listener `http`, порт `80`, `HTTP`, маршруты из `Same`, статус `Programmed`."],
+  ["Указатель ведёт в лавку", "Хост `{{host}}` должен отвечать, а любой другой получать 404."],
+]
+
+[translation.uk]
+title = "Власна брама"
+question = '''
+До Service `{{app}}` у просторі імен `{{ns}}` треба відкрити дорогу ззовні, через Gateway API. Контролер у кластері вже працює, його клас називається `traefik`.
+
+1. **Клас:** створіть GatewayClass `shared-gates` для того самого контролера.
+2. **Брама:** створіть у `{{ns}}` Gateway `front` із цим класом. Він має один listener з ім’ям `http`, порт `80`, протокол `HTTP`, а маршрути приймає лише зі свого простору імен.
+3. **Вказівник:** створіть у `{{ns}}` HTTPRoute `{{app}}`. Усе, що приходить для хоста `{{host}}`, іде в Service `{{app}}` на порт `80`.
+
+Перевірте на вузлі: `curl -H 'Host: {{host}}' http://localhost/`
+'''
+explanation = '''
+Те, що раніше втискали в один Ingress, Gateway API розкладає на три об’єкти, і кожен має свого господаря. **GatewayClass** дає той, хто поставив контролер, **Gateway** ті, хто веде кластер, а **HTTPRoute** команда застосунку.
+
+Знаходять вони одне одного знизу вгору. Маршрут називає свій Gateway у `parentRefs`, Gateway називає клас у `gatewayClassName`. А кому можна до нього приєднуватися, Gateway вирішує сам через `allowedRoutes`: `Same`, `All` або вибір за мітками.
+
+Якщо не працює, читайте `status`. Gateway повинен мати `Programmed`, маршрут `Accepted` і `ResolvedRefs`. Про невідомий Service там сказано прямо, а `curl` відповість лише 404 або 500.
+
+**На іспиті:** у документації є готовий приклад усіх трьох об’єктів. Скопіюйте, змініть імена, подивіться на статус.
+'''
+hints = [
+  "Ім’я контролера записане в класі, який уже є: `kubectl get gatewayclass traefik -o yaml`.",
+  "Gateway: `gatewayClassName`, а в `listeners` один запис із `name`, `port`, `protocol` і `allowedRoutes.namespaces.from`.",
+  "Маршрут: `parentRefs` називає Gateway, `hostnames` хост, а `rules[].backendRefs` Service і його порт.",
+]
+checks = [
+  ["Клас прийнято", "`shared-gates` потребує того самого `controllerName`, що й клас `traefik`, і статусу `Accepted`."],
+  ["Брама стоїть", "Один listener `http`, порт `80`, `HTTP`, маршрути з `Same`, статус `Programmed`."],
+  ["Вказівник веде до крамниці", "Хост `{{host}}` має відповідати, а будь-який інший отримувати 404."],
+]

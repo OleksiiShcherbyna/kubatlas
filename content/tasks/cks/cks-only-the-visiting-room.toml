@@ -1,0 +1,225 @@
+id = "cks-only-the-visiting-room"
+title = "Only the visiting room"
+topics = ["cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access", "cks/system-hardening/minimize-external-access-to-the-network", "cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "hard"
+minutes = 10
+question = '''
+Somebody opened the Service `{{svc}}` from the namespace `{{apps}}` to the outside for debugging and forgot about it. Now strangers reach even its `/admin`.
+
+1. The HTTPRoute `{{route}}` in the namespace `gates` belongs on the Gateway `main-gate`, for the host `status.example`. It lets through **only** `/healthz` and what lies below. Nothing may be reached by way of `debug-gate` any more.
+2. In `{{apps}}` the ReferenceGrant `everything` allows far too much. Replace it with one called `allow-gates`: only HTTPRoutes from `gates`, and only to the Service `{{svc}}`.
+'''
+setup = '''
+set -e
+kubectl create namespace gates
+kubectl create namespace {{apps}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{svc}}, namespace: {{apps}}}
+spec:
+  selector: {matchLabels: {app: {{svc}}}}
+  template:
+    metadata: {labels: {app: {{svc}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'inside' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"inside $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{svc}}, namespace: {{apps}}}
+spec: {selector: {app: {{svc}}}, ports: [{name: http, port: 80, targetPort: 80}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: main-gate, namespace: gates}
+spec:
+  gatewayClassName: traefik
+  listeners: [{name: web, port: 80, protocol: HTTP, hostname: "*.example"}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: debug-gate, namespace: gates}
+spec:
+  gatewayClassName: traefik
+  listeners: [{name: web, port: 80, protocol: HTTP, hostname: "*.debug"}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{route}}, namespace: gates}
+spec:
+  parentRefs: [{name: debug-gate}]
+  hostnames: [status.debug]
+  rules:
+  - matches: [{path: {type: PathPrefix, value: /admin}}, {path: {type: PathPrefix, value: /healthz}}]
+    backendRefs: [{name: {{svc}}, namespace: {{apps}}, port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata: {name: everything, namespace: {{apps}}}
+spec:
+  from:
+  - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: gates}
+  - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: default}
+  to: [{group: "", kind: Service}, {group: "", kind: Secret}]
+YAML
+kubectl -n {{apps}} rollout status deployment {{svc}} --timeout=120s
+'''
+solution = '''
+kubectl apply -f - <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{route}}
+  namespace: gates
+spec:
+  parentRefs:
+  - name: main-gate
+  hostnames: [status.example]
+  rules:
+  - matches:
+    - path: {type: PathPrefix, value: /healthz}
+    backendRefs:
+    - {name: {{svc}}, namespace: {{apps}}, port: 80}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: allow-gates
+  namespace: {{apps}}
+spec:
+  from:
+  - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: gates}
+  to:
+  - {group: "", kind: Service, name: {{svc}}}
+YAML
+kubectl -n {{apps}} delete referencegrant everything
+sleep 3
+curl -s -H 'Host: status.example' http://localhost/healthz/
+'''
+explanation = '''
+A route may not simply point at a Service in someone else's namespace. The owner of the Service has to agree, and the ReferenceGrant is that agreement. That is why it lies with the **target**, not with the route. Otherwise anyone who may write routes could pull any Service of the cluster out into the open.
+
+In `to` the `name` may be missing, and then the permission holds for all objects of that kind. With `Secret` in the list a foreign Gateway could even use your certificates.
+
+The path is an allow list too: what the route does not name does not exist outside. To forbid `/admin` would be the wrong way round, because tomorrow there is `/metrics`, and nobody thinks of it.
+
+**At the exam:** if a route to another namespace gives a 500, look for `RefNotPermitted` in its status.
+'''
+hints = [
+  "Change `parentRefs`, `hostnames` and `matches` in the route. In `matches` only one path may be left.",
+  "The ReferenceGrant lies in `{{apps}}`, where the Service is. `from` needs `group`, `kind` and `namespace`, `to` needs `group: \"\"`, `kind` and `name`.",
+  "Do not forget to delete the old permission: `kubectl -n {{apps}} delete referencegrant everything`.",
+]
+
+[params]
+apps = { choice = ["back-office", "archive", "engine-room"] }
+svc = { choice = ["ledger", "registry", "vault"] }
+route = { choice = ["status-page", "outside-view", "public-window"] }
+
+[[check]]
+name = "The state can be seen from outside"
+points = 3
+why = "`status.example/healthz/` has to give the answer of the Service."
+kind = "script"
+run = '''
+curl -s -m 5 -H 'Host: status.example' http://localhost/healthz/
+'''
+equals = "inside healthz"
+
+[[check]]
+name = "Everything else is shut"
+points = 3
+why = "`/admin` and `/` must give a 404, just like all of `status.debug`."
+kind = "script"
+run = '''
+for u in status.example/admin/ status.example/ status.debug/admin/ status.debug/healthz/; do curl -s -m 5 -o /dev/null -w '%{http_code} ' -H "Host: ${u%%/*}" http://localhost/${u#*/}; done
+'''
+equals = "404 404 404 404 "
+
+[[check]]
+name = "The permission is a narrow one"
+points = 3
+why = "Only `allow-gates` may be left, from `HTTPRoute` in `gates` to the Service `{{svc}}`."
+kind = "script"
+run = '''
+kubectl -n {{apps}} get referencegrant -o jsonpath='{range .items[*]}{.metadata.name}: {range .spec.from[*]}{.kind}/{.namespace} {end}{range .spec.to[*]}{.kind}/{.name} {end}{end}'
+'''
+equals = "allow-gates: HTTPRoute/gates Service/{{svc}} "
+
+[[doc]]
+label = "ReferenceGrant"
+url = "https://gateway-api.sigs.k8s.io/api-types/referencegrant/"
+
+[[doc]]
+label = "Gateway API"
+url = "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cks-lab/q18"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Только комната для посетителей"
+question = '''
+Кто-то открыл Service `{{svc}}` из пространства имён `{{apps}}` наружу для отладки и забыл. Теперь посторонние добираются даже до `/admin`.
+
+1. HTTPRoute `{{route}}` в пространстве имён `gates` должен относиться к Gateway `main-gate`, хост `status.example`. Пропускать он должен **только** `/healthz` и то, что ниже. Через `debug-gate` больше ничего открываться не должно.
+2. В `{{apps}}` ReferenceGrant `everything` разрешает слишком много. Замените его на `allow-gates`: только HTTPRoute из `gates` и только к Service `{{svc}}`.
+'''
+explanation = '''
+Маршрут не может просто так указать на Service в чужом пространстве имён. Хозяин Service должен согласиться, и ReferenceGrant и есть это согласие. Поэтому лежит он у **цели**, а не у маршрута. Иначе любой, кому можно писать маршруты, вытащил бы наружу какой угодно Service.
+
+В `to` имя можно не указывать, и тогда разрешение действует на все объекты этого типа. А с `Secret` в списке чужой Gateway смог бы пользоваться даже вашими сертификатами.
+
+Путь это тоже список разрешённого: чего маршрут не назвал, того снаружи нет. Запрещать `/admin` было бы наоборот: завтра появится `/metrics`, и о нём никто не вспомнит.
+
+**На экзамене:** если маршрут в другое пространство имён отвечает 500, ищите в его статусе `RefNotPermitted`.
+'''
+hints = [
+  "В маршруте меняются `parentRefs`, `hostnames` и `matches`. В `matches` должен остаться один путь.",
+  "ReferenceGrant лежит в `{{apps}}`, там же, где Service. В `from` нужны `group`, `kind` и `namespace`, в `to` нужны `group: \"\"`, `kind` и `name`.",
+  "Не забудьте удалить старое разрешение: `kubectl -n {{apps}} delete referencegrant everything`.",
+]
+checks = [
+  ["Состояние видно снаружи", "`status.example/healthz/` должен отдавать ответ Service."],
+  ["Всё остальное закрыто", "`/admin` и `/` должны давать 404, как и весь `status.debug`."],
+  ["Разрешение узкое", "Должен остаться только `allow-gates`: от `HTTPRoute` из `gates` к Service `{{svc}}`."],
+]
+
+[translation.uk]
+title = "Лише кімната для відвідувачів"
+question = '''
+Хтось відкрив Service `{{svc}}` із простору імен `{{apps}}` назовні для налагодження й забув. Тепер сторонні дістаються навіть до `/admin`.
+
+1. HTTPRoute `{{route}}` у просторі імен `gates` має належати до Gateway `main-gate`, хост `status.example`. Пропускати він має **лише** `/healthz` і те, що нижче. Через `debug-gate` більше нічого не повинно відкриватися.
+2. У `{{apps}}` ReferenceGrant `everything` дозволяє забагато. Замініть його на `allow-gates`: лише HTTPRoute з `gates` і лише до Service `{{svc}}`.
+'''
+explanation = '''
+Маршрут не може просто так указати на Service у чужому просторі імен. Господар Service має погодитися, і ReferenceGrant і є цією згодою. Тому лежить він у **цілі**, а не в маршруту. Інакше кожен, кому можна писати маршрути, витягнув би назовні будь-який Service.
+
+У `to` ім’я можна не вказувати, і тоді дозвіл діє на всі об’єкти цього типу. А із `Secret` у списку чужий Gateway зміг би користуватися навіть вашими сертифікатами.
+
+Шлях це теж список дозволеного: чого маршрут не назвав, того ззовні немає. Забороняти `/admin` було б навпаки: завтра з’явиться `/metrics`, і про нього ніхто не згадає.
+
+**На іспиті:** якщо маршрут в інший простір імен відповідає 500, шукайте в його статусі `RefNotPermitted`.
+'''
+hints = [
+  "У маршруті змінюються `parentRefs`, `hostnames` і `matches`. У `matches` має лишитися один шлях.",
+  "ReferenceGrant лежить у `{{apps}}`, там само, де Service. У `from` потрібні `group`, `kind` і `namespace`, у `to` потрібні `group: \"\"`, `kind` і `name`.",
+  "Не забудьте видалити старий дозвіл: `kubectl -n {{apps}} delete referencegrant everything`.",
+]
+checks = [
+  ["Стан видно ззовні", "`status.example/healthz/` має віддавати відповідь Service."],
+  ["Усе інше закрито", "`/admin` і `/` мають давати 404, як і весь `status.debug`."],
+  ["Дозвіл вузький", "Має лишитися тільки `allow-gates`: від `HTTPRoute` з `gates` до Service `{{svc}}`."],
+]

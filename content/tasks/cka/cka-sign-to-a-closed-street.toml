@@ -1,0 +1,217 @@
+id = "cka-sign-to-a-closed-street"
+title = "A sign to a closed street"
+topics = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic", "cka/troubleshooting/troubleshoot-services-and-networking", "ckad/services-and-networking/use-ingress-rules-to-expose-applications"]
+level = "medium"
+minutes = 8
+question = '''
+Since the move nobody can pay: `http://pay.example/pay/` gives a 404. The HTTPRoute `{{route}}` in the namespace `{{ns}}` was copied from the old cluster and still shows the old way.
+
+Repair it so that:
+
+- it hangs on the Gateway that really exists in the namespace `edge`;
+- the path `/pay` and all below it leads to the Service `{{app}}`, on the port of that Service;
+- `/deprecated` no longer exists.
+
+The manifest lies in `/opt/course/{{route}}.yaml`. Cluster and file have to agree at the end. Leave the host and the label as they are.
+'''
+setup = '''
+set -e
+kubectl create namespace edge
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, "mkdir -p /www/cgi-bin; echo 'paid' > /www/index.html; for p in api pay admin healthz menu; do mkdir /www/$p; echo \"paid $p\" > /www/$p/index.html; done; printf '#!/bin/sh\\necho; env' > /www/cgi-bin/env; chmod +x /www/cgi-bin/env; exec httpd -f -p 80 -h /www"]
+        ports: [{containerPort: 80}]
+        readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{name: http, port: {{port}}, targetPort: 80}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: city-gate, namespace: edge}
+spec:
+  gatewayClassName: traefik
+  listeners:
+  - {name: web, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}
+YAML
+cat > /opt/course/{{route}}.yaml <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{route}}
+  namespace: {{ns}}
+  labels:
+    team: money
+spec:
+  parentRefs:
+  - name: legacy-gate
+    namespace: edge
+  hostnames: ["pay.example"]
+  rules:
+  - matches:
+    - path: {type: PathPrefix, value: /deprecated}
+    backendRefs:
+    - name: {{app}}-old
+      port: 80
+YAML
+kubectl apply -f /opt/course/{{route}}.yaml
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+kubectl get gateway -A
+kubectl -n {{ns}} get httproute {{route}} -o jsonpath='{.status}{"\n"}'
+kubectl -n {{ns}} get service {{app}}
+
+sed -i -e 's/legacy-gate/city-gate/' -e 's#/deprecated#/pay#' \
+  -e 's/{{app}}-old/{{app}}/' -e 's/port: 80$/port: {{port}}/' /opt/course/{{route}}.yaml
+kubectl apply -f /opt/course/{{route}}.yaml
+sleep 3
+curl -s -H 'Host: pay.example' http://localhost/pay/
+'''
+explanation = '''
+Here a route points three times into the void: at a Gateway, at a Service and at a port. The first mistake hides the others, because without a Gateway nobody reads the route at all. Its `status` stays empty, and that alone is already the clue.
+
+Once the Gateway is right, the status speaks. `ResolvedRefs: False` with `BackendNotFound` means that the Service does not exist. The client then gets a 500. A 404, on the other hand, means that no route fitted.
+
+`port` in `backendRefs` is the port **of the Service**, not of the container.
+
+**At the exam:** first `kubectl get gateway -A`, then the status of the route, then `kubectl get svc`. In that order you do not have to guess.
+'''
+hints = [
+  "`kubectl get gateway -A` shows what is really there. An empty `status` in the route means: no Gateway feels responsible.",
+  "`kubectl -n {{ns}} get service` gives you the name and port for `backendRefs`.",
+  "Change the file and use `kubectl apply -f`. Whoever uses `kubectl edit` has to bring the file up to date afterwards.",
+]
+
+[params]
+ns = { choice = ["checkout", "payments", "cash-desk"] }
+app = { choice = ["pay", "till", "cashier"] }
+port = { choice = ["8080", "8081", "9000"] }
+route = { choice = ["pay-route", "checkout-route", "public-route"] }
+
+[[check]]
+name = "The route hangs on the right gate"
+points = 3
+why = "`parentRefs` must name `city-gate`, and the status must show `Accepted` and `ResolvedRefs`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get httproute {{route}} -o jsonpath='{.spec.parentRefs[*].name} {.metadata.labels.team} {.status.parents[*].conditions[?(@.type=="Accepted")].status} {.status.parents[*].conditions[?(@.type=="ResolvedRefs")].status}'
+'''
+equals = "city-gate money True True"
+
+[[check]]
+name = "People can pay again"
+points = 4
+why = "`/pay/` has to answer, `/deprecated` must give a 404."
+kind = "script"
+run = '''
+curl -s -m 5 -H 'Host: pay.example' http://localhost/pay/
+curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: pay.example' http://localhost/deprecated
+'''
+equals = "paid pay\n404"
+
+[[check]]
+name = "File and cluster agree"
+points = 2
+why = "`kubectl diff -f /opt/course/{{route}}.yaml` must find nothing."
+kind = "script"
+run = '''
+kubectl diff -f /opt/course/{{route}}.yaml >/dev/null 2>&1 && echo same || echo different
+'''
+equals = "same"
+
+[[doc]]
+label = "Gateway API"
+url = "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+
+[[doc]]
+label = "HTTPRoute"
+url = "https://gateway-api.sigs.k8s.io/api-types/httproute/"
+
+[source]
+project = "kube-forge"
+url = "https://github.com/WhoisMonesh/kube-forge"
+id = "cka-lite/q02"
+license = "Apache-2.0"
+changes = "Written anew for Kubatlas."
+
+[translation.ru]
+title = "Указатель на закрытую улицу"
+question = '''
+После переезда никто не может заплатить: `http://pay.example/pay/` отвечает 404. HTTPRoute `{{route}}` в пространстве имён `{{ns}}` скопировали из старого кластера, и он показывает старую дорогу.
+
+Исправьте его так, чтобы:
+
+- он был присоединён к тому Gateway, который действительно есть в пространстве имён `edge`;
+- путь `/pay` и всё, что ниже, вели в Service `{{app}}`, на порт этого Service;
+- `/deprecated` больше не было.
+
+Манифест лежит в `/opt/course/{{route}}.yaml`. В конце кластер и файл должны совпадать. Хост и метку не меняйте.
+'''
+explanation = '''
+Маршрут трижды указывает в пустоту: на Gateway, на Service и на порт. Первая ошибка прячет остальные, ведь без Gateway маршрут вообще никто не читает. Его `status` остаётся пустым, и это уже подсказка.
+
+Когда Gateway указан верно, статус начинает говорить. `ResolvedRefs: False` с `BackendNotFound` значит, что такого Service нет. Клиент при этом получает 500. А 404 значит, что не подошёл ни один маршрут.
+
+`port` в `backendRefs` это порт **Service**, а не контейнера.
+
+**На экзамене:** сначала `kubectl get gateway -A`, потом статус маршрута, потом `kubectl get svc`. В таком порядке гадать не придётся.
+'''
+hints = [
+  "`kubectl get gateway -A` покажет, что есть на самом деле. Пустой `status` у маршрута значит: ни один Gateway не считает его своим.",
+  "Имя и порт для `backendRefs` даст `kubectl -n {{ns}} get service`.",
+  "Исправьте файл и выполните `kubectl apply -f`. После `kubectl edit` файл придётся догонять отдельно.",
+]
+checks = [
+  ["Маршрут висит на нужных воротах", "В `parentRefs` должен быть `city-gate`, а в статусе `Accepted` и `ResolvedRefs`."],
+  ["Снова можно платить", "`/pay/` должен отвечать, а `/deprecated` давать 404."],
+  ["Файл и кластер совпадают", "`kubectl diff -f /opt/course/{{route}}.yaml` не должен ничего находить."],
+]
+
+[translation.uk]
+title = "Вказівник на закриту вулицю"
+question = '''
+Після переїзду ніхто не може заплатити: `http://pay.example/pay/` відповідає 404. HTTPRoute `{{route}}` у просторі імен `{{ns}}` скопіювали зі старого кластера, і він показує стару дорогу.
+
+Виправте його так, щоб:
+
+- він був приєднаний до того Gateway, який справді є в просторі імен `edge`;
+- шлях `/pay` і все, що нижче, вели в Service `{{app}}`, на порт цього Service;
+- `/deprecated` більше не було.
+
+Маніфест лежить у `/opt/course/{{route}}.yaml`. Наприкінці кластер і файл мають збігатися. Хост і мітку не змінюйте.
+'''
+explanation = '''
+Маршрут тричі вказує в порожнечу: на Gateway, на Service і на порт. Перша помилка ховає решту, адже без Gateway маршрут узагалі ніхто не читає. Його `status` лишається порожнім, і це вже підказка.
+
+Коли Gateway вказано правильно, статус починає говорити. `ResolvedRefs: False` з `BackendNotFound` означає, що такого Service немає. Клієнт при цьому отримує 500. А 404 означає, що не підійшов жоден маршрут.
+
+`port` у `backendRefs` це порт **Service**, а не контейнера.
+
+**На іспиті:** спершу `kubectl get gateway -A`, потім статус маршруту, потім `kubectl get svc`. У такому порядку гадати не доведеться.
+'''
+hints = [
+  "`kubectl get gateway -A` покаже, що є насправді. Порожній `status` у маршруту означає: жоден Gateway не вважає його своїм.",
+  "Ім’я та порт для `backendRefs` дасть `kubectl -n {{ns}} get service`.",
+  "Виправте файл і виконайте `kubectl apply -f`. Після `kubectl edit` файл доведеться наздоганяти окремо.",
+]
+checks = [
+  ["Маршрут висить на потрібній брамі", "У `parentRefs` має бути `city-gate`, а в статусі `Accepted` і `ResolvedRefs`."],
+  ["Знову можна платити", "`/pay/` має відповідати, а `/deprecated` давати 404."],
+  ["Файл і кластер збігаються", "`kubectl diff -f /opt/course/{{route}}.yaml` не повинен нічого знаходити."],
+]
