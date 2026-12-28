@@ -19,7 +19,7 @@ The limits of the namespace were agreed on with the other teams: do not change o
 setup = '''
 set -e
 kubectl create namespace {{ns}}
-kubectl -n {{ns}} create quota team-share --hard=requests.cpu=400m,requests.memory=256Mi
+kubectl -n {{ns}} create quota team-share --hard=requests.cpu=700m,requests.memory=256Mi
 kubectl -n {{ns}} apply -f - <<'YAML'
 apiVersion: apps/v1
 kind: Deployment
@@ -35,7 +35,7 @@ spec:
       - name: worker
         image: busybox:1.37
         command: [sleep, infinity]
-        resources: {requests: {cpu: 300m, memory: 32Mi}}
+        resources: {requests: {cpu: 400m, memory: 32Mi}}
 YAML
 kubectl -n {{ns}} wait --for=jsonpath='{.status.readyReplicas}'=1 deployment/{{app}} --timeout=150s
 '''
@@ -48,7 +48,7 @@ kubectl -n {{ns}} set resources deployment {{app}} -c worker --requests=cpu={{cp
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 explanation = '''
-These pods are not `Pending`: they were never created. The quota allows `400m` CPU for the whole namespace, one pod asks for `300m`, and the second is turned away at the door. That is why `kubectl get pods` shows nothing suspicious, and the reason is written in the events of the **ReplicaSet**.
+These pods are not `Pending`: they were never created. The quota allows `700m` CPU for the whole namespace, one pod asks for `400m`, and the second is turned away at the door. That is why `kubectl get pods` shows nothing suspicious, and the reason is written in the events of the **ReplicaSet**.
 
 Three pods with `{{cpu}}` each fit, and there is even room for a fourth one during the update.
 
@@ -92,7 +92,7 @@ kind = "field"
 resource = "resourcequota/team-share"
 namespace = "{{ns}}"
 path = "{.spec.hard.requests\\.cpu}/{.spec.hard.requests\\.memory}"
-equals = "400m/256Mi"
+equals = "700m/256Mi"
 
 [[doc]]
 label = "Resource Quotas"
@@ -111,7 +111,7 @@ question = '''
 Лимиты пространства имён согласованы с другими командами: ResourceQuota нельзя ни менять, ни удалять.
 '''
 explanation = '''
-Эти поды не в состоянии `Pending`: их вообще не создали. Квота даёт на всё пространство имён `400m` процессора, один под просит `300m`, и второму отказывают прямо на входе. Поэтому `kubectl get pods` не показывает ничего подозрительного, а причина записана в событиях **ReplicaSet**.
+Эти поды не в состоянии `Pending`: их вообще не создали. Квота даёт на всё пространство имён `700m` процессора, один под просит `400m`, и второму отказывают прямо на входе. Поэтому `kubectl get pods` не показывает ничего подозрительного, а причина записана в событиях **ReplicaSet**.
 
 Три пода по `{{cpu}}` помещаются, и остаётся место ещё для одного на время обновления.
 
@@ -141,7 +141,7 @@ question = """
 Ліміти простору імен узгоджено з іншими командами: ResourceQuota не можна ні змінювати, ні видаляти.
 """
 explanation = """
-Ці поди не у стані `Pending`: їх узагалі не створили. Квота дає на весь простір імен `400m` процесора, один под просить `300m`, і другому відмовляють просто на вході. Тому `kubectl get pods` не показує нічого підозрілого, а причину записано в подіях **ReplicaSet**.
+Ці поди не у стані `Pending`: їх узагалі не створили. Квота дає на весь простір імен `700m` процесора, один под просить `400m`, і другому відмовляють просто на вході. Тому `kubectl get pods` не показує нічого підозрілого, а причину записано в подіях **ReplicaSet**.
 
 Три поди по `{{cpu}}` вміщуються, і лишається місце ще для одного на час оновлення.
 
