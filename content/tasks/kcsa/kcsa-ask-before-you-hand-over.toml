@@ -1,0 +1,46 @@
+id = "kcsa-ask-before-you-hand-over"
+title = "Ask before you hand over"
+topics = ["kcsa/kubernetes-security-fundamentals/authentication"]
+level = "easy"
+minutes = 1
+question = "You have bound a role to the ServiceAccount `robot` in `shop`. How do you check that it cannot delete Secrets, without logging in as the robot?"
+explanation = "`auth can-i` asks the API server the same question that it asks itself at every request, and `--as` asks it in the name of somebody else. `describe` shows the account but not its rights, and a dry run on your side tells about you, not about the robot."
+
+[[choice]]
+text = "`kubectl auth can-i delete secrets --as=system:serviceaccount:shop:robot -n shop`"
+correct = true
+
+[[choice]]
+text = "`kubectl delete secrets --all --dry-run=client -n shop`"
+
+[[choice]]
+text = "`kubectl describe serviceaccount robot -n shop`"
+
+[[choice]]
+text = "`kubectl get secrets --user=robot -n shop`"
+
+[[doc]]
+label = "Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/authorization/"
+
+[translation.ru]
+title = "Спросите, прежде чем отдать"
+question = "Вы привязали роль к ServiceAccount `robot` в `shop`. Как проверить, что он не может удалять Secret, не входя под его именем?"
+explanation = "`auth can-i` задаёт API-серверу тот же вопрос, который тот решает при каждом запросе, а `--as` задаёт его от чужого имени. `describe` показывает учётную запись, но не права, а пробный запуск у вас говорит о вас, а не о роботе."
+choices = [
+  "`kubectl auth can-i delete secrets --as=system:serviceaccount:shop:robot -n shop`",
+  "`kubectl delete secrets --all --dry-run=client -n shop`",
+  "`kubectl describe serviceaccount robot -n shop`",
+  "`kubectl get secrets --user=robot -n shop`",
+]
+
+[translation.uk]
+title = "Запитайте, перш ніж віддати"
+question = "Ви прив’язали роль до ServiceAccount `robot` у `shop`. Як перевірити, що він не може видаляти Secret, не входячи під його іменем?"
+explanation = "`auth can-i` ставить API-серверу те саме питання, яке той вирішує за кожного запиту, а `--as` ставить його від чужого імені. `describe` показує обліковий запис, але не права, а пробний запуск у вас говорить про вас, а не про робота."
+choices = [
+  "`kubectl auth can-i delete secrets --as=system:serviceaccount:shop:robot -n shop`",
+  "`kubectl delete secrets --all --dry-run=client -n shop`",
+  "`kubectl describe serviceaccount robot -n shop`",
+  "`kubectl get secrets --user=robot -n shop`",
+]
