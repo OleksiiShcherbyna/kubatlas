@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>132 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>141 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -107,7 +107,7 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 
 An atlas is a book of maps, and here each exam has one. A topic is a line, a task is a station. Where you have solved something the line is built, elsewhere it is only marked out, so one look tells you where you stand. Point at a station to read its name, press it to open the task. Press the number of a line to see that topic alone. **Continue** takes you to the next stop.
 
-Every solved task brings kilometres, one for each minute it is worth, and they carry you from passenger to head of the line. What you do especially well earns a ticket: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
+Every solved task brings kilometres, one for each minute it is worth, and they carry you from passenger to head of the line. Docker has ranks of its own, from loader to head of the port. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns a ticket: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
   <img src="docs/lines/solved.png" width="940" alt="A solved task: a new rank and a new ticket">
@@ -152,20 +152,23 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 ## Docker as well
 
 <p align="center">
-  <img src="docs/lines/docker.png" width="940" alt="The Docker course: its six lines and the questions">
+  <img src="docs/lines/docker.png" width="940" alt="The Docker course: its six lines, practice first">
 </p>
 
-A course of its own with its own map: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, a test at the end, and six practical tasks with a real Docker: speed up a build, tame a container, join two of them, save a volume, put a Compose file in order, lock everything down. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
+A course of its own with its own map: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, a test at the end, and 15 practical tasks with a real Docker. They come first in every topic: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
 
 ## What is in it
 
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 71 | 57 | 54 | 28 | | | 6 |
+| Practical tasks | 71 | 57 | 54 | 28 | | | 15 |
 | Questions | some | some | some | | 148 | 143 | 36 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
+| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 132 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 132 on a live cluster: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 141 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 141 on a live cluster: the checks must fail before the solution and pass after it.
+
+**Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Long courses for the beginning, short talks for the evening before.
 
 The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in the lab only as kinds of objects: you write what they need, and that is what is checked. Everything else in it really runs, down to the packet.
 

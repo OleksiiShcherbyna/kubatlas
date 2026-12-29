@@ -233,7 +233,8 @@ impl App {
         // In a narrow window the words need the room.
         let sign = (!slim).then(|| ring(Some(share), [c.line, tone.bar], 34.0, 5.0, space()));
         let words = match weak {
-            Some(d) if slim => {
+            // A name that finds no room is known by its number: it stands at the left.
+            Some(d) if slim || d.title(self.language).chars().count() > 26 => {
                 let nth = exam.domains.iter().position(|o| o.id == d.id);
                 format!("{} {}", w.weak_short, nth.unwrap_or(0) + 1)
             }

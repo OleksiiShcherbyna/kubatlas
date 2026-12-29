@@ -54,6 +54,8 @@ const THICK: f32 = 8.0;
 /// How large the sign with the number at the head of a line is.
 const SIGN: f32 = 11.0;
 const REACH: f32 = 15.0;
+/// How much of a line stays without stations beside a bend or a crossing.
+const FREE: f32 = 16.0;
 const DRAWING: Duration = Duration::from_millis(900);
 
 /// The way of one line in small steps, and how far each point is from its beginning.
@@ -201,8 +203,15 @@ fn ways(name: &str, counts: &[usize], size: Size) -> Vec<Way> {
                 let half = gap * new.abs_diff(row) as f32 / 2.0;
                 corners[i].push(Point::new(middle - half, y(row)));
                 corners[i].push(Point::new(middle + half, y(new)));
-                level[i].push([begun[i], middle - half - 12.0]);
-                begun[i] = middle + half + 12.0;
+                // Where the one that goes over them all meets this row. No station lies there.
+                let meets = |row: usize| {
+                    let off = row as f32 - (from + to) as f32 / 2.0;
+                    middle + gap * if to > from { off } else { -off }
+                };
+                let before = (middle - half).min(meets(row));
+                let after = (middle + half).max(meets(new));
+                level[i].push([begun[i], before - FREE]);
+                begun[i] = after + FREE;
                 rows[i] = new;
             }
         }
