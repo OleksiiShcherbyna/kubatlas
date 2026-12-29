@@ -121,13 +121,15 @@ Every solved task brings kilometres, one for each minute it is worth, and they c
 
 Tasks are drawn at random every time, by the official weights. They are prepared in a clean cluster, and **you** start the clock, on a fresh terminal. No hints, no solutions, no names that remind you of something practised, only numbers. What you do there stays apart from your practice.
 
+The terminal opens on `base`, as at the real exam, where `kubectl` is not at hand. Every task names its host: `ssh cka-04` leads there, `sudo -i` makes you root, `exit` brings you back, and from one host to another there is no way. All hosts are your one machine, so what you practise is the habit. **Documentation** lists only the sites that the Linux Foundation [allows for this exam](https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed).
+
 <table>
 <tr>
 <td width="50%"><img src="docs/lines/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
 <td width="50%"><img src="docs/lines/score.png" alt="The score of a practice exam"></td>
 </tr>
 <tr>
-<td valign="top"><b>During the exam</b><br>Time, numbers, a flag for later. Nothing else.</td>
+<td valign="top"><b>During the exam</b><br>Time, numbers, the host of the task, a flag for later. Nothing else.</td>
 <td valign="top"><b>Afterwards</b><br>By topic and by task: your time, what was missing, and the solution beside it. Under Progress you see one exam after another, and which topics eat your time.</td>
 </tr>
 </table>

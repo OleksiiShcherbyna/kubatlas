@@ -79,7 +79,7 @@ sleep 30"##,
 
 /// As an exam opens it: nothing has been typed.
 fn with_a_fresh_terminal(app: &mut App) {
-    let script = r"printf '\033[32mubuntu@controlplane\033[0m:\033[34m~\033[0m$ '; sleep 30";
+    let script = r"printf '\033[32mcandidate@base\033[0m:\033[34m~\033[0m$ '; sleep 30";
     terminal_with(app, script);
 }
 
@@ -269,6 +269,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         with_a_fresh_terminal(&mut app);
         page(&mut app, &name("sitting"));
         sizes(&mut app, &name("sitting"));
+        drop(app.update(Message::Books));
+        page(&mut app, &name("books"));
+        drop(app.update(Message::Books));
         drop(app.update(Message::Finish(true)));
         page(&mut app, &name("asking"));
         drop(app.update(Message::Grade));
@@ -911,6 +914,11 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
         ),
         ("sitting", on, exam()),
         ("asking", on, asking),
+        ("books", on, {
+            let mut books = exam();
+            books.push(Message::Books);
+            books
+        }),
         ("progress", on, go(Page::Progress)),
         ("settings", on, go(Page::Settings)),
         ("lab", on, settings(1)),
@@ -1034,6 +1042,9 @@ fn every_button_can_be_pressed() {
         "ready: Clock",
         "ready: CallOff",
         "sitting: Turn",
+        "sitting: Books",
+        "sitting: Copy",
+        "books: Link",
         "sitting: Flag",
         "sitting: Finish",
         "asking: Grade",

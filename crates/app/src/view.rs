@@ -620,6 +620,8 @@ impl App {
             Some(self.lab_card())
         } else if self.languages {
             Some(self.language_list())
+        } else if self.books && self.sitting_now() {
+            Some(self.book_list())
         } else if self.courses {
             Some(self.course_list())
         } else {
@@ -877,6 +879,23 @@ impl App {
         let short = exam.map_or("", |e| e.short.as_str());
         let name = strong(format!("{} {short}", self.exam_word()), BODY).color(c.text);
         let mut right = row![].spacing(2).align_y(Center);
+        if exam.is_some_and(|e| !e.docs.is_empty()) {
+            let look = if self.books {
+                Look::Picked
+            } else {
+                Look::Quiet
+            };
+            let ink = theme::paint(c, look, true, false, false).text;
+            let words = strong(self.words().books, SMALL)
+                .color(ink)
+                .wrapping(fragment::Wrapping::None);
+            let line = row![icon(Icon::Book, ink, 16.0), words].spacing(6);
+            right = right.push(
+                smooth::press(c, look, line.align_y(Center))
+                    .padding([9, 8])
+                    .on_press(Message::Books),
+            );
+        }
         if self.needs_cluster() {
             right = right.push(self.lab_chip(true));
         }
@@ -948,6 +967,33 @@ impl App {
             .on_press(Message::LabCard);
         let about = format!("{}: {state}", w.lab);
         explained(self.colors(), button, about, tooltip::Position::Bottom)
+    }
+
+    /// The documentation that may be read at this exam. It opens in the browser.
+    fn book_list(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let exam = self
+            .sitting
+            .as_ref()
+            .and_then(|s| self.curriculum.exam(&s.exam));
+        let mut list = column![container(small(w.books_why, c.soft)).padding([NEAR, GAP])];
+        for doc in exam.iter().flat_map(|e| &e.docs) {
+            let line = row![
+                text(&doc.label).size(BODY).width(Fill),
+                icon(Icon::Link, c.accent, 14.0)
+            ];
+            list = list.push(
+                smooth::press(c, Look::Quiet, line.align_y(Center))
+                    .padding([9.0, GAP])
+                    .width(Fill)
+                    .on_press(Message::Link(doc.url.clone())),
+            );
+        }
+        let card = container(list)
+            .padding(6)
+            .width(300)
+            .style(theme::afloat(c));
+        self.beside(card, Message::Books, false)
     }
 
     /// The languages to choose from, under their button.

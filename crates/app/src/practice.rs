@@ -29,7 +29,8 @@ impl App {
         let low = size.height < 660.0;
         let slim = size.width < NARROW;
         let high = match size.height {
-            _ if low => 150.0,
+            // Each line needs room for its sign.
+            _ if low => (44.0 + 24.0 * (exam.domains.len().max(2) - 1) as f32).max(150.0),
             h if h > 900.0 => 300.0,
             _ => 236.0,
         };

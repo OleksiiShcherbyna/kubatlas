@@ -75,6 +75,9 @@ pub struct Exam {
     /// The version the exam runs, where it has one.
     #[serde(default)]
     pub version: Option<String>,
+    /// The documentation that may be read during it.
+    #[serde(default)]
+    pub docs: Vec<crate::Doc>,
     /// What is good to know before it, as Markdown, by language code.
     #[serde(default)]
     pub tips: BTreeMap<String, String>,

@@ -291,6 +291,15 @@ impl Host for Multipass {
             args: vec!["shell".into(), self.name.clone()],
         }
     }
+
+    fn shell_with(&self, command: [String; 4]) -> Shell {
+        let mut args = vec!["exec".into(), self.name.clone(), "--".into()];
+        args.extend(command);
+        Shell {
+            program: program(),
+            args,
+        }
+    }
 }
 
 #[cfg(test)]

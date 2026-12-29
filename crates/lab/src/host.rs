@@ -57,6 +57,14 @@ pub trait Host: Send + Sync {
     fn put(&self, from: &Path, to: &str) -> Result<()>;
     /// The program that opens a shell for the learner.
     fn shell(&self) -> Shell;
+    /// The same with a command of its own on the machine instead of the usual shell.
+    fn shell_with(&self, command: [String; 4]) -> Shell {
+        let [program, args @ ..] = command;
+        Shell {
+            program,
+            args: args.to_vec(),
+        }
+    }
 }
 
 /// A program for a terminal.

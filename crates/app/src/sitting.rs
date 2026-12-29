@@ -219,7 +219,9 @@ impl App {
         let title = loud(format!("{what} {}", sitting.at + 1), theme::HEAD);
         let of = small(format!("/ {}", sitting.works.len()), c.soft);
         let title = row![title, of].spacing(NEAR).align_y(iced::Bottom);
-        let words = column![title, content].spacing(ROOM);
+        // The first thing to do at every task.
+        let host = (work.task.kind() == Kind::Task).then(|| self.host_line(sitting));
+        let words = column![title].push(host).push(content).spacing(ROOM);
         let words = container(self.soft(c.ground, words)).height(Fill);
         let side = column![words, foot].spacing(ROOM);
         let below: View<'_> = match work.task.kind() {
@@ -234,6 +236,35 @@ impl App {
             }
         };
         column![bar, rule(c), below].into()
+    }
+
+    /// On which host a task is solved, and the command that leads there.
+    fn host_line<'a>(&'a self, sitting: &Sitting) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        let command = format!("ssh {}-{:02}", sitting.exam, sitting.at + 1);
+        let copied = self
+            .copied
+            .as_ref()
+            .is_some_and(|(code, _)| *code == command);
+        let (which, name) = if copied {
+            (Icon::Check, w.copied)
+        } else {
+            (Icon::Copy, w.copy)
+        };
+        let copy = Some(Message::Copy(command.clone()));
+        let copy = crate::view::round(c, Look::Quiet, which, copy);
+        let line = row![
+            small(w.exam_host, c.soft),
+            text(command).size(BODY).font(theme::TERM).width(Fill),
+            explained(c, copy, name, tooltip::Position::Bottom),
+        ]
+        .spacing(GAP)
+        .align_y(Center);
+        container(line)
+            .padding(padding::left(GAP).right(TIGHT))
+            .width(Fill)
+            .style(theme::field(c.code.back, theme::RADIUS))
+            .into()
     }
 
     /// The number of a task of the exam, with what is known about it.

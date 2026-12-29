@@ -3,6 +3,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod cluster;
+mod exam;
 mod host;
 mod local;
 mod multipass;
@@ -265,6 +266,25 @@ impl<H: Host> Lab<H> {
     /// The program that opens a shell for the learner.
     pub fn shell(&self) -> Shell {
         self.host.shell()
+    }
+
+    /// Makes the machine ready for [`Lab::exam_shell`].
+    ///
+    /// # Errors
+    /// The machine does not answer in time.
+    pub fn dress_exam(&self) -> Result<()> {
+        let out = self.exec(&exam::dress(), Duration::from_secs(60))?;
+        if out.code == 0 {
+            Ok(())
+        } else {
+            Err(Error::Failed(out.last_words()))
+        }
+    }
+
+    /// The program that opens the terminal of a practice exam.
+    #[must_use]
+    pub fn exam_shell(&self) -> Shell {
+        self.host.shell_with(exam::command())
     }
 }
 

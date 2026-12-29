@@ -450,6 +450,8 @@ pub struct App {
     pub languages: bool,
     /// The list of everything that can be learned is open.
     pub courses: bool,
+    /// The documentation that is allowed at the exam is listed.
+    pub books: bool,
     /// The piece of code that has just been copied, and when.
     pub copied: Option<(String, u64)>,
     /// Multipass is being installed; as soon as it is there the lab is made.
@@ -605,6 +607,8 @@ pub enum Message {
     LabCard,
     /// Opens or closes the list of everything that can be learned.
     Courses,
+    /// Opens or closes the list of the allowed documentation.
+    Books,
     /// Opens or closes the list of languages.
     Languages,
     Terminal(shell::Message),
@@ -835,6 +839,7 @@ impl App {
             lab_card: false,
             languages: false,
             courses: false,
+            books: false,
             copied: None,
             installing: false,
             arrival: Animation::new(false)
@@ -1041,6 +1046,7 @@ impl App {
             || self.lab_card
             || self.languages
             || self.courses
+            || self.books
     }
 
     /// The window goes, now or when the cluster is off.
@@ -1393,12 +1399,19 @@ impl App {
             Message::LabCard => {
                 self.lab_card = !self.lab_card;
                 self.languages = false;
+                self.books = false;
                 self.courses = false;
             }
             Message::Languages => {
                 self.languages = !self.languages;
                 self.lab_card = false;
+                self.books = false;
                 self.courses = false;
+            }
+            Message::Books => {
+                self.books = !self.books;
+                self.lab_card = false;
+                self.languages = false;
             }
             Message::Courses => {
                 self.courses = !self.courses;
@@ -1454,11 +1467,14 @@ impl App {
             return;
         }
         self.terminals += 1;
-        match Terminal::open(
-            self.terminals,
-            self.lab.shell(),
-            self.progress.settings.terminal,
-        ) {
+        // The terminal of an exam opens on `base`, from where one goes to the host of the task.
+        let exam = |s: &Sitting| matches!(s.phase, Phase::Running | Phase::Asking);
+        let shell = if self.sitting.as_ref().is_some_and(exam) {
+            self.lab.exam_shell()
+        } else {
+            self.lab.shell()
+        };
+        match Terminal::open(self.terminals, shell, self.progress.settings.terminal) {
             Ok(terminal) => self.terminal = Some(terminal),
             Err(e) => self.notice = Some(e),
         }
@@ -2084,7 +2100,7 @@ impl App {
                 return say(tell, Message::ExamReady(Ok(())));
             }
             let _alone = alone();
-            if let Err(e) = lab.reset() {
+            if let Err(e) = lab.reset().and_then(|()| lab.dress_exam()) {
                 return say(tell, Message::ExamReady(Err(w.trouble(&e))));
             }
             side_by_side(setups.len(), |i| {
@@ -2134,7 +2150,13 @@ impl App {
             domains: result.domains.clone(),
             times,
         });
+        let hands_on = sitting.works.iter().any(|w| w.task.kind() == Kind::Task);
         sitting.phase = Phase::Done(result);
+        self.books = false;
+        if hands_on {
+            // From `base` there is no way back to practising.
+            self.open_terminal();
+        }
         // The tasks of an exam do not count as practised, neither solved nor to be repeated.
         self.progress.seen_on(now);
         self.gained(before, now);
