@@ -28,7 +28,11 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - name: cargo test --workspace --locked
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked 2>&1 | tee test.log || { echo "::error title=test::$(grep -E -A4 'panicked at|^error' test.log | head -c 1500 | tr '\n' ' ')"; exit 1; }
 
   # A real cluster: every task is solved the way its author solves it. The checks must fail
   # before and pass after. The machine is thrown away afterwards.

@@ -3,10 +3,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
+use iced::advanced::text::Paragraph as _;
 use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke, Text};
-use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
+use iced::{Color, Event, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
 
+use crate::smooth::{Glide, QUICK, ease, frame, still};
 use crate::theme::{self, Sheet};
 
 /// How far the points are apart at which the height is known.
@@ -17,7 +20,7 @@ const EDGE: f32 = 9.0;
 const LAND: f32 = 0.60;
 const SHALLOWS: [f32; 2] = [0.53, 0.44];
 
-pub struct Chart {
+pub struct Chart<Message> {
     /// Each exam has another coast.
     pub name: String,
     pub ink: Sheet,
@@ -25,8 +28,14 @@ pub struct Chart {
     pub stops: Vec<(u32, bool)>,
     /// How much is solved, from 0 to 1.
     pub share: f32,
-    /// From 0 to 1 while the page comes: the course is drawn.
-    pub t: f32,
+    /// What the topics are called.
+    pub names: Vec<String>,
+    /// What a press on a harbour does. Nothing: they only tell their names.
+    pub pick: Vec<Message>,
+    /// The topic that is shown alone.
+    pub chosen: Option<usize>,
+    /// The words on a label.
+    pub text: Color,
 }
 
 /// What does not change while the window keeps its size.
@@ -43,7 +52,21 @@ pub struct ChartState {
     paper: canvas::Cache,
     ink: Cell<Option<Sheet>>,
     sea: RefCell<Option<(String, Size, Sea)>>,
+    /// Whose course is being drawn, and since when.
+    begun: Option<(String, Instant)>,
+    /// How much of it is there. Nothing: all of it.
+    drawn: Option<f32>,
+    share: Glide<f32>,
+    /// The harbour under the pointer, and how far it has grown.
+    over: Option<usize>,
+    swell: Glide<f32>,
 }
+
+/// How long the course is being drawn.
+const DRAWING: Duration = Duration::from_millis(1100);
+/// How large a harbour is, and how near the pointer has to come.
+const HARBOUR: f32 = 9.0;
+const REACH: f32 = 17.0;
 
 /// The same number for the same place, between 0 and 1.
 fn chance(seed: u32, x: i32, y: i32) -> f32 {
@@ -442,8 +465,137 @@ fn rose(frame: &mut Frame, middle: Point, ink: Sheet) {
     frame.stroke(&Path::line(middle, at(180.0, 20.0)), line(tone, 0.9));
 }
 
-impl<Message> canvas::Program<Message> for Chart {
+impl<Message> Chart<Message> {
+    /// Where the harbours are on a course with this last point: each at the end of its share of
+    /// the points.
+    fn places(&self, last: usize) -> Vec<usize> {
+        let whole = self.stops.iter().map(|s| s.0).sum::<u32>().max(1) as f32;
+        let mut sum = 0.0;
+        let place = |(weight, _): &(u32, bool)| {
+            sum += *weight as f32 / whole;
+            ((last as f32 * sum).round() as usize).min(last)
+        };
+        self.stops.iter().map(place).collect()
+    }
+
+    /// Draws up the sea, if this one is not there in this size yet.
+    fn ready(&self, state: &ChartState, size: Size) {
+        let mut kept = state.sea.borrow_mut();
+        let known = |(name, of, _): &(String, Size, Sea)| *name == self.name && *of == size;
+        if !kept.as_ref().is_some_and(known) {
+            *kept = Some((self.name.clone(), size, Sea::of(&self.name, size)));
+            state.paper.clear();
+        }
+    }
+
+    /// The harbour at this point of the chart.
+    fn near(&self, state: &ChartState, size: Size, at: Point) -> Option<usize> {
+        self.ready(state, size);
+        let sea = state.sea.borrow();
+        let course = &sea.as_ref()?.2.course;
+        let places = self.places(course.len().checked_sub(1)?).into_iter();
+        let far = places.map(|place| course[place].distance(at)).enumerate();
+        let (nearest, far) = far.min_by(|a, b| a.1.total_cmp(&b.1))?;
+        (far < REACH).then_some(nearest)
+    }
+
+    /// The name of a harbour, above it or below, but always on the chart.
+    fn label(&self, frame: &mut Frame, name: &str, at: Point, t: f32) {
+        let size = 13.0;
+        let measured = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
+            iced::advanced::Text {
+                content: name,
+                bounds: Size::INFINITE,
+                size: size.into(),
+                line_height: iced::widget::text::LineHeight::default(),
+                font: theme::STRONG,
+                align_x: iced::advanced::text::Alignment::Left,
+                align_y: iced::alignment::Vertical::Top,
+                shaping: iced::widget::text::Shaping::Advanced,
+                wrapping: iced::widget::text::Wrapping::None,
+            },
+        );
+        let field = Size::new(measured.min_bounds().width + 20.0, 28.0);
+        let whole = frame.size();
+        let edge = EDGE + 4.0;
+        let right = (whole.width - field.width - edge).max(edge);
+        let x = (at.x - field.width / 2.0).clamp(edge, right);
+        let above = at.y - field.height - 18.0;
+        let (y, way) = if above > edge {
+            (above, 1.0)
+        } else {
+            (at.y + 18.0, -1.0)
+        };
+        let corner = Point::new(x, y + 5.0 * (1.0 - t) * way);
+        let back = Path::rounded_rectangle(corner, field, 6.0.into());
+        frame.fill(&back, self.ink.paper.scale_alpha(t));
+        frame.stroke(&back, line(self.ink.course.scale_alpha(t), 1.2));
+        let middle = corner + Vector::new(field.width / 2.0, field.height / 2.0);
+        frame.fill_text(Text {
+            font: theme::STRONG,
+            ..words(name.to_owned(), middle, size, self.text.scale_alpha(t))
+        });
+    }
+}
+
+impl<Message: Clone> canvas::Program<Message> for Chart<Message> {
     type State = ChartState;
+
+    fn update(
+        &self,
+        state: &mut ChartState,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        if let Some(at) = frame(event) {
+            let known = |(name, _): &(String, Instant)| *name == self.name;
+            if !state.begun.as_ref().is_some_and(known) {
+                state.begun = Some((self.name.clone(), at));
+                state.share = Glide::default();
+                state.over = None;
+            }
+            let since = state.begun.as_ref().map_or(at, |(_, since)| *since);
+            let t = at.saturating_duration_since(since).as_secs_f32() / DRAWING.as_secs_f32();
+            state.drawn = (t < 1.0 && !still()).then(|| ease(t));
+            let sails = state.share.step(self.share, at, DRAWING);
+            let aim = if state.over.is_some() { 1.0 } else { 0.0 };
+            let swells = state.swell.step(aim, at, QUICK);
+            let moves = state.drawn.is_some() || sails || swells;
+            return moves.then(canvas::Action::request_redraw);
+        }
+        let over = cursor
+            .position_in(bounds)
+            .and_then(|at| self.near(state, bounds.size(), at));
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) && let Some(pick) = over.and_then(|i| self.pick.get(i))
+        {
+            return Some(canvas::Action::publish(pick.clone()).and_capture());
+        }
+        if over != state.over {
+            state.over = over;
+            // From one to the next it grows anew.
+            state.swell = Glide::default();
+            state.swell.step(0.0, Instant::now(), QUICK);
+            return Some(canvas::Action::request_redraw());
+        }
+        None
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &ChartState,
+        _: Rectangle,
+        _: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.over.is_some() && !self.pick.is_empty() {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::default()
+        }
+    }
 
     fn draw(
         &self,
@@ -457,12 +609,8 @@ impl<Message> canvas::Program<Message> for Chart {
         if size.width < 60.0 || size.height < 60.0 {
             return Vec::new();
         }
-        let mut kept = state.sea.borrow_mut();
-        let known = |(name, of, _): &(String, Size, Sea)| *name == self.name && *of == size;
-        if !kept.as_ref().is_some_and(known) {
-            *kept = Some((self.name.clone(), size, Sea::of(&self.name, size)));
-            state.paper.clear();
-        }
+        self.ready(state, size);
+        let kept = state.sea.borrow();
         if state.ink.replace(Some(self.ink)) != Some(self.ink) {
             state.paper.clear();
         }
@@ -491,7 +639,9 @@ impl<Message> canvas::Program<Message> for Chart {
         if course.is_empty() {
             return vec![paper];
         }
-        let (here, seen) = (upto(self.share * self.t), upto(self.t));
+        let drawn = state.drawn.unwrap_or(1.0);
+        let share = state.share.get(self.share);
+        let (here, seen) = (upto(share * drawn), upto(drawn));
         if seen > here {
             let dashes = Stroke {
                 line_dash: LineDash {
@@ -506,17 +656,23 @@ impl<Message> canvas::Program<Message> for Chart {
             frame.stroke(&way(0, here), line(self.ink.course, 2.6));
         }
         // A harbour for each topic, at the end of its share of the points.
-        let whole = self.stops.iter().map(|s| s.0).sum::<u32>().max(1) as f32;
-        let mut sum = 0.0;
-        for (i, (weight, done)) in self.stops.iter().enumerate() {
-            sum += *weight as f32 / whole;
-            let place = upto(sum);
+        let swell = state.swell.get(0.0);
+        for (i, place) in self.places(last).into_iter().enumerate() {
             if place > seen {
                 break;
             }
             let at = course[place];
-            let ring = Path::circle(at, 9.0);
-            let (back, text) = if *done {
+            let grown = if state.over == Some(i) { swell } else { 0.0 };
+            let ring = Path::circle(at, HARBOUR + 2.5 * grown);
+            let chosen = self.chosen == Some(i);
+            if chosen || grown > 0.0 {
+                let tone = self
+                    .ink
+                    .course
+                    .scale_alpha(if chosen { 0.9 } else { 0.5 * grown });
+                frame.stroke(&Path::circle(at, HARBOUR + 5.5), line(tone, 1.6));
+            }
+            let (back, text) = if self.stops[i].1 || chosen {
                 (self.ink.course, self.ink.paper)
             } else {
                 (self.ink.paper, self.ink.course)
@@ -532,6 +688,11 @@ impl<Message> canvas::Program<Message> for Chart {
         let ship = course[here];
         frame.fill(&Path::circle(ship, 5.0), self.ink.course);
         frame.stroke(&Path::circle(ship, 8.5), line(self.ink.course, 1.2));
+        if let Some(i) = state.over
+            && let (Some(name), Some(place)) = (self.names.get(i), self.places(last).get(i))
+        {
+            self.label(&mut frame, name, course[*place], swell);
+        }
         vec![paper, frame.into_geometry()]
     }
 }

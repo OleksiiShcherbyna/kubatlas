@@ -12,9 +12,9 @@ use crate::chart::Chart;
 use crate::code::Step;
 use crate::icon::{Icon, icon};
 use crate::logo::Logo;
-use crate::smooth::{self, Mark, Ring, arrive, choice};
+use crate::smooth::{self, Mark, Ring, arrive, choice, rise, shaded};
 use crate::theme::{
-    self, BODY, CARD, Colors, GAP, Hue, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE,
+    self, BODY, CARD, Colors, GAP, Hue, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, Toward, WIDE,
 };
 
 /// The strip at the top by which the window is moved. The buttons of the window lie on it.
@@ -306,7 +306,9 @@ fn code_line<'a>(c: Colors, line: &'a [(crate::code::Kind, String)]) -> View<'a>
 
 impl App {
     pub fn colors(&self) -> Colors {
-        theme::colors(self.dark)
+        let (now, before) = (theme::colors(self.dark), theme::colors(!self.dark));
+        let t = self.turning();
+        if t < 1.0 { before.toward(now, t) } else { now }
     }
 
     /// From 0 to 1 while a page is coming.
@@ -335,12 +337,24 @@ impl App {
             let done = !tasks.is_empty() && tasks.iter().all(|t| self.progress.solved(&t.id));
             (d.weight, done)
         });
+        let names = exam.domains.iter().map(|d| d.title(self.language).into());
+        // On the page of the tasks a harbour that is pressed shows its topic alone, and once more
+        // all of them.
+        let pick = exam.domains.iter().map(|d| {
+            let alone = self.part.as_ref() == Some(&d.id);
+            Message::Part((!alone).then(|| d.id.clone()))
+        });
+        let here = |d: &kubatlas_content::Domain| self.part.as_ref() == Some(&d.id);
+        let tasks = self.page == Page::Practice;
         canvas(Chart {
             name: exam.id.clone(),
             ink: self.colors().chart,
             stops: stops.collect(),
             share: solved as f32 / all.max(1) as f32,
-            t: self.arrived(),
+            names: names.collect(),
+            pick: if tasks { pick.collect() } else { Vec::new() },
+            chosen: exam.domains.iter().position(here).filter(|_| tasks),
+            text: self.colors().text,
         })
         .width(Fill)
         .height(Fill)
@@ -406,15 +420,17 @@ impl App {
         }
         let window = container(all.push(sheet)).style(theme::plain(c.side));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking));
-        if asking && self.page == Page::Exam {
-            stack![window, self.finish_question()].into()
+        let above = if asking && self.page == Page::Exam {
+            Some(self.finish_question())
         } else if self.lab_card {
-            stack![window, self.lab_card()].into()
+            Some(self.lab_card())
         } else if self.languages {
-            stack![window, self.language_list()].into()
+            Some(self.language_list())
         } else {
-            window.into()
-        }
+            None
+        };
+        // Always a stack: the window under a card stays the same, and nothing in it comes anew.
+        stack![window].push(above).into()
     }
 
     /// The pages, and below them everything that can be learned.
@@ -591,7 +607,8 @@ impl App {
 
     /// Where a small card opens: over the foot of the pages, or under the bar of an exam.
     fn beside<'a>(&self, card: impl Into<View<'a>>, away: Message) -> View<'a> {
-        let place = container(opaque(card.into())).width(Fill).height(Fill);
+        let card = rise(self.colors().ground, 0, opaque(card.into())).at_once();
+        let place = container(card.radius(CARD)).width(Fill).height(Fill);
         let place = if self.sitting_now() {
             place
                 .padding(padding::top(BAR).right(GAP))
@@ -794,7 +811,7 @@ impl App {
                 .padding([GAP, ROOM])
                 .width(Fill)
                 .style(theme::field(c.code.back, theme::RADIUS));
-            list = list.push(column![head, code].spacing(TIGHT));
+            list = list.push(rise(c.ground, 0, column![head, code].spacing(TIGHT)));
         }
         list.into()
     }
@@ -811,11 +828,9 @@ impl App {
             .padding(FAR_IN)
             .width(Shrink)
             .style(theme::afloat(self.colors()));
-        let shade = center(opaque(card)).style(|_| container::Style {
-            background: Some(Color::from_rgba8(10, 14, 30, 0.55).into()),
-            ..container::Style::default()
-        });
-        opaque(mouse_area(shade).on_press(away))
+        let card = rise(self.colors().ground, 0, opaque(card)).at_once();
+        let all = mouse_area(center(card.radius(CARD))).on_press(away);
+        opaque(shaded(Color::from_rgba8(10, 14, 30, 0.55), all))
     }
 }
 

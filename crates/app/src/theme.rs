@@ -17,7 +17,7 @@ const fn veil(v: u32, a: f32) -> Color {
 }
 
 /// One colour in its four strengths.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hue {
     /// The ground of a card or of what is chosen.
     pub wash: Color,
@@ -39,7 +39,7 @@ const fn hue(wash: u32, fill: u32, bar: u32, ink: u32) -> Hue {
 }
 
 /// The colours of code.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Code {
     pub back: Color,
     pub plain: Color,
@@ -53,7 +53,7 @@ pub struct Code {
 }
 
 /// The colours of one theme.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     /// Behind everything.
     pub ground: Color,
@@ -237,6 +237,38 @@ pub fn mix(from: Color, to: Color, t: f32) -> Color {
         a: part(from.a, to.a),
     }
 }
+
+/// A part of the way from one theme to the other.
+pub trait Toward: Copy {
+    fn toward(self, to: Self, t: f32) -> Self;
+}
+
+impl Toward for Color {
+    fn toward(self, to: Self, t: f32) -> Self {
+        mix(self, to, t)
+    }
+}
+
+impl Toward for [Hue; 3] {
+    fn toward(self, to: Self, t: f32) -> Self {
+        std::array::from_fn(|i| self[i].toward(to[i], t))
+    }
+}
+
+macro_rules! toward {
+    ($of:ident: $($part:ident)*) => {
+        impl Toward for $of {
+            fn toward(self, to: Self, t: f32) -> Self {
+                Self { $($part: self.$part.toward(to.$part, t)),* }
+            }
+        }
+    };
+}
+
+toward!(Hue: wash fill bar ink);
+toward!(Code: back plain command word flag text value note sign);
+toward!(Sheet: paper land shallow water deep coast course);
+toward!(Colors: ground side raised hover line mark text soft faint shadow on_accent hue accent good warn bad signs chart code);
 
 pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }

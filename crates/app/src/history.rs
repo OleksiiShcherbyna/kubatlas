@@ -22,12 +22,13 @@ impl App {
         };
         let solved = progress.tasks.values().filter(|t| t.best >= 100).count();
         let best = progress.exams.iter().map(|e| e.percent).max();
-        let best = best.map_or("0%".into(), |p| format!("{p}%"));
-        let taken = progress.exams.len().to_string();
+        let best = best.unwrap_or(0);
+        let up = |number: usize| (number as f32 * self.counted()).round();
+        let taken = progress.exams.len();
         let numbers = row![
-            tile(solved.to_string(), w.tasks_solved),
-            tile(taken, w.exams_taken),
-            tile(best, w.best),
+            tile(up(solved).to_string(), w.tasks_solved),
+            tile(up(taken).to_string(), w.exams_taken),
+            tile(format!("{}%", up(best as usize)), w.best),
         ]
         .spacing(ROOM);
 

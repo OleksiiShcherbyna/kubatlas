@@ -143,6 +143,15 @@ pub enum Stage {
     Checking,
 }
 
+/// How long day takes to turn into night, and a number to count up.
+const TURN: Duration = Duration::from_millis(280);
+const COUNT: Duration = Duration::from_millis(800);
+
+fn part_of(since: Instant, now: Instant, whole: Duration) -> f32 {
+    let gone = now.saturating_duration_since(since).as_secs_f32();
+    (gone / whole.as_secs_f32()).min(1.0)
+}
+
 /// Text in which code and the signs beside it are told apart. A word of Latin letters and signs
 /// alone is drawn in one font, so without this the full stop after code would look like code. The
 /// character between them is not seen and does not let the line break.
@@ -367,6 +376,10 @@ pub struct App {
     pub way: Vector,
     /// Not the page comes, only a part of it.
     pub within: bool,
+    /// Since when the numbers of a page count up.
+    counting: Instant,
+    /// When day turned into night, or the other way.
+    turned: Option<Instant>,
     pub filter: Filter,
     /// The part of the exam that is shown alone.
     pub part: Option<String>,
@@ -634,6 +647,8 @@ impl App {
                 .go(true, now),
             way: BELOW,
             within: false,
+            counting: now,
+            turned: None,
             filter: Filter::All,
             part: None,
             tips: Vec::new(),
@@ -717,6 +732,7 @@ impl App {
         let now = Instant::now();
         self.way = way;
         self.within = false;
+        self.counting = now;
         self.frame = now;
         self.arrival = Animation::new(self.progress.settings.calm)
             .duration(Duration::from_millis(280))
@@ -730,6 +746,30 @@ impl App {
         self.within = true;
     }
 
+    /// How far day has turned into night, or the other way: from 0 to 1.
+    pub fn turning(&self) -> f32 {
+        self.turned
+            .map_or(1.0, |since| part_of(since, self.frame, TURN))
+    }
+
+    /// How far the numbers of a page have counted up, from 0 to 1.
+    pub fn counted(&self) -> f32 {
+        if self.progress.settings.calm {
+            return 1.0;
+        }
+        crate::smooth::ease(part_of(self.counting, self.frame, COUNT))
+    }
+
+    /// Whether a page is seen whose numbers have not come to their end.
+    fn counts(&self) -> bool {
+        let numbers = match self.page {
+            Page::Progress | Page::Exam => true,
+            Page::Task => self.work.as_ref().is_some_and(|w| w.tab == Tab::Result),
+            _ => false,
+        };
+        numbers && self.counted() < 1.0
+    }
+
     fn go(&mut self, page: Page) {
         if self.page != page {
             let way = sideways(page.place().cmp(&self.page.place()));
@@ -741,7 +781,7 @@ impl App {
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = Vec::new();
         // Frames are asked for only while something moves.
-        if self.arrival.is_animating(self.frame) {
+        if self.arrival.is_animating(self.frame) || self.counts() || self.turning() < 1.0 {
             all.push(iced::window::frames().map(Message::Frame));
         }
         if self
@@ -889,6 +929,10 @@ impl App {
                 self.save();
             }
             Message::Theme(dark) => {
+                if self.dark != dark && !self.progress.settings.calm {
+                    self.frame = Instant::now();
+                    self.turned = Some(self.frame);
+                }
                 self.dark = dark;
                 self.progress.settings.light = !self.dark;
                 self.save();

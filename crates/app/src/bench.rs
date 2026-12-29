@@ -250,7 +250,8 @@ impl App {
         for (i, hint) in work.reading.hints.iter().take(work.hints).enumerate() {
             let number = strong((i + 1).to_string(), BODY + 1.0).color(c.chart.course);
             let line = row![number.width(14), container(self.prose(hint)).width(Fill)];
-            list = list.push(line.spacing(GAP)).push(rule(c));
+            let line = column![line.spacing(GAP), rule(c)].spacing(GAP);
+            list = list.push(smooth::rise(c.ground, 1, line).at_once());
         }
         if all == 0 {
             list = list.push(text(w.no_hints).size(BODY).color(c.soft));
@@ -336,7 +337,8 @@ impl App {
             };
             words = words.push(small(why, c.soft));
         }
-        let percent = loud(format!("{:.0}%", share * 100.0), 38.0).color(tone.ink);
+        let counted = if checking { 1.0 } else { self.counted() };
+        let percent = loud(format!("{:.0}%", share * counted * 100.0), 38.0).color(tone.ink);
         let head = column![
             row![percent, words].spacing(ROOM).align_y(Center),
             meter(share, c.line, tone.bar, 4.0),
@@ -384,13 +386,12 @@ impl App {
                 }
                 _ => {}
             }
-            list = list.push(
-                row![
-                    container(mark).center_x(22).height(22).align_y(Center),
-                    said
-                ]
-                .spacing(GAP),
-            );
+            let line = row![
+                container(mark).center_x(22).height(22).align_y(Center),
+                said
+            ]
+            .spacing(GAP);
+            list = list.push(smooth::rise(c.ground, 2, line));
         }
         list.into()
     }

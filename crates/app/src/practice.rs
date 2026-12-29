@@ -310,10 +310,10 @@ impl App {
             .on_press(Message::Part(Some(domain.id.clone())));
         let mut rows = column![];
         for (i, task) in tasks.into_iter().enumerate() {
-            if i > 0 {
-                rows = rows.push(rule(c));
-            }
-            rows = rows.push(self.task_row(task, next == Some(&task.id)));
+            let line = (i > 0).then(|| rule(c));
+            let row = self.task_row(task, next == Some(&task.id));
+            let row = column![].push(line).push(row);
+            rows = rows.push(smooth::rise(c.ground, 0, row));
         }
         Some(column![head, rows].spacing(TIGHT).into())
     }

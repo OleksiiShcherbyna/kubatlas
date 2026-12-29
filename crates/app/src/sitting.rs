@@ -292,7 +292,7 @@ impl App {
             (w.failed, c.signs[1])
         };
         let share = score.percent as f32 / 100.0;
-        let shown = share * self.arrived() * 100.0;
+        let shown = share * self.counted() * 100.0;
         let number = loud(format!("{shown:.0}%"), 64.0).line_height(1.1);
         let mark = self.curriculum.exam(&sitting.exam);
         let mark = mark.map_or(String::new(), |e| format!("{}: {}%", w.needed, e.passing));

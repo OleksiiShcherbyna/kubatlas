@@ -18,7 +18,7 @@ use crate::icon::Play;
 use crate::theme::{self, Colors, Look, Paint};
 
 /// How long a colour or a mark is on its way.
-const QUICK: Duration = Duration::from_millis(170);
+pub const QUICK: Duration = Duration::from_millis(170);
 /// How long a bar grows.
 const CALM: Duration = Duration::from_millis(550);
 
@@ -34,7 +34,7 @@ pub fn still() -> bool {
 }
 
 /// Fast at first and soft at the end.
-fn ease(t: f32) -> f32 {
+pub fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
@@ -98,7 +98,7 @@ impl Between for Rectangle {
 
 /// A value on its way to another one.
 #[derive(Debug, Clone, Copy)]
-struct Glide<T> {
+pub struct Glide<T> {
     way: Option<(T, T, Instant)>,
     now: Option<T>,
 }
@@ -114,7 +114,7 @@ impl<T> Default for Glide<T> {
 
 impl<T: Between> Glide<T> {
     /// Heads for `to`. Says whether another frame is needed. The very first value is simply there.
-    fn step(&mut self, to: T, at: Instant, time: Duration) -> bool {
+    pub fn step(&mut self, to: T, at: Instant, time: Duration) -> bool {
         let here = *self.now.get_or_insert(to);
         let aim = self.way.map_or(here, |(_, aim, _)| aim);
         if aim != to {
@@ -136,7 +136,7 @@ impl<T: Between> Glide<T> {
         self.way.is_some()
     }
 
-    fn get(&self, or: T) -> T {
+    pub fn get(&self, or: T) -> T {
         self.now.unwrap_or(or)
     }
 }
@@ -181,6 +181,7 @@ struct PressState {
     down: bool,
     over: bool,
     paint: Glide<Paint>,
+    colors: Option<Colors>,
 }
 
 pub fn press<'a, Message>(
@@ -351,6 +352,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
         }
         if let Some(at) = frame(event) {
             let paint = self.paint(state);
+            // While day turns into night everything keeps step with the page.
+            if state.colors.replace(self.colors) != Some(self.colors) {
+                state.paint = Glide::default();
+            }
             if state.paint.step(paint, at, QUICK) {
                 shell.request_redraw();
             }
@@ -392,6 +397,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
             },
             ..renderer::Quad::default()
         };
+        // What stands above the page gives way under the finger.
+        let raised = matches!(self.look, Look::Primary | Look::Plain);
+        let give = if state.down && raised { 1.0 } else { 0.0 };
+        renderer.start_transformation(iced::Transformation::translate(0.0, give));
         if paint.back.a > 0.0 || paint.edge.a > 0.0 {
             renderer.fill_quad(quad, Background::Color(paint.back));
         }
@@ -410,6 +419,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Press<'_, Message> {
                 viewport,
             );
         }
+        renderer.end_transformation();
     }
 
     fn mouse_interaction(
@@ -878,6 +888,246 @@ impl<Message> canvas::Program<Message> for Columns {
         let line = canvas::Path::line(Point::new(0.0, y), Point::new(bounds.width, y));
         drawing.stroke(&line, dashes);
         vec![drawing.into_geometry()]
+    }
+}
+
+/// How long something new is on its way to its place, and how far it comes.
+const RISING: Duration = Duration::from_millis(320);
+const RISE: f32 = 10.0;
+
+/// Something new that comes out of the ground and up into its place. On one page what stands
+/// higher comes first. The layout is the last one from the beginning, so nothing jumps, and it can
+/// be pressed at once.
+pub struct Rise<'a, Message> {
+    content: Element<'a, Message>,
+    ground: Color,
+    radius: f32,
+    /// Another number: something else has come to the same place.
+    key: u64,
+    in_turn: bool,
+    /// A shade behind it all grows darker, and nothing moves.
+    shade: bool,
+}
+
+#[derive(Default)]
+struct RiseState {
+    key: u64,
+    /// When it sets off. Nothing: no frame has been seen yet.
+    start: Option<Instant>,
+    /// From 0 to 1. Nothing: it is there.
+    t: Option<f32>,
+}
+
+/// `ground` is what lies behind it.
+pub fn rise<'a, Message>(
+    ground: Color,
+    key: u64,
+    content: impl Into<Element<'a, Message>>,
+) -> Rise<'a, Message> {
+    Rise {
+        content: content.into(),
+        ground,
+        radius: 0.0,
+        key,
+        in_turn: true,
+        shade: false,
+    }
+}
+
+/// A shade over everything, with something on it that has come before all else.
+pub fn shaded<'a, Message>(
+    shade: Color,
+    content: impl Into<Element<'a, Message>>,
+) -> Rise<'a, Message> {
+    Rise {
+        shade: true,
+        ..rise(shade, 0, content).at_once()
+    }
+}
+
+impl<Message> Rise<'_, Message> {
+    /// It waits for nothing that stands above it.
+    pub fn at_once(mut self) -> Self {
+        self.in_turn = false;
+        self
+    }
+
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = radius;
+        self
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Rise<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<RiseState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(RiseState {
+            key: self.key,
+            ..RiseState::default()
+        })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<RiseState>();
+        if state.key != self.key {
+            *state = RiseState {
+                key: self.key,
+                ..RiseState::default()
+            };
+        }
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let content = self.content.as_widget_mut();
+        content.layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let content = self.content.as_widget_mut();
+        content.operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(at) = frame(event) {
+            let state = tree.state.downcast_mut::<RiseState>();
+            let bounds = layout.bounds();
+            let start = *state.start.get_or_insert_with(|| {
+                let deep = (bounds.y - viewport.y) / viewport.height.max(1.0);
+                // What is out of sight is simply there when somebody scrolls to it.
+                if still() || deep > 1.0 {
+                    return at.checked_sub(RISING).unwrap_or(at);
+                }
+                let wait = if self.in_turn { deep.max(0.0) } else { 0.0 };
+                at + RISING.mul_f32(wait * 0.6)
+            });
+            let gone = at.saturating_duration_since(start).as_secs_f32();
+            let t = gone / RISING.as_secs_f32();
+            if t < 1.0 && !still() {
+                state.t = Some(ease(t));
+                shell.request_redraw();
+            } else {
+                state.t = None;
+            }
+        }
+        let content = self.content.as_widget_mut();
+        content.update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let content = self.content.as_widget();
+        let inside = &tree.children[0];
+        let t = tree.state.downcast_ref::<RiseState>().t;
+        let bounds = layout.bounds();
+        if self.shade {
+            let tone = self.ground.scale_alpha(t.unwrap_or(1.0));
+            fill(renderer, bounds, tone, Border::default());
+        }
+        let (Some(t), false) = (t, self.shade) else {
+            content.draw(inside, renderer, theme, style, layout, cursor, viewport);
+            return;
+        };
+        // A layer is not cut by the one around it.
+        let around = bounds.expand(RISE).intersection(viewport);
+        let (Some(around), true) = (around, t > 0.0) else {
+            return;
+        };
+        let way = Vector::new(0.0, RISE * (1.0 - t));
+        renderer.with_layer(around, |renderer| {
+            renderer.with_translation(way, |renderer| {
+                content.draw(inside, renderer, theme, style, layout, cursor, viewport);
+            });
+        });
+        renderer.with_layer(around, |renderer| {
+            let veil = self.ground.scale_alpha(1.0 - t);
+            fill(renderer, bounds + way, veil, border::rounded(self.radius));
+        });
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let content = self.content.as_widget();
+        content.mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let content = self.content.as_widget_mut();
+        content.overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+impl<'a, Message: 'a> From<Rise<'a, Message>> for Element<'a, Message> {
+    fn from(rise: Rise<'a, Message>) -> Self {
+        Self::new(rise)
     }
 }
 

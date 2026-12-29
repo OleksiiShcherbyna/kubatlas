@@ -559,6 +559,131 @@ fn a_page_at_rest_draws_nothing() {
     assert!(restless.is_empty(), "{restless:?}");
 }
 
+/// A harbour on the chart shows its topic alone, and pressed once more all of them.
+#[test]
+fn a_harbour_on_the_chart_can_be_pressed() {
+    let press = |app: &App| {
+        let size = Size::new(1400.0, 880.0);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        for y in (50..270).step_by(12) {
+            for x in (600..1360).step_by(12) {
+                ui.point_at(iced::Point::new(x as f32, y as f32));
+                let _ = ui.simulate(iced_test::simulator::click());
+            }
+        }
+        let parts = ui.into_messages().filter_map(|m| match m {
+            Message::Part(part) => Some(part),
+            _ => None,
+        });
+        parts.collect::<std::collections::BTreeSet<_>>()
+    };
+    let mut app = fresh();
+    let exam = app.current_exam().expect("an exam");
+    let all: Vec<String> = exam.domains.iter().map(|d| d.id.clone()).collect();
+    let seen = press(&app);
+    assert_eq!(seen.len(), all.len(), "{seen:?}");
+    drop(app.update(Message::Part(Some(all[1].clone()))));
+    let seen = press(&app);
+    assert!(seen.contains(&None) && !seen.contains(&Some(all[1].clone())));
+}
+
+/// Draws what moves, one frame after another, as the window does. `PICTURES` says where to.
+#[test]
+#[ignore = "writes pictures"]
+fn frames_of_what_moves() {
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, mouse, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    crate::load_font();
+    let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    let size = Size::new(1400.0, 880.0);
+    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let ready = Message::Prepared("cka-quiet-storefront".into(), Ok(()));
+    let shop = Message::Open("cka-quiet-storefront".into());
+    for (name, before, change, at) in [
+        (
+            "list",
+            vec![Message::Go(Page::Settings)],
+            Message::Go(Page::Practice),
+            None,
+        ),
+        (
+            "harbour",
+            vec![],
+            Message::Part(None),
+            Some(iced::Point::new(1088.0, 106.0)),
+        ),
+        ("night", vec![], Message::Theme(false), None),
+        ("card", vec![], Message::LabCard, None),
+        ("numbers", vec![], Message::Go(Page::Progress), None),
+        (
+            "steps",
+            vec![shop, ready, Message::Peek],
+            Message::Tab(Tab::Solution),
+            None,
+        ),
+    ] {
+        crate::smooth::keep_still(false);
+        let mut app = fresh();
+        app.lab_state = LabState::Running;
+        for id in ["cka-friday-release", "cka-auditor-on-a-visit"] {
+            app.progress.checked(id, 100, 1);
+        }
+        for message in before {
+            drop(app.update(message));
+        }
+        let cursor = at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
+        let mut cache = Cache::default();
+        let mut draw = |app: &App, now: Instant, shot: Option<u64>| {
+            let kept = std::mem::take(&mut cache);
+            let mut ui = UserInterface::build(app.view(), size, kept, &mut renderer);
+            let moved = cursor
+                .position()
+                .map(|position| Event::Mouse(mouse::Event::CursorMoved { position }));
+            let frame = Event::Window(window::Event::RedrawRequested(now));
+            let events: Vec<Event> = moved.into_iter().chain([frame]).collect();
+            let _ = ui.update(
+                &events,
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            let text_color = app.colors().text;
+            let style = iced::advanced::renderer::Style { text_color };
+            ui.draw(
+                &mut renderer,
+                &crate::theme::theme(app.dark),
+                &style,
+                cursor,
+            );
+            cache = ui.into_cache();
+            if let Some(ms) = shot {
+                let picture =
+                    renderer.screenshot(iced::Size::new(1400, 880), 1.0, app.colors().ground);
+                std::fs::write(format!("{out}/move-{name}-{ms:04}.rgba"), &picture).expect("write");
+            }
+        };
+        // It lies in the past: what changes sets the clock to now.
+        let start = Instant::now()
+            .checked_sub(Duration::from_secs(4))
+            .expect("a clock");
+        app.frame = start;
+        draw(&app, start, None);
+        app.frame = start + Duration::from_secs(3);
+        draw(&app, app.frame, None);
+        drop(app.update(change));
+        // The application sets its own clock when something changes.
+        let since = app.frame;
+        for ms in [0, 80, 160, 260, 420, 1200] {
+            let now = since + Duration::from_millis(ms);
+            app.frame = now;
+            draw(&app, now, Some(ms));
+        }
+    }
+}
+
 /// Every state of the window with something to press in it.
 fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
     let on = LabState::Running;
