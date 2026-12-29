@@ -5,6 +5,10 @@ for = ["go/tools/vet-and-format"]
 en = "Tools that find mistakes"
 uk = "Інструменти, що знаходять помилки"
 ru = "Инструменты, которые находят ошибки"
+docs = [
+    { label = "Command vet", url = "https://pkg.go.dev/cmd/vet" },
+    { label = "Command gofmt", url = "https://pkg.go.dev/cmd/gofmt" },
+]
 
 [[lesson.part]]
 en = "The compiler lets this through, but it prints nonsense: `%d` is for numbers, and a text comes. `go vet` knows such mistakes and names the file, the line and the place."
@@ -35,12 +39,100 @@ gofmt -l .
 prints = "messy.go"
 
 [[lesson]]
+id = "go-modules"
+domain = "tools"
+for = ["go/basics/modules-and-packages", "go/tools/vet-and-format"]
+en = "Modules and the shape of a project"
+uk = "Модулі та будова проєкту"
+ru = "Модули и устройство проекта"
+docs = [
+    { label = "Managing dependencies", url = "https://go.dev/doc/modules/managing-dependencies" },
+    { label = "Organizing a Go module", url = "https://go.dev/doc/modules/layout" },
+]
+
+[[lesson.part]]
+en = """
+`go get example.com/thing@v1.4.0` fetches a foreign module and notes it in `go.mod`. `go.sum` keeps the fingerprints: if somebody exchanges the content later, the build refuses. Both files belong into Git.
+
+Versions are promises: `v1.4.2` to `v1.5.0` breaks nothing, `v2` may, and therefore it has another name, `example.com/thing/v2`.
+
+- `go mod tidy` adds what is missing and removes what is not used.
+- `go list -m -u all` shows what is newer.
+- `govulncheck ./...` tells whether your code really calls something with a known hole.
+
+First ask whether the standard library can do it. Every foreign module is code you answer for."""
+uk = """
+`go get example.com/thing@v1.4.0` завантажує чужий модуль і записує його в `go.mod`. `go.sum` зберігає відбитки: якщо хтось згодом підмінить вміст, збірка відмовить. Обидва файли мають бути в Git.
+
+Версії це обіцянки: від `v1.4.2` до `v1.5.0` нічого не ламається, а `v2` може, тому в неї інше ім’я, `example.com/thing/v2`.
+
+- `go mod tidy` додає, чого бракує, і прибирає невживане.
+- `go list -m -u all` показує, що є новішого.
+- `govulncheck ./...` каже, чи ваш код справді викликає щось із відомою діркою.
+
+Спершу спитайте, чи не вміє цього стандартна бібліотека. Кожен чужий модуль це код, за який відповідаєте ви."""
+ru = """
+`go get example.com/thing@v1.4.0` скачивает чужой модуль и записывает его в `go.mod`. `go.sum` хранит отпечатки: если кто-то потом подменит содержимое, сборка откажет. Оба файла должны быть в Git.
+
+Версии это обещания: от `v1.4.2` до `v1.5.0` ничего не ломается, а `v2` может, поэтому у неё другое имя, `example.com/thing/v2`.
+
+- `go mod tidy` добавляет, чего не хватает, и убирает неиспользуемое.
+- `go list -m -u all` показывает, что есть нового.
+- `govulncheck ./...` говорит, действительно ли ваш код вызывает что-то с известной дырой.
+
+Сначала спросите, не умеет ли этого стандартная библиотека. Каждый чужой модуль это код, за который отвечаете вы."""
+
+[[lesson.part]]
+en = """
+There is no prescribed order for a project. Begin with one folder and one file, and divide when it hurts. This shape has proved itself:
+
+- `cmd/shop/main.go`: the program itself, as short as possible,
+- `internal/…`: everything others must not import. Go sees to that,
+- a package is named after what it **gives**: `price`, `store`, not `utils` or `models`.
+
+Here the compiler refuses the foreign module, as it should."""
+uk = """
+Приписаного порядку для проєкту немає. Почніть з однієї теки й одного файлу і діліть, коли заболить. Така будова себе виправдала:
+
+- `cmd/shop/main.go`: сама програма, якомога коротша,
+- `internal/…`: усе, чого іншим не можна імпортувати. Про це дбає Go,
+- пакет називають за тим, що він **дає**: `price`, `store`, а не `utils` чи `models`.
+
+Тут компілятор відмовляє чужому модулю, як і має бути."""
+ru = """
+Предписанного порядка для проекта нет. Начните с одной папки и одного файла и делите, когда заболит. Такое устройство себя оправдало:
+
+- `cmd/shop/main.go`: сама программа, как можно короче,
+- `internal/…`: всё, чего другим нельзя импортировать. Об этом заботится Go,
+- пакет называют по тому, что он **даёт**: `price`, `store`, а не `utils` или `models`.
+
+Здесь компилятор отказывает чужому модулю, как и должно быть."""
+run = '''
+mkdir -p cmd/shop internal/price
+printf 'package price\n\nfunc Of(cups int) int { return cups * 20 }\n' > internal/price/price.go
+printf 'package main\n\nimport (\n\t"fmt"\n\n\t"example.com/try/internal/price"\n)\n\nfunc main() { fmt.Println(price.Of(3)) }\n' > cmd/shop/main.go
+go run ./cmd/shop
+mkdir -p ../go-stranger && cd ../go-stranger && rm -f go.mod && go mod init example.com/stranger 2> /dev/null
+go mod edit -require example.com/try@v0.0.0 -replace example.com/try=../go-modules
+printf 'package main\n\nimport _ "example.com/try/internal/price"\n\nfunc main() {}\n' > main.go
+go build . 2>&1 | grep -o 'use of internal package.*not allowed'
+'''
+prints = '''
+60
+use of internal package example.com/try/internal/price not allowed
+'''
+
+[[lesson]]
 id = "go-builds"
 domain = "tools"
 for = ["go/tools/builds"]
 en = "Building for another machine"
 uk = "Збирання для іншої машини"
 ru = "Сборка для другой машины"
+docs = [
+    { label = "Compile and install the application", url = "https://go.dev/doc/tutorial/compile-install" },
+    { label = "Command go", url = "https://pkg.go.dev/cmd/go" },
+]
 
 [[lesson.part]]
 en = "`version` is a variable of the package, outside of any function. Its value can be replaced when the program is built, the code stays as it is."
@@ -99,6 +191,10 @@ for = ["go/tools/performance"]
 en = "Measuring before changing"
 uk = "Спершу виміряти, потім змінювати"
 ru = "Сначала измерить, потом менять"
+docs = [
+    { label = "More predictable benchmarking", url = "https://go.dev/blog/testing-b-loop" },
+    { label = "Benchmarks", url = "https://pkg.go.dev/testing#hdr-Benchmarks" },
+]
 
 [[lesson.part]]
 en = "Two functions with the same result. The second one tells `make` beforehand how much room it needs: length 0, room for `n`."
@@ -173,3 +269,673 @@ prints = '''
 PASS
 ok  	example.com/try	0.2s
 '''
+
+[[lesson]]
+id = "go-profiling"
+domain = "tools"
+for = ["go/tools/performance"]
+en = "Where does the time go? pprof"
+uk = "Куди дівається час? pprof"
+ru = "Куда уходит время? pprof"
+docs = [
+    { label = "Diagnostics", url = "https://go.dev/doc/diagnostics" },
+    { label = "Package net/http/pprof", url = "https://pkg.go.dev/net/http/pprof" },
+]
+
+[[lesson.part]]
+en = """
+People guess badly where a program is slow. So Go lets you look: a **profile** asks a hundred times a second what the program is doing right now. What is seen often is slow.
+
+The easiest way is out of a benchmark: `-cpuprofile` for the time, `-memprofile` for the memory. `go tool pprof -top` lists the functions, `-http=:` opens a picture in the browser, where wide means expensive.
+
+`flat` is the time in the function itself, `cum` also counts everything it calls."""
+uk = """
+Люди погано вгадують, де програма повільна. Тож Go дає подивитися: **профіль** сто разів на секунду питає, що програма робить саме зараз. Що видно часто, те повільне.
+
+Найпростіше це з бенчмарку: `-cpuprofile` для часу, `-memprofile` для пам’яті. `go tool pprof -top` перелічує функції, `-http=:` відкриває картинку в браузері, де широке означає дороге.
+
+`flat` це час у самій функції, `cum` рахує ще й усе, що вона викликає."""
+ru = """
+Люди плохо угадывают, где программа медленная. Поэтому Go даёт посмотреть: **профиль** сто раз в секунду спрашивает, что программа делает прямо сейчас. Что видно часто, то медленное.
+
+Проще всего это из бенчмарка: `-cpuprofile` для времени, `-memprofile` для памяти. `go tool pprof -top` перечисляет функции, `-http=:` открывает картинку в браузере, где широкое значит дорогое.
+
+`flat` это время в самой функции, `cum` считает ещё и всё, что она вызывает."""
+file = "clean_test.go"
+code = '''
+package clean
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func slow(words []string) (n int) {
+	for _, w := range words {
+		// Built anew for every single word.
+		if regexp.MustCompile(`^[a-z]+$`).MatchString(w) {
+			n++
+		}
+	}
+	return n
+}
+
+func quick(words []string) (n int) {
+	for _, w := range words {
+		if strings.Trim(w, "abcdefghijklmnopqrstuvwxyz") == "" {
+			n++
+		}
+	}
+	return n
+}
+
+func BenchmarkBoth(b *testing.B) {
+	words := strings.Fields(strings.Repeat("tea 42 cake ", 50))
+	for b.Loop() {
+		slow(words)
+		quick(words)
+	}
+}
+'''
+run = '''
+go test -bench . -benchtime 300ms -cpuprofile cpu.out > /dev/null
+go tool pprof -top cpu.out 2> /dev/null | grep -o 'try.slow' | sort -u
+'''
+prints = "try.slow"
+
+[[lesson.part]]
+en = """
+And a server that is slow only in production? `import _ "net/http/pprof"` adds the page `/debug/pprof/` to it. Open it only on a port nobody outside can reach. Then fetch thirty seconds of real life with `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`.
+
+- `/debug/pprof/heap` shows who holds the memory,
+- `/debug/pprof/goroutine` who waits and where. Leaks are found here,
+- `go tool trace` shows on a line of time when each goroutine ran.
+
+And stop when it is fast enough. Readable and a little slower is nearly always the better trade."""
+uk = """
+А сервер, повільний лише в роботі? `import _ "net/http/pprof"` додає йому сторінку `/debug/pprof/`. Відкривайте її лише на порту, до якого ззовні ніхто не дістанеться. Потім візьміть тридцять секунд справжнього життя через `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`.
+
+- `/debug/pprof/heap` показує, хто тримає пам’ять,
+- `/debug/pprof/goroutine` хто і де чекає. Витоки знаходять тут,
+- `go tool trace` показує на лінії часу, коли працювала кожна горутина.
+
+І спиніться, коли достатньо швидко. Читабельне й трохи повільніше майже завжди вигідніше."""
+ru = """
+А сервер, медленный только в работе? `import _ "net/http/pprof"` добавляет ему страницу `/debug/pprof/`. Открывайте её только на порту, до которого снаружи никто не дотянется. Потом возьмите тридцать секунд настоящей жизни через `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`.
+
+- `/debug/pprof/heap` показывает, кто держит память,
+- `/debug/pprof/goroutine` кто и где ждёт. Утечки находят здесь,
+- `go tool trace` показывает на линии времени, когда работала каждая горутина.
+
+И остановитесь, когда достаточно быстро. Читаемое и чуть медленнее почти всегда выгоднее."""
+
+[[lesson]]
+id = "go-inside"
+domain = "tools"
+for = ["go/tools/performance", "go/concurrency/goroutines"]
+en = "How Go works inside"
+uk = "Як Go працює всередині"
+ru = "Как Go работает внутри"
+docs = [
+    { label = "A guide to the Go garbage collector", url = "https://go.dev/doc/gc-guide" },
+    { label = "Why is my nil error value not equal to nil?", url = "https://go.dev/doc/faq#nil_error" },
+]
+
+[[lesson.part]]
+en = """
+Two places for values: the **stack** and the **heap**. The stack belongs to one call, it is tidied up by itself when the function ends, and costs next to nothing. The heap is for what lives longer, and there the garbage collector has to look.
+
+The compiler decides: if an address leaves the function, the value **escapes** to the heap. `go build -gcflags=-m` tells you about every one. That is no mistake, only worth knowing where it happens a million times."""
+uk = """
+Два місця для значень: **стек** і **купа**. Стек належить одному виклику, прибирається сам, коли функція закінчилась, і майже нічого не коштує. Купа для того, що живе довше, і там мусить дивитися збирач сміття.
+
+Вирішує компілятор: якщо адреса виходить із функції, значення **тікає** в купу. `go build -gcflags=-m` розповідає про кожне. Це не помилка, лише варто знати там, де стається мільйон разів."""
+ru = """
+Два места для значений: **стек** и **куча**. Стек принадлежит одному вызову, убирается сам, когда функция закончилась, и почти ничего не стоит. Куча для того, что живёт дольше, и там должен смотреть сборщик мусора.
+
+Решает компилятор: если адрес выходит из функции, значение **убегает** в кучу. `go build -gcflags=-m` рассказывает о каждом. Это не ошибка, лишь стоит знать там, где происходит миллион раз."""
+code = '''
+package main
+
+type Box struct{ size int }
+
+func stays() int {
+	b := Box{size: 3}
+	return b.size
+}
+func leaves() *Box {
+	b := Box{size: 3}
+	return &b
+}
+
+func main() {
+	println(stays() + leaves().size)
+}
+'''
+run = "go build -gcflags='-m -l' . 2>&1 | grep 'moved to heap'"
+prints = "./main.go:10:2: moved to heap: b"
+
+[[lesson.part]]
+en = """
+A goroutine begins with a stack of only 2 KB that grows when needed. So a hundred thousand of them are no problem, while a hundred thousand threads of the system would be.
+
+A **scheduler** inside the program spreads them over a few real threads, as many as there are processors, `GOMAXPROCS`. When a goroutine waits for the network, its thread at once takes another one. So you may write simple code that waits, and the machine still works.
+
+The **garbage collector** runs beside the program and stops it only for a fraction of a millisecond. `GOMEMLIMIT` tells it how much memory there is, set it a little below the limit of the container."""
+uk = """
+Горутина починає зі стеку лише на 2 КБ, який росте за потреби. Тому сто тисяч горутин не біда, а сто тисяч потоків системи були б нею.
+
+**Планувальник** усередині програми розкладає їх на кілька справжніх потоків, стільки, скільки процесорів, `GOMAXPROCS`. Коли горутина чекає на мережу, її потік одразу бере іншу. Тож ви можете писати простий код, що чекає, а машина все одно працює.
+
+**Збирач сміття** працює поруч із програмою і зупиняє її лише на частку мілісекунди. `GOMEMLIMIT` каже йому, скільки є пам’яті, задайте трохи нижче за межу контейнера."""
+ru = """
+Горутина начинает со стека всего в 2 КБ, который растёт при необходимости. Поэтому сто тысяч горутин не беда, а сто тысяч потоков системы были бы бедой.
+
+**Планировщик** внутри программы раскладывает их по нескольким настоящим потокам, столько, сколько процессоров, `GOMAXPROCS`. Когда горутина ждёт сеть, её поток сразу берёт другую. Так что вы можете писать простой код, который ждёт, а машина всё равно работает.
+
+**Сборщик мусора** работает рядом с программой и останавливает её лишь на долю миллисекунды. `GOMEMLIMIT` говорит ему, сколько есть памяти, задайте чуть ниже предела контейнера."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"sync"
+)
+
+func main() {
+	const many = 100_000
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	gate := make(chan struct{})
+	var ready, all sync.WaitGroup
+	ready.Add(many)
+	for range many {
+		all.Go(func() {
+			ready.Done()
+			<-gate
+		})
+	}
+	ready.Wait()
+	runtime.ReadMemStats(&after)
+	each := (after.Sys - before.Sys) / many
+	fmt.Println(many, "are waiting, a little each:", each < 6000)
+	close(gate)
+	all.Wait()
+}
+'''
+prints = "100000 are waiting, a little each: true"
+
+[[lesson.part]]
+en = """
+A slice is a small slip of three numbers: where it begins, its length, its room (`cap`). As long as there is room, `append` writes into the same place, otherwise it moves to one about twice as large. That is why two slices may suddenly share their values or suddenly not any more.
+
+An interface consists of two: which type, and where the value lies. It is `nil` only if **both** are missing. So a `nil` pointer in an `error` is not `nil`. Return a plain `nil` if all went well."""
+uk = """
+Зріз це малий папірець із трьох чисел: де починається, довжина, місце (`cap`). Поки місце є, `append` пише туди ж, інакше переїжджає на приблизно вдвічі більше. Тому два зрізи раптом можуть ділити свої значення, а раптом уже ні.
+
+Інтерфейс складається з двох: який тип і де лежить значення. Він `nil`, лише якщо бракує **обох**. Тож вказівник `nil` в `error` це не `nil`. Якщо все гаразд, повертайте простий `nil`."""
+ru = """
+Срез это маленькая бумажка из трёх чисел: где начинается, длина, место (`cap`). Пока место есть, `append` пишет туда же, иначе переезжает на примерно вдвое большее. Поэтому два среза вдруг могут делить свои значения, а вдруг уже нет.
+
+Интерфейс состоит из двух: какой тип и где лежит значение. Он `nil`, только если нет **обоих**. Так что указатель `nil` в `error` это не `nil`. Если всё хорошо, возвращайте простой `nil`."""
+code = '''
+package main
+
+import "fmt"
+
+type Trouble struct{}
+
+func (*Trouble) Error() string { return "trouble" }
+
+func check() error {
+	var t *Trouble
+	return t
+}
+
+func main() {
+	list := make([]int, 2, 10)
+	list[0], list[1] = 1, 2
+	a := append(list, 3)
+	b := append(list, 9)
+	fmt.Println(a, b)
+	fmt.Println("looks empty, but is not nil:", check() != nil)
+}
+'''
+prints = '''
+[1 2 9] [1 2 9]
+looks empty, but is not nil: true
+'''
+
+[[lesson]]
+id = "go-shipping"
+domain = "tools"
+for = ["go/tools/builds"]
+en = "From the code to the server"
+uk = "Від коду до сервера"
+ru = "От кода до сервера"
+docs = [
+    { label = "Vulnerability management", url = "https://go.dev/doc/security/vuln/" },
+    { label = "Security best practices", url = "https://go.dev/doc/security/best-practices" },
+]
+
+[[lesson.part]]
+en = """
+A Go program needs no Go on the server, not even Linux around it. So its image can be **empty** apart from the program: a few megabytes and nothing in it that could have a hole.
+
+- `CGO_ENABLED=0` makes it independent of the libraries of the system.
+- `-trimpath` leaves out the folders of your computer, `-ldflags "-s -w"` the tables for the debugger.
+- From `distroless/static` come the certificates for `https` and a user without rights. `scratch` has not even those."""
+uk = """
+Програмі на Go на сервері не потрібен Go, ба навіть Linux довкола. Тож її образ може бути **порожнім**, окрім самої програми: кілька мегабайтів, і нічого, в чому могла б бути дірка.
+
+- `CGO_ENABLED=0` робить її незалежною від бібліотек системи.
+- `-trimpath` прибирає теки вашого комп’ютера, `-ldflags "-s -w"` таблиці для налагоджувача.
+- З `distroless/static` приходять сертифікати для `https` і користувач без прав. У `scratch` немає навіть цього."""
+ru = """
+Программе на Go на сервере не нужен Go, да и Linux вокруг тоже. Поэтому её образ может быть **пустым**, кроме самой программы: несколько мегабайт, и ничего, в чём могла бы быть дыра.
+
+- `CGO_ENABLED=0` делает её независимой от библиотек системы.
+- `-trimpath` убирает папки вашего компьютера, `-ldflags "-s -w"` таблицы для отладчика.
+- Из `distroless/static` приходят сертификаты для `https` и пользователь без прав. В `scratch` нет даже этого."""
+file = "Dockerfile"
+code = '''
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum* ./
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH VERSION=dev
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /shop ./cmd/shop
+
+FROM gcr.io/distroless/static:nonroot
+COPY --from=build /shop /shop
+EXPOSE 8080
+ENTRYPOINT ["/shop"]
+'''
+
+[[lesson.part]]
+en = """
+Before that a robot checks what people forget. These five lines stand in every serious project, and each finds something else:
+
+- `gofmt -l .` must list nothing,
+- `go vet ./...` finds suspicious places,
+- `go test -race ./...` the tests, and races along with them,
+- `staticcheck ./...` or `golangci-lint run` hundreds of further rules,
+- `govulncheck ./...` known holes your code really gets near."""
+uk = """
+Перед тим робот перевіряє те, що забувають люди. Ці п’ять рядків є в кожному серйозному проєкті, і кожен знаходить своє:
+
+- `gofmt -l .` не має нічого перелічити,
+- `go vet ./...` знаходить підозрілі місця,
+- `go test -race ./...` тести, а разом із ними гонки,
+- `staticcheck ./...` або `golangci-lint run` сотні інших правил,
+- `govulncheck ./...` відомі дірки, до яких ваш код справді доходить."""
+ru = """
+Перед этим робот проверяет то, что забывают люди. Эти пять строк есть в каждом серьёзном проекте, и каждая находит своё:
+
+- `gofmt -l .` не должен ничего перечислить,
+- `go vet ./...` находит подозрительные места,
+- `go test -race ./...` тесты, а вместе с ними гонки,
+- `staticcheck ./...` или `golangci-lint run` сотни других правил,
+- `govulncheck ./...` известные дыры, до которых ваш код действительно доходит."""
+file = ".github/workflows/check.yml"
+code = '''
+name: check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+'''
+
+[[lesson.part]]
+en = """
+Settings come from outside, as variables: the port, the address of the database, the level of the log. Read them **once** at the start, check them, and stop at once with a clear sentence if something is missing. `cmp.Or` takes the first value that is not empty, handy for the usual one."""
+uk = """
+Налаштування приходять ззовні, як змінні: порт, адреса бази, рівень журналу. Прочитайте їх **один раз** на старті, перевірте й одразу зупиніться з ясним реченням, якщо чогось бракує. `cmp.Or` бере перше непорожнє значення, це зручно для звичного."""
+ru = """
+Настройки приходят снаружи, как переменные: порт, адрес базы, уровень журнала. Прочитайте их **один раз** на старте, проверьте и сразу остановитесь с ясным предложением, если чего-то не хватает. `cmp.Or` берёт первое непустое значение, это удобно для обычного."""
+code = '''
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+)
+
+type Config struct{ Port, DB string }
+
+func load(get func(string) string) (Config, error) {
+	c := Config{Port: cmp.Or(get("SHOP_PORT"), "8080"), DB: get("SHOP_DB")}
+	if c.DB == "" {
+		return c, errors.New("SHOP_DB is not set: say where the database lies")
+	}
+	return c, nil
+}
+
+func main() {
+	c, err := load(os.Getenv)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	fmt.Printf("port %s, database %s\n", c.Port, c.DB)
+}
+'''
+run = '''
+go run . 2>&1 | head -1
+SHOP_DB=shop.db go run .
+'''
+prints = '''
+SHOP_DB is not set: say where the database lies
+port 8080, database shop.db
+'''
+
+[[lesson]]
+id = "go-project"
+domain = "tools"
+for = ["go/web/http", "go/web/json", "go/errors/table-tests"]
+en = "Everything together: short links"
+uk = "Усе разом: короткі посилання"
+ru = "Всё вместе: короткие ссылки"
+docs = [
+    { label = "Writing web applications", url = "https://go.dev/doc/articles/wiki/" },
+    { label = "Organizing a Go module", url = "https://go.dev/doc/modules/layout" },
+]
+
+[[lesson.part]]
+en = """
+Now a whole service, as you would write it at work: it takes a long address, gives a short one, and leads whoever opens the short one to the long one.
+
+We begin with the heart, a package without any web in it. It knows only links: checks them, gives names, remembers. The lock lies beside what it protects, errors have names, and the zero value is ready for use."""
+uk = """
+Тепер цілий сервіс, яким ви писали б його на роботі: він бере довгу адресу, дає коротку, а того, хто відкриє коротку, веде до довгої.
+
+Починаємо із серця, пакета без жодного вебу. Він знає лише посилання: перевіряє їх, дає імена, пам’ятає. Замок лежить поруч із тим, що захищає, помилки мають імена, а нульове значення готове до роботи."""
+ru = """
+Теперь целый сервис, каким вы писали бы его на работе: он берёт длинный адрес, даёт короткий, а того, кто откроет короткий, ведёт к длинному.
+
+Начинаем с сердца, пакета без всякого веба. Он знает только ссылки: проверяет их, даёт имена, помнит. Замок лежит рядом с тем, что защищает, у ошибок есть имена, а нулевое значение готово к работе."""
+file = "internal/link/link.go"
+code = '''
+// Package link keeps short names for long addresses.
+package link
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"sync"
+)
+
+var (
+	ErrAddress = errors.New("this is no address")
+	ErrUnknown = errors.New("nobody knows this link")
+)
+
+// Book holds the links. Its zero value is ready for use, also by many at once.
+type Book struct {
+	mu   sync.RWMutex
+	next int
+	long map[string]string
+}
+
+// Add notes an address and returns its short name.
+func (b *Book) Add(long string) (string, error) {
+	u, err := url.Parse(long)
+	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+		return "", fmt.Errorf("%q: %w", long, ErrAddress)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.long == nil {
+		b.long = map[string]string{}
+	}
+	b.next++
+	short := fmt.Sprintf("%x", 4095+b.next)
+	b.long[short] = long
+	return short, nil
+}
+
+// Find returns the address behind a short name.
+func (b *Book) Find(short string) (string, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	long, ok := b.long[short]
+	if !ok {
+		return "", fmt.Errorf("%q: %w", short, ErrUnknown)
+	}
+	return long, nil
+}
+'''
+run = "go vet ./..."
+prints = ""
+
+[[lesson.part]]
+en = """
+Then the test, before anything else is built on it. The table has the good cases and above all the bad ones: no address at all, one without a host, and `javascript:`, with which somebody could do harm."""
+uk = """
+Потім тест, перш ніж будувати на цьому щось іще. У таблиці добрі випадки й передусім погані: зовсім не адреса, адреса без вузла і `javascript:`, яким хтось міг би нашкодити."""
+ru = """
+Потом тест, прежде чем строить на этом что-то ещё. В таблице хорошие случаи и прежде всего плохие: совсем не адрес, адрес без узла и `javascript:`, которым кто-то мог бы навредить."""
+file = "internal/link/link_test.go"
+code = '''
+package link
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestBook(t *testing.T) {
+	tests := []struct {
+		name, long string
+		err        error
+	}{
+		{"usual", "https://go.dev/doc", nil},
+		{"with a question", "http://example.com/?a=1&b=2", nil},
+		{"empty", "", ErrAddress},
+		{"no host", "https:///doc", ErrAddress},
+		{"dangerous", "javascript:alert(1)", ErrAddress},
+	}
+	var book Book
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			short, err := book.Add(tt.long)
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("error %v, want %v", err, tt.err)
+			}
+			if err != nil {
+				return
+			}
+			if long, err := book.Find(short); long != tt.long || err != nil {
+				t.Errorf("found %q, %v", long, err)
+			}
+		})
+	}
+	if _, err := book.Find("nothing"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("error %v, want %v", err, ErrUnknown)
+	}
+}
+'''
+run = "go test ./... | grep -c '^ok'"
+prints = "1"
+
+[[lesson.part]]
+en = """
+Now the web. The handlers only translate: from JSON to a call, from an error to a code. What the client did wrong is a `4xx`, with a sentence that helps. `http.MaxBytesReader` keeps anybody from sending a film."""
+uk = """
+Тепер веб. Обробники лише перекладають: з JSON у виклик, з помилки в код. У чому винен клієнт, те `4xx`, з реченням, яке допомагає. `http.MaxBytesReader` не дає нікому надіслати фільм."""
+ru = """
+Теперь веб. Обработчики только переводят: из JSON в вызов, из ошибки в код. В чём виноват клиент, то `4xx`, с предложением, которое помогает. `http.MaxBytesReader` не даёт никому прислать фильм."""
+file = "internal/web/web.go"
+code = '''
+// Package web speaks HTTP for the book of links.
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"example.com/try/internal/link"
+)
+
+// Handler answers for the book.
+func Handler(book *link.Book, log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {})
+	mux.HandleFunc("POST /links", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ URL string }
+		body := http.MaxBytesReader(w, r.Body, 4<<10)
+		if err := json.NewDecoder(body).Decode(&in); err != nil {
+			http.Error(w, `send {"url": "https://…"}`, http.StatusBadRequest)
+			return
+		}
+		short, err := book.Add(in.URL)
+		switch {
+		case errors.Is(err, link.ErrAddress):
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		case err != nil:
+			log.Error("adding a link", "err", err)
+			http.Error(w, "our mistake, sorry", http.StatusInternalServerError)
+			return
+		}
+		log.Info("link added", "short", short)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"short": short})
+	})
+	mux.HandleFunc("GET /{short}", func(w http.ResponseWriter, r *http.Request) {
+		long, err := book.Find(r.PathValue("short"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		http.Redirect(w, r, long, http.StatusFound)
+	})
+	return mux
+}
+'''
+run = "go vet ./..."
+prints = ""
+
+[[lesson.part]]
+en = """
+Last `main`: it reads the settings, plugs the parts together and sees to a polite end. It decides nothing itself. Then try it with `curl`, as a stranger would."""
+uk = """
+Нарешті `main`: читає налаштування, з’єднує частини й дбає про чемний кінець. Сам нічого не вирішує. Потім спробуйте через `curl`, як зробив би хтось чужий."""
+ru = """
+Наконец `main`: читает настройки, соединяет части и заботится о вежливом конце. Сам ничего не решает. Потом попробуйте через `curl`, как сделал бы кто-то чужой."""
+file = "cmd/links/main.go"
+code = '''
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"example.com/try/internal/link"
+	"example.com/try/internal/web"
+)
+
+func run(ctx context.Context, port string, log *slog.Logger) error {
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           web.Handler(&link.Book{}, log),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+	log.Info("listening", "port", port)
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return server.Shutdown(ctx)
+}
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, cmp.Or(os.Getenv("PORT"), "8080"), log); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("stopped", "err", err)
+		os.Exit(1)
+	}
+	log.Info("good night")
+}
+'''
+run = '''
+go build -o links ./cmd/links
+PORT=8097 ./links 2> log.txt & sleep 1
+curl -s -d '{"url":"https://go.dev/doc"}' 127.0.0.1:8097/links
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' 127.0.0.1:8097/1000
+curl -s -d '{"url":"tea"}' 127.0.0.1:8097/links
+kill %1; wait; grep -o 'msg=.*' log.txt
+'''
+prints = '''
+{"short":"1000"}
+302 https://go.dev/doc
+"tea": this is no address
+msg=listening port=8097
+msg="link added" short=1000
+msg="good night"
+'''
+
+[[lesson.part]]
+en = """
+It works. Now make it yours, without looking back:
+
+1. Write a test for the handlers with `httptest`: the code `201`, the way to the long address, the `422`.
+2. The same address twice should get the same short name.
+3. Keep the links in a file that survives a restart, written beside and renamed.
+4. Count how often each link is opened, and show it under `GET /links/{short}`.
+5. Pack it into an image and start it in the cluster next door.
+
+Whoever has done these five may call themselves a Go developer."""
+uk = """
+Працює. Тепер зробіть його своїм, не зазираючи назад:
+
+1. Напишіть тест для обробників через `httptest`: код `201`, шлях до довгої адреси, `422`.
+2. Та сама адреса двічі має отримати те саме коротке ім’я.
+3. Зберігайте посилання у файлі, що переживе перезапуск, записаному поруч і перейменованому.
+4. Рахуйте, скільки разів відкрили кожне посилання, і показуйте в `GET /links/{short}`.
+5. Запакуйте це в образ і запустіть у кластері поруч.
+
+Хто зробив ці п’ять, може називати себе розробником на Go."""
+ru = """
+Работает. Теперь сделайте его своим, не заглядывая назад:
+
+1. Напишите тест для обработчиков через `httptest`: код `201`, путь к длинному адресу, `422`.
+2. Один и тот же адрес дважды должен получить одно и то же короткое имя.
+3. Храните ссылки в файле, который переживёт перезапуск, записанном рядом и переименованном.
+4. Считайте, сколько раз открыли каждую ссылку, и показывайте в `GET /links/{short}`.
+5. Упакуйте это в образ и запустите в кластере рядом.
+
+Кто сделал эти пять, может называть себя разработчиком на Go."""

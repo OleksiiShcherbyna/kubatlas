@@ -5,6 +5,10 @@ for = ["go/errors/wrapping"]
 en = "Errors"
 uk = "Помилки"
 ru = "Ошибки"
+docs = [
+    { label = "Working with errors", url = "https://go.dev/blog/go1.13-errors" },
+    { label = "Package errors", url = "https://pkg.go.dev/errors" },
+]
 
 [[lesson.part]]
 en = """
@@ -100,12 +104,222 @@ camera 7: 64 km/h where 50 are allowed
 '''
 
 [[lesson]]
+id = "go-errors-well"
+domain = "errors"
+for = ["go/errors/wrapping"]
+en = "Living with errors"
+uk = "Жити з помилками"
+ru = "Жить с ошибками"
+docs = [
+    { label = "errors.Join", url = "https://pkg.go.dev/errors#Join" },
+    { label = "Go code review: error strings", url = "https://go.dev/wiki/CodeReviewComments#error-strings" },
+]
+
+[[lesson.part]]
+en = """
+An error has three possible fates, and you choose exactly one:
+
+- **Deal with it**: another attempt, a usual value, an answer to the user.
+- **Pass it on**, with one sentence about what you were doing: `fmt.Errorf("reading the price list: %w", err)`.
+- **Ignore it on purpose**: `_ = file.Close()`, so that everybody sees it was no accident.
+
+Never log it **and** pass it on, or the same mistake stands in the log five times. Write the sentences small and without "failed to" and "error": they are strung together, and then it reads like a path."""
+uk = """
+У помилки три можливі долі, і ви обираєте рівно одну:
+
+- **Дати раду**: ще одна спроба, звичне значення, відповідь користувачеві.
+- **Передати далі**, з одним реченням про те, що ви робили: `fmt.Errorf("reading the price list: %w", err)`.
+- **Навмисне не зважати**: `_ = file.Close()`, щоб кожен бачив, що це не випадковість.
+
+Ніколи не пишіть її в журнал **і** не передавайте далі водночас, інакше та сама помилка стоятиме в журналі п’ять разів. Речення пишуть з малої літери й без «failed to» та «error»: вони нанизуються одне на одне, і тоді це читається як шлях."""
+ru = """
+У ошибки три возможные судьбы, и вы выбираете ровно одну:
+
+- **Справиться**: ещё одна попытка, обычное значение, ответ пользователю.
+- **Передать дальше**, с одним предложением о том, что вы делали: `fmt.Errorf("reading the price list: %w", err)`.
+- **Нарочно не обращать внимания**: `_ = file.Close()`, чтобы каждый видел, что это не случайность.
+
+Никогда не пишите её в журнал **и** не передавайте дальше одновременно, иначе одна и та же ошибка будет стоять в журнале пять раз. Предложения пишут с маленькой буквы и без «failed to» и «error»: они нанизываются одно на другое, и тогда это читается как путь."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+)
+
+func prices() error {
+	if _, err := os.ReadFile("prices.txt"); err != nil {
+		return fmt.Errorf("reading the price list: %w", err)
+	}
+	return nil
+}
+
+func open() error {
+	if err := prices(); err != nil {
+		return fmt.Errorf("opening the shop: %w", err)
+	}
+	return nil
+}
+
+func main() {
+	err := open()
+	fmt.Println(err)
+	fmt.Println(errors.Is(err, fs.ErrNotExist))
+}
+'''
+prints = '''
+opening the shop: reading the price list: open prices.txt: no such file or directory
+true
+'''
+
+[[lesson.part]]
+en = """
+Sometimes several things go wrong at once, for example in a form. Do not stop at the first, collect them: `errors.Join` makes one error out of many and returns `nil` if there was none. `errors.Is` finds each of them in it.
+
+A mistake while closing counts too when something was written: only then is the file complete. For that the result gets a name, and the `defer` can still add to it."""
+uk = """
+Іноді не так іде кілька речей одразу, наприклад у формі. Не зупиняйтеся на першій, збирайте: `errors.Join` робить із багатьох помилок одну і повертає `nil`, якщо не було жодної. `errors.Is` знаходить у ній кожну.
+
+Помилка під час закриття теж важить, якщо щось записували: лише тоді файл повний. Для цього результат отримує ім’я, і `defer` ще може до нього додати."""
+ru = """
+Иногда не так идёт сразу несколько вещей, например в форме. Не останавливайтесь на первой, собирайте: `errors.Join` делает из многих ошибок одну и возвращает `nil`, если не было ни одной. `errors.Is` находит в ней каждую.
+
+Ошибка при закрытии тоже важна, если что-то записывали: только тогда файл полный. Для этого результат получает имя, и `defer` ещё может к нему добавить."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+var (
+	ErrName = errors.New("name is missing")
+	ErrAge  = errors.New("age is not possible")
+)
+
+func check(name string, age int) error {
+	var all []error
+	if name == "" {
+		all = append(all, ErrName)
+	}
+	if age < 0 || age > 130 {
+		all = append(all, ErrAge)
+	}
+	return errors.Join(all...)
+}
+
+func save(path, text string) (err error) {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	_, err = file.WriteString(text)
+	return err
+}
+
+func main() {
+	err := check("", 200)
+	fmt.Println(err)
+	fmt.Println(errors.Is(err, ErrAge))
+	fmt.Println(save("ok.txt", "fine"))
+}
+'''
+prints = '''
+name is missing
+age is not possible
+true
+<nil>
+'''
+
+[[lesson]]
+id = "go-panics"
+domain = "errors"
+for = ["go/errors/panics"]
+en = "Panic and recover"
+uk = "Паніка і recover"
+ru = "Паника и recover"
+docs = [
+    { label = "Defer, panic, and recover", url = "https://go.dev/blog/defer-panic-and-recover" },
+]
+
+[[lesson.part]]
+en = """
+A **panic** stops the program: an index out of range, writing into a `nil` map, a method on a `nil` pointer. On the way out every `defer` is still run.
+
+`recover` inside a deferred function catches it, and the function can return an error instead. The result needs a name for that: `(err error)`."""
+uk = """
+**Паніка** зупиняє програму: номер поза межами, запис у мапу `nil`, метод на вказівнику `nil`. Дорогою назовні всі `defer` ще виконуються.
+
+`recover` у відкладеній функції ловить її, і функція може натомість повернути помилку. Для цього результат має ім’я: `(err error)`."""
+ru = """
+**Паника** останавливает программу: номер вне границ, запись в отображение `nil`, метод на указателе `nil`. По дороге наружу все `defer` ещё выполняются.
+
+`recover` в отложенной функции ловит её, и функция может вместо этого вернуть ошибку. Для этого результат имеет имя: `(err error)`."""
+code = '''
+package main
+
+import "fmt"
+
+func third(list []string) (word string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("caught: %v", r)
+		}
+	}()
+	return list[2], nil
+}
+
+func main() {
+	fmt.Println(third([]string{"a", "b", "c"}))
+	_, err := third([]string{"a"})
+	fmt.Println(err)
+}
+'''
+prints = '''
+c <nil>
+caught: runtime error: index out of range [2] with length 1
+'''
+
+[[lesson.part]]
+en = "`defer` calls run in reverse order, the last one first. Their arguments are fixed at the line of the `defer`. For what can be expected, a missing file or a wrong input, return an `error`. A panic is for mistakes in the program itself."
+uk = "Виклики `defer` виконуються у зворотному порядку, останній першим. Їхні аргументи фіксуються в рядку самого `defer`. Для очікуваного, відсутнього файлу чи хибного вводу, повертайте `error`. Паніка для помилок у самій програмі."
+ru = "Вызовы `defer` выполняются в обратном порядке, последний первым. Их аргументы фиксируются в строке самого `defer`. Для ожидаемого, отсутствующего файла или неверного ввода, возвращайте `error`. Паника для ошибок в самой программе."
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	step := 1
+	defer fmt.Println("deferred at step", step)
+	step = 2
+	defer fmt.Println("deferred at step", step)
+	fmt.Println("work")
+}
+'''
+prints = '''
+work
+deferred at step 2
+deferred at step 1
+'''
+
+[[lesson]]
 id = "go-tests"
 domain = "errors"
 for = ["go/errors/table-tests"]
 en = "Tests"
 uk = "Тести"
 ru = "Тесты"
+docs = [
+    { label = "Add a test", url = "https://go.dev/doc/tutorial/add-a-test" },
+    { label = "Package testing", url = "https://pkg.go.dev/testing" },
+]
 
 [[lesson.part]]
 en = "This is the code to be tested. It lies in a package of its own, without a `main`."
@@ -226,70 +440,219 @@ ok  	example.com/try	0.2s
 '''
 
 [[lesson]]
-id = "go-panics"
+id = "go-tests-more"
 domain = "errors"
-for = ["go/errors/panics"]
-en = "Panic and recover"
-uk = "Паніка і recover"
-ru = "Паника и recover"
+for = ["go/errors/table-tests"]
+en = "Tests like a professional"
+uk = "Тести як у професіоналів"
+ru = "Тесты как у профессионалов"
+docs = [
+    { label = "Go fuzzing", url = "https://go.dev/doc/security/fuzz/" },
+    { label = "Package synctest", url = "https://pkg.go.dev/testing/synctest" },
+]
 
 [[lesson.part]]
 en = """
-A **panic** stops the program: an index out of range, writing into a `nil` map, a method on a `nil` pointer. On the way out every `defer` is still run.
+Good tests are quick, do not disturb each other and say clearly what is wrong. The tools for that:
 
-`recover` inside a deferred function catches it, and the function can return an error instead. The result needs a name for that: `(err error)`."""
+- `t.TempDir()` gives a folder that goes away by itself.
+- `t.Cleanup(…)` tidies up at the end, whatever happened.
+- `t.Helper()` in a function of your own: a failure is then reported at the line that called it.
+- `t.Setenv` sets a variable for this one test.
+- `t.Context()` is a context that ends with the test."""
 uk = """
-**Паніка** зупиняє програму: номер поза межами, запис у мапу `nil`, метод на вказівнику `nil`. Дорогою назовні всі `defer` ще виконуються.
+Добрі тести швидкі, не заважають один одному і ясно кажуть, що не так. Інструменти для цього:
 
-`recover` у відкладеній функції ловить її, і функція може натомість повернути помилку. Для цього результат має ім’я: `(err error)`."""
+- `t.TempDir()` дає теку, що зникає сама.
+- `t.Cleanup(…)` прибирає наприкінці, хоч би що сталося.
+- `t.Helper()` у вашій власній функції: тоді про невдачу кажуть у рядку, який її викликав.
+- `t.Setenv` задає змінну для цього одного тесту.
+- `t.Context()` це контекст, що закінчується разом із тестом."""
 ru = """
-**Паника** останавливает программу: номер вне границ, запись в отображение `nil`, метод на указателе `nil`. По дороге наружу все `defer` ещё выполняются.
+Хорошие тесты быстрые, не мешают друг другу и ясно говорят, что не так. Инструменты для этого:
 
-`recover` в отложенной функции ловит её, и функция может вместо этого вернуть ошибку. Для этого результат имеет имя: `(err error)`."""
+- `t.TempDir()` даёт папку, которая исчезает сама.
+- `t.Cleanup(…)` убирает в конце, что бы ни случилось.
+- `t.Helper()` в вашей собственной функции: тогда о неудаче говорят в строке, которая её вызвала.
+- `t.Setenv` задаёт переменную для этого одного теста.
+- `t.Context()` это контекст, который заканчивается вместе с тестом."""
+file = "note_test.go"
 code = '''
-package main
+package note
 
-import "fmt"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
-func third(list []string) (word string, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("caught: %v", r)
-		}
-	}()
-	return list[2], nil
+func write(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
-func main() {
-	fmt.Println(third([]string{"a", "b", "c"}))
-	_, err := third([]string{"a"})
-	fmt.Println(err)
+func TestNote(t *testing.T) {
+	data, err := os.ReadFile(write(t, "buy tea"))
+	if err != nil || string(data) != "buy tea" {
+		t.Errorf("read %q, %v", data, err)
+	}
 }
 '''
+run = "[ -f go.mod ] || go mod init example.com/try; go test -run Note . | cut -c1-2"
+prints = "ok"
+
+[[lesson.part]]
+en = """
+You think of ten cases, the computer of millions. A **fuzz test** throws random input at the function and watches a rule that always has to hold. Here: turned round twice, a text has to be the same as before.
+
+The version that turns the bytes round fails at the first letter of two bytes. What it found, Go puts into `testdata/fuzz` and tries it again in every later run."""
+uk = """
+Ви придумаєте десять випадків, комп’ютер мільйони. **Fuzz-тест** кидає у функцію випадкові дані й стежить за правилом, яке має діяти завжди. Тут: двічі перевернутий текст має бути таким, як був.
+
+Версія, що перевертає байти, падає на першій же літері з двох байтів. Знайдене Go кладе в `testdata/fuzz` і пробує знову під час кожного наступного запуску."""
+ru = """
+Вы придумаете десять случаев, компьютер миллионы. **Fuzz-тест** бросает в функцию случайные данные и следит за правилом, которое должно действовать всегда. Здесь: дважды перевёрнутый текст должен быть таким, как был.
+
+Версия, которая переворачивает байты, падает на первой же букве из двух байт. Найденное Go кладёт в `testdata/fuzz` и пробует снова при каждом следующем запуске."""
+file = "turn_test.go"
+code = '''
+package note
+
+import (
+	"testing"
+	"unicode/utf8"
+)
+
+func turn(s string) string {
+	b := []byte(s)
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+	return string(b)
+}
+
+func FuzzTurn(f *testing.F) {
+	f.Add("tea")
+	f.Fuzz(func(t *testing.T, s string) {
+		if utf8.ValidString(s) && !utf8.ValidString(turn(s)) {
+			t.Errorf("turning %q breaks a letter", s)
+		}
+	})
+}
+'''
+run = '''
+go test -run XXX -fuzz FuzzTurn -fuzztime 20s . 2>&1 | grep -c 'Failing input'
+ls testdata/fuzz
+'''
 prints = '''
-c <nil>
-caught: runtime error: index out of range [2] with length 1
+1
+FuzzTurn
 '''
 
 [[lesson.part]]
-en = "`defer` calls run in reverse order, the last one first. Their arguments are fixed at the line of the `defer`. For what can be expected, a missing file or a wrong input, return an `error`. A panic is for mistakes in the program itself."
-uk = "Виклики `defer` виконуються у зворотному порядку, останній першим. Їхні аргументи фіксуються в рядку самого `defer`. Для очікуваного, відсутнього файлу чи хибного вводу, повертайте `error`. Паніка для помилок у самій програмі."
-ru = "Вызовы `defer` выполняются в обратном порядке, последний первым. Их аргументы фиксируются в строке самого `defer`. Для ожидаемого, отсутствующего файла или неверного ввода, возвращайте `error`. Паника для ошибок в самой программе."
+en = """
+Code that waits makes tests slow and shaky. `testing/synctest` gives them a clock of their own: inside the bubble an hour passes in no time as soon as everybody is waiting. So one can test time limits exactly, to the second.
+
+`go test -cover` tells how much of the code was run. Use it to find forgotten corners, not as a goal: 100% can still miss every mistake."""
+uk = """
+Код, що чекає, робить тести повільними й хиткими. `testing/synctest` дає їм власний годинник: усередині бульбашки година минає вмить, щойно всі чекають. Так обмеження часу можна перевірити точно, до секунди.
+
+`go test -cover` каже, скільки коду виконано. Шукайте цим забуті кутки, а не робіть метою: і зі 100% можна проґавити кожну помилку."""
+ru = """
+Код, который ждёт, делает тесты медленными и шаткими. `testing/synctest` даёт им собственные часы: внутри пузыря час проходит мгновенно, как только все ждут. Так ограничения времени можно проверить точно, до секунды.
+
+`go test -cover` говорит, сколько кода выполнено. Ищите этим забытые углы, а не делайте целью: и со 100% можно пропустить каждую ошибку."""
+file = "hour_test.go"
+code = '''
+package note
+
+import (
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestHour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		done := make(chan bool)
+		go func() {
+			time.Sleep(time.Hour)
+			done <- true
+		}()
+		<-done
+		if took := time.Since(start); took != time.Hour {
+			t.Errorf("took %v", took)
+		}
+	})
+}
+'''
+run = "go test -v -run Hour . | grep -o -- '--- PASS: TestHour'"
+prints = "--- PASS: TestHour"
+
+[[lesson]]
+id = "go-logging"
+domain = "errors"
+for = ["go/errors/wrapping", "go/web/http"]
+en = "Logs that can be read later"
+uk = "Журнали, які можна прочитати потім"
+ru = "Журналы, которые можно прочесть потом"
+docs = [
+    { label = "Structured logging with slog", url = "https://go.dev/blog/slog" },
+    { label = "Package slog", url = "https://pkg.go.dev/log/slog" },
+]
+
+[[lesson.part]]
+en = """
+On a server nobody sits in front of the screen. What happened is told by the log, so it should be readable for machines too. `log/slog` writes a short sentence and beside it pairs of name and value. Later one can ask: all errors of the user 42.
+
+- Never put values into the sentence, always beside it.
+- `Debug` for looking for mistakes, `Info` for what normally happens, `Warn` for what is strange, `Error` when somebody has to do something.
+- Never write passwords and tokens into it."""
+uk = """
+На сервері ніхто не сидить перед екраном. Про те, що сталося, розповідає журнал, тож він має бути читабельним і для машин. `log/slog` пише коротке речення, а поруч пари з імені та значення. Потім можна спитати: усі помилки користувача 42.
+
+- Ніколи не вписуйте значень у речення, завжди поруч.
+- `Debug` для пошуку помилок, `Info` для звичайного, `Warn` для дивного, `Error`, коли хтось має щось зробити.
+- Ніколи не пишіть туди паролів і токенів."""
+ru = """
+На сервере никто не сидит перед экраном. О том, что случилось, рассказывает журнал, поэтому он должен быть читаемым и для машин. `log/slog` пишет короткое предложение, а рядом пары из имени и значения. Потом можно спросить: все ошибки пользователя 42.
+
+- Никогда не вписывайте значения в предложение, всегда рядом.
+- `Debug` для поиска ошибок, `Info` для обычного, `Warn` для странного, `Error`, когда кто-то должен что-то сделать.
+- Никогда не пишите туда пароли и токены."""
 code = '''
 package main
 
-import "fmt"
+import (
+	"errors"
+	"log/slog"
+	"os"
+)
 
 func main() {
-	step := 1
-	defer fmt.Println("deferred at step", step)
-	step = 2
-	defer fmt.Println("deferred at step", step)
-	fmt.Println("work")
+	options := &slog.HandlerOptions{
+		// The time would be different in every run.
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, options)).With("service", "shop")
+
+	user := log.With("user", 42)
+	user.Debug("nobody sees this, the level is Info")
+	user.Info("order placed", "sum", 250)
+	user.Error("payment refused", "err", errors.New("card expired"))
 }
 '''
 prints = '''
-work
-deferred at step 2
-deferred at step 1
+{"level":"INFO","msg":"order placed","service":"shop","user":42,"sum":250}
+{"level":"ERROR","msg":"payment refused","service":"shop","user":42,"err":"card expired"}
 '''

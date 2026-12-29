@@ -1,0 +1,612 @@
+# Every part with `prints` is run by `kubatlas-cli lessons docker`. Long IDs are different every
+# time and are not compared.
+
+[[lesson]]
+id = "docker-what-it-is"
+domain = "containers"
+for = ["docker/containers/basics"]
+en = "What Docker is for"
+uk = "Навіщо потрібен Docker"
+ru = "Зачем нужен Docker"
+docs = [
+    { label = "What is a container?", url = "https://docs.docker.com/learn/content/what-is-a-container/" },
+    { label = "Install Docker Engine", url = "https://docs.docker.com/engine/install/" },
+]
+
+[[lesson.part]]
+en = """
+A program needs more than its own file: libraries, a certain version of Python, settings, a user. On your computer all of that is there, on the server something is missing. "It works on my machine" is the oldest sentence of this trade.
+
+Docker packs the program **together with everything it needs** into one parcel. Wherever Docker runs, the parcel starts in the same way. Four words are enough to begin with:
+
+- An **image** is the parcel: files and a note which program is to be started. It never changes.
+- A **container** is what runs out of it. From one image you can start a hundred of them.
+- A **registry** is the warehouse where images lie, for example Docker Hub.
+- A `Dockerfile` is the recipe an image is made from."""
+uk = """
+Програмі потрібен не лише її власний файл: ще бібліотеки, певна версія Python, налаштування, користувач. На вашому комп’ютері все це є, на сервері чогось бракує. «У мене працює» це найдавніша фраза цього ремесла.
+
+Docker пакує програму **разом з усім, що їй потрібно**, в одну посилку. Де є Docker, там вона запускається однаково. Для початку вистачить чотирьох слів:
+
+- **Образ** це посилка: файли й записка, яку програму запустити. Він ніколи не змінюється.
+- **Контейнер** це те, що з нього працює. З одного образу їх можна запустити сотню.
+- **Реєстр** це склад, де лежать образи, наприклад Docker Hub.
+- `Dockerfile` це рецепт, за яким роблять образ."""
+ru = """
+Программе нужен не только её собственный файл: ещё библиотеки, определённая версия Python, настройки, пользователь. На вашем компьютере всё это есть, на сервере чего-то не хватает. «У меня работает» это самая старая фраза этого ремесла.
+
+Docker упаковывает программу **вместе со всем, что ей нужно**, в одну посылку. Где есть Docker, там она запускается одинаково. Для начала хватит четырёх слов:
+
+- **Образ** это посылка: файлы и записка, какую программу запустить. Он никогда не меняется.
+- **Контейнер** это то, что из него работает. Из одного образа их можно запустить сотню.
+- **Реестр** это склад, где лежат образы, например Docker Hub.
+- `Dockerfile` это рецепт, по которому делают образ."""
+
+[[lesson.part]]
+en = """
+Is that a virtual machine? No. A virtual machine brings a whole operating system with its own **kernel** and needs a minute to start. A container has only its own files; the kernel, the heart of Linux, it shares with the machine. That is why it starts in a fraction of a second and costs hardly any memory.
+
+`uname -r` names the version of the kernel. Inside and outside it is the same one."""
+uk = """
+Чи це віртуальна машина? Ні. Віртуальна машина приносить цілу операційну систему з власним **ядром** і запускається хвилину. Контейнер має лише свої файли, а ядро, серце Linux, ділить із машиною. Тому він стартує за частку секунди й майже не займає пам’яті.
+
+`uname -r` називає версію ядра. Всередині й зовні вона та сама."""
+ru = """
+Это виртуальная машина? Нет. Виртуальная машина приносит целую операционную систему с собственным **ядром** и запускается минуту. У контейнера только свои файлы, а ядро, сердце Linux, он делит с машиной. Поэтому он стартует за долю секунды и почти не занимает памяти.
+
+`uname -r` называет версию ядра. Внутри и снаружи она одна и та же."""
+run = '''
+outside=$(uname -r)
+inside=$(docker run --rm busybox:1.37 uname -r)
+[ "$outside" = "$inside" ] && echo 'the same kernel'
+docker run --rm busybox:1.37 ls /
+'''
+prints = '''
+the same kernel
+bin
+dev
+etc
+home
+lib
+lib64
+proc
+root
+sys
+tmp
+usr
+var
+'''
+
+[[lesson.part]]
+en = """
+Docker has two halves. The command `docker` only takes your words and passes them on. The work is done by a service in the background, the **daemon** `dockerd`: it fetches images, starts containers, looks after networks.
+
+So if you read `Cannot connect to the Docker daemon`, your command is right and the service is asleep: `sudo systemctl start docker`."""
+uk = """
+Docker має дві половини. Команда `docker` лише приймає ваші слова й передає далі. Працює служба у фоні, **демон** `dockerd`: вона завантажує образи, запускає контейнери, дбає про мережі.
+
+Тож якщо ви бачите `Cannot connect to the Docker daemon`, ваша команда правильна, а служба спить: `sudo systemctl start docker`."""
+ru = """
+У Docker две половины. Команда `docker` только принимает ваши слова и передаёт дальше. Работает служба в фоне, **демон** `dockerd`: она скачивает образы, запускает контейнеры, следит за сетями.
+
+Так что если вы видите `Cannot connect to the Docker daemon`, ваша команда верна, а служба спит: `sudo systemctl start docker`."""
+run = "docker version --format 'client and server: {{if .Server.Version}}both answer{{end}}'"
+prints = "client and server: both answer"
+
+[[lesson]]
+id = "docker-first-container"
+domain = "containers"
+for = ["docker/containers/basics"]
+en = "The first container"
+uk = "Перший контейнер"
+ru = "Первый контейнер"
+docs = [
+    { label = "Running containers", url = "https://docs.docker.com/engine/containers/run/" },
+    { label = "docker container run", url = "https://docs.docker.com/reference/cli/docker/container/run/" },
+]
+
+[[lesson.part]]
+en = """
+`docker run` takes an **image**, makes a **container** of it and starts a program inside. First come the options, then the image, then the command: `docker run [options] image [command]`.
+
+`busybox:1.37` is a tiny Linux, what stands after the colon is its version. When the program ends, the container ends. `--rm` then clears it away."""
+uk = """
+`docker run` бере **образ**, робить із нього **контейнер** і запускає всередині програму. Спершу йдуть параметри, потім образ, потім команда: `docker run [options] image [command]`.
+
+`busybox:1.37` це крихітний Linux, після двокрапки стоїть версія. Коли програма закінчується, закінчується й контейнер. `--rm` тоді прибирає його."""
+ru = """
+`docker run` берёт **образ**, делает из него **контейнер** и запускает внутри программу. Сначала идут параметры, потом образ, потом команда: `docker run [options] image [command]`.
+
+`busybox:1.37` это крошечный Linux, после двоеточия стоит версия. Когда программа заканчивается, заканчивается и контейнер. `--rm` тогда убирает его."""
+run = "docker run --rm busybox:1.37 echo 'hello from a box'"
+prints = "hello from a box"
+
+[[lesson.part]]
+en = """
+`-d` lets it run in the background and prints its ID. `--name` gives it a name, so that one can speak of it later.
+
+`docker exec` starts one more program in a container that runs. `docker ps` lists those that run, `--format` chooses what is shown."""
+uk = """
+`-d` лишає його працювати у фоні й друкує ID. `--name` дає ім’я, щоб потім до нього звертатися.
+
+`docker exec` запускає ще одну програму в контейнері, який працює. `docker ps` перелічує ті, що працюють, `--format` вибирає, що показати."""
+ru = """
+`-d` оставляет его работать в фоне и печатает ID. `--name` даёт имя, чтобы потом к нему обращаться.
+
+`docker exec` запускает ещё одну программу в контейнере, который работает. `docker ps` перечисляет те, что работают, `--format` выбирает, что показать."""
+run = '''
+docker run -d --init --name clock busybox:1.37 sleep 600
+docker exec clock hostname -i > /dev/null && echo 'it answers'
+docker ps --filter name=clock --format '{{.Names}} {{.Image}}'
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+it answers
+clock busybox:1.37
+'''
+
+[[lesson.part]]
+en = "To look around inside, open a shell: `docker exec -it clock sh`, and leave it with `exit`. `docker stop` ends the program politely, `docker rm` removes the container, `docker rm -f` does both at once."
+uk = "Щоб роззирнутися всередині, відкрийте оболонку: `docker exec -it clock sh`, вихід `exit`. `docker stop` ввічливо зупиняє програму, `docker rm` видаляє контейнер, `docker rm -f` робить обидва відразу."
+ru = "Чтобы осмотреться внутри, откройте оболочку: `docker exec -it clock sh`, выход `exit`. `docker stop` вежливо останавливает программу, `docker rm` удаляет контейнер, `docker rm -f` делает оба сразу."
+run = '''
+docker stop clock
+docker rm clock
+'''
+prints = '''
+clock
+clock
+'''
+
+[[lesson]]
+id = "docker-look-inside"
+domain = "containers"
+for = ["docker/containers/basics", "docker/containers/inspection"]
+en = "Inside the container"
+uk = "Усередині контейнера"
+ru = "Внутри контейнера"
+docs = [
+    { label = "docker container exec", url = "https://docs.docker.com/reference/cli/docker/container/exec/" },
+    { label = "docker container cp", url = "https://docs.docker.com/reference/cli/docker/container/cp/" },
+]
+
+[[lesson.part]]
+en = """
+`docker exec` starts a second program in a container that already runs. With `-it` you get a shell in which you can type: `-i` keeps the keyboard connected, `-t` makes a proper terminal of it. So `docker exec -it box sh` is the way in, `exit` the way out.
+
+Inside, the first program has the number 1. When it ends, the container ends, no matter what else is running there. Your shell is only a guest: leaving it stops nothing."""
+uk = """
+`docker exec` запускає другу програму в контейнері, який уже працює. З `-it` ви отримуєте оболонку, в якій можна друкувати: `-i` тримає клавіатуру під’єднаною, `-t` робить із цього справжній термінал. Тож `docker exec -it box sh` це вхід, `exit` вихід.
+
+Усередині перша програма має номер 1. Коли вона закінчується, закінчується й контейнер, хоч би що там ще працювало. Ваша оболонка лише гість: вихід із неї нічого не зупиняє."""
+ru = """
+`docker exec` запускает вторую программу в контейнере, который уже работает. С `-it` вы получаете оболочку, в которой можно печатать: `-i` держит клавиатуру подключённой, `-t` делает из этого настоящий терминал. Так что `docker exec -it box sh` это вход, `exit` выход.
+
+Внутри у первой программы номер 1. Когда она заканчивается, заканчивается и контейнер, что бы там ещё ни работало. Ваша оболочка лишь гость: выход из неё ничего не останавливает."""
+run = '''
+docker run -d --name box busybox:1.37 sleep 600
+docker exec box ps
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+PID   USER     TIME  COMMAND
+    1 root      0:00 sleep 600
+    7 root      0:00 ps
+'''
+
+[[lesson.part]]
+en = """
+What you change inside belongs to this one container. The image stays as it was, and a second container knows nothing of it. `docker diff` lists the changes: `A` was added, `C` changed, `D` deleted.
+
+That is why nobody repairs things by hand inside: with the next container the repair is gone. Change the recipe, build again, start anew."""
+uk = """
+Те, що ви змінюєте всередині, належить лише цьому контейнеру. Образ лишається яким був, і другий контейнер нічого про це не знає. `docker diff` перелічує зміни: `A` додано, `C` змінено, `D` видалено.
+
+Тому всередині ніхто нічого не лагодить руками: з наступним контейнером латка зникне. Змініть рецепт, зберіть знову, запустіть заново."""
+ru = """
+То, что вы меняете внутри, принадлежит только этому контейнеру. Образ остаётся каким был, и второй контейнер ничего об этом не знает. `docker diff` перечисляет изменения: `A` добавлено, `C` изменено, `D` удалено.
+
+Поэтому внутри никто ничего не чинит руками: со следующим контейнером заплатка исчезнет. Измените рецепт, соберите снова, запустите заново."""
+run = '''
+docker exec box sh -c 'echo hi > /note.txt'
+docker diff box
+docker run --rm busybox:1.37 cat /note.txt 2>&1
+docker rm -f box
+'''
+prints = '''
+A /note.txt
+cat: can't open '/note.txt': No such file or directory
+box
+'''
+
+[[lesson.part]]
+en = """
+Small images often have no shell at all, then `exec -it … sh` fails. Join such a container from outside with another one that has tools: `--pid container:NAME` shows its programs, `--network container:NAME` puts you into its network. Nothing is changed in the one you look at."""
+uk = """
+У малих образах часто взагалі немає оболонки, тоді `exec -it … sh` не спрацює. Під’єднайтеся до такого контейнера ззовні іншим, у якому є інструменти: `--pid container:NAME` показує його програми, `--network container:NAME` ставить вас у його мережу. У тому, на який ви дивитеся, нічого не змінюється."""
+ru = """
+В маленьких образах часто вообще нет оболочки, тогда `exec -it … sh` не сработает. Подключитесь к такому контейнеру снаружи другим, в котором есть инструменты: `--pid container:NAME` показывает его программы, `--network container:NAME` ставит вас в его сеть. В том, на который вы смотрите, ничего не меняется."""
+run = '''
+docker run -d --name mute busybox:1.37 sleep 601
+docker run --rm --pid container:mute busybox:1.37 ps | grep -o 'sleep 601'
+docker rm -f mute
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+sleep 601
+mute
+'''
+
+[[lesson]]
+id = "docker-life"
+domain = "containers"
+for = ["docker/containers/lifecycle"]
+en = "The life of a container"
+uk = "Життя контейнера"
+ru = "Жизнь контейнера"
+docs = [
+    { label = "Start containers automatically", url = "https://docs.docker.com/engine/containers/start-containers-automatically/" },
+    { label = "docker container stop", url = "https://docs.docker.com/reference/cli/docker/container/stop/" },
+]
+
+[[lesson.part]]
+en = """
+A container is `created`, `running`, `paused` or `exited`, and it stays in the list until somebody removes it.
+
+`docker run` is two steps in one: `docker create` makes it, `docker start` lets it go. Once stopped, it can be started again with the same files inside. `docker pause` freezes it on the spot, `docker unpause` lets it go on as if nothing had happened."""
+uk = """
+Контейнер буває `created`, `running`, `paused` або `exited` і лишається в списку, доки його не видалять.
+
+`docker run` це два кроки в одному: `docker create` його створює, `docker start` запускає. Зупинений можна запустити знову, з тими самими файлами всередині. `docker pause` заморожує його на місці, `docker unpause` відпускає, ніби нічого не сталося."""
+ru = """
+Контейнер бывает `created`, `running`, `paused` или `exited` и остаётся в списке, пока его не удалят.
+
+`docker run` это два шага в одном: `docker create` его создаёт, `docker start` запускает. Остановленный можно запустить снова, с теми же файлами внутри. `docker pause` замораживает его на месте, `docker unpause` отпускает, будто ничего не случилось."""
+run = '''
+state() { docker inspect -f '{{.State.Status}}' cat; }
+docker create --init --name cat busybox:1.37 sleep 600 > /dev/null; state
+docker start cat > /dev/null; state
+docker pause cat > /dev/null; state
+docker unpause cat > /dev/null
+docker stop cat > /dev/null; state
+'''
+prints = '''
+created
+running
+paused
+exited
+'''
+
+[[lesson.part]]
+en = """
+`docker stop` asks politely first: it sends the signal `SIGTERM`, "please finish". If the program is still there after ten seconds, `SIGKILL` follows, and nobody can refuse that. `-t 30` gives more time, `docker kill` skips the asking.
+
+The exit code tells how it went: `0` all well, `1` to `125` what the program says itself, `126` and `127` the command cannot be started or found, `137` killed by force, `143` ended at the polite request."""
+uk = """
+`docker stop` спершу просить ввічливо: надсилає сигнал `SIGTERM`, «закінчуй, будь ласка». Якщо програма через десять секунд ще тут, іде `SIGKILL`, а від нього не відмовляються. `-t 30` дає більше часу, `docker kill` не просить узагалі.
+
+Код виходу каже, як минулося: `0` усе гаразд, від `1` до `125` те, що каже сама програма, `126` і `127` команду не вдалося запустити чи знайти, `137` убито силоміць, `143` закінчилася на ввічливе прохання."""
+ru = """
+`docker stop` сначала просит вежливо: посылает сигнал `SIGTERM`, «заканчивай, пожалуйста». Если программа через десять секунд ещё тут, идёт `SIGKILL`, а от него не отказываются. `-t 30` даёт больше времени, `docker kill` не просит вовсе.
+
+Код выхода говорит, как всё прошло: `0` всё хорошо, от `1` до `125` то, что говорит сама программа, `126` и `127` команду не удалось запустить или найти, `137` убита силой, `143` закончилась по вежливой просьбе."""
+run = '''
+code() { docker inspect -f '{{.State.ExitCode}}' cat; }
+code
+docker start cat > /dev/null; docker kill cat > /dev/null; code
+docker rm cat
+docker run --rm busybox:1.37 no-such-thing 2> /dev/null; echo $?
+'''
+prints = '''
+143
+137
+cat
+127
+'''
+
+[[lesson.part]]
+en = """
+Who starts it again after a crash or a reboot? That is what `--restart` is for:
+
+- `no`: nobody. That is the default.
+- `on-failure:3`: only after an error, three times at most.
+- `unless-stopped`: always, unless you stopped it yourself. The usual choice for a server.
+- `always`: also after you stopped it, as soon as Docker itself starts anew.
+
+A program that crashes at once is started again and again, with longer and longer pauses. `RestartCount` gives it away."""
+uk = """
+Хто запустить його після збою чи перезавантаження? Для цього є `--restart`:
+
+- `no`: ніхто. Так за замовчуванням.
+- `on-failure:3`: лише після помилки, щонайбільше тричі.
+- `unless-stopped`: завжди, хіба що ви зупинили його самі. Звичний вибір для сервера.
+- `always`: навіть після вашої зупинки, щойно сам Docker запуститься знову.
+
+Програму, що падає одразу, запускають знову й знову, з дедалі довшими паузами. Її видає `RestartCount`."""
+ru = """
+Кто запустит его после сбоя или перезагрузки? Для этого есть `--restart`:
+
+- `no`: никто. Так по умолчанию.
+- `on-failure:3`: только после ошибки, не больше трёх раз.
+- `unless-stopped`: всегда, если только вы не остановили его сами. Обычный выбор для сервера.
+- `always`: даже после вашей остановки, как только сам Docker запустится снова.
+
+Программу, которая падает сразу, запускают снова и снова, со всё более долгими паузами. Её выдаёт `RestartCount`."""
+run = '''
+docker run -d --name moth --restart on-failure:2 busybox:1.37 sh -c 'exit 5' > /dev/null
+sleep 4
+docker inspect -f '{{.RestartCount}} restarts, code {{.State.ExitCode}}' moth
+docker rm moth
+'''
+prints = '''
+2 restarts, code 5
+moth
+'''
+
+[[lesson]]
+id = "docker-what-happened"
+domain = "containers"
+for = ["docker/containers/lifecycle", "docker/containers/logs", "docker/containers/inspection"]
+en = "Finding out what happened"
+uk = "З’ясувати, що сталося"
+ru = "Выяснить, что случилось"
+docs = [
+    { label = "View container logs", url = "https://docs.docker.com/engine/logging/" },
+    { label = "docker inspect", url = "https://docs.docker.com/reference/cli/docker/inspect/" },
+]
+
+[[lesson.part]]
+en = """
+A container that has ended is not gone: its log, its files and its **exit code** stay until it is removed. `0` means all is well, everything else is a mistake.
+
+`docker ps -a` shows those that have ended too, `docker logs` what the program printed. `docker inspect -f` takes one value out of all that Docker knows."""
+uk = """
+Контейнер, що завершився, не зник: його журнал, файли й **код виходу** лишаються, доки його не видалять. `0` означає, що все гаразд, решта це помилка.
+
+`docker ps -a` показує і ті, що завершилися, `docker logs` те, що надрукувала програма. `docker inspect -f` бере одне значення з усього, що знає Docker."""
+ru = """
+Контейнер, который завершился, не исчез: его журнал, файлы и **код выхода** остаются, пока его не удалят. `0` означает, что всё в порядке, остальное это ошибка.
+
+`docker ps -a` показывает и те, что завершились, `docker logs` то, что напечатала программа. `docker inspect -f` берёт одно значение из всего, что знает Docker."""
+run = '''
+docker run --name baker busybox:1.37 sh -c 'echo no flour; exit 3'
+docker ps -a --filter name=baker --format '{{.Names}}'
+docker logs baker
+docker inspect -f '{{.State.ExitCode}}' baker
+'''
+prints = '''
+no flour
+baker
+no flour
+3
+'''
+
+[[lesson.part]]
+en = "`docker cp` copies files in and out, `container:/path` is the side inside. It works with a container that has ended too."
+uk = "`docker cp` копіює файли всередину й назовні, `container:/path` це сторона всередині. Працює і з контейнером, що завершився."
+ru = "`docker cp` копирует файлы внутрь и наружу, `container:/path` это сторона внутри. Работает и с контейнером, который завершился."
+run = '''
+docker cp baker:/etc/hostname name.txt 2>/dev/null
+test -s name.txt && echo 'the file is out'
+docker rm baker
+'''
+prints = '''
+the file is out
+baker
+'''
+
+[[lesson.part]]
+en = """
+Most of what a container has is fixed when it is made. To change it, remove the container and run a new one.
+
+- `-e NAME=value` sets a variable for the program.
+- `--restart unless-stopped` starts it again after a crash or a reboot."""
+uk = """
+Майже все, що має контейнер, визначено, коли його створюють. Щоб змінити, видаліть контейнер і запустіть новий.
+
+- `-e NAME=value` задає змінну для програми.
+- `--restart unless-stopped` запускає його знову після збою чи перезавантаження."""
+ru = """
+Почти всё, что есть у контейнера, определено при его создании. Чтобы изменить, удалите контейнер и запустите новый.
+
+- `-e NAME=value` задаёт переменную для программы.
+- `--restart unless-stopped` запускает его снова после сбоя или перезагрузки."""
+run = '''
+docker run -d --init --name baker -e FLOUR=5 --restart unless-stopped busybox:1.37 sleep 600
+docker exec baker sh -c 'echo "flour: $FLOUR"'
+docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' baker
+docker rm -f baker
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+flour: 5
+unless-stopped
+baker
+'''
+
+[[lesson]]
+id = "docker-settings"
+domain = "containers"
+for = ["docker/containers/basics"]
+en = "Settings for a container"
+uk = "Налаштування контейнера"
+ru = "Настройки контейнера"
+docs = [
+    { label = "Environment variables of docker run", url = "https://docs.docker.com/reference/cli/docker/container/run/#env" },
+    { label = "Running containers", url = "https://docs.docker.com/engine/containers/run/" },
+]
+
+[[lesson.part]]
+en = """
+One image, many places: at home, in the test, on the server. The image stays the same, what differs comes from outside as **variables**. `-e NAME=value` sets one, `--env-file` reads many from a file, one in each line.
+
+In such a file there are no quotes and no spaces around the `=`: everything behind it belongs to the value."""
+uk = """
+Один образ, багато місць: удома, в тестах, на сервері. Образ той самий, а відмінне приходить ззовні як **змінні**. `-e NAME=value` задає одну, `--env-file` читає багато з файлу, по одній у рядку.
+
+У такому файлі немає лапок і немає пробілів довкола `=`: усе після нього належить значенню."""
+ru = """
+Один образ, много мест: дома, в тестах, на сервере. Образ тот же, а различия приходят снаружи как **переменные**. `-e NAME=value` задаёт одну, `--env-file` читает много из файла, по одной в строке.
+
+В таком файле нет кавычек и нет пробелов вокруг `=`: всё после него принадлежит значению."""
+file = "cafe.env"
+code = '''
+# comments are allowed
+NAME=Blue Door
+MODE=quiet
+'''
+run = '''
+docker run --rm -e PORT=8080 --env-file cafe.env busybox:1.37 \
+  sh -c 'echo "$NAME opens on $PORT in $MODE mode"'
+'''
+prints = "Blue Door opens on 8080 in quiet mode"
+
+[[lesson.part]]
+en = """
+Everything after the image takes the place of the command the image would start. `--entrypoint` replaces the program itself, handy to look into an image that would otherwise start a server.
+
+`-w` sets the folder one begins in, `--hostname` the name of the machine as seen from inside, `--label` a note for you and your tools, by which one can filter."""
+uk = """
+Усе після образу стає на місце команди, яку образ запустив би сам. `--entrypoint` замінює саму програму, це зручно, щоб зазирнути в образ, який інакше запустив би сервер.
+
+`-w` задає теку, з якої починають, `--hostname` ім’я машини, як його видно зсередини, `--label` примітку для вас і ваших інструментів, за якою можна фільтрувати."""
+ru = """
+Всё после образа встаёт на место команды, которую образ запустил бы сам. `--entrypoint` заменяет саму программу, это удобно, чтобы заглянуть в образ, который иначе запустил бы сервер.
+
+`-w` задаёт папку, с которой начинают, `--hostname` имя машины, как его видно изнутри, `--label` пометку для вас и ваших инструментов, по которой можно фильтровать."""
+run = '''
+docker run --rm -w /tmp --hostname blue-door busybox:1.37 sh -c 'pwd; hostname'
+docker run --rm --entrypoint echo busybox:1.37 instead of a shell
+docker run -d --init --name bar --label floor=2 busybox:1.37 sleep 600 > /dev/null
+docker ps --filter label=floor=2 --format '{{.Names}}'
+docker rm -f bar
+'''
+prints = '''
+/tmp
+blue-door
+instead of a shell
+bar
+bar
+'''
+
+[[lesson]]
+id = "docker-limits"
+domain = "containers"
+for = ["docker/containers/resources"]
+en = "Limits for memory and processor"
+uk = "Межі пам’яті й процесора"
+ru = "Пределы памяти и процессора"
+docs = [
+    { label = "Resource constraints", url = "https://docs.docker.com/engine/containers/resource_constraints/" },
+    { label = "docker container stats", url = "https://docs.docker.com/reference/cli/docker/container/stats/" },
+]
+
+[[lesson.part]]
+en = """
+Without limits one container can take all the memory of the machine. `--memory 64m` allows 64 megabytes, `--cpus 0.5` half a processor. Whoever wants more memory is ended with exit code 137.
+
+`docker update` changes limits while the container runs. `--memory-swap` with the same value means: no swap on top."""
+uk = """
+Без меж один контейнер може забрати всю пам’ять машини. `--memory 64m` дозволяє 64 мегабайти, `--cpus 0.5` половину процесора. Хто хоче більше пам’яті, того завершують із кодом 137.
+
+`docker update` змінює межі, поки контейнер працює. `--memory-swap` з тим самим значенням означає: без підкачки понад це."""
+ru = """
+Без пределов один контейнер может забрать всю память машины. `--memory 64m` разрешает 64 мегабайта, `--cpus 0.5` половину процессора. Кто хочет больше памяти, того завершают с кодом 137.
+
+`docker update` меняет пределы, пока контейнер работает. `--memory-swap` с тем же значением означает: без подкачки сверх этого."""
+run = '''
+docker run -d --init --name lodger --memory 64m --cpus 0.5 busybox:1.37 sleep 600
+docker update --memory 96m --memory-swap 96m lodger
+docker inspect -f '{{.HostConfig.Memory}}' lodger
+docker rm -f lodger
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+lodger
+100663296
+lodger
+'''
+
+[[lesson]]
+id = "docker-tidy-up"
+domain = "containers"
+for = ["docker/containers/lifecycle", "docker/containers/logs"]
+en = "Tidying up"
+uk = "Прибирання"
+ru = "Уборка"
+docs = [
+    { label = "Prune unused Docker objects", url = "https://docs.docker.com/engine/manage-resources/pruning/" },
+    { label = "docker system prune", url = "https://docs.docker.com/reference/cli/docker/system/prune/" },
+]
+
+[[lesson.part]]
+en = """
+Docker throws nothing away by itself. Ended containers, old images, volumes and the cache of the builds pile up until the disk is full. `docker system df` shows where the room went.
+
+- `docker container prune` removes the containers that have ended.
+- `docker image prune` removes images without a name, with `-a` all that no container uses.
+- `docker builder prune` empties the cache of the builds.
+- `docker system prune` does all of it at once, apart from volumes.
+
+Volumes are left out on purpose: your data is in there. Only `--volumes` takes them too."""
+uk = """
+Docker сам нічого не викидає. Завершені контейнери, старі образи, томи й кеш збірок накопичуються, доки диск не заповниться. `docker system df` показує, куди поділося місце.
+
+- `docker container prune` видаляє завершені контейнери.
+- `docker image prune` видаляє образи без імені, з `-a` усі, якими не користується жоден контейнер.
+- `docker builder prune` спорожнює кеш збірок.
+- `docker system prune` робить усе разом, окрім томів.
+
+Томи оминають навмисне: там ваші дані. Лише `--volumes` бере і їх."""
+ru = """
+Docker сам ничего не выбрасывает. Завершённые контейнеры, старые образы, тома и кеш сборок копятся, пока диск не заполнится. `docker system df` показывает, куда делось место.
+
+- `docker container prune` удаляет завершённые контейнеры.
+- `docker image prune` удаляет образы без имени, с `-a` все, которыми не пользуется ни один контейнер.
+- `docker builder prune` опустошает кеш сборок.
+- `docker system prune` делает всё сразу, кроме томов.
+
+Тома обходят нарочно: там ваши данные. Только `--volumes` берёт и их."""
+run = '''
+docker run --name crumb --label party=yes busybox:1.37 true
+docker container prune -f --filter label=party=yes > /dev/null
+docker ps -aq --filter name=crumb | wc -l
+docker system df --format '{{.Type}}'
+'''
+prints = '''
+0
+Images
+Containers
+Local Volumes
+Build Cache
+'''
+
+[[lesson.part]]
+en = """
+The most common reason for a full disk are logs. What a program prints goes into a file that grows for ever. Set a limit when you start it: three files of ten megabytes, then the oldest one goes.
+
+For all containers at once the same stands in `/etc/docker/daemon.json`. It counts for those made after the restart of Docker."""
+uk = """
+Найчастіша причина повного диска це журнали. Те, що друкує програма, йде у файл, який росте вічно. Задайте межу під час запуску: три файли по десять мегабайтів, далі найстаріший зникає.
+
+Для всіх контейнерів одразу те саме пишуть у `/etc/docker/daemon.json`. Це діє для тих, що створені після перезапуску Docker."""
+ru = """
+Самая частая причина полного диска это журналы. То, что печатает программа, идёт в файл, который растёт вечно. Задайте предел при запуске: три файла по десять мегабайт, дальше самый старый исчезает.
+
+Для всех контейнеров сразу то же самое пишут в `/etc/docker/daemon.json`. Это действует для тех, что созданы после перезапуска Docker."""
+file = "daemon.json"
+code = '''
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+'''
+run = '''
+docker run -d --init --name parrot --log-opt max-size=10m --log-opt max-file=3 busybox:1.37 sleep 600 > /dev/null
+docker inspect -f '{{index .HostConfig.LogConfig.Config "max-file"}} files of {{index .HostConfig.LogConfig.Config "max-size"}}' parrot
+docker rm -f parrot
+'''
+prints = '''
+3 files of 10m
+parrot
+'''

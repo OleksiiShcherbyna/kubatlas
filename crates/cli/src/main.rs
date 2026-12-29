@@ -188,9 +188,23 @@ fn lessons(exam: &str) -> Outcome {
             let script = lesson
                 .script(at)
                 .replace("~/", &format!("{}/", root.display()));
-            let out = std::process::Command::new("bash")
+            // An example that waits for something for ever must not hold up all the others.
+            let mut bash = if cfg!(target_os = "linux") {
+                let mut limited = std::process::Command::new("timeout");
+                limited.args(["--foreground", "--kill-after=5", "120", "bash"]);
+                limited
+            } else {
+                std::process::Command::new("bash")
+            };
+            let start = Instant::now();
+            let out = bash
                 .args(["-c", &script])
+                .stdin(std::process::Stdio::null())
                 .output()?;
+            let took = start.elapsed().as_secs();
+            if took >= 20 {
+                println!("slow  {} {}: {took} s", lesson.id, at + 1);
+            }
             let said = String::from_utf8_lossy(&out.stdout);
             if timeless(&said) != timeless(wanted) {
                 let why = String::from_utf8_lossy(&out.stderr);

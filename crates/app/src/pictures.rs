@@ -485,6 +485,16 @@ fn pictures(code: &str, language: Language, dark: bool) {
         let (recipe, compose) = (which("docker-dockerfile"), which("docker-compose-file"));
         drop(app.update(Message::Lesson(crate::book::Event::Open(recipe))));
         page(&mut app, &name("lesson-recipe"));
+        for id in [
+            "docker-what-it-is",
+            "docker-project",
+            "go-pointers",
+            "go-time",
+        ] {
+            let at = app.lessons.iter().position(|l| l.id == id).expect(id);
+            drop(app.update(Message::Lesson(crate::book::Event::Open(at))));
+            page(&mut app, &name(id));
+        }
         drop(app.update(Message::Lesson(crate::book::Event::Open(compose))));
         page(&mut app, &name("lesson-compose"));
         drop(app.update(Message::Exam("go".into())));

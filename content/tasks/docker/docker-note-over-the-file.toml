@@ -1,0 +1,46 @@
+id = "docker-note-over-the-file"
+title = "A note over the file"
+topics = ["docker/inside/layers-and-runtime"]
+level = "medium"
+minutes = 1
+question = "A Dockerfile fetches an archive of 300 MB in one `RUN` and deletes it in the next. The image is still 300 MB too large. Why?"
+explanation = "Every `RUN` makes a layer, and a finished layer never changes. The later `rm` only covers the file with a mark. Fetch, unpack and delete in one `RUN`, or do it in an earlier stage and copy only the result."
+
+[[choice]]
+text = "`rm` needs `-f`, or it does nothing in a build"
+
+[[choice]]
+text = "The cache of the build is counted in, `docker builder prune` makes the image smaller"
+
+[[choice]]
+text = "The base image has kept a copy"
+
+[[choice]]
+text = "The file still lies in the lower layer, the deletion only covers it"
+correct = true
+
+[[doc]]
+label = "Storage drivers"
+url = "https://docs.docker.com/engine/storage/drivers/"
+
+[translation.ru]
+title = "Бумажка поверх файла"
+question = "Dockerfile скачивает архив в 300 МБ одним `RUN` и удаляет его следующим. Образ всё равно на 300 МБ больше. Почему?"
+explanation = "Каждый `RUN` создаёт слой, а готовый слой никогда не меняется. Поздний `rm` только прикрывает файл пометкой. Скачивайте, распаковывайте и удаляйте в одном `RUN` или делайте это на более раннем этапе и копируйте только результат."
+choices = [
+  "`rm` нужен `-f`, иначе при сборке он ничего не делает",
+  "Считается кеш сборки, `docker builder prune` уменьшит образ",
+  "Копию оставил себе базовый образ",
+  "Файл по-прежнему лежит в нижнем слое, удаление его лишь прикрывает",
+]
+
+[translation.uk]
+title = "Папірець поверх файлу"
+question = "Dockerfile завантажує архів на 300 МБ одним `RUN` і видаляє його наступним. Образ однаково на 300 МБ більший. Чому?"
+explanation = "Кожен `RUN` створює шар, а готовий шар ніколи не змінюється. Пізніший `rm` лише прикриває файл позначкою. Завантажуйте, розпаковуйте й видаляйте в одному `RUN` або робіть це на ранішому етапі й копіюйте лише результат."
+choices = [
+  "`rm` потребує `-f`, інакше під час збірки він нічого не робить",
+  "Рахується кеш збірки, `docker builder prune` зменшить образ",
+  "Копію залишив собі базовий образ",
+  "Файл і далі лежить у нижньому шарі, видалення його лише прикриває",
+]

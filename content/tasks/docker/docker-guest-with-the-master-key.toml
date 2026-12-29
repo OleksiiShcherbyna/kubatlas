@@ -85,7 +85,7 @@ docker inspect {{app}} | python3 -c '
 import json, sys
 c = json.load(sys.stdin)[0]; h = c["HostConfig"]
 safe = any(o.startswith("no-new-privileges") and not o.endswith("false") for o in h["SecurityOpt"] or [])
-print(c["Config"]["User"], "privileged" if h["Privileged"] else "plain", *(h["CapDrop"] or []), *(h["CapAdd"] or []), "sealed" if safe else "open")' 2>/dev/null
+print(c["Config"]["User"], "privileged" if h["Privileged"] else "plain", *(x.upper() for x in h["CapDrop"] or []), *(h["CapAdd"] or []), "sealed" if safe else "open")' 2>/dev/null
 '''
 equals = "{{uid}}:{{uid}} plain ALL sealed"
 

@@ -5,6 +5,10 @@ for = ["go/web/json"]
 en = "JSON"
 uk = "JSON"
 ru = "JSON"
+docs = [
+    { label = "JSON and Go", url = "https://go.dev/blog/json" },
+    { label = "Package encoding/json", url = "https://pkg.go.dev/encoding/json" },
+]
 
 [[lesson.part]]
 en = """
@@ -88,155 +92,16 @@ prints = '''
 '''
 
 [[lesson]]
-id = "go-http"
-domain = "web"
-for = ["go/web/http"]
-en = "A web server"
-uk = "Вебсервер"
-ru = "Веб-сервер"
-
-[[lesson.part]]
-en = """
-A handler is a function with two parameters: `w` takes the answer, `r` is the request. A `ServeMux` says which one is called for which path. The method stands in front of the path, and `{name}` in it is a part that `r.PathValue("name")` returns.
-
-`httptest` calls a server without a network, this is how one tries it out. In a real program `http.ListenAndServe(":8080", mux)` stands in its place."""
-uk = """
-Обробник це функція з двома параметрами: `w` приймає відповідь, `r` це запит. `ServeMux` каже, кого викликати для якого шляху. Перед шляхом стоїть метод, а `{name}` у ньому це частина, яку повертає `r.PathValue("name")`.
-
-`httptest` звертається до сервера без мережі, так його пробують. У справжній програмі на цьому місці `http.ListenAndServe(":8080", mux)`."""
-ru = """
-Обработчик это функция с двумя параметрами: `w` принимает ответ, `r` это запрос. `ServeMux` говорит, кого вызвать для какого пути. Перед путём стоит метод, а `{name}` в нём это часть, которую возвращает `r.PathValue("name")`.
-
-`httptest` обращается к серверу без сети, так его пробуют. В настоящей программе на этом месте `http.ListenAndServe(":8080", mux)`."""
-code = '''
-package main
-
-import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-)
-
-func routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /weather/{city}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "sun in %s", r.PathValue("city"))
-	})
-	return mux
-}
-
-func main() {
-	for _, path := range []string{"/weather/Lviv", "/nowhere"} {
-		w := httptest.NewRecorder()
-		routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		fmt.Printf("%d %q\n", w.Code, w.Body.String())
-	}
-}
-'''
-prints = '''
-200 "sun in Lviv"
-404 "404 page not found\n"
-'''
-
-[[lesson.part]]
-en = """
-What the client sends is in `r.Body`. The order of an answer is fixed: first the headers, then `WriteHeader` with the code, then the content. `http.Error` sends a text with an error code, and after it comes a `return`, otherwise the function goes on.
-
-A struct can hold the data, and its methods are the handlers. Every request runs in its own goroutine: data that all share needs a lock."""
-uk = """
-Те, що надсилає клієнт, лежить у `r.Body`. Порядок відповіді сталий: спершу заголовки, потім `WriteHeader` з кодом, потім вміст. `http.Error` надсилає текст із кодом помилки, і після нього стоїть `return`, інакше функція піде далі.
-
-Дані може тримати структура, а її методи це обробники. Кожен запит працює у своїй горутині: спільним даним потрібен замок."""
-ru = """
-То, что отправляет клиент, лежит в `r.Body`. Порядок ответа постоянный: сначала заголовки, потом `WriteHeader` с кодом, потом содержимое. `http.Error` отправляет текст с кодом ошибки, и после него стоит `return`, иначе функция пойдёт дальше.
-
-Данные может хранить структура, а её методы это обработчики. Каждый запрос работает в своей горутине: общим данным нужен замок."""
-code = '''
-package main
-
-import (
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync"
-)
-
-type Shelf struct {
-	mu     sync.Mutex
-	titles []string
-}
-
-func (s *Shelf) add(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Title string }
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Title == "" {
-		http.Error(w, "a title, please", http.StatusBadRequest)
-		return
-	}
-	s.mu.Lock()
-	s.titles = append(s.titles, in.Title)
-	count := len(s.titles)
-	s.mu.Unlock()
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]int{"count": count})
-}
-
-func main() {
-	shelf := &Shelf{}
-	for _, body := range []string{`{"title":"Dune"}`, `{"title":`} {
-		w := httptest.NewRecorder()
-		shelf.add(w, httptest.NewRequest("POST", "/books", strings.NewReader(body)))
-		fmt.Print(w.Code, " ", w.Body.String())
-	}
-}
-'''
-prints = '''
-201 {"count":1}
-400 a title, please
-'''
-
-[[lesson.part]]
-en = "The other side is the client. Give it a time limit, look at the error first, then close the body, then look at the code: a `500` is not an error for `Get`."
-uk = "Інша сторона це клієнт. Дайте йому обмеження в часі, спершу гляньте на помилку, потім закрийте тіло, потім дивіться на код: `500` для `Get` не помилка."
-ru = "Другая сторона это клиент. Дайте ему ограничение по времени, сначала посмотрите на ошибку, потом закройте тело, потом смотрите на код: `500` для `Get` не ошибка."
-code = '''
-package main
-
-import (
-	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"time"
-)
-
-func main() {
-	server := httptest.NewServer(http.NotFoundHandler())
-	defer server.Close()
-
-	client := http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(server.URL)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	fmt.Printf("%d %s", resp.StatusCode, body)
-}
-'''
-prints = "404 404 page not found"
-
-[[lesson]]
 id = "go-files"
 domain = "web"
 for = ["go/web/files"]
 en = "Files"
 uk = "Файли"
 ru = "Файлы"
+docs = [
+    { label = "Package os", url = "https://pkg.go.dev/os" },
+    { label = "Package filepath", url = "https://pkg.go.dev/path/filepath" },
+]
 
 [[lesson.part]]
 en = """
@@ -391,4 +256,731 @@ func main() {
 prints = '''
 <nil>
 cake
+'''
+
+[[lesson]]
+id = "go-http"
+domain = "web"
+for = ["go/web/http"]
+en = "A web server"
+uk = "Вебсервер"
+ru = "Веб-сервер"
+docs = [
+    { label = "Routing enhancements", url = "https://go.dev/blog/routing-enhancements" },
+    { label = "Package net/http", url = "https://pkg.go.dev/net/http" },
+]
+
+[[lesson.part]]
+en = """
+A handler is a function with two parameters: `w` takes the answer, `r` is the request. A `ServeMux` says which one is called for which path. The method stands in front of the path, and `{name}` in it is a part that `r.PathValue("name")` returns.
+
+`httptest` calls a server without a network, this is how one tries it out. In a real program `http.ListenAndServe(":8080", mux)` stands in its place."""
+uk = """
+Обробник це функція з двома параметрами: `w` приймає відповідь, `r` це запит. `ServeMux` каже, кого викликати для якого шляху. Перед шляхом стоїть метод, а `{name}` у ньому це частина, яку повертає `r.PathValue("name")`.
+
+`httptest` звертається до сервера без мережі, так його пробують. У справжній програмі на цьому місці `http.ListenAndServe(":8080", mux)`."""
+ru = """
+Обработчик это функция с двумя параметрами: `w` принимает ответ, `r` это запрос. `ServeMux` говорит, кого вызвать для какого пути. Перед путём стоит метод, а `{name}` в нём это часть, которую возвращает `r.PathValue("name")`.
+
+`httptest` обращается к серверу без сети, так его пробуют. В настоящей программе на этом месте `http.ListenAndServe(":8080", mux)`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+func routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /weather/{city}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "sun in %s", r.PathValue("city"))
+	})
+	return mux
+}
+
+func main() {
+	for _, path := range []string{"/weather/Lviv", "/nowhere"} {
+		w := httptest.NewRecorder()
+		routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		fmt.Printf("%d %q\n", w.Code, w.Body.String())
+	}
+}
+'''
+prints = '''
+200 "sun in Lviv"
+404 "404 page not found\n"
+'''
+
+[[lesson.part]]
+en = """
+What the client sends is in `r.Body`. The order of an answer is fixed: first the headers, then `WriteHeader` with the code, then the content. `http.Error` sends a text with an error code, and after it comes a `return`, otherwise the function goes on.
+
+A struct can hold the data, and its methods are the handlers. Every request runs in its own goroutine: data that all share needs a lock."""
+uk = """
+Те, що надсилає клієнт, лежить у `r.Body`. Порядок відповіді сталий: спершу заголовки, потім `WriteHeader` з кодом, потім вміст. `http.Error` надсилає текст із кодом помилки, і після нього стоїть `return`, інакше функція піде далі.
+
+Дані може тримати структура, а її методи це обробники. Кожен запит працює у своїй горутині: спільним даним потрібен замок."""
+ru = """
+То, что отправляет клиент, лежит в `r.Body`. Порядок ответа постоянный: сначала заголовки, потом `WriteHeader` с кодом, потом содержимое. `http.Error` отправляет текст с кодом ошибки, и после него стоит `return`, иначе функция пойдёт дальше.
+
+Данные может хранить структура, а её методы это обработчики. Каждый запрос работает в своей горутине: общим данным нужен замок."""
+code = '''
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+)
+
+type Shelf struct {
+	mu     sync.Mutex
+	titles []string
+}
+
+func (s *Shelf) add(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Title string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Title == "" {
+		http.Error(w, "a title, please", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	s.titles = append(s.titles, in.Title)
+	count := len(s.titles)
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(map[string]int{"count": count})
+}
+
+func main() {
+	shelf := &Shelf{}
+	for _, body := range []string{`{"title":"Dune"}`, `{"title":`} {
+		w := httptest.NewRecorder()
+		shelf.add(w, httptest.NewRequest("POST", "/books", strings.NewReader(body)))
+		fmt.Print(w.Code, " ", w.Body.String())
+	}
+}
+'''
+prints = '''
+201 {"count":1}
+400 a title, please
+'''
+
+[[lesson.part]]
+en = "The other side is the client. Give it a time limit, look at the error first, then close the body, then look at the code: a `500` is not an error for `Get`."
+uk = "Інша сторона це клієнт. Дайте йому обмеження в часі, спершу гляньте на помилку, потім закрийте тіло, потім дивіться на код: `500` для `Get` не помилка."
+ru = "Другая сторона это клиент. Дайте ему ограничение по времени, сначала посмотрите на ошибку, потом закройте тело, потом смотрите на код: `500` для `Get` не ошибка."
+code = '''
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"time"
+)
+
+func main() {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(server.URL)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	fmt.Printf("%d %s", resp.StatusCode, body)
+}
+'''
+prints = "404 404 page not found"
+
+[[lesson]]
+id = "go-client"
+domain = "web"
+for = ["go/web/http", "go/concurrency/context"]
+en = "A client that does not hang"
+uk = "Клієнт, що не зависає"
+ru = "Клиент, который не виснет"
+docs = [
+    { label = "http.Client", url = "https://pkg.go.dev/net/http#Client" },
+    { label = "url.Values", url = "https://pkg.go.dev/net/url#Values" },
+]
+
+[[lesson.part]]
+en = """
+`http.Get` is good for trying things out. In a real program a request needs a time limit and an address that is put together safely.
+
+- `url.Values` writes spaces, `&` and letters of other alphabets so that they arrive whole.
+- `http.NewRequestWithContext` ties the request to a context. When that ends, the request ends.
+- `Header.Set` adds what the other side wants to know, for example who you are.
+
+Keep one `http.Client` for the whole program: it reuses its connections."""
+uk = """
+`http.Get` добрий, щоб спробувати. У справжній програмі запиту потрібні межа часу і безпечно складена адреса.
+
+- `url.Values` записує пробіли, `&` і літери інших абеток так, що вони доходять цілими.
+- `http.NewRequestWithContext` прив’язує запит до контексту. Коли закінчується він, закінчується і запит.
+- `Header.Set` додає те, що хоче знати інша сторона, наприклад хто ви.
+
+Тримайте один `http.Client` на всю програму: він використовує з’єднання повторно."""
+ru = """
+`http.Get` хорош, чтобы попробовать. В настоящей программе запросу нужны предел времени и безопасно составленный адрес.
+
+- `url.Values` записывает пробелы, `&` и буквы других алфавитов так, что они доходят целыми.
+- `http.NewRequestWithContext` привязывает запрос к контексту. Когда заканчивается он, заканчивается и запрос.
+- `Header.Set` добавляет то, что хочет знать другая сторона, например кто вы.
+
+Держите один `http.Client` на всю программу: он использует соединения повторно."""
+code = '''
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"time"
+)
+
+func ask(ctx context.Context, base, what string) (string, error) {
+	address := base + "/find?" + url.Values{"q": {what}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Milly")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("asking for %q: %w", what, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("asking for %q: %s", what, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return string(body), err
+}
+
+func main() {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("q") == "slow" {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Println(r.URL)
+		fmt.Fprintf(w, "%s asks for %q", r.UserAgent(), r.FormValue("q"))
+	}))
+	defer server.Close()
+
+	fmt.Println(first(ask(context.Background(), server.URL, "salt & pepper")))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := ask(ctx, server.URL, "slow")
+	fmt.Println("too slow:", errors.Is(err, context.DeadlineExceeded))
+}
+
+func first(text string, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return text
+}
+'''
+prints = '''
+/find?q=salt+%26+pepper
+Milly asks for "salt & pepper"
+too slow: true
+'''
+
+[[lesson.part]]
+en = """
+The net is moody: what fails now often works a second later. So one tries again, but with manners:
+
+- only for trouble that passes: no connection, `429`, `5xx`. A `404` stays a `404`.
+- with longer and longer pauses, and a bit of chance in them, so that not all come back at the same moment.
+- with an end: after a few attempts give up, or as soon as the context is over.
+- only when it does no harm. Paying twice is worse than not at all."""
+uk = """
+Мережа має настрій: те, що не вдалося зараз, часто вдається за секунду. Тож пробують знову, але чемно:
+
+- лише за негараздів, що минають: немає зв’язку, `429`, `5xx`. `404` лишається `404`.
+- з дедалі довшими паузами й дещицею випадку в них, щоб не всі повернулися тієї самої миті.
+- з кінцем: після кількох спроб здатися, або щойно контекст закінчився.
+- лише коли це не шкодить. Заплатити двічі гірше, ніж не заплатити."""
+ru = """
+У сети бывает настроение: то, что не удалось сейчас, часто удаётся через секунду. Поэтому пробуют снова, но вежливо:
+
+- только при бедах, которые проходят: нет связи, `429`, `5xx`. `404` остаётся `404`.
+- со всё более долгими паузами и долей случая в них, чтобы не все вернулись в один и тот же миг.
+- с концом: после нескольких попыток сдаться, или как только контекст закончился.
+- только когда это не вредит. Заплатить дважды хуже, чем не заплатить."""
+code = '''
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"time"
+)
+
+var ErrBusy = errors.New("busy")
+
+func again(ctx context.Context, times int, pause time.Duration, do func() error) error {
+	var err error
+	for range times {
+		if err = do(); !errors.Is(err, ErrBusy) {
+			return err
+		}
+		select {
+		case <-time.After(pause + rand.N(pause)):
+			pause *= 2
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		}
+	}
+	return fmt.Errorf("gave up after %d attempts: %w", times, err)
+}
+
+func main() {
+	calls := 0
+	err := again(context.Background(), 5, 5*time.Millisecond, func() error {
+		if calls++; calls < 3 {
+			fmt.Println("busy")
+			return ErrBusy
+		}
+		return nil
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("got it after", calls, "attempts")
+}
+'''
+prints = '''
+busy
+busy
+got it after 3 attempts
+'''
+
+[[lesson]]
+id = "go-server"
+domain = "web"
+for = ["go/web/http", "go/concurrency/context"]
+en = "A server for real life"
+uk = "Сервер для справжнього життя"
+ru = "Сервер для настоящей жизни"
+docs = [
+    { label = "http.Server", url = "https://pkg.go.dev/net/http#Server" },
+    { label = "Package os/signal", url = "https://pkg.go.dev/os/signal" },
+]
+
+[[lesson.part]]
+en = """
+Some things belong around **every** request: writing the log, checking who it is, catching a panic. In Go that is a **middleware**, a function that takes a handler and returns one. It does something, calls the next one and does something afterwards.
+
+They are put around each other like the skins of an onion. The outermost one sees the request first and the answer last."""
+uk = """
+Дещо потрібне довкола **кожного** запиту: записати в журнал, перевірити, хто це, спіймати паніку. У Go це **middleware**, функція, що бере обробник і повертає обробник. Вона щось робить, викликає наступного й щось робить після.
+
+Їх надягають одну на одну, як шари цибулі. Зовнішня бачить запит першою, а відповідь останньою."""
+ru = """
+Кое-что нужно вокруг **каждого** запроса: записать в журнал, проверить, кто это, поймать панику. В Go это **middleware**, функция, которая берёт обработчик и возвращает обработчик. Она что-то делает, вызывает следующего и что-то делает после.
+
+Их надевают одну на другую, как слои луковицы. Внешняя видит запрос первой, а ответ последней."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+)
+
+func logged(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Println(r.Method, r.URL.Path, "came")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func known(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer lemon" {
+			http.Error(w, "who are you?", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /secret", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "the cake is in the fridge")
+	})
+	server := logged(known(mux))
+
+	for _, word := range []string{"", "Bearer lemon"} {
+		r := httptest.NewRequest("GET", "/secret", nil)
+		r.Header.Set("Authorization", word)
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, r)
+		fmt.Println(w.Code, strings.TrimSpace(w.Body.String()))
+	}
+}
+'''
+prints = '''
+GET /secret came
+401 who are you?
+GET /secret came
+200 the cake is in the fridge
+'''
+
+[[lesson.part]]
+en = """
+`http.ListenAndServe` is fine for a first try. A server on the internet needs two things more.
+
+**Time limits.** Otherwise somebody can hold a thousand connections open with a few letters a minute. `ReadHeaderTimeout` is the most important one.
+
+**A polite end.** With every new version the old server gets the signal `SIGTERM`. `signal.NotifyContext` turns it into a context, and `Shutdown` takes no new requests but finishes the ones it has begun. Without it every update tears off some answers."""
+uk = """
+`http.ListenAndServe` годиться для першої спроби. Серверу в інтернеті треба ще дві речі.
+
+**Межі часу.** Інакше хтось може кількома літерами на хвилину тримати відкритими тисячу з’єднань. Найважливіша `ReadHeaderTimeout`.
+
+**Чемний кінець.** З кожною новою версією старий сервер отримує сигнал `SIGTERM`. `signal.NotifyContext` робить із нього контекст, а `Shutdown` не бере нових запитів, але закінчує розпочаті. Без цього кожне оновлення обриває чиїсь відповіді."""
+ru = """
+`http.ListenAndServe` годится для первой пробы. Серверу в интернете нужны ещё две вещи.
+
+**Пределы времени.** Иначе кто-то может несколькими буквами в минуту держать открытыми тысячу соединений. Самый важный `ReadHeaderTimeout`.
+
+**Вежливый конец.** С каждой новой версией старый сервер получает сигнал `SIGTERM`. `signal.NotifyContext` делает из него контекст, а `Shutdown` не берёт новых запросов, но заканчивает начатые. Без этого каждое обновление обрывает чьи-то ответы."""
+code = '''
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func run(ctx context.Context) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(time.Second)
+		fmt.Fprintln(w, "here is your soup")
+	})
+	server := &http.Server{
+		Addr:              "127.0.0.1:8098",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	fmt.Println("finishing what was begun")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return server.Shutdown(ctx)
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("good night")
+}
+'''
+run = '''
+go build -o server .
+./server & sleep 1
+curl -s http://127.0.0.1:8098/slow & sleep 0.3
+kill -TERM %1; wait
+'''
+prints = '''
+finishing what was begun
+here is your soup
+good night
+'''
+
+[[lesson]]
+id = "go-templates"
+domain = "web"
+for = ["go/web/http", "go/web/files"]
+en = "Web pages out of the program"
+uk = "Вебсторінки з програми"
+ru = "Веб-страницы из программы"
+docs = [
+    { label = "Package html/template", url = "https://pkg.go.dev/html/template" },
+    { label = "Package embed", url = "https://pkg.go.dev/embed" },
+]
+
+[[lesson.part]]
+en = """
+`html/template` puts values into a page: `{{.Name}}` a field, `{{range .Items}}` a loop, `{{if .Sale}}` a condition, `{{end}}` closes both.
+
+The important thing: it knows where in the page it is and makes foreign text harmless. If somebody calls themselves `<script>`, the page shows exactly that and runs nothing. With `Sprintf` you would have built a hole."""
+uk = """
+`html/template` вставляє значення у сторінку: `{{.Name}}` поле, `{{range .Items}}` цикл, `{{if .Sale}}` умова, `{{end}}` закриває обидва.
+
+Головне: він знає, у якому місці сторінки він є, і знешкоджує чужий текст. Якщо хтось назве себе `<script>`, сторінка покаже саме це й нічого не виконає. З `Sprintf` ви збудували б дірку."""
+ru = """
+`html/template` вставляет значения в страницу: `{{.Name}}` поле, `{{range .Items}}` цикл, `{{if .Sale}}` условие, `{{end}}` закрывает оба.
+
+Главное: он знает, в каком месте страницы он находится, и обезвреживает чужой текст. Если кто-то назовёт себя `<script>`, страница покажет именно это и ничего не выполнит. С `Sprintf` вы построили бы дыру."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"html/template"
+	"os"
+)
+
+const page = `<h1>Hello, {{.Name}}</h1>
+{{range .Items -}}
+<li>{{.What}} {{.Price}}{{if .Sale}} today cheaper{{end}}</li>
+{{end}}`
+
+type Item struct {
+	What  string
+	Price int
+	Sale  bool
+}
+
+func main() {
+	t := template.Must(template.New("page").Parse(page))
+	err := t.Execute(os.Stdout, map[string]any{
+		"Name":  "<script>",
+		"Items": []Item{{"tea", 20, true}, {"cake", 45, false}},
+	})
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+'''
+prints = '''
+<h1>Hello, &lt;script&gt;</h1>
+<li>tea 20 today cheaper</li>
+<li>cake 45</li>
+'''
+
+[[lesson.part]]
+en = """
+Templates, pictures and styles need not lie beside the program on the server. `//go:embed` takes them into the finished file when it is built. The line stands directly above the variable, without a space after `//`.
+
+So the whole website is a single file you can copy anywhere."""
+uk = """
+Шаблони, картинки й стилі не мусять лежати поруч із програмою на сервері. `//go:embed` бере їх у готовий файл під час збірки. Рядок стоїть просто над змінною, без пробілу після `//`.
+
+Так увесь сайт це один файл, який можна скопіювати куди завгодно."""
+ru = """
+Шаблонам, картинкам и стилям необязательно лежать рядом с программой на сервере. `//go:embed` берёт их в готовый файл при сборке. Строка стоит прямо над переменной, без пробела после `//`.
+
+Так весь сайт это один файл, который можно скопировать куда угодно."""
+code = '''
+package main
+
+import (
+	"embed"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+//go:embed site
+var site embed.FS
+
+func main() {
+	w := httptest.NewRecorder()
+	http.FileServerFS(site).ServeHTTP(w, httptest.NewRequest("GET", "/site/style.css", nil))
+	fmt.Print(w.Body.String())
+}
+'''
+run = '''
+mkdir -p site; echo 'body { color: teal }' > site/style.css
+go build -o web . && rm -r site && ./web
+'''
+prints = "body { color: teal }"
+
+[[lesson]]
+id = "go-database"
+domain = "web"
+for = ["go/web/files", "go/concurrency/context"]
+en = "Databases"
+uk = "Бази даних"
+ru = "Базы данных"
+docs = [
+    { label = "Accessing relational databases", url = "https://go.dev/doc/database/" },
+    { label = "Avoiding SQL injection risk", url = "https://go.dev/doc/database/sql-injection" },
+]
+
+[[lesson.part]]
+en = """
+`database/sql` speaks with every database, but for each one it needs a **driver**, a foreign module: `github.com/jackc/pgx/v5/stdlib` for PostgreSQL, `modernc.org/sqlite` for SQLite. It is fetched by `go get` and imported with `_`, because only its registration is needed.
+
+`sql.Open` does not connect yet, it makes a pool of connections. So open it **once** and keep it. The first real contact is `PingContext`."""
+uk = """
+`database/sql` говорить із кожною базою, але для кожної йому потрібен **драйвер**, чужий модуль: `github.com/jackc/pgx/v5/stdlib` для PostgreSQL, `modernc.org/sqlite` для SQLite. Його завантажує `go get`, а імпортують через `_`, бо потрібна лише його реєстрація.
+
+`sql.Open` ще не з’єднується, він створює запас з’єднань. Тож відкривайте **один раз** і тримайте. Перший справжній контакт це `PingContext`."""
+ru = """
+`database/sql` говорит с каждой базой, но для каждой ему нужен **драйвер**, чужой модуль: `github.com/jackc/pgx/v5/stdlib` для PostgreSQL, `modernc.org/sqlite` для SQLite. Его скачивает `go get`, а импортируют через `_`, потому что нужна только его регистрация.
+
+`sql.Open` ещё не соединяется, он создаёт запас соединений. Поэтому открывайте **один раз** и держите. Первый настоящий контакт это `PingContext`."""
+file = "store.go"
+code = '''
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	_ "modernc.org/sqlite"
+)
+
+var ErrNoGuest = errors.New("no such guest")
+
+type Store struct{ db *sql.DB }
+
+func Open(ctx context.Context, path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	const table = `CREATE TABLE IF NOT EXISTS guests (
+		id INTEGER PRIMARY KEY, name TEXT NOT NULL, room INTEGER NOT NULL UNIQUE)`
+	if _, err := db.ExecContext(ctx, table); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Room(ctx context.Context, name string) (int, error) {
+	var room int
+	err := s.db.QueryRowContext(ctx, `SELECT room FROM guests WHERE name = ?`, name).Scan(&room)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%s: %w", name, ErrNoGuest)
+	}
+	return room, err
+}
+'''
+
+[[lesson.part]]
+en = """
+The one rule nobody may break: values **never** go into the text of the query, always beside it. In place of the value stands `?`, in PostgreSQL `$1`. Whoever puts texts together lets strangers write the queries. That is called SQL injection.
+
+Several rows: `QueryContext`, then `for rows.Next()`, `rows.Scan`, `defer rows.Close()`, and in the end look at `rows.Err()`. The last one is forgotten most often: without it half a list looks like a whole one."""
+uk = """
+Єдине правило, яке нікому не можна порушувати: значення **ніколи** не йдуть у текст запиту, завжди поруч. На місці значення стоїть `?`, у PostgreSQL `$1`. Хто склеює тексти, дає чужим писати запити. Це зветься SQL-ін’єкцією.
+
+Кілька рядків: `QueryContext`, потім `for rows.Next()`, `rows.Scan`, `defer rows.Close()`, а наприкінці погляньте на `rows.Err()`. Останнє забувають найчастіше: без нього половина списку має вигляд цілого."""
+ru = """
+Единственное правило, которое никому нельзя нарушать: значения **никогда** не идут в текст запроса, всегда рядом. На месте значения стоит `?`, в PostgreSQL `$1`. Кто склеивает тексты, даёт чужим писать запросы. Это называется SQL-инъекцией.
+
+Несколько строк: `QueryContext`, потом `for rows.Next()`, `rows.Scan`, `defer rows.Close()`, а в конце посмотрите на `rows.Err()`. Последнее забывают чаще всего: без него половина списка выглядит как целый."""
+file = "list.go"
+code = '''
+package store
+
+import "context"
+
+func (s *Store) Names(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name FROM guests ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+'''
+
+[[lesson.part]]
+en = """
+What belongs together happens in a **transaction**: all of it or nothing. The money must not leave one account without arriving in the other. `defer tx.Rollback()` right after the beginning is the safety rope: after a `Commit` it does nothing any more, on every other way out it takes everything back.
+
+How does one test this? With a real database in a temporary file or a container. A replica that only pretends to know SQL finds no mistakes."""
+uk = """
+Те, що належить разом, стається у **транзакції**: усе або нічого. Гроші не можуть піти з одного рахунку й не прийти на інший. `defer tx.Rollback()` одразу після початку це страхувальна мотузка: після `Commit` він уже нічого не робить, а на будь-якому іншому виході все повертає.
+
+Як це перевіряти? Зі справжньою базою в тимчасовому файлі або контейнері. Підробка, що лише вдає знання SQL, помилок не знайде."""
+ru = """
+То, что относится друг к другу, происходит в **транзакции**: всё или ничего. Деньги не могут уйти с одного счёта и не прийти на другой. `defer tx.Rollback()` сразу после начала это страховочная верёвка: после `Commit` он уже ничего не делает, а на любом другом выходе всё возвращает.
+
+Как это проверять? С настоящей базой во временном файле или контейнере. Подделка, которая лишь притворяется, что знает SQL, ошибок не найдёт."""
+file = "swap.go"
+code = '''
+package store
+
+import "context"
+
+// Swap lets two guests change rooms. Either both move or nobody does.
+func (s *Store) Swap(ctx context.Context, a, b string) error {
+	first, err := s.Room(ctx, a)
+	if err != nil {
+		return err
+	}
+	second, err := s.Room(ctx, b)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// No two guests may have the same room, so one waits in the corridor.
+	for _, move := range []struct {
+		name string
+		room int
+	}{{a, -1}, {b, first}, {a, second}} {
+		if _, err := tx.ExecContext(ctx, `UPDATE guests SET room = ? WHERE name = ?`, move.room, move.name); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
 '''

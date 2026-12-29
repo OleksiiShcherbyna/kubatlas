@@ -5,6 +5,10 @@ for = ["go/types/structs-and-methods"]
 en = "Structs and methods"
 uk = "Структури й методи"
 ru = "Структуры и методы"
+docs = [
+    { label = "Struct types", url = "https://go.dev/ref/spec#Struct_types" },
+    { label = "Effective Go: methods", url = "https://go.dev/doc/effective_go#methods" },
+]
 
 [[lesson.part]]
 en = """
@@ -118,6 +122,10 @@ for = ["go/types/interfaces"]
 en = "Interfaces"
 uk = "Інтерфейси"
 ru = "Интерфейсы"
+docs = [
+    { label = "Effective Go: interfaces", url = "https://go.dev/doc/effective_go#interfaces" },
+    { label = "Interface types", url = "https://go.dev/ref/spec#Interface_types" },
+]
 
 [[lesson.part]]
 en = """
@@ -216,12 +224,127 @@ something of type float64
 '''
 
 [[lesson]]
+id = "go-readers"
+domain = "types"
+for = ["go/types/interfaces", "go/web/files"]
+en = "Reader and Writer: the pipes of Go"
+uk = "Reader і Writer: труби Go"
+ru = "Reader и Writer: трубы Go"
+docs = [
+    { label = "Package io", url = "https://pkg.go.dev/io" },
+]
+
+[[lesson.part]]
+en = """
+Two tiny interfaces hold the whole library together. `io.Reader` is all one can read from, `io.Writer` all one can write to. A file, a request from the net, a text, a packed archive: they all fit.
+
+So never ask for a file name when you only want to read. A function with an `io.Reader` works with everything, and in a test a `strings.NewReader` is enough."""
+uk = """
+Два крихітні інтерфейси тримають усю бібліотеку разом. `io.Reader` це все, з чого можна читати, `io.Writer` усе, куди можна писати. Файл, запит із мережі, текст, запакований архів: підходять усі.
+
+Тож не просіть імені файлу, якщо хочете лише читати. Функція з `io.Reader` працює з усім, а в тесті вистачить `strings.NewReader`."""
+ru = """
+Два крошечных интерфейса держат всю библиотеку вместе. `io.Reader` это всё, из чего можно читать, `io.Writer` всё, куда можно писать. Файл, запрос из сети, текст, упакованный архив: подходят все.
+
+Поэтому не просите имя файла, если хотите только читать. Функция с `io.Reader` работает со всем, а в тесте хватит `strings.NewReader`."""
+code = '''
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+)
+
+func count(r io.Reader) int {
+	n, lines := 0, bufio.NewScanner(r)
+	for lines.Scan() {
+		n++
+	}
+	return n
+}
+
+func main() {
+	fmt.Println(count(strings.NewReader("a\nb\nc")), "lines")
+
+	var box bytes.Buffer
+	fmt.Fprintln(&box, "first")
+	fmt.Fprintln(&box, "second")
+	fmt.Println(count(&box), "lines")
+}
+'''
+prints = '''
+3 lines
+2 lines
+'''
+
+[[lesson.part]]
+en = """
+Pipes can be put into each other. Here a text runs through a packer and through a fingerprint at the same time, and nothing lies in memory as a whole. A film of ten gigabytes would go through in the same way.
+
+- `io.Copy(to, from)` lets it flow,
+- `io.MultiWriter` writes into several at once,
+- `io.LimitReader` stops after so many bytes. Put it in front of everything strangers send.
+
+A writer that packs has to be closed, or the end is missing."""
+uk = """
+Труби можна вставляти одну в одну. Тут текст одночасно йде через пакувальник і через відбиток, а цілим у пам’яті не лежить ніщо. Фільм на десять гігабайтів пройшов би так само.
+
+- `io.Copy(to, from)` пускає потік,
+- `io.MultiWriter` пише в кілька відразу,
+- `io.LimitReader` зупиняється після стількох байтів. Ставте його перед усім, що надсилають чужі.
+
+Writer, що пакує, треба закрити, інакше бракуватиме кінця."""
+ru = """
+Трубы можно вставлять одну в другую. Здесь текст одновременно идёт через упаковщик и через отпечаток, а целиком в памяти не лежит ничего. Фильм на десять гигабайт прошёл бы так же.
+
+- `io.Copy(to, from)` пускает поток,
+- `io.MultiWriter` пишет в несколько сразу,
+- `io.LimitReader` останавливается после стольких байт. Ставьте его перед всем, что присылают чужие.
+
+Writer, который упаковывает, надо закрыть, иначе не будет хватать конца."""
+code = '''
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"strings"
+)
+
+func main() {
+	var packed bytes.Buffer
+	zip, print := gzip.NewWriter(&packed), sha256.New()
+	n, err := io.Copy(io.MultiWriter(zip, print), strings.NewReader(strings.Repeat("sunny", 10_000)))
+	if err != nil || zip.Close() != nil {
+		fmt.Println("it did not work")
+		return
+	}
+	fmt.Println(n, "bytes in, small out:", packed.Len() < 500)
+	fmt.Printf("%x\n", print.Sum(nil)[:2])
+}
+'''
+prints = '''
+50000 bytes in, small out: true
+8152
+'''
+
+[[lesson]]
 id = "go-generics"
 domain = "types"
 for = ["go/types/generics"]
 en = "Generics: one function for many types"
 uk = "Дженерики: одна функція для багатьох типів"
 ru = "Дженерики: одна функция для многих типов"
+docs = [
+    { label = "Getting started with generics", url = "https://go.dev/doc/tutorial/generics" },
+    { label = "Type parameter declarations", url = "https://go.dev/ref/spec#Type_parameter_declarations" },
+]
 
 [[lesson.part]]
 en = """
@@ -331,4 +454,226 @@ prints = '''
 green true
 blue true
  false
+'''
+
+[[lesson]]
+id = "go-iterators"
+domain = "types"
+for = ["go/types/generics"]
+en = "Your own range: iterators"
+uk = "Власний range: ітератори"
+ru = "Свой range: итераторы"
+docs = [
+    { label = "Range over function types", url = "https://go.dev/blog/range-functions" },
+    { label = "Package iter", url = "https://pkg.go.dev/iter" },
+]
+
+[[lesson.part]]
+en = """
+`range` works not only with slices and maps but also with **functions**. An iterator is a function that hands out one value after the other to `yield`. If `yield` returns `false`, the loop outside has been left, and the iterator stops too.
+
+`iter.Seq[int]` is the type "row of `int`". Nothing is calculated in advance: this row has no end, and only as much is made as the loop wants."""
+uk = """
+`range` працює не лише зі зрізами й словниками, а й із **функціями**. Ітератор це функція, що віддає в `yield` одне значення за одним. Якщо `yield` повертає `false`, цикл зовні вже покинули, і ітератор теж зупиняється.
+
+`iter.Seq[int]` це тип «ряд `int`». Наперед нічого не обчислюється: цей ряд не має кінця, і робиться лише стільки, скільки хоче цикл."""
+ru = """
+`range` работает не только со срезами и словарями, но и с **функциями**. Итератор это функция, которая отдаёт в `yield` одно значение за другим. Если `yield` возвращает `false`, цикл снаружи уже покинули, и итератор тоже останавливается.
+
+`iter.Seq[int]` это тип «ряд `int`». Заранее ничего не вычисляется: у этого ряда нет конца, и делается лишь столько, сколько хочет цикл."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"iter"
+)
+
+func doubling() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for n := 1; yield(n); n *= 2 {
+		}
+	}
+}
+
+func main() {
+	for n := range doubling() {
+		if n > 16 {
+			break
+		}
+		if n > 1 {
+			fmt.Print(" ")
+		}
+		fmt.Print(n)
+	}
+	fmt.Println()
+}
+'''
+prints = "1 2 4 8 16"
+
+[[lesson.part]]
+en = """
+Because every step takes a row and returns a row, they can be plugged together: only the open bills, only their amounts. The library has a lot that fits: `slices.Values` makes a row of a slice, `slices.Collect` a slice of a row, `maps.Keys` gives the keys, `strings.SplitSeq` cuts a text without building a slice.
+
+Do not overdo it. For a plain list a plain loop is easier to read."""
+uk = """
+Оскільки кожен крок бере ряд і повертає ряд, їх можна з’єднувати: лише неоплачені рахунки, лише їхні суми. У бібліотеці багато того, що підходить: `slices.Values` робить ряд зі зрізу, `slices.Collect` зріз із ряду, `maps.Keys` дає ключі, `strings.SplitSeq` ріже текст, не будуючи зрізу.
+
+Не перестарайтеся. Для простого списку простий цикл читати легше."""
+ru = """
+Поскольку каждый шаг берёт ряд и возвращает ряд, их можно соединять: только неоплаченные счета, только их суммы. В библиотеке много подходящего: `slices.Values` делает ряд из среза, `slices.Collect` срез из ряда, `maps.Keys` даёт ключи, `strings.SplitSeq` режет текст, не строя среза.
+
+Не перестарайтесь. Для простого списка простой цикл читать легче."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"iter"
+	"slices"
+)
+
+type Bill struct {
+	Sum  int
+	Paid bool
+}
+
+func open(bills iter.Seq[Bill]) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for b := range bills {
+			if !b.Paid && !yield(b.Sum) {
+				return
+			}
+		}
+	}
+}
+
+func main() {
+	bills := []Bill{{250, false}, {40, true}, {90, false}}
+	fmt.Println(slices.Collect(open(slices.Values(bills))))
+}
+'''
+prints = "[250 90]"
+
+[[lesson]]
+id = "go-design"
+domain = "types"
+for = ["go/types/interfaces", "go/types/structs-and-methods"]
+en = "Building with interfaces"
+uk = "Будувати з інтерфейсів"
+ru = "Строить из интерфейсов"
+docs = [
+    { label = "Effective Go: interfaces and methods", url = "https://go.dev/doc/effective_go#interface_methods" },
+    { label = "Go code review: interfaces", url = "https://go.dev/wiki/CodeReviewComments#interfaces" },
+]
+
+[[lesson.part]]
+en = """
+How do you test code that sends mails, without sending any? You make it depend not on the postman but on **what a postman can do**. The interface stands with the one who needs it and has only the methods that are needed.
+
+In the program a real postman is handed over, in the test one that only writes down. This is called dependency injection, and in Go no library is needed for it, a parameter is enough."""
+uk = """
+Як перевірити код, що надсилає листи, не надсилаючи жодного? Нехай він залежить не від листоноші, а від **того, що листоноша вміє**. Інтерфейс стоїть у того, кому він потрібен, і має лише потрібні методи.
+
+У програмі передають справжнього листоношу, у тесті такого, що лише записує. Це зветься впровадженням залежностей, і в Go для нього не треба бібліотеки, досить параметра."""
+ru = """
+Как проверить код, который отправляет письма, не отправляя ни одного? Пусть он зависит не от почтальона, а от **того, что почтальон умеет**. Интерфейс стоит у того, кому он нужен, и имеет только нужные методы.
+
+В программе передают настоящего почтальона, в тесте такого, который только записывает. Это называется внедрением зависимостей, и в Go для него не нужна библиотека, хватит параметра."""
+code = '''
+package main
+
+import "fmt"
+
+// Sender is all the club needs to know about the post.
+type Sender interface {
+	Send(to, text string) error
+}
+
+type Club struct{ post Sender }
+
+func (c *Club) Join(name, address string) error {
+	if err := c.post.Send(address, "welcome, "+name); err != nil {
+		return fmt.Errorf("welcoming %s: %w", name, err)
+	}
+	return nil
+}
+
+// notebook stands in for the post and remembers what was sent.
+type notebook struct{ lines []string }
+
+func (n *notebook) Send(to, text string) error {
+	n.lines = append(n.lines, "to "+to+": "+text)
+	return nil
+}
+
+func main() {
+	book := &notebook{}
+	club := &Club{post: book}
+	if err := club.Join("Ann", "ann@example.com"); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(book.lines)
+}
+'''
+prints = "[to ann@example.com: welcome, Ann]"
+
+[[lesson.part]]
+en = """
+Things that belong around every action, such as a log, a time limit or a second attempt, go into a **wrapper**: a type that has the same method, does its bit and passes the call on. Wrappers can be stacked, and nobody inside notices.
+
+Three proverbs worth remembering: "accept interfaces, return structs", "the bigger the interface, the weaker the abstraction", and "a little copying is better than a little dependency". Do not write an interface before there are two that fit."""
+uk = """
+Те, що потрібне довкола кожної дії, скажімо журнал, обмеження часу чи друга спроба, кладуть в **обгортку**: тип, який має той самий метод, робить своє і передає виклик далі. Обгортки можна складати одну на одну, і всередині ніхто цього не помічає.
+
+Три прислів’я, які варто запам’ятати: «приймай інтерфейси, повертай структури», «що більший інтерфейс, то слабша абстракція» і «трохи копіювання краще за трохи залежності». Не пишіть інтерфейсу, доки немає двох, хто підходить."""
+ru = """
+То, что нужно вокруг каждого действия, скажем журнал, ограничение времени или вторая попытка, кладут в **обёртку**: тип, у которого есть тот же метод, который делает своё и передаёт вызов дальше. Обёртки можно складывать одну на другую, и внутри никто этого не замечает.
+
+Три пословицы, которые стоит запомнить: «принимай интерфейсы, возвращай структуры», «чем больше интерфейс, тем слабее абстракция» и «немного копирования лучше, чем немного зависимости». Не пишите интерфейс, пока нет двух, кто подходит."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Sender interface{ Send(text string) error }
+
+// Stubborn tries again.
+type Stubborn struct {
+	Sender
+	Times int
+}
+
+func (s Stubborn) Send(text string) error {
+	var err error
+	for i := range s.Times {
+		fmt.Println("attempt", i+1)
+		if err = s.Sender.Send(text); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+type shaky struct{ calls int }
+
+func (s *shaky) Send(string) error {
+	if s.calls++; s.calls < 2 {
+		return errors.New("line is busy")
+	}
+	return nil
+}
+
+func main() {
+	var post Sender = Stubborn{Sender: &shaky{}, Times: 3}
+	fmt.Println("delivered", post.Send("hello"))
+}
+'''
+prints = '''
+attempt 1
+attempt 2
+delivered <nil>
 '''

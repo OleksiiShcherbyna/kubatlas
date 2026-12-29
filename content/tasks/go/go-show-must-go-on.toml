@@ -1,0 +1,295 @@
+id = "go-show-must-go-on"
+title = "The show must go on"
+topics = ["go/errors/panics", "go/errors/wrapping"]
+level = "medium"
+minutes = 9
+needs = ["go"]
+question = '''
+Yesterday the {{act}} slipped, and the whole evening was over: one `panic` took the program down. The code is in `/opt/course/{{dir}}/show.go`.
+
+Change `Run` so that:
+
+1. every act is played, even if one before it returned an error or panicked;
+2. in the end there is one error with everything that went wrong, and with the name of the act each time. If all went well, it is `nil`;
+3. `errors.Is` and `errors.As` find the causes in it, also when an act panicked with an error.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/show\n\ngo 1.26\n' > go.mod
+cat > show.go <<'F'
+// Package show runs the acts of an evening.
+package show
+
+// Act is one number of the programme.
+type Act struct {
+	Name string
+	Play func() error
+}
+
+// Run plays all acts, one after the other.
+func Run(acts []Act) error {
+	for _, act := range acts {
+		if err := act.Play(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The net hangs around a single act, so the next one can begin.
+cat > show.go <<'F'
+// Package show runs the acts of an evening.
+package show
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Act is one number of the programme.
+type Act struct {
+	Name string
+	Play func() error
+}
+
+// Run plays all acts and returns everything that went wrong.
+func Run(acts []Act) error {
+	var all []error
+	for _, act := range acts {
+		if err := play(act); err != nil {
+			all = append(all, fmt.Errorf("%s: %w", act.Name, err))
+		}
+	}
+	return errors.Join(all...)
+}
+
+// play turns a panic of the act into an error.
+func play(act Act) (err error) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case error:
+			err = fmt.Errorf("panic: %w", r)
+		default:
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return act.Play()
+}
+F
+go vet .
+'''
+explanation = '''
+`recover` catches a panic only inside a function that was called with `defer`. And it does not lead back to the line where it happened: the function around it is over. That is why the net has to hang around a single act, in a function of its own. In `Run` itself the first panic would end the evening, only more politely.
+
+The result has a name, `(err error)`. So the deferred function can still set it after the `panic`.
+
+One may panic with anything. The type switch tells whether it was an error: then `%w` keeps the cause within reach. An index out of range is such an error too, a `runtime.Error`.
+
+`errors.Join` puts several into one and returns `nil` for an empty list. `errors.Is` looks into every one of them.
+
+**In everyday work:** a net belongs where foreign code is run: in the server around each request, `net/http` has one, or in the worker around each job. It does not reach into another goroutine: a panic there still takes everything down. And it is no way of handling errors that you expect.
+'''
+hints = [
+  "Move the call of one act into a function of its own: `func play(act Act) (err error)`. The `defer` with `recover` stands there.",
+  "Collect the errors in a slice and return `errors.Join(all...)` after the loop.",
+  "What `recover()` returns is an `any`. With `r.(type)` you see whether it is an `error`, and then wrap it with `%w`.",
+]
+
+[params]
+dir = { choice = ["circus", "theatre", "cabaret"] }
+act = { choice = ["juggler", "magician", "acrobat"] }
+
+[[check]]
+name = "Every act is played"
+points = 3
+why = "After a panic and after an error the next act still has its turn. For that the `recover` has to be in a function around a single act."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package show
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestGoesOn(t *testing.T) {
+	played := 0
+	ok := func() error { played++; return nil }
+	err := Run([]Act{
+		{"one", ok},
+		{"{{act}}", func() error { panic("slipped") }},
+		{"three", func() error { played++; return errors.New("rain") }},
+		{"four", ok},
+	})
+	if played != 3 || err == nil {
+		t.Fatal(played, err)
+	}
+	if err := Run([]Act{{"one", ok}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Everything is told, with names"
+points = 3
+why = "The text has to have the name of the act and what happened, for each of them. `errors.Join` keeps them all."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package show
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestAllNamed(t *testing.T) {
+	rain := errors.New("rain")
+	err := Run([]Act{
+		{"{{act}}", func() error { panic("slipped") }},
+		{"clown", func() error { return rain }},
+	})
+	if !errors.Is(err, rain) {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"{{act}}", "slipped", "clown", "rain"} {
+		if !strings.Contains(err.Error(), word) {
+			t.Fatal(word, err)
+		}
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The causes can be found"
+points = 2
+why = "Someone panicked with `os.ErrClosed`, another reached past the end of a slice. Both are errors: wrap them with `%w` instead of `%v`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package show
+
+import (
+	"errors"
+	"os"
+	"runtime"
+	"testing"
+)
+
+func TestCause(t *testing.T) {
+	err := Run([]Act{
+		{"a", func() error { panic(os.ErrClosed) }},
+		{"b", func() error { var list []int; _ = list[3]; return nil }},
+	})
+	var broken runtime.Error
+	if !errors.Is(err, os.ErrClosed) || !errors.As(err, &broken) {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Defer, panic, and recover"
+url = "https://go.dev/blog/defer-panic-and-recover"
+
+[[doc]]
+label = "errors.Join"
+url = "https://pkg.go.dev/errors#Join"
+
+[translation.ru]
+title = "Представление продолжается"
+question = '''
+Вчера один из артистов оступился, и на этом закончился весь вечер: один `panic` остановил программу. Код лежит в `/opt/course/{{dir}}/show.go`.
+
+Измените `Run` так, чтобы:
+
+1. сыграли все номера, даже если предыдущий вернул ошибку или паниковал;
+2. в конце была одна ошибка со всем, что пошло не так, и каждый раз с именем номера. Если всё прошло хорошо, это `nil`;
+3. `errors.Is` и `errors.As` находили в ней причины, даже если номер паниковал с ошибкой.
+'''
+notes = [
+  "Сетка натянута вокруг одного номера, поэтому следующий может начаться.",
+]
+explanation = '''
+`recover` ловит панику только внутри функции, вызванной через `defer`. И он не возвращает на ту строку, где всё случилось: функция вокруг него закончена. Поэтому сетка должна висеть вокруг одного номера, в отдельной функции. В самом `Run` первая паника закончила бы вечер, только вежливее.
+
+У результата есть имя, `(err error)`. Поэтому отложенная функция может задать его и после `panic`.
+
+Паниковать можно с чем угодно. Переключатель по типу говорит, была ли это ошибка: тогда `%w` сохраняет путь к причине. Выход за край среза это тоже такая ошибка, `runtime.Error`.
+
+`errors.Join` складывает несколько ошибок в одну и для пустого списка возвращает `nil`. `errors.Is` заглядывает в каждую.
+
+**В работе:** сетке место там, где выполняется чужой код: в сервере вокруг каждого запроса, в `net/http` она есть, или вокруг каждой задачи. До другой горутины она не достаёт: паника там всё равно остановит всё. И это не способ обходиться с ошибками, которых вы ждёте.
+'''
+hints = [
+  "Вынесите вызов одного номера в отдельную функцию: `func play(act Act) (err error)`. Там и стоит `defer` с `recover`.",
+  "Собирайте ошибки в срез и после цикла верните `errors.Join(all...)`.",
+  "`recover()` возвращает `any`. Через `r.(type)` видно, ошибка ли это, и тогда заверните её через `%w`.",
+]
+checks = [
+  ["Сыграны все номера", "После паники и после ошибки очередь следующего всё равно наступает. Для этого `recover` должен стоять в функции вокруг одного номера."],
+  ["Рассказано всё, и с именами", "В тексте для каждого должны быть имя номера и то, что случилось. `errors.Join` сохраняет всех."],
+  ["Причины можно найти", "Один паниковал с `os.ErrClosed`, другой вышел за край среза. Обе вещи ошибки: заворачивайте их через `%w`, а не `%v`."],
+]
+
+[translation.uk]
+title = "Вистава триває"
+question = '''
+Учора один з артистів оступився, і на цьому закінчився весь вечір: один `panic` зупинив програму. Код лежить у `/opt/course/{{dir}}/show.go`.
+
+Змініть `Run` так, щоб:
+
+1. зіграли всі номери, навіть якщо попередній повернув помилку або панікував;
+2. наприкінці була одна помилка з усім, що пішло не так, і щоразу з іменем номера. Якщо все минуло добре, це `nil`;
+3. `errors.Is` і `errors.As` знаходили в ній причини, навіть якщо номер панікував із помилкою.
+'''
+notes = [
+  "Сітку натягнуто довкола одного номера, тож наступний може початися.",
+]
+explanation = '''
+`recover` ловить паніку лише всередині функції, викликаної через `defer`. І він не повертає на той рядок, де все сталося: функцію довкола нього закінчено. Тому сітка має висіти довкола одного номера, в окремій функції. У самому `Run` перша паніка закінчила б вечір, лише ввічливіше.
+
+У результату є ім’я, `(err error)`. Тому відкладена функція може задати його й після `panic`.
+
+Панікувати можна з чим завгодно. Перемикач за типом каже, чи була це помилка: тоді `%w` зберігає шлях до причини. Вихід за край зрізу це теж така помилка, `runtime.Error`.
+
+`errors.Join` складає кілька помилок в одну і для порожнього списку повертає `nil`. `errors.Is` зазирає в кожну.
+
+**У роботі:** сітці місце там, де виконується чужий код: у сервері довкола кожного запиту, в `net/http` вона є, або довкола кожного завдання. До іншої горутини вона не дістає: паніка там однаково зупинить усе. І це не спосіб давати раду помилкам, яких ви чекаєте.
+'''
+hints = [
+  "Винесіть виклик одного номера в окрему функцію: `func play(act Act) (err error)`. Там і стоїть `defer` із `recover`.",
+  "Збирайте помилки у зріз і після циклу поверніть `errors.Join(all...)`.",
+  "`recover()` повертає `any`. Через `r.(type)` видно, чи це помилка, і тоді загорніть її через `%w`.",
+]
+checks = [
+  ["Зіграно всі номери", "Після паніки й після помилки черга наступного однаково настає. Для цього `recover` має стояти у функції довкола одного номера."],
+  ["Розказано все, і з іменами", "У тексті для кожного мають бути ім’я номера і те, що сталося. `errors.Join` зберігає всіх."],
+  ["Причини можна знайти", "Один панікував з `os.ErrClosed`, інший вийшов за край зрізу. Обидві речі це помилки: загортайте їх через `%w`, а не `%v`."],
+]

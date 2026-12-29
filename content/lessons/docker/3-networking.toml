@@ -1,0 +1,257 @@
+# Every part with `prints` is run by `kubatlas-cli lessons docker`. Long IDs are different every
+# time and are not compared.
+
+[[lesson]]
+id = "docker-networks"
+domain = "networking"
+for = ["docker/networking/container-dns", "docker/networking/publishing-ports", "docker/networking/network-drivers"]
+en = "Networks and ports"
+uk = "Мережі й порти"
+ru = "Сети и порты"
+docs = [
+    { label = "Networking overview", url = "https://docs.docker.com/engine/network/" },
+    { label = "Bridge network driver", url = "https://docs.docker.com/engine/network/drivers/bridge/" },
+]
+
+[[lesson.part]]
+en = """
+In a network of your own containers find each other **by name**. In the usual one, `bridge`, they do not. Make it with `docker network create` and give it to each container with `--network`.
+
+`wget -qO-` fetches a page and prints it: here `radio` is the name of the other container."""
+uk = """
+У власній мережі контейнери знаходять одне одного **за іменем**. У звичайній, `bridge`, ні. Створіть її через `docker network create` і вкажіть кожному контейнеру через `--network`.
+
+`wget -qO-` завантажує сторінку й друкує її: тут `radio` це ім’я іншого контейнера."""
+ru = """
+В своей сети контейнеры находят друг друга **по имени**. В обычной, `bridge`, нет. Создайте её через `docker network create` и укажите каждому контейнеру через `--network`.
+
+`wget -qO-` скачивает страницу и печатает её: здесь `radio` это имя другого контейнера."""
+run = '''
+docker network create air > /dev/null
+docker run -d --name radio --network air busybox:1.37 \
+  sh -c 'mkdir /www; echo jazz > /www/index.html; exec httpd -f -p 9000 -h /www'
+sleep 1
+docker run --rm --network air busybox:1.37 wget -qO- http://radio:9000
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+jazz
+'''
+
+[[lesson.part]]
+en = """
+From outside nobody gets in until a port is published: `-p 8099:9000` leads from port 8099 of the machine to 9000 in the container. First outside, then inside.
+
+With `127.0.0.1:` in front only the machine itself gets in, not the whole network. `docker port` shows what is open."""
+uk = """
+Ззовні ніхто не потрапить, доки порт не опубліковано: `-p 8099:9000` веде з порту 8099 машини на 9000 у контейнері. Спершу зовні, потім усередині.
+
+З `127.0.0.1:` попереду заходить лише сама машина, а не вся мережа. `docker port` показує, що відкрито."""
+ru = """
+Снаружи никто не попадёт, пока порт не опубликован: `-p 8099:9000` ведёт с порта 8099 машины на 9000 в контейнере. Сначала снаружи, потом внутри.
+
+С `127.0.0.1:` впереди заходит только сама машина, а не вся сеть. `docker port` показывает, что открыто."""
+run = '''
+docker rm -f radio
+docker run -d --name radio --network air -p 127.0.0.1:8099:9000 busybox:1.37 \
+  sh -c 'mkdir /www; echo news > /www/index.html; exec httpd -f -p 9000 -h /www'
+sleep 1
+curl -s http://127.0.0.1:8099
+docker port radio
+'''
+prints = '''
+radio
+4c8a1f0e92b7d6530b1c
+news
+9000/tcp -> 127.0.0.1:8099
+'''
+
+[[lesson.part]]
+en = "A running container can join another network and leave it: `docker network connect` and `disconnect`. `--alias` gives it one more name there. A network made with `--internal` has no way to the outside."
+uk = "Контейнер, що працює, може приєднатися до іншої мережі й залишити її: `docker network connect` і `disconnect`. `--alias` дає йому там ще одне ім’я. Мережа, створена з `--internal`, не має виходу назовні."
+ru = "Работающий контейнер может войти в другую сеть и покинуть её: `docker network connect` и `disconnect`. `--alias` даёт ему там ещё одно имя. Сеть, созданная с `--internal`, не имеет выхода наружу."
+run = '''
+docker network create --internal cellar > /dev/null
+docker network connect --alias music cellar radio
+docker run --rm --network cellar busybox:1.37 wget -qO- http://music:9000
+docker rm -f radio
+docker network rm air cellar
+'''
+prints = '''
+news
+radio
+air
+cellar
+'''
+
+[[lesson]]
+id = "docker-network-inside"
+domain = "networking"
+for = ["docker/networking/network-drivers", "docker/networking/publishing-ports"]
+en = "How the network works"
+uk = "Як працює мережа"
+ru = "Как работает сеть"
+docs = [
+    { label = "Packet filtering and firewalls", url = "https://docs.docker.com/engine/network/packet-filtering-firewalls/" },
+    { label = "Port publishing", url = "https://docs.docker.com/engine/network/port-publishing/" },
+]
+
+[[lesson.part]]
+en = """
+Every container has a network of its own: its own address, its own ports, its own `localhost`. That is why ten of them can all listen on port 80, and why `localhost` in a container never means the machine or a neighbour.
+
+In between lies a **bridge**, a switch made of software. A cable leads from each container to it, and the way out goes over the address of the machine."""
+uk = """
+У кожного контейнера своя мережа: своя адреса, свої порти, свій `localhost`. Тому десять із них можуть слухати порт 80, і тому `localhost` у контейнері ніколи не означає машину чи сусіда.
+
+Між ними лежить **міст**, комутатор із програмного коду. До нього від кожного контейнера веде кабель, а шлях назовні йде через адресу машини."""
+ru = """
+У каждого контейнера своя сеть: свой адрес, свои порты, свой `localhost`. Поэтому десять из них могут слушать порт 80, и поэтому `localhost` в контейнере никогда не означает машину или соседа.
+
+Между ними лежит **мост**, коммутатор из программного кода. К нему от каждого контейнера ведёт кабель, а путь наружу идёт через адрес машины."""
+run = '''
+docker network create --subnet 172.31.77.0/24 pier > /dev/null
+docker run --rm --network pier --ip 172.31.77.9 busybox:1.37 sh -c 'hostname -i; ip route | grep default'
+docker network rm pier
+'''
+prints = '''
+172.31.77.9
+default via 172.31.77.1 dev eth0 
+pier
+'''
+
+[[lesson.part]]
+en = """
+Which kind of network, that is the **driver**:
+
+- `bridge`: the usual one, on one machine. Make your own, only there do names work.
+- `host`: no network of its own, the ports are those of the machine. Fast, but without a wall, and `-p` has no effect.
+- `none`: no network at all, for work that must not reach anybody.
+- `overlay`: one network across several machines, for Swarm.
+- `macvlan`: the container gets an address of its own in the network of the house, like one more device."""
+uk = """
+Якого виду мережа, каже **драйвер**:
+
+- `bridge`: звичайна, на одній машині. Створюйте власну, лише там працюють імена.
+- `host`: своєї мережі немає, порти ті самі, що в машини. Швидко, але без стіни, і `-p` не діє.
+- `none`: мережі немає взагалі, для роботи, яка не має ні до кого діставатися.
+- `overlay`: одна мережа на кілька машин, для Swarm.
+- `macvlan`: контейнер отримує власну адресу в мережі будинку, як ще один пристрій."""
+ru = """
+Какого вида сеть, говорит **драйвер**:
+
+- `bridge`: обычная, на одной машине. Создавайте свою, только там работают имена.
+- `host`: своей сети нет, порты те же, что у машины. Быстро, но без стены, и `-p` не действует.
+- `none`: сети нет вообще, для работы, которая не должна ни до кого дотягиваться.
+- `overlay`: одна сеть на несколько машин, для Swarm.
+- `macvlan`: контейнер получает собственный адрес в сети дома, как ещё одно устройство."""
+run = '''
+docker run --rm --network none busybox:1.37 ip -o -4 addr | awk '{print $2, $4}'
+[ "$(docker run --rm --network host busybox:1.37 hostname)" = "$(hostname)" ] && echo 'the network of the machine'
+'''
+prints = '''
+lo 127.0.0.1/8
+the network of the machine
+'''
+
+[[lesson.part]]
+en = """
+Sometimes a container needs a program that runs on the machine itself. Its name is `host.docker.internal`. With Docker Desktop it is simply there, on Linux you add it with `--add-host`. The program has to listen not only on `127.0.0.1`, or nobody from the bridge gets to it.
+
+`--add-host` also takes any other name and address, for a test for example."""
+uk = """
+Інколи контейнеру потрібна програма, що працює на самій машині. Її ім’я `host.docker.internal`. У Docker Desktop воно просто є, на Linux його додають через `--add-host`. Програма має слухати не лише `127.0.0.1`, інакше з мосту до неї ніхто не дістанеться.
+
+`--add-host` бере й будь-яке інше ім’я та адресу, наприклад для тесту."""
+ru = """
+Иногда контейнеру нужна программа, которая работает на самой машине. Её имя `host.docker.internal`. В Docker Desktop оно просто есть, на Linux его добавляют через `--add-host`. Программа должна слушать не только `127.0.0.1`, иначе с моста до неё никто не доберётся.
+
+`--add-host` берёт и любое другое имя и адрес, например для теста."""
+run = '''
+docker run --rm --add-host host.docker.internal:host-gateway --add-host shop.test:10.1.2.3 \
+  busybox:1.37 sh -c 'grep -c host.docker.internal /etc/hosts; grep -o "10.1.2.3.*" /etc/hosts | tr "\t" " "'
+'''
+prints = '''
+1
+10.1.2.3 shop.test
+'''
+
+[[lesson]]
+id = "docker-network-trouble"
+domain = "networking"
+for = ["docker/networking/container-dns", "docker/networking/publishing-ports"]
+en = "No connection: where to look"
+uk = "Немає зв’язку: де шукати"
+ru = "Нет связи: где искать"
+docs = [
+    { label = "Networking overview", url = "https://docs.docker.com/engine/network/" },
+    { label = "docker network inspect", url = "https://docs.docker.com/reference/cli/docker/network/inspect/" },
+]
+
+[[lesson.part]]
+en = """
+"It does not answer" has only a handful of causes. Ask from the inside out, then you find it in a minute:
+
+1. Does the program run at all? `docker ps -a`, `docker logs`.
+2. Does it listen, and on which address? `netstat -tln` inside. `127.0.0.1` means: only for itself. It has to be `0.0.0.0` or `:::`.
+3. Do the neighbours find it by name? Both have to be in the same network of your own.
+4. Is the port published, and the right way round? `docker port NAME`; it is `-p outside:inside`.
+5. Does the firewall of the machine or of the cloud let it through?
+
+Here step 2 is the culprit."""
+uk = """
+«Не відповідає» має лише кілька причин. Питайте зсередини назовні, тоді знайдете за хвилину:
+
+1. Чи програма взагалі працює? `docker ps -a`, `docker logs`.
+2. Чи вона слухає і на якій адресі? `netstat -tln` усередині. `127.0.0.1` означає: лише для себе. Має бути `0.0.0.0` або `:::`.
+3. Чи сусіди знаходять її за іменем? Обидва мають бути в одній вашій власній мережі.
+4. Чи порт опубліковано і чи правильним боком? `docker port NAME`; пишуть `-p outside:inside`.
+5. Чи пропускає брандмауер машини або хмари?
+
+Тут винен крок 2."""
+ru = """
+У «не отвечает» всего несколько причин. Спрашивайте изнутри наружу, тогда найдёте за минуту:
+
+1. Работает ли программа вообще? `docker ps -a`, `docker logs`.
+2. Слушает ли она и на каком адресе? `netstat -tln` внутри. `127.0.0.1` значит: только для себя. Должно быть `0.0.0.0` или `:::`.
+3. Находят ли её соседи по имени? Оба должны быть в одной вашей собственной сети.
+4. Опубликован ли порт и той ли стороной? `docker port NAME`; пишут `-p outside:inside`.
+5. Пропускает ли брандмауэр машины или облака?
+
+Здесь виноват шаг 2."""
+run = '''
+docker network create quay > /dev/null
+docker run -d --init --name shy --network quay busybox:1.37 httpd -f -p 127.0.0.1:80 > /dev/null; sleep 1
+docker exec shy netstat -tln | grep -o '[0-9.]*:80 '
+docker run --rm --network quay busybox:1.37 wget -q -O- http://shy 2>&1 | grep -o 'Connection refused'
+docker rm -f shy; docker network rm quay
+'''
+prints = '''
+127.0.0.1:80 
+Connection refused
+shy
+quay
+'''
+
+[[lesson.part]]
+en = """
+The message itself says a lot:
+
+- `bad address` or `could not resolve host`: the name is not known. Wrong network or a typing mistake.
+- `Connection refused`: the machine is found, but nobody listens on this port.
+- `timed out`: something swallows the parcels, a firewall or a wrong address.
+- `Empty reply` or `connection reset`: the port leads into the container, but there nobody is at it."""
+uk = """
+Саме повідомлення каже багато:
+
+- `bad address` або `could not resolve host`: ім’я невідоме. Не та мережа або помилка в написанні.
+- `Connection refused`: машину знайдено, але на цьому порту ніхто не слухає.
+- `timed out`: щось ковтає пакунки, брандмауер або хибна адреса.
+- `Empty reply` або `connection reset`: порт веде в контейнер, але там за ним нікого."""
+ru = """
+Само сообщение говорит о многом:
+
+- `bad address` или `could not resolve host`: имя неизвестно. Не та сеть или ошибка в написании.
+- `Connection refused`: машина найдена, но на этом порту никто не слушает.
+- `timed out`: что-то глотает пакеты, брандмауэр или неверный адрес.
+- `Empty reply` или `connection reset`: порт ведёт в контейнер, но там за ним никого."""

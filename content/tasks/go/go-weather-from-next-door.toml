@@ -1,0 +1,322 @@
+id = "go-weather-from-next-door"
+title = "The weather from next door"
+topics = ["go/web/http", "go/web/json", "go/concurrency/context"]
+level = "medium"
+minutes = 12
+needs = ["go"]
+question = '''
+The board at the pier asks a service next door for the weather. When that is down, the board goes down too, and when it is only slow, the board hangs. For a city with a space in its name nothing comes at all. The code is in `/opt/course/{{dir}}/weather.go`.
+
+Rewrite it as `Ask(ctx context.Context, base, city string) (Report, error)`:
+
+1. The name of the city arrives whole, whatever characters are in it.
+2. A `404` gives an error in which `errors.Is` finds `ErrNoCity`, a variable of the package. Every other code than `200` is an error too, and so are an answer that is no JSON and a service that is not there.
+3. When the time of `ctx` is up, `Ask` returns at once, and `errors.Is` finds `context.DeadlineExceeded`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/weather\n\ngo 1.26\n' > go.mod
+cat > weather.go <<'F'
+// Package weather asks the weather service next door.
+package weather
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+// Report is what the service says about a city.
+type Report struct {
+	City    string `json:"city"`
+	Degrees int    `json:"degrees"`
+}
+
+// Ask fetches the report for a city.
+func Ask(base, city string) Report {
+	resp, _ := http.Get(base + "/weather?city=" + city)
+	var report Report
+	json.NewDecoder(resp.Body).Decode(&report)
+	return report
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Every way it can go wrong has an answer: no connection, no patience, a bad code, no JSON.
+cat > weather.go <<'F'
+// Package weather asks the weather service next door.
+package weather
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+)
+
+// ErrNoCity says that the service does not know the city.
+var ErrNoCity = errors.New("no such city")
+
+// Report is what the service says about a city.
+type Report struct {
+	City    string `json:"city"`
+	Degrees int    `json:"degrees"`
+}
+
+// Ask fetches the report for a city. It waits no longer than ctx allows.
+func Ask(ctx context.Context, base, city string) (Report, error) {
+	address := base + "/weather?" + url.Values{"city": {city}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return Report{}, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return Report{}, fmt.Errorf("asking for %s: %w", city, err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return Report{}, fmt.Errorf("%s: %w", city, ErrNoCity)
+	default:
+		return Report{}, fmt.Errorf("asking for %s: the service says %s", city, resp.Status)
+	}
+	var report Report
+	if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
+		return Report{}, fmt.Errorf("reading the report for %s: %w", city, err)
+	}
+	return report, nil
+}
+F
+go vet .
+'''
+explanation = '''
+For `http.Get` a `500` is a success: somebody has answered. Whether the answer is good, one has to ask oneself, with `resp.StatusCode`. Only when nobody answers is there an `err`, and then `resp` is `nil`. The old code reached into exactly that and fell over.
+
+A plain `http.Get` waits as long as it takes, for ever if need be. With `http.NewRequestWithContext` the caller decides how long, and when a visitor goes away, the request ends with them.
+
+A space, an `&` or a `?` has a meaning of its own in an address. `url.Values` writes them so that they arrive as what they are. Never put an address together with `+` from what somebody typed.
+
+`resp.Body.Close()` gives the connection back. If one forgets it, there are more and more open ones, until the system has none left.
+
+**In everyday work:** every call that leaves your program needs a limit in time. Most outages that spread began with somebody waiting.
+'''
+hints = [
+  "Write `http.NewRequestWithContext(ctx, http.MethodGet, address, nil)` and send it with `http.DefaultClient.Do(req)`.",
+  "The address is built by `url.Values{\"city\": {city}}.Encode()`. It gives `city=New+York`.",
+  "After the check of `err` comes `defer resp.Body.Close()`, then a `switch resp.StatusCode`. Wrap with `%w`, also what `Do` returns.",
+]
+
+[params]
+dir = { choice = ["weather", "harbour", "airfield"] }
+city = { choice = ["Odesa", "Porto", "Split"] }
+
+[[check]]
+name = "The city arrives whole"
+points = 3
+why = "A city with a space and an `&` has to come out at the other end just as it went in. `url.Values` does that."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package weather
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestAsk(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"city":%q,"degrees":21}`, r.URL.Query().Get("city"))
+	}))
+	defer server.Close()
+	for _, city := range []string{"{{city}}", "New York & more"} {
+		got, err := Ask(context.Background(), server.URL, city)
+		if err != nil || got.City != city || got.Degrees != 21 {
+			t.Fatal(got, err)
+		}
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Every trouble is an error"
+points = 3
+why = "500, 404, an answer that is no JSON, nobody there. Only the 404 is `ErrNoCity`. Look at `err` before you touch `resp`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package weather
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestTrouble(t *testing.T) {
+	code, body := 500, `{"city":"x","degrees":1}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(code)
+		w.Write([]byte(body))
+	}))
+	ask := func() error { _, err := Ask(context.Background(), server.URL, "{{city}}"); return err }
+	if err := ask(); err == nil || errors.Is(err, ErrNoCity) {
+		t.Fatal("500", err)
+	}
+	code = 404
+	if err := ask(); !errors.Is(err, ErrNoCity) {
+		t.Fatal("404", err)
+	}
+	code, body = 200, "<html>"
+	if err := ask(); err == nil {
+		t.Fatal("no JSON")
+	}
+	server.Close()
+	if err := ask(); err == nil {
+		t.Fatal("nobody there")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "It waits no longer than allowed"
+points = 2
+why = "The request has to know the `ctx`, and the error has to be wrapped with `%w`, so that `context.DeadlineExceeded` can still be found."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package weather
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestPatience(t *testing.T) {
+	done := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	}))
+	defer server.Close()
+	defer close(done)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := Ask(ctx, server.URL, "{{city}}")
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 3*time.Second {
+		t.Fatal(err, time.Since(start))
+	}
+}
+F
+timeout 40 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package net/http"
+url = "https://pkg.go.dev/net/http"
+
+[[doc]]
+label = "Package net/url"
+url = "https://pkg.go.dev/net/url"
+
+[translation.ru]
+title = "Погода от соседей"
+question = '''
+Табло на пристани спрашивает погоду у соседнего сервиса. Когда тот лежит, падает и табло, а когда он просто медленный, табло виснет. Для города с пробелом в имени вообще ничего не приходит. Код лежит в `/opt/course/{{dir}}/weather.go`.
+
+Перепишите его как `Ask(ctx context.Context, base, city string) (Report, error)`:
+
+1. Имя города доходит целиком, какие бы знаки в нём ни были.
+2. `404` даёт ошибку, в которой `errors.Is` находит `ErrNoCity`, переменную пакета. Любой другой код, кроме `200`, тоже ошибка, как и ответ не в JSON и сервис, которого нет.
+3. Когда время `ctx` вышло, `Ask` сразу возвращается, а `errors.Is` находит `context.DeadlineExceeded`.
+'''
+notes = [
+  "На каждую беду есть ответ: нет связи, вышло время, плохой код, не JSON.",
+]
+explanation = '''
+Для `http.Get` ответ `500` это успех: кто-то ведь ответил. Хорош ли ответ, надо смотреть самому, по `resp.StatusCode`. `err` бывает, только если не ответил никто, и тогда `resp` это `nil`. Старый код полез именно туда и упал.
+
+Простой `http.Get` ждёт сколько придётся, хоть вечно. С `http.NewRequestWithContext` срок назначает тот, кто вызывает, а если посетитель ушёл, вместе с ним заканчивается и запрос.
+
+Пробел, `&` и `?` в адресе имеют своё значение. `url.Values` записывает их так, что они доходят собой. Никогда не складывайте адрес через `+` из того, что кто-то ввёл.
+
+`resp.Body.Close()` возвращает соединение. Если забыть, открытых становится всё больше, пока у системы они не кончатся.
+
+**В работе:** каждому вызову наружу нужен предел по времени. Большинство аварий, которые расползлись, начались с того, что кто-то ждал.
+'''
+hints = [
+  "Напишите `http.NewRequestWithContext(ctx, http.MethodGet, address, nil)` и отправьте через `http.DefaultClient.Do(req)`.",
+  "Адрес строит `url.Values{\"city\": {city}}.Encode()`. Получается `city=New+York`.",
+  "После проверки `err` идёт `defer resp.Body.Close()`, затем `switch resp.StatusCode`. Заворачивайте через `%w`, и то, что вернул `Do`, тоже.",
+]
+checks = [
+  ["Город доходит целиком", "Город с пробелом и `&` должен выйти на другом конце таким же, каким вошёл. Это делает `url.Values`."],
+  ["Каждая беда это ошибка", "500, 404, ответ не в JSON, никого нет. Только 404 это `ErrNoCity`. Смотрите на `err`, прежде чем трогать `resp`."],
+  ["Ждёт не дольше, чем разрешено", "Запрос должен знать о `ctx`, а ошибка завёрнута через `%w`, чтобы в ней находился `context.DeadlineExceeded`."],
+]
+
+[translation.uk]
+title = "Погода від сусідів"
+question = '''
+Табло на пристані питає погоду в сусіднього сервісу. Коли той лежить, падає й табло, а коли він просто повільний, табло зависає. Для міста з пробілом в імені взагалі нічого не приходить. Код лежить у `/opt/course/{{dir}}/weather.go`.
+
+Перепишіть його як `Ask(ctx context.Context, base, city string) (Report, error)`:
+
+1. Ім’я міста доходить цілим, хоч би які знаки в ньому були.
+2. `404` дає помилку, в якій `errors.Is` знаходить `ErrNoCity`, змінну пакета. Будь-який інший код, крім `200`, теж помилка, як і відповідь не в JSON та сервіс, якого немає.
+3. Коли час `ctx` вийшов, `Ask` одразу повертається, а `errors.Is` знаходить `context.DeadlineExceeded`.
+'''
+notes = [
+  "На кожну біду є відповідь: немає зв’язку, вийшов час, поганий код, не JSON.",
+]
+explanation = '''
+Для `http.Get` відповідь `500` це успіх: хтось же відповів. Чи добра відповідь, треба дивитися самому, за `resp.StatusCode`. `err` буває, лише якщо не відповів ніхто, і тоді `resp` це `nil`. Старий код поліз саме туди й упав.
+
+Простий `http.Get` чекає скільки доведеться, хоч вічно. Із `http.NewRequestWithContext` строк призначає той, хто викликає, а якщо відвідувач пішов, разом із ним закінчується і запит.
+
+Пробіл, `&` і `?` в адресі мають власне значення. `url.Values` записує їх так, що вони доходять собою. Ніколи не складайте адресу через `+` з того, що хтось увів.
+
+`resp.Body.Close()` повертає з’єднання. Якщо забути, відкритих стає дедалі більше, доки в системи вони не скінчаться.
+
+**У роботі:** кожному виклику назовні потрібна межа в часі. Більшість аварій, що розповзлися, почалися з того, що хтось чекав.
+'''
+hints = [
+  "Напишіть `http.NewRequestWithContext(ctx, http.MethodGet, address, nil)` і надішліть через `http.DefaultClient.Do(req)`.",
+  "Адресу будує `url.Values{\"city\": {city}}.Encode()`. Виходить `city=New+York`.",
+  "Після перевірки `err` іде `defer resp.Body.Close()`, потім `switch resp.StatusCode`. Загортайте через `%w`, і те, що повернув `Do`, теж.",
+]
+checks = [
+  ["Місто доходить цілим", "Місто з пробілом і `&` має вийти на іншому кінці таким самим, яким увійшло. Це робить `url.Values`."],
+  ["Кожна біда це помилка", "500, 404, відповідь не в JSON, нікого немає. Лише 404 це `ErrNoCity`. Дивіться на `err`, перш ніж чіпати `resp`."],
+  ["Чекає не довше, ніж дозволено", "Запит має знати про `ctx`, а помилка загорнута через `%w`, щоб у ній знаходився `context.DeadlineExceeded`."],
+]

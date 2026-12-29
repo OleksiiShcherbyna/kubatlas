@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use crate::{Language, Task};
+use crate::{Doc, Language, Task};
 
 /// A few pages about one thing.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -21,12 +21,14 @@ pub struct Lesson {
     en: String,
     uk: String,
     ru: String,
+    /// Where the makers explain it themselves.
+    pub docs: Vec<Doc>,
     /// What is said and shown, in this order.
     #[serde(rename = "part")]
     pub parts: Vec<Part>,
 }
 
-/// Some words, and the code they are about.
+/// Some words, and mostly the code they are about.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
@@ -140,6 +142,16 @@ mod tests {
             for language in Language::ALL {
                 assert!(!lesson.title(language).is_empty(), "{id}");
             }
+            let official = [
+                "https://docs.docker.com/",
+                "https://go.dev/",
+                "https://pkg.go.dev/",
+            ];
+            let known = |d: &Doc| official.iter().any(|o| d.url.starts_with(o));
+            assert!(
+                !lesson.docs.is_empty() && lesson.docs.iter().all(known),
+                "{id}"
+            );
             for part in &lesson.parts {
                 let words = Language::ALL.map(|l| part.words(l));
                 assert!(
@@ -153,7 +165,7 @@ mod tests {
                     "{id}: {code:?} {}",
                     words[0]
                 );
-                assert!(!part.code.is_empty() || !part.run.is_empty(), "{id}");
+                assert!(part.prints.is_none() || !part.command().is_empty(), "{id}");
             }
             for of in &lesson.serves {
                 let used = library.tasks.iter().any(|t| lesson.prepares(t));

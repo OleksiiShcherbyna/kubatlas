@@ -1,0 +1,197 @@
+# Every part with `prints` is run by `kubatlas-cli lessons docker`. Long IDs are different every
+# time and are not compared.
+
+[[lesson]]
+id = "docker-volumes"
+domain = "storage"
+for = ["docker/storage/volumes", "docker/storage/bind-mounts", "docker/storage/tmpfs"]
+en = "Data that stays"
+uk = "Дані, що лишаються"
+ru = "Данные, которые остаются"
+docs = [
+    { label = "Volumes", url = "https://docs.docker.com/engine/storage/volumes/" },
+    { label = "Bind mounts", url = "https://docs.docker.com/engine/storage/bind-mounts/" },
+]
+
+[[lesson.part]]
+en = """
+What a container writes goes when it is removed. A **volume** stays. `-v name:/path` puts it into the container under this path, and if there is none yet, Docker makes it.
+
+Here the first container writes, is removed, and a second one still finds the note."""
+uk = """
+Те, що пише контейнер, зникає разом із ним. **Том** лишається. `-v name:/path` кладе його в контейнер за цим шляхом, а якщо тому ще немає, Docker його створить.
+
+Тут перший контейнер пише, його видаляють, а другий усе одно знаходить нотатку."""
+ru = """
+То, что пишет контейнер, исчезает вместе с ним. **Том** остаётся. `-v name:/path` кладёт его в контейнер по этому пути, а если тома ещё нет, Docker его создаст.
+
+Здесь первый контейнер пишет, его удаляют, а второй всё равно находит заметку."""
+run = '''
+docker run --rm -v notes:/data busybox:1.37 sh -c 'echo "buy tea" > /data/note.txt'
+docker run --rm -v notes:/data busybox:1.37 cat /data/note.txt
+'''
+prints = "buy tea"
+
+[[lesson.part]]
+en = """
+With a path instead of a name it is a folder of the machine, a **bind mount**: `-v "$PWD":/here`. `$PWD` is the folder you are in. `:ro` at the end allows only reading.
+
+One container can hold both, and so files get out of a volume and into it."""
+uk = """
+Якщо замість імені стоїть шлях, це тека машини, **bind mount**: `-v "$PWD":/here`. `$PWD` це тека, у якій ви зараз. `:ro` у кінці дозволяє лише читати.
+
+Один контейнер може тримати обидва, і так файли потрапляють із тому й у том."""
+ru = """
+Если вместо имени стоит путь, это папка машины, **bind mount**: `-v "$PWD":/here`. `$PWD` это папка, в которой вы сейчас. `:ro` в конце разрешает только читать.
+
+Один контейнер может держать оба, и так файлы попадают из тома и в том."""
+run = '''
+docker run --rm -v notes:/from:ro -v "$PWD":/here busybox:1.37 cp /from/note.txt /here/copy.txt
+cat copy.txt
+docker run --rm -v notes:/data:ro busybox:1.37 sh -c 'echo x > /data/y' 2>&1 | grep -o 'Read-only.*'
+'''
+prints = '''
+buy tea
+Read-only file system
+'''
+
+[[lesson.part]]
+en = "`--mount` says the same in full words: `type`, `src`, `dst`. It is longer, but complains when the folder is missing, where `-v` quietly makes an empty one. `--tmpfs /tmp` lies only in memory and leaves nothing behind."
+uk = "`--mount` каже те саме повними словами: `type`, `src`, `dst`. Довше, зате скаржиться, коли теки немає, а `-v` мовчки створює порожню. `--tmpfs /tmp` лежить лише в пам’яті й нічого не лишає."
+ru = "`--mount` говорит то же самое полными словами: `type`, `src`, `dst`. Длиннее, зато жалуется, когда папки нет, а `-v` молча создаёт пустую. `--tmpfs /tmp` лежит только в памяти и ничего не оставляет."
+run = '''
+docker run --rm --mount type=volume,src=notes,dst=/data,readonly --tmpfs /tmp \
+  busybox:1.37 sh -c 'cp /data/note.txt /tmp/ && ls /tmp'
+docker volume rm notes
+'''
+prints = '''
+note.txt
+notes
+'''
+
+[[lesson]]
+id = "docker-permissions"
+domain = "storage"
+for = ["docker/storage/bind-mounts", "docker/security/users-and-capabilities"]
+en = "Permission denied: whose file is it?"
+uk = "Permission denied: чий це файл?"
+ru = "Permission denied: чей это файл?"
+docs = [
+    { label = "Bind mounts", url = "https://docs.docker.com/engine/storage/bind-mounts/" },
+    { label = "USER", url = "https://docs.docker.com/reference/dockerfile/#user" },
+]
+
+[[lesson.part]]
+en = """
+Linux does not know people by their names, only by numbers. A folder of the machine that is mounted into a container keeps its numbers. If the program inside runs as 1000 and the folder belongs to 0, it says `Permission denied`, although the names look right on both sides.
+
+So look at the numbers: `ls -ln` outside, `id` inside."""
+uk = """
+Linux знає людей не за іменами, а лише за числами. Тека машини, підключена до контейнера, зберігає свої числа. Якщо програма всередині працює як 1000, а тека належить 0, вона каже `Permission denied`, хоч імена з обох боків мають правильний вигляд.
+
+Тож дивіться на числа: `ls -ln` зовні, `id` всередині."""
+ru = """
+Linux знает людей не по именам, а только по числам. Папка машины, подключённая к контейнеру, сохраняет свои числа. Если программа внутри работает как 1000, а папка принадлежит 0, она говорит `Permission denied`, хотя имена с обеих сторон выглядят верно.
+
+Поэтому смотрите на числа: `ls -ln` снаружи, `id` внутри."""
+run = '''
+mkdir -p shared; chmod 755 shared
+docker run --rm -v "$PWD/shared":/data busybox:1.37 chown 1000:1000 /data
+docker run --rm --user 2000 -v "$PWD/shared":/data busybox:1.37 touch /data/x 2>&1 | grep -o 'Permission denied'
+docker run --rm --user 1000 -v "$PWD/shared":/data busybox:1.37 sh -c 'touch /data/x && echo written'
+'''
+prints = '''
+Permission denied
+written
+'''
+
+[[lesson.part]]
+en = """
+The other way round it happens too: a container running as `root` writes files into your folder, and afterwards you cannot delete them. `--user "$(id -u):$(id -g)"` lets it work with your own number.
+
+With a named volume there is less trouble: when it is new and empty, Docker copies into it what lies at this place in the image, owner included. So make the folder in the `Dockerfile` with the right owner."""
+uk = """
+Буває й навпаки: контейнер, що працює як `root`, пише файли у вашу теку, а потім ви не можете їх видалити. `--user "$(id -u):$(id -g)"` дає йому працювати під вашим числом.
+
+З іменованим томом клопоту менше: коли він новий і порожній, Docker копіює в нього те, що лежить на цьому місці в образі, разом із власником. Тож створюйте теку в `Dockerfile` з правильним власником."""
+ru = """
+Бывает и наоборот: контейнер, работающий как `root`, пишет файлы в вашу папку, а потом вы не можете их удалить. `--user "$(id -u):$(id -g)"` даёт ему работать под вашим числом.
+
+С именованным томом хлопот меньше: когда он новый и пустой, Docker копирует в него то, что лежит на этом месте в образе, вместе с владельцем. Так что создавайте папку в `Dockerfile` с нужным владельцем."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+RUN mkdir /data && chown 1000:1000 /data
+USER 1000
+VOLUME /data
+CMD touch /data/ok && echo "kept by $(stat -c %u /data/ok)"
+'''
+run = '''
+docker build -q -t keeper . > /dev/null
+docker run --rm -v keepsake:/data keeper
+docker volume rm keepsake
+'''
+prints = '''
+kept by 1000
+keepsake
+'''
+
+[[lesson]]
+id = "docker-backup"
+domain = "storage"
+for = ["docker/storage/volumes"]
+en = "Saving a volume and bringing it back"
+uk = "Зберегти том і повернути його"
+ru = "Сохранить том и вернуть его"
+docs = [
+    { label = "Back up, restore, or migrate volumes", url = "https://docs.docker.com/engine/storage/volumes/#back-up-restore-or-migrate-data-volumes" },
+]
+
+[[lesson.part]]
+en = """
+A volume outlives its container, but not a broken disk. To save one, mount it into a small container together with a folder of yours and pack it with `tar`. Mount it with `:ro`, so that nothing can go wrong.
+
+Stop the program first. A database that is just writing would give a copy that is half old and half new. Better still, let it make the copy itself, `pg_dump` for PostgreSQL."""
+uk = """
+Том переживає свій контейнер, але не зламаний диск. Щоб зберегти його, підключіть том до малого контейнера разом зі своєю текою і запакуйте через `tar`. Підключайте з `:ro`, щоб нічого не зіпсувати.
+
+Спершу зупиніть програму. База, що саме пише, дала б копію, наполовину стару, наполовину нову. Ще краще, коли копію робить вона сама, `pg_dump` для PostgreSQL."""
+ru = """
+Том переживает свой контейнер, но не сломанный диск. Чтобы сохранить его, подключите том к маленькому контейнеру вместе со своей папкой и запакуйте через `tar`. Подключайте с `:ro`, чтобы ничего не испортить.
+
+Сначала остановите программу. База, которая как раз пишет, дала бы копию, наполовину старую, наполовину новую. Ещё лучше, когда копию делает она сама, `pg_dump` для PostgreSQL."""
+run = '''
+docker run --rm -v recipes:/data busybox:1.37 sh -c 'echo borscht > /data/one; echo pie > /data/two'
+docker run --rm -v recipes:/data:ro -v "$PWD":/safe busybox:1.37 tar czf /safe/recipes.tgz -C /data .
+tar tzf recipes.tgz | sort
+'''
+prints = '''
+./
+./one
+./two
+'''
+
+[[lesson.part]]
+en = """
+A copy nobody has ever brought back is only a hope. So unpack it into a new volume and look: that is the whole exercise, and it belongs into the calendar.
+
+`docker volume inspect` shows where a volume lies on the machine. Do not write there yourself, go through a container."""
+uk = """
+Копія, яку ще ніхто не відновлював, це лише надія. Тож розпакуйте її в новий том і подивіться: ото й уся вправа, і їй місце в календарі.
+
+`docker volume inspect` показує, де том лежить на машині. Самі туди не пишіть, ідіть через контейнер."""
+ru = """
+Копия, которую ещё никто не восстанавливал, это только надежда. Поэтому распакуйте её в новый том и посмотрите: вот и всё упражнение, и ему место в календаре.
+
+`docker volume inspect` показывает, где том лежит на машине. Сами туда не пишите, идите через контейнер."""
+run = '''
+docker run --rm -v again:/data -v "$PWD":/safe:ro busybox:1.37 tar xzf /safe/recipes.tgz -C /data
+docker run --rm -v again:/data busybox:1.37 cat /data/one /data/two
+docker volume rm recipes again
+'''
+prints = '''
+borscht
+pie
+recipes
+again
+'''

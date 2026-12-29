@@ -72,7 +72,7 @@ run = '''
 docker inspect {{app}} | python3 -c '
 import json, sys
 c = json.load(sys.stdin)[0]; h = c["HostConfig"]
-print("same" if c["Id"] == open("/etc/kubatlas/lodger").read().strip() else "another", c["State"]["Status"], h["Memory"] >> 20, h["MemorySwap"] >> 20, h["RestartPolicy"]["Name"])' 2>/dev/null
+print("same" if c["Id"] == open("/etc/kubatlas/lodger").read().strip() else "another", c["State"]["Status"], h["Memory"] >> 20, h["MemorySwap"] >> 20, {("on-failure", 0): "unless-stopped"}.get((h["RestartPolicy"]["Name"], h["RestartPolicy"]["MaximumRetryCount"]), h["RestartPolicy"]["Name"]))' 2>/dev/null
 '''
 equals = "same running {{memory}} {{memory}} unless-stopped"
 

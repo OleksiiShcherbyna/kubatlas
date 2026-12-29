@@ -1,0 +1,237 @@
+# Every part with `prints` is run by `kubatlas-cli lessons docker`. Long IDs are different every
+# time and are not compared.
+
+[[lesson]]
+id = "docker-hardening"
+domain = "security"
+for = ["docker/security/hardening", "docker/security/users-and-capabilities", "docker/security/daemon"]
+en = "Only the rights that are needed"
+uk = "Лише потрібні права"
+ru = "Только нужные права"
+docs = [
+    { label = "Docker Engine security", url = "https://docs.docker.com/engine/security/" },
+    { label = "Seccomp profiles", url = "https://docs.docker.com/engine/security/seccomp/" },
+]
+
+[[lesson.part]]
+en = """
+Without a word a container runs as `root`. `--user 1000:1000` says as whom instead, first the user, then the group. In a `Dockerfile` the line `USER` does it.
+
+`--cap-drop ALL` takes away the special rights of root, `--cap-add` gives single ones back. `no-new-privileges` keeps a program from getting more later."""
+uk = """
+Якщо нічого не сказати, контейнер працює від `root`. `--user 1000:1000` каже, від кого натомість: спершу користувач, потім група. У `Dockerfile` це робить рядок `USER`.
+
+`--cap-drop ALL` забирає особливі права root, `--cap-add` повертає окремі. `no-new-privileges` не дає програмі здобути більше потім."""
+ru = """
+Если ничего не сказать, контейнер работает от `root`. `--user 1000:1000` говорит, от кого вместо этого: сначала пользователь, потом группа. В `Dockerfile` это делает строка `USER`.
+
+`--cap-drop ALL` забирает особые права root, `--cap-add` возвращает отдельные. `no-new-privileges` не даёт программе получить больше потом."""
+run = '''
+docker run --rm busybox:1.37 id -u
+docker run --rm --user 1000:1000 busybox:1.37 id -u
+docker run --rm --cap-drop ALL busybox:1.37 chown 1000 /etc/hosts 2>&1 | grep -o 'Operation.*'
+docker run --rm --security-opt no-new-privileges busybox:1.37 grep NoNewPrivs /proc/self/status
+'''
+prints = '''
+0
+1000
+Operation not permitted
+NoNewPrivs:	1
+'''
+
+[[lesson.part]]
+en = "`--read-only` locks the files of the container. What the program has to write gets a `--tmpfs`. Two things give away the whole machine: `--privileged`, and the socket `/var/run/docker.sock` inside a container. Whoever has it can start anything."
+uk = "`--read-only` замикає файли контейнера. Для того, що програма мусить писати, є `--tmpfs`. Дві речі віддають усю машину: `--privileged` і сокет `/var/run/docker.sock` усередині контейнера. Хто його має, може запустити що завгодно."
+ru = "`--read-only` запирает файлы контейнера. Для того, что программа обязана писать, есть `--tmpfs`. Две вещи отдают всю машину: `--privileged` и сокет `/var/run/docker.sock` внутри контейнера. У кого он есть, тот может запустить что угодно."
+run = '''
+docker run --rm --read-only --tmpfs /tmp busybox:1.37 \
+  sh -c 'touch /etc/x 2>/dev/null || echo locked; touch /tmp/x && echo "tmp is open"'
+'''
+prints = '''
+locked
+tmp is open
+'''
+
+[[lesson]]
+id = "docker-secrets"
+domain = "security"
+for = ["docker/security/secrets"]
+en = "Passwords do not belong into an image"
+uk = "Паролям не місце в образі"
+ru = "Паролям не место в образе"
+docs = [
+    { label = "Build secrets", url = "https://docs.docker.com/build/building/secrets/" },
+    { label = "Secrets in Compose", url = "https://docs.docker.com/compose/how-tos/use-secrets/" },
+]
+
+[[lesson.part]]
+en = """
+What was once written with `ENV`, `ARG` or `COPY` can be read by everyone who has the image, even if a later line deletes it: `docker history` shows every layer.
+
+For building there is `RUN --mount=type=secret`. The file lies under `/run/secrets/` during this one line and is in no layer."""
+uk = """
+Те, що одного разу записали через `ENV`, `ARG` чи `COPY`, прочитає кожен, хто має образ, навіть якщо пізніший рядок це видалив: `docker history` показує кожен шар.
+
+Для збирання є `RUN --mount=type=secret`. Файл лежить у `/run/secrets/` протягом одного цього рядка й не потрапляє в жоден шар."""
+ru = """
+То, что однажды записали через `ENV`, `ARG` или `COPY`, прочитает каждый, у кого есть образ, даже если более поздняя строка это удалила: `docker history` показывает каждый слой.
+
+Для сборки есть `RUN --mount=type=secret`. Файл лежит в `/run/secrets/` в течение одной этой строки и не попадает ни в один слой."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+RUN --mount=type=secret,id=pin wc -c < /run/secrets/pin > /length.txt
+CMD ["cat", "/length.txt"]
+'''
+run = '''
+printf 4711 > pin.txt
+docker build --secret id=pin,src=pin.txt -t safe .
+docker run --rm safe
+docker run --rm safe ls -A /run/secrets 2>/dev/null | wc -l
+docker history --no-trunc safe | grep -c 4711
+'''
+prints = '''
+4
+0
+0
+'''
+
+[[lesson.part]]
+en = "For running, hand the password over as a file, readable only: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. A variable would stand open in `docker inspect`. Compose has `secrets:` for the same purpose."
+uk = "Для роботи передайте пароль файлом, лише для читання: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. Змінна стояла б відкрито в `docker inspect`. У Compose для цього є `secrets:`."
+ru = "Для работы передайте пароль файлом, только для чтения: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. Переменная стояла бы открыто в `docker inspect`. В Compose для этого есть `secrets:`."
+run = '''
+docker run --rm --mount type=bind,src="$PWD"/pin.txt,dst=/run/secrets/pin,readonly \
+  busybox:1.37 cat /run/secrets/pin
+'''
+prints = "4711"
+
+[[lesson]]
+id = "docker-daemon-safety"
+domain = "security"
+for = ["docker/security/daemon"]
+en = "Who holds the key to Docker"
+uk = "У кого ключ від Docker"
+ru = "У кого ключ от Docker"
+docs = [
+    { label = "Protect the Docker daemon socket", url = "https://docs.docker.com/engine/security/protect-access/" },
+    { label = "Rootless mode", url = "https://docs.docker.com/engine/security/rootless/" },
+]
+
+[[lesson.part]]
+en = """
+Whoever may talk to the daemon may do everything on the machine. It is enough to start a container with the disk of the machine mounted, and one is `root` there. So:
+
+- The group `docker` is as good as `root`. Put nobody in it lightly.
+- Never mount `/var/run/docker.sock` into a container that faces the internet. `:ro` does not help, one can still give orders through it.
+- Never open the port 2375 to the net. For another machine take `docker context` with `ssh://`."""
+uk = """
+Хто може говорити з демоном, той може на машині все. Досить запустити контейнер із підключеним диском машини, і ти там `root`. Тому:
+
+- Група `docker` це те саме, що `root`. Не додавайте туди нікого бездумно.
+- Ніколи не підключайте `/var/run/docker.sock` до контейнера, що дивиться в інтернет. `:ro` не допоможе, накази через нього все одно йдуть.
+- Ніколи не відкривайте порт 2375 у мережу. Для іншої машини беріть `docker context` із `ssh://`."""
+ru = """
+Кто может говорить с демоном, тот может на машине всё. Достаточно запустить контейнер с подключённым диском машины, и ты там `root`. Поэтому:
+
+- Группа `docker` это то же самое, что `root`. Не добавляйте туда никого бездумно.
+- Никогда не подключайте `/var/run/docker.sock` к контейнеру, который смотрит в интернет. `:ro` не поможет, приказы через него всё равно идут.
+- Никогда не открывайте порт 2375 в сеть. Для другой машины берите `docker context` с `ssh://`."""
+run = '''
+docker context create far --docker host=ssh://admin@server.example > /dev/null 2>&1
+docker context ls --format '{{.Name}} {{.DockerEndpoint}}' | grep far
+docker context rm far
+'''
+prints = '''
+far ssh://admin@server.example
+far
+'''
+
+[[lesson.part]]
+en = """
+**Rootless** Docker runs as an ordinary user: `dockerd-rootless-setuptool.sh install`. If somebody breaks out of a container then, they are not `root` on the machine but only this user. The price: ports below 1024 and some networks need extra work.
+
+A smaller step is `userns-remap` in `daemon.json`: `root` inside becomes a number without rights outside.
+
+And above all: no `--privileged`. It switches off nearly all the walls at once. If a program needs one certain right, give it with `--cap-add`."""
+uk = """
+Docker у режимі **rootless** працює від звичайного користувача: `dockerd-rootless-setuptool.sh install`. Якщо хтось вибереться з контейнера, він буде на машині не `root`, а лише цим користувачем. Ціна: порти нижче 1024 і деякі мережі потребують додаткової роботи.
+
+Менший крок це `userns-remap` у `daemon.json`: `root` усередині стає зовні числом без прав.
+
+І головне: жодного `--privileged`. Він вимикає майже всі стіни одразу. Якщо програмі потрібне одне певне право, дайте його через `--cap-add`."""
+ru = """
+Docker в режиме **rootless** работает от обычного пользователя: `dockerd-rootless-setuptool.sh install`. Если кто-то выберется из контейнера, он будет на машине не `root`, а лишь этим пользователем. Цена: порты ниже 1024 и некоторые сети требуют дополнительной работы.
+
+Шаг поменьше это `userns-remap` в `daemon.json`: `root` внутри становится снаружи числом без прав.
+
+И главное: никакого `--privileged`. Он выключает почти все стены сразу. Если программе нужно одно определённое право, дайте его через `--cap-add`."""
+run = '''
+count() { docker run --rm $1 busybox:1.37 sh -c 'grep CapEff /proc/self/status | cut -f2'; }
+usual=$(count); all=$(count --privileged); none=$(count --cap-drop=ALL)
+[ "$usual" != "$all" ] && echo 'privileged has more rights'; echo "without any: $none"
+'''
+prints = '''
+privileged has more rights
+without any: 0000000000000000
+'''
+
+[[lesson]]
+id = "docker-supply-chain"
+domain = "security"
+for = ["docker/security/hardening", "docker/images/tags-and-digests"]
+en = "What is in my image?"
+uk = "Що в моєму образі?"
+ru = "Что в моём образе?"
+docs = [
+    { label = "Build attestations", url = "https://docs.docker.com/build/metadata/attestations/" },
+    { label = "Docker Scout", url = "https://docs.docker.com/scout/" },
+]
+
+[[lesson.part]]
+en = """
+Nine tenths of an image were written by others: the base, the libraries. Holes are found in them every week. Three habits keep that under control:
+
+- **Little in it.** What is not there has no holes: small bases, several stages, `scratch` or `distroless` for programs that need nothing else.
+- **Look regularly.** `docker scout cves IMAGE` or `trivy image IMAGE` compare the packages with the lists of known holes. Let the build fail on `CRITICAL`.
+- **Build anew regularly**, with `docker build --pull`. An image that nobody touches gets worse by itself."""
+uk = """
+Дев’ять десятих образу написали інші: основу, бібліотеки. Дірки в них знаходять щотижня. Три звички тримають це під контролем:
+
+- **Мало всередині.** Чого немає, те не має дірок: малі основи, кілька етапів, `scratch` або `distroless` для програм, яким більше нічого не треба.
+- **Дивитися регулярно.** `docker scout cves IMAGE` або `trivy image IMAGE` порівнюють пакети зі списками відомих дірок. Нехай збірка падає на `CRITICAL`.
+- **Регулярно збирати наново**, з `docker build --pull`. Образ, якого ніхто не торкається, гіршає сам."""
+ru = """
+Девять десятых образа написали другие: основу, библиотеки. Дыры в них находят каждую неделю. Три привычки держат это под контролем:
+
+- **Мало внутри.** Чего нет, в том нет дыр: маленькие основы, несколько этапов, `scratch` или `distroless` для программ, которым больше ничего не нужно.
+- **Смотреть регулярно.** `docker scout cves IMAGE` или `trivy image IMAGE` сравнивают пакеты со списками известных дыр. Пусть сборка падает на `CRITICAL`.
+- **Регулярно собирать заново**, с `docker build --pull`. Образ, которого никто не касается, становится хуже сам."""
+run = '''
+docker scout cves shop/api:1.2 --only-severity critical --exit-code
+trivy image --severity CRITICAL --exit-code 1 shop/api:1.2
+'''
+
+[[lesson.part]]
+en = """
+And how does one know that an image was made from this very code? BuildKit writes two papers along with it:
+
+- **SBOM**, the list of everything inside: `--sbom=true`,
+- **provenance**, who built it, when and from what: `--provenance=true`.
+
+Both lie beside the image in the registry. `cosign` adds a signature, and a cluster can refuse what is not signed. Pin the base by its digest, then nobody can exchange it unnoticed, and let Dependabot or Renovate bring you the new one."""
+uk = """
+А звідки знати, що образ зроблено саме з цього коду? BuildKit додає до нього два папери:
+
+- **SBOM**, список усього, що всередині: `--sbom=true`,
+- **provenance**, хто, коли і з чого збирав: `--provenance=true`.
+
+Обидва лежать поруч з образом у реєстрі. `cosign` додає підпис, а кластер може відмовляти непідписаному. Закріпіть основу за дайджестом, тоді її ніхто не підмінить непомітно, а нову нехай приносить Dependabot або Renovate."""
+ru = """
+А откуда знать, что образ сделан именно из этого кода? BuildKit прилагает к нему две бумаги:
+
+- **SBOM**, список всего, что внутри: `--sbom=true`,
+- **provenance**, кто, когда и из чего собирал: `--provenance=true`.
+
+Обе лежат рядом с образом в реестре. `cosign` добавляет подпись, а кластер может отказывать неподписанному. Закрепите основу по дайджесту, тогда её никто не подменит незаметно, а новую пусть приносит Dependabot или Renovate."""
+run = "docker buildx build --sbom=true --provenance=true -t ghcr.io/team/app:1.2 --push ."

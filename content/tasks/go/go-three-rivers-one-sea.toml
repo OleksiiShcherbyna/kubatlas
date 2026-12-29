@@ -1,0 +1,296 @@
+id = "go-three-rivers-one-sea"
+title = "Three rivers, one sea"
+topics = ["go/concurrency/channels", "go/concurrency/goroutines"]
+level = "medium"
+minutes = 11
+needs = ["go"]
+question = '''
+Boats come down several rivers, and all of them are to arrive in one sea. At present the sea only looks at the second river when the first one has run dry, and whoever reads from it to the end waits for ever. The code is in `/opt/course/{{dir}}/rivers.go`.
+
+Rewrite it as `Merge(ctx context.Context, rivers ...<-chan string) <-chan string`:
+
+1. A boat arrives as soon as it is there, no matter what the other rivers do.
+2. When all rivers are closed and everything has arrived, the sea is closed too. Without any river that is at once.
+3. When `ctx` ends, all goroutines of `Merge` end and the sea is closed, even if a river stays silent or nobody takes the boats.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/rivers\n\ngo 1.26\n' > go.mod
+cat > rivers.go <<'F'
+// Package rivers lets several channels flow into one.
+package rivers
+
+// Merge returns a channel with everything that comes out of the others.
+func Merge(rivers ...<-chan string) <-chan string {
+	sea := make(chan string)
+	go func() {
+		for _, river := range rivers {
+			for boat := range river {
+				sea <- boat
+			}
+		}
+	}()
+	return sea
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Each river has a goroutine of its own, and one more waits for all of them and closes the sea.
+cat > rivers.go <<'F'
+// Package rivers lets several channels flow into one.
+package rivers
+
+import (
+	"context"
+	"sync"
+)
+
+// Merge returns a channel with everything that comes out of the others. It is closed when all
+// of them are, or when ctx ends.
+func Merge(ctx context.Context, rivers ...<-chan string) <-chan string {
+	sea := make(chan string)
+	var all sync.WaitGroup
+	for _, river := range rivers {
+		all.Go(func() { flow(ctx, river, sea) })
+	}
+	go func() {
+		all.Wait()
+		close(sea)
+	}()
+	return sea
+}
+
+func flow(ctx context.Context, river <-chan string, sea chan<- string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case boat, ok := <-river:
+			if !ok {
+				return
+			}
+			select {
+			case sea <- boat:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+F
+go vet .
+'''
+explanation = '''
+One goroutine for each river, and none waits for another. All send into the same channel, that is allowed. Closing it is not: only one may do that, and only when nobody sends any more. So one more goroutine waits for the `WaitGroup` and then closes. If it did that inside `Merge` itself, `Merge` would never return, because nobody could read yet.
+
+There are two places where a goroutine can hang: taking from a silent river and handing over to a sea nobody looks at. Each needs its own `select` with `ctx.Done()`. The second one is easily forgotten, and then a goroutine stays behind for every reader who gave up early.
+
+`boat, ok := <-river`: with `ok` one sees that the river was closed. Without it a closed river would give empty boats for ever.
+
+**In everyday work:** before you write `go`, know how this goroutine ends. If you have no answer, you have found a leak.
+'''
+hints = [
+  "Start one goroutine for each river with `all.Go(…)` of a `sync.WaitGroup`.",
+  "Who closes? One more goroutine: `all.Wait()`, then `close(sea)`.",
+  "Taking and handing over both need a `select` with `case <-ctx.Done(): return`.",
+]
+
+[params]
+dir = { choice = ["rivers", "delta", "estuary"] }
+
+[[check]]
+name = "No river waits for another"
+points = 3
+why = "One river is silent for an hour, the boat of the other must arrive at once. Every river needs its own goroutine."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package rivers
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestNobodyWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		slow, quick := make(chan string), make(chan string)
+		go func() { time.Sleep(time.Hour); slow <- "late"; close(slow) }()
+		go func() { quick <- "early"; close(quick) }()
+		start := time.Now()
+		sea := Merge(ctx, slow, quick)
+		if boat := <-sea; boat != "early" || time.Since(start) != 0 {
+			t.Fatal(boat, time.Since(start))
+		}
+		if boat := <-sea; boat != "late" {
+			t.Fatal(boat)
+		}
+	})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Everything arrives, then the sea closes"
+points = 2
+why = "500 boats from five rivers, each exactly once, and then the loop of the reader ends. Without rivers too."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package rivers
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"testing/synctest"
+)
+
+func TestAllAndClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var rivers []<-chan string
+		for r := range 5 {
+			river := make(chan string)
+			go func() {
+				for i := range 100 {
+					river <- fmt.Sprint(r, "-", i)
+				}
+				close(river)
+			}()
+			rivers = append(rivers, river)
+		}
+		seen := map[string]int{}
+		for boat := range Merge(context.Background(), rivers...) {
+			seen[boat]++
+		}
+		if len(seen) != 500 {
+			t.Fatal(len(seen))
+		}
+		for range Merge(context.Background()) {
+			t.Fatal("from nowhere")
+		}
+	})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "It can be stopped at any time"
+points = 3
+why = "After the end of `ctx` nothing may be left hanging, neither at a silent river nor with a boat nobody takes."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package rivers
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+)
+
+func TestStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		silent, full := make(chan string), make(chan string, 1)
+		full <- "nobody takes me"
+		sea := Merge(ctx, silent, full)
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		for range sea {
+		}
+	})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Go Concurrency Patterns: Pipelines and cancellation"
+url = "https://go.dev/blog/pipelines"
+
+[translation.ru]
+title = "Три реки, одно море"
+question = '''
+Лодки спускаются по нескольким рекам, и все должны прийти в одно море. Сейчас море смотрит на вторую реку, только когда иссякла первая, а кто читает из него до конца, ждёт вечно. Код лежит в `/opt/course/{{dir}}/rivers.go`.
+
+Перепишите его как `Merge(ctx context.Context, rivers ...<-chan string) <-chan string`:
+
+1. Лодка приходит сразу, как появилась, что бы ни делали другие реки.
+2. Когда все реки закрыты и всё пришло, море тоже закрывается. Если рек нет, то сразу.
+3. Когда `ctx` закончился, все горутины `Merge` завершаются, а море закрывается, даже если река молчит или лодки никто не берёт.
+'''
+notes = [
+  "У каждой реки своя горутина, а ещё одна ждёт их всех и закрывает море.",
+]
+explanation = '''
+По горутине на реку, и ни одна не ждёт другую. Все отправляют в один канал, это можно. А вот закрывать его можно только кому-то одному и только тогда, когда никто больше не отправляет. Поэтому ещё одна горутина ждёт `WaitGroup` и закрывает. Делай это сам `Merge`, он бы никогда не вернулся, ведь читать ещё некому.
+
+Повиснуть горутина может в двух местах: когда берёт из молчащей реки и когда отдаёт морю, на которое никто не смотрит. Каждому нужен свой `select` с `ctx.Done()`. Второй легко забыть, и тогда за каждым читателем, который ушёл раньше, остаётся горутина.
+
+`boat, ok := <-river`: по `ok` видно, что реку закрыли. Без него закрытая река вечно давала бы пустые лодки.
+
+**В работе:** прежде чем написать `go`, знайте, как эта горутина закончится. Если ответа нет, вы нашли утечку.
+'''
+hints = [
+  "Запустите по горутине на каждую реку через `all.Go(…)` из `sync.WaitGroup`.",
+  "Кто закрывает? Ещё одна горутина: `all.Wait()`, потом `close(sea)`.",
+  "И взять, и отдать нужно в `select` с `case <-ctx.Done(): return`.",
+]
+checks = [
+  ["Реки не ждут друг друга", "Одна река молчит час, а лодка другой должна прийти сразу. Каждой реке нужна своя горутина."],
+  ["Приходит всё, потом море закрывается", "500 лодок из пяти рек, каждая ровно один раз, и цикл читателя заканчивается. Без рек тоже."],
+  ["Остановить можно в любой момент", "После конца `ctx` ничто не должно висеть: ни у молчащей реки, ни с лодкой, которую никто не берёт."],
+]
+
+[translation.uk]
+title = "Три річки, одне море"
+question = '''
+Човни спускаються кількома річками, і всі мають прийти в одне море. Зараз море дивиться на другу річку, лише коли вичерпалася перша, а хто читає з нього до кінця, чекає вічно. Код лежить у `/opt/course/{{dir}}/rivers.go`.
+
+Перепишіть його як `Merge(ctx context.Context, rivers ...<-chan string) <-chan string`:
+
+1. Човен приходить одразу, щойно з’явився, хоч би що робили інші річки.
+2. Коли всі річки закриті й усе прийшло, море теж закривається. Якщо річок немає, то одразу.
+3. Коли `ctx` закінчився, усі горутини `Merge` завершуються, а море закривається, навіть якщо річка мовчить або човнів ніхто не бере.
+'''
+notes = [
+  "У кожної річки своя горутина, а ще одна чекає на них усіх і закриває море.",
+]
+explanation = '''
+По горутині на річку, і жодна не чекає на іншу. Усі надсилають в один канал, це можна. А от закривати його може лише хтось один і лише тоді, коли ніхто більше не надсилає. Тому ще одна горутина чекає на `WaitGroup` і закриває. Якби це робив сам `Merge`, він ніколи не повернувся б, адже читати ще нікому.
+
+Зависнути горутина може у двох місцях: коли бере з мовчазної річки і коли віддає морю, на яке ніхто не дивиться. Кожному потрібен свій `select` із `ctx.Done()`. Другий легко забути, і тоді за кожним читачем, що пішов раніше, лишається горутина.
+
+`boat, ok := <-river`: за `ok` видно, що річку закрили. Без нього закрита річка вічно давала б порожні човни.
+
+**У роботі:** перш ніж написати `go`, знайте, як ця горутина закінчиться. Якщо відповіді немає, ви знайшли витік.
+'''
+hints = [
+  "Запустіть по горутині на кожну річку через `all.Go(…)` із `sync.WaitGroup`.",
+  "Хто закриває? Ще одна горутина: `all.Wait()`, потім `close(sea)`.",
+  "І взяти, і віддати треба в `select` із `case <-ctx.Done(): return`.",
+]
+checks = [
+  ["Річки не чекають одна на одну", "Одна річка мовчить годину, а човен іншої має прийти одразу. Кожній річці потрібна своя горутина."],
+  ["Приходить усе, потім море закривається", "500 човнів із п’яти річок, кожен рівно один раз, і цикл читача закінчується. Без річок теж."],
+  ["Зупинити можна будь-коли", "Після кінця `ctx` ніщо не має висіти: ні біля мовчазної річки, ні з човном, якого ніхто не бере."],
+]

@@ -1,0 +1,410 @@
+# Every part with `prints` is run by `kubatlas-cli lessons docker`. Long IDs are different every
+# time and are not compared.
+
+[[lesson]]
+id = "docker-compose-file"
+domain = "compose"
+for = ["docker/compose/services", "docker/compose/configuration"]
+en = "Compose: everything in one file"
+uk = "Compose: усе в одному файлі"
+ru = "Compose: всё в одном файле"
+docs = [
+    { label = "How Compose works", url = "https://docs.docker.com/compose/intro/compose-application-model/" },
+    { label = "Services in the Compose file", url = "https://docs.docker.com/reference/compose-file/services/" },
+]
+
+[[lesson.part]]
+en = """
+Instead of long commands one writes down what is to run, in `compose.yaml`. It is **YAML**: what is further in belongs to what stands above it. Two spaces for each step, never a tab. A dash begins an entry of a list.
+
+Every service becomes a container, and they find each other by the name of the service. `image`, `ports`, `environment`, `volumes` and `command` mean the same as with `docker run`."""
+uk = """
+Замість довгих команд записують, що має працювати, у `compose.yaml`. Це **YAML**: те, що зсунуто далі, належить до того, що стоїть вище. Два пробіли на крок, ніколи не табуляція. Риска починає елемент списку.
+
+Кожен сервіс стає контейнером, і вони знаходять одне одного за іменем сервісу. `image`, `ports`, `environment`, `volumes` і `command` означають те саме, що в `docker run`."""
+ru = """
+Вместо длинных команд записывают, что должно работать, в `compose.yaml`. Это **YAML**: то, что сдвинуто дальше, принадлежит тому, что стоит выше. Два пробела на шаг, никогда не табуляция. Чёрточка начинает элемент списка.
+
+Каждый сервис становится контейнером, и они находят друг друга по имени сервиса. `image`, `ports`, `environment`, `volumes` и `command` означают то же, что в `docker run`."""
+file = "compose.yaml"
+code = '''
+name: aquarium
+services:
+  tank:
+    image: busybox:1.37
+    init: true
+    environment:
+      FISH: ${FISH:-carp}
+    ports:
+      - "127.0.0.1:8098:7070"
+    volumes:
+      - water:/data
+    command: sh -c 'mkdir -p /www; echo "one $$FISH" > /www/index.html; exec httpd -f -p 7070 -h /www'
+volumes:
+  water:
+'''
+
+[[lesson.part]]
+en = """
+`docker compose up -d` starts all of it, `ps` shows it, `logs` tells what was printed, `down` removes it, with `-v` the volumes too.
+
+`${FISH:-carp}` is filled in by Compose: from the file `.env` beside it, or else `carp`. To pass a `$` on to the container, write `$$`. `docker compose config` shows the file with everything filled in."""
+uk = """
+`docker compose up -d` запускає все, `ps` показує, `logs` каже, що надруковано, `down` прибирає, з `-v` разом із томами.
+
+`${FISH:-carp}` заповнює сам Compose: з файлу `.env` поруч, а як ні, то `carp`. Щоб передати `$` у контейнер, пишіть `$$`. `docker compose config` показує файл із усіма значеннями."""
+ru = """
+`docker compose up -d` запускает всё, `ps` показывает, `logs` говорит, что напечатано, `down` убирает, с `-v` вместе с томами.
+
+`${FISH:-carp}` заполняет сам Compose: из файла `.env` рядом, а если нет, то `carp`. Чтобы передать `$` в контейнер, пишите `$$`. `docker compose config` показывает файл со всеми значениями."""
+run = '''
+echo 'FISH=pike' > .env
+docker compose config | grep FISH:
+docker compose up -d --quiet-pull
+sleep 1
+curl -s http://127.0.0.1:8098
+docker compose ps --format '{{.Service}} {{.State}}'
+docker compose down -v
+'''
+prints = '''
+      FISH: pike
+one pike
+tank running
+'''
+
+[[lesson]]
+id = "docker-compose-settings"
+domain = "compose"
+for = ["docker/compose/configuration"]
+en = "One file, several places"
+uk = "Один файл, кілька місць"
+ru = "Один файл, несколько мест"
+docs = [
+    { label = "Environment variables in Compose", url = "https://docs.docker.com/compose/how-tos/environment-variables/" },
+    { label = "Interpolation", url = "https://docs.docker.com/reference/compose-file/interpolation/" },
+]
+
+[[lesson.part]]
+en = """
+The same `compose.yaml` is to work at home and on the server. What differs becomes a variable:
+
+- `${PORT:-8080}` takes `PORT`, and `8080` if it is not set,
+- `${KEY:?say the key}` stops with this message if it is missing. Good for passwords.
+
+Compose reads the values from the shell and from the file `.env` beside it. The shell wins. Beware of mixing up two things: `.env` fills in the **file**, only `environment` and `env_file` reach the **container**.
+
+`docker compose config` prints the file with everything filled in. When in doubt, look there first."""
+uk = """
+Той самий `compose.yaml` має працювати і вдома, і на сервері. Відмінне стає змінною:
+
+- `${PORT:-8080}` бере `PORT`, а якщо не задано, `8080`,
+- `${KEY:?say the key}` зупиняється з цим повідомленням, якщо змінної немає. Добре для паролів.
+
+Compose бере значення з оболонки та з файлу `.env` поруч. Оболонка важливіша. Не плутайте дві речі: `.env` заповнює сам **файл**, а до **контейнера** доходять лише `environment` і `env_file`.
+
+`docker compose config` друкує файл з усім заповненим. Коли сумніваєтеся, спершу дивіться туди."""
+ru = """
+Тот же `compose.yaml` должен работать и дома, и на сервере. Различия становятся переменной:
+
+- `${PORT:-8080}` берёт `PORT`, а если не задано, `8080`,
+- `${KEY:?say the key}` останавливается с этим сообщением, если переменной нет. Хорошо для паролей.
+
+Compose берёт значения из оболочки и из файла `.env` рядом. Оболочка главнее. Не путайте две вещи: `.env` заполняет сам **файл**, а до **контейнера** доходят только `environment` и `env_file`.
+
+`docker compose config` печатает файл со всем заполненным. Когда сомневаетесь, сначала смотрите туда."""
+file = "compose.yaml"
+code = '''
+services:
+  web:
+    image: busybox:1.37
+    command: httpd -f -p 80
+    environment:
+      MODE: ${MODE:-quiet}
+      KEY: ${KEY:?say the key}
+    ports: ["${PORT:-8080}:80"]
+'''
+run = '''
+docker compose config 2>&1 | grep -o 'say the key'
+KEY=abc docker compose config | grep -E 'published|MODE' | tr -d ' "'
+KEY=abc PORT=9000 docker compose config | grep published | tr -d ' "'
+'''
+prints = '''
+say the key
+MODE:quiet
+published:8080
+published:9000
+'''
+
+[[lesson.part]]
+en = """
+Two more tools keep the file simple:
+
+- **Several files.** `compose.override.yaml` is laid over the first one by itself. For the server you name them: `docker compose -f compose.yaml -f prod.yaml up -d`. What stands in the later one wins.
+- **Profiles.** A service with `profiles: [tools]` starts only when asked for with `--profile tools`. That is the place for an admin page or a test."""
+uk = """
+Ще два інструменти тримають файл простим:
+
+- **Кілька файлів.** `compose.override.yaml` накладається на перший сам. Для сервера їх називають: `docker compose -f compose.yaml -f prod.yaml up -d`. Перемагає те, що в пізнішому.
+- **Профілі.** Сервіс із `profiles: [tools]` запускається, лише коли його просять через `--profile tools`. Там місце сторінці адміністратора чи тесту."""
+ru = """
+Ещё два инструмента держат файл простым:
+
+- **Несколько файлов.** `compose.override.yaml` накладывается на первый сам. Для сервера их называют: `docker compose -f compose.yaml -f prod.yaml up -d`. Побеждает то, что в более позднем.
+- **Профили.** Сервис с `profiles: [tools]` запускается, только когда его просят через `--profile tools`. Там место странице администратора или тесту."""
+file = "prod.yaml"
+code = '''
+services:
+  web:
+    environment: { MODE: loud }
+    restart: unless-stopped
+  tester:
+    image: busybox:1.37
+    profiles: [tools]
+    command: wget -q -O- http://web
+'''
+run = '''
+export KEY=abc
+docker compose -f compose.yaml -f prod.yaml config --services | sort
+docker compose -f compose.yaml -f prod.yaml --profile tools config --services | sort
+docker compose -f compose.yaml -f prod.yaml config | grep MODE | tr -d ' '
+'''
+prints = '''
+web
+tester
+web
+MODE:loud
+'''
+
+[[lesson]]
+id = "docker-compose-order"
+domain = "compose"
+for = ["docker/compose/startup-order", "docker/compose/lifecycle"]
+en = "Who starts first"
+uk = "Хто починає першим"
+ru = "Кто начинает первым"
+docs = [
+    { label = "Control startup order", url = "https://docs.docker.com/compose/how-tos/startup-order/" },
+]
+
+[[lesson.part]]
+en = """
+`depends_on` alone waits only until the other one is **started**, not until it is ready. A `healthcheck` tells the difference: Docker runs the command in `test` every `interval`, and exit code 0 means healthy.
+
+With `condition: service_healthy` the second service begins only then. Other conditions are `service_started` and `service_completed_successfully`."""
+uk = """
+Сам `depends_on` чекає, лише поки інший **запуститься**, а не поки буде готовий. Різницю бачить `healthcheck`: Docker виконує команду з `test` кожен `interval`, і код виходу 0 означає, що все здорове.
+
+З `condition: service_healthy` другий сервіс починає лише тоді. Інші умови це `service_started` і `service_completed_successfully`."""
+ru = """
+Сам `depends_on` ждёт, только пока другой **запустится**, а не пока будет готов. Разницу видит `healthcheck`: Docker выполняет команду из `test` каждый `interval`, и код выхода 0 означает, что всё здорово.
+
+С `condition: service_healthy` второй сервис начинает только тогда. Другие условия это `service_started` и `service_completed_successfully`."""
+file = "compose.yaml"
+code = '''
+name: breakfast
+services:
+  kettle:
+    image: busybox:1.37
+    init: true
+    command: sh -c 'sleep 2; touch /tmp/boiled; exec sleep 600'
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/boiled"]
+      interval: 1s
+      retries: 20
+  tea:
+    image: busybox:1.37
+    init: true
+    depends_on:
+      kettle:
+        condition: service_healthy
+    command: sh -c 'echo the tea is poured; exec sleep 600'
+'''
+run = '''
+docker compose up -d --quiet-pull && sleep 1
+docker compose logs --no-log-prefix tea
+docker compose ps --format '{{.Service}} {{.Health}}' kettle
+'''
+prints = '''
+the tea is poured
+kettle healthy
+'''
+
+[[lesson.part]]
+en = "After a change in the file `up -d` makes only those containers anew that changed. `restart` starts the old ones again and does not look at the file. `stop` halts them, `down` removes them."
+uk = "Після зміни у файлі `up -d` створює заново лише ті контейнери, що змінилися. `restart` запускає старі ще раз і на файл не дивиться. `stop` зупиняє, `down` видаляє."
+ru = "После изменения в файле `up -d` создаёт заново только те контейнеры, что изменились. `restart` запускает старые ещё раз и на файл не смотрит. `stop` останавливает, `down` удаляет."
+run = '''
+docker compose stop -t 1 tea
+docker compose ps -a --format '{{.Service}} {{.State}}' tea
+docker compose down -t 1
+'''
+prints = "tea exited"
+
+[[lesson]]
+id = "docker-compose-parts"
+domain = "compose"
+for = ["docker/compose/services", "docker/compose/configuration", "docker/security/secrets"]
+en = "Networks, volumes and secrets in Compose"
+uk = "Мережі, томи й секрети в Compose"
+ru = "Сети, тома и секреты в Compose"
+docs = [
+    { label = "Merge Compose files", url = "https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/" },
+    { label = "Service profiles", url = "https://docs.docker.com/compose/how-tos/profiles/" },
+]
+
+[[lesson.part]]
+en = """
+Below the services stand the things they share. Compose makes them and puts the name of the project in front: from `data` in the folder `shop` it makes `shop_data`.
+
+- `networks`: who may talk to whom. A database in a network with `internal: true` can be reached by the program, but neither from outside nor can it get out.
+- `volumes`: what is to stay. `down` leaves them alone, `down -v` does not.
+- `secrets`: a file that appears under `/run/secrets/NAME`, only in the services that name it."""
+uk = """
+Під сервісами стоять речі, які вони ділять. Compose створює їх і ставить попереду ім’я проєкту: з `data` у теці `shop` вийде `shop_data`.
+
+- `networks`: хто з ким може говорити. До бази в мережі з `internal: true` програма дістається, а ззовні ніхто, і сама вона назовні не вийде.
+- `volumes`: що має лишитися. `down` їх не чіпає, `down -v` чіпає.
+- `secrets`: файл, що з’являється як `/run/secrets/NAME`, лише в тих сервісах, які його називають."""
+ru = """
+Под сервисами стоят вещи, которые они делят. Compose создаёт их и ставит впереди имя проекта: из `data` в папке `shop` получится `shop_data`.
+
+- `networks`: кто с кем может говорить. До базы в сети с `internal: true` программа дотягивается, а снаружи никто, и сама она наружу не выйдет.
+- `volumes`: что должно остаться. `down` их не трогает, `down -v` трогает.
+- `secrets`: файл, который появляется как `/run/secrets/NAME`, только в тех сервисах, которые его называют."""
+file = "compose.yaml"
+code = '''
+name: treasure
+services:
+  gate:
+    image: busybox:1.37
+    init: true
+    command: sleep 600
+    networks: [front]
+  app:
+    image: busybox:1.37
+    init: true
+    command: sleep 600
+    networks: [front, back]
+    secrets: [pin]
+  vault:
+    image: busybox:1.37
+    init: true
+    command: sh -c 'echo gold > /www/index.html; httpd -f -p 80 -h /www'
+    networks: [back]
+    volumes: ["data:/www"]
+
+networks:
+  front:
+  back: { internal: true }
+volumes:
+  data:
+secrets:
+  pin: { file: ./pin.txt }
+'''
+run = '''
+echo 4711 > pin.txt
+docker compose up -d --quiet-pull 2> /dev/null; sleep 1
+docker compose exec -T app sh -c 'wget -q -O- http://vault; cat /run/secrets/pin'
+docker compose exec -T gate wget -q -T 2 -O- http://vault 2>&1 | grep -o 'bad address'
+docker compose down -v -t 1 2> /dev/null; docker volume ls -q --filter name=treasure | wc -l
+'''
+prints = '''
+gold
+4711
+bad address
+0
+'''
+
+[[lesson]]
+id = "docker-compose-daily"
+domain = "compose"
+for = ["docker/compose/lifecycle", "docker/compose/services"]
+en = "Compose day by day"
+uk = "Compose щодня"
+ru = "Compose каждый день"
+docs = [
+    { label = "docker compose", url = "https://docs.docker.com/reference/cli/docker/compose/" },
+    { label = "Compose Watch", url = "https://docs.docker.com/compose/how-tos/file-watch/" },
+]
+
+[[lesson.part]]
+en = """
+These commands you will type every day:
+
+- `docker compose up -d --build` builds what has changed and starts it,
+- `docker compose logs -f web` follows the log of one service,
+- `docker compose exec web sh` goes into a running one,
+- `docker compose run --rm web …` starts a **new** one for a single job, such as filling a database,
+- `docker compose ps -a` shows those that have fallen over too.
+
+`--scale` starts several of the same kind. Behind the name of the service then stand all of them, and Docker gives their addresses in turn. For that the service must have neither a `container_name` nor a fixed port outside."""
+uk = """
+Ці команди ви набиратимете щодня:
+
+- `docker compose up -d --build` збирає змінене й запускає,
+- `docker compose logs -f web` стежить за журналом одного сервісу,
+- `docker compose exec web sh` заходить у той, що працює,
+- `docker compose run --rm web …` запускає **новий** для однієї справи, скажімо заповнити базу,
+- `docker compose ps -a` показує й ті, що впали.
+
+`--scale` запускає кілька однакових. За іменем сервісу тоді стоять усі, і Docker дає їхні адреси по черзі. Для цього в сервісу не має бути ні `container_name`, ні сталого порту назовні."""
+ru = """
+Эти команды вы будете набирать каждый день:
+
+- `docker compose up -d --build` собирает изменённое и запускает,
+- `docker compose logs -f web` следит за журналом одного сервиса,
+- `docker compose exec web sh` заходит в тот, что работает,
+- `docker compose run --rm web …` запускает **новый** для одного дела, скажем заполнить базу,
+- `docker compose ps -a` показывает и те, что упали.
+
+`--scale` запускает несколько одинаковых. За именем сервиса тогда стоят все, и Docker даёт их адреса по очереди. Для этого у сервиса не должно быть ни `container_name`, ни постоянного порта наружу."""
+file = "compose.yaml"
+code = '''
+name: choir
+services:
+  web:
+    image: busybox:1.37
+    init: true
+    command: httpd -f -p 80
+  probe:
+    image: busybox:1.37
+    profiles: [tools]
+'''
+run = '''
+docker compose up -d --quiet-pull --scale web=3 2> /dev/null; sleep 1
+docker compose ps --format '{{.Service}}' | wc -l
+docker compose run --rm -T probe nslookup -type=a web 2>/dev/null | grep -c '^Address.*172\|^Address.*192\|^Address.*10\.'
+docker compose down -t 1 2> /dev/null
+'''
+prints = '''
+3
+3
+'''
+
+[[lesson.part]]
+en = """
+While you write a program, you do not want to build after every line. `develop.watch` looks at your files: `sync` copies the changed ones into the running container, `sync+restart` starts it again afterwards, `rebuild` builds the image anew, for example when the list of packages has changed.
+
+Start it with `docker compose up --watch`. It takes the place of the old way, to mount the whole folder into the container."""
+uk = """
+Поки ви пишете програму, не хочеться збирати після кожного рядка. `develop.watch` стежить за вашими файлами: `sync` копіює змінені в контейнер, що працює, `sync+restart` потім його перезапускає, `rebuild` збирає образ наново, скажімо коли змінився список пакетів.
+
+Запускайте через `docker compose up --watch`. Це замість старого способу, коли всю теку підключали до контейнера."""
+ru = """
+Пока вы пишете программу, не хочется собирать после каждой строки. `develop.watch` следит за вашими файлами: `sync` копирует изменённые в работающий контейнер, `sync+restart` потом его перезапускает, `rebuild` собирает образ заново, скажем когда изменился список пакетов.
+
+Запускайте через `docker compose up --watch`. Это вместо старого способа, когда всю папку подключали к контейнеру."""
+file = "compose.dev.yaml"
+code = '''
+services:
+  web:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+        - action: rebuild
+          path: ./requirements.txt
+'''

@@ -1,0 +1,827 @@
+# Every part with `prints` is run by `kubatlas-cli lessons docker`. Long IDs are different every
+# time and are not compared.
+
+[[lesson]]
+id = "docker-image-inside"
+domain = "images"
+for = ["docker/images/tags-and-digests", "docker/images/build-cache"]
+en = "What an image is made of"
+uk = "З чого складається образ"
+ru = "Из чего состоит образ"
+docs = [
+    { label = "How image layers and the build cache work", url = "https://docs.docker.com/learn/content/how-image-layers-and-the-build-cache-work/" },
+    { label = "docker image history", url = "https://docs.docker.com/reference/cli/docker/image/history/" },
+]
+
+[[lesson.part]]
+en = """
+An image is a pile of **layers**. Each one holds only what its step has added or changed, and together they look like one disk. Layers are shared: ten images on the same base keep it on the disk only once, and `docker pull` fetches only the layers you do not have yet.
+
+`docker history` shows the pile, the newest on top, and how large each layer is."""
+uk = """
+Образ це стос **шарів**. У кожному лише те, що його крок додав або змінив, а разом вони мають вигляд одного диска. Шари спільні: десять образів на одній основі зберігають її на диску лише раз, а `docker pull` завантажує тільки ті шари, яких у вас ще немає.
+
+`docker history` показує стос, найновіше згори, і скільки важить кожен шар."""
+ru = """
+Образ это стопка **слоёв**. В каждом только то, что его шаг добавил или изменил, а вместе они выглядят как один диск. Слои общие: десять образов на одной основе хранят её на диске лишь раз, а `docker pull` скачивает только те слои, которых у вас ещё нет.
+
+`docker history` показывает стопку, самое новое сверху, и сколько весит каждый слой."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+RUN echo dough > /dough
+RUN echo cream > /cream
+'''
+run = '''
+docker build -q -t cake . > /dev/null
+docker history --format '{{.CreatedBy}}' cake | grep -o 'echo [a-z]*'
+docker image inspect -f '{{len .RootFS.Layers}} layers' cake
+'''
+prints = '''
+echo cream
+echo dough
+3 layers
+'''
+
+[[lesson.part]]
+en = """
+A lower layer never changes. If a later step deletes a file, it is only covered: the image does not get smaller, and the file is still in there. So fetch, use and delete in **one** `RUN`, joined by `&&`.
+
+Here both images show no large file, but the first one still carries it along."""
+uk = """
+Нижній шар ніколи не змінюється. Якщо пізніший крок видаляє файл, його лише прикрито: образ не меншає, і файл досі там. Тож завантажуйте, використовуйте й видаляйте в **одному** `RUN`, через `&&`.
+
+Тут обидва образи не показують великого файлу, але перший досі носить його з собою."""
+ru = """
+Нижний слой никогда не меняется. Если более поздний шаг удаляет файл, он лишь прикрыт: образ не уменьшается, и файл всё ещё там. Поэтому скачивайте, используйте и удаляйте в **одном** `RUN`, через `&&`.
+
+Здесь оба образа не показывают большого файла, но первый всё ещё носит его с собой."""
+run = '''
+printf 'FROM busybox:1.37\nRUN dd if=/dev/urandom of=/big bs=1M count=20 2>/dev/null\nRUN rm /big\n' | docker build -q -t heavy - > /dev/null
+printf 'FROM busybox:1.37\nRUN dd if=/dev/urandom of=/big bs=1M count=20 2>/dev/null && rm /big\n' | docker build -q -t light - > /dev/null
+for i in heavy light; do docker save $i | wc -c | awk -v i=$i '{ print i, ($1 > 15000000 ? "carries it along" : "is small") }'; done
+'''
+prints = '''
+heavy carries it along
+light is small
+'''
+
+[[lesson]]
+id = "docker-dockerfile"
+domain = "images"
+for = ["docker/images/dockerfile"]
+en = "The Dockerfile"
+uk = "Dockerfile"
+ru = "Dockerfile"
+docs = [
+    { label = "Write your first Dockerfile", url = "https://docs.docker.com/learn/content/write-your-first-dockerfile/" },
+    { label = "Dockerfile reference", url = "https://docs.docker.com/reference/dockerfile/" },
+]
+
+[[lesson.part]]
+en = """
+A `Dockerfile` is the recipe for an image. It is read from top to bottom:
+
+- `FROM` names the image it stands on. It always comes first.
+- `WORKDIR` makes a folder and goes into it.
+- `COPY` brings files from your folder: first from where, then to where.
+- `RUN` runs a command **while building**.
+- `CMD` says what is started later, **when a container runs**. Every word stands in quotes of its own.
+
+Write it with `nano Dockerfile`, without any ending."""
+uk = """
+`Dockerfile` це рецепт образу. Його читають згори вниз:
+
+- `FROM` називає образ, на якому все стоїть. Він завжди перший.
+- `WORKDIR` створює теку й заходить у неї.
+- `COPY` приносить файли з вашої теки: спершу звідки, потім куди.
+- `RUN` виконує команду **під час збирання**.
+- `CMD` каже, що запустити потім, **коли контейнер працює**. Кожне слово у власних лапках.
+
+Пишіть його через `nano Dockerfile`, без жодного закінчення."""
+ru = """
+`Dockerfile` это рецепт образа. Его читают сверху вниз:
+
+- `FROM` называет образ, на котором всё стоит. Он всегда первый.
+- `WORKDIR` создаёт папку и заходит в неё.
+- `COPY` приносит файлы из вашей папки: сначала откуда, потом куда.
+- `RUN` выполняет команду **во время сборки**.
+- `CMD` говорит, что запустить потом, **когда контейнер работает**. Каждое слово в своих кавычках.
+
+Пишите его через `nano Dockerfile`, без всякого окончания."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+WORKDIR /poem
+COPY verse.txt .
+RUN tr a-z A-Z < verse.txt > loud.txt
+CMD ["cat", "loud.txt"]
+'''
+
+[[lesson.part]]
+en = "`docker build` makes the image, `-t` gives it a name and a version. The dot at the end is the folder with your files. It is easily forgotten."
+uk = "`docker build` робить образ, `-t` дає йому ім’я та версію. Крапка в кінці це тека з вашими файлами. Її легко забути."
+ru = "`docker build` делает образ, `-t` даёт ему имя и версию. Точка в конце это папка с вашими файлами. Её легко забыть."
+run = '''
+echo 'the sea is calm' > verse.txt
+docker build -t poem:1.0 .
+docker run --rm poem:1.0
+'''
+prints = "THE SEA IS CALM"
+
+[[lesson.part]]
+en = """
+A few more lines that are often needed:
+
+- `ENV` sets a variable, for building and for later.
+- `EXPOSE` only notes which port the program listens on. It opens nothing.
+- `ENTRYPOINT` is the program itself, and `CMD` then its usual arguments. What stands after the image in `docker run` replaces `CMD`."""
+uk = """
+Ще кілька рядків, які часто потрібні:
+
+- `ENV` задає змінну, для збирання й на потім.
+- `EXPOSE` лише записує, який порт слухає програма. Нічого не відкриває.
+- `ENTRYPOINT` це сама програма, а `CMD` тоді її звичні аргументи. Те, що в `docker run` стоїть після образу, замінює `CMD`."""
+ru = """
+Ещё несколько строк, которые часто нужны:
+
+- `ENV` задаёт переменную, для сборки и на потом.
+- `EXPOSE` только записывает, какой порт слушает программа. Ничего не открывает.
+- `ENTRYPOINT` это сама программа, а `CMD` тогда её обычные аргументы. То, что в `docker run` стоит после образа, заменяет `CMD`."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+ENV PLACE=harbour
+EXPOSE 8080
+ENTRYPOINT ["echo", "we meet at"]
+CMD ["noon"]
+'''
+run = '''
+docker build -t meet .
+docker run --rm meet
+docker run --rm meet midnight
+docker run --rm --entrypoint printenv meet PLACE
+'''
+prints = '''
+we meet at noon
+we meet at midnight
+harbour
+'''
+
+[[lesson]]
+id = "docker-instructions"
+domain = "images"
+for = ["docker/images/dockerfile"]
+en = "All lines of a Dockerfile"
+uk = "Усі рядки Dockerfile"
+ru = "Все строки Dockerfile"
+docs = [
+    { label = "Dockerfile reference", url = "https://docs.docker.com/reference/dockerfile/" },
+    { label = "Building best practices", url = "https://docs.docker.com/build/building/best-practices/" },
+]
+
+[[lesson.part]]
+en = """
+You know `FROM`, `COPY`, `RUN` and `CMD`. These come up in nearly every real file:
+
+- `WORKDIR /app` sets the folder for all lines after it, and makes it if it is not there. Better than `RUN cd /app`, which is forgotten after its own line.
+- `ENV` sets a variable that also exists in the finished container.
+- `ARG` is a variable only for building, given with `--build-arg`. Never a password: `docker history` shows it.
+- `USER` says as whom the following lines and the program run.
+- `LABEL` is a note about the image."""
+uk = """
+`FROM`, `COPY`, `RUN` і `CMD` ви знаєте. Ці трапляються майже в кожному справжньому файлі:
+
+- `WORKDIR /app` задає теку для всіх наступних рядків і створює її, якщо немає. Краще за `RUN cd /app`, яке забувається після свого рядка.
+- `ENV` задає змінну, що є і в готовому контейнері.
+- `ARG` це змінна лише для збірки, її дають через `--build-arg`. Ніколи не пароль: його видно в `docker history`.
+- `USER` каже, від чийого імені виконуються наступні рядки й програма.
+- `LABEL` це примітка про образ."""
+ru = """
+`FROM`, `COPY`, `RUN` и `CMD` вы знаете. Эти встречаются почти в каждом настоящем файле:
+
+- `WORKDIR /app` задаёт папку для всех следующих строк и создаёт её, если её нет. Лучше, чем `RUN cd /app`, которое забывается после своей строки.
+- `ENV` задаёт переменную, которая есть и в готовом контейнере.
+- `ARG` это переменная только для сборки, её дают через `--build-arg`. Никогда не пароль: его видно в `docker history`.
+- `USER` говорит, от чьего имени выполняются следующие строки и программа.
+- `LABEL` это пометка об образе."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+ARG VERSION=dev
+LABEL org.opencontainers.image.version=$VERSION
+ENV PORT=8080
+WORKDIR /app
+RUN echo "$VERSION" > version
+USER 1000
+CMD echo "$(pwd) $(cat version) $(id -u) port=$PORT left:$VERSION"
+'''
+run = '''
+docker build -q -t ship --build-arg VERSION=2.4 . > /dev/null
+docker run --rm ship
+docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' ship
+'''
+prints = '''
+/app 2.4 1000 port=8080 left:
+2.4
+'''
+
+[[lesson.part]]
+en = """
+`COPY` takes files from your folder into the image. `--chown=1000:1000` gives them an owner, `--chmod=755` the rights, in the same step and without a second layer.
+
+`ADD` can do more: it unpacks an archive and fetches addresses from the net. Because one cannot see that at a glance, take `COPY` for files and `ADD` only where you want just that."""
+uk = """
+`COPY` бере файли з вашої теки в образ. `--chown=1000:1000` дає їм власника, `--chmod=755` права, тим самим кроком і без другого шару.
+
+`ADD` вміє більше: розпаковує архів і завантажує адреси з мережі. Оскільки з першого погляду цього не видно, для файлів беріть `COPY`, а `ADD` лише там, де хочете саме цього."""
+ru = """
+`COPY` берёт файлы из вашей папки в образ. `--chown=1000:1000` даёт им владельца, `--chmod=755` права, тем же шагом и без второго слоя.
+
+`ADD` умеет больше: распаковывает архив и скачивает адреса из сети. Поскольку с первого взгляда этого не видно, для файлов берите `COPY`, а `ADD` только там, где хотите именно этого."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+WORKDIR /srv
+COPY --chown=1000:1000 --chmod=755 start.sh .
+ADD box.tar .
+CMD ls -ln start.sh | awk '{print $1, $3, $9}'; cat box/tea; ./start.sh
+'''
+run = '''
+echo 'echo ready' > start.sh; mkdir -p box; echo tea > box/tea; tar cf box.tar box
+docker build -q -t load . > /dev/null
+docker run --rm load
+'''
+prints = '''
+-rwxr-xr-x 1000 start.sh
+tea
+ready
+'''
+
+[[lesson]]
+id = "docker-cmd-and-entrypoint"
+domain = "images"
+for = ["docker/images/dockerfile"]
+en = "CMD and ENTRYPOINT"
+uk = "CMD і ENTRYPOINT"
+ru = "CMD и ENTRYPOINT"
+docs = [
+    { label = "ENTRYPOINT", url = "https://docs.docker.com/reference/dockerfile/#entrypoint" },
+    { label = "How CMD and ENTRYPOINT work together", url = "https://docs.docker.com/reference/dockerfile/#understand-how-cmd-and-entrypoint-interact" },
+]
+
+[[lesson.part]]
+en = """
+Both say what is started, and they belong together. `ENTRYPOINT` is the program, `CMD` its usual words. What you write after the image replaces only `CMD`.
+
+- Only `CMD`: an ordinary image, everything can be replaced.
+- `ENTRYPOINT` and `CMD`: the container behaves like a command of its own."""
+uk = """
+Обидва кажуть, що запускати, і вони доповнюють одне одного. `ENTRYPOINT` це програма, `CMD` її звичні слова. Те, що ви пишете після образу, замінює лише `CMD`.
+
+- Лише `CMD`: звичайний образ, замінити можна все.
+- `ENTRYPOINT` і `CMD`: контейнер поводиться як власна команда."""
+ru = """
+Оба говорят, что запускать, и они дополняют друг друга. `ENTRYPOINT` это программа, `CMD` её обычные слова. То, что вы пишете после образа, заменяет только `CMD`.
+
+- Только `CMD`: обычный образ, заменить можно всё.
+- `ENTRYPOINT` и `CMD`: контейнер ведёт себя как собственная команда."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+ENTRYPOINT ["printf", "hello, %s\\n"]
+CMD ["stranger"]
+'''
+run = '''
+docker build -q -t greet . > /dev/null
+docker run --rm greet
+docker run --rm greet Marta
+'''
+prints = '''
+hello, stranger
+hello, Marta
+'''
+
+[[lesson.part]]
+en = """
+This is the script that goes with it. It prepares something, then steps aside. A program that does not listen to signals even as number 1 gets `docker run --init`: a tiny helper that passes them on and clears away what is left of ended programs."""
+uk = """
+Це скрипт до нього. Він щось готує, а потім відступає. Програмі, яка навіть під номером 1 не слухає сигналів, дають `docker run --init`: крихітного помічника, що передає їх і прибирає залишки завершених програм."""
+ru = """
+Это скрипт к нему. Он что-то готовит, а потом отступает. Программе, которая даже под номером 1 не слушает сигналов, дают `docker run --init`: крошечного помощника, который передаёт их и убирает остатки завершённых программ."""
+file = "start.sh"
+code = '''
+#!/bin/sh
+set -e
+echo "preparing" > /tmp/state
+exec "$@"
+'''
+
+[[lesson.part]]
+en = """
+There are two ways to write them, and the difference is larger than it looks.
+
+- `CMD ["sleep", "600"]`, with brackets, starts the program itself. It has the number 1 and hears the polite `SIGTERM`.
+- `CMD sleep 600`, without brackets, puts a shell in front. Variables work, but the shell may have the number 1 and does not pass the signal on. Then every stop takes ten seconds and ends with `137`.
+
+If you need a shell script to begin with, let its last line be `exec "$@"`: the program then takes the place of the shell."""
+uk = """
+Записати їх можна двома способами, і різниця більша, ніж здається.
+
+- `CMD ["sleep", "600"]`, з дужками, запускає саму програму. Вона має номер 1 і чує ввічливий `SIGTERM`.
+- `CMD sleep 600`, без дужок, ставить попереду оболонку. Змінні працюють, але номер 1 може мати оболонка, а вона сигнал далі не передає. Тоді кожна зупинка триває десять секунд і закінчується на `137`.
+
+Якщо на початку потрібен скрипт оболонки, нехай його останній рядок буде `exec "$@"`: програма тоді стане на місце оболонки."""
+ru = """
+Записать их можно двумя способами, и разница больше, чем кажется.
+
+- `CMD ["sleep", "600"]`, со скобками, запускает саму программу. У неё номер 1, и она слышит вежливый `SIGTERM`.
+- `CMD sleep 600`, без скобок, ставит впереди оболочку. Переменные работают, но номер 1 может быть у оболочки, а она сигнал дальше не передаёт. Тогда каждая остановка длится десять секунд и заканчивается на `137`.
+
+Если вначале нужен скрипт оболочки, пусть его последней строкой будет `exec "$@"`: программа тогда встанет на место оболочки."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+COPY --chmod=755 start.sh /
+ENTRYPOINT ["/start.sh"]
+CMD ["sleep", "600"]
+'''
+run = '''
+docker build -q -t polite . > /dev/null
+docker run -d --name butler polite > /dev/null; sleep 1
+docker exec butler cat /proc/1/cmdline | tr '\0' ' '; echo
+docker rm -f butler
+'''
+prints = '''
+sleep 600 
+butler
+'''
+
+[[lesson]]
+id = "docker-cache"
+domain = "images"
+for = ["docker/images/build-cache"]
+en = "Fast builds: the cache"
+uk = "Швидке збирання: кеш"
+ru = "Быстрая сборка: кеш"
+docs = [
+    { label = "Docker build cache", url = "https://docs.docker.com/build/cache/" },
+    { label = "Optimize cache usage", url = "https://docs.docker.com/build/cache/optimize/" },
+]
+
+[[lesson.part]]
+en = """
+Every line makes a **layer**, and Docker keeps it. If nothing changed, it is taken from the cache. From the first change on, everything below is built anew.
+
+So what seldom changes comes first: the list of what is needed, then the slow step, and your own files last."""
+uk = """
+Кожен рядок робить **шар**, і Docker його зберігає. Якщо нічого не змінилося, шар береться з кешу. Від першої зміни все нижче збирається заново.
+
+Тож спершу те, що змінюється рідко: список потрібного, потім повільний крок, а власні файли наприкінці."""
+ru = """
+Каждая строка делает **слой**, и Docker его хранит. Если ничего не изменилось, слой берётся из кеша. От первого изменения всё ниже собирается заново.
+
+Поэтому сначала то, что меняется редко: список нужного, потом медленный шаг, а свои файлы в конце."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+WORKDIR /garden
+COPY seeds.txt .
+RUN sleep 2 && sort seeds.txt > planted.txt
+COPY . .
+CMD ["cat", "planted.txt", "today.txt"]
+'''
+
+[[lesson.part]]
+en = "Here only `today.txt` changes, so the slow step says `CACHED`. What stands in `.dockerignore` is not sent to the builder at all: passwords, `.git`, large files."
+uk = "Тут змінюється лише `today.txt`, тож повільний крок каже `CACHED`. Те, що стоїть у `.dockerignore`, взагалі не надсилається збирачеві: паролі, `.git`, великі файли."
+ru = "Здесь меняется только `today.txt`, поэтому медленный шаг говорит `CACHED`. То, что стоит в `.dockerignore`, вообще не отправляется сборщику: пароли, `.git`, большие файлы."
+run = '''
+printf 'tulip\naster\n' > seeds.txt
+echo secret > .env
+echo .env > .dockerignore
+echo rain > today.txt && docker build -t garden .
+echo sun > today.txt && docker build --progress=plain -t garden . 2>&1 | grep -A1 'RUN sleep' | grep -o CACHED
+docker run --rm garden
+docker run --rm garden ls -A
+'''
+prints = '''
+CACHED
+aster
+tulip
+sun
+.dockerignore
+Dockerfile
+planted.txt
+seeds.txt
+today.txt
+'''
+
+[[lesson]]
+id = "docker-buildkit"
+domain = "images"
+for = ["docker/images/build-cache", "docker/images/multi-stage-builds"]
+en = "Building like a professional"
+uk = "Збірка як у професіоналів"
+ru = "Сборка как у профессионалов"
+docs = [
+    { label = "BuildKit", url = "https://docs.docker.com/build/buildkit/" },
+    { label = "Build secrets", url = "https://docs.docker.com/build/building/secrets/" },
+]
+
+[[lesson.part]]
+en = """
+Builds are done by **BuildKit**, and it can do more than the old lines show. The most useful one is a cache that outlives the build: `RUN --mount=type=cache,target=…`. Package managers keep there what they have fetched. If a line has to run again, it does not begin from nothing, and nothing of it ends up in the image.
+
+Usual places: `/root/.cache/pip` for Python, `/root/.npm` for Node, `/go/pkg/mod` for Go."""
+uk = """
+Збірку виконує **BuildKit**, і він уміє більше, ніж видно зі старих рядків. Найкорисніше це кеш, який переживає збірку: `RUN --mount=type=cache,target=…`. Менеджери пакетів тримають там завантажене. Якщо рядок треба виконати знову, він починає не з нуля, а в образ нічого з цього не потрапляє.
+
+Звичні місця: `/root/.cache/pip` для Python, `/root/.npm` для Node, `/go/pkg/mod` для Go."""
+ru = """
+Сборку выполняет **BuildKit**, и он умеет больше, чем видно по старым строкам. Самое полезное это кеш, который переживает сборку: `RUN --mount=type=cache,target=…`. Менеджеры пакетов держат там скачанное. Если строку надо выполнить снова, она начинает не с нуля, а в образ ничего из этого не попадает.
+
+Обычные места: `/root/.cache/pip` для Python, `/root/.npm` для Node, `/go/pkg/mod` для Go."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+ARG DAY
+RUN --mount=type=cache,target=/cache,id=lesson-diary \
+    echo $DAY >> /cache/days && tail -n 3 /cache/days > /days
+CMD cat /days; [ -z "$(ls -A /cache)" ] && echo 'nothing of the cache is in the image'
+'''
+run = '''
+for day in one two three; do docker build -q -t diary --build-arg DAY=$day . > /dev/null; done
+docker run --rm diary
+'''
+prints = '''
+one
+two
+three
+nothing of the cache is in the image
+'''
+
+[[lesson.part]]
+en = """
+Longer scripts go into a **heredoc**: everything between `<<EOF` and `EOF` is one step, without `&&` and backslashes. `set -e` at the beginning makes it stop at the first mistake. With `COPY <<EOF` a small file is written right in the recipe.
+
+`--target` builds only up to a certain stage, `--output` puts the result into a folder instead of an image. So Docker becomes a workshop for files, and nothing has to be installed on your machine."""
+uk = """
+Довші скрипти йдуть у **heredoc**: усе між `<<EOF` і `EOF` це один крок, без `&&` і зворотних рисок. `set -e` на початку зупиняє його на першій помилці. З `COPY <<EOF` малий файл пишуть просто в рецепті.
+
+`--target` збирає лише до певного етапу, `--output` кладе результат у теку, а не в образ. Так Docker стає майстернею для файлів, і на вашу машину нічого не треба встановлювати."""
+ru = """
+Более длинные скрипты идут в **heredoc**: всё между `<<EOF` и `EOF` это один шаг, без `&&` и обратных черт. `set -e` в начале останавливает его на первой ошибке. С `COPY <<EOF` маленький файл пишут прямо в рецепте.
+
+`--target` собирает только до определённого этапа, `--output` кладёт результат в папку, а не в образ. Так Docker становится мастерской для файлов, и на вашу машину ничего не нужно устанавливать."""
+file = "Dockerfile.press"
+code = '''
+FROM busybox:1.37 AS press
+COPY <<EOF /end.txt
+The end
+EOF
+RUN <<EOF
+set -e
+for n in 1 2; do echo "Chapter $n" >> /book.txt; done
+cat /end.txt >> /book.txt
+EOF
+
+FROM scratch AS print
+COPY --from=press /book.txt /
+'''
+run = '''
+docker build -q -f Dockerfile.press --target print --output out . > /dev/null
+cat out/book.txt
+'''
+prints = '''
+Chapter 1
+Chapter 2
+The end
+'''
+
+[[lesson.part]]
+en = """
+When there are several images with several options, the commands get long. `docker buildx bake` reads them from `docker-bake.hcl` and builds all of them side by side. `--print` only shows what would be done."""
+uk = """
+Коли образів кілька і в кожного свої параметри, команди стають довгими. `docker buildx bake` читає їх із `docker-bake.hcl` і збирає всі поруч. `--print` лише показує, що було б зроблено."""
+ru = """
+Когда образов несколько и у каждого свои параметры, команды становятся длинными. `docker buildx bake` читает их из `docker-bake.hcl` и собирает все рядом. `--print` только показывает, что было бы сделано."""
+file = "docker-bake.hcl"
+code = '''
+variable "VERSION" { default = "1.2" }
+
+group "default" { targets = ["api", "web"] }
+
+target "api" {
+  context = "api"
+  tags    = ["shop/api:${VERSION}"]
+}
+
+target "web" {
+  context = "web"
+  tags    = ["shop/web:${VERSION}"]
+}
+'''
+run = "docker buildx bake --print 2> /dev/null | grep -o 'shop/[a-z]*:[0-9.]*' | sort"
+prints = '''
+shop/api:1.2
+shop/web:1.2
+'''
+
+[[lesson]]
+id = "docker-stages"
+domain = "images"
+for = ["docker/images/multi-stage-builds"]
+en = "Small images: several stages"
+uk = "Малі образи: кілька етапів"
+ru = "Маленькие образы: несколько этапов"
+docs = [
+    { label = "Multi-stage builds", url = "https://docs.docker.com/build/building/multi-stage/" },
+    { label = "Base images", url = "https://docs.docker.com/build/building/base-images/" },
+]
+
+[[lesson.part]]
+en = """
+Tools that are only needed for building do not belong into the finished image. Every `FROM` begins a new stage, `AS` gives it a name, and `COPY --from=` takes only the result over.
+
+The last stage becomes the image. All others are thrown away."""
+uk = """
+Інструментам, потрібним лише для збирання, не місце в готовому образі. Кожен `FROM` починає новий етап, `AS` дає йому ім’я, а `COPY --from=` переносить лише результат.
+
+Образом стає останній етап. Решту викидають."""
+ru = """
+Инструментам, нужным только для сборки, не место в готовом образе. Каждый `FROM` начинает новый этап, `AS` даёт ему имя, а `COPY --from=` переносит только результат.
+
+Образом становится последний этап. Остальные выбрасывают."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37 AS mill
+WORKDIR /work
+RUN dd if=/dev/zero of=stone.bin bs=1M count=20
+RUN echo 'fine flour' > flour.txt
+
+FROM busybox:1.37
+COPY --from=mill /work/flour.txt /flour.txt
+CMD ["cat", "/flour.txt"]
+'''
+run = '''
+docker build -t bread .
+docker run --rm bread
+docker run --rm bread ls /work 2>&1 | grep -o 'No such file.*'
+'''
+prints = '''
+fine flour
+No such file or directory
+'''
+
+[[lesson]]
+id = "docker-healthcheck"
+domain = "images"
+for = ["docker/images/dockerfile", "docker/compose/startup-order"]
+en = "Is it well? HEALTHCHECK"
+uk = "Чи все гаразд? HEALTHCHECK"
+ru = "Всё ли в порядке? HEALTHCHECK"
+docs = [
+    { label = "HEALTHCHECK", url = "https://docs.docker.com/reference/dockerfile/#healthcheck" },
+]
+
+[[lesson.part]]
+en = """
+That a program runs does not mean that it answers. A `HEALTHCHECK` asks it again and again: Docker runs a command **inside** the container, `0` means healthy, `1` ill.
+
+- `--interval` is the time between two questions,
+- `--timeout` how long it waits for the answer,
+- `--retries` how many bad answers in a row it takes to be `unhealthy`,
+- `--start-period` the time for getting up, in which bad answers do not count."""
+uk = """
+Те, що програма працює, ще не означає, що вона відповідає. `HEALTHCHECK` питає її знову й знову: Docker виконує команду **всередині** контейнера, `0` означає здоровий, `1` хворий.
+
+- `--interval` це час між двома запитаннями,
+- `--timeout` скільки чекати на відповідь,
+- `--retries` скільки поганих відповідей поспіль роблять його `unhealthy`,
+- `--start-period` час на підйом, коли погані відповіді не рахуються."""
+ru = """
+То, что программа работает, ещё не значит, что она отвечает. `HEALTHCHECK` спрашивает её снова и снова: Docker выполняет команду **внутри** контейнера, `0` значит здоров, `1` болен.
+
+- `--interval` это время между двумя вопросами,
+- `--timeout` сколько ждать ответа,
+- `--retries` сколько плохих ответов подряд делают его `unhealthy`,
+- `--start-period` время на подъём, когда плохие ответы не считаются."""
+file = "Dockerfile"
+code = '''
+FROM busybox:1.37
+HEALTHCHECK --interval=1s --timeout=2s --retries=2 CMD test -f /tmp/pulse
+CMD touch /tmp/pulse; sleep 600
+'''
+run = '''
+docker build -q -t patient . > /dev/null
+docker run -d --init --name ward patient > /dev/null
+ask() { for i in $(seq 20); do [ "$(docker inspect -f '{{.State.Health.Status}}' ward)" = $1 ] && break; sleep 0.5; done
+  docker inspect -f '{{.State.Health.Status}}' ward; }
+ask healthy
+docker exec ward rm /tmp/pulse
+ask unhealthy
+docker rm -f ward
+'''
+prints = '''
+healthy
+unhealthy
+ward
+'''
+
+[[lesson.part]]
+en = """
+For a web server the usual question is `wget -q --spider http://127.0.0.1:8080/health || exit 1`, for PostgreSQL `pg_isready`. The tool has to be in the image.
+
+And what does Docker do with an ill container? By itself **nothing**: it only shows it in `docker ps`. Compose waits for it, Swarm replaces it. A `--restart` rule looks only at whether the program ended, not at its health."""
+uk = """
+Для вебсервера звичне запитання `wget -q --spider http://127.0.0.1:8080/health || exit 1`, для PostgreSQL `pg_isready`. Інструмент має бути в образі.
+
+А що Docker робить із хворим контейнером? Сам **нічого**: лише показує це в `docker ps`. Compose чекає на нього, Swarm його замінює. Правило `--restart` дивиться лише, чи закінчилася програма, а не на її здоров’я."""
+ru = """
+Для веб-сервера обычный вопрос `wget -q --spider http://127.0.0.1:8080/health || exit 1`, для PostgreSQL `pg_isready`. Инструмент должен быть в образе.
+
+А что Docker делает с больным контейнером? Сам **ничего**: только показывает это в `docker ps`. Compose ждёт его, Swarm его заменяет. Правило `--restart` смотрит лишь, закончилась ли программа, а не на её здоровье."""
+
+[[lesson]]
+id = "docker-names"
+domain = "images"
+for = ["docker/images/tags-and-digests", "docker/images/registries"]
+en = "Names, versions and registries"
+uk = "Імена, версії та реєстри"
+ru = "Имена, версии и реестры"
+docs = [
+    { label = "docker image tag", url = "https://docs.docker.com/reference/cli/docker/image/tag/" },
+    { label = "Image digests", url = "https://docs.docker.com/dhi/explore/security-concepts/digests/" },
+]
+
+[[lesson.part]]
+en = """
+A full name reads `registry.example.com/team/app:1.2`: where the image lies, what it is called, and the **tag**. Without a tag `latest` is meant, and that is only a word, not "the newest".
+
+`docker tag` gives an image one more name. `docker push` sends it to the registry in its name, `docker pull` fetches it. `docker rmi` takes a name away; the image goes with the last one."""
+uk = """
+Повне ім’я виглядає так: `registry.example.com/team/app:1.2`: де лежить образ, як зветься і його **тег**. Без тегу мається на увазі `latest`, а це лише слово, а не «найновіший».
+
+`docker tag` дає образу ще одне ім’я. `docker push` надсилає його до реєстру з його імені, `docker pull` завантажує. `docker rmi` забирає ім’я; образ зникає разом з останнім."""
+ru = """
+Полное имя выглядит так: `registry.example.com/team/app:1.2`: где лежит образ, как называется и его **тег**. Без тега имеется в виду `latest`, а это просто слово, а не «самый новый».
+
+`docker tag` даёт образу ещё одно имя. `docker push` отправляет его в реестр из его имени, `docker pull` скачивает. `docker rmi` забирает имя; образ исчезает вместе с последним."""
+run = '''
+docker tag busybox:1.37 shop.example.com/tools/box:2.0
+docker images --format '{{.Repository}}:{{.Tag}}' | grep shop
+'''
+prints = "shop.example.com/tools/box:2.0"
+
+[[lesson.part]]
+en = "Without a registry an image travels as a file: `docker save -o` packs it, `docker load -i` unpacks it on the other machine, together with its name."
+uk = "Без реєстру образ подорожує файлом: `docker save -o` пакує його, `docker load -i` розпаковує на іншій машині разом з іменем."
+ru = "Без реестра образ путешествует файлом: `docker save -o` упаковывает его, `docker load -i` распаковывает на другой машине вместе с именем."
+run = '''
+docker save -o box.tar shop.example.com/tools/box:2.0
+docker rmi shop.example.com/tools/box:2.0 > /dev/null
+docker load -i box.tar
+docker rmi shop.example.com/tools/box:2.0 > /dev/null
+'''
+prints = "Loaded image: shop.example.com/tools/box:2.0"
+
+[[lesson]]
+id = "docker-registry"
+domain = "images"
+for = ["docker/images/registries", "docker/images/tags-and-digests"]
+en = "Sending images: push and pull"
+uk = "Надсилати образи: push і pull"
+ru = "Отправлять образы: push и pull"
+docs = [
+    { label = "Docker Hub", url = "https://docs.docker.com/docker-hub/" },
+    { label = "docker image push", url = "https://docs.docker.com/reference/cli/docker/image/push/" },
+]
+
+[[lesson.part]]
+en = """
+With `docker push` an image goes to a registry, with `docker pull` it comes from there. The address stands in front of the name: `ghcr.io/team/app:1.2` lies at GitHub, a name without an address at Docker Hub. `docker login` signs you in once.
+
+A registry is itself only a container. This one is for trying things out, it is fetched from Docker Hub, so this lesson needs the internet once."""
+uk = """
+З `docker push` образ їде до реєстру, з `docker pull` приїжджає звідти. Адреса стоїть перед іменем: `ghcr.io/team/app:1.2` лежить на GitHub, ім’я без адреси на Docker Hub. `docker login` один раз вас представляє.
+
+Реєстр сам лише контейнер. Цей для спроб, він завантажується з Docker Hub, тож цьому уроку раз потрібен інтернет."""
+ru = """
+С `docker push` образ едет в реестр, с `docker pull` приезжает оттуда. Адрес стоит перед именем: `ghcr.io/team/app:1.2` лежит на GitHub, имя без адреса на Docker Hub. `docker login` один раз вас представляет.
+
+Реестр сам всего лишь контейнер. Этот для проб, он скачивается с Docker Hub, так что этому уроку один раз нужен интернет."""
+run = '''
+docker run -d --name depot -p 127.0.0.1:5077:5000 registry:3 > /dev/null 2>&1; sleep 3
+docker tag busybox:1.37 127.0.0.1:5077/tools/box:1.0
+docker push -q 127.0.0.1:5077/tools/box:1.0
+curl -s 127.0.0.1:5077/v2/tools/box/tags/list
+'''
+prints = '''
+127.0.0.1:5077/tools/box:1.0
+{"name":"tools/box","tags":["1.0"]}
+'''
+
+[[lesson.part]]
+en = """
+A **tag** is a sticker: tomorrow it can be on another image. A **digest**, `sha256:…`, is the fingerprint of the content and never points to anything else. Whoever writes `app@sha256:…` gets exactly this image, today and in a year.
+
+- For people: tags such as `1.4.2`. Never overwrite one that is in use.
+- For machines and for production: the digest.
+- `latest` means only "no tag was given", not "the newest"."""
+uk = """
+**Тег** це наліпка: завтра вона може бути на іншому образі. **Дайджест**, `sha256:…`, це відбиток вмісту і ніколи не вказує на щось інше. Хто пише `app@sha256:…`, отримує саме цей образ, сьогодні й за рік.
+
+- Для людей: теги на зразок `1.4.2`. Ніколи не переписуйте той, що в роботі.
+- Для машин і для роботи: дайджест.
+- `latest` означає лише «тег не вказали», а не «найновіший»."""
+ru = """
+**Тег** это наклейка: завтра она может быть на другом образе. **Дайджест**, `sha256:…`, это отпечаток содержимого и никогда не указывает на что-то другое. Кто пишет `app@sha256:…`, получает именно этот образ, сегодня и через год.
+
+- Для людей: теги вроде `1.4.2`. Никогда не переписывайте тот, что в работе.
+- Для машин и для работы: дайджест.
+- `latest` значит только «тег не указали», а не «самый новый»."""
+run = '''
+exact=$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' 127.0.0.1:5077/tools/box:1.0 | grep 5077)
+docker rmi 127.0.0.1:5077/tools/box:1.0 > /dev/null
+docker pull -q "$exact" | cut -d@ -f1
+docker run --rm "$exact" echo 'the very same one'
+docker rmi "$exact" > /dev/null; docker rm -f -v depot
+'''
+prints = '''
+127.0.0.1:5077/tools/box
+the very same one
+depot
+'''
+
+[[lesson]]
+id = "docker-platforms"
+domain = "images"
+for = ["docker/images/multi-stage-builds", "docker/images/registries"]
+en = "One image for Intel and ARM"
+uk = "Один образ для Intel і ARM"
+ru = "Один образ для Intel и ARM"
+docs = [
+    { label = "Multi-platform builds", url = "https://docs.docker.com/build/building/multi-platform/" },
+]
+
+[[lesson.part]]
+en = """
+A Mac with Apple silicon and many cloud servers have an ARM processor, others have an Intel or AMD one. A program built for one does not run on the other: `exec format error`.
+
+`--platform` says what it is built for. During the build there are ready variables: `BUILDPLATFORM` is where the building happens, `TARGETARCH` for whom. So the slow work is done on your own processor, and only the result is for the other."""
+uk = """
+Mac з Apple silicon і багато хмарних серверів мають процесор ARM, інші мають Intel чи AMD. Програма, зібрана для одного, на іншому не працює: `exec format error`.
+
+`--platform` каже, для кого збирають. Під час збірки є готові змінні: `BUILDPLATFORM` це де збирають, `TARGETARCH` для кого. Тож повільну роботу виконує ваш власний процесор, а для іншого лише результат."""
+ru = """
+У Mac с Apple silicon и у многих облачных серверов процессор ARM, у других Intel или AMD. Программа, собранная для одного, на другом не работает: `exec format error`.
+
+`--platform` говорит, для кого собирают. Во время сборки есть готовые переменные: `BUILDPLATFORM` это где собирают, `TARGETARCH` для кого. Так что медленную работу делает ваш собственный процессор, а для другого только результат."""
+file = "Dockerfile"
+code = '''
+FROM --platform=$BUILDPLATFORM busybox:1.37 AS build
+ARG TARGETARCH
+RUN echo "made for $TARGETARCH" > /label.txt
+
+FROM scratch
+COPY --from=build /label.txt /
+'''
+run = '''
+for arch in amd64 arm64; do
+  docker build -q --platform linux/$arch --output out-$arch . > /dev/null
+  cat out-$arch/label.txt
+done
+'''
+prints = '''
+made for amd64
+made for arm64
+'''
+
+[[lesson.part]]
+en = """
+In a registry several versions can lie under **one** name. Docker looks at the processor and takes the right one. This is how one makes and sends both at once:
+
+- `docker buildx create --use` makes a builder that can do this,
+- `docker buildx imagetools inspect` shows which platforms an image has.
+
+A Go program is built for the other processor with `GOARCH=$TARGETARCH`, without any emulation and just as fast."""
+uk = """
+У реєстрі під **одним** іменем може лежати кілька версій. Docker дивиться на процесор і бере правильну. Ось як роблять і надсилають обидві відразу:
+
+- `docker buildx create --use` створює збирача, який це вміє,
+- `docker buildx imagetools inspect` показує, для яких платформ є образ.
+
+Програму на Go збирають для іншого процесора через `GOARCH=$TARGETARCH`, без жодної емуляції і так само швидко."""
+ru = """
+В реестре под **одним** именем может лежать несколько версий. Docker смотрит на процессор и берёт нужную. Вот как делают и отправляют обе сразу:
+
+- `docker buildx create --use` создаёт сборщика, который это умеет,
+- `docker buildx imagetools inspect` показывает, для каких платформ есть образ.
+
+Программу на Go собирают для другого процессора через `GOARCH=$TARGETARCH`, без всякой эмуляции и так же быстро."""
+run = '''
+docker buildx create --use --name both
+docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/team/app:1.2 --push .
+docker buildx imagetools inspect ghcr.io/team/app:1.2
+'''
