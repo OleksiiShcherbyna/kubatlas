@@ -1,0 +1,286 @@
+id = "go-lost-property"
+title = "The lost property office"
+topics = ["go/basics/slices-and-maps"]
+level = "easy"
+minutes = 8
+needs = ["go"]
+question = '''
+The office writes into `/opt/course/{{dir}}/lost.go` what people have left behind. On the first day the program stopped at the first {{item}}, and the list of the most frequent things comes in a different order every time.
+
+1. `var office Office` has to be ready for use: `Add` must not stop the program.
+2. `Top(n)` returns the `n` names found most often, the most frequent first. With the same number the alphabet decides. If there are fewer than `n`, it returns all of them.
+3. Write `Take(item string) bool`: one thing is given back. It says whether there was one. What is no longer there must not appear in `Top` either.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/lost\n\ngo 1.26\n' > go.mod
+cat > lost.go <<'F'
+// Package lost keeps the book of the lost property office.
+package lost
+
+// Office knows what was found and how often.
+type Office struct {
+	found map[string]int
+}
+
+// Add writes down one thing that was found.
+func (o *Office) Add(item string) {
+	o.found[item]++
+}
+
+// Top returns the n things found most often.
+func (o *Office) Top(n int) []string {
+	var names []string
+	for name := range o.found {
+		names = append(names, name)
+	}
+	return names[:n]
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The map is made with the first thing, and the order is said in full: often first, then by name.
+cat > lost.go <<'F'
+// Package lost keeps the book of the lost property office.
+package lost
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+)
+
+// Office knows what was found and how often.
+type Office struct {
+	found map[string]int
+}
+
+// Add writes down one thing that was found.
+func (o *Office) Add(item string) {
+	if o.found == nil {
+		o.found = map[string]int{}
+	}
+	o.found[item]++
+}
+
+// Top returns the n things found most often.
+func (o *Office) Top(n int) []string {
+	names := slices.Collect(maps.Keys(o.found))
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(o.found[b]-o.found[a], cmp.Compare(a, b))
+	})
+	return names[:min(n, len(names))]
+}
+
+// Take gives one back. It says whether there was one.
+func (o *Office) Take(item string) bool {
+	if o.found[item] == 0 {
+		return false
+	}
+	o.found[item]--
+	if o.found[item] == 0 {
+		delete(o.found, item)
+	}
+	return true
+}
+F
+go vet .
+'''
+explanation = '''
+A map that was only declared is `nil`. Reading from it works and gives zeros, writing stops the program. `Add` makes it when it is needed, so nobody has to remember a constructor. This is called a useful zero value, and the standard library does it everywhere: a `sync.Mutex` or a `strings.Builder` works right away too.
+
+The order of a map is different on purpose every time. Whoever needs an order says it in full: only by number would still leave chance for things that are equally frequent. `cmp.Or` takes the first result that is not zero, so it reads like the sentence: by number, else by name.
+
+`names[:n]` stops the program when `n` is larger than the slice, hence `min`.
+
+A key with the value 0 is still a key. `delete` takes it out, and a missing key does no harm there.
+
+**In everyday work:** a test that is red once in twenty runs very often trusts in the order of a map.
+'''
+hints = [
+  "A map has to be made before one writes into it: `if o.found == nil { o.found = map[string]int{} }`.",
+  "Collect the names, then sort them with `slices.SortFunc`. The function returns a negative number when `a` comes first.",
+  "`cmp.Or(o.found[b]-o.found[a], cmp.Compare(a, b))` sorts by number and then by name. `names[:min(n, len(names))]` never reaches too far. And `delete(o.found, item)` when nothing is left.",
+]
+
+[params]
+dir = { choice = ["lost", "museum", "airport"] }
+item = { choice = ["umbrella", "scarf", "glove"] }
+
+[[check]]
+name = "The office is ready for use"
+points = 2
+why = "`var office Office` has no map yet. `Add` must make it before it writes."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package lost
+
+import (
+	"testing"
+)
+
+func TestAdd(t *testing.T) {
+	var office Office
+	office.Add("{{item}}")
+	office.Add("{{item}}")
+	if top := office.Top(1); len(top) != 1 || top[0] != "{{item}}" {
+		t.Fatal(top)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The list has one fixed order"
+points = 3
+why = "The most frequent first, with the same number by the alphabet, every time the same. And asking for more than there is returns everything."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package lost
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestTop(t *testing.T) {
+	for range 50 {
+		var office Office
+		for _, item := range []string{"key", "hat", "{{item}}", "hat", "book", "{{item}}", "hat"} {
+			office.Add(item)
+		}
+		if got := office.Top(3); !slices.Equal(got, []string{"hat", "{{item}}", "book"}) {
+			t.Fatal(got)
+		}
+		if got := office.Top(9); len(got) != 4 || got[3] != "key" {
+			t.Fatal(got)
+		}
+	}
+	var empty Office
+	if len(empty.Top(3)) != 0 {
+		t.Fatal("empty")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "What was given back is gone"
+points = 3
+why = "`Take` is `true` only if there was one. After the last one the name must not appear in `Top`, so take the key out of the map."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package lost
+
+import (
+	"testing"
+)
+
+func TestTake(t *testing.T) {
+	var office Office
+	if office.Take("{{item}}") {
+		t.Fatal("took something out of nothing")
+	}
+	office.Add("{{item}}")
+	if !office.Take("{{item}}") || office.Take("{{item}}") {
+		t.Fatal("one was there, and only one")
+	}
+	if len(office.Top(5)) != 0 {
+		t.Fatal("still in the list", office.Top(5))
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Go maps in action"
+url = "https://go.dev/blog/maps"
+
+[[doc]]
+label = "Package slices"
+url = "https://pkg.go.dev/slices"
+
+[translation.ru]
+title = "Бюро находок"
+question = '''
+В `/opt/course/{{dir}}/lost.go` бюро записывает, что люди забыли. В первый же день программа остановилась на первой записи, а список самых частых находок каждый раз идёт в другом порядке.
+
+1. `var office Office` должен быть сразу готов к работе: `Add` не должен останавливать программу.
+2. `Top(n)` возвращает `n` имён, которые находили чаще всего, самые частые первыми. При равном числе решает алфавит. Если их меньше `n`, возвращаются все.
+3. Напишите `Take(item string) bool`: одну вещь отдали. Она говорит, была ли такая. Чего больше нет, того не должно быть и в `Top`.
+'''
+notes = [
+  "Словарь создаётся с первой вещью, а порядок назван полностью: сначала частые, потом по имени.",
+]
+explanation = '''
+Словарь, который только объявили, это `nil`. Читать из него можно, он даёт нули, а запись останавливает программу. `Add` создаёт его, когда он нужен, и никому не надо помнить о конструкторе. Это называют полезным нулевым значением, и стандартная библиотека делает так всюду: `sync.Mutex` и `strings.Builder` тоже работают сразу.
+
+Порядок в словаре каждый раз другой, и это нарочно. Кому нужен порядок, тот называет его полностью: только по числу для одинаково частых вещей всё ещё решал бы случай. `cmp.Or` берёт первый результат, который не ноль, и читается как фраза: по числу, иначе по имени.
+
+`names[:n]` останавливает программу, если `n` больше среза, поэтому там `min`.
+
+Ключ со значением 0 всё ещё ключ. `delete` его убирает, а если ключа нет, вреда не будет.
+
+**В работе:** тест, который падает раз в двадцать запусков, очень часто полагается на порядок словаря.
+'''
+hints = [
+  "Словарь надо создать до записи: `if o.found == nil { o.found = map[string]int{} }`.",
+  "Соберите имена, потом отсортируйте через `slices.SortFunc`. Функция возвращает отрицательное число, если первым идёт `a`.",
+  "`cmp.Or(o.found[b]-o.found[a], cmp.Compare(a, b))` сортирует по числу, потом по имени. `names[:min(n, len(names))]` не выйдет за край. А когда ничего не осталось, `delete(o.found, item)`.",
+]
+checks = [
+  ["Бюро сразу готово к работе", "В `var office Office` словаря ещё нет. `Add` должен создать его до записи."],
+  ["У списка один твёрдый порядок", "Самые частые первыми, при равном числе по алфавиту, каждый раз одинаково. А если просят больше, чем есть, возвращается всё."],
+  ["Отданного больше нет", "`Take` даёт `true`, только если вещь была. После последней имя не должно появляться в `Top`, поэтому уберите ключ из словаря."],
+]
+
+[translation.uk]
+title = "Бюро знахідок"
+question = '''
+У `/opt/course/{{dir}}/lost.go` бюро записує, що люди забули. Першого ж дня програма зупинилася на першому записі, а список найчастіших знахідок щоразу йде в іншому порядку.
+
+1. `var office Office` має бути одразу готовий до роботи: `Add` не повинен зупиняти програму.
+2. `Top(n)` повертає `n` імен, які знаходили найчастіше, найчастіші першими. За однакового числа вирішує абетка. Якщо їх менше за `n`, повертаються всі.
+3. Напишіть `Take(item string) bool`: одну річ віддали. Вона каже, чи була така. Чого більше немає, того не має бути і в `Top`.
+'''
+notes = [
+  "Словник створюється з першою річчю, а порядок названо повністю: спершу часті, потім за іменем.",
+]
+explanation = '''
+Словник, який лише оголосили, це `nil`. Читати з нього можна, він дає нулі, а запис зупиняє програму. `Add` створює його, коли він потрібен, і нікому не треба пам’ятати про конструктор. Це називають корисним нульовим значенням, і стандартна бібліотека робить так усюди: `sync.Mutex` і `strings.Builder` теж працюють одразу.
+
+Порядок у словнику щоразу інший, і це навмисно. Кому потрібен порядок, той називає його повністю: лише за числом для однаково частих речей усе ще вирішував би випадок. `cmp.Or` бере перший результат, що не нуль, і читається як фраза: за числом, інакше за іменем.
+
+`names[:n]` зупиняє програму, якщо `n` більше за зріз, тому там `min`.
+
+Ключ зі значенням 0 усе ще ключ. `delete` його прибирає, а якщо ключа немає, шкоди не буде.
+
+**У роботі:** тест, що падає раз на двадцять запусків, дуже часто покладається на порядок словника.
+'''
+hints = [
+  "Словник треба створити до запису: `if o.found == nil { o.found = map[string]int{} }`.",
+  "Зберіть імена, потім відсортуйте через `slices.SortFunc`. Функція повертає від’ємне число, якщо першим іде `a`.",
+  "`cmp.Or(o.found[b]-o.found[a], cmp.Compare(a, b))` сортує за числом, потім за іменем. `names[:min(n, len(names))]` не вийде за край. А коли нічого не лишилося, `delete(o.found, item)`.",
+]
+checks = [
+  ["Бюро одразу готове до роботи", "У `var office Office` словника ще немає. `Add` має створити його до запису."],
+  ["У списку один твердий порядок", "Найчастіші першими, за однакового числа за абеткою, щоразу однаково. А якщо просять більше, ніж є, повертається все."],
+  ["Відданого більше немає", "`Take` дає `true`, лише якщо річ була. Після останньої ім’я не має з’являтися в `Top`, тому приберіть ключ зі словника."],
+]

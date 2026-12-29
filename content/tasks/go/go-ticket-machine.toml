@@ -1,0 +1,265 @@
+id = "go-ticket-machine"
+title = "The machine that hands out numbers"
+topics = ["go/basics/functions"]
+level = "easy"
+minutes = 7
+needs = ["go"]
+question = '''
+There are two ticket machines in the hall, and they count together: if one hands out number 7, the other goes on with 8. The code is in `/opt/course/{{dir}}/machine.go`.
+
+1. Repair `Machine`: every machine counts for itself and begins with 1. The number has three digits, so `Machine("{{mark}}")` gives `{{mark}}-001`, then `{{mark}}-002`.
+2. Write `Sum`. It takes any number of prices, also none, and returns their sum.
+3. Write `Share(total, people int) (each, rest int, err error)`: what each one pays and what is left over. With fewer than one person the error is `ErrNobody`, a variable of the package.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/machine\n\ngo 1.26\n' > go.mod
+cat > machine.go <<'F'
+// Package machine hands out numbers and does the sums of the till.
+package machine
+
+import "fmt"
+
+var count int
+
+// Machine returns a function that hands out one number after the other.
+func Machine(prefix string) func() string {
+	return func() string {
+		count++
+		return fmt.Sprint(prefix, "-", count)
+	}
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The number lives inside Machine now: every call of it makes a new one.
+cat > machine.go <<'F'
+// Package machine hands out numbers and does the sums of the till.
+package machine
+
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrNobody says that there is nobody to share with.
+var ErrNobody = errors.New("nobody to share with")
+
+// Machine returns a function that hands out one number after the other.
+func Machine(prefix string) func() string {
+	count := 0
+	return func() string {
+		count++
+		return fmt.Sprintf("%s-%03d", prefix, count)
+	}
+}
+
+// Sum adds up any number of prices.
+func Sum(prices ...int) int {
+	total := 0
+	for _, price := range prices {
+		total += price
+	}
+	return total
+}
+
+// Share splits a sum: what each one pays, and what is left over.
+func Share(total, people int) (each, rest int, err error) {
+	if people < 1 {
+		return 0, 0, ErrNobody
+	}
+	return total / people, total % people, nil
+}
+F
+go vet .
+'''
+explanation = '''
+A function that is made inside another keeps the variables around it, and they live on as long as it does. That is a closure. Every call of `Machine` makes a new `count`, so every machine has its own. The old one stood outside of all functions, and there is only one of those in the whole program.
+
+`%03d` writes a number with at least three digits and fills up with zeros. From 1000 on there are simply four.
+
+`prices ...int` is a slice inside the function. Without a price it is `nil`, and a loop over `nil` does nothing, so the sum of nothing is 0 without a special case.
+
+Dividing whole numbers by zero stops the program. That is why `Share` looks first and returns an error.
+
+**In everyday work:** variables of a package are shared by everything, also by tests that run side by side. Keep state inside a value or a closure, and every test begins with a clean one.
+'''
+hints = [
+  "Where does `count` live? There is only one for the whole package. Move it into `Machine`, before the `return`.",
+  "For three digits there is `fmt.Sprintf(\"%s-%03d\", prefix, count)`. Any number of values is `prices ...int`.",
+  "`total / people` is the share, `total % people` the rest. Look for `people < 1` before you divide.",
+]
+
+[params]
+dir = { choice = ["station", "ferry", "cinema"] }
+mark = { choice = ["A", "K", "T"] }
+
+[[check]]
+name = "Every machine counts for itself"
+points = 3
+why = "Two machines, taken in turn, both have to begin with 001. The counter must be made anew by each call of `Machine`, and the number has three digits."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package machine
+
+import (
+	"testing"
+)
+
+func TestTwo(t *testing.T) {
+	a, b := Machine("{{mark}}"), Machine("Z")
+	if got := a(); got != "{{mark}}-001" {
+		t.Fatal(got)
+	}
+	a()
+	if got := b(); got != "Z-001" {
+		t.Fatal(got)
+	}
+	if got := a(); got != "{{mark}}-003" {
+		t.Fatal(got)
+	}
+	for range 9 {
+		a()
+	}
+	if got := a(); got != "{{mark}}-013" {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Sum takes any number of prices"
+points = 2
+why = "`Sum()` is 0, `Sum(1, 2, 3)` is 6, and a slice goes in with three dots behind it. For that the parameter is `prices ...int`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package machine
+
+import (
+	"testing"
+)
+
+func TestSum(t *testing.T) {
+	if Sum() != 0 || Sum(7) != 7 || Sum(1, 2, 3) != 6 || Sum([]int{10, 20}...) != 30 {
+		t.Fatal("sum")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Share divides and looks first"
+points = 3
+why = "100 shared by 3 gives 33 and leaves 1. With 0 people or fewer the error has to be `ErrNobody`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package machine
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestShare(t *testing.T) {
+	each, rest, err := Share(100, 3)
+	if each != 33 || rest != 1 || err != nil {
+		t.Fatal(each, rest, err)
+	}
+	for _, people := range []int{0, -2} {
+		if _, _, err := Share(100, people); !errors.Is(err, ErrNobody) {
+			t.Fatal(people, err)
+		}
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "A Tour of Go: Function closures"
+url = "https://go.dev/tour/moretypes/25"
+
+[translation.ru]
+title = "Автомат, который выдаёт номерки"
+question = '''
+В зале два автомата с номерками, и считают они вместе: один выдал номер 7, и другой продолжает с 8. Код лежит в `/opt/course/{{dir}}/machine.go`.
+
+1. Исправьте `Machine`: каждый автомат считает сам и начинает с 1. В номере три цифры, то есть `Machine("{{mark}}")` даёт `{{mark}}-001`, потом `{{mark}}-002`.
+2. Напишите `Sum`. Она берёт сколько угодно цен, хоть ни одной, и возвращает их сумму.
+3. Напишите `Share(total, people int) (each, rest int, err error)`: сколько платит каждый и сколько остаётся. Если людей меньше одного, ошибка это `ErrNobody`, переменная пакета.
+'''
+notes = [
+  "Число теперь живёт внутри Machine: каждый её вызов создаёт новое.",
+]
+explanation = '''
+Функция, созданная внутри другой, сохраняет переменные вокруг себя, и живут они столько же, сколько она сама. Это замыкание. Каждый вызов `Machine` создаёт новый `count`, поэтому у каждого автомата он свой. Старый стоял вне всех функций, а такой на всю программу один.
+
+`%03d` пишет число не меньше чем тремя цифрами и дополняет нулями. С 1000 цифр просто станет четыре.
+
+`prices ...int` внутри функции это срез. Без цен он `nil`, а цикл по `nil` ничего не делает, поэтому сумма пустоты равна 0 без особого случая.
+
+Деление целых на ноль останавливает программу. Поэтому `Share` сначала смотрит и возвращает ошибку.
+
+**В работе:** переменные пакета общие для всего, в том числе для тестов, которые идут рядом. Держите состояние в значении или в замыкании, и каждый тест начнёт с чистого листа.
+'''
+hints = [
+  "Где живёт `count`? На весь пакет он один. Перенесите его в `Machine`, перед `return`.",
+  "Для трёх цифр есть `fmt.Sprintf(\"%s-%03d\", prefix, count)`. Сколько угодно значений это `prices ...int`.",
+  "`total / people` это доля, `total % people` остаток. Проверьте `people < 1` до деления.",
+]
+checks = [
+  ["Каждый автомат считает сам", "Два автомата по очереди должны оба начать с 001. Счётчик создаётся заново при каждом вызове `Machine`, и в номере три цифры."],
+  ["Sum берёт сколько угодно цен", "`Sum()` это 0, `Sum(1, 2, 3)` это 6, а срез передают с тремя точками после него. Для этого параметр записан как `prices ...int`."],
+  ["Share делит и сначала смотрит", "100 на троих даёт 33, и остаётся 1. Если людей 0 или меньше, ошибка должна быть `ErrNobody`."],
+]
+
+[translation.uk]
+title = "Автомат, що видає номерки"
+question = '''
+У залі два автомати з номерками, і рахують вони разом: один видав номер 7, а другий продовжує з 8. Код лежить у `/opt/course/{{dir}}/machine.go`.
+
+1. Виправте `Machine`: кожен автомат рахує сам і починає з 1. У номері три цифри, тобто `Machine("{{mark}}")` дає `{{mark}}-001`, потім `{{mark}}-002`.
+2. Напишіть `Sum`. Вона бере скільки завгодно цін, хоч жодної, і повертає їхню суму.
+3. Напишіть `Share(total, people int) (each, rest int, err error)`: скільки платить кожен і скільки лишається. Якщо людей менше одного, помилка це `ErrNobody`, змінна пакета.
+'''
+notes = [
+  "Число тепер живе всередині Machine: кожен її виклик створює нове.",
+]
+explanation = '''
+Функція, створена всередині іншої, зберігає змінні довкола себе, і живуть вони стільки ж, скільки вона сама. Це замикання. Кожен виклик `Machine` створює новий `count`, тож у кожного автомата він свій. Старий стояв поза всіма функціями, а такий на всю програму один.
+
+`%03d` пише число щонайменше трьома цифрами й доповнює нулями. Від 1000 цифр просто стане чотири.
+
+`prices ...int` усередині функції це зріз. Без цін він `nil`, а цикл по `nil` нічого не робить, тому сума порожнечі дорівнює 0 без окремого випадку.
+
+Ділення цілих на нуль зупиняє програму. Тому `Share` спершу дивиться і повертає помилку.
+
+**У роботі:** змінні пакета спільні для всього, зокрема для тестів, що йдуть поруч. Тримайте стан у значенні або в замиканні, і кожен тест почне з чистого аркуша.
+'''
+hints = [
+  "Де живе `count`? На весь пакет він один. Перенесіть його в `Machine`, перед `return`.",
+  "Для трьох цифр є `fmt.Sprintf(\"%s-%03d\", prefix, count)`. Скільки завгодно значень це `prices ...int`.",
+  "`total / people` це частка, `total % people` остача. Перевірте `people < 1` до ділення.",
+]
+checks = [
+  ["Кожен автомат рахує сам", "Два автомати по черзі мають обидва почати з 001. Лічильник створюється заново з кожним викликом `Machine`, і в номері три цифри."],
+  ["Sum бере скільки завгодно цін", "`Sum()` це 0, `Sum(1, 2, 3)` це 6, а зріз передають із трьома крапками після нього. Для цього параметр записано як `prices ...int`."],
+  ["Share ділить і спершу дивиться", "100 на трьох дає 33, і лишається 1. Якщо людей 0 або менше, помилка має бути `ErrNobody`."],
+]

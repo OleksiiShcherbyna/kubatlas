@@ -345,3 +345,50 @@ prints = '''
 cat.jpg .jpg
 sea.jpg .jpg
 '''
+
+[[lesson.part]]
+en = """
+`os.WriteFile` empties a file before it writes. If the program ends just then, half a file is left. So one writes a new file **beside** the old one and gives it the old name: `os.Rename` is a single step.
+
+`os.CreateTemp` makes a file with a name nobody else has, the `*` is replaced by a number. `file.Name()` tells the name."""
+uk = """
+`os.WriteFile` спорожнює файл, перш ніж писати. Якщо програма саме тоді скінчиться, лишиться половина. Тому новий файл пишуть **поруч** зі старим і дають йому старе ім’я: `os.Rename` це один крок.
+
+`os.CreateTemp` створює файл з іменем, якого більше ніхто не має, замість `*` стає число. Ім’я каже `file.Name()`."""
+ru = """
+`os.WriteFile` опустошает файл, прежде чем писать. Если программа закончится именно тогда, останется половина. Поэтому новый файл пишут **рядом** со старым и дают ему старое имя: `os.Rename` это один шаг.
+
+`os.CreateTemp` создаёт файл с именем, которого больше ни у кого нет, вместо `*` встаёт число. Имя говорит `file.Name()`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func replace(path, text string) error {
+	file, err := os.CreateTemp(".", "new-*")
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteString(text); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+func main() {
+	os.WriteFile("menu.txt", []byte("soup"), 0o644)
+	fmt.Println(replace("menu.txt", "cake"))
+	data, _ := os.ReadFile("menu.txt")
+	fmt.Println(string(data))
+}
+'''
+prints = '''
+<nil>
+cake
+'''

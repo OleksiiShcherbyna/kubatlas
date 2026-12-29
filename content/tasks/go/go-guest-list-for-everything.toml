@@ -1,0 +1,305 @@
+id = "go-guest-list-for-everything"
+title = "One guest list for everything"
+topics = ["go/types/generics"]
+level = "medium"
+minutes = 10
+needs = ["go"]
+question = '''
+In `/opt/course/{{dir}}/set.go` the same type is written twice, once for texts and once for numbers. Tomorrow the third copy is due, for seats. Write it once and for all:
+
+1. `Set[T]` with the methods `Add`, `Has` and `Len`. `Add` returns `true` if the value is new. `var guests Set[string]` has to be ready for use.
+2. `Unique(list)` returns a slice without what comes again, in the order of the first time.
+3. `Keep(list, ok)` returns only those for which the function `ok` says `true`. It works with elements of any type and does not change the list it was given.
+4. `Texts` and `Numbers` are not needed any more and go away.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/guests\n\ngo 1.26\n' > go.mod
+cat > set.go <<'F'
+// Package set keeps things of which each is there only once.
+package set
+
+// Texts is a set of strings.
+type Texts struct{ in map[string]bool }
+
+// Add puts one in.
+func (s *Texts) Add(v string) {
+	if s.in == nil {
+		s.in = map[string]bool{}
+	}
+	s.in[v] = true
+}
+
+// Has says whether it is in there.
+func (s *Texts) Has(v string) bool { return s.in[v] }
+
+// Numbers is the same once more, for int.
+type Numbers struct{ in map[int]bool }
+
+// Add puts one in.
+func (s *Numbers) Add(v int) {
+	if s.in == nil {
+		s.in = map[int]bool{}
+	}
+	s.in[v] = true
+}
+
+// Has says whether it is in there.
+func (s *Numbers) Has(v int) bool { return s.in[v] }
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# One type with a placeholder takes the place of both. Keys of a map have to be comparable.
+cat > set.go <<'F'
+// Package set keeps things of which each is there only once.
+package set
+
+// Set holds every value once. Its zero value is ready for use.
+type Set[T comparable] struct{ in map[T]struct{} }
+
+// Add puts one in and says whether it is new.
+func (s *Set[T]) Add(v T) bool {
+	if s.Has(v) {
+		return false
+	}
+	if s.in == nil {
+		s.in = map[T]struct{}{}
+	}
+	s.in[v] = struct{}{}
+	return true
+}
+
+// Has says whether it is in there.
+func (s *Set[T]) Has(v T) bool {
+	_, ok := s.in[v]
+	return ok
+}
+
+// Len says how many there are.
+func (s *Set[T]) Len() int { return len(s.in) }
+
+// Unique returns the list without what comes again, in the same order.
+func Unique[T comparable](list []T) []T {
+	var seen Set[T]
+	return Keep(list, seen.Add)
+}
+
+// Keep returns what the question says yes to. The list itself stays as it is.
+func Keep[T any](list []T, ok func(T) bool) []T {
+	var kept []T
+	for _, v := range list {
+		if ok(v) {
+			kept = append(kept, v)
+		}
+	}
+	return kept
+}
+F
+go vet .
+'''
+explanation = '''
+`[T comparable]` allows every type that can be compared by `==`: numbers, texts, also structs made of those. The key of a map needs exactly that. `Keep` compares nothing, so `any` is enough there, and it works even with functions, which cannot be compared.
+
+The methods write `Set[T]` once more in front, but no constraint: that belongs to the type. The caller of `Unique` does not have to name `T`, Go takes it from the list.
+
+`struct{}` takes no memory, that is why sets are often written as `map[T]struct{}`. A `map[T]bool` is just as right and easier to read.
+
+`list[:0]` in `Keep` would save an allocation and write over the list of the caller. A new slice is the honest way.
+
+**In everyday work:** look into `slices` and `maps` first, a lot is there already. Generics are worth it where the same code would stand there for the third time, not for the sake of it.
+'''
+hints = [
+  "The type begins with `type Set[T comparable] struct{ in map[T]bool }`, its methods with `func (s *Set[T]) …`.",
+  "`Keep` needs two parameters: `func Keep[T any](list []T, ok func(T) bool) []T`. Begin with an empty slice and append.",
+  "`Unique` can use a `Set[T]`: whatever `Add` calls new is kept.",
+]
+
+[params]
+dir = { choice = ["party", "wedding", "club"] }
+
+[[check]]
+name = "One set for every type"
+points = 3
+why = "It has to work for texts, for numbers and for a struct, without anything being made beforehand. `Add` returns `true` only the first time."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package set
+
+import (
+	"testing"
+)
+
+func TestSet(t *testing.T) {
+	var names Set[string]
+	if names.Has("ada") || names.Len() != 0 {
+		t.Fatal("not empty")
+	}
+	if !names.Add("ada") || names.Add("ada") || !names.Add("") || names.Len() != 2 {
+		t.Fatal("names", names.Len())
+	}
+	type seat struct{ row, number int }
+	var seats Set[seat]
+	if !seats.Add(seat{3, 4}) || seats.Add(seat{3, 4}) || !seats.Has(seat{3, 4}) || seats.Has(seat{4, 3}) {
+		t.Fatal("seats")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Unique keeps the order"
+points = 2
+why = "`3 1 3 2 1` becomes `3 1 2`. Do not loop over the map for that, its order is chance."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package set
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestUnique(t *testing.T) {
+	if got := Unique([]int{3, 1, 3, 2, 1}); !slices.Equal(got, []int{3, 1, 2}) {
+		t.Fatal(got)
+	}
+	if got := Unique([]string{"b", "b", "a"}); !slices.Equal(got, []string{"b", "a"}) {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Keep leaves the list alone"
+points = 2
+why = "Collect into a new slice. And take `any`, not `comparable`, otherwise it does not work with functions."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package set
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestKeep(t *testing.T) {
+	list := []int{1, 2, 3, 4, 5, 6}
+	got := Keep(list, func(n int) bool { return n%2 == 0 })
+	if !slices.Equal(got, []int{2, 4, 6}) || !slices.Equal(list, []int{1, 2, 3, 4, 5, 6}) {
+		t.Fatal(got, list)
+	}
+	funcs := []func() int{nil, func() int { return 7 }}
+	if left := Keep(funcs, func(f func() int) bool { return f != nil }); len(left) != 1 || left[0]() != 7 {
+		t.Fatal("functions")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The copies are gone"
+points = 1
+why = "`Texts` and `Numbers` must be deleted, and `go vet` must have nothing to say."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && go vet . >/dev/null 2>&1 && ! grep -qE 'type (Texts|Numbers)' *.go && echo good
+'''
+equals = "good"
+
+[[doc]]
+label = "An introduction to generics"
+url = "https://go.dev/blog/intro-generics"
+
+[[doc]]
+label = "When to use generics"
+url = "https://go.dev/blog/when-generics"
+
+[translation.ru]
+title = "Один список гостей на все случаи"
+question = '''
+В `/opt/course/{{dir}}/set.go` один и тот же тип написан дважды, для текстов и для чисел. Завтра понадобится третья копия, для мест в зале. Напишите один раз и для всего:
+
+1. `Set[T]` с методами `Add`, `Has` и `Len`. `Add` возвращает `true`, если значение новое. `var guests Set[string]` должен сразу работать.
+2. `Unique(list)` возвращает срез без повторов, в порядке первого появления.
+3. `Keep(list, ok)` возвращает только те элементы, на которые функция `ok` отвечает `true`. Она работает с элементами любого типа и не меняет полученный список.
+4. `Texts` и `Numbers` больше не нужны, уберите их.
+'''
+notes = [
+  "Вместо двух типов один, с местом для типа. Ключи словаря должны сравниваться.",
+]
+explanation = '''
+`[T comparable]` разрешает каждый тип, который сравнивают через `==`: числа, тексты и структуры из них. Ключу словаря нужно именно это. `Keep` ничего не сравнивает, поэтому там хватает `any`, и она работает даже с функциями, которые сравнить нельзя.
+
+В методах впереди снова пишут `Set[T]`, но уже без ограничения: оно принадлежит типу. Тому, кто вызывает `Unique`, не нужно называть `T`, Go берёт его из списка.
+
+`struct{}` не занимает памяти, поэтому множества часто пишут как `map[T]struct{}`. `map[T]bool` так же верен, а читается легче.
+
+`list[:0]` в `Keep` сэкономил бы одно выделение памяти и переписал бы список того, кто её вызвал. Новый срез честнее.
+
+**В работе:** сначала загляните в `slices` и `maps`, многое там уже есть. Дженерики стоят того, когда один и тот же код появился бы в третий раз, а не ради них самих.
+'''
+hints = [
+  "Тип начинается с `type Set[T comparable] struct{ in map[T]bool }`, его методы с `func (s *Set[T]) …`.",
+  "`Keep` нужны два параметра: `func Keep[T any](list []T, ok func(T) bool) []T`. Начните с пустого среза и добавляйте.",
+  "`Unique` может взять `Set[T]`: остаётся то, что `Add` назвал новым.",
+]
+checks = [
+  ["Одно множество для любого типа", "Оно должно работать с текстами, числами и структурой, и ничего не нужно создавать заранее. `Add` возвращает `true` только в первый раз."],
+  ["Unique сохраняет порядок", "`3 1 3 2 1` превращается в `3 1 2`. Не идите для этого по словарю, его порядок случаен."],
+  ["Keep не трогает список", "Собирайте в новый срез. И берите `any`, а не `comparable`, иначе с функциями не выйдет."],
+  ["Копий больше нет", "`Texts` и `Numbers` должны быть удалены, а `go vet` должно быть нечего сказать."],
+]
+
+[translation.uk]
+title = "Один список гостей на всі випадки"
+question = '''
+У `/opt/course/{{dir}}/set.go` той самий тип написано двічі, для текстів і для чисел. Завтра знадобиться третя копія, для місць у залі. Напишіть один раз і для всього:
+
+1. `Set[T]` з методами `Add`, `Has` і `Len`. `Add` повертає `true`, якщо значення нове. `var guests Set[string]` має працювати одразу.
+2. `Unique(list)` повертає зріз без повторів, у порядку першої появи.
+3. `Keep(list, ok)` повертає лише ті елементи, на які функція `ok` відповідає `true`. Вона працює з елементами будь-якого типу і не змінює отриманий список.
+4. `Texts` і `Numbers` більше не потрібні, приберіть їх.
+'''
+notes = [
+  "Замість двох типів один, з місцем для типу. Ключі словника мають порівнюватися.",
+]
+explanation = '''
+`[T comparable]` дозволяє кожен тип, який порівнюють через `==`: числа, тексти і структури з них. Ключу словника потрібно саме це. `Keep` нічого не порівнює, тому там досить `any`, і вона працює навіть із функціями, які порівняти не можна.
+
+У методах попереду знову пишуть `Set[T]`, але вже без обмеження: воно належить типу. Тому, хто викликає `Unique`, не треба називати `T`, Go бере його зі списку.
+
+`struct{}` не займає пам’яті, тому множини часто пишуть як `map[T]struct{}`. `map[T]bool` так само правильний, а читається легше.
+
+`list[:0]` у `Keep` заощадив би одне виділення пам’яті й переписав би список того, хто її викликав. Новий зріз чесніший.
+
+**У роботі:** спершу зазирніть у `slices` і `maps`, багато чого там уже є. Дженерики варті того, коли той самий код з’явився б утретє, а не заради них самих.
+'''
+hints = [
+  "Тип починається з `type Set[T comparable] struct{ in map[T]bool }`, його методи з `func (s *Set[T]) …`.",
+  "`Keep` потрібні два параметри: `func Keep[T any](list []T, ok func(T) bool) []T`. Почніть із порожнього зрізу й додавайте.",
+  "`Unique` може взяти `Set[T]`: лишається те, що `Add` назвав новим.",
+]
+checks = [
+  ["Одна множина для будь-якого типу", "Вона має працювати з текстами, числами і структурою, і нічого не треба створювати заздалегідь. `Add` повертає `true` лише вперше."],
+  ["Unique зберігає порядок", "`3 1 3 2 1` перетворюється на `3 1 2`. Не йдіть для цього словником, його порядок випадковий."],
+  ["Keep не чіпає список", "Збирайте в новий зріз. І беріть `any`, а не `comparable`, інакше з функціями не вийде."],
+  ["Копій більше немає", "`Texts` і `Numbers` мають бути видалені, а `go vet` не повинен мати що сказати."],
+]

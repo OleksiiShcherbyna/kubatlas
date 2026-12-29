@@ -1,0 +1,305 @@
+id = "go-ledger-that-survives-the-night"
+title = "The ledger that survives the night"
+topics = ["go/web/files", "go/errors/wrapping"]
+level = "medium"
+minutes = 12
+needs = ["go"]
+question = '''
+At night the power went out just while the ledger was being saved. In the morning the file was cut off in the middle, the program read it as empty, said nothing and saved that. All debts are forgotten.
+
+Repair `/opt/course/{{dir}}/ledger.go`:
+
+1. `Load(path) (map[string]int, error)`. Without a file the ledger is empty, and that is no error. A file that is damaged or cannot be read gives an error, with the cause wrapped inside.
+2. `Save(path, debts) error` never writes into the old file. It writes a new one beside it and puts that in its place in one step. Nothing else may be left in the folder afterwards.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/ledger\n\ngo 1.26\n' > go.mod
+cat > ledger.go <<'F'
+// Package ledger keeps who owes how much, in a file.
+package ledger
+
+import (
+	"encoding/json"
+	"os"
+)
+
+// Load reads the ledger.
+func Load(path string) map[string]int {
+	debts := map[string]int{}
+	data, _ := os.ReadFile(path)
+	json.Unmarshal(data, &debts)
+	return debts
+}
+
+// Save writes the ledger.
+func Save(path string, debts map[string]int) {
+	data, _ := json.Marshal(debts)
+	os.WriteFile(path, data, 0o644)
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Only a file that is not there yet is no error. The new one is written beside the old one and takes its place in one step.
+cat > ledger.go <<'F'
+// Package ledger keeps who owes how much, in a file.
+package ledger
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Load reads the ledger. Where there is no file yet, it is empty.
+func Load(path string) (map[string]int, error) {
+	debts := map[string]int{}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return debts, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the ledger: %w", err)
+	}
+	if err := json.Unmarshal(data, &debts); err != nil {
+		return nil, fmt.Errorf("the ledger %s is damaged: %w", path, err)
+	}
+	return debts, nil
+}
+
+// Save writes the ledger. At every moment there is a whole one, the old or the new.
+func Save(path string, debts map[string]int) error {
+	data, err := json.Marshal(debts)
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), "ledger-*")
+	if err != nil {
+		return fmt.Errorf("saving the ledger: %w", err)
+	}
+	// Once it is renamed, there is nothing left to remove, and that does no harm.
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	if err := errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return fmt.Errorf("saving the ledger: %w", err)
+	}
+	return os.Rename(file.Name(), path)
+}
+F
+go vet .
+'''
+explanation = '''
+`os.WriteFile` empties the file first and then writes. Whoever pulls the plug in between has half a file. `os.Rename` within one disk is a single step instead: whoever opens the path finds the old file or the new one, never something in between. That is why the new one has to lie in the same folder, a rename to another disk does not work.
+
+`file.Sync` waits until the data is really on the disk. Without it the name could already be new and the content still on its way. `Close` can fail too, for example on a full disk, so its error counts.
+
+The worst here was not the power cut but `_`. The program saw the error and threw it away, and with that it turned a damaged file into an empty one. Only `os.ErrNotExist` has a harmless meaning, everything else goes up to the caller.
+
+**In everyday work:** editors, databases and package managers save like this. For a file that others read while you write, there is no other way.
+'''
+hints = [
+  "Tell the cases apart: `errors.Is(err, os.ErrNotExist)` is the first day, every other error is returned with `fmt.Errorf(\"…: %w\", err)`.",
+  "Make the new file with `os.CreateTemp(filepath.Dir(path), \"ledger-*\")`, write into it, close it, then `os.Rename(file.Name(), path)`.",
+  "If something goes wrong on the way, the new file has to go away again: `defer os.Remove(file.Name())` right after it was made.",
+]
+
+[params]
+dir = { choice = ["ledger", "bakery", "lighthouse"] }
+who = { choice = ["mill", "baker", "keeper"] }
+
+[[check]]
+name = "The first day and every other one"
+points = 2
+why = "Without a file `Load` returns an empty map one can write into, and no error. What was saved can be read again."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package ledger
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestRound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book.json")
+	debts, err := Load(path)
+	if err != nil || debts == nil || len(debts) != 0 {
+		t.Fatal(debts, err)
+	}
+	debts["{{who}}"] = 40
+	if err := Save(path, debts); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Load(path); err != nil || again["{{who}}"] != 40 {
+		t.Fatal(again, err)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Nothing is kept quiet"
+points = 3
+why = "Half a file, a path that cannot be read, a folder that is not there: each gives an error, and with `%w` one can still get at the cause."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package ledger
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestDamaged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book.json")
+	os.WriteFile(path, []byte(`{"{{who}}": 4`), 0o644)
+	var syntax *json.SyntaxError
+	if _, err := Load(path); !errors.As(err, &syntax) {
+		t.Fatal(err)
+	}
+	var where *os.PathError
+	if _, err := Load(filepath.Dir(path)); !errors.As(err, &where) {
+		t.Fatal(err)
+	}
+	if err := Save(filepath.Join(path, "no", "folder.json"), nil); err == nil {
+		t.Fatal("nowhere to write, and no error")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The new one takes the place in one step"
+points = 3
+why = "The old file must not be written over. Write beside it and rename. No other file may be left in the folder."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package ledger
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestInOneStep(t *testing.T) {
+	dir := t.TempDir()
+	path, witness := filepath.Join(dir, "book.json"), filepath.Join(t.TempDir(), "witness")
+	if err := Save(path, map[string]int{"{{who}}": 1}); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := os.ReadFile(path)
+	if err := os.Link(path, witness); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(path, map[string]int{"{{who}}": 2}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := os.ReadFile(witness); string(now) != string(old) {
+		t.Fatal("the old file was written over")
+	}
+	if debts, _ := Load(path); debts["{{who}}"] != 2 {
+		t.Fatal(debts)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Fatal("something was left behind", left)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package os"
+url = "https://pkg.go.dev/os"
+
+[[doc]]
+label = "Working with errors"
+url = "https://go.dev/blog/go1.13-errors"
+
+[translation.ru]
+title = "Книга долгов, которая переживёт ночь"
+question = '''
+Ночью погас свет, как раз когда сохраняли книгу долгов. Утром файл был оборван на середине, программа прочла его как пустой, промолчала и сохранила. Все долги забыты.
+
+Исправьте `/opt/course/{{dir}}/ledger.go`:
+
+1. `Load(path) (map[string]int, error)`. Если файла нет, книга пуста, и это не ошибка. Повреждённый или нечитаемый файл даёт ошибку, а причина завёрнута внутрь.
+2. `Save(path, debts) error` никогда не пишет в старый файл. Она пишет новый рядом и одним шагом ставит его на место старого. Больше ничего в папке остаться не должно.
+'''
+notes = [
+  "Не ошибка только файл, которого ещё нет. Новый пишется рядом со старым и встаёт на его место одним шагом.",
+]
+explanation = '''
+`os.WriteFile` сначала опустошает файл, потом пишет. Кто выдернет вилку между этим, получит половину файла. А `os.Rename` в пределах одного диска это один шаг: кто откроет путь, найдёт старый файл или новый, но не что-то среднее. Поэтому новый должен лежать в той же папке, на другой диск переименовать нельзя.
+
+`file.Sync` ждёт, пока данные действительно окажутся на диске. Без него имя могло бы стать новым, а содержимое быть ещё в пути. `Close` тоже может не удаться, например на полном диске, поэтому его ошибка важна.
+
+Хуже всего здесь был не погасший свет, а `_`. Программа видела ошибку и выбросила её, и так повреждённый файл превратился в пустой. Безобидна только `os.ErrNotExist`, всё остальное уходит наверх, к тому, кто вызвал.
+
+**В работе:** так сохраняют редакторы, базы данных и менеджеры пакетов. Если файл читают, пока вы пишете, другого пути нет.
+'''
+hints = [
+  "Различайте случаи: `errors.Is(err, os.ErrNotExist)` это первый день, любую другую ошибку верните через `fmt.Errorf(\"…: %w\", err)`.",
+  "Создайте новый файл через `os.CreateTemp(filepath.Dir(path), \"ledger-*\")`, запишите, закройте, потом `os.Rename(file.Name(), path)`.",
+  "Если по дороге что-то не вышло, новый файл должен исчезнуть: `defer os.Remove(file.Name())` сразу после создания.",
+]
+checks = [
+  ["Первый день и все остальные", "Без файла `Load` возвращает пустой словарь, в который можно писать, и никакой ошибки. Сохранённое читается снова."],
+  ["Ничего не замалчивается", "Половина файла, путь, который нельзя прочесть, папка, которой нет: каждое даёт ошибку, а с `%w` до причины можно добраться."],
+  ["Новый встаёт на место одним шагом", "Старый файл нельзя переписывать. Пишите рядом и переименуйте. Другой файл в папке остаться не должен."],
+]
+
+[translation.uk]
+title = "Книга боргів, що переживе ніч"
+question = '''
+Уночі згасло світло, саме коли зберігали книгу боргів. Зранку файл був обірваний на середині, програма прочитала його як порожній, промовчала і зберегла. Усі борги забуто.
+
+Виправте `/opt/course/{{dir}}/ledger.go`:
+
+1. `Load(path) (map[string]int, error)`. Якщо файлу немає, книга порожня, і це не помилка. Пошкоджений або нечитабельний файл дає помилку, а причина загорнута всередину.
+2. `Save(path, debts) error` ніколи не пише в старий файл. Вона пише новий поруч і одним кроком ставить його на місце старого. Більше нічого в теці лишитися не повинно.
+'''
+notes = [
+  "Не помилка лише файл, якого ще немає. Новий пишеться поруч зі старим і стає на його місце одним кроком.",
+]
+explanation = '''
+`os.WriteFile` спершу спорожнює файл, потім пише. Хто висмикне вилку між цим, матиме половину файлу. А `os.Rename` у межах одного диска це один крок: хто відкриє шлях, знайде старий файл або новий, але не щось середнє. Тому новий має лежати в тій самій теці, на інший диск перейменувати не можна.
+
+`file.Sync` чекає, доки дані справді опиняться на диску. Без нього ім’я могло б стати новим, а вміст бути ще в дорозі. `Close` теж може не вдатися, скажімо на повному диску, тому його помилка важлива.
+
+Найгіршим тут було не згасле світло, а `_`. Програма бачила помилку й викинула її, і так пошкоджений файл став порожнім. Безневинна лише `os.ErrNotExist`, усе інше йде нагору, до того, хто викликав.
+
+**У роботі:** так зберігають редактори, бази даних і менеджери пакетів. Якщо файл читають, поки ви пишете, іншого шляху немає.
+'''
+hints = [
+  "Розрізняйте випадки: `errors.Is(err, os.ErrNotExist)` це перший день, будь-яку іншу помилку поверніть через `fmt.Errorf(\"…: %w\", err)`.",
+  "Створіть новий файл через `os.CreateTemp(filepath.Dir(path), \"ledger-*\")`, запишіть, закрийте, потім `os.Rename(file.Name(), path)`.",
+  "Якщо дорогою щось не вийшло, новий файл має зникнути: `defer os.Remove(file.Name())` одразу після створення.",
+]
+checks = [
+  ["Перший день і всі інші", "Без файлу `Load` повертає порожній словник, у який можна писати, і жодної помилки. Збережене читається знову."],
+  ["Нічого не замовчується", "Половина файлу, шлях, який не можна прочитати, тека, якої немає: кожне дає помилку, а з `%w` до причини можна дістатися."],
+  ["Новий стає на місце одним кроком", "Старий файл не можна переписувати. Пишіть поруч і перейменуйте. Інший файл у теці лишитися не повинен."],
+]

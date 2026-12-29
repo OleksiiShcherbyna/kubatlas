@@ -640,6 +640,38 @@ Bob 25
 Cid 40
 '''
 
+[[lesson.part]]
+en = """
+To sort by something else than the value itself, there is `slices.SortFunc`. It is given a function that compares two of them: a negative number means `a` comes first, a positive one `b`, and 0 that both are equal.
+
+`cmp.Compare` returns such a number, `cmp.Or` takes the first that is not 0. So a second rule is there for those that are equal by the first."""
+uk = """
+Щоб сортувати не за самим значенням, є `slices.SortFunc`. Їй дають функцію, яка порівнює два елементи: від’ємне число означає, що першим іде `a`, додатне, що `b`, а 0, що вони рівні.
+
+Таке число повертає `cmp.Compare`, а `cmp.Or` бере перше, що не 0. Так для рівних за першим правилом є друге."""
+ru = """
+Чтобы сортировать не по самому значению, есть `slices.SortFunc`. Ей дают функцию, которая сравнивает два элемента: отрицательное число значит, что первым идёт `a`, положительное, что `b`, а 0, что они равны.
+
+Такое число возвращает `cmp.Compare`, а `cmp.Or` берёт первое, которое не 0. Так для равных по первому правилу есть второе."""
+code = '''
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+func main() {
+	words := []string{"plum", "fig", "banana", "kiwi"}
+	slices.SortFunc(words, func(a, b string) int {
+		return cmp.Or(len(a)-len(b), cmp.Compare(a, b))
+	})
+	fmt.Println(words)
+}
+'''
+prints = "[fig kiwi plum banana]"
+
 [[lesson]]
 id = "go-strings"
 domain = "basics"

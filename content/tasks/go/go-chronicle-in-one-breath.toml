@@ -1,0 +1,330 @@
+id = "go-chronicle-in-one-breath"
+title = "The chronicle in one breath"
+topics = ["go/tools/performance", "go/basics/strings"]
+level = "medium"
+minutes = 10
+needs = ["go"]
+question = '''
+The chronicle of a village is ready at once, that of a city takes minutes. With ten times the news it needs a hundred times as long. The code is in `/opt/course/{{dir}}/chronicle.go`, and beside it lie two benchmarks.
+
+1. Look with `go test -bench=. -benchmem` where time and memory go.
+2. Make `Report` fast: 60 000 lines in less than a second.
+3. Make `First` fast: 200 000 different pieces of news in less than two seconds.
+
+What the two functions return stays exactly the same.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/chronicle\n\ngo 1.26\n' > go.mod
+cat > chronicle.go <<'F'
+// Package chronicle puts the news of a year together.
+package chronicle
+
+import "fmt"
+
+// Report returns one numbered line for each piece of news.
+func Report(news []string) string {
+	report := ""
+	for i, line := range news {
+		report += fmt.Sprintf("%d. %s\n", i+1, line)
+	}
+	return report
+}
+
+// First returns every piece of news once, in the order of its first time.
+func First(news []string) []string {
+	var once []string
+	for _, line := range news {
+		known := false
+		for _, old := range once {
+			if old == line {
+				known = true
+			}
+		}
+		if !known {
+			once = append(once, line)
+		}
+	}
+	return once
+}
+F
+cat > chronicle_test.go <<'F'
+package chronicle
+
+import (
+	"fmt"
+	"testing"
+)
+
+func year(n int) []string {
+	news := make([]string, n)
+	for i := range news {
+		news[i] = fmt.Sprint("something happened, number ", i)
+	}
+	return news
+}
+
+func BenchmarkReport(b *testing.B) {
+	news := year(5000)
+	for b.Loop() {
+		Report(news)
+	}
+}
+
+func BenchmarkFirst(b *testing.B) {
+	news := year(5000)
+	for b.Loop() {
+		First(news)
+	}
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Measure first, so that there is something to compare with.
+go test -bench=. -benchmem
+
+# One Builder for the whole text, and a map that knows at once what was there.
+cat > chronicle.go <<'F'
+// Package chronicle puts the news of a year together.
+package chronicle
+
+import (
+	"strconv"
+	"strings"
+)
+
+// Report returns one numbered line for each piece of news.
+func Report(news []string) string {
+	size := 0
+	for _, line := range news {
+		size += len(line) + len("12345. \n")
+	}
+	var out strings.Builder
+	out.Grow(size)
+	for i, line := range news {
+		out.WriteString(strconv.Itoa(i + 1))
+		out.WriteString(". ")
+		out.WriteString(line)
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+// First returns every piece of news once, in the order of its first time.
+func First(news []string) []string {
+	var once []string
+	seen := make(map[string]bool, len(news))
+	for _, line := range news {
+		if !seen[line] {
+			seen[line] = true
+			once = append(once, line)
+		}
+	}
+	return once
+}
+F
+go test -bench=. -benchmem
+'''
+explanation = '''
+Texts in Go never change. `report += line` therefore makes a new text every time and copies everything so far into it. With 5000 lines the first one is copied 5000 times. A `strings.Builder` keeps on writing into the same room, and only when that is full does it take one twice as large. With `Grow` it knows the size beforehand.
+
+`First` compared every line with all lines before it. That is n times n steps, the map makes n out of it. For ten lines nobody notices a difference, for 200 000 it is the difference between twenty billion comparisons and none that matters.
+
+Both cases have the same sign: ten times as much work and a hundred times as long. Then it is the way that is wrong, and no trick with single lines will help. `strconv.Itoa` instead of `Sprintf` is only the last bit on top.
+
+**In everyday work:** measure, change one thing, measure again. `go test -bench=. -cpuprofile cpu.out` and then `go tool pprof -top cpu.out` show in which function the time goes.
+'''
+hints = [
+  "`allocs/op` and `B/op` say a lot: for `Report` megabytes are copied for a text of a few hundred kilobytes.",
+  "In `Report` a `strings.Builder` takes the place of `+=`. `fmt.Fprintf(&out, \"%d. %s\\n\", i+1, line)` writes straight into it.",
+  "In `First` a `map[string]bool` answers whether a line was already there, without looking through all of them.",
+]
+
+[params]
+dir = { choice = ["chronicle", "archive", "gazette"] }
+
+[[check]]
+name = "The result is the same as before"
+points = 2
+why = "The same lines, the same numbers, the same order. Empty input stays empty, and a `%` in the news is just a character."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package chronicle
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestSame(t *testing.T) {
+	if got := Report([]string{"rain", "%d, sun"}); got != "1. rain\n2. %d, sun\n" {
+		t.Fatalf("%q", got)
+	}
+	if Report(nil) != "" || len(First(nil)) != 0 {
+		t.Fatal("nothing is nothing")
+	}
+	if got := First([]string{"b", "a", "b", "", ""}); !slices.Equal(got, []string{"b", "a", ""}) {
+		t.Fatalf("%q", got)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Report no longer copies everything"
+points = 3
+why = "60 000 lines have to be ready in under a second. As long as there is a `+=` on the whole text, they will not be."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package chronicle
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestReport(t *testing.T) {
+	news := make([]string, 60000)
+	for i := range news {
+		news[i] = strings.Repeat("x", 60)
+	}
+	start := time.Now()
+	if got := len(Report(news)); got != 60000*63+9+2*90+3*900+4*9000+5*50001 {
+		t.Fatal(got)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatal(took)
+	}
+	few := news[:1000]
+	if n := testing.AllocsPerRun(5, func() { Report(few) }); n > 1200 {
+		t.Fatal(n)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "First no longer looks through everything"
+points = 3
+why = "200 000 different lines in under two seconds: that needs a map instead of the inner loop."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package chronicle
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+func TestFirst(t *testing.T) {
+	news := make([]string, 200000)
+	for i := range news {
+		news[i] = fmt.Sprint("news number ", i)
+	}
+	start := time.Now()
+	if got := len(First(news)); got != len(news) {
+		t.Fatal(got)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatal(took)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package testing: benchmarks"
+url = "https://pkg.go.dev/testing#hdr-Benchmarks"
+
+[[doc]]
+label = "Profiling Go programs"
+url = "https://go.dev/blog/pprof"
+
+[translation.ru]
+title = "Летопись на одном дыхании"
+question = '''
+Летопись деревни готова сразу, а летопись города занимает минуты. Новостей в десять раз больше, а времени уходит в сто раз больше. Код лежит в `/opt/course/{{dir}}/chronicle.go`, рядом два замера.
+
+1. Посмотрите через `go test -bench=. -benchmem`, куда уходят время и память.
+2. Ускорьте `Report`: 60 000 строк меньше чем за секунду.
+3. Ускорьте `First`: 200 000 разных новостей меньше чем за две секунды.
+
+Возвращать обе функции должны ровно то же, что и раньше.
+'''
+notes = [
+  "Сначала замер, чтобы было с чем сравнить.",
+  "Один Builder на весь текст и словарь, который сразу знает, что уже было.",
+]
+explanation = '''
+Тексты в Go не меняются. Поэтому `report += line` каждый раз создаёт новый текст и копирует в него всё прежнее. При 5000 строк первая копируется 5000 раз. `strings.Builder` продолжает писать в то же место, и только когда оно кончится, берёт вдвое большее. С `Grow` он знает размер заранее.
+
+`First` сравнивал каждую строку со всеми прежними. Это n на n шагов, а словарь делает из них n. На десяти строках разницы никто не заметит, а на 200 000 это разница между двадцатью миллиардами сравнений и почти ничем.
+
+У обоих случаев один признак: работы в десять раз больше, а времени в сто. Тогда неверен сам способ, и уловки в отдельных строках не помогут. `strconv.Itoa` вместо `Sprintf` это только последняя мелочь сверху.
+
+**В работе:** измерьте, измените что-то одно, измерьте снова. `go test -bench=. -cpuprofile cpu.out`, а затем `go tool pprof -top cpu.out` покажут, в какой функции уходит время.
+'''
+hints = [
+  "Много говорят `allocs/op` и `B/op`: ради текста в пару сотен килобайт `Report` копирует мегабайты.",
+  "В `Report` вместо `+=` встаёт `strings.Builder`. `fmt.Fprintf(&out, \"%d. %s\\n\", i+1, line)` пишет прямо в него.",
+  "В `First` словарь `map[string]bool` отвечает, была ли уже такая строка, и не нужно просматривать все.",
+]
+checks = [
+  ["Результат тот же, что и раньше", "Те же строки, те же номера, тот же порядок. Пустое остаётся пустым, а `%` в новости это просто знак."],
+  ["Report больше не копирует всё", "60 000 строк должны быть готовы меньше чем за секунду. Пока ко всему тексту прибавляют через `+=`, этого не будет."],
+  ["First больше не просматривает всё", "200 000 разных строк меньше чем за две секунды: для этого нужен словарь вместо внутреннего цикла."],
+]
+
+[translation.uk]
+title = "Літопис на одному подиху"
+question = '''
+Літопис села готовий одразу, а літопис міста забирає хвилини. Новин удесятеро більше, а часу йде в сто разів більше. Код лежить у `/opt/course/{{dir}}/chronicle.go`, поруч два заміри.
+
+1. Подивіться через `go test -bench=. -benchmem`, куди йдуть час і пам’ять.
+2. Пришвидшіть `Report`: 60 000 рядків менш ніж за секунду.
+3. Пришвидшіть `First`: 200 000 різних новин менш ніж за дві секунди.
+
+Повертати обидві функції мають рівно те саме, що й раніше.
+'''
+notes = [
+  "Спершу замір, щоб було з чим порівняти.",
+  "Один Builder на весь текст і словник, який одразу знає, що вже було.",
+]
+explanation = '''
+Тексти в Go не змінюються. Тому `report += line` щоразу створює новий текст і копіює в нього все попереднє. За 5000 рядків перший копіюється 5000 разів. `strings.Builder` пише далі в те саме місце, і лише коли воно скінчиться, бере вдвічі більше. З `Grow` він знає розмір заздалегідь.
+
+`First` порівнював кожен рядок з усіма попередніми. Це n на n кроків, а словник робить із них n. На десяти рядках різниці ніхто не помітить, а на 200 000 це різниця між двадцятьма мільярдами порівнянь і майже нічим.
+
+В обох випадків одна ознака: роботи вдесятеро більше, а часу в сто разів. Тоді хибний сам спосіб, і хитрощі в окремих рядках не допоможуть. `strconv.Itoa` замість `Sprintf` це лише остання дрібниця зверху.
+
+**У роботі:** виміряйте, змініть щось одне, виміряйте знову. `go test -bench=. -cpuprofile cpu.out`, а потім `go tool pprof -top cpu.out` покажуть, у якій функції йде час.
+'''
+hints = [
+  "Багато кажуть `allocs/op` і `B/op`: заради тексту в кількасот кілобайтів `Report` копіює мегабайти.",
+  "У `Report` замість `+=` стає `strings.Builder`. `fmt.Fprintf(&out, \"%d. %s\\n\", i+1, line)` пише просто в нього.",
+  "У `First` словник `map[string]bool` відповідає, чи вже був такий рядок, і не треба переглядати всі.",
+]
+checks = [
+  ["Результат той самий, що й раніше", "Ті самі рядки, ті самі номери, той самий порядок. Порожнє лишається порожнім, а `%` у новині це просто знак."],
+  ["Report більше не копіює все", "60 000 рядків мають бути готові менш ніж за секунду. Поки до всього тексту додають через `+=`, цього не буде."],
+  ["First більше не переглядає все", "200 000 різних рядків менш ніж за дві секунди: для цього потрібен словник замість внутрішнього циклу."],
+]
