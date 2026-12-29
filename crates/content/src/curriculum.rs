@@ -55,6 +55,12 @@ pub struct Subject {
     /// Where its hands-on tasks are done.
     #[serde(default)]
     pub lab: Place,
+    /// What stands above its exams, by language code, where it has several.
+    #[serde(default)]
+    pub translation: BTreeMap<String, String>,
+    /// What it is about, by language code, where it is a course of its own.
+    #[serde(default)]
+    pub about: BTreeMap<String, String>,
 }
 
 /// What the hands-on tasks of a subject need.

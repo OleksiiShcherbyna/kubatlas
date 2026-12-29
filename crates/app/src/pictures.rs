@@ -461,6 +461,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("language"));
         drop(app.update(Message::Courses));
         page(&mut app, &name("courses"));
+        sizes(&mut app, &name("courses"));
         drop(app.update(Message::Courses));
         app.curriculum = kubatlas_content::Curriculum::official();
         app.exam = "kcna".into();
@@ -626,6 +627,8 @@ pub fn with_a_language(app: &mut App) {
         id: "rust".into(),
         name: "Rust".into(),
         lab: Place::Nothing,
+        translation: Default::default(),
+        about: Default::default(),
     });
     let mut exam = app.curriculum.exam("kcna").expect("an exam").clone();
     exam.id = "rust-basics".into();
@@ -641,9 +644,9 @@ pub fn with_a_language(app: &mut App) {
 fn another_subject_has_its_own_exams() {
     let mut app = fresh();
     drop(app.update(Message::Courses));
-    assert!(!found(&app, "Rust"));
+    assert!(!found(&app, "Basics"));
     with_a_language(&mut app);
-    assert!(found(&app, "Rust") && found(&app, "Cluster"));
+    assert!(found(&app, "The first steps in Rust") && found(&app, "Cluster"));
     let go = click(&app, "Basics");
     drop(app.update(go));
     assert_eq!(app.exam, "rust-basics");

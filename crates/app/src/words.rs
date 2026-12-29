@@ -117,6 +117,7 @@ words! {
     books: "Documentation", "Документація", "Документация";
     books_why: "Only these pages are allowed at the exam. They open in your browser.", "На іспиті дозволено лише ці сторінки. Вони відкриються у вашому браузері.", "На экзамене разрешены только эти страницы. Они откроются в вашем браузере.";
     exam_host: "Solve it on", "Розв’язуйте на", "Решайте на";
+    tools: "Tools and languages", "Інструменти й мови", "Инструменты и языки";
     courses: "All courses", "Усі курси", "Все курсы";
     program: "Program", "Програма", "Программа";
     key_names: "Keys", "Клавіші", "Клавиши";

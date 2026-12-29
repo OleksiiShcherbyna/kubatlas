@@ -5,8 +5,9 @@
 <h1 align="center">Kubatlas</h1>
 
 <p align="center">
-  <b>Learn Kubernetes for the exam by repairing a real cluster on your own computer.</b><br>
-  CKA · CKAD · CKS · CKNE · KCNA · KCSA · and Docker and Go
+  <b>Learn Kubernetes, Docker and Go by doing, on a real Linux machine inside your computer.</b><br>
+  Exams: CKA · CKAD · CKS · CKNE · KCNA · KCSA<br>
+  Courses from the first line on: Docker · Go
 </p>
 
 <p align="center">
@@ -17,12 +18,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/scenes/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
+  <img src="docs/atlas/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
 </p>
 
 <p align="center">
-  <b>151 practical tasks</b> on a live machine · <b>351 questions</b> · <b>practice exams</b> against the clock<br>
-  English, Ukrainian and Russian · light and dark · works without internet
+  <b>151 practical tasks</b> on a live machine · <b>351 questions</b> · <b>37 lessons</b> with code · <b>practice exams</b> against the clock<br>
+  English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
 ## Install
@@ -47,9 +48,11 @@ curl.exe -fsSLo "$env:TEMP\kubatlas-get.exe" https://github.com/Pitchfork-us/kub
 f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/kubatlas/releases/latest/download/kubatlas-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
-It fetches the program and everything its cluster needs, about 1 GB. After that no internet is needed. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
+It fetches the program and everything its cluster needs, about 1 GB. After that Kubernetes needs no internet; Docker and Go are fetched once, with the first task about them. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
 
 No `curl`? A fresh Ubuntu may lack it: `sudo apt install curl`.
+
+> The line above installs version 0.1.0. The Go course, the lessons, the practical Docker tasks, the CKNE and the new look are newer than that: until the next version is out, [build it yourself](#build-it-yourself) to have them.
 
 **Nothing else to prepare.** The cluster runs in [Multipass](https://canonical.com/multipass), a free program from Canonical. If you do not have it, Kubatlas downloads its installer, checks it and opens it when you start your first task. Your system asks for the password once, and the rest happens by itself.
 
@@ -65,7 +68,7 @@ No `curl`? A fresh Ubuntu may lack it: `sudo apt install curl`.
 | Windows | Windows 10 and 11, 64 bit | Every edition, Home included. Multipass uses the virtualization built into Windows, which may have to be switched on, with a restart. The program is not signed by a paid certificate, so Smart App Control, where it is on, can refuse it. |
 | Linux | x86_64: Ubuntu 22.04, Debian 12, Fedora and newer | Multipass comes as a snap. Ubuntu has that on board, elsewhere [install snapd](https://snapcraft.io/docs/installing-snapd) first. |
 
-**Something is missing? It works all the same.** Where the graphics card or its driver does not play along, the processor draws the window. Without WebView2 on Windows, and always on Linux, the videos open in your browser. Without Multipass, without virtualization or without internet the questions, the final tests and the commands against the clock are all there. If the file with your progress is ever damaged, it is kept beside and a new one begins. And where something cannot go on, Kubatlas says what is missing and what to do.
+**Something is missing? It works all the same.** Where the graphics card or its driver does not play along, the processor draws the window. Without WebView2 on Windows, and always on Linux, the videos open in your browser. Without Multipass, without virtualization or without internet the lessons, the questions, the final tests and the commands to train are all there. If the file with your progress is ever damaged, it is kept beside and a new one begins. And where something cannot go on, Kubatlas says what is missing and what to do.
 
 Virtualization must be switched on in the firmware, as it is on nearly every computer. A virtual machine is no good place for the cluster: it would be one inside another.
 
@@ -78,7 +81,7 @@ Virtualization must be switched on in the firmware, as it is on nearly every com
 | Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
 <p align="center">
-  <img src="docs/scenes/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/atlas/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
 </p>
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
@@ -93,8 +96,8 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/scenes/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
-<td width="50%"><img src="docs/scenes/commands.png" alt="A command to type from memory, and all commands as keys below"></td>
+<td width="50%"><img src="docs/atlas/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
+<td width="50%"><img src="docs/atlas/commands.png" alt="A command to type from memory, and all commands as keys below"></td>
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
@@ -109,11 +112,11 @@ Every course has a picture of what it is about, and every task is a piece of it.
 Every solved task brings points, one for each minute it is worth, and they carry you from newcomer to helmsman, which is what the Greek word Kubernetes means. Docker and Go have ranks of their own, from loader to head of the port and from beginner to gopher. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns an award: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/scenes/solved.png" width="940" alt="A solved task: a new rank and a new award">
+  <img src="docs/atlas/solved.png" width="940" alt="A solved task: a new rank and a new award">
 </p>
 
 <p align="center">
-  <img src="docs/scenes/progress.png" width="940" alt="The journal with rank, points and awards, and how all exams stand">
+  <img src="docs/atlas/progress.png" width="940" alt="The journal with rank, points and awards, and how all exams stand">
 </p>
 
 ## The practice exam is an exam
@@ -124,8 +127,8 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 
 <table>
 <tr>
-<td width="50%"><img src="docs/scenes/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
-<td width="50%"><img src="docs/scenes/score.png" alt="The score of a practice exam"></td>
+<td width="50%"><img src="docs/atlas/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
+<td width="50%"><img src="docs/atlas/score.png" alt="The score of a practice exam"></td>
 </tr>
 <tr>
 <td valign="top"><b>During the exam</b><br>Time, numbers, the host of the task, a flag for later. Nothing else.</td>
@@ -137,8 +140,8 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 
 <table>
 <tr>
-<td width="50%"><img src="docs/scenes/solution.png" alt="A solution in steps, with coloured code"></td>
-<td width="50%"><img src="docs/scenes/question.png" alt="A question with its explanation"></td>
+<td width="50%"><img src="docs/atlas/solution.png" alt="A solution in steps, with coloured code"></td>
+<td width="50%"><img src="docs/atlas/question.png" alt="A question with its explanation"></td>
 </tr>
 <tr>
 <td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal.</td>
@@ -152,8 +155,8 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 
 <table>
 <tr>
-<td width="50%"><img src="docs/scenes/lesson.png" alt="A lesson about the Dockerfile: words, the file and what it prints"></td>
-<td width="50%"><img src="docs/scenes/beside.png" alt="The lesson beside the task that needs it"></td>
+<td width="50%"><img src="docs/atlas/lesson.png" alt="A lesson about the Dockerfile: words, the file and what it prints"></td>
+<td width="50%"><img src="docs/atlas/beside.png" alt="The lesson beside the task that needs it"></td>
 </tr>
 <tr>
 <td valign="top"><b>Lessons from the first line on</b><br>24 for Go and 13 for Docker. Every example is a whole program with what it prints, and every build runs them all to see that this is true.</td>
@@ -161,18 +164,18 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 </tr>
 </table>
 
-## Docker as well
+## Docker
 
 <p align="center">
-  <img src="docs/scenes/docker.png" width="940" alt="The Docker course: a ship with its containers, practice first">
+  <img src="docs/atlas/docker.png" width="940" alt="The Docker course: a ship with its containers, practice first">
 </p>
 
 A course of its own with its own picture: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, a test at the end, and 15 practical tasks with a real Docker. They come first in every topic: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
 
-## And Go
+## Go
 
 <p align="center">
-  <img src="docs/scenes/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
+  <img src="docs/atlas/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
 From the first `go mod init` to a small web service: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 10 practical tasks and 24 questions for Go 1.27. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
@@ -184,6 +187,8 @@ From the first `go mod init` to a small web service: basics, types and interface
 | Practical tasks | 71 | 57 | 54 | 28 | | | 15 | 10 |
 | Questions | some | some | some | | 148 | 143 | 36 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test |
+| Lessons with code | | | | | | | 13 | 24 |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Many tasks count for more than one exam: there are 151 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 151 on a live machine: the checks must fail before the solution and pass after it.
@@ -198,8 +203,8 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 
 <table>
 <tr>
-<td width="50%"><img src="docs/scenes/cluster.png" alt="The cluster is being created"></td>
-<td width="50%"><img src="docs/scenes/languages.png" alt="A task in Ukrainian"></td>
+<td width="50%"><img src="docs/atlas/cluster.png" alt="The cluster is being created"></td>
+<td width="50%"><img src="docs/atlas/languages.png" alt="A task in Ukrainian"></td>
 </tr>
 <tr>
 <td valign="top"><b>Made while you watch</b><br>A few minutes, once.</td>
@@ -268,13 +273,14 @@ The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).
 
 A task is one TOML file. [Look at one](content/tasks/cka/cka-quiet-storefront.toml), change it, and run `kubatlas lint`, then `kubatlas verify` with its name. A good first step: correct a translation.
 
-Kubernetes was the first subject, Docker and Go came after it, and there is room for more. In [curriculum.toml](content/curriculum.toml) a subject is three lines, and an exam or a course names the subject it belongs to:
+Kubernetes was the first subject, Docker and Go came after it, and there is room for more. In [curriculum.toml](content/curriculum.toml) a subject is a few lines, and an exam or a course names the subject it belongs to:
 
 ```toml
 [[subject]]
 id = "rust"
 name = "Rust"
 lab = "nothing"      # or "cluster"
+about = { en = "The language, step by step", uk = "Мова, крок за кроком", ru = "Язык, шаг за шагом" }
 ```
 
 Its courses then stand in the list at the upper left beside the others, each with a picture, topics, questions, a timed exam and repetition. What is good to know before the exam goes into [content/tips](content/tips), in three languages. Nothing in the program has to change for that as long as the subject has questions, or tasks that run in the cluster. Tasks that need another tool in the machine have it fetched there, as [Go](crates/lab/src/go.rs) is.

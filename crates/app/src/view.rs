@@ -792,57 +792,90 @@ impl App {
 
     /// Everything that can be learned, under its button: how much of it is solved, and its lines.
     fn course_list(&self) -> View<'_> {
-        let c = self.colors();
-        let mut list = column![].spacing(GAP);
-        for subject in &self.curriculum.subjects {
-            let mut names = self.curriculum.exams_of(&subject.id).map(|e| &e.short);
-            // A course that is called like its subject needs no heading above it.
-            let named = !names.all(|name| *name == subject.name);
-            let head =
-                named.then(|| container(small(&subject.name, c.faint)).padding(padding::left(GAP)));
-            let mut exams = column![].push(head).spacing(2);
-            for exam in self.curriculum.exams_of(&subject.id) {
-                let here = exam.id == self.exam;
-                let (all, solved) = self.standing(&exam.id);
-                let look = if here { Look::Picked } else { Look::Quiet };
-                let full = if exam.name == exam.short {
-                    ""
-                } else {
-                    &exam.name
-                };
-                let line = row![
-                    column![
-                        row![
-                            strong(&exam.short, BODY).color(c.text).width(Fill),
-                            small(format!("{solved} / {all}"), c.soft)
-                        ]
-                        .align_y(Center),
-                    ]
-                    .push((!full.is_empty()).then(|| small(full, c.soft)))
-                    .push(self.stripes(exam))
-                    .spacing(TIGHT)
-                ];
-                let go = if self.page == Page::ExamIntro {
-                    Message::ExamFor(exam.id.clone())
-                } else {
-                    Message::Exam(exam.id.clone())
-                };
-                exams = exams.push(
-                    smooth::press(c, look, line)
-                        .padding([NEAR, GAP])
-                        .width(Fill)
-                        .on_press(go),
-                );
-            }
-            list = list.push(exams);
+        let (c, w) = (self.colors(), self.words());
+        let code = self.language.code();
+        // A subject with several exams has its name above them. All others stand together.
+        let all = &self.curriculum.exams;
+        let exams = |id: &str| all.iter().filter(|e| e.subject == id).collect::<Vec<_>>();
+        let (many, single): (Vec<_>, Vec<_>) = self
+            .curriculum
+            .subjects
+            .iter()
+            .partition(|s| exams(&s.id).len() > 1);
+        let mut groups: Vec<(&str, Vec<&Exam>)> = Vec::new();
+        for subject in many {
+            let name = subject.translation.get(code).unwrap_or(&subject.name);
+            groups.push((name, exams(&subject.id)));
         }
+        let others: Vec<_> = single.iter().flat_map(|s| exams(&s.id)).collect();
+        if !others.is_empty() {
+            groups.push((w.tools, others));
+        }
+        let mut list = column![].spacing(ROOM);
+        for (name, exams) in groups {
+            let head = container(strong(name, theme::LABEL).color(c.text));
+            let mut lines = column![
+                head.padding(padding::left(GAP)),
+                container(rule(c)).padding(padding::horizontal(GAP)),
+            ]
+            .spacing(NEAR);
+            for pair in exams.chunks(2) {
+                let mut line = row![].spacing(NEAR);
+                for exam in pair {
+                    line = line.push(self.course_entry(exam));
+                }
+                if pair.len() == 1 {
+                    line = line.push(space().width(Fill));
+                }
+                lines = lines.push(line);
+            }
+            list = list.push(lines);
+        }
+        let list = container(list).padding(padding::vertical(NEAR));
         let list = scrollable(list).direction(narrow()).style(theme::scroll(c));
         let card = container(list)
             .padding(NEAR)
-            .width(360)
+            .width(740)
             .max_height(760)
             .style(theme::afloat(c));
         self.beside(card, Message::Courses, true)
+    }
+
+    /// One course in the list: its name, what it is, and how far one has come.
+    fn course_entry<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+        let c = self.colors();
+        let look = if exam.id == self.exam {
+            Look::Picked
+        } else {
+            Look::Quiet
+        };
+        let subject = self.curriculum.subjects.iter();
+        let about = subject.filter(|s| s.id == exam.subject);
+        let about = about
+            .filter_map(|s| s.about.get(self.language.code()))
+            .next()
+            .unwrap_or(&exam.name);
+        let (all, solved) = self.standing(&exam.id);
+        let line = column![
+            row![
+                strong(&exam.short, BODY).color(c.text).width(Fill),
+                small(format!("{solved} / {all}"), c.soft)
+            ]
+            .align_y(Center),
+            one_line(about.clone(), c.soft),
+            self.stripes(exam)
+        ]
+        .spacing(TIGHT);
+        let go = if self.page == Page::ExamIntro {
+            Message::ExamFor(exam.id.clone())
+        } else {
+            Message::Exam(exam.id.clone())
+        };
+        smooth::press(c, look, line)
+            .padding([GAP - 2.0, GAP])
+            .width(Fill)
+            .on_press(go)
+            .into()
     }
 
     /// The topics of an exam as short lines beside each other, each built as far as it is solved.

@@ -1,5 +1,5 @@
 //! Pictures of the pages for the README: a window with round corners and a soft shadow, and behind
-//! it the lines of a map. The picture itself has round corners too.
+//! it the relief of a map. The picture itself has round corners too.
 
 use std::path::Path;
 
@@ -23,29 +23,44 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// A quiet comb behind the window. `place` moves it a little, so that no two pictures are alike.
-fn ground(width: u32, height: u32, place: f32) -> RgbaImage {
-    const BACK: Rgb = [205.0, 217.0, 226.0];
-    const EDGE: Rgb = [226.0, 234.0, 239.0];
-    const CELL: f32 = 104.0;
+/// The papers the ground is cut from, the lowest first. A picture takes one of these sets.
+const PAPERS: [[Rgb; 2]; 5] = [
+    [[158.0, 187.0, 208.0], [226.0, 235.0, 240.0]],
+    [[164.0, 196.0, 178.0], [228.0, 238.0, 230.0]],
+    [[222.0, 190.0, 158.0], [247.0, 236.0, 222.0]],
+    [[211.0, 174.0, 186.0], [244.0, 230.0, 233.0]],
+    [[184.0, 178.0, 212.0], [235.0, 232.0, 243.0]],
+];
+/// How many sheets lie on each other.
+const SHEETS: f32 = 7.0;
+
+/// The relief of a map, cut out of paper: sheets of one colour on each other, each with a small
+/// shadow. `place` says which piece of the land is seen.
+fn ground(width: u32, height: u32, place: f32, papers: [Rgb; 2]) -> RgbaImage {
+    // Hills that never repeat within a picture.
+    let sheet = |x: f32, y: f32| {
+        let (u, v) = (x / 330.0 + place * 7.0, y / 330.0 + place * 3.0);
+        let bend = (u * 0.9 + 1.3 * (v * 0.8).sin()).sin();
+        let hill = (u * 0.7 + v * 0.5 + bend).sin()
+            + 0.6 * (v * 1.1 - u * 0.6 + 1.7 * bend).sin()
+            + 0.25 * (u * 2.3 + v * 1.9).sin();
+        // A little of the next one at the edge makes it smooth.
+        (hill / 3.7 + 0.5).clamp(0.0, 0.999) * SHEETS
+    };
     let (w, h) = (width as f32, height as f32);
-    let (wide, tall) = (1.0_f32, 3.0_f32.sqrt());
     RgbaImage::from_fn(width, height, |x, y| {
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        // In cells: the middle of the nearest one, out of two grids that lie in each other.
-        let (u, v) = (px / CELL + place * 3.0, py / CELL + place * 5.0);
-        let off = |su: f32, sv: f32| {
-            let part = |a: f32, step: f32| a.rem_euclid(step) - step / 2.0;
-            (part(u - su, wide).abs(), part(v - sv, tall).abs())
-        };
-        let (a, b) = (off(0.0, 0.0), off(wide / 2.0, tall / 2.0));
-        let (dx, dy) = if a.0.hypot(a.1) < b.0.hypot(b.1) {
-            a
-        } else {
-            b
-        };
-        let edge = (0.5 - dx.max(dx * 0.5 + dy * tall / 2.0)) * CELL;
-        let color = mix(BACK, EDGE, 3.0 - edge);
+        let mut color = [0.0; 3];
+        for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+            let here = sheet(px + dx, py + dy).floor();
+            let tone = mix(papers[0], papers[1], here / (SHEETS - 1.0));
+            // Light comes from above on the left: a higher sheet there throws a shadow.
+            let shade = (1..=7)
+                .filter(|n| sheet(px + dx - *n as f32, py + dy - 1.6 * *n as f32).floor() > here)
+                .count() as f32;
+            let tone = mix(tone, [70.0, 78.0, 92.0], shade / 7.0 * 0.2);
+            color = [0, 1, 2].map(|i| color[i] + tone[i] / 4.0);
+        }
         let [r, g, b] = color.map(|v| v.round() as u8);
         let shape = inside(px, py, w, h, OUTER);
         Rgba([r, g, b, (shape * 255.0).round() as u8])
@@ -113,8 +128,10 @@ pub fn make(from: &Path, to: &Path) -> Outcome {
     }
     // Every picture shows another part of the map.
     let name = to.file_stem().unwrap_or_default().to_string_lossy();
-    let place = name.bytes().map(u32::from).sum::<u32>() as f32 % 97.0 / 9.7;
-    let mut picture = ground(WIDTH, height + 2 * ROOM, place);
+    let sum = name.bytes().map(u32::from).sum::<u32>();
+    let place = sum as f32 % 97.0 / 9.7;
+    let papers = PAPERS[sum as usize % PAPERS.len()];
+    let mut picture = ground(WIDTH, height + 2 * ROOM, place, papers);
     // The shadow is soft, so a small one that is blurred and enlarged looks the same.
     let mut shadow = RgbaImage::new(picture.width() / 4, picture.height() / 4);
     let strength = if dark { 170.0 } else { 140.0 };

@@ -13,6 +13,9 @@ fn first_start() -> String {
     format!(
         "#cloud-config
 hostname: {NODE}
+# As at the exam. Without it the machine is told the one of the computer, and Ubuntu does not know
+# every old name, such as Europe/Kiev.
+timezone: Etc/UTC
 write_files:
   - path: {MARK}
     content: Made by Kubatlas for practice.

@@ -122,15 +122,116 @@ pub fn file(name: &str, code: &str) -> Vec<Vec<(Kind, String)>> {
     code.trim().lines().map(read).collect()
 }
 
-/// A command within a sentence, told apart. A name alone stays whole.
+/// What is a command when it stands in a sentence. Everything else with a space in it is a line of
+/// Go or YAML, or only what a program says.
+const KNOWN: [&str; 79] = [
+    "ADD",
+    "ARG",
+    "CMD",
+    "COPY",
+    "ENTRYPOINT",
+    "ENV",
+    "EXPOSE",
+    "FROM",
+    "LABEL",
+    "RUN",
+    "USER",
+    "WORKDIR",
+    "apparmor_parser",
+    "apt",
+    "base64",
+    "bom",
+    "cargo",
+    "cat",
+    "chmod",
+    "cilium",
+    "cilium-dbg",
+    "cosign",
+    "cp",
+    "crictl",
+    "curl",
+    "docker",
+    "echo",
+    "etcdctl",
+    "etcdutl",
+    "export",
+    "falco",
+    "go",
+    "gofmt",
+    "grep",
+    "grype",
+    "haproxy",
+    "head",
+    "helm",
+    "httpd",
+    "hubble",
+    "ip",
+    "journalctl",
+    "jq",
+    "k",
+    "k3s",
+    "kube-bench",
+    "kubeadm",
+    "kubectl",
+    "kubectl-convert",
+    "kubelet",
+    "ls",
+    "lsmod",
+    "lsof",
+    "mkdir",
+    "nano",
+    "netstat",
+    "npm",
+    "nslookup",
+    "openssl",
+    "ping",
+    "podman",
+    "sha256sum",
+    "sha512sum",
+    "sh",
+    "sleep",
+    "sort",
+    "ss",
+    "ssh",
+    "sshd",
+    "sudo",
+    "swapon",
+    "sysctl",
+    "systemctl",
+    "tail",
+    "tar",
+    "trivy",
+    "until",
+    "usermod",
+    "wget",
+];
+
+/// Code within a sentence, told apart. What is no command stays whole and in one colour.
 pub fn inline(code: &str) -> Vec<(Kind, String)> {
     let mut out = Vec::new();
-    // `restartPolicy: Always` is no command.
     let first = code.split_whitespace().next().unwrap_or_default();
-    if first.ends_with(':') {
+    let sets = first.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+    });
+    let loops = first == "for" && code.contains(" in ");
+    let flag = first.starts_with('-')
+        && first.trim_matches('-').len() == first.trim_start_matches('-').len();
+    let orders = code.contains(" -") && first.bytes().all(|b| b.is_ascii_lowercase());
+    // `restartPolicy: Always` is no command.
+    if first.ends_with(':') || code.starts_with("- ") {
         yaml(code, &mut out);
-    } else {
+    } else if KNOWN.contains(&first)
+        || sets
+        || loops
+        || flag
+        || orders
+        || first.starts_with(['/', '.']) && !first.starts_with(".verb")
+    {
         shell(code, &mut Inside::default(), &mut out);
+    } else if GO.contains(&first) || code.contains(":=") || code.contains("<-") {
+        go(code, &mut out);
+    } else {
+        out.push((Kind::Command, code.to_owned()));
     }
     out
 }
@@ -540,5 +641,22 @@ mod tests {
                 assert_eq!(again, whole(&code), "{}", task.id);
             }
         }
+    }
+
+    #[test]
+    fn what_a_program_says_is_no_command() {
+        for said in [
+            "Hello, Ada!",
+            "permission denied",
+            "0/3 nodes are available",
+            "box of tea 24",
+        ] {
+            assert_eq!(inline(said), [(Kind::Command, said.to_owned())]);
+        }
+        assert!(inline("go run . Ada").len() > 1);
+        assert!(inline("rollout undo --to-revision=2").len() > 1);
+        assert!(inline("GOOS=linux go build .").len() > 1);
+        assert_eq!(inline("func main() {")[0], (Kind::Word, "func".into()));
+        assert_eq!(inline("replicas: 3")[0], (Kind::Key, "replicas".into()));
     }
 }

@@ -88,14 +88,49 @@ metadata: {name: traefik}
 spec: {controllerName: traefik.io/gateway-controller}
 ";
 
-/// What the shell of the learner reads: `k` and completion, as at the exam.
-const PROFILE: &str = "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+/// What the shell of the learner reads: `k` and completion, as at the exam. Folders in which
+/// everybody may write are blue like all others; the settings of Ubuntu come after this file.
+const PROFILE: &str = r#"export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 alias k=kubectl
-if [ -n \"${BASH_VERSION:-}\" ] && [ -t 0 ]; then
+if [ -n "${BASH_VERSION:-}" ] && [ -t 0 ]; then
   . <(kubectl completion bash)
   complete -o default -F __start_kubectl k
+  PROMPT_COMMAND='export LS_COLORS="$LS_COLORS:ow=01;34:tw=01;34"; unset PROMPT_COMMAND'
 fi
-";
+"#;
+
+/// The editors know YAML and Go: the next line begins where the last one did, and the tab key gives
+/// two spaces where a tab would be a mistake.
+const EDITORS: &str = r##"sed -i '/^# kubatlas$/,$d' /etc/nanorc 2>/dev/null
+[ ! -d /usr/share/nano ] || cat >> /etc/nanorc <<'KUBATLAS_END'
+# kubatlas
+set autoindent
+set tabsize 4
+extendsyntax yaml tabgives "  "
+KUBATLAS_END
+mkdir -p /etc/vim
+cat > /etc/vim/vimrc.local <<'KUBATLAS_END'
+syntax on
+set autoindent
+autocmd FileType yaml setlocal expandtab tabstop=2 shiftwidth=2 softtabstop=2
+autocmd FileType go setlocal noexpandtab tabstop=4 shiftwidth=4
+KUBATLAS_END"##;
+
+/// `yq` stands on the machines of the exam. It is fetched beside everything else, and nobody waits
+/// for it: no task needs it, and without the internet it comes another time.
+const YQ: &str = r#"#!/bin/sh
+version=v4.55.1
+case $(uname -m) in
+  aarch64) file=yq_linux_arm64 sum=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9;;
+  x86_64) file=yq_linux_amd64 sum=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9;;
+  *) exit 0;;
+esac
+[ -x /usr/local/bin/yq ] && exit 0
+got=$(mktemp)
+curl -fsSL --retry 3 --max-time 200 -o "$got" "https://github.com/mikefarah/yq/releases/download/$version/$file" &&
+  echo "$sum  $got" | sha256sum -c --quiet && install -m 755 "$got" /usr/local/bin/yq
+rm -f "$got"
+"#;
 
 /// Kinds that belong to the cluster itself or cannot be deleted in a useful way.
 const KEEP_KINDS: [&str; 12] = [
@@ -403,6 +438,11 @@ impl<H: Host> Lab<H> {
                 "mkdir -p /opt/course".into(),
                 "chmod 777 /opt/course".into(),
                 write("/etc/profile.d/kubatlas.sh", PROFILE),
+                EDITORS.into(),
+                write("/usr/local/lib/kubatlas-yq", YQ),
+                "[ -x /usr/local/bin/yq ] || systemd-run --no-block --collect --quiet \
+                 sh /usr/local/lib/kubatlas-yq || true"
+                    .into(),
                 format!(
                     "grep -qxF {0} {bashrc} || echo {0} >> {bashrc}",
                     quote(line)

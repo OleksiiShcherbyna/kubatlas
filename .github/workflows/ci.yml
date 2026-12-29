@@ -82,6 +82,19 @@ jobs:
       - run: target/debug/kubatlas-cli verify ${{ matrix.tasks }} --here
       - if: matrix.tasks == 'cka-'
         run: target/debug/kubatlas-cli drills kubernetes --here
+      # What one meets in the terminal: the editors start without a complaint, and yq is there.
+      - if: matrix.tasks == 'cka-'
+        run: |
+          sudo apt-get install -y -q nano vim >/dev/null
+          target/debug/kubatlas-cli up --here
+          printf 'a:\n  b: 1\n' > x.yaml
+          TERM=xterm timeout 3 script -qc 'nano x.yaml' nano.log </dev/null >/dev/null || true
+          ! grep -ai 'error in\|mistake' nano.log
+          vim -es -u /etc/vim/vimrc x.yaml +'redir >> vim.log' +'set expandtab? shiftwidth?' +'redir END' +q
+          grep -q '  expandtab' vim.log; grep -q 'shiftwidth=2' vim.log
+          for i in $(seq 60); do [ -x /usr/local/bin/yq ] && break; sleep 1; done
+          yq .a.b x.yaml | grep -qx 1
+          bash -lic 'eval "$PROMPT_COMMAND"; echo "$LS_COLORS"' 2>/dev/null | grep -q 'ow=01;34'
       - if: matrix.tasks == 'docker-'
         run: target/debug/kubatlas-cli drills docker --here
       - if: matrix.tasks == 'docker-'
