@@ -47,6 +47,7 @@ pub enum Icon {
     Narrow,
     Calendar,
     Video,
+    Map,
 }
 
 impl Icon {
@@ -80,6 +81,7 @@ impl Icon {
             Self::Book => include_bytes!("../assets/icons/book-open.svg"),
             Self::List => include_bytes!("../assets/icons/list-checks.svg"),
             Self::Find => include_bytes!("../assets/icons/search.svg"),
+            Self::Map => include_bytes!("../assets/icons/network.svg"),
             Self::Widen => include_bytes!("../assets/icons/maximize-2.svg"),
             Self::Calendar => include_bytes!("../assets/icons/calendar-days.svg"),
             Self::Video => include_bytes!("../assets/icons/circle-play.svg"),
@@ -144,6 +146,7 @@ impl Icon {
             | Self::Narrow
             | Self::Calendar
             | Self::Video
+            | Self::Map
             | Self::Close => (0.0, (0.0, 0.0), 1.0 + away * 0.18),
             // These two stay calm: what they do is weighty enough.
             Self::Random | Self::Power | Self::Untouched => return REST,

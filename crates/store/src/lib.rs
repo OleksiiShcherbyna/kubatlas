@@ -172,6 +172,8 @@ pub struct Settings {
     pub welcomed: bool,
     /// What becomes of the cluster when the window is closed.
     pub closing: Closing,
+    /// The live map stands above the terminal.
+    pub map: bool,
 }
 
 impl Default for Settings {
@@ -187,6 +189,7 @@ impl Default for Settings {
             days: BTreeMap::new(),
             welcomed: false,
             closing: Closing::Ask,
+            map: true,
         }
     }
 }

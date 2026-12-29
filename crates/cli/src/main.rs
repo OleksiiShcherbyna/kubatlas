@@ -18,6 +18,7 @@ Kubatlas: practice for the Kubernetes exams
   shell                       open a terminal in the lab
   check TASK [SEED]           check the solution
   solution TASK [SEED]        show how it is solved
+  look                        what is in the cluster, and where a way ends
   down                        switch the lab off
   remove --yes                delete the lab
 
@@ -340,6 +341,25 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
             let report = grade(&lab, &find(one, two)?, Duration::from_secs(20))?;
             print_report(&report);
             return Ok(report.passed());
+        }
+        "look" => {
+            for place in lab.look()?.places {
+                println!("{}", place.name);
+                for door in &place.doors {
+                    println!("  {} {} {:?}", door.kind, door.name, door.ways);
+                }
+                for service in &place.services {
+                    let leads = service.leads.iter().map(|i| place.groups[*i].name.as_str());
+                    let leads: Vec<_> = leads.collect();
+                    println!(
+                        "  Service {} -> {leads:?} {:?}",
+                        service.name, service.fault
+                    );
+                }
+                for g in &place.groups {
+                    println!("  {} {} {}/{}", g.kind, g.name, g.ready(), g.want);
+                }
+            }
         }
         "shell" => {
             let shell = lab.shell();

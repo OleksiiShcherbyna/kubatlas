@@ -17,6 +17,7 @@ mod live;
 mod logo;
 #[cfg(target_os = "macos")]
 mod mac;
+mod map;
 #[cfg(test)]
 mod pictures;
 mod player;

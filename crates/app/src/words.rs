@@ -113,6 +113,12 @@ words! {
     own_time: "your time", "ваш час", "ваше время";
     fold: "Hide", "Сховати", "Скрыть";
     cheer: "Onward", "Далі", "Вперёд";
+    map_show: "Show the live map of the cluster", "Показати живу карту кластера", "Показать живую карту кластера";
+    map_hide: "Hide the map", "Сховати карту", "Скрыть карту";
+    map_looking: "Looking around the cluster…", "Оглядаємо кластер…", "Осматриваем кластер…";
+    map_empty: "Nothing is here yet. What you create appears on this map.", "Тут ще нічого немає. Те, що ви створите, з’явиться на цій карті.", "Здесь ещё ничего нет. То, что вы создадите, появится на этой карте.";
+    map_blind: "Kubernetes does not answer. The map comes back as soon as it does.", "Kubernetes не відповідає. Карта повернеться, щойно він відповість.", "Kubernetes не отвечает. Карта вернётся, как только он ответит.";
+    way_ends: "Where the way ends", "Де обривається шлях", "Где обрывается путь";
     awards: "Awards, for all courses together", "Нагороди, за всі курси разом", "Награды, за все курсы вместе";
     journal: "Journal", "Журнал", "Журнал";
     up_next: "Next", "Далі", "Дальше";

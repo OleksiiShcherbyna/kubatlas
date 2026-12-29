@@ -86,9 +86,21 @@ Virtualization must be switched on in the firmware, as it is on nearly every com
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
 
+### You see what you build
+
+<p align="center">
+  <img src="docs/atlas/map.png" width="940" alt="The live map above the terminal: an Ingress, two Services and three Deployments with their pods, and a line that ends in a cross">
+</p>
+
+Above the terminal stands a live map of your cluster: what lets requests in, which Service they reach and which pods answer. A pod appears as you create it, turns yellow while it starts and red when it fails. Where a Service finds nobody, the line ends in a cross. Press anything on the map and the command that describes it is written into the terminal for you.
+
+After a check that failed, Kubatlas draws the place where the way ends and says why: *the Service looks for pods with `tier=frontend`, but the closest ones carry `tier=web`.*
+
+One key hides the map. In the practice exam it is not there, just as at the real one.
+
 Names and numbers change with every attempt, so you learn the idea and not the answer.
 
-Drag the line between task and terminal, or give the terminal the whole window. Everything goes from the keyboard too: with `Cmd` on a Mac and `Ctrl+Shift` elsewhere, `K` starts and checks, `I` gives a hint, `N` opens the next task and `E` widens the terminal. In the list the arrow keys choose a task and Enter opens it.
+Drag the line between task and terminal, or give the terminal the whole window. Everything goes from the keyboard too: with `Cmd` on a Mac and `Ctrl+Shift` elsewhere, `K` starts and checks, `I` gives a hint, `N` opens the next task, `E` widens the terminal and `G` shows or hides the map. In the list the arrow keys choose a task and Enter opens it.
 
 ## A course up to the day of the exam
 

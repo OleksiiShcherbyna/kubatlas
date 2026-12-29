@@ -82,6 +82,14 @@ jobs:
       - run: target/debug/kubatlas-cli verify ${{ matrix.tasks }} --here
       - if: matrix.tasks == 'cka-'
         run: target/debug/kubatlas-cli drills kubernetes --here
+      # The live map: what it says about a broken shop, and about a repaired one.
+      - if: matrix.tasks == 'cka-'
+        run: |
+          set -x
+          target/debug/kubatlas-cli start cka-quiet-storefront --here
+          target/debug/kubatlas-cli look --here | tee look.txt
+          grep 'wants: "tier=frontend", has: Some("tier=web")' look.txt
+          grep 'Deployment .* 2/2' look.txt
       # What one meets in the terminal: the editors start without a complaint, and yq is there.
       - if: matrix.tasks == 'cka-'
         run: |

@@ -56,13 +56,18 @@ pub fn small<'a>(words: impl fragment::IntoFragment<'a>, color: Color) -> iced::
 
 /// How wide these words are in one line.
 fn width_of(words: &str, size: f32) -> f32 {
+    width_in(words, size, theme::TEXT)
+}
+
+/// The same for any font.
+pub fn width_in(words: &str, size: f32, font: iced::Font) -> f32 {
     use iced::advanced::text::Paragraph as _;
     <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::Text {
         content: words,
         bounds: Size::INFINITE,
         size: size.into(),
         line_height: fragment::LineHeight::default(),
-        font: theme::TEXT,
+        font,
         align_x: iced::advanced::text::Alignment::Left,
         align_y: iced::alignment::Vertical::Top,
         shaping: fragment::Shaping::Advanced,
@@ -127,6 +132,11 @@ pub fn round<'a>(c: Colors, look: Look, which: Icon, message: Option<Message>) -
         .padding(10)
         .on_press(message)
         .into()
+}
+
+/// Where a way ends.
+pub fn icon_of_break<'a>(c: Colors) -> View<'a> {
+    icon(Icon::Wrong, c.signs[2].ink, 18.0)
 }
 
 /// A link: only its words, in the colour of the accent.
@@ -291,7 +301,7 @@ pub fn working<'a>(c: Colors) -> View<'a> {
     smooth::running(c.raised, c.hue.bar, 6.0).into()
 }
 
-fn narrow() -> scrollable::Direction {
+pub fn narrow() -> scrollable::Direction {
     scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(8).scroller_width(6))
 }
 

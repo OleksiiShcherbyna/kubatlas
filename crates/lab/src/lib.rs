@@ -10,6 +10,7 @@ mod host;
 mod local;
 mod multipass;
 mod run;
+mod sight;
 mod supply;
 
 use std::time::Duration;
@@ -18,6 +19,7 @@ pub use host::{Host, Shell, Step};
 pub use local::Local;
 pub use multipass::Multipass;
 pub use run::{Output, run};
+pub use sight::{Door, Fault, Group, Health, Place, Pod, Service, Sight, Way};
 pub use supply::Supply;
 
 /// The version of k3s the lab runs: the Kubernetes of the current exams.

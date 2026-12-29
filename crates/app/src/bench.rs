@@ -81,7 +81,7 @@ impl App {
         if let Some(clock) = self.task_clock(work) {
             head = head.push(clock);
         }
-        head = head.push(self.widen());
+        head = head.push(self.map_button()).push(self.widen());
         let taught = self.lessons_for(&work.task).next().is_some();
         let lesson = taught.then_some((Tab::Lesson, w.lesson));
         let others = [
@@ -154,6 +154,20 @@ impl App {
                 .interaction(Interaction::ResizingHorizontally)
         });
         stack![both].push(hand).into()
+    }
+
+    /// The button that shows the map of the cluster and hides it.
+    fn map_button(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let on = self.progress.settings.map;
+        let (look, name) = if on {
+            (Look::Picked, w.map_hide)
+        } else {
+            (Look::Quiet, w.map_show)
+        };
+        let button = round(c, look, Icon::Map, Some(Message::Map));
+        let side = iced::widget::tooltip::Position::Bottom;
+        self.may_look().then(|| explained(c, button, name, side))
     }
 
     /// The button that gives the terminal the whole page.
@@ -471,7 +485,8 @@ impl App {
             .spacing(GAP);
             list = list.push(smooth::rise(c.ground, 2, line));
         }
-        list.into()
+        let ends = (!checking).then(|| self.way_ends(work, report)).flatten();
+        list.push(ends).into()
     }
 
     fn actions<'a>(&'a self, work: &'a Work) -> View<'a> {
@@ -608,12 +623,20 @@ impl App {
                     )
                     .map(Message::Terminal)
             };
-            return container(inside)
+            let terminal = container(inside)
                 .padding(padding::all(ROOM).right(NEAR))
                 .width(Fill)
                 .height(Fill)
-                .style(theme::inlay(c, theme::TERMINAL))
-                .into();
+                .style(theme::inlay(c, theme::TERMINAL));
+            if !self.mapped() {
+                return terminal.into();
+            }
+            return column![
+                container(self.map()).height(Length::FillPortion(35)),
+                container(terminal).height(Length::FillPortion(65)),
+            ]
+            .spacing(NEAR)
+            .into();
         }
         let mut words = column![
             loud(w.lab, theme::TITLE),

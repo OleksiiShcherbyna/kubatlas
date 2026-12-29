@@ -481,6 +481,14 @@ pub struct App {
     pub grabbed: bool,
     /// The terminal has the whole page.
     pub wide: bool,
+    /// What is in the cluster, as far as the last look has shown.
+    pub sight: Option<kubatlas_lab::Sight>,
+    /// So many looks in a row brought nothing.
+    pub blind: u32,
+    looking: bool,
+    /// When it was looked last, and when something was new.
+    looked: Instant,
+    stirred: Instant,
     /// There is a new rank that has not been looked at.
     pub cheer: bool,
     pub settings_tab: usize,
@@ -579,6 +587,10 @@ pub enum Message {
     Split(f32),
     /// The terminal alone, or with the words again.
     Widen,
+    /// The live map: there or not, the time to look again, and what was seen.
+    Map,
+    Look,
+    Seen(Result<kubatlas_lab::Sight, String>),
     /// Tasks are to be put together, and the first of them opened.
     SetOut(Leg),
     /// The calendar is opened or closed, turned, and a day in it chosen.
@@ -773,7 +785,7 @@ fn shortcut(event: &iced::Event) -> Option<Message> {
         Modifiers::CTRL | Modifiers::SHIFT
     };
     let letter = key.to_latin(*physical_key)?.to_ascii_lowercase();
-    (*modifiers == wanted && "kine".contains(letter)).then_some(Message::Shortcut(letter))
+    (*modifiers == wanted && "kineg".contains(letter)).then_some(Message::Shortcut(letter))
 }
 
 /// What the keys do in the list of tasks. What is written in the field is not lost: it takes the
@@ -904,6 +916,11 @@ impl App {
             within: false,
             grabbed: false,
             wide: false,
+            sight: None,
+            blind: 0,
+            looking: false,
+            looked: Instant::now(),
+            stirred: Instant::now(),
             cheer: false,
             settings_tab: 0,
             course: None,
@@ -1048,6 +1065,19 @@ impl App {
         }
     }
 
+    /// Looks at the cluster on a thread of its own, one look at a time.
+    fn look(&mut self) -> Task<Message> {
+        if self.looking || !self.may_look() {
+            return Task::none();
+        }
+        self.looking = true;
+        let lab = Arc::clone(&self.lab);
+        on_thread(move |tell| {
+            let seen = lab.look().map_err(|e| e.to_string());
+            say(tell, Message::Seen(seen));
+        })
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = Vec::new();
         // Frames are asked for only while something moves.
@@ -1069,6 +1099,9 @@ impl App {
                 .is_some_and(|w| w.began.is_some() && w.took.is_none());
         if matches!(self.lab_state, LabState::Busy(_)) || working || self.drilling() {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
+        }
+        if self.mapped() {
+            all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Look));
         }
         if self.film.is_some() {
             all.push(iced::time::every(Duration::from_secs(20)).map(|_| Message::FilmKeep));
@@ -1270,6 +1303,36 @@ impl App {
                 self.progress.settings.split = (share * 100.0).round().clamp(28.0, 70.0) as u16;
             }
             Message::Widen => self.wide = !self.wide,
+            Message::Map => {
+                self.progress.settings.map = !self.progress.settings.map;
+                self.save();
+                if self.mapped() {
+                    self.stirred = Instant::now();
+                    return self.look();
+                }
+            }
+            Message::Look => {
+                // Where nothing happens a look now and then is enough.
+                let busy = self.stirred.elapsed() < Duration::from_secs(25);
+                let pause = Duration::from_secs(if busy { 2 } else { 6 });
+                if self.mapped() && self.looked.elapsed() >= pause {
+                    return self.look();
+                }
+            }
+            Message::Seen(seen) => {
+                self.looking = false;
+                self.looked = Instant::now();
+                match seen {
+                    Ok(sight) => {
+                        self.blind = 0;
+                        if self.sight.as_ref() != Some(&sight) {
+                            self.stirred = Instant::now();
+                            self.sight = Some(sight);
+                        }
+                    }
+                    Err(_) => self.blind += 1,
+                }
+            }
             Message::Cheered => self.cheer = false,
             Message::SetOut(leg) => return self.set_out(leg),
             Message::Calendar(open) => self.calendar = open.then(|| self.first_month()),
@@ -1574,6 +1637,9 @@ impl App {
     fn shortcut(&mut self, key: char) -> Task<Message> {
         if key == 'e' {
             return self.update(Message::Widen);
+        }
+        if key == 'g' && self.may_look() {
+            return self.update(Message::Map);
         }
         // In an exam there is nothing to check and no hint.
         let Some(work) = self.work.as_ref().filter(|_| self.page == Page::Task) else {
@@ -1952,6 +2018,11 @@ impl App {
                     work.stage = Stage::Working;
                     work.began = Some(seconds());
                     self.now = seconds();
+                    self.sight = None;
+                    self.blind = 0;
+                    self.stirred = Instant::now();
+                    self.notice = None;
+                    return self.look();
                 } else {
                     work.stage = Stage::Fresh;
                 }
@@ -2019,6 +2090,8 @@ impl App {
                     self.save();
                 }
                 self.arrive(BELOW);
+                // Where the way ends is told from how it is now, also without the map.
+                return self.look();
             }
             Message::Checked(_, Err(e)) => {
                 work.stage = Stage::Working;
@@ -2781,6 +2854,34 @@ mod tests {
         assert_eq!(app.work.as_ref().unwrap().stage, Stage::Preparing);
         send(&mut app, Message::Shortcut('e'));
         assert!(app.wide);
+    }
+
+    #[test]
+    fn the_map_helps_with_a_task_and_never_in_an_exam() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        let id = "cka-quiet-storefront".to_owned();
+        send(&mut app, Message::Open(id.clone()));
+        send(&mut app, Message::Start);
+        assert!(!app.mapped(), "what is being prepared is not shown");
+        send(&mut app, Message::Prepared(id, Ok(())));
+        assert!(app.mapped() && app.looking);
+        let sight = kubatlas_lab::Sight::default();
+        send(&mut app, Message::Seen(Ok(sight)));
+        assert!(app.sight.is_some() && !app.looking);
+        // One look without an answer is no reason to take the picture away.
+        send(&mut app, Message::Seen(Err("timeout".into())));
+        assert!(app.sight.is_some() && app.blind == 1);
+        send(&mut app, Message::Shortcut('g'));
+        assert!(!app.mapped() && !app.progress.settings.map);
+        send(&mut app, Message::Shortcut('g'));
+        assert!(app.mapped());
+        send(&mut app, Message::Go(Page::Exam));
+        send(&mut app, Message::Begin);
+        send(&mut app, Message::ExamReady(Ok(())));
+        assert!(!app.may_look());
+        send(&mut app, Message::Shortcut('g'));
+        assert!(app.progress.settings.map, "the key does nothing there");
     }
 
     #[test]

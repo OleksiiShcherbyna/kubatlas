@@ -56,6 +56,54 @@ fn sizes(app: &mut App, name: &str) {
     }
 }
 
+/// What the map sees: the shop of the task, broken or repaired, or a whole street of shops.
+fn sight(tier: &str, port: &str, street: bool) -> kubatlas_lab::Sight {
+    let pod = |ns: &str, own: &str, i: usize, tier: &str, status: &str| {
+        format!(
+            r#"{{"kind":"Pod","metadata":{{"name":"{own}-6d8f7c9b54-{i}","namespace":"{ns}","labels":{{"app":"{own}","tier":"{tier}"}},"ownerReferences":[{{"kind":"StatefulSet","name":"{own}"}}]}},"spec":{{"nodeName":"controlplane","containers":[{{"ports":[{{"name":"http","containerPort":8080}}]}}]}},"status":{status}}}"#
+        )
+    };
+    let up = r#"{"phase":"Running","containerStatuses":[{"ready":true}]}"#;
+    let set = |ns: &str, own: &str, n: usize| {
+        format!(
+            r#"{{"kind":"StatefulSet","metadata":{{"name":"{own}","namespace":"{ns}"}},"spec":{{"replicas":{n}}}}}"#
+        )
+    };
+    let service = |ns: &str, name: &str, tier: &str| {
+        format!(
+            r#"{{"kind":"Service","metadata":{{"name":"{name}","namespace":"{ns}"}},"spec":{{"selector":{{"app":"{name}","tier":"{tier}"}},"ports":[{{"port":8000,"targetPort":{port}}}]}}}}"#
+        )
+    };
+    let mut all = vec![
+        set("bazaar", "counter", 2),
+        pod("bazaar", "counter", 1, "web", up),
+        pod("bazaar", "counter", 2, "web", up),
+        service("bazaar", "counter", tier),
+    ];
+    if street {
+        let back = |name: &str| {
+            format!(r#"{{"backend":{{"service":{{"name":"{name}","port":{{"number":8000}}}}}}}}"#)
+        };
+        all.push(format!(
+            r#"{{"kind":"Ingress","metadata":{{"name":"front-door","namespace":"bazaar"}},"spec":{{"rules":[{{"host":"shop.local","http":{{"paths":[{},{}]}}}}]}}}}"#,
+            back("counter"),
+            back("cart")
+        ));
+        all.push(service("bazaar", "cart", "web"));
+        all.push(set("bazaar", "cart", 7));
+        all.extend((0..5).map(|i| pod("bazaar", "cart", i, "web", up)));
+        let wait = r#"{"phase":"Pending","containerStatuses":[{"state":{"waiting":{"reason":"ContainerCreating"}}}]}"#;
+        let bad = r#"{"phase":"Pending","containerStatuses":[{"state":{"waiting":{"reason":"ImagePullBackOff"}}}]}"#;
+        all.push(pod("bazaar", "cart", 5, "web", wait));
+        all.push(set("bazaar", "mail", 1));
+        all.push(pod("bazaar", "mail", 0, "web", bad));
+        all.push(r#"{"kind":"NetworkPolicy","metadata":{"name":"quiet","namespace":"bazaar"},"spec":{"podSelector":{"matchLabels":{"app":"mail"}}}}"#.into());
+    }
+    let json = format!(r#"{{"items":[{}]}}"#, all.join(",")).replace("StatefulSet", "Deployment");
+    // A pod belongs to its Deployment by way of a ReplicaSet; here that step is left out.
+    kubatlas_lab::Sight::read(&json).expect("a sight")
+}
+
 fn with_terminal(app: &mut App) {
     terminal_with(
         app,
@@ -153,6 +201,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         work.stage = Stage::Working;
         work.began = Some(100);
         app.now = 243;
+        app.sight = Some(sight("frontend", "8080", true));
+        page(&mut app, &name("street"));
+        app.sight = Some(sight("frontend", "8080", false));
         page(&mut app, &name("task"));
         sizes(&mut app, &name("task"));
 
@@ -180,12 +231,14 @@ fn pictures(code: &str, language: Language, dark: bool) {
                 .collect(),
         });
         work.tab = Tab::Result;
+        app.sight = Some(sight("web", "80", false));
         page(&mut app, &name("result"));
         sizes(&mut app, &name("result"));
 
         let work = app.work.as_mut().expect("just opened");
         work.stage = Stage::Checking;
         page(&mut app, &name("looking"));
+        app.sight = Some(sight("web", "8080", false));
         let work = app.work.as_mut().expect("just opened");
         work.stage = Stage::Working;
         work.before.clone_from(&work.report);
@@ -1149,6 +1202,7 @@ fn every_button_can_be_pressed() {
         "lab: LabStop",
         "working: Grab",
         "wide: Widen",
+        "wide: Map",
         "tasks: SetOut",
         "tasks: Calendar",
         "calendar: ExamDay",
