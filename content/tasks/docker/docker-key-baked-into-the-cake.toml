@@ -1,0 +1,198 @@
+id = "docker-key-baked-into-the-cake"
+title = "The key baked into the cake"
+topics = ["docker/security/secrets", "docker/security/users-and-capabilities", "docker/images/dockerfile"]
+level = "hard"
+minutes = 9
+needs = ["docker"]
+question = '''
+To bake `{{app}}:1.0` a key for the pantry is needed. After use it is deleted, says the `Dockerfile` in `/opt/course/{{dir}}`. And yet everybody who has the image can read the key.
+
+1. Rewrite the `Dockerfile` so that the key from `token.txt` is there **only while** `bake.sh` runs, as a secret with the ID `token`. `bake.sh` gets the path of the key as its argument.
+2. Build the image as `{{app}}:2.0`. The result is still `/cake.txt`; the key may be neither in a layer nor in the history.
+3. The container shall not run as root, but as the user `65534`.
+4. Remove the image `{{app}}:1.0`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+echo "pantry-$(head -c 24 /dev/urandom | md5sum | cut -c1-24)" > token.txt
+cat > bake.sh <<'F'
+# Without the right key there is no cake.
+[ -s "$1" ] || { echo "no key at $1" >&2; exit 1; }
+echo "{{cake}} $(md5sum < "$1" | cut -c1-10)" > /cake.txt
+F
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+ARG TOKEN
+COPY bake.sh /bake.sh
+RUN echo "$TOKEN" > /key.txt
+RUN sh /bake.sh /key.txt
+RUN rm /key.txt
+CMD ["cat", "/cake.txt"]
+F
+chmod -R a+rwX /opt/course/{{dir}}
+docker build -q --build-arg TOKEN="$(cat token.txt)" -t {{app}}:1.0 .
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# This is where the key can be read by everybody.
+docker history --no-trunc {{app}}:1.0 | grep -o 'TOKEN=pantry-[0-9a-f]*' | head -1
+
+# The secret is mounted for this one RUN and leaves no trace in the layer.
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+COPY bake.sh /bake.sh
+RUN --mount=type=secret,id=token sh /bake.sh /run/secrets/token
+USER 65534
+CMD ["cat", "/cake.txt"]
+F
+docker build --secret id=token,src=token.txt -t {{app}}:2.0 .
+docker run --rm {{app}}:2.0
+
+# Nothing to be found any more. Then the old one can go.
+docker history --no-trunc {{app}}:2.0 | grep -c pantry-
+docker rmi {{app}}:1.0
+'''
+explanation = '''
+Two leaks at once. A build argument stands in the history of the image, in plain text, for everybody who has it. And `RUN rm` deletes nothing: the file lies in the layer below, the layer above only hides it. `docker save` and `tar` bring it to light.
+
+`RUN --mount=type=secret` puts the file under `/run/secrets/` in memory, for this one line. It is neither in a layer nor in the cache.
+
+The same trap lies in `COPY . .`: a `.env` or an SSH key in the folder goes along. For that there is `.dockerignore`.
+
+`USER` with a number instead of a name works in every image, and Kubernetes can check it: `runAsNonRoot` refuses names, because it cannot know who hides behind them.
+
+**In everyday work:** a key that has once been in a pushed image is burnt. Make a new one; deleting the image is not enough, somebody may have fetched it.
+'''
+hints = [
+  "`docker history --no-trunc {{app}}:1.0` shows where the key stands.",
+  "The instruction is `RUN --mount=type=secret,id=token …`, and the file is at `/run/secrets/token`.",
+  "The builder gets the file with `docker build --secret id=token,src=token.txt`.",
+]
+
+[params]
+dir = { choice = ["bakery", "patisserie", "oven"] }
+app = { choice = ["birthday", "wedding", "jubilee"] }
+cake = { choice = ["Sachertorte", "Napoleon", "Tiramisu"] }
+
+[[check]]
+name = "The cake is baked with the right key"
+points = 2
+why = "`docker run --rm {{app}}:2.0` has to print `/cake.txt`. `bake.sh` writes a part of the checksum of the key into it, and that has to fit `token.txt`."
+kind = "script"
+run = '''
+[ "$(docker run --rm --network none {{app}}:2.0 cat /cake.txt 2>/dev/null)" = "{{cake}} $(md5sum < /opt/course/{{dir}}/token.txt | cut -c1-10)" ] && echo tasty
+'''
+equals = "tasty"
+
+[[check]]
+name = "The key is nowhere in the image"
+points = 4
+why = "The check looks through the history and unpacks every layer. A file that a later `RUN rm` deletes is still there. Mount the key as a secret."
+kind = "script"
+run = '''
+key=$(cat /opt/course/{{dir}}/token.txt)
+docker image inspect {{app}}:2.0 >/dev/null 2>&1 || exit 0
+docker history --no-trunc {{app}}:2.0 | grep -qF "$key" && { echo history; exit 0; }
+t=$(mktemp -d); docker save {{app}}:2.0 | tar xf - -C $t
+found=$(find $t -type f | while read -r f; do zcat -f "$f" 2>/dev/null | grep -aqF "$key" && echo layer; done | head -1)
+rm -rf $t; echo "${found:-clean}"
+'''
+equals = "clean"
+
+[[check]]
+name = "The container is not root"
+points = 1
+why = "`USER 65534` belongs into the `Dockerfile`, after everything that needs root."
+kind = "script"
+run = "docker run --rm --network none --entrypoint id {{app}}:2.0 -u 2>/dev/null"
+equals = "65534"
+
+[[check]]
+name = "The old cake is thrown away"
+points = 1
+why = "`{{app}}:1.0` holds the key and has to go: `docker rmi`."
+kind = "script"
+run = "docker images --format '{{.Tag}}' {{app}} | sort | xargs"
+equals = "2.0"
+
+[[doc]]
+label = "Build secrets"
+url = "https://docs.docker.com/build/building/secrets/"
+
+[translation.ru]
+title = "Ключ, запечённый в торте"
+question = '''
+Чтобы испечь `{{app}}:1.0`, нужен ключ от кладовой. После использования его удаляют, уверяет `Dockerfile` в `/opt/course/{{dir}}`. И всё же каждый, у кого есть образ, может прочитать ключ.
+
+1. Перепишите `Dockerfile` так, чтобы ключ из `token.txt` был доступен **только пока** работает `bake.sh`, в виде секрета с ID `token`. Путь к ключу `bake.sh` получает аргументом.
+2. Соберите образ как `{{app}}:2.0`. Результат, как и раньше, лежит в `/cake.txt`; ключа не должно быть ни в слоях, ни в истории.
+3. Контейнер должен работать не от root, а от пользователя `65534`.
+4. Удалите образ `{{app}}:1.0`.
+'''
+notes = [
+  "Вот где ключ может прочитать каждый.",
+  "Секрет подключается только на этот RUN и не оставляет следов в слое.",
+  "Теперь искать нечего. Старый образ можно удалить.",
+]
+explanation = '''
+Здесь сразу две утечки. Аргумент сборки стоит в истории образа открытым текстом, для каждого, у кого есть образ. И `RUN rm` ничего не удаляет: файл лежит в слое ниже, а верхний слой его только прячет. `docker save` и `tar` достают его на свет.
+
+`RUN --mount=type=secret` кладёт файл в `/run/secrets/`, в память, на одну эту строку. Его нет ни в слое, ни в кеше.
+
+Такая же ловушка в `COPY . .`: вместе с папкой уедет и `.env`, и ключ SSH. Для этого есть `.dockerignore`.
+
+`USER` с числом вместо имени работает в любом образе, и Kubernetes может это проверить: `runAsNonRoot` не принимает имена, ведь он не знает, кто за ними стоит.
+
+**В работе:** ключ, который хоть раз побывал в отправленном образе, сгорел. Выпустите новый: удалить образ мало, его уже могли скачать.
+'''
+hints = [
+  "`docker history --no-trunc {{app}}:1.0` покажет, где стоит ключ.",
+  "Нужна инструкция `RUN --mount=type=secret,id=token …`, а файл лежит в `/run/secrets/token`.",
+  "Сборщик получает файл через `docker build --secret id=token,src=token.txt`.",
+]
+checks = [
+  ["Торт испечён с правильным ключом", "`docker run --rm {{app}}:2.0` должен напечатать `/cake.txt`. `bake.sh` пишет туда часть контрольной суммы ключа, и она должна подходить к `token.txt`."],
+  ["Ключа нет нигде в образе", "Проверка просматривает историю и распаковывает каждый слой. Файл, который потом удаляет `RUN rm`, всё ещё там. Подключайте ключ как секрет."],
+  ["Контейнер работает не от root", "`USER 65534` ставят в `Dockerfile` после всего, чему нужен root."],
+  ["Старый торт выброшен", "В `{{app}}:1.0` лежит ключ, и он должен уйти: `docker rmi`."],
+]
+
+[translation.uk]
+title = "Ключ, запечений у торті"
+question = '''
+Щоб спекти `{{app}}:1.0`, потрібен ключ від комори. Після використання його видаляють, запевняє `Dockerfile` у `/opt/course/{{dir}}`. І все ж кожен, хто має образ, може прочитати ключ.
+
+1. Перепишіть `Dockerfile` так, щоб ключ із `token.txt` був доступний **лише поки** працює `bake.sh`, як секрет з ID `token`. Шлях до ключа `bake.sh` отримує аргументом.
+2. Зберіть образ як `{{app}}:2.0`. Результат, як і раніше, лежить у `/cake.txt`; ключа не має бути ні в шарах, ні в історії.
+3. Контейнер має працювати не від root, а від користувача `65534`.
+4. Видаліть образ `{{app}}:1.0`.
+'''
+notes = [
+  "Ось де ключ може прочитати кожен.",
+  "Секрет під’єднується лише на цей RUN і не лишає слідів у шарі.",
+  "Тепер шукати нічого. Старий образ можна видалити.",
+]
+explanation = '''
+Тут одразу два витоки. Аргумент збірки стоїть в історії образу відкритим текстом, для кожного, хто має образ. І `RUN rm` нічого не видаляє: файл лежить у шарі нижче, а верхній шар його лише ховає. `docker save` і `tar` дістають його на світло.
+
+`RUN --mount=type=secret` кладе файл у `/run/secrets/`, у пам’ять, на один цей рядок. Його немає ні в шарі, ні в кеші.
+
+Така сама пастка в `COPY . .`: разом із текою поїде і `.env`, і ключ SSH. Для цього є `.dockerignore`.
+
+`USER` з числом замість імені працює в будь-якому образі, і Kubernetes може це перевірити: `runAsNonRoot` не приймає імен, адже він не знає, хто за ними стоїть.
+
+**У роботі:** ключ, який хоч раз побував у надісланому образі, згорів. Випустіть новий: видалити образ мало, його вже могли завантажити.
+'''
+hints = [
+  "`docker history --no-trunc {{app}}:1.0` покаже, де стоїть ключ.",
+  "Потрібна інструкція `RUN --mount=type=secret,id=token …`, а файл лежить у `/run/secrets/token`.",
+  "Збирач отримує файл через `docker build --secret id=token,src=token.txt`.",
+]
+checks = [
+  ["Торт спечено з правильним ключем", "`docker run --rm {{app}}:2.0` має надрукувати `/cake.txt`. `bake.sh` пише туди частину контрольної суми ключа, і вона має підходити до `token.txt`."],
+  ["Ключа немає ніде в образі", "Перевірка переглядає історію і розпаковує кожен шар. Файл, який потім видаляє `RUN rm`, досі там. Під’єднуйте ключ як секрет."],
+  ["Контейнер працює не від root", "`USER 65534` ставлять у `Dockerfile` після всього, чому потрібен root."],
+  ["Старий торт викинуто", "У `{{app}}:1.0` лежить ключ, і він має піти: `docker rmi`."],
+]

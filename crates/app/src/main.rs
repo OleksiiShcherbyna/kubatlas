@@ -18,11 +18,13 @@ mod network;
 #[cfg(test)]
 mod pictures;
 mod practice;
+mod rank;
 mod settings;
 mod shell;
 mod sitting;
 mod smooth;
 mod theme;
+mod videos;
 mod view;
 mod voyage;
 mod welcome;

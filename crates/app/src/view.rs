@@ -13,7 +13,7 @@ use crate::code::Step;
 use crate::icon::{Icon, icon};
 use crate::logo::Logo;
 use crate::network::{Network, Picks, Stop, Track};
-use crate::smooth::{self, Mark, Ring, arrive, choice, rise, shaded};
+use crate::smooth::{self, Mark, Ring, arrive, choice, rise};
 use crate::theme::{
     self, BODY, CARD, Colors, GAP, Hue, LARGE, Look, NEAR, ROOM, SIGN, SMALL, TIGHT, Toward, WIDE,
 };
@@ -571,6 +571,7 @@ impl App {
             Page::ExamIntro => self.exam_intro(inside),
             Page::Exam => self.sitting(inside),
             Page::Drill => self.drill_page(),
+            Page::Videos => self.videos_page(),
             Page::Progress => self.history(),
             Page::Settings => self.settings(),
         };
@@ -601,7 +602,7 @@ impl App {
             let page = container(self.welcome(at, size)).style(theme::plain(c.ground));
             let above = self.calendar.map(|month| self.calendar_card(month));
             let above = self.leave_question().or(above);
-            return stack![page].push(above).into();
+            return stack![page, veil(above.is_some())].push(above).into();
         }
         let window = container(window)
             .width(Fill)
@@ -627,8 +628,15 @@ impl App {
         } else {
             None
         };
+        // Small cards open under their button and leave the window as it is.
+        let small = self.leave == Leave::No
+            && !(self.cheer && !self.sitting_now())
+            && self.calendar.is_none()
+            && !(asking && self.page == Page::Exam);
         // Always a stack: the window under a card stays the same, and nothing in it comes anew.
-        stack![window].push(above).into()
+        stack![window, veil(above.is_some() && !small)]
+            .push(above)
+            .into()
     }
 
     /// Whether the cluster is to be turned off with the window, or that it is just going.
@@ -708,6 +716,7 @@ impl App {
         if self.drills().next().is_some() {
             pages.push((Icon::Terminal, w.drill, Page::Drill));
         }
+        pages.push((Icon::Video, w.videos, Page::Videos));
         pages.push((Icon::Progress, w.progress, Page::Progress));
         let shown = match self.page {
             Page::Task => Page::Practice,
@@ -1149,11 +1158,20 @@ impl App {
             .style(theme::afloat(self.colors()));
         let card = rise(self.colors().ground, 0, opaque(card)).at_once();
         let all = mouse_area(center(card.radius(CARD))).on_press(away);
-        opaque(shaded(Color::from_rgba8(12, 13, 14, 0.6), all))
+        opaque(all)
     }
 }
 
 const FAR_IN: f32 = 28.0;
+
+/// What lies between the window and a card that asks something.
+fn veil<'a>(down: bool) -> View<'a> {
+    let tone = Color::from_rgba8(12, 13, 14, 0.6);
+    canvas(crate::smooth::Veil { down, tone })
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
 
 /// A language in two letters.
 fn letters(language: Language) -> &'static str {

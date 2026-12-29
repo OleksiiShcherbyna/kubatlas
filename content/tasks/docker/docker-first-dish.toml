@@ -1,0 +1,152 @@
+id = "docker-first-dish"
+title = "The first dish"
+topics = ["docker/images/dockerfile", "docker/containers/basics"]
+level = "easy"
+minutes = 6
+needs = ["docker"]
+question = '''
+In `/opt/course/{{dir}}` lies a finished page, `index.html`. It shall travel as an image, so that it can be served anywhere.
+
+1. Write a `Dockerfile` beside it: based on `busybox:1.37`, with the page at `/www/index.html`.
+2. The container shall start `httpd -f -p 8080 -h /www` by itself, and directly, without a shell in between.
+3. Build the image as `{{app}}:1.0` and start a container `{{app}}` from it in the background.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+echo '<h1>{{dish}}</h1>' > /opt/course/{{dir}}/index.html
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "docker rm -f {{app}}; rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# Three lines are enough: what it stands on, what goes in, and what is started.
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+COPY index.html /www/index.html
+CMD ["httpd", "-f", "-p", "8080", "-h", "/www"]
+F
+
+# The dot at the end is the folder that is sent to the builder.
+docker build -t {{app}}:1.0 .
+docker run -d --name {{app}} {{app}}:1.0
+
+# Ask the container itself.
+sleep 1
+docker exec {{app}} wget -qO- http://127.0.0.1:8080
+'''
+explanation = '''
+An image is a pile of layers with a note on top: what is started, in which folder, as which user. `FROM` takes a pile that is there, `COPY` and `RUN` put a layer on it, `CMD` only writes on the note.
+
+With the square brackets the program is started directly and becomes process number 1. Without them Docker puts `/bin/sh -c` in front, and then the shell gets the signal of `docker stop`, not your program. Such a container often takes ten seconds to stop, and is then killed.
+
+`-f` keeps `httpd` in the foreground. A container lives exactly as long as its first process: a program that goes to the background ends it at once.
+
+**In everyday work:** name a version in `FROM`. `latest` is something else tomorrow.
+'''
+hints = [
+  "Three instructions are enough: `FROM`, `COPY`, `CMD`.",
+  "The form with square brackets starts the program without a shell: `CMD [\"program\", \"argument\"]`.",
+]
+
+[params]
+dir = { choice = ["first-dish", "menu-card", "daily-special"] }
+app = { choice = ["bistro", "trattoria", "diner"] }
+dish = { choice = ["Onion soup", "Potato pancakes", "Baked apples"] }
+
+[[check]]
+name = "The page is in the image"
+points = 2
+why = "`docker run --rm {{app}}:1.0 cat /www/index.html` has to show the page from your folder."
+kind = "script"
+run = "docker run --rm --network none {{app}}:1.0 cat /www/index.html 2>/dev/null | cmp -s - /opt/course/{{dir}}/index.html && echo same"
+equals = "same"
+
+[[check]]
+name = "The program starts without a shell"
+points = 2
+why = "In `docker image inspect {{app}}:1.0` the command has to begin with `httpd`, not with `/bin/sh`. Use the form with square brackets."
+kind = "script"
+run = "docker image inspect {{app}}:1.0 -f '{{join .Config.Entrypoint \" \"}} {{join .Config.Cmd \" \"}}' 2>/dev/null | grep -q '^ *\\(/bin/\\)\\{0,1\\}httpd ' && echo direct"
+equals = "direct"
+
+[[check]]
+name = "The container serves the page"
+points = 3
+why = "The container `{{app}}` has to run from the image `{{app}}:1.0` and answer inside at port 8080. If it ended at once, look into `docker logs {{app}}`."
+kind = "script"
+run = '''
+[ "$(docker inspect {{app}} -f '{{.Config.Image}} {{.State.Running}}' 2>/dev/null)" = "{{app}}:1.0 true" ] || exit 0
+docker exec {{app}} wget -qO- -T 4 http://127.0.0.1:8080 2>/dev/null
+'''
+contains = ["{{dish}}"]
+
+[[doc]]
+label = "Dockerfile reference"
+url = "https://docs.docker.com/reference/dockerfile/"
+
+[translation.ru]
+title = "Первое блюдо"
+question = '''
+В `/opt/course/{{dir}}` лежит готовая страница `index.html`. Она должна ездить в виде образа, чтобы её можно было показать где угодно.
+
+1. Напишите рядом `Dockerfile`: основа `busybox:1.37`, страница лежит в `/www/index.html`.
+2. Контейнер должен сам запускать `httpd -f -p 8080 -h /www`, причём напрямую, без оболочки между ними.
+3. Соберите образ как `{{app}}:1.0` и запустите из него в фоне контейнер `{{app}}`.
+'''
+notes = [
+  "Хватит трёх строк: на чём стоит, что внутри и что запускается.",
+  "Точка в конце означает папку, которая отправится сборщику.",
+  "Спросите сам контейнер.",
+]
+explanation = '''
+Образ состоит из стопки слоёв и записки сверху: что запускать, в какой папке, от чьего имени. `FROM` берёт готовую стопку, `COPY` и `RUN` кладут на неё слой, а `CMD` только пишет в записку.
+
+С квадратными скобками программа запускается напрямую и становится процессом номер 1. Без них Docker ставит впереди `/bin/sh -c`, и сигнал от `docker stop` получает оболочка, а не ваша программа. Такой контейнер часто останавливается десять секунд, а потом его убивают.
+
+Ключ `-f` держит `httpd` на переднем плане. Контейнер живёт ровно столько, сколько его первый процесс: программа, ушедшая в фон, сразу его завершает.
+
+**В работе:** указывайте в `FROM` версию. Завтра `latest` будет уже другим.
+'''
+hints = [
+  "Хватит трёх инструкций: `FROM`, `COPY`, `CMD`.",
+  "Форма с квадратными скобками запускает программу без оболочки: `CMD [\"программа\", \"аргумент\"]`.",
+]
+checks = [
+  ["Страница лежит в образе", "`docker run --rm {{app}}:1.0 cat /www/index.html` должен показать страницу из вашей папки."],
+  ["Программа запускается без оболочки", "В `docker image inspect {{app}}:1.0` команда должна начинаться с `httpd`, а не с `/bin/sh`. Нужна форма с квадратными скобками."],
+  ["Контейнер отдаёт страницу", "Контейнер `{{app}}` должен работать из образа `{{app}}:1.0` и отвечать внутри на порту 8080. Если он сразу завершился, загляните в `docker logs {{app}}`."],
+]
+
+[translation.uk]
+title = "Перша страва"
+question = '''
+У `/opt/course/{{dir}}` лежить готова сторінка `index.html`. Вона має подорожувати у вигляді образу, щоб її можна було показати будь-де.
+
+1. Напишіть поруч `Dockerfile`: основа `busybox:1.37`, сторінка лежить у `/www/index.html`.
+2. Контейнер має сам запускати `httpd -f -p 8080 -h /www`, до того ж напряму, без оболонки між ними.
+3. Зберіть образ як `{{app}}:1.0` і запустіть із нього у фоні контейнер `{{app}}`.
+'''
+notes = [
+  "Досить трьох рядків: на чому стоїть, що всередині і що запускається.",
+  "Крапка наприкінці означає теку, яку буде надіслано збирачу.",
+  "Запитайте сам контейнер.",
+]
+explanation = '''
+Образ складається зі стосу шарів і записки зверху: що запускати, у якій теці, від чийого імені. `FROM` бере готовий стос, `COPY` і `RUN` кладуть на нього шар, а `CMD` лише пише в записку.
+
+З квадратними дужками програма запускається напряму і стає процесом номер 1. Без них Docker ставить попереду `/bin/sh -c`, і сигнал від `docker stop` отримує оболонка, а не ваша програма. Такий контейнер часто зупиняється десять секунд, а потім його вбивають.
+
+Ключ `-f` тримає `httpd` на передньому плані. Контейнер живе рівно стільки, скільки його перший процес: програма, що пішла у фон, одразу його завершує.
+
+**У роботі:** вказуйте у `FROM` версію. Завтра `latest` буде вже іншим.
+'''
+hints = [
+  "Досить трьох інструкцій: `FROM`, `COPY`, `CMD`.",
+  "Форма з квадратними дужками запускає програму без оболонки: `CMD [\"програма\", \"аргумент\"]`.",
+]
+checks = [
+  ["Сторінка лежить в образі", "`docker run --rm {{app}}:1.0 cat /www/index.html` має показати сторінку з вашої теки."],
+  ["Програма запускається без оболонки", "У `docker image inspect {{app}}:1.0` команда має починатися з `httpd`, а не з `/bin/sh`. Потрібна форма з квадратними дужками."],
+  ["Контейнер віддає сторінку", "Контейнер `{{app}}` має працювати з образу `{{app}}:1.0` і відповідати всередині на порту 8080. Якщо він одразу завершився, загляньте в `docker logs {{app}}`."],
+]

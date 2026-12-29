@@ -15,6 +15,29 @@ pub struct Curriculum {
     /// In the order they are shown.
     #[serde(rename = "exam")]
     pub exams: Vec<Exam>,
+    /// Lessons to watch, the best of each language first.
+    #[serde(default, rename = "video")]
+    pub videos: Vec<Video>,
+}
+
+/// A lesson, or a list of them, that somebody has put on YouTube for everyone.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Video {
+    /// `en`: what is spoken in it.
+    pub language: String,
+    /// The exams it is good for.
+    pub exams: Vec<String>,
+    pub title: String,
+    /// Whose it is.
+    pub by: String,
+    pub url: String,
+    /// How many there are, when it is a list.
+    #[serde(default)]
+    pub lessons: u32,
+    /// How long it is, when it is a single one.
+    #[serde(default)]
+    pub minutes: u32,
 }
 
 /// Something to learn: Kubernetes, or a programming language.
@@ -130,6 +153,7 @@ impl Curriculum {
             Self {
                 subjects: Vec::new(),
                 exams: Vec::new(),
+                videos: Vec::new(),
             },
         )
     }
@@ -150,6 +174,17 @@ impl Curriculum {
     #[must_use]
     pub fn exam(&self, id: &str) -> Option<&Exam> {
         self.exams.iter().find(|e| e.id == id)
+    }
+
+    /// The lessons that are good for an exam and spoken in this language.
+    pub fn videos_of<'a>(
+        &'a self,
+        exam: &'a str,
+        language: Language,
+    ) -> impl Iterator<Item = &'a Video> {
+        let ours = move |v: &&Video| v.exams.iter().any(|e| e == exam);
+        let spoken = move |v: &&Video| v.language == language.code();
+        self.videos.iter().filter(ours).filter(spoken)
     }
 
     /// Finds `cka/storage/manage-persistent-volumes`.
@@ -200,6 +235,29 @@ mod tests {
         assert_eq!((exam.short.as_str(), domain.weight), ("CKA", 30));
         assert!(all.find("cka/troubleshooting").is_none());
         assert!(all.find("cka/troubleshooting/nothing").is_none());
+    }
+
+    #[test]
+    fn every_exam_has_lessons_to_watch() {
+        let all = Curriculum::official();
+        for exam in &all.exams {
+            let own = |language| all.videos_of(&exam.id, language).count();
+            assert!(own(Language::English) > 0, "{}", exam.id);
+            assert!(own(Language::Russian) > 0, "{}", exam.id);
+        }
+        for video in &all.videos {
+            assert!(
+                Language::ALL.iter().any(|l| l.code() == video.language),
+                "{}",
+                video.title
+            );
+            assert!(video.exams.iter().all(|e| all.exam(e).is_some()));
+            let place = video.url.strip_prefix("https://www.youtube.com/");
+            assert!(place.is_some(), "{}", video.url);
+            // One of the two, never both.
+            assert!((video.lessons == 0) != (video.minutes == 0));
+            assert!(!video.title.contains(['\u{2013}', '\u{2014}']));
+        }
     }
 
     /// A command that is there in one language is there in the others too.

@@ -42,6 +42,8 @@ pub enum Page {
     Exam,
     /// Short commands from memory.
     Drill,
+    /// Lessons to watch.
+    Videos,
     Progress,
     Settings,
 }
@@ -55,8 +57,9 @@ impl Page {
             Self::ExamIntro => 2,
             Self::Exam => 3,
             Self::Drill => 4,
-            Self::Progress => 5,
-            Self::Settings => 6,
+            Self::Videos => 5,
+            Self::Progress => 6,
+            Self::Settings => 7,
         }
     }
 }
@@ -503,6 +506,8 @@ pub enum Filter {
     /// Those that were put together.
     Course,
     Only(Level),
+    /// Where practice and questions stand together: one of the two.
+    Kind(kubatlas_content::Kind),
 }
 
 /// What happens.

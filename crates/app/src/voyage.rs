@@ -6,19 +6,18 @@ use std::time::{Duration, Instant};
 
 use iced::widget::canvas::{self, Frame, Geometry, Path};
 use iced::widget::text::Wrapping;
-use iced::widget::{canvas as drawn, column, container, row, tooltip};
+use iced::widget::{canvas as drawn, column, container, row, space, tooltip};
 use iced::{Center, Event, Fill, Length, Point, Rectangle, Renderer, Theme, Vector, mouse};
 use kubatlas_content::{Kind, Language, Level, Task as Exercise};
 
 use crate::app::{App, Message, Page};
 use crate::network::line;
+use crate::rank::{Badge, Ladder, RUNGS, Standing, ladder, path};
 use crate::smooth::{self, Glide, frame, meter};
 use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SIGN, SMALL, TIGHT, field};
 use crate::view::{View, explained, loud, press, small, strong, text};
 use crate::words;
 
-/// How many miles each rank takes. The first is there from the beginning.
-const RANKS: [u32; 8] = [0, 15, 50, 110, 220, 380, 580, 800];
 /// What a practice exam brings when it is passed for the first time.
 const EXAM: u32 = 60;
 
@@ -213,48 +212,6 @@ fn pick<'a>(language: Language, en: &'a str, uk: &'a str, ru: &'a str) -> &'a st
     }
 }
 
-/// The rank for so many miles, from 0.
-pub fn rank(miles: u32) -> usize {
-    RANKS.iter().rposition(|m| *m <= miles).unwrap_or(0)
-}
-
-pub fn rank_name(language: Language, rank: usize) -> &'static str {
-    let [en, uk, ru]: [[&str; 8]; 3] = [
-        [
-            "Passenger",
-            "Trainee",
-            "Conductor",
-            "Signaller",
-            "Driver",
-            "Dispatcher",
-            "Station master",
-            "Head of the line",
-        ],
-        [
-            "Пасажир",
-            "Стажер",
-            "Провідник",
-            "Стрілочник",
-            "Машиніст",
-            "Диспетчер",
-            "Начальник станції",
-            "Начальник лінії",
-        ],
-        [
-            "Пассажир",
-            "Стажёр",
-            "Проводник",
-            "Стрелочник",
-            "Машинист",
-            "Диспетчер",
-            "Начальник станции",
-            "Начальник линии",
-        ],
-    ];
-    let of = |all: [&'static str; 8]| all[rank.min(7)];
-    pick(language, of(en), of(uk), of(ru))
-}
-
 /// What the last solved task or passed exam has brought.
 #[derive(Debug, Clone, Default)]
 pub struct Gain {
@@ -311,10 +268,10 @@ impl App {
     pub fn gained(&mut self, before: u32, now: u64) {
         let miles = self.miles();
         let seals = self.stamp(now);
-        self.cheer |= rank(miles) > rank(before);
+        self.cheer |= self.ladder().rank(miles) > self.ladder().rank(before);
         self.gain = Gain {
             miles: miles.saturating_sub(before),
-            rank: rank(miles) > rank(before),
+            rank: self.ladder().rank(miles) > self.ladder().rank(before),
             seals,
         };
     }
@@ -378,13 +335,19 @@ impl App {
         }
     }
 
+    /// The ranks of the subject that is learned.
+    pub fn ladder(&self) -> &'static Ladder {
+        ladder(self.subject().map_or("", |s| s.id.as_str()))
+    }
+
     /// The rank and the way to the next one.
     fn rank_line(&self) -> (usize, f32, Option<u32>) {
         let miles = self.miles();
-        let here = rank(miles);
-        match RANKS.get(here + 1) {
+        let steps = &self.ladder().steps;
+        let here = self.ladder().rank(miles);
+        match steps.get(here + 1) {
             Some(next) => {
-                let share = (miles - RANKS[here]) as f32 / (next - RANKS[here]) as f32;
+                let share = (miles - steps[here]) as f32 / (next - steps[here]) as f32;
                 (here, share, Some(next - miles))
             }
             None => (here, 1.0, None),
@@ -397,7 +360,7 @@ impl App {
         let Some(left) = left else {
             return self.words().at_the_top.into();
         };
-        let next = rank_name(self.language, here + 1);
+        let next = self.ladder().name(self.language, here + 1);
         let miles = words::miles(self.language);
         match self.language {
             Language::English => format!("{left} {miles} to the next rank: {next}"),
@@ -406,18 +369,105 @@ impl App {
         }
     }
 
+    /// The sign of the rank that was reached.
+    fn badge(&self, c: Colors, fresh: bool) -> iced::widget::Canvas<Badge, Message> {
+        let (rank, share, _) = self.rank_line();
+        drawn(Badge {
+            ladder: self.ladder(),
+            rank,
+            standing: Standing::Here(share),
+            c,
+            fresh,
+        })
+    }
+
+    /// The rank on the page of the course, where everybody passes by. A press shows the journal.
+    pub fn rank_card(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let (here, _, left) = self.rank_line();
+        let miles = words::miles(self.language);
+        let ahead = left.map_or(w.at_the_top.into(), |left| {
+            format!("{} {left} {miles}", w.to_next_rank)
+        });
+        let names = column![
+            strong(self.ladder().name(self.language, here), BODY).wrapping(Wrapping::None),
+            small(ahead, c.soft).wrapping(Wrapping::None),
+        ]
+        .width(Fill)
+        .clip(true);
+        let line = row![self.badge(c, false).width(46).height(46), names]
+            .spacing(GAP)
+            .align_y(Center);
+        let button = smooth::press(c, Look::Quiet, line)
+            .padding([6, 8])
+            .width(Fill)
+            .on_press(Message::Go(Page::Progress));
+        explained(c, button, self.way_on(), tooltip::Position::Bottom)
+    }
+
+    /// All ranks from the first to the last, on one line that is built as far as one has come.
+    fn all_ranks(&self) -> View<'_> {
+        let c = self.colors();
+        let (here, share, _) = self.rank_line();
+        let ladder = self.ladder();
+        let mut line = row![];
+        for rank in 0..RUNGS {
+            let standing = match rank.cmp(&here) {
+                std::cmp::Ordering::Less => Standing::Passed,
+                std::cmp::Ordering::Equal => Standing::Here(share),
+                std::cmp::Ordering::Greater => Standing::Ahead,
+            };
+            let badge = drawn(Badge {
+                ladder,
+                rank,
+                standing,
+                c,
+                fresh: false,
+            });
+            // The line between two signs. It leaves out the signs themselves.
+            let way = |there: bool, built: bool| -> View<'_> {
+                if !there {
+                    return space().width(Fill).into();
+                }
+                let tone = if built { c.track(rank) } else { c.line };
+                let high = if built { 4.0 } else { 2.0 };
+                container(space())
+                    .width(Fill)
+                    .height(high)
+                    .style(field(tone, high / 2.0))
+                    .into()
+            };
+            let sign = row![
+                way(rank > 0, rank <= here),
+                badge.width(48).height(48),
+                way(rank + 1 < RUNGS, rank < here),
+            ]
+            .spacing(TIGHT)
+            .align_y(Center);
+            let ink = match rank {
+                r if r == here => c.text,
+                r if r < here => c.soft,
+                _ => c.faint,
+            };
+            let name = small(ladder.name(self.language, rank), ink)
+                .width(Fill)
+                .align_x(Center);
+            let whole = column![sign, name].spacing(NEAR).align_x(Center);
+            let needs = format!("{} {}", ladder.steps[rank], words::miles(self.language));
+            let whole = container(whole).width(Length::FillPortion(1));
+            line = line.push(explained(c, whole, needs, tooltip::Position::Top));
+        }
+        line.into()
+    }
+
     /// The rank in the sign over the pages: a press shows the journal.
     pub fn rank_chip(&self, named: bool) -> View<'_> {
         let c = SIGN;
-        let (here, share, _) = self.rank_line();
-        let badge = drawn(Badge {
-            rank: here,
-            share,
-            c,
-        });
+        let (here, _, _) = self.rank_line();
+        let badge = self.badge(c, false);
         let miles = self.miles();
         let count = format!("{miles} {}", words::miles(self.language));
-        let name = rank_name(self.language, here);
+        let name = self.ladder().name(self.language, here);
         let about = format!("{name}. {}", self.way_on());
         let words = named.then(|| strong(count, SMALL).color(c.soft).wrapping(Wrapping::None));
         let line = row![badge.width(28).height(28)]
@@ -435,16 +485,12 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         let (here, share, _) = self.rank_line();
         let miles = (self.miles() as f32 * self.counted()).round();
-        let badge = drawn(Badge {
-            rank: here,
-            share,
-            c,
-        });
+        let badge = self.badge(c, false);
         let count = format!("{miles} {}", words::miles(self.language));
         let row_of_days = self.progress.row_of_days(self.now);
         let names = column![
             row![
-                loud(rank_name(self.language, here), crate::theme::TITLE).width(Fill),
+                loud(self.ladder().name(self.language, here), crate::theme::TITLE).width(Fill),
                 strong(count, BODY)
             ]
             .align_y(Center),
@@ -456,7 +502,7 @@ impl App {
         ]
         .spacing(NEAR)
         .width(Fill);
-        let head = row![badge.width(72).height(72), names]
+        let head = row![badge.width(84).height(84), names]
             .spacing(ROOM + NEAR)
             .align_y(Center);
         let mut seals = column![].spacing(ROOM);
@@ -467,7 +513,9 @@ impl App {
             }
             seals = seals.push(line);
         }
-        column![head, seals].spacing(ROOM + NEAR).into()
+        column![head, self.all_ranks(), seals]
+            .spacing(ROOM + GAP)
+            .into()
     }
 
     fn seal(&self, seal: Seal) -> View<'_> {
@@ -506,7 +554,7 @@ impl App {
             return None;
         }
         let (here, share, _) = self.rank_line();
-        let name = rank_name(self.language, here);
+        let name = self.ladder().name(self.language, here);
         let title = if gain.rank {
             format!("{}: {name}", w.new_rank)
         } else if gain.miles > 0 {
@@ -515,11 +563,7 @@ impl App {
         } else {
             w.new_seal.into()
         };
-        let badge = drawn(Badge {
-            rank: here,
-            share,
-            c,
-        });
+        let badge = self.badge(c, false);
         let words = column![
             strong(title, crate::theme::LARGE),
             meter(share, c.line, c.track(here), 4.0),
@@ -527,7 +571,7 @@ impl App {
         ]
         .spacing(NEAR)
         .width(Fill);
-        let head = row![badge.width(48).height(48), words]
+        let head = row![badge.width(56).height(56), words]
             .spacing(ROOM)
             .align_y(Center);
         let mut all = column![head].spacing(GAP);
@@ -561,15 +605,11 @@ impl App {
     pub fn cheer_card(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let (here, share, _) = self.rank_line();
-        let badge = drawn(Badge {
-            rank: here,
-            share,
-            c,
-        });
-        let name = rank_name(self.language, here);
+        let badge = self.badge(c, true);
+        let name = self.ladder().name(self.language, here);
         let words = column![
             small(w.new_rank, c.soft),
-            badge.width(132).height(132),
+            badge.width(148).height(148),
             loud(name, crate::theme::HUGE),
             container(meter(share, c.line, c.track(here), 4.0)).width(260),
             small(self.way_on(), c.soft),
@@ -589,59 +629,6 @@ impl App {
             clean: hands_on && work.hints == 0 && !work.solution_shown,
             swift: hands_on && work.took.is_some_and(|took| took <= limit),
         }
-    }
-}
-
-/// The sign of a rank: the number of a line in its colour, and a ring that fills up on the way to
-/// the next one.
-struct Badge {
-    rank: usize,
-    share: f32,
-    c: Colors,
-}
-
-impl<Message> canvas::Program<Message> for Badge {
-    type State = ();
-
-    fn draw(
-        &self,
-        (): &(),
-        renderer: &Renderer,
-        _: &Theme,
-        bounds: Rectangle,
-        _: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let size = bounds.width.min(bounds.height);
-        let middle = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-        let tone = self.c.track(self.rank);
-        let thick = size * 0.075;
-        let ring = (size - thick) / 2.0;
-        frame.stroke(&Path::circle(middle, ring), line(self.c.line, thick));
-        if self.share > 0.0 {
-            let up = -std::f32::consts::FRAC_PI_2;
-            let way = Path::new(|p| {
-                p.arc(canvas::path::Arc {
-                    center: middle,
-                    radius: ring,
-                    start_angle: iced::Radians(up),
-                    end_angle: iced::Radians(up + std::f32::consts::TAU * self.share.min(1.0)),
-                });
-            });
-            frame.stroke(&way, line(tone, thick));
-        }
-        frame.fill(&Path::circle(middle, size * 0.36), tone);
-        frame.fill_text(canvas::Text {
-            content: (self.rank + 1).to_string(),
-            position: middle,
-            color: self.c.on_line,
-            size: (size * 0.42).into(),
-            font: crate::theme::LOUD,
-            align_x: iced::advanced::text::Alignment::Center,
-            align_y: iced::alignment::Vertical::Center,
-            ..canvas::Text::default()
-        });
-        vec![frame.into_geometry()]
     }
 }
 
@@ -740,35 +727,6 @@ fn ticket(w: f32, h: f32) -> Path {
     })
 }
 
-/// Reads a picture. Its middle comes to where the origin is.
-fn path(picture: &str, scale: f32) -> Path {
-    Path::new(|p| {
-        let mut parts = picture.split_whitespace();
-        while let Some(order) = parts.next() {
-            let mut number = || parts.next().and_then(|n| n.parse::<f32>().ok());
-            let mut at = || {
-                let (x, y) = (number()?, number()?);
-                Some(Point::new((x - 12.0) * scale, (y - 12.0) * scale))
-            };
-            match order {
-                "M" => at().into_iter().for_each(|to| p.move_to(to)),
-                "L" => at().into_iter().for_each(|to| p.line_to(to)),
-                "Q" => {
-                    if let (Some(by), Some(to)) = (at(), at()) {
-                        p.quadratic_curve_to(by, to);
-                    }
-                }
-                "O" => {
-                    if let (Some(middle), Some(size)) = (at(), number()) {
-                        p.circle(middle, size * scale);
-                    }
-                }
-                _ => p.close(),
-            }
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,7 +751,7 @@ mod tests {
         for id in all.iter().filter(|id| id.starts_with("cka-")).take(4) {
             app.take_down(&done(id, 100), 1);
         }
-        assert!(app.cheer && rank(app.miles()) > 0);
+        assert!(app.cheer && app.ladder().rank(app.miles()) > 0);
         assert!(crate::pictures::found(&app, "New rank"));
         drop(app.update(Message::Cheered));
         assert!(!app.cheer);
@@ -834,9 +792,14 @@ mod tests {
             let day = (nth as u64 / 20) * 24 * 60 * 60;
             app.take_down(&done(id, 40), day);
             app.take_down(&done(id, 100), day);
-            ranks.insert(rank(app.miles()));
+            ranks.insert(app.ladder().rank(app.miles()));
         }
-        assert_eq!(ranks.len(), RANKS.len(), "{} miles", app.miles());
+        assert_eq!(ranks.len(), RUNGS, "{} miles", app.miles());
+        for exam in ["docker", "cka"] {
+            app.exam = exam.into();
+            let top = app.ladder().rank(app.miles());
+            assert_eq!(top, RUNGS - 1, "{exam}: {} miles", app.miles());
+        }
         let open = Seal::ALL.map(Seal::id);
         let open = open
             .iter()
@@ -847,23 +810,7 @@ mod tests {
     #[test]
     fn every_picture_can_be_read() {
         for seal in Seal::ALL {
-            let mut wanted = 0;
-            for part in seal.picture().split_whitespace() {
-                if let Ok(n) = part.parse::<f32>() {
-                    assert!((0.0..=25.0).contains(&n), "{seal:?} {n}");
-                    wanted -= 1;
-                } else {
-                    assert_eq!(wanted, 0, "{seal:?} before {part}");
-                    wanted = match part {
-                        "M" | "L" => 2,
-                        "O" => 3,
-                        "Q" => 4,
-                        "Z" => 0,
-                        _ => panic!("{seal:?}: {part}"),
-                    };
-                }
-            }
-            assert_eq!(wanted, 0, "{seal:?}");
+            assert!(crate::rank::readable(seal.picture()), "{seal:?}");
         }
     }
 }

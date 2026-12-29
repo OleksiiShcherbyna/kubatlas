@@ -1,0 +1,151 @@
+id = "docker-parcel-without-a-post"
+title = "A parcel without a post office"
+topics = ["docker/images/tags-and-digests", "docker/images/registries"]
+level = "easy"
+minutes = 6
+needs = ["docker"]
+question = '''
+The customer has no way to the internet. The image `{{app}}:latest` has to reach them on a memory stick, and there it shall go into their own registry at `registry.{{firm}}.example:5000`.
+
+1. Give the image a second name: repository `kitchen/{{app}}` in that registry, with the tag `{{version}}`. Do not build it anew.
+2. Pack it under this new name into the file `/opt/course/{{dir}}/parcel.tar`.
+3. Take the name `{{app}}:latest` away here. The image itself stays.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}} /etc/kubatlas; chmod a+rwX /opt/course/{{dir}}
+printf 'FROM busybox:1.37\nRUN head -c 9 /dev/urandom | md5sum > /batch.txt\nCMD ["cat", "/batch.txt"]\n' | docker build -q -t {{app}}:latest -
+docker image inspect {{app}}:latest -f '{{.Id}}' > /etc/kubatlas/parcel
+'''
+cleanup = "rm -rf /opt/course/{{dir}} /etc/kubatlas/parcel"
+solution = '''
+# A name is only a note on the image. The address of the registry is a part of it.
+docker tag {{app}}:latest registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}
+
+# `save` packs all layers together with the names that you list.
+docker save -o /opt/course/{{dir}}/parcel.tar registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}
+
+# While another name is left, `rmi` takes only the note away.
+docker rmi {{app}}:latest
+docker images
+'''
+explanation = '''
+The name of an image says where it lives: `HOST:PORT/PATH:TAG`. Without a host it means Docker Hub, without a tag `latest`. There is nothing else that `docker push` would need: it goes to where the name points.
+
+One image can have many names. `docker tag` copies nothing, it writes a second note for the same ID. `docker rmi NAME` takes one note away, and only with the last one the layers go too.
+
+`docker save` packs an **image** with layers, names and settings, `docker load` brings it back. `docker export` is something else: it packs the files of a **container** flat, and `CMD`, names and history are lost.
+
+**In everyday work:** a tag can be moved, a digest cannot. Who has to be sure writes `image@sha256:…`.
+'''
+hints = [
+  "`docker tag OLD NEW`. The new name begins with the address of the registry.",
+  "`docker save -o FILE NAME` packs an image. If you name its ID instead, the parcel has no name.",
+]
+
+[params]
+dir = { choice = ["parcel", "stick", "courier"] }
+app = { choice = ["gingerbread", "strudel", "waffle"] }
+firm = { choice = ["harvest", "millstone", "orchard"] }
+version = { choice = ["1.4", "2.1", "3.0"] }
+
+[[check]]
+name = "The image has its new name"
+points = 2
+why = "`registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}` has to be the same image as before, not one built anew."
+kind = "script"
+run = '''[ "$(docker image inspect registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}} -f '{{.Id}}' 2>/dev/null)" = "$(cat /etc/kubatlas/parcel)" ] && echo same'''
+equals = "same"
+
+[[check]]
+name = "The parcel is packed with its name"
+points = 3
+why = "`parcel.tar` has to come from `docker save`, and the new name has to be in it. `docker export` packs something else."
+kind = "script"
+run = "tar xOf /opt/course/{{dir}}/parcel.tar manifest.json 2>/dev/null | grep -o 'registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}' | head -1"
+equals = "registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}"
+
+[[check]]
+name = "The old name is gone"
+points = 1
+why = "`docker images` must no longer show `{{app}}:latest`, but still the new name."
+kind = "script"
+run = '''
+docker image inspect {{app}}:latest >/dev/null 2>&1 && echo still there
+docker image ls -q --filter 'reference=registry.{{firm}}.example:5000/kitchen/{{app}}' | wc -l | tr -d ' '
+'''
+equals = "1"
+
+[[doc]]
+label = "docker image tag"
+url = "https://docs.docker.com/reference/cli/docker/image/tag/"
+
+[[doc]]
+label = "docker image save"
+url = "https://docs.docker.com/reference/cli/docker/image/save/"
+
+[translation.ru]
+title = "Посылка без почты"
+question = '''
+У заказчика нет выхода в интернет. Образ `{{app}}:latest` поедет к нему на флешке, а там попадёт в его собственный реестр `registry.{{firm}}.example:5000`.
+
+1. Дайте образу второе имя: репозиторий `kitchen/{{app}}` в этом реестре, тег `{{version}}`. Заново не собирайте.
+2. Упакуйте его под новым именем в файл `/opt/course/{{dir}}/parcel.tar`.
+3. Уберите здесь имя `{{app}}:latest`. Сам образ остаётся.
+'''
+notes = [
+  "Имя лишь записка на образе. Адрес реестра входит в него.",
+  "`save` пакует все слои вместе с именами, которые вы перечислите.",
+  "Пока есть другое имя, `rmi` снимает только записку.",
+]
+explanation = '''
+Имя образа говорит, где он живёт: `ХОСТ:ПОРТ/ПУТЬ:ТЕГ`. Без хоста подразумевается Docker Hub, без тега `latest`. Больше команде `docker push` ничего не нужно: она идёт туда, куда указывает имя.
+
+У одного образа может быть много имён. `docker tag` ничего не копирует, а пишет вторую записку для того же ID. `docker rmi ИМЯ` снимает одну записку, и только с последней уходят сами слои.
+
+`docker save` пакует **образ** со слоями, именами и настройками, `docker load` возвращает его. А `docker export` делает другое: складывает файлы **контейнера** в один слой, и `CMD`, имена и история теряются.
+
+**В работе:** тег можно передвинуть, дайджест нельзя. Кому нужна уверенность, тот пишет `образ@sha256:…`.
+'''
+hints = [
+  "`docker tag СТАРОЕ НОВОЕ`. Новое имя начинается с адреса реестра.",
+  "`docker save -o ФАЙЛ ИМЯ` пакует образ. Если указать ID, в посылке не будет имени.",
+]
+checks = [
+  ["У образа новое имя", "`registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}` должен быть тем же образом, что и раньше, а не собранным заново."],
+  ["Посылка упакована вместе с именем", "`parcel.tar` должен быть сделан через `docker save`, и в нём должно быть новое имя. `docker export` пакует другое."],
+  ["Старого имени нет", "В `docker images` больше не должно быть `{{app}}:latest`, но новое имя остаётся."],
+]
+
+[translation.uk]
+title = "Посилка без пошти"
+question = '''
+У замовника немає виходу в інтернет. Образ `{{app}}:latest` поїде до нього на флешці, а там потрапить у його власний реєстр `registry.{{firm}}.example:5000`.
+
+1. Дайте образу друге ім’я: репозиторій `kitchen/{{app}}` у цьому реєстрі, тег `{{version}}`. Знову не збирайте.
+2. Запакуйте його під новим іменем у файл `/opt/course/{{dir}}/parcel.tar`.
+3. Приберіть тут ім’я `{{app}}:latest`. Сам образ лишається.
+'''
+notes = [
+  "Ім’я лише записка на образі. Адреса реєстру входить до нього.",
+  "`save` пакує всі шари разом з іменами, які ви перелічите.",
+  "Поки є інше ім’я, `rmi` знімає тільки записку.",
+]
+explanation = '''
+Ім’я образу каже, де він живе: `ХОСТ:ПОРТ/ШЛЯХ:ТЕГ`. Без хоста мається на увазі Docker Hub, без тега `latest`. Більше команді `docker push` нічого не треба: вона йде туди, куди вказує ім’я.
+
+В одного образу може бути багато імен. `docker tag` нічого не копіює, а пише другу записку для того самого ID. `docker rmi ІМ’Я` знімає одну записку, і лише з останньою зникають самі шари.
+
+`docker save` пакує **образ** із шарами, іменами й налаштуваннями, `docker load` повертає його. А `docker export` робить інше: складає файли **контейнера** в один шар, і `CMD`, імена та історія губляться.
+
+**У роботі:** тег можна пересунути, дайджест ні. Кому потрібна певність, той пише `образ@sha256:…`.
+'''
+hints = [
+  "`docker tag СТАРЕ НОВЕ`. Нове ім’я починається з адреси реєстру.",
+  "`docker save -o ФАЙЛ ІМ’Я` пакує образ. Якщо вказати ID, у посилці не буде імені.",
+]
+checks = [
+  ["Образ має нове ім’я", "`registry.{{firm}}.example:5000/kitchen/{{app}}:{{version}}` має бути тим самим образом, що й раніше, а не зібраним знову."],
+  ["Посилку запаковано разом з іменем", "`parcel.tar` має бути зроблений через `docker save`, і в ньому має бути нове ім’я. `docker export` пакує інше."],
+  ["Старого імені немає", "У `docker images` більше не має бути `{{app}}:latest`, але нове ім’я лишається."],
+]

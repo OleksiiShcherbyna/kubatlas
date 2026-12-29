@@ -1,0 +1,178 @@
+id = "docker-guest-who-left-in-silence"
+title = "The guest who left in silence"
+topics = ["docker/containers/lifecycle", "docker/containers/logs", "docker/containers/inspection"]
+level = "easy"
+minutes = 6
+needs = ["docker"]
+question = '''
+The container `{{name}}` was started and is gone again: `docker ps` does not show it. It was made from the image `{{name}}:1.0`.
+
+1. Write its exit code into `/opt/course/{{dir}}/code.txt`.
+2. Write into `/opt/course/{{dir}}/reason.txt` the line in which it says why it left.
+3. Replace it by a container with the same name and image that stays. Give it what it misses: `{{guests}}` guests are expected. It shall also come back by itself after a crash and after a restart of Docker, but not if somebody has stopped it on purpose.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod a+rwX /opt/course/{{dir}}
+t=$(mktemp -d); cd $t
+cat > start.sh <<'F'
+echo "opening the doors"
+[ -n "$GUESTS" ] || { echo "nobody told me the number of GUESTS" >&2; exit {{code}}; }
+echo "a table for $GUESTS is ready"
+trap 'exit 0' TERM
+while :; do sleep 1; done
+F
+printf 'FROM busybox:1.37\nCOPY start.sh /start.sh\nCMD ["sh", "/start.sh"]\n' > Dockerfile
+docker build -q -t {{name}}:1.0 .
+rm -rf $t
+docker run --name {{name}} {{name}}:1.0 >/dev/null 2>&1 || true
+'''
+cleanup = "docker rm -f {{name}}; rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# With `-a` those that have ended are shown too.
+docker ps -a
+docker inspect {{name}} -f '{{.State.ExitCode}}' > code.txt
+
+# The log stays as long as the container is not removed.
+docker logs {{name}}
+docker logs {{name}} 2>&1 | tail -1 > reason.txt
+
+# Variables are fixed when a container is made, so it needs a new one.
+docker rm {{name}}
+docker run -d --name {{name}} -e GUESTS={{guests}} --restart unless-stopped {{name}}:1.0
+
+# Now it says that all is well.
+sleep 1
+docker logs {{name}}
+'''
+explanation = '''
+A container that has ended is not gone. Its log, its exit code and its files stay until `docker rm`. So the first look is always the same: `docker ps -a`, then `docker logs`.
+
+The exit code tells who ended it. Up to 125 it comes from the program itself. **137** is 128 + 9: it was killed, often because of too much memory. **143** is 128 + 15: it was asked to end and did. **127** means that the command was not found.
+
+`docker start` would have brought back the same container with the same missing variable. Variables, ports and volumes belong to `docker run`; only a few things, such as limits and the restart policy, can be changed with `docker update`.
+
+**In everyday work:** `always` starts a container after a restart of Docker even if you had stopped it. `unless-stopped` remembers that.
+'''
+hints = [
+  "`docker ps -a` shows the container, `docker logs` what it has said.",
+  "`docker inspect {{name}}` has the exit code under `State`.",
+  "`-e NAME=value` gives a variable, `--restart` decides what happens after the end.",
+]
+
+[params]
+dir = { choice = ["evening", "guest-book", "reception"] }
+name = { choice = ["tavern", "osteria", "beerhall"] }
+guests = { min = 4, max = 19 }
+code = { choice = ["3", "17", "42"] }
+
+[[check]]
+name = "The exit code is known"
+points = 1
+why = "It stands in `docker inspect` under `State.ExitCode`, and `docker ps -a` shows it in brackets."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/code.txt"
+equals = "{{code}}"
+
+[[check]]
+name = "The reason is found"
+points = 2
+why = "`docker logs {{name}}` still shows what a container has said that has ended. The file needs the line about the guests."
+kind = "script"
+run = "cat /opt/course/{{dir}}/reason.txt"
+contains = ["nobody told me the number of GUESTS"]
+
+[[check]]
+name = "The new one stays"
+points = 3
+why = "`{{name}}` has to run from the image `{{name}}:1.0` and say that a table for {{guests}} is ready. That needs the variable `GUESTS`."
+kind = "script"
+run = '''
+[ "$(docker inspect {{name}} -f '{{.Config.Image}} {{.State.Running}}' 2>/dev/null)" = "{{name}}:1.0 true" ] && docker logs {{name}} 2>&1 | grep -x 'a table for {{guests}} is ready' | tail -1
+'''
+equals = "a table for {{guests}} is ready"
+
+[[check]]
+name = "It comes back by itself"
+points = 2
+why = "The policy that remembers a stop on purpose is called `unless-stopped`."
+kind = "script"
+run = "docker inspect {{name}} -f '{{.HostConfig.RestartPolicy.Name}}'"
+equals = "unless-stopped"
+
+[[doc]]
+label = "Start containers automatically"
+url = "https://docs.docker.com/engine/containers/start-containers-automatically/"
+
+[translation.ru]
+title = "Гость, который ушёл молча"
+question = '''
+Контейнер `{{name}}` запустили, и его уже нет: `docker ps` его не показывает. Он сделан из образа `{{name}}:1.0`.
+
+1. Запишите его код завершения в `/opt/course/{{dir}}/code.txt`.
+2. Запишите в `/opt/course/{{dir}}/reason.txt` строку, в которой он объясняет, почему ушёл.
+3. Замените его контейнером с тем же именем и образом, который останется. Дайте ему то, чего не хватает: ждут гостей, числом `{{guests}}`. Он должен также сам возвращаться после сбоя и после перезапуска Docker, но не тогда, когда его остановили нарочно.
+'''
+notes = [
+  "С ключом `-a` видны и те, что уже завершились.",
+  "Журнал остаётся, пока контейнер не удалён.",
+  "Переменные задаются при создании контейнера, поэтому нужен новый.",
+  "Теперь он говорит, что всё в порядке.",
+]
+explanation = '''
+Завершившийся контейнер никуда не делся. Его журнал, код завершения и файлы остаются до `docker rm`. Поэтому первый взгляд всегда один: `docker ps -a`, затем `docker logs`.
+
+Код завершения говорит, кто его закончил. До 125 он приходит от самой программы. **137** это 128 + 9: его убили, часто из-за памяти. **143** это 128 + 15: его попросили закончить, и он закончил. **127** значит, что команда не найдена.
+
+`docker start` вернул бы тот же контейнер, в котором той же переменной и не хватает. Переменные, порты и тома задаёт `docker run`; лишь немногое, например лимиты и политику перезапуска, меняет `docker update`.
+
+**В работе:** `always` запустит контейнер после перезапуска Docker, даже если вы его остановили. `unless-stopped` это помнит.
+'''
+hints = [
+  "`docker ps -a` покажет контейнер, `docker logs` покажет, что он говорил.",
+  "В `docker inspect {{name}}` код завершения стоит в разделе `State`.",
+  "`-e ИМЯ=значение` даёт переменную, `--restart` решает, что будет после завершения.",
+]
+checks = [
+  ["Код завершения известен", "Он стоит в `docker inspect` под `State.ExitCode`, а `docker ps -a` показывает его в скобках."],
+  ["Причина найдена", "`docker logs {{name}}` показывает и то, что говорил завершившийся контейнер. В файле нужна строка про гостей."],
+  ["Новый остаётся", "`{{name}}` должен работать из образа `{{name}}:1.0` и сообщить, что готов стол на {{guests}}. Для этого нужна переменная `GUESTS`."],
+  ["Он возвращается сам", "Политика, которая помнит остановку нарочно, называется `unless-stopped`."],
+]
+
+[translation.uk]
+title = "Гість, який пішов мовчки"
+question = '''
+Контейнер `{{name}}` запустили, і його вже немає: `docker ps` його не показує. Його зроблено з образу `{{name}}:1.0`.
+
+1. Запишіть його код завершення у `/opt/course/{{dir}}/code.txt`.
+2. Запишіть у `/opt/course/{{dir}}/reason.txt` рядок, у якому він пояснює, чому пішов.
+3. Замініть його контейнером з тим самим іменем та образом, який залишиться. Дайте йому те, чого бракує: чекають на гостей, числом `{{guests}}`. Він має також сам повертатися після збою і після перезапуску Docker, але не тоді, коли його зупинили навмисно.
+'''
+notes = [
+  "З ключем `-a` видно й ті, що вже завершилися.",
+  "Журнал лишається, поки контейнер не видалено.",
+  "Змінні задаються під час створення контейнера, тому потрібен новий.",
+  "Тепер він каже, що все гаразд.",
+]
+explanation = '''
+Контейнер, що завершився, нікуди не подівся. Його журнал, код завершення і файли лишаються до `docker rm`. Тому перший погляд завжди той самий: `docker ps -a`, потім `docker logs`.
+
+Код завершення каже, хто його закінчив. До 125 він надходить від самої програми. **137** це 128 + 9: його вбили, часто через пам’ять. **143** це 128 + 15: його попросили закінчити, і він закінчив. **127** означає, що команду не знайдено.
+
+`docker start` повернув би той самий контейнер, у якому тієї самої змінної й бракує. Змінні, порти й томи задає `docker run`; лише дещо, наприклад ліміти й політику перезапуску, змінює `docker update`.
+
+**У роботі:** `always` запустить контейнер після перезапуску Docker, навіть якщо ви його зупинили. `unless-stopped` це пам’ятає.
+'''
+hints = [
+  "`docker ps -a` покаже контейнер, `docker logs` покаже, що він казав.",
+  "У `docker inspect {{name}}` код завершення стоїть у розділі `State`.",
+  "`-e ІМ’Я=значення` дає змінну, `--restart` вирішує, що буде після завершення.",
+]
+checks = [
+  ["Код завершення відомий", "Він стоїть у `docker inspect` під `State.ExitCode`, а `docker ps -a` показує його в дужках."],
+  ["Причину знайдено", "`docker logs {{name}}` показує й те, що казав контейнер, який завершився. У файлі потрібен рядок про гостей."],
+  ["Новий лишається", "`{{name}}` має працювати з образу `{{name}}:1.0` і повідомити, що готовий стіл на {{guests}}. Для цього потрібна змінна `GUESTS`."],
+  ["Він повертається сам", "Політика, яка пам’ятає навмисну зупинку, називається `unless-stopped`."],
+]

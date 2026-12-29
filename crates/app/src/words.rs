@@ -20,6 +20,13 @@ words! {
     progress: "Progress", "Прогрес", "Прогресс";
     days_in_row: "Days in a row", "Днів поспіль", "Дней подряд";
     new_rank: "New rank", "Нове звання", "Новое звание";
+    to_next_rank: "To the next rank:", "До нового звання:", "До нового звания:";
+    videos: "Videos", "Відео", "Видео";
+    videos_why: "Free lessons on YouTube, picked by hand. They open in the browser. Watch a part, then try the same here with your own hands.", "Безкоштовні уроки на YouTube, відібрані вручну. Відкриваються в браузері. Подивіться частину, а потім спробуйте те саме тут власноруч.", "Бесплатные уроки на YouTube, отобранные вручную. Открываются в браузере. Посмотрите часть, а потом попробуйте то же самое здесь своими руками.";
+    hands_on: "Practice", "Практика", "Практика";
+    questions: "Questions", "Питання", "Вопросы";
+    weak_short: "Weakest topic: no.", "Слабка тема: №", "Слабая тема: №";
+    day_open: "The day is open", "День не обрано", "День не выбран";
     new_seal: "New ticket", "Новий квиток", "Новый билет";
     at_the_top: "The highest rank there is.", "Вище звання немає.", "Выше звания нет.";
     readiness: "Ready", "Готовність", "Готовность";
@@ -36,7 +43,7 @@ words! {
     for_today: "Begin", "Почати", "Начать";
     left_over: "to go", "лишилося", "осталось";
     when_exam: "When is your exam?", "Коли іспит?", "Когда экзамен?";
-    when_exam_why: "Name the day, and the tasks are spread up to it.", "Оберіть день, і завдання розкладуться до нього.", "Выберите день, и задания разложатся до него.";
+    when_exam_why: "Get a plan for every day.", "Отримаєте план на кожен день.", "Получите план на каждый день.";
     pick_day: "Pick the day", "Обрати день", "Выбрать день";
     no_day: "No day", "Без дати", "Без даты";
     day_later: "Can be done later as well.", "Можна й пізніше.", "Можно и позже.";
@@ -342,6 +349,31 @@ pub fn tasks(language: Language, n: usize) -> &'static str {
         Language::English => "tasks",
         Language::Ukrainian => ["завдання", "завдання", "завдань"][form(n)],
         Language::Russian => ["задание", "задания", "заданий"][form(n)],
+    }
+}
+
+/// `49 lessons`.
+pub fn lessons(language: Language, n: usize) -> String {
+    let word = match language {
+        Language::English if n == 1 => "lesson",
+        Language::English => "lessons",
+        Language::Ukrainian => ["урок", "уроки", "уроків"][form(n)],
+        Language::Russian => ["урок", "урока", "уроков"][form(n)],
+    };
+    format!("{n} {word}")
+}
+
+/// `3 h 2 min`.
+pub fn hours(language: Language, minutes: u32) -> String {
+    let (h, min) = match language {
+        Language::English => ("h", "min"),
+        Language::Ukrainian => ("год", "хв"),
+        Language::Russian => ("ч", "мин"),
+    };
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} {min}"),
+        (n, 0) => format!("{n} {h}"),
+        (n, m) => format!("{n} {h} {m} {min}"),
     }
 }
 

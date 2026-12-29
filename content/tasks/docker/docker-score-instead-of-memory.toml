@@ -1,0 +1,206 @@
+id = "docker-score-instead-of-memory"
+title = "A score instead of memory"
+topics = ["docker/compose/services", "docker/compose/configuration", "docker/compose/lifecycle"]
+level = "medium"
+minutes = 9
+needs = ["docker"]
+question = '''
+Every evening somebody types the commands from `/opt/course/{{dir}}/start.sh` by heart, and every evening something is forgotten. Write them down as a project for Compose.
+
+1. In the same folder create a `compose.yaml` with the project name `{{dir}}` and the services `stage` and `archive`. Images, commands, port and volume are as in `start.sh`; the volume `{{vol}}` is managed by Compose.
+2. The greeting shall no longer stand in the file itself: it comes from the variable `GREETING` in a file `.env` beside it, with the value `{{greeting}}`.
+3. Start everything in the background. The two containers of `start.sh` do not run at the moment.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/start.sh <<'F'
+docker network create concert
+docker volume create {{vol}}
+docker run -d --name stage --network concert -p 127.0.0.1:{{port}}:8080 -e GREETING={{greeting}} busybox:1.37 \
+  sh -c 'mkdir -p /www; echo "$GREETING" > /www/index.html; exec httpd -f -p 8080 -h /www'
+docker run -d --name archive --network concert -v {{vol}}:/scores busybox:1.37 \
+  sh -c 'date >> /scores/evenings.txt; exec sleep infinity'
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+docker rm -f $(docker ps -aq --filter label=com.docker.compose.project={{dir}}); docker network rm {{dir}}_default
+docker volume rm {{dir}}_{{vol}} {{vol}}; rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+cat start.sh
+echo 'GREETING={{greeting}}' > .env
+
+# `$$` reaches the container as `$`. A single one is filled in by Compose itself.
+cat > compose.yaml <<'F'
+name: {{dir}}
+services:
+  stage:
+    image: busybox:1.37
+    init: true
+    ports:
+      - "127.0.0.1:{{port}}:8080"
+    environment:
+      GREETING: ${GREETING}
+    command: sh -c 'mkdir -p /www; echo "$$GREETING" > /www/index.html; exec httpd -f -p 8080 -h /www'
+  archive:
+    image: busybox:1.37
+    init: true
+    volumes:
+      - {{vol}}:/scores
+    command: sh -c 'date >> /scores/evenings.txt; exec sleep infinity'
+volumes:
+  {{vol}}:
+F
+
+# This shows the file as Compose understands it, with all variables filled in.
+docker compose config
+docker compose up -d
+
+# Both have to run, and the stage greets.
+docker compose ps
+curl -s http://127.0.0.1:{{port}}
+'''
+explanation = '''
+`compose.yaml` says how it shall be, not what is to be done. `docker compose up -d` compares that with what is there and changes only the difference. So the same command starts, updates and repairs.
+
+You need not create a network: every project gets one of its own, and the services find each other by their names. Volumes from the section `volumes` get the name of the project in front, here `{{dir}}_{{vol}}`.
+
+`.env` fills in the `compose.yaml`; it does not reach the containers by itself. For that a service needs `environment` or `env_file`. That is a common mistake: the variable is known to Compose, but the program does not see it.
+
+**In everyday work:** `docker compose down` removes containers and network, and the volumes stay. With `-v` they are gone too, together with everything in them.
+'''
+hints = [
+  "`docker compose config` shows mistakes in the file and what the variables have become.",
+  "In `command` a `$` for the shell in the container has to be written as `$$`.",
+  "A volume with a name stands twice: with the service, and once more at the very end under `volumes`.",
+]
+
+[params]
+dir = { choice = ["concert", "recital", "matinee"] }
+vol = { choice = ["scores", "sheets", "programmes"] }
+port = { choice = ["8484", "8585", "8686"] }
+greeting = { choice = ["Welcome", "Bravo", "Encore"] }
+
+[[check]]
+name = "The project has both services"
+points = 2
+why = "`docker compose config --services` in your folder has to name `stage` and `archive`, and both have to run."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && docker compose -p {{dir}} ps --services --status running 2>/dev/null | sort | xargs
+'''
+equals = "archive stage"
+
+[[check]]
+name = "The stage greets"
+points = 2
+why = "`http://127.0.0.1:{{port}}` has to answer, and only at this address. The port is published as `127.0.0.1:{{port}}:8080`."
+kind = "script"
+run = '''
+curl -s -m 4 http://127.0.0.1:{{port}}
+docker port $(docker ps -q --filter label=com.docker.compose.project={{dir}} --filter label=com.docker.compose.service=stage) 8080 2>/dev/null
+'''
+equals = "{{greeting}}\n127.0.0.1:{{port}}"
+
+[[check]]
+name = "The greeting comes from outside"
+points = 2
+why = "In `compose.yaml` there has to be `${GREETING}`, and in `.env` the value. The check puts another value in and looks whether it arrives."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} || exit 0
+grep -qx 'GREETING=["'"'"']\{0,1\}{{greeting}}["'"'"']\{0,1\}' .env 2>/dev/null || exit 0
+GREETING=kubatlas-check docker compose config 2>/dev/null | grep -c 'GREETING: kubatlas-check'
+'''
+equals = "1"
+
+[[check]]
+name = "The archive keeps its evenings"
+points = 2
+why = "The service `archive` needs the volume `{{vol}}` at `/scores`, listed under `volumes` at the end of the file as well."
+kind = "script"
+run = '''
+docker inspect $(docker ps -q --filter label=com.docker.compose.project={{dir}} --filter label=com.docker.compose.service=archive) -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{end}}' 2>/dev/null
+'''
+equals = "{{dir}}_{{vol}} /scores"
+
+[[doc]]
+label = "Compose file reference"
+url = "https://docs.docker.com/reference/compose-file/"
+
+[[doc]]
+label = "Interpolation in Compose"
+url = "https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/"
+
+[translation.ru]
+title = "Партитура вместо памяти"
+question = '''
+Каждый вечер кто-то набирает команды из `/opt/course/{{dir}}/start.sh` по памяти, и каждый вечер что-нибудь забывают. Запишите их как проект для Compose.
+
+1. Создайте в той же папке `compose.yaml` с именем проекта `{{dir}}` и сервисами `stage` и `archive`. Образы, команды, порт и том такие же, как в `start.sh`; томом `{{vol}}` управляет Compose.
+2. Приветствие больше не должно стоять в самом файле: оно берётся из переменной `GREETING` в файле `.env` рядом, со значением `{{greeting}}`.
+3. Запустите всё в фоне. Оба контейнера из `start.sh` сейчас не работают.
+'''
+notes = [
+  "`$$` дойдёт до контейнера как `$`. Одиночный знак подставит сам Compose.",
+  "Так видно файл глазами Compose, со всеми подставленными переменными.",
+  "Оба должны работать, а сцена приветствовать.",
+]
+explanation = '''
+`compose.yaml` говорит, как должно быть, а не что делать. `docker compose up -d` сравнивает это с тем, что есть, и меняет только разницу. Поэтому одна и та же команда запускает, обновляет и чинит.
+
+Сеть создавать не нужно: у каждого проекта она своя, и сервисы находят друг друга по именам. Тома из раздела `volumes` получают впереди имя проекта, здесь `{{dir}}_{{vol}}`.
+
+`.env` подставляется в `compose.yaml`, но сам по себе в контейнеры не попадает. Для этого сервису нужны `environment` или `env_file`. Это частая ошибка: Compose переменную знает, а программа её не видит.
+
+**В работе:** `docker compose down` удаляет контейнеры и сеть, а тома остаются. С ключом `-v` исчезнут и они вместе со всем содержимым.
+'''
+hints = [
+  "`docker compose config` покажет ошибки в файле и то, чем стали переменные.",
+  "Знак `$` для оболочки внутри контейнера в `command` пишется как `$$`.",
+  "Том с именем указывают дважды: у сервиса и ещё раз в самом конце, в разделе `volumes`.",
+]
+checks = [
+  ["В проекте оба сервиса", "`docker compose config --services` в вашей папке должен назвать `stage` и `archive`, и оба должны работать."],
+  ["Сцена приветствует", "Должен отвечать `http://127.0.0.1:{{port}}`, и только по этому адресу. Порт публикуется как `127.0.0.1:{{port}}:8080`."],
+  ["Приветствие приходит снаружи", "В `compose.yaml` должно быть `${GREETING}`, а значение лежит в `.env`. Проверка подставляет другое значение и смотрит, дошло ли оно."],
+  ["Архив хранит вечера", "Сервису `archive` нужен том `{{vol}}` в `/scores`, указанный и в разделе `volumes` в конце файла."],
+]
+
+[translation.uk]
+title = "Партитура замість пам’яті"
+question = '''
+Щовечора хтось набирає команди з `/opt/course/{{dir}}/start.sh` з пам’яті, і щовечора щось забувають. Запишіть їх як проєкт для Compose.
+
+1. Створіть у тій самій теці `compose.yaml` з іменем проєкту `{{dir}}` і сервісами `stage` та `archive`. Образи, команди, порт і том такі самі, як у `start.sh`; томом `{{vol}}` керує Compose.
+2. Привітання більше не має стояти в самому файлі: воно береться зі змінної `GREETING` у файлі `.env` поруч, зі значенням `{{greeting}}`.
+3. Запустіть усе у фоні. Обидва контейнери зі `start.sh` зараз не працюють.
+'''
+notes = [
+  "`$$` дійде до контейнера як `$`. Одиночний знак підставить сам Compose.",
+  "Так видно файл очима Compose, з усіма підставленими змінними.",
+  "Обидва мають працювати, а сцена вітати.",
+]
+explanation = '''
+`compose.yaml` каже, як має бути, а не що робити. `docker compose up -d` порівнює це з тим, що є, і змінює лише різницю. Тому та сама команда запускає, оновлює і лагодить.
+
+Мережу створювати не треба: кожен проєкт має свою, і сервіси знаходять один одного за іменами. Томи з розділу `volumes` отримують попереду ім’я проєкту, тут `{{dir}}_{{vol}}`.
+
+`.env` підставляється в `compose.yaml`, але сам собою в контейнери не потрапляє. Для цього сервісу потрібні `environment` або `env_file`. Це часта помилка: Compose змінну знає, а програма її не бачить.
+
+**У роботі:** `docker compose down` видаляє контейнери й мережу, а томи лишаються. З ключем `-v` зникнуть і вони разом з усім вмістом.
+'''
+hints = [
+  "`docker compose config` покаже помилки у файлі й те, чим стали змінні.",
+  "Знак `$` для оболонки всередині контейнера в `command` пишуть як `$$`.",
+  "Том з іменем вказують двічі: у сервісі і ще раз наприкінці, у розділі `volumes`.",
+]
+checks = [
+  ["У проєкті обидва сервіси", "`docker compose config --services` у вашій теці має назвати `stage` і `archive`, і обидва мають працювати."],
+  ["Сцена вітає", "Має відповідати `http://127.0.0.1:{{port}}`, і лише за цією адресою. Порт публікують як `127.0.0.1:{{port}}:8080`."],
+  ["Привітання надходить ззовні", "У `compose.yaml` має бути `${GREETING}`, а значення лежить у `.env`. Перевірка підставляє інше значення і дивиться, чи воно дійшло."],
+  ["Архів зберігає вечори", "Сервісу `archive` потрібен том `{{vol}}` у `/scores`, вказаний і в розділі `volumes` наприкінці файлу."],
+]

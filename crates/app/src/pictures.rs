@@ -257,6 +257,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("exam-docker"));
         app.page = Page::Progress;
         page(&mut app, &name("progress-docker"));
+        app.page = Page::Videos;
+        page(&mut app, &name("videos"));
+        sizes(&mut app, &name("videos"));
         app.page = Page::ExamIntro;
         drop(app.update(Message::ExamFor("cks".into())));
         sizes(&mut app, &name("exam"));
@@ -329,6 +332,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
             app.progress.exams.push(record);
         }
         page(&mut app, &name("progress"));
+        sizes(&mut app, &name("progress"));
         let out = std::env::var("PICTURES").expect("PICTURES says where to");
         shoot(
             app.view(),
@@ -650,6 +654,7 @@ fn a_page_at_rest_draws_nothing() {
         ("tasks", Message::Go(Page::Practice)),
         ("exam", Message::Go(Page::ExamIntro)),
         ("progress", Message::Go(Page::Progress)),
+        ("videos", Message::Go(Page::Videos)),
         ("settings", Message::Go(Page::Settings)),
         (
             "question",
@@ -920,6 +925,7 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
             books
         }),
         ("progress", on, go(Page::Progress)),
+        ("videos", on, go(Page::Videos)),
         ("settings", on, go(Page::Settings)),
         ("lab", on, settings(1)),
         ("program", on, settings(2)),

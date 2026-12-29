@@ -1,0 +1,177 @@
+id = "docker-workshop-stays-at-home"
+title = "The workshop stays at home"
+topics = ["docker/images/multi-stage-builds", "docker/images/dockerfile", "ckad/application-design-and-build/define-build-and-modify-container-images"]
+level = "medium"
+minutes = 8
+needs = ["docker"]
+question = '''
+Whoever orders a {{piece}} gets the whole workshop with it: the image `{{app}}:heavy` holds forty megabytes of tools, the plan and the script, though only one file is needed in the end.
+
+In `/opt/course/{{dir}}` lies the `Dockerfile` for it. `build.sh` makes `out/{{piece}}.txt` out of `plan.txt`.
+
+1. Rewrite the `Dockerfile` with two stages: in the first one the tools are made and `build.sh` runs, as now.
+2. The second one is based on `busybox:1.37` and gets nothing but the finished file, as `/{{piece}}.txt`. The container prints it.
+3. Build it as `{{app}}:light`. It has to stay under 12 MB.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+WORKDIR /work
+RUN dd if=/dev/urandom of=/work/tools.bin bs=1M count=40
+COPY plan.txt build.sh ./
+RUN sh build.sh
+CMD ["cat", "/work/out/{{piece}}.txt"]
+F
+echo 'four legs and a good deal of patience' > plan.txt
+printf '[ -s tools.bin ] || { echo no tools; exit 1; }\nmkdir -p out\ntr a-z A-Z < plan.txt > out/{{piece}}.txt\n' > build.sh
+chmod -R a+rwX /opt/course/{{dir}}
+docker build -q -t {{app}}:heavy .
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+docker history {{app}}:heavy
+
+# Every FROM begins a new stage. Only the last one becomes the image.
+cat > Dockerfile <<'F'
+FROM busybox:1.37 AS workshop
+WORKDIR /work
+RUN dd if=/dev/urandom of=/work/tools.bin bs=1M count=40
+COPY plan.txt build.sh ./
+RUN sh build.sh
+
+FROM busybox:1.37
+COPY --from=workshop /work/out/{{piece}}.txt /{{piece}}.txt
+CMD ["cat", "/{{piece}}.txt"]
+F
+docker build -t {{app}}:light .
+
+# Compare the sizes.
+docker images {{app}}
+docker run --rm {{app}}:light
+'''
+explanation = '''
+Every `FROM` begins anew with an empty table. What the stages before it have made stays behind, unless `COPY --from` fetches it. So compilers, sources and tests can be as heavy as they like: they do not travel.
+
+A `RUN rm tools.bin` at the end would not have helped. The file lies in a layer below, and a layer above can only hide it. The image stays as large, and whoever unpacks it finds everything.
+
+The smaller the image, the faster a new node has it, and the less there is in it that could have a security hole.
+
+**In everyday work:** `docker build --target workshop` stops after the first stage. That is handy for tests, which need the tools.
+'''
+hints = [
+  "A stage gets a name with `FROM image AS name`.",
+  "`COPY --from=name SOURCE TARGET` fetches a file from another stage.",
+]
+
+[params]
+dir = { choice = ["workshop", "joinery", "timber-yard"] }
+app = { choice = ["carpenter", "joiner", "turner"] }
+piece = { choice = ["chair", "table", "stool"] }
+
+[[check]]
+name = "The finished piece arrives"
+points = 2
+why = "`docker run --rm {{app}}:light` has to print the plan in capital letters, and nothing else."
+kind = "script"
+run = "docker run --rm --network none {{app}}:light 2>/dev/null"
+equals = "FOUR LEGS AND A GOOD DEAL OF PATIENCE"
+
+[[check]]
+name = "The workshop stays at home"
+points = 3
+why = "The image `{{app}}:light` has to be smaller than 12 MB, and neither `tools.bin` nor `plan.txt` nor `build.sh` may be in it."
+kind = "script"
+run = '''
+size=$(docker image inspect {{app}}:light -f '{{.Size}}' 2>/dev/null); [ -n "$size" ] || exit 0
+found=$(docker run --rm --network none --entrypoint find {{app}}:light / -xdev '(' -name tools.bin -o -name plan.txt -o -name build.sh ')')
+[ "$size" -lt 12000000 ] && [ -z "$found" ] && echo light
+'''
+equals = "light"
+
+[[check]]
+name = "The recipe has two stages"
+points = 3
+why = "The check builds your folder with another plan. The first stage has to run `build.sh`, and `COPY --from` has to fetch the result."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -a /opt/course/{{dir}}/. $t; cd $t
+echo 'another plan' > plan.txt
+[ "$(grep -ciE '^[[:space:]]*FROM ' Dockerfile)" -ge 2 ] && docker build -q -t kubatlas-check:1 . >/dev/null 2>&1 && docker run --rm --network none kubatlas-check:1
+docker rmi -f kubatlas-check:1 >/dev/null 2>&1; rm -rf $t
+'''
+equals = "ANOTHER PLAN"
+
+[[doc]]
+label = "Multi-stage builds"
+url = "https://docs.docker.com/build/building/multi-stage/"
+
+[translation.ru]
+title = "Мастерская остаётся дома"
+question = '''
+Кто заказывает изделие `{{piece}}`, получает вместе с ним всю мастерскую: в образе `{{app}}:heavy` лежат сорок мегабайт инструментов, чертёж и скрипт, хотя в итоге нужен один файл.
+
+В `/opt/course/{{dir}}` лежит его `Dockerfile`. Скрипт `build.sh` делает из `plan.txt` файл `out/{{piece}}.txt`.
+
+1. Перепишите `Dockerfile` в два этапа: на первом, как и сейчас, появляются инструменты и работает `build.sh`.
+2. Второй начинается с `busybox:1.37` и получает только готовый файл под именем `/{{piece}}.txt`. Контейнер его печатает.
+3. Соберите это как `{{app}}:light`. Образ должен быть меньше 12 МБ.
+'''
+notes = [
+  "Каждый FROM начинает новый этап. Образом становится только последний.",
+  "Сравните размеры.",
+]
+explanation = '''
+Каждый `FROM` начинает с пустого стола. Всё, что сделали этапы до него, остаётся позади, если `COPY --from` не забрал это с собой. Поэтому компиляторы, исходники и тесты могут быть какими угодно тяжёлыми: они никуда не едут.
+
+`RUN rm tools.bin` в конце не помог бы. Файл лежит в слое ниже, а верхний слой может его только спрятать. Образ останется таким же большим, и тот, кто его распакует, найдёт всё.
+
+Чем меньше образ, тем быстрее он попадает на новый узел и тем меньше в нём того, в чём может найтись дыра.
+
+**В работе:** `docker build --target workshop` остановится после первого этапа. Это удобно для тестов, которым инструменты нужны.
+'''
+hints = [
+  "Имя этапу даёт `FROM образ AS имя`.",
+  "`COPY --from=имя ОТКУДА КУДА` забирает файл из другого этапа.",
+]
+checks = [
+  ["Готовая вещь доехала", "`docker run --rm {{app}}:light` должен напечатать чертёж заглавными буквами и больше ничего."],
+  ["Мастерская осталась дома", "Образ `{{app}}:light` должен быть меньше 12 МБ, и в нём не должно быть ни `tools.bin`, ни `plan.txt`, ни `build.sh`."],
+  ["В рецепте два этапа", "Проверка собирает вашу папку с другим чертежом. Первый этап должен запускать `build.sh`, а `COPY --from` забирать результат."],
+]
+
+[translation.uk]
+title = "Майстерня лишається вдома"
+question = '''
+Хто замовляє виріб `{{piece}}`, отримує разом із ним усю майстерню: в образі `{{app}}:heavy` лежать сорок мегабайтів інструментів, креслення і скрипт, хоча зрештою потрібен один файл.
+
+У `/opt/course/{{dir}}` лежить його `Dockerfile`. Скрипт `build.sh` робить із `plan.txt` файл `out/{{piece}}.txt`.
+
+1. Перепишіть `Dockerfile` у два етапи: на першому, як і зараз, з’являються інструменти і працює `build.sh`.
+2. Другий починається з `busybox:1.37` і отримує лише готовий файл під іменем `/{{piece}}.txt`. Контейнер його друкує.
+3. Зберіть це як `{{app}}:light`. Образ має бути меншим за 12 МБ.
+'''
+notes = [
+  "Кожен FROM починає новий етап. Образом стає лише останній.",
+  "Порівняйте розміри.",
+]
+explanation = '''
+Кожен `FROM` починає з порожнього столу. Усе, що зробили етапи до нього, лишається позаду, якщо `COPY --from` не забрав це із собою. Тому компілятори, вихідний код і тести можуть бути які завгодно важкі: вони нікуди не їдуть.
+
+`RUN rm tools.bin` наприкінці не допоміг би. Файл лежить у шарі нижче, а верхній шар може його лише сховати. Образ лишиться таким самим великим, і той, хто його розпакує, знайде все.
+
+Що менший образ, то швидше він потрапляє на новий вузол і то менше в ньому того, у чому може знайтися діра.
+
+**У роботі:** `docker build --target workshop` зупиниться після першого етапу. Це зручно для тестів, яким інструменти потрібні.
+'''
+hints = [
+  "Ім’я етапу дає `FROM образ AS ім’я`.",
+  "`COPY --from=ім’я ЗВІДКИ КУДИ` забирає файл з іншого етапу.",
+]
+checks = [
+  ["Готова річ доїхала", "`docker run --rm {{app}}:light` має надрукувати креслення великими літерами і більше нічого."],
+  ["Майстерня лишилася вдома", "Образ `{{app}}:light` має бути меншим за 12 МБ, і в ньому не має бути ні `tools.bin`, ні `plan.txt`, ні `build.sh`."],
+  ["У рецепті два етапи", "Перевірка збирає вашу теку з іншим кресленням. Перший етап має запускати `build.sh`, а `COPY --from` забирати результат."],
+]

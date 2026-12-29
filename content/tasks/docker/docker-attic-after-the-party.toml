@@ -1,0 +1,156 @@
+id = "docker-attic-after-the-party"
+title = "The attic after the party"
+topics = ["docker/containers/lifecycle", "docker/containers/basics"]
+level = "easy"
+minutes = 5
+needs = ["docker"]
+question = '''
+The party is over, and the containers of the guests still lie about. All of them have ended and carry the label `party=over`. Between them stands `{{chest}}`, ended too, but with a letter in it that nobody has read yet.
+
+1. Copy the file `/letter.txt` out of the container `{{chest}}` to `/opt/course/{{dir}}/letter.txt`. Do not start it.
+2. Remove all containers with the label `party=over`. `{{chest}}` stays.
+3. The host still runs under the name `{{old}}`. From now on they are called `{{new}}`. They must not be stopped for that.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}} /etc/kubatlas; chmod a+rwX /opt/course/{{dir}}
+for n in 1 2 3 4; do docker run --name guest-$n --label party=over busybox:1.37 true; done
+docker run --name {{chest}} busybox:1.37 sh -c 'echo "The key lies under the third stair. {{old}}" > /letter.txt'
+docker run -d --init --name {{old}} busybox:1.37 sleep infinity
+docker inspect {{old}} -f '{{.Id}} {{.State.StartedAt}}' > /etc/kubatlas/attic
+'''
+cleanup = "docker rm -f {{chest}} {{old}} {{new}}; rm -rf /opt/course/{{dir}} /etc/kubatlas/attic"
+solution = '''
+docker ps -a
+# `docker cp` works with containers that have ended too.
+docker cp {{chest}}:/letter.txt /opt/course/{{dir}}/letter.txt
+cat /opt/course/{{dir}}/letter.txt
+
+# A filter finds them, `-q` gives only their IDs, and `docker rm` takes the list.
+docker rm $(docker ps -aq --filter label=party=over)
+
+# The name is only a label for people. The container does not notice.
+docker rename {{old}} {{new}}
+docker ps -a
+'''
+explanation = '''
+What a container has written stays in its own thin layer until `docker rm`. `docker cp` reaches it in both directions, whether the container runs or not. `docker diff` lists what has changed in it.
+
+`docker container prune` would have removed **all** that have ended, and the letter with them. A filter is safer: `--filter label=…`, `status=exited` or `ancestor=IMAGE`. Look first with `docker ps`, and only then put `docker rm` in front.
+
+Name and ID are different things. `docker rename` changes the name on the fly, and everything that was started with the ID goes on.
+
+**In everyday work:** who starts something only for a moment writes `docker run --rm`. Then nothing is left to tidy up.
+'''
+hints = [
+  "`docker cp CONTAINER:PATH TARGET` works without starting anything.",
+  "`docker ps -a --filter label=party=over` shows exactly those that shall go.",
+]
+
+[params]
+dir = { choice = ["attic", "party", "morning-after"] }
+chest = { choice = ["old-chest", "trunk", "wardrobe"] }
+old = { choice = ["grandpa", "uncle", "auntie"] }
+new = { choice = ["housekeeper", "caretaker", "landlord"] }
+
+[[check]]
+name = "The letter is saved"
+points = 2
+why = "The file has to have the same contents as `/letter.txt` in the container `{{chest}}`."
+kind = "script"
+run = "cat /opt/course/{{dir}}/letter.txt"
+contains = ["The key lies under the third stair. {{old}}"]
+
+[[check]]
+name = "The guests are gone, the chest stays"
+points = 2
+why = "Only `{{chest}}` may be left among those that have ended. `docker container prune` takes too much."
+kind = "script"
+run = '''
+[ -z "$(docker ps -aq --filter label=party=over)" ] && docker ps -a --filter status=exited --format '{{.Names}}'
+'''
+equals = "{{chest}}"
+
+[[check]]
+name = "The host has a new name and never slept"
+points = 2
+why = "`docker rename` works with a running container. The check compares its ID and the time of its start."
+kind = "script"
+run = '''
+[ "$(docker inspect {{new}} -f '{{.Id}} {{.State.StartedAt}}' 2>/dev/null)" = "$(cat /etc/kubatlas/attic)" ] && [ "$(docker inspect {{new}} -f '{{.State.Running}}')" = true ] && echo awake
+'''
+equals = "awake"
+
+[[doc]]
+label = "docker container cp"
+url = "https://docs.docker.com/reference/cli/docker/container/cp/"
+
+[[doc]]
+label = "docker container ls"
+url = "https://docs.docker.com/reference/cli/docker/container/ls/"
+
+[translation.ru]
+title = "Чердак после вечеринки"
+question = '''
+Вечеринка кончилась, а контейнеры гостей всё ещё валяются. Все они завершились и носят метку `party=over`. Среди них стоит `{{chest}}`, тоже завершённый, но в нём лежит письмо, которое никто ещё не читал.
+
+1. Скопируйте файл `/letter.txt` из контейнера `{{chest}}` в `/opt/course/{{dir}}/letter.txt`. Контейнер не запускайте.
+2. Удалите все контейнеры с меткой `party=over`. `{{chest}}` остаётся.
+3. Хозяин дома всё ещё работает под именем `{{old}}`. Теперь его зовут `{{new}}`. Останавливать его ради этого нельзя.
+'''
+notes = [
+  "`docker cp` работает и с завершёнными контейнерами.",
+  "Фильтр их находит, `-q` даёт только ID, а `docker rm` принимает список.",
+  "Имя всего лишь ярлык для людей. Контейнер ничего не заметит.",
+]
+explanation = '''
+Всё, что контейнер записал, лежит в его собственном тонком слое до `docker rm`. `docker cp` достаёт туда в обе стороны, работает контейнер или нет. `docker diff` перечислит, что в нём изменилось.
+
+`docker container prune` удалил бы **все** завершённые, а с ними и письмо. Фильтр надёжнее: `--filter label=…`, `status=exited` или `ancestor=ОБРАЗ`. Сначала посмотрите через `docker ps` и только потом ставьте впереди `docker rm`.
+
+Имя и ID разные вещи. `docker rename` меняет имя на ходу, и всё, что было запущено, работает дальше.
+
+**В работе:** если нужно что-то запустить на минуту, пишите `docker run --rm`. Тогда и убирать будет нечего.
+'''
+hints = [
+  "`docker cp КОНТЕЙНЕР:ПУТЬ КУДА` ничего не запускает.",
+  "`docker ps -a --filter label=party=over` покажет ровно тех, кому пора уйти.",
+]
+checks = [
+  ["Письмо спасено", "В файле должно быть то же, что в `/letter.txt` контейнера `{{chest}}`."],
+  ["Гостей нет, сундук на месте", "Среди завершённых должен остаться только `{{chest}}`. `docker container prune` заберёт лишнее."],
+  ["У хозяина новое имя, и он не засыпал", "`docker rename` работает и с запущенным контейнером. Проверка сравнивает ID и время запуска."],
+]
+
+[translation.uk]
+title = "Горище після вечірки"
+question = '''
+Вечірка скінчилася, а контейнери гостей досі валяються. Усі вони завершилися і мають мітку `party=over`. Серед них стоїть `{{chest}}`, теж завершений, але в ньому лежить лист, якого ще ніхто не читав.
+
+1. Скопіюйте файл `/letter.txt` з контейнера `{{chest}}` у `/opt/course/{{dir}}/letter.txt`. Контейнер не запускайте.
+2. Видаліть усі контейнери з міткою `party=over`. `{{chest}}` лишається.
+3. Господар дому досі працює під іменем `{{old}}`. Тепер його звати `{{new}}`. Зупиняти його заради цього не можна.
+'''
+notes = [
+  "`docker cp` працює і з завершеними контейнерами.",
+  "Фільтр їх знаходить, `-q` дає лише ID, а `docker rm` приймає список.",
+  "Ім’я лише ярлик для людей. Контейнер нічого не помітить.",
+]
+explanation = '''
+Усе, що контейнер записав, лежить у його власному тонкому шарі до `docker rm`. `docker cp` дістає туди в обидва боки, працює контейнер чи ні. `docker diff` перелічить, що в ньому змінилося.
+
+`docker container prune` видалив би **всі** завершені, а з ними й лист. Фільтр надійніший: `--filter label=…`, `status=exited` або `ancestor=ОБРАЗ`. Спершу подивіться через `docker ps` і лише потім ставте попереду `docker rm`.
+
+Ім’я та ID різні речі. `docker rename` змінює ім’я на ходу, і все, що було запущено, працює далі.
+
+**У роботі:** якщо треба щось запустити на хвилину, пишіть `docker run --rm`. Тоді й прибирати буде нічого.
+'''
+hints = [
+  "`docker cp КОНТЕЙНЕР:ШЛЯХ КУДИ` нічого не запускає.",
+  "`docker ps -a --filter label=party=over` покаже саме тих, кому час іти.",
+]
+checks = [
+  ["Лист врятовано", "У файлі має бути те саме, що в `/letter.txt` контейнера `{{chest}}`."],
+  ["Гостей немає, скриня на місці", "Серед завершених має лишитися тільки `{{chest}}`. `docker container prune` забере зайве."],
+  ["Господар має нове ім’я і не засинав", "`docker rename` працює і з запущеним контейнером. Перевірка порівнює ID і час запуску."],
+]

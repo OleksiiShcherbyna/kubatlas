@@ -2,7 +2,7 @@
 
 use iced::widget::{column, container, row, scrollable, space, stack, text_input, tooltip};
 use iced::{Center, Fill, Size, padding};
-use kubatlas_content::{Domain, Exam, ExamKind, Level, Task as Exercise};
+use kubatlas_content::{Domain, Exam, ExamKind, Kind, Level, Task as Exercise};
 
 use crate::app::{App, Filter, LIST, MARKED, Message};
 use crate::icon::{Icon, icon};
@@ -53,7 +53,7 @@ impl App {
                 .into();
         }
         let wide = if size.width < 1100.0 { 292.0 } else { 336.0 };
-        let left = container(self.course_side(exam))
+        let left = container(self.course_side(exam, size.height < 720.0))
             .width(wide)
             .height(Fill)
             .style(theme::plain(c.side));
@@ -105,17 +105,18 @@ impl App {
     }
 
     /// The exam, how far one is, what comes next, and the topics.
-    fn course_side<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+    fn course_side<'a>(&'a self, exam: &'a Exam, low: bool) -> View<'a> {
         let c = self.colors();
         let (all, solved) = self.standing(&exam.id);
-        let full = match &exam.version {
-            Some(version) => {
-                let subject = self.subject().map_or("", |s| s.name.as_str());
-                format!("{}, {subject} {version}", exam.name)
-            }
-            None if exam.name == exam.short => String::new(),
-            None => exam.name.clone(),
+        let full = if exam.name == exam.short {
+            ""
+        } else {
+            &exam.name
         };
+        let version = exam.version.as_ref().map(|version| {
+            let subject = self.subject().map_or("", |s| s.name.as_str());
+            small(format!("{subject} {version}"), c.faint)
+        });
         let count = strong(format!("{solved} / {all}"), theme::LARGE);
         let title = row![
             loud(&exam.short, theme::HUGE).line_height(1.0),
@@ -125,18 +126,21 @@ impl App {
         .align_y(iced::Bottom);
         let share = solved as f32 / all.max(1) as f32;
         let head = column![title]
-            .push((!full.is_empty()).then(|| small(full, c.soft)))
+            .push((!full.is_empty() || version.is_some()).then(|| {
+                column![]
+                    .push((!full.is_empty()).then(|| small(full, c.soft)))
+                    .push(version)
+            }))
             .push(container(meter(share, c.line, c.text, 4.0)).padding(padding::top(TIGHT)))
             .spacing(NEAR);
         let (next, buttons) = self.onward(exam, true);
         let top = column![head].push(next).push(buttons).spacing(20);
         let top = container(top).padding(padding::all(WIDE).bottom(ROOM));
-        column![
-            top,
-            container(rule(c)).padding([0.0, WIDE]),
-            self.topics(exam)
-        ]
-        .into()
+        column![top, container(rule(c)).padding([0.0, WIDE]),]
+            .push((!low).then(|| container(self.rank_card()).padding([GAP, ROOM])))
+            .push((!low).then(|| container(rule(c)).padding([0.0, WIDE])))
+            .push(self.topics(exam))
+            .into()
     }
 
     /// The same in one line, for a narrow window.
@@ -256,17 +260,28 @@ impl App {
             .into()
     }
 
+    /// Whether practice and questions stand side by side here, as in a course of our own.
+    fn mixed(&self) -> bool {
+        let has = |kind| self.library.of(&self.exam).any(|t| t.kind() == kind);
+        let own = self.current_exam().is_some_and(|e| e.own);
+        own && has(Kind::Task) && has(Kind::Question)
+    }
+
     fn filters(&self, slim: bool) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let all = [
-            (w.all, Filter::All),
-            (w.to_do, Filter::ToDo),
-            (w.easy, Filter::Only(Level::Easy)),
-            (w.medium, Filter::Only(Level::Medium)),
-            (w.hard, Filter::Only(Level::Hard)),
-        ];
+        let mut all = vec![(w.all, Filter::All), (w.to_do, Filter::ToDo)];
+        if self.mixed() {
+            all.push((w.hands_on, Filter::Kind(Kind::Task)));
+            all.push((w.questions, Filter::Kind(Kind::Question)));
+        } else {
+            all.push((w.easy, Filter::Only(Level::Easy)));
+            all.push((w.medium, Filter::Only(Level::Medium)));
+            all.push((w.hard, Filter::Only(Level::Hard)));
+        }
         let here = all.iter().position(|(_, f)| *f == self.filter);
-        let names = all.map(|(name, filter)| (name, Message::Filter(filter)));
+        let names = all
+            .into_iter()
+            .map(|(name, filter)| (name, Message::Filter(filter)));
         let find = text_input(w.find, &self.find)
             .on_input(Message::Find)
             .font(theme::TEXT)
@@ -284,12 +299,13 @@ impl App {
         .into()
     }
 
-    /// The tasks of one topic, the easy ones first.
+    /// The tasks of one topic: practice before questions, and the easy ones first.
     pub fn tasks_of(&self, exam: &Exam, domain: &Domain) -> Vec<&Exercise> {
         let place = format!("{}/{}/", exam.id, domain.id);
         let ours = |t: &&Exercise| t.topics.iter().any(|topic| topic.starts_with(&place));
         let mut tasks: Vec<&Exercise> = self.library.tasks.iter().filter(ours).collect();
-        tasks.sort_by_key(|t| (t.level, &t.id));
+        // What is done with one's own hands comes first.
+        tasks.sort_by_key(|t| (t.kind() != Kind::Task, t.level, &t.id));
         tasks
     }
 
@@ -381,6 +397,7 @@ impl App {
             Filter::Again => self.progress.to_repeat(&t.id, self.now),
             Filter::Course => self.course().is_some_and(|c| c.ids.contains(&t.id)),
             Filter::Only(level) => t.level == level,
+            Filter::Kind(kind) => t.kind() == kind,
         });
         tasks.retain(|t| self.title(t).to_lowercase().contains(&find));
         tasks
@@ -417,9 +434,10 @@ impl App {
         let head = smooth::press(c, Look::Chosen, head)
             .padding(0)
             .on_press(Message::Part(Some(domain.id.clone())));
+        let mixed = self.mixed();
         let mut rows = column![];
         for (i, task) in tasks.into_iter().enumerate() {
-            let row = self.task_row(task, place, next == Some(&task.id), i == last);
+            let row = self.task_row(task, place, next == Some(&task.id), [i == last, mixed]);
             rows = rows.push(smooth::rise(c.ground, 0, row));
         }
         Some(column![head, rows].into())
@@ -431,7 +449,7 @@ impl App {
         task: &'a Exercise,
         track: usize,
         next: bool,
-        last: bool,
+        [last, mixed]: [bool; 2],
     ) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let tone = c.track(track);
@@ -470,7 +488,17 @@ impl App {
         let title = container(title.wrapping(iced::widget::text::Wrapping::None))
             .width(Fill)
             .clip(true);
+        // Among questions it is worth knowing where a terminal waits.
+        let hands_on = (mixed && task.kind() == Kind::Task).then(|| {
+            explained(
+                c,
+                icon(Icon::Terminal, c.hue.bar, 17.0),
+                w.hands_on,
+                tooltip::Position::Top,
+            )
+        });
         let line = row![sign, title]
+            .push(hands_on)
             .push(done.then(|| icon(Icon::Check, c.good, 17.0)))
             .push(container(effort(c, task.level, w.level(task.level))).width(86))
             .push(

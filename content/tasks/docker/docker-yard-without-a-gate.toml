@@ -1,0 +1,172 @@
+id = "docker-yard-without-a-gate"
+title = "The yard without a gate"
+topics = ["docker/networking/network-drivers", "docker/networking/container-dns"]
+level = "easy"
+minutes = 7
+needs = ["docker"]
+question = '''
+`{{safe}}` keeps the money and stands in the same network `bridge` as everybody else, with a way out to the internet. That shall change while both containers go on running: neither may be stopped or made anew.
+
+1. Create a network `{{net}}` that has **no way out**: whoever is only in it reaches its neighbours and nobody else.
+2. Put `{{safe}}` into it, so that it can be found there under the additional name `vault` as well.
+3. Take `{{safe}}` out of the network `bridge`.
+4. `{{desk}}` belongs into `{{net}}` too, but keeps its place in `bridge`.
+'''
+setup = '''
+set -e
+mkdir -p /etc/kubatlas
+docker network rm {{net}} >/dev/null 2>&1 || true
+docker run -d --init --name {{safe}} busybox:1.37 sh -c 'mkdir -p /www; echo {{sum}} coins > /www/index.html; exec httpd -f -p 9000 -h /www'
+docker run -d --init --name {{desk}} busybox:1.37 sleep infinity
+docker inspect {{safe}} {{desk}} -f '{{.Id}} {{.State.StartedAt}}' > /etc/kubatlas/yard
+'''
+cleanup = '''
+docker rm -f {{safe}} {{desk}}; docker network rm {{net}}
+rm -f /etc/kubatlas/yard
+'''
+solution = '''
+# `--internal` leaves out the way to the outside. Inside, everything works as usual.
+docker network create --internal {{net}}
+
+# A running container can be in several networks, and leave them again.
+docker network connect --alias vault {{net}} {{safe}}
+docker network disconnect bridge {{safe}}
+docker network connect {{net}} {{desk}}
+
+# The desk finds the safe, and the safe finds nothing outside.
+docker exec {{desk}} wget -qO- http://vault:9000
+docker exec {{safe}} ip route
+'''
+explanation = '''
+A network with `--internal` has no default route and no translation of addresses. Nothing in it gets out, and `-p` opens nothing either. That is the right place for a database: it answers those who ask and calls nobody.
+
+The desk is in two networks and has two network cards. It is not a router: the safe does not get out through it. So a proxy often stands there, with one foot in each network.
+
+`docker network connect` works while the container runs, because only a card is plugged in. In a network of your own a container is found by its name, and by every `--alias` besides. If several share an alias, all of them answer.
+
+**In everyday work:** in Compose the same is called `internal: true` under `networks`.
+'''
+hints = [
+  "Look at the options of `docker network create`: one of them cuts off the outside.",
+  "`docker network connect` and `docker network disconnect` work with running containers. The second name is given by `--alias`.",
+]
+
+[params]
+net = { choice = ["backyard", "atrium", "cloister"] }
+safe = { choice = ["strongbox", "moneybox", "treasury"] }
+desk = { choice = ["cashier", "teller", "clerk"] }
+sum = { min = 120, max = 980 }
+
+[[check]]
+name = "There is no way out"
+points = 2
+why = "The network `{{net}}` has to be made with `--internal`. It cannot be added later."
+kind = "script"
+run = "docker network inspect {{net}} -f '{{.Internal}}' 2>/dev/null"
+equals = "true"
+
+[[check]]
+name = "The desk finds the safe under both names"
+points = 3
+why = "From `{{desk}}` both `http://{{safe}}:9000` and `http://vault:9000` have to answer. For the second one `docker network connect` needs `--alias vault`."
+kind = "script"
+run = "for n in {{safe}} vault; do docker exec {{desk}} wget -qO- -T 4 http://$n:9000 2>/dev/null; done"
+equals = "{{sum}} coins\n{{sum}} coins"
+
+[[check]]
+name = "The safe is only in the yard"
+points = 2
+why = "In `bridge` there may be `{{desk}}`, but no longer `{{safe}}`."
+kind = "script"
+run = '''
+docker network inspect bridge -f '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}' | grep -xE '{{safe}}|{{desk}}'
+'''
+equals = "{{desk}}"
+
+[[check]]
+name = "Nobody was stopped"
+points = 1
+why = "The check compares the IDs and the times of the start. Both containers have to be the old ones."
+kind = "script"
+run = '''
+[ "$(docker inspect {{safe}} {{desk}} -f '{{.Id}} {{.State.StartedAt}}' 2>/dev/null)" = "$(cat /etc/kubatlas/yard)" ] && echo awake
+'''
+equals = "awake"
+
+[[doc]]
+label = "docker network create"
+url = "https://docs.docker.com/reference/cli/docker/network/create/"
+
+[[doc]]
+label = "Docker networking"
+url = "https://docs.docker.com/engine/network/"
+
+[translation.ru]
+title = "Двор без ворот"
+question = '''
+`{{safe}}` хранит деньги, а стоит в той же сети `bridge`, что и все остальные, с выходом в интернет. Это нужно изменить на ходу: ни один из двух контейнеров нельзя ни останавливать, ни создавать заново.
+
+1. Создайте сеть `{{net}}`, из которой **нет выхода**: кто находится только в ней, видит соседей и больше никого.
+2. Добавьте в неё `{{safe}}` так, чтобы его там находили ещё и под именем `vault`.
+3. Уберите `{{safe}}` из сети `bridge`.
+4. `{{desk}}` тоже нужен в `{{net}}`, но и своё место в `bridge` он сохраняет.
+'''
+notes = [
+  "`--internal` не делает дороги наружу. Внутри всё работает как обычно.",
+  "Работающий контейнер может быть в нескольких сетях и снова выходить из них.",
+  "Касса находит сейф, а сейф снаружи не находит ничего.",
+]
+explanation = '''
+В сети с `--internal` нет маршрута по умолчанию и нет трансляции адресов. Ничто из неё не выходит наружу, и `-p` тоже ничего не откроет. Там самое место базе данных: она отвечает тем, кто спрашивает, и сама никому не звонит.
+
+Касса стоит в двух сетях, и у неё две сетевые карты. Но она не маршрутизатор: сейф через неё наружу не выйдет. Поэтому на таком месте часто стоит прокси, одной ногой в каждой сети.
+
+`docker network connect` работает на ходу, ведь в контейнер лишь вставляют ещё одну карту. В собственной сети контейнер находят по имени и по каждому `--alias`. Если один псевдоним у нескольких, отвечают все.
+
+**В работе:** в Compose то же самое пишется как `internal: true` в разделе `networks`.
+'''
+hints = [
+  "Посмотрите ключи `docker network create`: один из них отрезает внешний мир.",
+  "`docker network connect` и `docker network disconnect` работают с запущенными контейнерами. Второе имя даёт `--alias`.",
+]
+checks = [
+  ["Выхода нет", "Сеть `{{net}}` должна быть создана с `--internal`. Потом это уже не добавить."],
+  ["Касса находит сейф под обоими именами", "Из `{{desk}}` должны отвечать и `http://{{safe}}:9000`, и `http://vault:9000`. Для второго нужен `--alias vault` у `docker network connect`."],
+  ["Сейф только во дворе", "В `bridge` может быть `{{desk}}`, но уже не `{{safe}}`."],
+  ["Никого не останавливали", "Проверка сравнивает ID и время запуска. Оба контейнера должны быть прежними."],
+]
+
+[translation.uk]
+title = "Двір без воріт"
+question = '''
+`{{safe}}` зберігає гроші, а стоїть у тій самій мережі `bridge`, що й усі інші, з виходом в інтернет. Це треба змінити на ходу: жодного з двох контейнерів не можна ні зупиняти, ні створювати знову.
+
+1. Створіть мережу `{{net}}`, з якої **немає виходу**: хто перебуває лише в ній, бачить сусідів і більше нікого.
+2. Додайте до неї `{{safe}}` так, щоб його там знаходили ще й під іменем `vault`.
+3. Приберіть `{{safe}}` з мережі `bridge`.
+4. `{{desk}}` теж потрібен у `{{net}}`, але й своє місце в `bridge` він зберігає.
+'''
+notes = [
+  "`--internal` не робить дороги назовні. Усередині все працює як звичайно.",
+  "Запущений контейнер може бути в кількох мережах і знову виходити з них.",
+  "Каса знаходить сейф, а сейф назовні не знаходить нічого.",
+]
+explanation = '''
+У мережі з `--internal` немає маршруту за замовчуванням і немає трансляції адрес. Ніщо з неї не виходить назовні, і `-p` теж нічого не відкриє. Там саме місце базі даних: вона відповідає тим, хто питає, і сама нікому не дзвонить.
+
+Каса стоїть у двох мережах, і в неї дві мережеві карти. Але вона не маршрутизатор: сейф через неї назовні не вийде. Тому на такому місці часто стоїть проксі, однією ногою в кожній мережі.
+
+`docker network connect` працює на ходу, адже в контейнер лише вставляють ще одну карту. У власній мережі контейнер знаходять за іменем і за кожним `--alias`. Якщо один псевдонім у кількох, відповідають усі.
+
+**У роботі:** у Compose те саме пишеться як `internal: true` у розділі `networks`.
+'''
+hints = [
+  "Подивіться ключі `docker network create`: один із них відрізає зовнішній світ.",
+  "`docker network connect` і `docker network disconnect` працюють із запущеними контейнерами. Друге ім’я дає `--alias`.",
+]
+checks = [
+  ["Виходу немає", "Мережу `{{net}}` треба створити з `--internal`. Потім цього вже не додати."],
+  ["Каса знаходить сейф під обома іменами", "З `{{desk}}` мають відповідати і `http://{{safe}}:9000`, і `http://vault:9000`. Для другого потрібен `--alias vault` у `docker network connect`."],
+  ["Сейф лише у дворі", "У `bridge` може бути `{{desk}}`, але вже не `{{safe}}`."],
+  ["Нікого не зупиняли", "Перевірка порівнює ID і час запуску. Обидва контейнери мають бути попередніми."],
+]

@@ -905,8 +905,6 @@ pub struct Rise<'a, Message> {
     /// Another number: something else has come to the same place.
     key: u64,
     in_turn: bool,
-    /// A shade behind it all grows darker, and nothing moves.
-    shade: bool,
 }
 
 #[derive(Default)]
@@ -930,18 +928,48 @@ pub fn rise<'a, Message>(
         radius: 0.0,
         key,
         in_turn: true,
-        shade: false,
     }
 }
 
-/// A shade over everything, with something on it that has come before all else.
-pub fn shaded<'a, Message>(
-    shade: Color,
-    content: impl Into<Element<'a, Message>>,
-) -> Rise<'a, Message> {
-    Rise {
-        shade: true,
-        ..rise(shade, 0, content).at_once()
+/// A shade over the window while a card asks something. It comes softly, and it goes softly too,
+/// when the card is gone already.
+pub struct Veil {
+    pub down: bool,
+    pub tone: Color,
+}
+
+impl<Message> canvas::Program<Message> for Veil {
+    type State = Glide<f32>;
+
+    fn update(
+        &self,
+        state: &mut Glide<f32>,
+        event: &Event,
+        _: Rectangle,
+        _: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        let at = frame(event)?;
+        let aim = f32::from(u8::from(self.down));
+        let moves = state.step(aim, at, RISING);
+        moves.then(canvas::Action::request_redraw)
+    }
+
+    fn draw(
+        &self,
+        state: &Glide<f32>,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let deep = state.get(f32::from(u8::from(self.down)));
+        if deep <= 0.0 {
+            return Vec::new();
+        }
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let tone = self.tone.scale_alpha(deep);
+        frame.fill_rectangle(Point::ORIGIN, bounds.size(), tone);
+        vec![frame.into_geometry()]
     }
 }
 
@@ -1069,11 +1097,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Rise<'_, Message> {
         let inside = &tree.children[0];
         let t = tree.state.downcast_ref::<RiseState>().t;
         let bounds = layout.bounds();
-        if self.shade {
-            let tone = self.ground.scale_alpha(t.unwrap_or(1.0));
-            fill(renderer, bounds, tone, Border::default());
-        }
-        let (Some(t), false) = (t, self.shade) else {
+        let Some(t) = t else {
             content.draw(inside, renderer, theme, style, layout, cursor, viewport);
             return;
         };

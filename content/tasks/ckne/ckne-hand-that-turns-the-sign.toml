@@ -21,6 +21,8 @@ kubectl create namespace {{ns}}
 kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 --replicas=3 -- httpd -f -p {{port}} -h /etc
 kubectl -n {{ns}} expose deployment {{app}} --port=80 --target-port={{port}}
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+for i in $(seq 90); do [ "$(iptables-save -t nat | grep '{{ns}}/{{app}}"' | grep -c to-destination)" -ge 3 ] && exit 0; sleep 1; done
+echo 'kube-proxy has not written the rules' >&2; exit 1
 '''
 cleanup = "rm -rf /opt/course/{{dir}}"
 solution = '''

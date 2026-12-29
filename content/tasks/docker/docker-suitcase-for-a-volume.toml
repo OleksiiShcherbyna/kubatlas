@@ -1,0 +1,172 @@
+id = "docker-suitcase-for-a-volume"
+title = "A suitcase for a volume"
+topics = ["docker/storage/volumes", "docker/storage/bind-mounts"]
+level = "medium"
+minutes = 8
+needs = ["docker"]
+question = '''
+The recipes of three generations lie in the volume `{{vol}}`, and there is no copy. `docker volume` has no command for that, but a container that sees two places at once can do it.
+
+1. Pack everything from the volume into the file `/opt/course/{{dir}}/backup.tar.gz`. The paths in it begin at the volume itself, such as `./soups/borscht.txt`.
+2. Unpack this archive into a new volume `{{copy}}`. Owners and rights of the files have to be the same as in the original.
+3. Start a container `{{reader}}` from `busybox:1.37` in the background, for example with `sleep infinity`. It sees the new volume at `/data`, but **cannot write** to it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod a+rwX /opt/course/{{dir}}
+docker volume create {{vol}} >/dev/null
+docker run --rm -v {{vol}}:/v busybox:1.37 sh -c 'cd /v
+mkdir -p soups cakes/{{cake}}
+echo "beetroot and patience" > soups/borscht.txt
+echo "one secret spice" > cakes/{{cake}}/recipe.txt
+echo "do not show the neighbours" > .secret
+chown -R 1000:1000 cakes; chmod 750 cakes; chmod 600 .secret cakes/{{cake}}/recipe.txt'
+'''
+cleanup = '''
+docker rm -f {{reader}}; docker volume rm {{vol}} {{copy}}
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# One container sees the volume at /from and your folder at /to.
+docker run --rm -v {{vol}}:/from:ro -v "$PWD":/to busybox:1.37 tar czf /to/backup.tar.gz -C /from .
+tar tzvf backup.tar.gz
+
+# The other way round. `tar` keeps owners and rights, because it runs as root here.
+docker volume create {{copy}}
+docker run --rm -v {{copy}}:/to -v "$PWD":/from:ro busybox:1.37 tar xzf /from/backup.tar.gz -C /to
+
+# `:ro` at the end takes the right to write away.
+docker run -d --init --name {{reader}} -v {{copy}}:/data:ro busybox:1.37 sleep infinity
+docker exec {{reader}} ls -lAR /data
+'''
+explanation = '''
+A volume is a folder that Docker looks after. It outlives every container that uses it, but it lives on one machine only. So the way to a copy leads through a container that has both places: the volume and a folder of the machine.
+
+The dot in `tar czf … -C /from .` matters. With `*` the shell would leave out everything that begins with a dot, here `.secret`.
+
+A running database is another matter: its files change while you copy them. For that there are tools such as `pg_dump`, or you stop the container for that moment.
+
+`:ro` holds for this container only. Another one may write to the same volume.
+
+**In everyday work:** `docker volume prune` removes only volumes without a name that nobody uses; with `-a` it takes those with a name as well.
+'''
+hints = [
+  "`docker run --rm -v VOLUME:/from -v \"$PWD\":/to busybox:1.37 tar …` sees both places.",
+  "`tar -C FOLDER .` packs the contents of the folder, with everything that begins with a dot.",
+  "A mount gets `:ro` at its end when it shall only be read.",
+]
+
+[params]
+dir = { choice = ["suitcase", "heirloom", "cookbook"] }
+vol = { choice = ["grandma", "family", "kitchen-drawer"] }
+copy = { choice = ["second-home", "cottage", "safe-place"] }
+reader = { choice = ["reader", "grandchild", "archivist"] }
+cake = { choice = ["medivnyk", "napoleon", "honeycake"] }
+
+[[check]]
+name = "The suitcase is packed"
+points = 2
+why = "All three files have to be in `backup.tar.gz`, `.secret` too, and the paths begin at the volume. `tar tzf` shows them."
+kind = "script"
+run = "tar tzf /opt/course/{{dir}}/backup.tar.gz 2>/dev/null | sed 's|^\\./||' | grep -cxE 'soups/borscht.txt|cakes/{{cake}}/recipe.txt|\\.secret'"
+equals = "3"
+
+[[check]]
+name = "The copy is like the original"
+points = 3
+why = "The check compares contents, owners and rights of all files in `{{vol}}` and `{{copy}}`."
+kind = "script"
+run = '''
+docker volume inspect {{vol}} {{copy}} >/dev/null 2>&1 || exit 0
+docker run --rm -v {{vol}}:/a:ro -v {{copy}}:/b:ro busybox:1.37 sh -c '
+list() { cd $1; find . -mindepth 1 | sort | while read -r f; do stat -c "%n %u:%g %a" "$f"; done; find . -type f | sort | xargs md5sum; }
+[ -s /a/.secret ] && [ "$(list /a)" = "$(list /b)" ] && echo same'
+'''
+equals = "same"
+
+[[check]]
+name = "The reader can only read"
+points = 3
+why = "`{{reader}}` has to run and see `{{copy}}` at `/data`, mounted with `:ro`."
+kind = "script"
+run = '''
+docker inspect {{reader}} -f '{{.State.Running}}{{range .Mounts}} {{.Name}} {{.Destination}} {{.RW}}{{end}}' 2>/dev/null
+'''
+equals = "true {{copy}} /data false"
+
+[[doc]]
+label = "Back up, restore, or migrate volumes"
+url = "https://docs.docker.com/engine/storage/volumes/"
+
+[translation.ru]
+title = "Чемодан для тома"
+question = '''
+Рецепты трёх поколений лежат в томе `{{vol}}`, и копии нет. У `docker volume` нет для этого команды, но справится контейнер, который видит сразу два места.
+
+1. Упакуйте всё содержимое тома в файл `/opt/course/{{dir}}/backup.tar.gz`. Пути в нём начинаются от самого тома, например `./soups/borscht.txt`.
+2. Распакуйте этот архив в новый том `{{copy}}`. Владельцы и права файлов должны быть как в оригинале.
+3. Запустите в фоне контейнер `{{reader}}` из `busybox:1.37`, например с `sleep infinity`. Новый том виден ему в `/data`, но **писать туда он не может**.
+'''
+notes = [
+  "Один контейнер видит том в /from, а вашу папку в /to.",
+  "Теперь обратно. `tar` сохраняет владельцев и права, потому что работает здесь от root.",
+  "`:ro` в конце отнимает право записи.",
+]
+explanation = '''
+Том это папка, за которой присматривает Docker. Он переживает любой контейнер, но живёт только на одной машине. Поэтому путь к копии идёт через контейнер, которому видны оба места: том и папка машины.
+
+Точка в `tar czf … -C /from .` важна. Со звёздочкой оболочка пропустила бы всё, что начинается с точки, здесь это `.secret`.
+
+С работающей базой данных иначе: её файлы меняются, пока вы их копируете. Для этого есть такие инструменты, как `pg_dump`, или же контейнер на это время останавливают.
+
+`:ro` действует только для этого контейнера. Другой может писать в тот же том.
+
+**В работе:** `docker volume prune` удаляет только безымянные тома, которыми никто не пользуется, а с ключом `-a` заберёт и тома с именем.
+'''
+hints = [
+  "`docker run --rm -v ТОМ:/from -v \"$PWD\":/to busybox:1.37 tar …` видит оба места.",
+  "`tar -C ПАПКА .` пакует содержимое папки вместе со всем, что начинается с точки.",
+  "Если можно только читать, в конце монтирования пишут `:ro`.",
+]
+checks = [
+  ["Чемодан собран", "В `backup.tar.gz` должны быть все три файла, `.secret` тоже, а пути начинаются от тома. Их покажет `tar tzf`."],
+  ["Копия такая же, как оригинал", "Проверка сравнивает содержимое, владельцев и права всех файлов в `{{vol}}` и `{{copy}}`."],
+  ["Читатель может только читать", "`{{reader}}` должен работать и видеть `{{copy}}` в `/data`, подключённый с `:ro`."],
+]
+
+[translation.uk]
+title = "Валіза для тому"
+question = '''
+Рецепти трьох поколінь лежать у томі `{{vol}}`, а копії немає. У `docker volume` немає для цього команди, але впорається контейнер, який бачить одразу два місця.
+
+1. Запакуйте весь вміст тому у файл `/opt/course/{{dir}}/backup.tar.gz`. Шляхи в ньому починаються від самого тому, наприклад `./soups/borscht.txt`.
+2. Розпакуйте цей архів у новий том `{{copy}}`. Власники й права файлів мають бути як в оригіналі.
+3. Запустіть у фоні контейнер `{{reader}}` із `busybox:1.37`, наприклад із `sleep infinity`. Новий том видно йому в `/data`, але **писати туди він не може**.
+'''
+notes = [
+  "Один контейнер бачить том у /from, а вашу теку в /to.",
+  "Тепер назад. `tar` зберігає власників і права, бо працює тут від root.",
+  "`:ro` наприкінці забирає право запису.",
+]
+explanation = '''
+Том це тека, за якою наглядає Docker. Він переживає будь-який контейнер, але живе лише на одній машині. Тому шлях до копії йде через контейнер, якому видно обидва місця: том і теку машини.
+
+Крапка в `tar czf … -C /from .` важлива. Із зірочкою оболонка пропустила б усе, що починається з крапки, тут це `.secret`.
+
+Із запущеною базою даних інакше: її файли змінюються, поки ви їх копіюєте. Для цього є такі інструменти, як `pg_dump`, або ж контейнер на цей час зупиняють.
+
+`:ro` діє лише для цього контейнера. Інший може писати в той самий том.
+
+**У роботі:** `docker volume prune` видаляє лише безіменні томи, якими ніхто не користується, а з ключем `-a` забере й томи з іменем.
+'''
+hints = [
+  "`docker run --rm -v ТОМ:/from -v \"$PWD\":/to busybox:1.37 tar …` бачить обидва місця.",
+  "`tar -C ТЕКА .` пакує вміст теки разом з усім, що починається з крапки.",
+  "Якщо можна лише читати, наприкінці монтування пишуть `:ro`.",
+]
+checks = [
+  ["Валізу зібрано", "У `backup.tar.gz` мають бути всі три файли, `.secret` теж, а шляхи починаються від тому. Їх покаже `tar tzf`."],
+  ["Копія така сама, як оригінал", "Перевірка порівнює вміст, власників і права всіх файлів у `{{vol}}` і `{{copy}}`."],
+  ["Читач може лише читати", "`{{reader}}` має працювати і бачити `{{copy}}` у `/data`, під’єднаний із `:ro`."],
+]

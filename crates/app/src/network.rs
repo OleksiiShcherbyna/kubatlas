@@ -72,6 +72,18 @@ impl Way {
         self.far.last().copied().unwrap_or(0.0)
     }
 
+    /// How far it goes up or down at once.
+    fn steep(&self) -> f32 {
+        let steps = self.points.windows(2).map(|s| s[1].y - s[0].y);
+        let mut most = 0.0_f32;
+        let mut now = 0.0;
+        for step in steps {
+            now = if step == 0.0 { 0.0 } else { now + step };
+            most = most.max(f32::abs(now));
+        }
+        most
+    }
+
     fn at(&self, far: f32) -> Point {
         let next = self.far.partition_point(|f| *f < far);
         let Some(to) = self.points.get(next) else {
@@ -99,7 +111,8 @@ impl Way {
 
     /// Through these corners, each of them made round.
     fn through(corners: &[Point]) -> Self {
-        const ROUND: f32 = 14.0;
+        const ROUND: f32 = 30.0;
+        const STEPS: u8 = 16;
         let mut points = Vec::new();
         for (i, at) in corners.iter().enumerate() {
             let (Some(before), Some(after)) = (
@@ -114,8 +127,8 @@ impl Way {
                 *at + (*other - *at) * (ROUND.min(far / 2.0) / far)
             };
             let (from, to) = (toward(before), toward(after));
-            for step in 0..=8 {
-                let t = step as f32 / 8.0;
+            for step in 0..=STEPS {
+                let t = f32::from(step) / f32::from(STEPS);
                 let (a, b) = (from + (*at - from) * t, *at + (to - *at) * t);
                 points.push(a + (b - a) * t);
             }
@@ -311,7 +324,11 @@ impl<Message> Network<Message> {
     }
 
     fn lines(&self, frame: &mut Frame, ways: &[Way], drawn: &Drawn) {
-        for (i, (track, way)) in self.tracks.iter().zip(ways).enumerate() {
+        // The one that crosses the others goes over them, whole.
+        let mut order: Vec<usize> = (0..self.tracks.len().min(ways.len())).collect();
+        order.sort_by(|a, b| ways[*a].steep().total_cmp(&ways[*b].steep()));
+        for i in order {
+            let (track, way) = (&self.tracks[i], &ways[i]);
             let off = drawn.alone.is_some_and(|alone| alone != i);
             let tone = if off {
                 mix(track.color, self.ground, 0.78 * drawn.dim)
@@ -330,24 +347,23 @@ impl<Message> Network<Message> {
                     .with_line_cap(LineCap::Round)
                     .with_line_join(LineJoin::Round)
             };
-            // A little of the ground on both sides, so that it goes over the lines it crosses.
-            frame.stroke(
-                &way.part(0.0, seen),
-                line(self.ground, THICK + 5.0).with_line_join(LineJoin::Round),
-            );
-            frame.stroke(&way.part(0.0, seen), stroke(THIN));
+            // What is built, as pieces from and to. Neighbours make one piece.
             let half = |a: f32, b: f32| f32::midpoint(a, b);
-            for (nth, stop) in track.stops.iter().enumerate().filter(|(_, s)| s.done) {
-                let _ = stop;
+            let mut built: Vec<[f32; 2]> = Vec::new();
+            for (nth, _) in track.stops.iter().enumerate().filter(|(_, s)| s.done) {
                 let here = way.stops[nth];
                 let from = nth.checked_sub(1).map_or(0.0, |b| half(way.stops[b], here));
-                let to = way
-                    .stops
-                    .get(nth + 1)
-                    .map_or(way.long(), |n| half(here, *n));
-                if from < seen {
-                    frame.stroke(&way.part(from, to.min(seen)), stroke(THICK));
+                let next = way.stops.get(nth + 1);
+                let to = next.map_or(way.long(), |n| half(here, *n)).min(seen);
+                match built.last_mut() {
+                    Some(last) if from <= last[1] + 0.1 => last[1] = to.max(last[1]),
+                    _ if from < seen => built.push([from, to]),
+                    _ => {}
                 }
+            }
+            frame.stroke(&way.part(0.0, seen), stroke(THIN));
+            for [from, to] in &built {
+                frame.stroke(&way.part(*from, *to), stroke(THICK));
             }
             for (stop, far) in track.stops.iter().zip(&way.stops) {
                 if *far > seen {

@@ -233,7 +233,10 @@ impl App {
         // In a narrow window the words need the room.
         let sign = (!slim).then(|| ring(Some(share), [c.line, tone.bar], 34.0, 5.0, space()));
         let words = match weak {
-            Some(d) if slim => d.title(self.language).to_owned(),
+            Some(d) if slim => {
+                let nth = exam.domains.iter().position(|o| o.id == d.id);
+                format!("{} {}", w.weak_short, nth.unwrap_or(0) + 1)
+            }
             Some(d) => format!("{}: {}", w.most_to_gain, d.title(self.language)),
             None => w.all_topics_done.to_owned(),
         };
@@ -262,7 +265,8 @@ impl App {
         let (title, said, tools) = match self.plan(exam) {
             Plan::Open => {
                 let pick = press(c, Look::Plain, w.pick_day, Some(Message::Calendar(true)));
-                (w.when_exam.into(), w.when_exam_why.into(), row![pick])
+                let why = if slim { w.day_open } else { w.when_exam_why };
+                (w.when_exam.into(), why.into(), row![pick])
             }
             Plan::Now => (w.exam_today.into(), w.exam_today_why.into(), row![]),
             Plan::Sail { days, left: 0, of } => {
