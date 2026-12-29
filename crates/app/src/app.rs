@@ -494,6 +494,8 @@ pub struct App {
     pub tips: Vec<markdown::Item>,
     /// What the titles of the tasks are searched for.
     pub find: String,
+    /// The lesson that plays, and whether it is large.
+    pub film: Option<(kubatlas_content::Video, bool)>,
 }
 
 /// Which tasks of an exam are shown.
@@ -536,6 +538,14 @@ pub enum Message {
     /// Where it went, if a file was picked at all.
     CarriedOut(Result<bool, String>),
     CarriedIn(Result<Option<Box<Progress>>, String>),
+    /// A lesson is to play in the window, or none any more.
+    Film(Option<Box<kubatlas_content::Video>>),
+    /// The view of the system is there, or there is none.
+    Filmed(Result<(), String>),
+    /// Large in the middle, or small in the corner.
+    FilmLarge(bool),
+    /// It goes on in the browser.
+    FilmOutside,
     /// The window is to follow the pointer.
     Drag,
     /// The line between the words and the terminal is taken, or let go.
@@ -869,6 +879,7 @@ impl App {
             part: None,
             tips: Vec::new(),
             find: String::new(),
+            film: None,
         }
     }
 
@@ -1043,7 +1054,7 @@ impl App {
     }
 
     /// Something lies above the page.
-    fn covered(&self) -> bool {
+    pub fn covered(&self) -> bool {
         self.leave != Leave::No
             || self.welcome.is_some()
             || self.cheer
@@ -1060,6 +1071,7 @@ impl App {
             self.leave = Leave::Stopping;
             return self.update_lab(Message::LabStop);
         }
+        self.end_film();
         iced::exit()
     }
 
@@ -1235,6 +1247,7 @@ impl App {
                 return done;
             }
             Message::Welcome(page) => {
+                self.end_film();
                 let way = sideways(page.unwrap_or(Self::PAGES).cmp(&self.welcome.unwrap_or(0)));
                 self.welcome = page;
                 if page.is_some() {
@@ -1260,6 +1273,7 @@ impl App {
             Message::Close => {
                 // Pressed once more it is meant.
                 if self.leave != Leave::No {
+                    self.end_film();
                     return iced::exit();
                 }
                 match self.progress.settings.closing {
@@ -1285,6 +1299,10 @@ impl App {
             | Message::CarryIn
             | Message::CarriedOut(_)
             | Message::CarriedIn(_) => return self.carry(message),
+            Message::Film(_)
+            | Message::Filmed(_)
+            | Message::FilmLarge(_)
+            | Message::FilmOutside => return self.update_film(message),
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);
@@ -1633,7 +1651,10 @@ impl App {
             Message::UpdateDone(Ok(())) => self.updates = Update::Ready,
             Message::UpdateDone(Err(e)) => self.updates = Update::Failed(e),
             Message::Restart => match restart() {
-                Ok(()) => return iced::exit(),
+                Ok(()) => {
+                    self.end_film();
+                    return iced::exit();
+                }
                 Err(e) => self.notice = Some(e.to_string()),
             },
             _ => {}
@@ -1648,6 +1669,7 @@ impl App {
                 self.lab_state = state;
                 if self.leave == Leave::Stopping {
                     if state != LabState::Running {
+                        self.end_film();
                         return iced::exit();
                     }
                     self.leave = Leave::No;
@@ -2099,6 +2121,8 @@ impl App {
             phase: Phase::Preparing,
             stop: Arc::clone(&stop),
         });
+        // At an exam nobody explains anything.
+        self.end_film();
         // An exam starts in a cluster of its own; an open task is over.
         self.work = None;
         self.go(Page::Exam);

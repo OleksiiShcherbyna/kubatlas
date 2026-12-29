@@ -17,6 +17,7 @@ mod logo;
 mod network;
 #[cfg(test)]
 mod pictures;
+mod player;
 mod practice;
 mod rank;
 mod settings;

@@ -112,6 +112,18 @@ pub enum Closing {
     Keep,
 }
 
+/// How far a lesson on YouTube was watched.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lesson {
+    /// Where it goes on.
+    pub second: u32,
+    /// Which one of a list, counted from zero.
+    pub lesson: u32,
+    /// Watched to the end.
+    pub done: bool,
+}
+
 /// Everything that is kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -128,6 +140,8 @@ pub struct Progress {
     pub drills: BTreeMap<String, u32>,
     /// The seconds of the fastest round of commands without a mistake, by subject.
     pub best_round: BTreeMap<String, u64>,
+    /// By the address of the lesson.
+    pub lessons: BTreeMap<String, Lesson>,
     /// How the window is set up.
     pub settings: Settings,
 }
@@ -232,6 +246,13 @@ impl Progress {
         for (subject, seconds) in other.best_round {
             let here = self.best_round.entry(subject).or_insert(seconds);
             *here = seconds.min(*here);
+        }
+        for (url, there) in other.lessons {
+            let here = self.lessons.entry(url).or_default();
+            let far = |l: &Lesson| (l.done, l.lesson, l.second);
+            if far(&there) > far(here) {
+                *here = there;
+            }
         }
         for (exam, day) in other.settings.days {
             self.settings.days.entry(exam).or_insert(day);

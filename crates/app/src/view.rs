@@ -20,7 +20,7 @@ use crate::theme::{
 
 /// The sign at the top: where one is, where one can go, and what the window is moved by. The
 /// buttons of the window lie on it.
-const TOP: f32 = 44.0;
+pub const TOP: f32 = 44.0;
 /// What those buttons take at the left.
 const BUTTONS: f32 = if cfg!(target_os = "macos") {
     80.0
@@ -634,7 +634,8 @@ impl App {
             && self.calendar.is_none()
             && !(asking && self.page == Page::Exam);
         // Always a stack: the window under a card stays the same, and nothing in it comes anew.
-        stack![window, veil(above.is_some() && !small)]
+        let (deep, film) = (self.film.as_ref().is_some_and(|f| f.1), self.film());
+        stack![window, veil(deep), film, veil(above.is_some() && !small)]
             .push(above)
             .into()
     }

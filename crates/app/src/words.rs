@@ -184,6 +184,10 @@ words! {
     no_history: "Your practice exams will appear here.", "Тут з’являться ваші пробні іспити.", "Здесь появятся ваши пробные экзамены.";
     tasks_solved: "Tasks solved", "Розв’язано завдань", "Решено заданий";
     open: "Open", "Відкрити", "Открыть";
+    film_large: "Larger", "Більше", "Крупнее";
+    film_small: "Into the corner", "У куток", "В угол";
+    film_outside: "Open on YouTube", "Відкрити на YouTube", "Открыть на YouTube";
+    film_from: "on from", "далі з", "дальше с";
     close: "Close", "Закрити", "Закрыть";
     no_docker: "Docker could not be fetched. Is the internet there? Press Start again.", "Не вдалося завантажити Docker. Чи є інтернет? Натисніть «Почати» ще раз.", "Не удалось скачать Docker. Есть ли интернет? Нажмите «Начать» ещё раз.";
     needs_docker: "The first task of this kind fetches Docker into the machine of the cluster. That takes a minute or two and needs the internet, once.", "Перше завдання такого виду завантажує Docker у машину кластера. Це займе хвилину чи дві й потребує інтернету, один раз.", "Первое задание такого вида скачивает Docker в машину кластера. Это займёт минуту или две и потребует интернета, один раз.";

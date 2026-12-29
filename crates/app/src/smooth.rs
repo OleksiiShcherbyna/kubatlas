@@ -123,6 +123,14 @@ impl<T> Default for Glide<T> {
 }
 
 impl<T: Between> Glide<T> {
+    /// It is there and goes nowhere.
+    pub fn at(here: T) -> Self {
+        Self {
+            way: None,
+            now: Some(here),
+        }
+    }
+
     /// Heads for `to`. Says whether another frame is needed. The very first value is simply there.
     pub fn step(&mut self, to: T, at: Instant, time: Duration) -> bool {
         let here = *self.now.get_or_insert(to);
