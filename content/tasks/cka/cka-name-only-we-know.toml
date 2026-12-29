@@ -1,0 +1,191 @@
+id = "cka-name-only-we-know"
+title = "A name only we know"
+topics = ["cka/services-networking/understand-and-use-coredns"]
+level = "hard"
+minutes = 9
+question = '''
+An old machine outside of the cluster has the address `{{ip}}`. Everybody in the house calls it `{{host}}.{{zone}}`, but no name server in the world knows that name. The pods should know it too.
+
+1. Teach CoreDNS the name for the whole cluster: `{{host}}.{{zone}}` must lead to `{{ip}}`. The settings are in the ConfigMap `coredns` in the namespace `kube-system`. All other names have to go on working.
+2. The pods of the Deployment `{{app}}` in the namespace `{{ns}}` are lazy and say only `{{host}}`. Give them `{{zone}}` as a further search domain, with `dnsConfig`. The DNS policy stays as it is.
+'''
+setup = '''
+set -e
+if [ ! -s /var/lib/kubatlas-coredns.yaml ]; then
+  kubectl -n kube-system get configmap coredns -o yaml | sed '/resourceVersion:/d; /  uid:/d' > /var/lib/kubatlas-coredns.yaml
+fi
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: {{app}}, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+'''
+cleanup = '''
+if [ -s /var/lib/kubatlas-coredns.yaml ]; then
+  kubectl replace -f /var/lib/kubatlas-coredns.yaml
+  rm -f /var/lib/kubatlas-coredns.yaml
+  kubectl -n kube-system rollout restart deployment coredns
+  kubectl -n kube-system rollout status deployment coredns --timeout=120s
+fi
+'''
+solution = '''
+# A zone of its own gets a block of its own, below the one that is there.
+kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' > /tmp/Corefile
+cat >> /tmp/Corefile <<'END'
+
+{{zone}}:53 {
+    errors
+    hosts {
+        {{ip}} {{host}}.{{zone}}
+    }
+}
+END
+
+# Only the Corefile is replaced. The ConfigMap may hold more than that.
+kubectl -n kube-system create configmap coredns --from-file=Corefile=/tmp/Corefile --dry-run=client -o json > /tmp/coredns.json
+kubectl -n kube-system patch configmap coredns --type=merge --patch-file /tmp/coredns.json
+kubectl -n kube-system rollout restart deployment coredns
+kubectl -n kube-system rollout status deployment coredns --timeout=120s
+
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {"dnsConfig": {"searches": ["{{zone}}"]}}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /etc/resolv.conf
+kubectl -n {{ns}} exec deploy/{{app}} -- nslookup {{host}}.{{zone}}
+'''
+explanation = '''
+The **Corefile** consists of blocks, one for each zone. The block `.:53` answers everything, and a block with a longer name wins for its own names. So a zone of our own needs a few lines and leaves the rest alone. The plugin `hosts` works like the file `/etc/hosts`. If the names were on another server, `forward . ADDRESS` would stand there instead.
+
+CoreDNS reads the file again by itself when the plugin `reload` is there, but a changed ConfigMap reaches the pod only after a minute or so. A restart is quicker. If the pod does not come up again, there is a slip in the Corefile, and `kubectl -n kube-system logs deploy/coredns` names the line.
+
+The second half happens in the pod. `dnsConfig.searches` adds to the list in `/etc/resolv.conf`, and with it the short name becomes a whole one. With `dnsPolicy: ClusterFirst` the domains of the cluster stay in the list.
+
+**At the exam:** first save the old settings with `kubectl -n kube-system get configmap coredns -o yaml > coredns.yaml`. Without DNS nearly everything in the cluster stands still.
+'''
+hints = [
+  "`kubectl -n kube-system edit configmap coredns` shows the Corefile. Add a new block below it that begins with `{{zone}}:53 {`.",
+  "The plugin `hosts` takes lines such as `10.0.0.1 name.example`. Then restart the Deployment `coredns` in `kube-system`.",
+  "`dnsConfig` stands in the pod template beside `containers` and has a list `searches`.",
+]
+
+[params]
+ns = { choice = ["attic", "cellar", "pantry"] }
+app = { choice = ["lodger", "visitor", "neighbour"] }
+host = { choice = ["gramophone", "typewriter", "telegraph"] }
+zone = { choice = ["house.example", "manor.example", "cottage.example"] }
+ip = { choice = ["10.20.30.40", "10.44.55.66", "10.77.8.9"] }
+
+[[check]]
+name = "The whole name leads to the old machine"
+points = 3
+why = "`nslookup {{host}}.{{zone}}` in a pod must give `{{ip}}`. Does the Corefile have a block for `{{zone}}`, and was CoreDNS restarted?"
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- nslookup -type=a {{host}}.{{zone}} 2>/dev/null | grep -c 'Address: {{ip}}$'
+true
+'''
+equals = "1"
+
+[[check]]
+name = "The short name is enough for the pod"
+points = 2
+why = "In `{{app}}` the name `{{host}}` alone must lead to `{{ip}}`. For that `{{zone}}` has to be in `dnsConfig.searches` of the pod template."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- ping -c 1 -W 1 {{host}} 2>/dev/null | grep -o '({{ip}})' | head -1
+true
+'''
+equals = "({{ip}})"
+
+[[check]]
+name = "The names of the cluster still work"
+points = 2
+why = "`kubernetes.default` must still be found, CoreDNS must be running, and the DNS policy of `{{app}}` must be `ClusterFirst`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- ping -c 1 -W 1 kubernetes.default 2>/dev/null | grep -c '^PING kubernetes.default'
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.dnsPolicy}{"\n"}'
+kubectl -n kube-system get deployment coredns -o jsonpath='{.status.readyReplicas}'
+'''
+equals = "1\nClusterFirst\n1"
+
+[[doc]]
+label = "Customizing DNS Service"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/"
+
+[[doc]]
+label = "DNS for Services and Pods"
+url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
+
+[translation.ru]
+title = "Имя, которое знаем только мы"
+question = '''
+Вне кластера стоит старая машина с адресом `{{ip}}`. Все в доме зовут её `{{host}}.{{zone}}`, но ни один сервер имён в мире этого имени не знает. Пусть его узнают и поды.
+
+1. Научите CoreDNS этому имени для всего кластера: `{{host}}.{{zone}}` должно вести на `{{ip}}`. Настройки лежат в ConfigMap `coredns` в пространстве имён `kube-system`. Все остальные имена должны работать как прежде.
+2. Поды Deployment `{{app}}` в пространстве имён `{{ns}}` ленивы и говорят просто `{{host}}`. Добавьте им `{{zone}}` как ещё один домен поиска, через `dnsConfig`. Политику DNS не меняйте.
+'''
+notes = [
+  "Своей зоне нужен свой блок, под тем, что уже есть.",
+  "Заменяем только Corefile. В ConfigMap может лежать не только он.",
+]
+explanation = '''
+**Corefile** состоит из блоков, по одному на зону. Блок `.:53` отвечает на всё подряд, а блок с более длинным именем главнее для своих имён. Поэтому своей зоне хватает нескольких строк, и остальное они не трогают. Плагин `hosts` работает как файл `/etc/hosts`. Если бы имена хранил другой сервер, здесь стояло бы `forward . ADDRESS`.
+
+Если есть плагин `reload`, CoreDNS сам перечитывает файл, но изменённый ConfigMap доходит до пода примерно через минуту. Перезапуск быстрее. Если под не поднялся, в Corefile опечатка, и строку назовёт `kubectl -n kube-system logs deploy/coredns`.
+
+Вторая половина происходит в самом поде. `dnsConfig.searches` дополняет список в `/etc/resolv.conf`, и короткое имя становится полным. При `dnsPolicy: ClusterFirst` домены кластера остаются в списке.
+
+**На экзамене:** сначала сохраните старые настройки командой `kubectl -n kube-system get configmap coredns -o yaml > coredns.yaml`. Без DNS в кластере стоит почти всё.
+'''
+hints = [
+  "`kubectl -n kube-system edit configmap coredns` покажет Corefile. Добавьте под ним новый блок, который начинается с `{{zone}}:53 {`.",
+  "Плагин `hosts` принимает строки вида `10.0.0.1 name.example`. Потом перезапустите Deployment `coredns` в `kube-system`.",
+  "`dnsConfig` стоит в шаблоне пода рядом с `containers`, внутри него список `searches`.",
+]
+checks = [
+  ["Полное имя ведёт на старую машину", "`nslookup {{host}}.{{zone}}` в поде должна вернуть `{{ip}}`. Есть ли в Corefile блок для `{{zone}}` и перезапущен ли CoreDNS?"],
+  ["Поду хватает короткого имени", "В `{{app}}` одно имя `{{host}}` должно вести на `{{ip}}`. Для этого `{{zone}}` должна быть в `dnsConfig.searches` шаблона пода."],
+  ["Имена кластера по-прежнему работают", "`kubernetes.default` должно находиться, CoreDNS должен работать, а политика DNS у `{{app}}` должна быть `ClusterFirst`."],
+]
+
+[translation.uk]
+title = "Ім’я, яке знаємо лише ми"
+question = '''
+Поза кластером стоїть стара машина з адресою `{{ip}}`. Усі в домі звуть її `{{host}}.{{zone}}`, але жоден сервер імен у світі цього імені не знає. Нехай його знають і поди.
+
+1. Навчіть CoreDNS цього імені для всього кластера: `{{host}}.{{zone}}` має вести на `{{ip}}`. Налаштування лежать у ConfigMap `coredns` у просторі імен `kube-system`. Усі інші імена мають працювати, як раніше.
+2. Поди Deployment `{{app}}` у просторі імен `{{ns}}` ліниві й кажуть просто `{{host}}`. Додайте їм `{{zone}}` як іще один домен пошуку, через `dnsConfig`. Політику DNS не змінюйте.
+'''
+notes = [
+  "Своїй зоні потрібен свій блок, під тим, що вже є.",
+  "Замінюємо лише Corefile. У ConfigMap може лежати не тільки він.",
+]
+explanation = '''
+**Corefile** складається з блоків, по одному на зону. Блок `.:53` відповідає на все підряд, а блок із довшим іменем головніший для своїх імен. Тому власній зоні вистачає кількох рядків, і решти вони не чіпають. Плагін `hosts` працює як файл `/etc/hosts`. Якби імена зберігав інший сервер, тут стояло б `forward . ADDRESS`.
+
+Якщо є плагін `reload`, CoreDNS сам перечитує файл, але змінений ConfigMap доходить до пода приблизно за хвилину. Перезапуск швидший. Якщо под не піднявся, у Corefile помилка, і рядок назве `kubectl -n kube-system logs deploy/coredns`.
+
+Друга половина відбувається в самому поді. `dnsConfig.searches` доповнює список у `/etc/resolv.conf`, і коротке ім’я стає повним. За `dnsPolicy: ClusterFirst` домени кластера лишаються в списку.
+
+**На іспиті:** спершу збережіть старі налаштування командою `kubectl -n kube-system get configmap coredns -o yaml > coredns.yaml`. Без DNS у кластері стоїть майже все.
+'''
+hints = [
+  "`kubectl -n kube-system edit configmap coredns` покаже Corefile. Додайте під ним новий блок, що починається з `{{zone}}:53 {`.",
+  "Плагін `hosts` приймає рядки на зразок `10.0.0.1 name.example`. Потім перезапустіть Deployment `coredns` у `kube-system`.",
+  "`dnsConfig` стоїть у шаблоні пода поруч із `containers`, усередині нього список `searches`.",
+]
+checks = [
+  ["Повне ім’я веде на стару машину", "`nslookup {{host}}.{{zone}}` у поді має повернути `{{ip}}`. Чи є в Corefile блок для `{{zone}}` і чи перезапущено CoreDNS?"],
+  ["Подові вистачає короткого імені", "У `{{app}}` саме ім’я `{{host}}` має вести на `{{ip}}`. Для цього `{{zone}}` має бути в `dnsConfig.searches` шаблону пода."],
+  ["Імена кластера працюють, як раніше", "`kubernetes.default` має знаходитися, CoreDNS має працювати, а політика DNS у `{{app}}` має бути `ClusterFirst`."],
+]

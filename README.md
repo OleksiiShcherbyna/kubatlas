@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>88 practical tasks</b> on a live cluster · <b>143 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>92 practical tasks</b> on a live cluster · <b>143 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -110,11 +110,11 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 | | CKA | CKAD | CKS | KCNA | KCSA |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 51 | 48 | 40 | | |
+| Practical tasks | 55 | 49 | 41 | | |
 | Questions | some | some | some | 74 | 69 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 88 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 88 on a live cluster: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 92 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 92 on a live cluster: the checks must fail before the solution and pass after it.
 
 ## The cluster looks after itself
 

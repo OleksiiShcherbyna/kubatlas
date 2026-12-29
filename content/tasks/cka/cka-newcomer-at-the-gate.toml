@@ -1,0 +1,203 @@
+id = "cka-newcomer-at-the-gate"
+title = "A newcomer at the gate"
+topics = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control", "cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure"]
+level = "hard"
+minutes = 9
+question = '''
+A new colleague starts today, and nobody has made a badge yet. A person gets into Kubernetes with a certificate. The key and the request for it are ready: `/opt/course/{{ns}}/{{user}}.key` and `/opt/course/{{ns}}/{{user}}.csr`.
+
+1. Hand the request to the cluster as the CertificateSigningRequest `{{user}}`. The signer is `kubernetes.io/kube-apiserver-client`, the usage `client auth`, and it should last one day.
+2. Approve it, and write the signed certificate to `/opt/course/{{ns}}/{{user}}.crt`.
+3. In the namespace `{{ns}}` the colleague may `get` and `list` pods, and nothing more. Create the Role and the RoleBinding, both with the name `{{user}}`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+cd /opt/course/{{ns}}
+openssl genrsa -out {{user}}.key 2048 2>/dev/null
+openssl req -new -key {{user}}.key -subj /CN={{user}} -out {{user}}.csr
+chmod -R 777 /opt/course/{{ns}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment desk --image=busybox:1.37 -- sleep infinity
+'''
+cleanup = "rm -rf /opt/course/{{ns}}"
+solution = '''
+# The request goes into the object as one line of base64.
+kubectl apply -f - <<YAML
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata: {name: {{user}}}
+spec:
+  request: $(base64 -w0 /opt/course/{{ns}}/{{user}}.csr)
+  signerName: kubernetes.io/kube-apiserver-client
+  expirationSeconds: 86400
+  usages: [client auth]
+YAML
+
+# Only after the approval is there something to take away.
+kubectl certificate approve {{user}}
+sleep 3
+kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > /opt/course/{{ns}}/{{user}}.crt
+openssl x509 -in /opt/course/{{ns}}/{{user}}.crt -noout -subject -enddate
+
+# The certificate says who it is. The Role says what they may do.
+kubectl -n {{ns}} create role {{user}} --verb=get,list --resource=pods
+kubectl -n {{ns}} create rolebinding {{user}} --role={{user}} --user={{user}}
+kubectl -n {{ns}} auth can-i list pods --as={{user}}
+'''
+explanation = '''
+Kubernetes keeps no list of people. Whoever shows a certificate signed by the cluster is the one named in it: `CN` is the user, `O` is a group. That is why there is no `kubectl create user`.
+
+The private key never leaves its owner. Only the request goes to the cluster, somebody approves it, and the signer puts the certificate into `status.certificate`. Until the approval that field is empty.
+
+A badge opens no door by itself. Without a RoleBinding the server knows the colleague and still answers `Forbidden`. The binding names a **User** here, not a ServiceAccount, and the name must be the same as `CN`, letter for letter.
+
+A certificate cannot be taken back before it runs out. So keep it short with `expirationSeconds`.
+
+**At the exam:** the page about CertificateSigningRequests in the documentation has the manifest. `base64 -w0` leaves out the line breaks, which would spoil the YAML.
+'''
+hints = [
+  "Search the documentation for `CertificateSigningRequest` and take the manifest from there. `spec.request` is the file `.csr` in base64, on one line.",
+  "`kubectl certificate approve NAME`. Then the certificate stands in `.status.certificate`, again in base64.",
+  "`kubectl create rolebinding NAME --role=NAME --user=NAME` binds a person.",
+]
+
+[params]
+ns = { choice = ["workshop", "library", "greenhouse"] }
+user = { choice = ["robin", "sasha", "alex"] }
+
+[[check]]
+name = "The request is approved for the right signer"
+points = 2
+why = "The CertificateSigningRequest `{{user}}` must name the signer `kubernetes.io/kube-apiserver-client` and be approved."
+kind = "field"
+resource = "certificatesigningrequest/{{user}}"
+path = "{.spec.signerName} {.status.conditions[?(@.type==\"Approved\")].status}"
+equals = "kubernetes.io/kube-apiserver-client True"
+
+[[check]]
+name = "The certificate belongs to the key"
+points = 2
+why = "`{{user}}.crt` must hold the certificate from `status.certificate`, decoded from base64."
+kind = "script"
+run = '''
+cd /opt/course/{{ns}}
+cert=$(openssl x509 -in {{user}}.crt -noout -pubkey 2>/dev/null)
+[ -n "$cert" ] && [ "$cert" = "$(openssl pkey -in {{user}}.key -pubout 2>/dev/null)" ] && echo right || echo wrong
+'''
+equals = "right"
+
+[[check]]
+name = "It lasts one day"
+points = 1
+why = "`expirationSeconds` must be `86400`. It cannot be changed later: delete the request and make a new one."
+kind = "field"
+resource = "certificatesigningrequest/{{user}}"
+path = "{.spec.expirationSeconds}"
+equals = "86400"
+
+[[check]]
+name = "The server lets the badge in"
+points = 2
+why = "With the certificate and the key a request for the pods of `{{ns}}` must succeed. Is the name in the RoleBinding the same as `CN`?"
+kind = "script"
+run = '''
+cd /opt/course/{{ns}}
+curl -sk -m 5 -o /dev/null -w '%{http_code}' --cert {{user}}.crt --key {{user}}.key https://127.0.0.1:6443/api/v1/namespaces/{{ns}}/pods
+true
+'''
+equals = "200"
+
+[[check]]
+name = "Pods and nothing more"
+points = 2
+why = "The Role `{{user}}` must allow `get` and `list` on pods, not deleting, not Secrets, and only in `{{ns}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} auth can-i get pods --as={{user}}
+kubectl -n {{ns}} auth can-i delete pods --as={{user}}
+kubectl -n {{ns}} auth can-i list secrets --as={{user}}
+kubectl -n default auth can-i list pods --as={{user}}
+true
+'''
+equals = "yes\nno\nno\nno"
+
+[[doc]]
+label = "Certificates and Certificate Signing Requests"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/"
+
+[translation.ru]
+title = "Новичок у ворот"
+question = '''
+Сегодня выходит новый человек, а пропуск никто не сделал. Люди входят в Kubernetes с сертификатом. Ключ и запрос на сертификат уже готовы: `/opt/course/{{ns}}/{{user}}.key` и `/opt/course/{{ns}}/{{user}}.csr`.
+
+1. Передайте запрос кластеру как CertificateSigningRequest `{{user}}`. Подписывает `kubernetes.io/kube-apiserver-client`, назначение `client auth`, срок один день.
+2. Одобрите запрос и запишите подписанный сертификат в `/opt/course/{{ns}}/{{user}}.crt`.
+3. В пространстве имён `{{ns}}` новичку можно `get` и `list` для подов, и больше ничего. Создайте Role и RoleBinding, обе с именем `{{user}}`.
+'''
+notes = [
+  "Запрос кладут в объект одной строкой base64.",
+  "Забирать есть что только после одобрения.",
+  "Сертификат говорит, кто это. Role говорит, что этому человеку можно.",
+]
+explanation = '''
+Списка людей в Kubernetes нет. Кто показал сертификат, подписанный кластером, тот и есть названный в нём человек: `CN` это пользователь, `O` группа. Поэтому и команды `kubectl create user` не существует.
+
+Закрытый ключ остаётся у владельца. В кластер уходит только запрос, кто-то его одобряет, и готовый сертификат появляется в `status.certificate`. До одобрения это поле пустое.
+
+Сам по себе пропуск дверей не открывает. Без RoleBinding сервер узнает новичка и всё равно ответит `Forbidden`. Привязка указывает здесь на **User**, а не на ServiceAccount, и имя должно совпадать с `CN` до буквы.
+
+Отозвать сертификат раньше срока нельзя. Поэтому выдавайте его ненадолго, через `expirationSeconds`.
+
+**На экзамене:** манифест есть в документации на странице о CertificateSigningRequest. `base64 -w0` убирает переносы строк, которые испортили бы YAML.
+'''
+hints = [
+  "Найдите в документации `CertificateSigningRequest` и возьмите манифест оттуда. `spec.request` это файл `.csr` в base64, одной строкой.",
+  "`kubectl certificate approve NAME`. После этого сертификат лежит в `.status.certificate`, снова в base64.",
+  "Человека привязывает `kubectl create rolebinding NAME --role=NAME --user=NAME`.",
+]
+checks = [
+  ["Запрос одобрен, подписывает кто нужно", "В CertificateSigningRequest `{{user}}` должен стоять `kubernetes.io/kube-apiserver-client`, а сам запрос должен быть одобрен."],
+  ["Сертификат подходит к ключу", "В `{{user}}.crt` должен лежать сертификат из `status.certificate`, раскодированный из base64."],
+  ["Срок один день", "`expirationSeconds` должно быть `86400`. Изменить его потом нельзя: удалите запрос и создайте новый."],
+  ["Сервер пускает по пропуску", "С этим сертификатом и ключом запрос подов в `{{ns}}` должен пройти. Совпадает ли имя в RoleBinding с `CN`?"],
+  ["Только поды и ничего больше", "Role `{{user}}` должна разрешать `get` и `list` для подов: без удаления, без Secret и только в `{{ns}}`."],
+]
+
+[translation.uk]
+title = "Новачок біля воріт"
+question = '''
+Сьогодні виходить нова людина, а перепустки ніхто не зробив. Люди входять у Kubernetes із сертифікатом. Ключ і запит на сертифікат уже готові: `/opt/course/{{ns}}/{{user}}.key` і `/opt/course/{{ns}}/{{user}}.csr`.
+
+1. Передайте запит кластеру як CertificateSigningRequest `{{user}}`. Підписує `kubernetes.io/kube-apiserver-client`, призначення `client auth`, строк один день.
+2. Схваліть запит і запишіть підписаний сертифікат у `/opt/course/{{ns}}/{{user}}.crt`.
+3. У просторі імен `{{ns}}` новачкові можна `get` і `list` для подів, і більше нічого. Створіть Role і RoleBinding, обидві з іменем `{{user}}`.
+'''
+notes = [
+  "Запит кладуть в об’єкт одним рядком base64.",
+  "Забирати є що лише після схвалення.",
+  "Сертифікат каже, хто це. Role каже, що цій людині можна.",
+]
+explanation = '''
+Списку людей у Kubernetes немає. Хто показав сертифікат, підписаний кластером, той і є названою в ньому людиною: `CN` це користувач, `O` група. Тому й команди `kubectl create user` не існує.
+
+Закритий ключ лишається у власника. До кластера йде тільки запит, хтось його схвалює, і готовий сертифікат з’являється в `status.certificate`. До схвалення це поле порожнє.
+
+Сама собою перепустка дверей не відчиняє. Без RoleBinding сервер упізнає новачка й однаково відповість `Forbidden`. Прив’язка вказує тут на **User**, а не на ServiceAccount, і ім’я має збігатися з `CN` до літери.
+
+Відкликати сертифікат раніше строку не можна. Тому видавайте його ненадовго, через `expirationSeconds`.
+
+**На іспиті:** маніфест є в документації на сторінці про CertificateSigningRequest. `base64 -w0` прибирає переноси рядків, які зіпсували б YAML.
+'''
+hints = [
+  "Знайдіть у документації `CertificateSigningRequest` і візьміть маніфест звідти. `spec.request` це файл `.csr` у base64, одним рядком.",
+  "`kubectl certificate approve NAME`. Після цього сертифікат лежить у `.status.certificate`, знову в base64.",
+  "Людину прив’язує `kubectl create rolebinding NAME --role=NAME --user=NAME`.",
+]
+checks = [
+  ["Запит схвалено, підписує хто треба", "У CertificateSigningRequest `{{user}}` має стояти `kubernetes.io/kube-apiserver-client`, а сам запит має бути схвалений."],
+  ["Сертифікат підходить до ключа", "У `{{user}}.crt` має лежати сертифікат зі `status.certificate`, розкодований із base64."],
+  ["Строк один день", "`expirationSeconds` має бути `86400`. Змінити його потім не можна: видаліть запит і створіть новий."],
+  ["Сервер пускає за перепусткою", "Із цим сертифікатом і ключем запит подів у `{{ns}}` має пройти. Чи збігається ім’я в RoleBinding із `CN`?"],
+  ["Лише поди й нічого більше", "Role `{{user}}` має дозволяти `get` і `list` для подів: без видалення, без Secret і лише в `{{ns}}`."],
+]

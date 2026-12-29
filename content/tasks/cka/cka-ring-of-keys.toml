@@ -1,0 +1,191 @@
+id = "cka-ring-of-keys"
+title = "A ring of keys"
+topics = ["cka/troubleshooting/troubleshoot-clusters-and-nodes", "cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters"]
+level = "medium"
+minutes = 7
+question = '''
+The caretaker has retired and left a ring of keys: the kubeconfig `/opt/course/{{ns}}/config`. Work only with this file, and leave your own as it is.
+
+1. Write the names of all contexts in it to `/opt/course/{{ns}}/contexts.txt`, one per line.
+2. The context `{{ctx}}` does not reach its cluster. The API server listens on port `6443` of this machine. Repair the address.
+3. Make `{{ctx}}` the current context, with `{{ns}}` as its default namespace.
+4. Write the client certificate of the user `{{user}}` to `/opt/course/{{ns}}/client.crt`, decoded, so that `openssl` can read it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+cd /opt/course/{{ns}}
+own="kubectl config view --raw -o jsonpath"
+$own='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.tmp
+$own='{.users[0].user.client-certificate-data}' | base64 -d > crt.tmp
+$own='{.users[0].user.client-key-data}' | base64 -d > key.tmp
+set_() { kubectl config --kubeconfig=config "$@" >/dev/null; }
+set_ set-cluster front-gate --server=https://127.0.0.1:6443 --certificate-authority=ca.tmp --embed-certs=true
+set_ set-cluster back-gate --server=https://127.0.0.1:7443 --certificate-authority=ca.tmp --embed-certs=true
+set_ set-credentials {{user}} --client-certificate=crt.tmp --client-key=key.tmp --embed-certs=true
+set_ set-context front --cluster=front-gate --user={{user}}
+set_ set-context {{ctx}} --cluster=back-gate --user={{user}}
+set_ set-context demolished --cluster=front-gate --user=nobody
+set_ use-context front
+rm -f ca.tmp crt.tmp key.tmp
+chmod -R 777 /opt/course/{{ns}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create configmap you-are-here --from-literal=door=open
+'''
+cleanup = "rm -rf /opt/course/{{ns}}"
+solution = '''
+cd /opt/course/{{ns}}
+kubectl config get-contexts --kubeconfig=config
+kubectl config get-contexts --kubeconfig=config -o name > contexts.txt
+
+# The context names a cluster, and the address stands there.
+kubectl config set-cluster back-gate --kubeconfig=config --server=https://127.0.0.1:6443
+
+kubectl config set-context {{ctx}} --kubeconfig=config --namespace={{ns}}
+kubectl config use-context {{ctx}} --kubeconfig=config
+kubectl get configmaps --kubeconfig=config
+
+# Without --raw the certificate is only shown as DATA+OMITTED.
+kubectl config view --kubeconfig=config --raw -o jsonpath='{.users[?(@.name=="{{user}}")].user.client-certificate-data}' | base64 -d > client.crt
+openssl x509 -in client.crt -noout -subject -enddate
+'''
+explanation = '''
+A kubeconfig has three lists: **clusters** say where to go, **users** say who is coming, and a **context** ties one of each together, with a default namespace if you like. So the wrong address is not in the context but in the cluster that it names.
+
+The error message tells you how far you got. `connection refused` means that nobody listens at that address. `x509` means that the server or its certificate authority is another one. `Unauthorized` means that the server does not know you, and `Forbidden` that it knows you and says no.
+
+`kubectl config view` hides keys and certificates. `--raw` shows them, in base64.
+
+Which file counts? First the flag `--kubeconfig`, then the variable `KUBECONFIG`, and last `~/.kube/config`.
+
+**At the exam:** every task tells you where to work. If you should ever find yourself in the wrong place, `kubectl config current-context` says where you are.
+'''
+hints = [
+  "`kubectl config get-contexts --kubeconfig=FILE -o name` gives the bare names.",
+  "Which cluster does the context name? `kubectl config set-cluster NAME --kubeconfig=FILE --server=...` gives it another address.",
+  "`kubectl config view --kubeconfig=FILE --raw` shows `client-certificate-data`. It is base64, so `base64 -d` is needed.",
+]
+
+[params]
+ns = { choice = ["boiler-room", "gatehouse", "stables"] }
+ctx = { choice = ["annex", "east-wing", "tower"] }
+user = { choice = ["caretaker", "janitor", "porter"] }
+
+[[check]]
+name = "The list of contexts is right"
+points = 1
+why = "`contexts.txt` must hold the names of the three contexts and nothing else."
+kind = "script"
+run = "sort /opt/course/{{ns}}/contexts.txt 2>/dev/null | xargs | tr ' ' '\\n' | grep -cxE 'front|{{ctx}}|demolished' | sed \"s/$/ of $(grep -c . /opt/course/{{ns}}/contexts.txt 2>/dev/null)/\""
+equals = "3 of 3"
+
+[[check]]
+name = "The context reaches its cluster"
+points = 3
+why = "The cluster `back-gate` needs the address `https://127.0.0.1:6443`, and the context `{{ctx}}` must still use it."
+kind = "script"
+run = '''
+cd /opt/course/{{ns}}
+kubectl config view --kubeconfig=config -o jsonpath='{.contexts[?(@.name=="{{ctx}}")].context.cluster}{"\n"}'
+kubectl --kubeconfig=config --context={{ctx}} --request-timeout=5s -n {{ns}} get configmap you-are-here -o jsonpath='{.data.door}' 2>/dev/null
+true
+'''
+equals = "back-gate\nopen"
+
+[[check]]
+name = "It is the current one, with its namespace"
+points = 2
+why = "The current context must be `{{ctx}}`, and its default namespace `{{ns}}`."
+kind = "script"
+run = "kubectl config view --kubeconfig=/opt/course/{{ns}}/config --minify -o jsonpath='{.current-context} {.contexts[0].context.namespace}'"
+equals = "{{ctx}} {{ns}}"
+
+[[check]]
+name = "The certificate can be read"
+points = 2
+why = "`client.crt` must be the certificate of `{{user}}`, decoded. It begins with `-----BEGIN CERTIFICATE-----`."
+kind = "script"
+run = '''
+cd /opt/course/{{ns}}
+want=$(kubectl config view --kubeconfig=config --raw -o jsonpath='{.users[?(@.name=="{{user}}")].user.client-certificate-data}' | base64 -d | openssl x509 -noout -fingerprint 2>/dev/null)
+[ -n "$want" ] && [ "$(openssl x509 -in client.crt -noout -fingerprint 2>/dev/null)" = "$want" ] && echo right || echo wrong
+'''
+equals = "right"
+
+[[doc]]
+label = "Configure Access to Multiple Clusters"
+url = "https://kubernetes.io/docs/tasks/access-application-cluster/configure-access-multiple-clusters/"
+
+[translation.ru]
+title = "Связка ключей"
+question = '''
+Смотритель ушёл на пенсию и оставил связку ключей: kubeconfig `/opt/course/{{ns}}/config`. Работайте только с этим файлом, свой не трогайте.
+
+1. Запишите имена всех контекстов из него в `/opt/course/{{ns}}/contexts.txt`, по одному в строке.
+2. Контекст `{{ctx}}` не достаёт до своего кластера. Сервер API слушает порт `6443` этой машины. Исправьте адрес.
+3. Сделайте `{{ctx}}` текущим контекстом, с пространством имён `{{ns}}` по умолчанию.
+4. Запишите клиентский сертификат пользователя `{{user}}` в `/opt/course/{{ns}}/client.crt`, раскодированным, чтобы его прочитал `openssl`.
+'''
+notes = [
+  "Контекст называет кластер, а адрес записан уже там.",
+  "Без --raw вместо сертификата видно только DATA+OMITTED.",
+]
+explanation = '''
+В kubeconfig три списка: **clusters** говорит, куда идти, **users** говорит, кто идёт, а **context** связывает одно с другим и, если нужно, добавляет пространство имён. Поэтому неверный адрес записан не в контексте, а в кластере, который он называет.
+
+По ошибке видно, как далеко вы дошли. `connection refused`: по этому адресу никто не слушает. `x509`: сервер или его центр сертификации не тот. `Unauthorized`: сервер вас не знает. `Forbidden`: знает, но не разрешает.
+
+`kubectl config view` прячет ключи и сертификаты. С `--raw` они видны, в base64.
+
+Какой файл главный? Сначала флаг `--kubeconfig`, потом переменная `KUBECONFIG`, и только затем `~/.kube/config`.
+
+**На экзамене:** в каждом задании сказано, где работать. Если запутались, `kubectl config current-context` подскажет, где вы.
+'''
+hints = [
+  "`kubectl config get-contexts --kubeconfig=FILE -o name` выведет одни имена.",
+  "Какой кластер называет контекст? Другой адрес ему даст `kubectl config set-cluster NAME --kubeconfig=FILE --server=...`.",
+  "`kubectl config view --kubeconfig=FILE --raw` покажет `client-certificate-data`. Это base64, поэтому нужна `base64 -d`.",
+]
+checks = [
+  ["Список контекстов верный", "В `contexts.txt` должны быть имена трёх контекстов и ничего больше."],
+  ["Контекст достаёт до кластера", "Кластеру `back-gate` нужен адрес `https://127.0.0.1:6443`, а контекст `{{ctx}}` должен по-прежнему его использовать."],
+  ["Он текущий, и пространство имён на месте", "Текущим контекстом должен быть `{{ctx}}`, а пространством имён по умолчанию `{{ns}}`."],
+  ["Сертификат можно прочитать", "В `client.crt` должен быть сертификат `{{user}}`, раскодированный. Он начинается с `-----BEGIN CERTIFICATE-----`."],
+]
+
+[translation.uk]
+title = "В’язка ключів"
+question = '''
+Доглядач пішов на пенсію й залишив в’язку ключів: kubeconfig `/opt/course/{{ns}}/config`. Працюйте лише з цим файлом, свого не чіпайте.
+
+1. Запишіть імена всіх контекстів із нього в `/opt/course/{{ns}}/contexts.txt`, по одному в рядку.
+2. Контекст `{{ctx}}` не дістається до свого кластера. Сервер API слухає порт `6443` цієї машини. Виправте адресу.
+3. Зробіть `{{ctx}}` поточним контекстом, із простором імен `{{ns}}` за замовчуванням.
+4. Запишіть клієнтський сертифікат користувача `{{user}}` у `/opt/course/{{ns}}/client.crt`, розкодованим, щоб його прочитав `openssl`.
+'''
+notes = [
+  "Контекст називає кластер, а адреса записана вже там.",
+  "Без --raw замість сертифіката видно лише DATA+OMITTED.",
+]
+explanation = '''
+У kubeconfig три списки: **clusters** каже, куди йти, **users** каже, хто йде, а **context** пов’язує одне з іншим і, якщо треба, додає простір імен. Тому неправильна адреса записана не в контексті, а в кластері, який він називає.
+
+З помилки видно, як далеко ви дійшли. `connection refused`: за цією адресою ніхто не слухає. `x509`: сервер або його центр сертифікації не той. `Unauthorized`: сервер вас не знає. `Forbidden`: знає, але не дозволяє.
+
+`kubectl config view` ховає ключі й сертифікати. З `--raw` їх видно, у base64.
+
+Який файл головний? Спершу прапорець `--kubeconfig`, потім змінна `KUBECONFIG`, і лише тоді `~/.kube/config`.
+
+**На іспиті:** у кожному завданні сказано, де працювати. Якщо заплуталися, `kubectl config current-context` підкаже, де ви.
+'''
+hints = [
+  "`kubectl config get-contexts --kubeconfig=FILE -o name` виведе самі імена.",
+  "Який кластер називає контекст? Іншу адресу йому дасть `kubectl config set-cluster NAME --kubeconfig=FILE --server=...`.",
+  "`kubectl config view --kubeconfig=FILE --raw` покаже `client-certificate-data`. Це base64, тому потрібна `base64 -d`.",
+]
+checks = [
+  ["Список контекстів правильний", "У `contexts.txt` мають бути імена трьох контекстів і нічого більше."],
+  ["Контекст дістається до кластера", "Кластеру `back-gate` потрібна адреса `https://127.0.0.1:6443`, а контекст `{{ctx}}` має й далі його використовувати."],
+  ["Він поточний, і простір імен на місці", "Поточним контекстом має бути `{{ctx}}`, а простором імен за замовчуванням `{{ns}}`."],
+  ["Сертифікат можна прочитати", "У `client.crt` має бути сертифікат `{{user}}`, розкодований. Він починається з `-----BEGIN CERTIFICATE-----`."],
+]

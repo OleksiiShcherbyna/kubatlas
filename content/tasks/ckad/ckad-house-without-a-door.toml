@@ -1,0 +1,189 @@
+id = "ckad-house-without-a-door"
+title = "A house without a door"
+topics = ["ckad/application-observability-and-maintenance/debugging-in-kubernetes", "cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "medium"
+minutes = 7
+question = '''
+Somebody lives in the pod `{{pod}}` in the namespace `{{ns}}` and answers over HTTP, but nobody has written down on which port. There is no door either: the image has no shell, so `kubectl exec` leads nowhere. And the pod **must not be restarted or replaced**.
+
+1. Add an ephemeral container named `window` with the image `busybox:1.37` to the running pod. It should see the processes of the container `{{pod}}`.
+2. Find out on which port the pod listens, and write the number to `/opt/course/{{ns}}/port.txt`.
+3. Ask at this port of `localhost` for the page `/` and write what you get to `/opt/course/{{ns}}/answer.txt`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{ns}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: {{pod}}, labels: {app: {{pod}}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: {{pod}}
+    image: busybox:1.37
+    command:
+    - sh
+    - -c
+    - |
+      mkdir /www
+      echo "{{word}} {{number}}" > /www/index.html
+      cp /bin/busybox /busybox
+      /busybox rm -rf /bin
+      exec /busybox httpd -f -p {{port}} -h /www
+YAML
+kubectl -n {{ns}} wait pod {{pod}} --for=condition=Ready --timeout=120s
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.metadata.uid}' > /opt/course/{{ns}}/.uid
+chmod -R 777 /opt/course/{{ns}}
+'''
+cleanup = "rm -rf /opt/course/{{ns}}"
+solution = '''
+# A container with tools moves in beside the one that has none.
+kubectl -n {{ns}} debug {{pod}} --image=busybox:1.37 --target={{pod}} -c window -- sleep 3600
+until kubectl -n {{ns}} exec {{pod}} -c window -- true 2>/dev/null; do sleep 1; done
+
+# Both share the network of the pod, so its open ports can be seen from here.
+kubectl -n {{ns}} exec {{pod}} -c window -- ps
+kubectl -n {{ns}} exec {{pod}} -c window -- netstat -tln
+
+echo {{port}} > /opt/course/{{ns}}/port.txt
+kubectl -n {{ns}} exec {{pod}} -c window -- wget -qO- http://localhost:{{port}}/ > /opt/course/{{ns}}/answer.txt
+cat /opt/course/{{ns}}/answer.txt
+'''
+explanation = '''
+Good images are small: one program, no shell, no tools. That is safer, and it is a nuisance as soon as something goes wrong. An **ephemeral container** joins a pod that is already running, without a restart. It brings its own tools and shares the network, so `localhost` means the same for both.
+
+`--target` goes one step further: it also shares the processes of the named container. With `ps` you see what runs there, and with `/proc/1/root` you even reach its files.
+
+An ephemeral container cannot be changed or removed, it goes when the pod goes. It has no ports and no probes, and it is never started again. So it is for looking, not for repairing.
+
+If the pod does not stay up long enough, take a copy: `kubectl debug POD -it --copy-to=copy --container=NAME -- sh`. And `kubectl debug node/NAME -it --image=busybox` opens a door into a node.
+
+**At the exam:** `kubectl debug --help` has an example for each of these cases. You usually want `-it` and `sh` at the end, and then you type inside.
+'''
+hints = [
+  "`kubectl debug POD --image=... --target=CONTAINER -c NAME -it -- sh` opens a shell beside the program.",
+  "`netstat -tln` in the new container shows the ports that are open in the pod.",
+  "`wget -qO- http://localhost:PORT/` fetches the page. The file you write on the server, not in the pod.",
+]
+
+[params]
+ns = { choice = ["hermitage", "lighthouse", "cabin"] }
+pod = { choice = ["recluse", "keeper", "poet"] }
+word = { choice = ["thistle", "heather", "juniper"] }
+number = { min = 1000, max = 9999 }
+port = { min = 7000, max = 7999 }
+
+[[check]]
+name = "The window is open"
+points = 2
+why = "The pod needs an ephemeral container `window` with the image `busybox:1.37`, and `--target={{pod}}`."
+kind = "field"
+resource = "pod/{{pod}}"
+namespace = "{{ns}}"
+path = "{range .spec.ephemeralContainers[?(@.name==\"window\")]}{.image} {.targetContainerName}{end}"
+equals = "busybox:1.37 {{pod}}"
+
+[[check]]
+name = "The port is right"
+points = 2
+why = "`port.txt` must hold only the number of the port that `netstat -tln` shows in the pod."
+kind = "script"
+run = "tr -d '[:space:]' < /opt/course/{{ns}}/port.txt 2>/dev/null; true"
+equals = "{{port}}"
+
+[[check]]
+name = "The answer has been written down"
+points = 2
+why = "`answer.txt` must hold what the pod answers on this port at `/`."
+kind = "script"
+run = "xargs < /opt/course/{{ns}}/answer.txt 2>/dev/null; true"
+equals = "{{word}} {{number}}"
+
+[[check]]
+name = "Nobody disturbed the one who lives there"
+points = 1
+why = "The pod must be the same one as in the beginning, without a restart."
+kind = "script"
+run = '''
+[ "$(kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.metadata.uid}')" = "$(cat /opt/course/{{ns}}/.uid)" ] && echo same || echo another
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.status.containerStatuses[0].restartCount}'
+'''
+equals = "same\n0"
+
+[[doc]]
+label = "Debug Running Pods"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/"
+
+[translation.ru]
+title = "Дом без двери"
+question = '''
+В поде `{{pod}}` в пространстве имён `{{ns}}` кто-то живёт и отвечает по HTTP, но на каком порту, никто не записал. Двери тоже нет: в образе нет оболочки, и `kubectl exec` никуда не приведёт. А под **нельзя ни перезапускать, ни заменять**.
+
+1. Добавьте в работающий под временный контейнер `window` с образом `busybox:1.37`. Он должен видеть процессы контейнера `{{pod}}`.
+2. Узнайте, какой порт слушает под, и запишите число в `/opt/course/{{ns}}/port.txt`.
+3. Запросите на этом порту у `localhost` страницу `/` и запишите ответ в `/opt/course/{{ns}}/answer.txt`.
+'''
+notes = [
+  "Контейнер с инструментами поселяется рядом с тем, у которого их нет.",
+  "Сеть у них общая, поэтому открытые порты пода видны отсюда.",
+]
+explanation = '''
+Хорошие образы маленькие: одна программа, ни оболочки, ни инструментов. Так безопаснее, но стоит чему-то сломаться, и это мешает. **Временный контейнер** (ephemeral container) подселяется в уже работающий под без перезапуска. Инструменты у него свои, а сеть общая, поэтому `localhost` для обоих значит одно и то же.
+
+`--target` идёт дальше: общими становятся и процессы названного контейнера. `ps` покажет, что там работает, а через `/proc/1/root` видны даже его файлы.
+
+Изменить или убрать временный контейнер нельзя, он исчезнет вместе с подом. У него нет портов и проверок, и заново его не запускают. Он для того, чтобы смотреть, а не чинить.
+
+Если под не живёт так долго, возьмите копию: `kubectl debug POD -it --copy-to=copy --container=NAME -- sh`. А `kubectl debug node/NAME -it --image=busybox` откроет дверь на узел.
+
+**На экзамене:** в `kubectl debug --help` есть пример на каждый такой случай. Чаще всего нужны `-it` и `sh` в конце, а дальше вы печатаете уже внутри.
+'''
+hints = [
+  "`kubectl debug POD --image=... --target=CONTAINER -c NAME -it -- sh` откроет оболочку рядом с программой.",
+  "`netstat -tln` в новом контейнере покажет порты, открытые в поде.",
+  "Страницу принесёт `wget -qO- http://localhost:PORT/`. Файл записывайте на сервере, а не в поде.",
+]
+checks = [
+  ["Окно открыто", "Поду нужен временный контейнер `window` с образом `busybox:1.37` и `--target={{pod}}`."],
+  ["Порт верный", "В `port.txt` должен быть только номер порта, который `netstat -tln` показывает в поде."],
+  ["Ответ записан", "В `answer.txt` должно быть то, что под отвечает на этом порту по адресу `/`."],
+  ["Жильца никто не потревожил", "Под должен быть тем же, что и вначале, и без перезапусков."],
+]
+
+[translation.uk]
+title = "Дім без дверей"
+question = '''
+У поді `{{pod}}` у просторі імен `{{ns}}` хтось живе й відповідає по HTTP, але на якому порту, ніхто не записав. Дверей теж немає: в образі немає оболонки, і `kubectl exec` нікуди не приведе. А под **не можна ні перезапускати, ні замінювати**.
+
+1. Додайте в под, що працює, тимчасовий контейнер `window` з образом `busybox:1.37`. Він має бачити процеси контейнера `{{pod}}`.
+2. Дізнайтеся, який порт слухає под, і запишіть число в `/opt/course/{{ns}}/port.txt`.
+3. Запитайте на цьому порту в `localhost` сторінку `/` і запишіть відповідь у `/opt/course/{{ns}}/answer.txt`.
+'''
+notes = [
+  "Контейнер з інструментами оселяється поруч із тим, у якого їх немає.",
+  "Мережа в них спільна, тому відкриті порти пода видно звідси.",
+]
+explanation = '''
+Добрі образи маленькі: одна програма, ні оболонки, ні інструментів. Так безпечніше, але щойно щось ламається, це заважає. **Тимчасовий контейнер** (ephemeral container) підселяється в под, що вже працює, без перезапуску. Інструменти в нього свої, а мережа спільна, тому `localhost` для обох означає те саме.
+
+`--target` іде далі: спільними стають і процеси названого контейнера. `ps` покаже, що там працює, а через `/proc/1/root` видно навіть його файли.
+
+Змінити чи прибрати тимчасовий контейнер не можна, він зникне разом із подом. У нього немає портів і перевірок, і вдруге його не запускають. Він для того, щоб дивитися, а не лагодити.
+
+Якщо под не живе так довго, візьміть копію: `kubectl debug POD -it --copy-to=copy --container=NAME -- sh`. А `kubectl debug node/NAME -it --image=busybox` відчинить двері на вузол.
+
+**На іспиті:** у `kubectl debug --help` є приклад на кожен такий випадок. Найчастіше потрібні `-it` і `sh` наприкінці, а далі ви друкуєте вже всередині.
+'''
+hints = [
+  "`kubectl debug POD --image=... --target=CONTAINER -c NAME -it -- sh` відкриє оболонку поруч із програмою.",
+  "`netstat -tln` у новому контейнері покаже порти, відкриті в поді.",
+  "Сторінку принесе `wget -qO- http://localhost:PORT/`. Файл записуйте на сервері, а не в поді.",
+]
+checks = [
+  ["Вікно відчинене", "Поду потрібен тимчасовий контейнер `window` з образом `busybox:1.37` і `--target={{pod}}`."],
+  ["Порт правильний", "У `port.txt` має бути лише номер порту, який `netstat -tln` показує в поді."],
+  ["Відповідь записано", "В `answer.txt` має бути те, що под відповідає на цьому порту за адресою `/`."],
+  ["Мешканця ніхто не потурбував", "Под має бути той самий, що й спочатку, і без перезапусків."],
+]
