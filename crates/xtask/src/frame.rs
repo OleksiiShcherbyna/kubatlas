@@ -37,12 +37,12 @@ fn away(x: f32, y: f32, corners: &[[f32; 2]]) -> f32 {
 
 /// Four lines side by side that go behind the window and come out elsewhere. `place` says where.
 fn ground(width: u32, height: u32, place: f32) -> RgbaImage {
-    const BACK: Rgb = [38.0, 41.0, 46.0];
+    const BACK: Rgb = [205.0, 217.0, 226.0];
     const LINES: [Rgb; 4] = [
-        [75.0, 151.0, 255.0],
-        [255.0, 128.0, 64.0],
-        [47.0, 192.0, 122.0],
-        [245.0, 192.0, 44.0],
+        [124.0, 163.0, 203.0],
+        [226.0, 158.0, 124.0],
+        [126.0, 184.0, 151.0],
+        [222.0, 186.0, 110.0],
     ];
     const GAP: f32 = 30.0;
     let (w, h) = (width as f32, height as f32);

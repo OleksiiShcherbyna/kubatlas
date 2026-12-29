@@ -11,13 +11,13 @@
 
 <p align="center">
   <a href="https://github.com/Pitchfork-us/kubatlas/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/Pitchfork-us/kubatlas/ci.yml?branch=main&style=flat-square&label=build"></a>
-  <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-1b5a7c?style=flat-square&logo=kubernetes&logoColor=white">
-  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20Electron-b51767?style=flat-square&logo=rust&logoColor=white">
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-237245?style=flat-square"></a>
+  <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-6d97c0?style=flat-square&logo=kubernetes&logoColor=white">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20Electron-c278a0?style=flat-square&logo=rust&logoColor=white">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-5fa07c?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <img src="docs/lines/practice.png" width="940" alt="The map of the CKA: a line for each topic, a station for each task, and the list below">
+  <img src="docs/pastel/practice.png" width="940" alt="The map of the CKA: a line for each topic, a station for each task, and the list below">
 </p>
 
 <p align="center">
@@ -76,7 +76,7 @@ Virtualization must be switched on in the firmware, as it is on nearly every com
 | Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
 <p align="center">
-  <img src="docs/lines/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/pastel/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
 </p>
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
@@ -91,8 +91,8 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/lines/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
-<td width="50%"><img src="docs/lines/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
+<td width="50%"><img src="docs/pastel/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
+<td width="50%"><img src="docs/pastel/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
@@ -107,11 +107,11 @@ An atlas is a book of maps, and here each exam has one. A topic is a line, a tas
 Every solved task brings kilometres, one for each minute it is worth, and they carry you from passenger to head of the line. Docker has ranks of its own, from loader to head of the port. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns a ticket: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/lines/solved.png" width="940" alt="A solved task: a new rank and a new ticket">
+  <img src="docs/pastel/solved.png" width="940" alt="A solved task: a new rank and a new ticket">
 </p>
 
 <p align="center">
-  <img src="docs/lines/progress.png" width="940" alt="The journal with rank, kilometres and tickets, and how all exams stand">
+  <img src="docs/pastel/progress.png" width="940" alt="The journal with rank, kilometres and tickets, and how all exams stand">
 </p>
 
 ## The practice exam is an exam
@@ -122,8 +122,8 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 
 <table>
 <tr>
-<td width="50%"><img src="docs/lines/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
-<td width="50%"><img src="docs/lines/score.png" alt="The score of a practice exam"></td>
+<td width="50%"><img src="docs/pastel/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
+<td width="50%"><img src="docs/pastel/score.png" alt="The score of a practice exam"></td>
 </tr>
 <tr>
 <td valign="top"><b>During the exam</b><br>Time, numbers, the host of the task, a flag for later. Nothing else.</td>
@@ -135,8 +135,8 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 
 <table>
 <tr>
-<td width="50%"><img src="docs/lines/solution.png" alt="A solution in steps, with coloured code"></td>
-<td width="50%"><img src="docs/lines/question.png" alt="A question with its explanation"></td>
+<td width="50%"><img src="docs/pastel/solution.png" alt="A solution in steps, with coloured code"></td>
+<td width="50%"><img src="docs/pastel/question.png" alt="A question with its explanation"></td>
 </tr>
 <tr>
 <td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal.</td>
@@ -149,7 +149,7 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 ## Docker as well
 
 <p align="center">
-  <img src="docs/lines/docker.png" width="940" alt="The Docker course: its six lines, practice first">
+  <img src="docs/pastel/docker.png" width="940" alt="The Docker course: its six lines, practice first">
 </p>
 
 A course of its own with its own map: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, a test at the end, and 15 practical tasks with a real Docker. They come first in every topic: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
@@ -165,7 +165,7 @@ A course of its own with its own map: images, containers, networking, storage, C
 
 Many tasks count for more than one exam: there are 141 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 141 on a live cluster: the checks must fail before the solution and pass after it.
 
-**Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Long courses for the beginning, short talks for the evening before.
+**Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 
 The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in the lab only as kinds of objects: you write what they need, and that is what is checked. Everything else in it really runs, down to the packet.
 
@@ -175,8 +175,8 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 
 <table>
 <tr>
-<td width="50%"><img src="docs/lines/cluster.png" alt="The cluster is being created"></td>
-<td width="50%"><img src="docs/lines/languages.png" alt="A task in Ukrainian"></td>
+<td width="50%"><img src="docs/pastel/cluster.png" alt="The cluster is being created"></td>
+<td width="50%"><img src="docs/pastel/languages.png" alt="A task in Ukrainian"></td>
 </tr>
 <tr>
 <td valign="top"><b>Made while you watch</b><br>A few minutes, once.</td>
