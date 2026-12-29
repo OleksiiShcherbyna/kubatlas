@@ -1,0 +1,238 @@
+id = "ckne-address-on-the-town-map"
+title = "An address on the town map"
+topics = ["ckne/advanced-traffic-management/implementing-routing-to-expose-networks", "ckne/service-networking-and-dns/configuring-l4-services"]
+level = "medium"
+minutes = 8
+question = '''
+The cluster stands in a cellar of our own, without a cloud that would give out addresses for load balancers. Cilium is to do that, and it has to tell the network around it where these addresses are.
+
+1. **The addresses:** create the CiliumLoadBalancerIPPool `{{pool}}` with the range `192.168.{{block}}.0/28`. It serves only Services with the label `map: town`.
+2. **The call:** create the CiliumL2AnnouncementPolicy `{{pool}}`. For the same Services it announces the **load balancer** addresses, not the external ones, and only on the card `{{card}}`.
+3. **The shop:** make the Service `{{app}}` in the namespace `{{ns}}` a `LoadBalancer` of the class `io.cilium/l2-announcer` and give it the label.
+
+The lab has the kinds of Cilium, but not Cilium itself, so the Service gets no address. `kubectl explain` knows both kinds.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: ciliumloadbalancerippools.cilium.io}
+spec:
+  group: cilium.io
+  scope: Cluster
+  names: {plural: ciliumloadbalancerippools, singular: ciliumloadbalancerippool, kind: CiliumLoadBalancerIPPool, shortNames: [ippools, lbippool]}
+  versions:
+  - name: v2
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              blocks: {type: array, description: "The ranges the addresses come from.", items: {type: object, properties: {cidr: {type: string}, start: {type: string}, stop: {type: string} } } }
+              disabled: {type: boolean}
+              serviceSelector: {type: object, description: "The Services this pool is for. Without it: all.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: ciliuml2announcementpolicies.cilium.io}
+spec:
+  group: cilium.io
+  scope: Cluster
+  names: {plural: ciliuml2announcementpolicies, singular: ciliuml2announcementpolicy, kind: CiliumL2AnnouncementPolicy, shortNames: [l2announcement]}
+  versions:
+  - name: v2alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              serviceSelector: {type: object, description: "The Services whose addresses are announced.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+              nodeSelector: {type: object, description: "The nodes that may announce.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+              interfaces: {type: array, description: "The network cards, as regular expressions.", items: {type: string} }
+              externalIPs: {type: boolean, description: "Announce the addresses under spec.externalIPs."}
+              loadBalancerIPs: {type: boolean, description: "Announce the addresses given out by the load balancer."}
+YAML
+kubectl wait --for=condition=Established crd/ciliumloadbalancerippools.cilium.io crd/ciliuml2announcementpolicies.cilium.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- httpd -f -p 8080 -h /etc
+kubectl -n {{ns}} expose deployment {{app}} --port=80 --target-port=8080
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+cleanup = '''
+kubectl delete ciliumloadbalancerippool {{pool}} --ignore-not-found
+kubectl delete ciliuml2announcementpolicy {{pool}} --ignore-not-found
+'''
+solution = '''
+# Two tasks, two kinds: one gives out addresses, the other tells the neighbours where they live.
+kubectl apply -f - <<'YAML'
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: {{pool}}
+spec:
+  blocks:
+  - cidr: 192.168.{{block}}.0/28
+  serviceSelector:
+    matchLabels:
+      map: town
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: {{pool}}
+spec:
+  serviceSelector:
+    matchLabels:
+      map: town
+  interfaces:
+  - {{card}}
+  loadBalancerIPs: true
+YAML
+
+# The class can only be set together with the type.
+kubectl -n {{ns}} patch service {{app}} -p '{"metadata": {"labels": {"map": "town"}}, "spec": {"type": "LoadBalancer", "loadBalancerClass": "io.cilium/l2-announcer"}}'
+kubectl -n {{ns}} get service {{app}}
+'''
+explanation = '''
+`type: LoadBalancer` is only a wish. Somebody has to grant it, and in a cloud that is the cloud. In your own cellar two things are missing: an address, and a network that knows the way there.
+
+With **L2 announcements** one node answers for each address when somebody asks "who has 192.168.{{block}}.3?" (ARP). It is simple and needs no router, but the whole traffic goes through this one node, and it works only within the same network segment.
+
+With **BGP** the nodes tell the router which addresses are behind them. The router can then share the traffic among several nodes. For that Cilium has `CiliumBGPClusterConfig` and `CiliumBGPAdvertisement`. MetalLB knows the same two ways.
+
+`loadBalancerClass` says who is responsible if several could be. It cannot be changed afterwards.
+
+**At the exam:** if `EXTERNAL-IP` stays `<pending>`, look first whether anybody feels responsible, then whether the pool is empty or its selector does not fit.
+'''
+hints = [
+  "`kubectl explain ciliumloadbalancerippool.spec` and `kubectl explain ciliuml2announcementpolicy.spec`",
+  "Both kinds have no namespace, and their `apiVersion` differs.",
+  "The label belongs to the Service itself, not to its pods.",
+]
+
+[params]
+ns = { choice = ["market", "bazaar", "arcade"] }
+app = { choice = ["fishmonger", "florist", "cheese"] }
+pool = { choice = ["cellar", "old-town", "riverside"] }
+card = { choice = ["eth0", "eno1", "bond0"] }
+block = { min = 20, max = 90 }
+
+[[check]]
+name = "There are addresses to give out"
+points = 2
+why = "The pool `{{pool}}` needs the block `192.168.{{block}}.0/28` and a `serviceSelector` with `map: town`."
+kind = "field"
+resource = "ciliumloadbalancerippool/{{pool}}"
+path = "{.spec.blocks[*].cidr} {.spec.serviceSelector.matchLabels.map}"
+equals = "192.168.{{block}}.0/28 town"
+
+[[check]]
+name = "The neighbours are told"
+points = 3
+why = "The policy `{{pool}}` needs the same selector, `loadBalancerIPs: true` and only the card `{{card}}`. `externalIPs` stays off."
+kind = "script"
+run = '''
+kubectl get ciliuml2announcementpolicy {{pool}} -o jsonpath='{.spec.serviceSelector.matchLabels.map} {.spec.loadBalancerIPs} {.spec.externalIPs} {.spec.interfaces[*]}' | tr -d '^$' | sed 's/ false / /' | tr -s ' '
+'''
+equals = "town true {{card}}"
+
+[[check]]
+name = "The shop asks for an address"
+points = 2
+why = "The Service `{{app}}` must be a `LoadBalancer` with `loadBalancerClass: io.cilium/l2-announcer` and carry the label `map: town`."
+kind = "field"
+resource = "service/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.type} {.spec.loadBalancerClass} {.metadata.labels.map}"
+equals = "LoadBalancer io.cilium/l2-announcer town"
+
+[[doc]]
+label = "Cilium: L2 Announcements"
+url = "https://docs.cilium.io/en/stable/network/l2-announcements/"
+
+[[doc]]
+label = "Cilium: LoadBalancer IPAM"
+url = "https://docs.cilium.io/en/stable/network/lb-ipam/"
+
+[translation.ru]
+title = "Адрес на карте города"
+question = '''
+Кластер стоит в собственном подвале, и облака, которое раздавало бы адреса балансировщикам, нет. Этим займётся Cilium, и он же должен сообщить сети вокруг, где эти адреса находятся.
+
+1. **Адреса:** создайте CiliumLoadBalancerIPPool `{{pool}}` с диапазоном `192.168.{{block}}.0/28`. Он обслуживает только сервисы с меткой `map: town`.
+2. **Объявление:** создайте CiliumL2AnnouncementPolicy `{{pool}}`. Для тех же сервисов она объявляет адреса **балансировщика**, а не внешние, и только на сетевой карте `{{card}}`.
+3. **Магазин:** сделайте Service `{{app}}` в пространстве имён `{{ns}}` типа `LoadBalancer` с классом `io.cilium/l2-announcer` и дайте ему метку.
+
+В лаборатории есть виды объектов Cilium, но не сам Cilium, поэтому адреса Service не получит. Оба вида знает `kubectl explain`.
+'''
+notes = [
+  "Две работы, два вида: один раздаёт адреса, другой говорит соседям, где они живут.",
+  "Класс можно задать только вместе с типом.",
+]
+explanation = '''
+`type: LoadBalancer` это только пожелание. Кто-то должен его исполнить, в облаке это делает облако. В своём подвале не хватает двух вещей: адреса и сети, которая знает к нему дорогу.
+
+При **L2-объявлениях** за каждый адрес отвечает один узел, когда кто-то спрашивает «у кого 192.168.{{block}}.3?» (ARP). Это просто и не требует маршрутизатора, но весь трафик идёт через этот один узел, и работает это лишь внутри одного сегмента сети.
+
+При **BGP** узлы рассказывают маршрутизатору, какие адреса находятся за ними. Тогда он может делить трафик между несколькими узлами. Для этого у Cilium есть `CiliumBGPClusterConfig` и `CiliumBGPAdvertisement`. MetalLB знает те же два способа.
+
+`loadBalancerClass` говорит, кто отвечает, если желающих несколько. Задним числом его не изменить.
+
+**На экзамене:** если `EXTERNAL-IP` так и остаётся `<pending>`, сначала проверьте, считает ли себя кто-нибудь ответственным, потом не пуст ли пул и подходит ли его селектор.
+'''
+hints = [
+  "`kubectl explain ciliumloadbalancerippool.spec` и `kubectl explain ciliuml2announcementpolicy.spec`",
+  "У обоих видов нет пространства имён, а их `apiVersion` различается.",
+  "Метка нужна самому Service, а не его подам.",
+]
+checks = [
+  ["Адреса для раздачи есть", "Пулу `{{pool}}` нужны блок `192.168.{{block}}.0/28` и `serviceSelector` с `map: town`."],
+  ["Соседи знают", "Политике `{{pool}}` нужны тот же селектор, `loadBalancerIPs: true` и только карта `{{card}}`. `externalIPs` остаётся выключенным."],
+  ["Магазин просит адрес", "Service `{{app}}` должен быть `LoadBalancer` с `loadBalancerClass: io.cilium/l2-announcer` и меткой `map: town`."],
+]
+
+[translation.uk]
+title = "Адреса на карті міста"
+question = '''
+Кластер стоїть у власному підвалі, і хмари, яка роздавала б адреси балансувальникам, немає. Цим займеться Cilium, і він же має повідомити мережу навколо, де ці адреси.
+
+1. **Адреси:** створіть CiliumLoadBalancerIPPool `{{pool}}` з діапазоном `192.168.{{block}}.0/28`. Він обслуговує лише сервіси з міткою `map: town`.
+2. **Оголошення:** створіть CiliumL2AnnouncementPolicy `{{pool}}`. Для тих самих сервісів вона оголошує адреси **балансувальника**, а не зовнішні, і лише на мережевій карті `{{card}}`.
+3. **Крамниця:** зробіть Service `{{app}}` у просторі імен `{{ns}}` типу `LoadBalancer` з класом `io.cilium/l2-announcer` і дайте йому мітку.
+
+У лабораторії є види об’єктів Cilium, але не сам Cilium, тому адреси Service не отримає. Обидва види знає `kubectl explain`.
+'''
+notes = [
+  "Дві роботи, два види: один роздає адреси, інший каже сусідам, де вони живуть.",
+  "Клас можна задати лише разом із типом.",
+]
+explanation = '''
+`type: LoadBalancer` це лише побажання. Хтось має його виконати, у хмарі це робить хмара. У власному підвалі бракує двох речей: адреси та мережі, яка знає до неї дорогу.
+
+За **L2-оголошень** за кожну адресу відповідає один вузол, коли хтось питає «у кого 192.168.{{block}}.3?» (ARP). Це просто й не потребує маршрутизатора, але весь трафік іде через цей один вузол, і працює це лише в межах одного сегмента мережі.
+
+За **BGP** вузли розповідають маршрутизатору, які адреси є за ними. Тоді він може ділити трафік між кількома вузлами. Для цього Cilium має `CiliumBGPClusterConfig` і `CiliumBGPAdvertisement`. MetalLB знає ті самі два способи.
+
+`loadBalancerClass` каже, хто відповідає, якщо охочих кілька. Заднім числом його не змінити.
+
+**На іспиті:** якщо `EXTERNAL-IP` так і лишається `<pending>`, спершу перевірте, чи хтось вважає себе відповідальним, потім чи не порожній пул і чи підходить його селектор.
+'''
+hints = [
+  "`kubectl explain ciliumloadbalancerippool.spec` і `kubectl explain ciliuml2announcementpolicy.spec`",
+  "Обидва види не мають простору імен, а їхні `apiVersion` різняться.",
+  "Мітка потрібна самому Service, а не його подам.",
+]
+checks = [
+  ["Адреси для роздачі є", "Пулу `{{pool}}` потрібні блок `192.168.{{block}}.0/28` і `serviceSelector` з `map: town`."],
+  ["Сусіди знають", "Політиці `{{pool}}` потрібні той самий селектор, `loadBalancerIPs: true` і лише карта `{{card}}`. `externalIPs` лишається вимкненим."],
+  ["Крамниця просить адресу", "Service `{{app}}` має бути `LoadBalancer` з `loadBalancerClass: io.cilium/l2-announcer` і міткою `map: town`."],
+]

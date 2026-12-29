@@ -1,0 +1,189 @@
+id = "ckne-back-door-for-deliveries"
+title = "A back door for deliveries"
+topics = ["ckne/core-infrastructure-and-cni/configuring-multi-interface-pods", "ckne/core-infrastructure-and-cni/installing-and-configuring-cni-plugins"]
+level = "medium"
+minutes = 8
+question = '''
+The restaurant has one door, and guests and crates get into each other's way. The pods of the Deployment `{{app}}` in the namespace `{{ns}}` are to get a second network interface, only for deliveries. This is done by Multus: it calls further CNI plugins for a pod after the usual one.
+
+1. Describe the second network as the NetworkAttachmentDefinition `back-door` in `{{ns}}`. Its `spec.config` is a CNI configuration as JSON text:
+   - `cniVersion` is `0.3.1`, `type` is `macvlan`, `master` is `{{card}}`, `mode` is `bridge`;
+   - the addresses are given out by the plugin `host-local` from the `subnet` `10.88.{{block}}.0/24`.
+2. Hang the pods of `{{app}}` on it with the annotation `k8s.v1.cni.cncf.io/networks`. The interface in the pod is to be called `crates`.
+
+The lab has the kind of Multus, but not Multus itself. What counts is what you write down.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: network-attachment-definitions.k8s.cni.cncf.io}
+spec:
+  group: k8s.cni.cncf.io
+  scope: Namespaced
+  names: {plural: network-attachment-definitions, singular: network-attachment-definition, kind: NetworkAttachmentDefinition, shortNames: [net-attach-def]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: "One more network that a pod can be attached to."
+        properties:
+          spec:
+            type: object
+            properties:
+              config: {type: string, description: "The configuration of the CNI plugin, as JSON in one string."}
+YAML
+kubectl wait --for=condition=Established crd/network-attachment-definitions.k8s.cni.cncf.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+# The whole CNI configuration is one piece of text for Kubernetes: `|` keeps its lines.
+kubectl apply -f - <<'YAML'
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: back-door
+  namespace: {{ns}}
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "macvlan",
+      "master": "{{card}}",
+      "mode": "bridge",
+      "ipam": {"type": "host-local", "subnet": "10.88.{{block}}.0/24"}
+    }
+YAML
+
+# The annotation belongs to the pod, so it goes into the template. Behind the @ stands the name of the interface.
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"metadata": {"annotations": {"k8s.v1.cni.cncf.io/networks": "back-door@crates"}}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=90s
+'''
+explanation = '''
+Kubernetes knows exactly one network for a pod: `eth0` from the CNI plugin of the cluster. Services, probes and NetworkPolicies hold for this one only. Multus stands before the plugin, calls it first and then one more for each entry in the annotation. These interfaces are called `net1`, `net2` and so on, or whatever stands behind the `@`.
+
+`macvlan` gives the pod a card with an address of its own in the network of the node. `ipvlan` does the same without a new MAC address, which many clouds demand; `sriov` gives away a piece of real hardware.
+
+`host-local` keeps its list of addresses on each node for itself. With several nodes the same address can therefore be given out twice: then divide the range with `rangeStart` and `rangeEnd`, or use the plugin `whereabouts`.
+
+**At the exam:** what the pod really got stands in its annotation `k8s.v1.cni.cncf.io/network-status`, and `ip addr` in the pod shows it.
+'''
+hints = [
+  "`kubectl explain net-attach-def.spec`",
+  "In the JSON, `type` and `subnet` of the addresses stand together under `ipam`.",
+  "The annotation has the form `network@interface` and belongs under `spec.template.metadata`.",
+]
+
+[params]
+ns = { choice = ["restaurant", "canteen", "brasserie"] }
+app = { choice = ["pantry", "scullery", "cold-room"] }
+card = { choice = ["eth1", "ens5", "bond0"] }
+block = { min = 10, max = 90 }
+
+[[check]]
+name = "The second network is described"
+points = 4
+why = "`spec.config` of `back-door` must be valid JSON with `cniVersion`, `type`, `master`, `mode` and, under `ipam`, the type `host-local` and the subnet."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get net-attach-def back-door -o jsonpath='{.spec.config}' | python3 -c '
+import json, sys
+c = json.load(sys.stdin)
+print(c["cniVersion"], c["type"], c["master"], c["mode"], c["ipam"]["type"], c["ipam"]["subnet"])' 2>/dev/null
+'''
+equals = "0.3.1 macvlan {{card}} bridge host-local 10.88.{{block}}.0/24"
+
+[[check]]
+name = "The pods ask for it"
+points = 3
+why = "A running pod of `{{app}}` must carry the annotation `k8s.v1.cni.cncf.io/networks: back-door@crates`. Put it into the template of the Deployment."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=40s >/dev/null 2>&1
+kubectl -n {{ns}} get pods -l app={{app}} --field-selector status.phase=Running -o jsonpath='{.items[*].metadata.annotations.k8s\.v1\.cni\.cncf\.io/networks}'
+'''
+equals = "back-door@crates"
+
+[[doc]]
+label = "Network Plugins"
+url = "https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/"
+
+[[doc]]
+label = "Multus CNI"
+url = "https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/docs/quickstart.md"
+
+[translation.ru]
+title = "Чёрный ход для поставок"
+question = '''
+У ресторана одна дверь, и гости с ящиками мешают друг другу. Поды Deployment `{{app}}` в пространстве имён `{{ns}}` должны получить второй сетевой интерфейс, только для поставок. Этим занимается Multus: после обычного CNI-плагина он вызывает для пода ещё один.
+
+1. Опишите вторую сеть как NetworkAttachmentDefinition `back-door` в `{{ns}}`. В `spec.config` лежит настройка CNI, текст в формате JSON:
+   - `cniVersion` равно `0.3.1`, `type` равно `macvlan`, `master` равно `{{card}}`, `mode` равно `bridge`;
+   - адреса раздаёт плагин `host-local` из `subnet` `10.88.{{block}}.0/24`.
+2. Подключите к ней поды `{{app}}` аннотацией `k8s.v1.cni.cncf.io/networks`. Интерфейс в поде должен называться `crates`.
+
+В лаборатории есть вид объектов Multus, но не сам Multus. Важно то, что вы запишете.
+'''
+notes = [
+  "Для Kubernetes вся настройка CNI это один кусок текста: `|` сохраняет строки.",
+  "Аннотация относится к поду, поэтому её место в шаблоне. После @ стоит имя интерфейса.",
+]
+explanation = '''
+Kubernetes знает у пода ровно одну сеть: `eth0` от CNI-плагина кластера. Service, пробы и NetworkPolicy работают только для неё. Multus стоит перед плагином, сначала вызывает его, а потом ещё по одному на каждую запись в аннотации. Такие интерфейсы называются `net1`, `net2` и так далее, или так, как указано после `@`.
+
+`macvlan` даёт поду карту с собственным адресом в сети узла. `ipvlan` делает то же без нового MAC-адреса, чего требуют многие облака; `sriov` отдаёт часть настоящего железа.
+
+`host-local` ведёт список адресов на каждом узле отдельно. Если узлов несколько, один адрес может достаться двоим: тогда делят диапазон через `rangeStart` и `rangeEnd` или берут плагин `whereabouts`.
+
+**На экзамене:** что под получил на самом деле, написано в его аннотации `k8s.v1.cni.cncf.io/network-status`, а в самом поде это покажет `ip addr`.
+'''
+hints = [
+  "`kubectl explain net-attach-def.spec`",
+  "В JSON `type` и `subnet` для адресов стоят вместе внутри `ipam`.",
+  "Аннотация пишется как `сеть@интерфейс`, и её место в `spec.template.metadata`.",
+]
+checks = [
+  ["Вторая сеть описана", "`spec.config` у `back-door` должен быть правильным JSON с `cniVersion`, `type`, `master`, `mode`, а внутри `ipam` с типом `host-local` и подсетью."],
+  ["Поды её запрашивают", "У работающего пода `{{app}}` должна быть аннотация `k8s.v1.cni.cncf.io/networks: back-door@crates`. Добавьте её в шаблон Deployment."],
+]
+
+[translation.uk]
+title = "Чорний хід для постачання"
+question = '''
+Ресторан має одні двері, і гості з ящиками заважають одне одному. Поди Deployment `{{app}}` у просторі імен `{{ns}}` мають отримати другий мережевий інтерфейс, лише для постачання. Цим займається Multus: після звичайного CNI-плагіна він викликає для пода ще один.
+
+1. Опишіть другу мережу як NetworkAttachmentDefinition `back-door` у `{{ns}}`. У `spec.config` лежить налаштування CNI, текст у форматі JSON:
+   - `cniVersion` дорівнює `0.3.1`, `type` дорівнює `macvlan`, `master` дорівнює `{{card}}`, `mode` дорівнює `bridge`;
+   - адреси роздає плагін `host-local` із `subnet` `10.88.{{block}}.0/24`.
+2. Підключіть до неї поди `{{app}}` анотацією `k8s.v1.cni.cncf.io/networks`. Інтерфейс у поді має називатися `crates`.
+
+У лабораторії є вид об’єктів Multus, але не сам Multus. Важить те, що ви запишете.
+'''
+notes = [
+  "Для Kubernetes усе налаштування CNI це один шматок тексту: `|` зберігає рядки.",
+  "Анотація стосується пода, тому її місце в шаблоні. Після @ стоїть ім’я інтерфейсу.",
+]
+explanation = '''
+Kubernetes знає в пода рівно одну мережу: `eth0` від CNI-плагіна кластера. Service, проби та NetworkPolicy працюють лише для неї. Multus стоїть перед плагіном, спершу викликає його, а потім ще по одному на кожен запис в анотації. Такі інтерфейси називаються `net1`, `net2` і так далі, або так, як указано після `@`.
+
+`macvlan` дає поду карту з власною адресою в мережі вузла. `ipvlan` робить те саме без нової MAC-адреси, чого вимагають багато хмар; `sriov` віддає частину справжнього заліза.
+
+`host-local` веде список адрес на кожному вузлі окремо. Якщо вузлів кілька, одна адреса може дістатися двом: тоді ділять діапазон через `rangeStart` і `rangeEnd` або беруть плагін `whereabouts`.
+
+**На іспиті:** що под отримав насправді, написано в його анотації `k8s.v1.cni.cncf.io/network-status`, а в самому поді це покаже `ip addr`.
+'''
+hints = [
+  "`kubectl explain net-attach-def.spec`",
+  "У JSON `type` і `subnet` для адрес стоять разом усередині `ipam`.",
+  "Анотація пишеться як `мережа@інтерфейс`, і її місце в `spec.template.metadata`.",
+]
+checks = [
+  ["Другу мережу описано", "`spec.config` у `back-door` має бути правильним JSON із `cniVersion`, `type`, `master`, `mode`, а всередині `ipam` з типом `host-local` і підмережею."],
+  ["Поди її запитують", "Под `{{app}}`, що працює, повинен мати анотацію `k8s.v1.cni.cncf.io/networks: back-door@crates`. Додайте її в шаблон Deployment."],
+]

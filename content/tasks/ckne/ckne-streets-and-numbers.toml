@@ -1,0 +1,203 @@
+id = "ckne-streets-and-numbers"
+title = "Streets and house numbers"
+topics = ["ckne/core-infrastructure-and-cni/managing-ipam-and-pod-cidr-allocation", "cka/services-networking/understand-connectivity-between-pods"]
+level = "medium"
+minutes = 8
+question = '''
+The land registry of the cluster is out of order. Three entries are missing in the folder `/opt/course/{{dir}}`, and one street is too short.
+
+1. `street.txt`: the range from which the pods of this node get their addresses, as the node itself names it.
+2. A complaint names nothing but an address; it is in `complaint.txt`. Write the name of the pod in `{{ns}}` that lives there into `resident.txt`.
+3. The Services get a second street: create the ServiceCIDR `{{street}}` with the range `10.77.{{block}}.0/28`.
+4. Create the Service `town-hall` in `{{ns}}` for the pods with the label `app=town-hall`, port `80` to port `8080`, with the address `10.77.{{block}}.10` from the new street.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+for p in anna boris clara; do
+  kubectl -n {{ns}} run $p --image=busybox:1.37 --restart=Never --command -- sleep infinity
+done
+kubectl -n {{ns}} create deployment town-hall --image=busybox:1.37 -- httpd -f -p 8080 -h /etc
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+kubectl -n {{ns}} rollout status deployment town-hall --timeout=120s
+kubectl -n {{ns}} get pod {{who}} -o jsonpath='{.status.podIP}{"\n"}' > /opt/course/{{dir}}/complaint.txt
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+kubectl delete servicecidr {{street}} --ignore-not-found --wait=false
+'''
+solution = '''
+# Each node has got its own piece of the range for pods.
+kubectl get nodes -o jsonpath='{.items[0].spec.podCIDR}' > /opt/course/{{dir}}/street.txt
+
+# The other way round: from the address to the pod.
+ip=$(cat /opt/course/{{dir}}/complaint.txt)
+kubectl -n {{ns}} get pods --field-selector status.podIP=$ip -o jsonpath='{.items[0].metadata.name}' > /opt/course/{{dir}}/resident.txt
+
+# Services have a range of their own, and since Kubernetes 1.33 one may add more of them.
+kubectl get servicecidrs
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: ServiceCIDR
+metadata:
+  name: {{street}}
+spec:
+  cidrs: ["10.77.{{block}}.0/28"]
+YAML
+kubectl wait --for=condition=Ready servicecidr/{{street}} --timeout=30s
+
+# An address asked for by name has to lie in one of the ranges.
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata:
+  name: town-hall
+  namespace: {{ns}}
+spec:
+  clusterIP: 10.77.{{block}}.10
+  selector:
+    app: town-hall
+  ports:
+  - port: 80
+    targetPort: 8080
+YAML
+sleep 3
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://10.77.{{block}}.10/hosts
+'''
+explanation = '''
+Two plans of addresses exist side by side. The one for pods is divided among the nodes: with `/24` for each node there is room for 254 pods on it. The one for Services holds for the whole cluster, and its addresses belong to no network card: kube-proxy or the CNI plugin rewrites them on the way.
+
+When a street is full, new pods stay in `ContainerCreating` with "no IP addresses available", and new Services are refused by the API server. For Services one adds a ServiceCIDR. For pods it is harder: the piece of a node cannot be changed afterwards.
+
+A ServiceCIDR that is still in use does not go: it waits with a finalizer until the last Service has moved out.
+
+**At the exam:** `kubectl get ipaddresses` lists every address of a Service together with its owner.
+'''
+hints = [
+  "`kubectl get node -o yaml` has the field `spec.podCIDR`.",
+  "`kubectl get pods -o wide` shows the addresses.",
+  "`kubectl explain servicecidr.spec`",
+]
+
+[params]
+ns = { choice = ["registry", "township", "borough"] }
+dir = { choice = ["land-registry", "street-plan", "surveyor"] }
+who = { choice = ["anna", "boris", "clara"] }
+street = { choice = ["north-street", "mill-lane", "harbour-row"] }
+block = { min = 10, max = 90 }
+
+[[check]]
+name = "The street of the node is known"
+points = 1
+why = "Look for `spec.podCIDR` of the node, not of a pod. Only the range belongs into the file."
+kind = "script"
+run = '[ "$(xargs < /opt/course/{{dir}}/street.txt)" = "$(kubectl get nodes -o jsonpath="{.items[0].spec.podCIDR}")" ] && echo right'
+equals = "right"
+
+[[check]]
+name = "The resident is found"
+points = 2
+why = "Compare the address in `complaint.txt` with `kubectl -n {{ns}} get pods -o wide`."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/resident.txt"
+equals = "{{who}}"
+
+[[check]]
+name = "The second street is open"
+points = 2
+why = "The ServiceCIDR `{{street}}` needs the range `10.77.{{block}}.0/28` and has to be `Ready`."
+kind = "field"
+resource = "servicecidr/{{street}}"
+path = "{.spec.cidrs[0]} {.status.conditions[?(@.type==\"Ready\")].status}"
+equals = "10.77.{{block}}.0/28 True"
+
+[[check]]
+name = "The town hall answers at its new address"
+points = 3
+why = "The Service `town-hall` needs `clusterIP: 10.77.{{block}}.10`, port 80 to 8080, and the label `app: town-hall` as its selector."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get service town-hall -o jsonpath='{.spec.clusterIP}{"\n"}'
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://10.77.{{block}}.10/hosts
+'''
+equals = "10.77.{{block}}.10\n200"
+
+[[doc]]
+label = "Extend Service IP Ranges"
+url = "https://kubernetes.io/docs/tasks/network/extend-service-ip-ranges/"
+
+[translation.ru]
+title = "Улицы и номера домов"
+question = '''
+Адресная книга кластера запущена. В папке `/opt/course/{{dir}}` не хватает записей, а одна улица слишком короткая.
+
+1. `street.txt`: диапазон, из которого получают адреса поды этого узла, как его называет сам узел.
+2. В жалобе указан один только адрес, он лежит в `complaint.txt`. Запишите в `resident.txt` имя пода из `{{ns}}`, который там живёт.
+3. Сервисам нужна вторая улица: создайте ServiceCIDR `{{street}}` с диапазоном `10.77.{{block}}.0/28`.
+4. Создайте в `{{ns}}` Service `town-hall` для подов с меткой `app=town-hall`, с порта `80` на порт `8080`, с адресом `10.77.{{block}}.10` на новой улице.
+'''
+notes = [
+  "Каждому узлу достаётся свой кусок диапазона подов.",
+  "Обратный путь: от адреса к поду.",
+  "У сервисов свой диапазон, и с Kubernetes 1.33 можно добавлять новые.",
+  "Адрес, который просят прямо, должен лежать в одном из диапазонов.",
+]
+explanation = '''
+Рядом живут два адресных плана. Диапазон подов поделён между узлами: при `/24` на узел в нём хватит места 254 подам. Диапазон сервисов общий на весь кластер, и его адреса не принадлежат ни одной сетевой карте: их по дороге подменяет kube-proxy или CNI.
+
+Когда улица заполнена, новые поды стоят в `ContainerCreating` с сообщением «no IP addresses available», а новые сервисы отклоняет API-сервер. Сервисам добавляют ServiceCIDR. С подами сложнее: кусок узла задним числом не изменить.
+
+ServiceCIDR, которым ещё пользуются, не исчезнет: finalizer ждёт, пока не съедет последний Service.
+
+**На экзамене:** `kubectl get ipaddresses` показывает все адреса сервисов вместе с владельцами.
+'''
+hints = [
+  "В `kubectl get node -o yaml` есть поле `spec.podCIDR`.",
+  "Адреса покажет `kubectl get pods -o wide`.",
+  "`kubectl explain servicecidr.spec`",
+]
+checks = [
+  ["Улица узла известна", "Нужен `spec.podCIDR` узла, а не пода. В файле должен быть только диапазон."],
+  ["Жилец найден", "Сравните адрес из `complaint.txt` с выводом `kubectl -n {{ns}} get pods -o wide`."],
+  ["Вторая улица открыта", "ServiceCIDR `{{street}}` нужен диапазон `10.77.{{block}}.0/28`, и он должен быть `Ready`."],
+  ["Ратуша отвечает по новому адресу", "Service `town-hall` нужны `clusterIP: 10.77.{{block}}.10`, порт 80 на 8080 и селектор с меткой `app: town-hall`."],
+]
+
+[translation.uk]
+title = "Вулиці та номери будинків"
+question = '''
+Адресна книга кластера занедбана. У теці `/opt/course/{{dir}}` бракує записів, а одна вулиця закоротка.
+
+1. `street.txt`: діапазон, з якого отримують адреси поди цього вузла, як його називає сам вузол.
+2. У скарзі вказано лише адресу, вона лежить у `complaint.txt`. Запишіть у `resident.txt` ім’я пода з `{{ns}}`, який там живе.
+3. Сервісам потрібна друга вулиця: створіть ServiceCIDR `{{street}}` з діапазоном `10.77.{{block}}.0/28`.
+4. Створіть у `{{ns}}` Service `town-hall` для подів з міткою `app=town-hall`, з порту `80` на порт `8080`, з адресою `10.77.{{block}}.10` на новій вулиці.
+'''
+notes = [
+  "Кожному вузлу дістається свій шматок діапазону подів.",
+  "Зворотний шлях: від адреси до пода.",
+  "Сервіси мають свій діапазон, і з Kubernetes 1.33 можна додавати нові.",
+  "Адреса, яку просять прямо, має лежати в одному з діапазонів.",
+]
+explanation = '''
+Поруч живуть два адресні плани. Діапазон подів поділено між вузлами: з `/24` на вузол у ньому вистачить місця 254 подам. Діапазон сервісів спільний на весь кластер, і його адреси не належать жодній мережевій карті: їх дорогою підміняє kube-proxy або CNI.
+
+Коли вулиця заповнена, нові поди стоять у `ContainerCreating` з повідомленням «no IP addresses available», а нові сервіси відхиляє API-сервер. Сервісам додають ServiceCIDR. З подами складніше: шматок вузла заднім числом не змінити.
+
+ServiceCIDR, яким ще користуються, не зникне: finalizer чекає, доки не виїде останній Service.
+
+**На іспиті:** `kubectl get ipaddresses` показує всі адреси сервісів разом із власниками.
+'''
+hints = [
+  "У `kubectl get node -o yaml` є поле `spec.podCIDR`.",
+  "Адреси покаже `kubectl get pods -o wide`.",
+  "`kubectl explain servicecidr.spec`",
+]
+checks = [
+  ["Вулиця вузла відома", "Потрібен `spec.podCIDR` вузла, а не пода. У файлі має бути лише діапазон."],
+  ["Мешканця знайдено", "Порівняйте адресу з `complaint.txt` з виводом `kubectl -n {{ns}} get pods -o wide`."],
+  ["Другу вулицю відкрито", "ServiceCIDR `{{street}}` потрібен діапазон `10.77.{{block}}.0/28`, і він має бути `Ready`."],
+  ["Ратуша відповідає за новою адресою", "Service `town-hall` потрібні `clusterIP: 10.77.{{block}}.10`, порт 80 на 8080 і селектор з міткою `app: town-hall`."],
+]

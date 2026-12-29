@@ -1,0 +1,210 @@
+id = "ckne-seal-on-the-gate"
+title = "A seal on the gate"
+topics = ["ckne/network-security-and-policy/managing-tls-certificates-for-gateway-api", "cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic"]
+level = "medium"
+minutes = 9
+question = '''
+The gate of the post office is open, but every letter travels through it unsealed. In the namespace `{{ns}}` the Gateway `gate` listens on port `80` only, and the HTTPRoute `{{app}}` leads to the Service `{{app}}`.
+
+A certificate for `{{host}}` is ready: `/opt/course/{{dir}}/tls.crt` and `tls.key`.
+
+1. Put it into the TLS Secret `seal` in `{{ns}}`.
+2. Give the Gateway a second listener called `https`: port `443`, protocol `HTTPS`, for the host `{{host}}`, with this certificate. TLS ends at the gate. The listener `http` stays.
+3. The pages are to come **only** by way of `https`: tie the HTTPRoute `{{app}}` to this one listener.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+openssl req -x509 -newkey rsa:2048 -nodes -days 90 -keyout /opt/course/{{dir}}/tls.key -out /opt/course/{{dir}}/tls.crt -subj /CN={{host}} -addext subjectAltName=DNS:{{host}} 2>/dev/null
+chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sh, -c, "echo sealed letters > /tmp/index.html; exec httpd -f -p 8080 -h /tmp"]
+        readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {selector: {app: {{app}}}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: gate, namespace: {{ns}}}
+spec:
+  gatewayClassName: traefik
+  listeners: [{name: http, port: 80, protocol: HTTP}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  parentRefs: [{name: gate}]
+  hostnames: ["{{host}}"]
+  rules: [{backendRefs: [{name: {{app}}, port: 80}]}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# The type `tls` refuses a key that does not belong to the certificate.
+kubectl -n {{ns}} create secret tls seal --cert=/opt/course/{{dir}}/tls.crt --key=/opt/course/{{dir}}/tls.key
+
+# `Terminate`: the gate opens the envelope, behind it the way goes on in plain text.
+kubectl -n {{ns}} patch gateway gate --type=json -p '[{"op": "add", "path": "/spec/listeners/-", "value":
+  {"name": "https", "port": 443, "protocol": "HTTPS", "hostname": "{{host}}",
+   "tls": {"mode": "Terminate", "certificateRefs": [{"name": "seal"}]}}}]'
+
+# `sectionName` names the listener. Without it a route hangs on all of them.
+kubectl -n {{ns}} patch httproute {{app}} --type=merge -p '{"spec": {"parentRefs": [{"name": "gate", "sectionName": "https"}]}}'
+
+# Trust this one certificate and look whether the page comes.
+kubectl -n {{ns}} wait --for=condition=Programmed gateway/gate --timeout=60s
+sleep 4
+curl -s --cacert /opt/course/{{dir}}/tls.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: {{host}}' http://localhost/
+'''
+explanation = '''
+In the Gateway API the certificate belongs to the **Gateway** and not to the route. This divides the work: whoever runs the gate looks after the certificates, and the teams only hang up their routes.
+
+`Terminate` decrypts at the gate, `Passthrough` hands the sealed envelope on and needs a TLSRoute. Of several listeners the one with the most exact `hostname` wins, and each may have its own certificate.
+
+If the Secret lies in another namespace, a ReferenceGrant has to allow it there. Without it the listener shows `ResolvedRefs: False` with the reason `RefNotPermitted`.
+
+Mostly port 80 remains open just to send people on: an HTTPRoute with the filter `RequestRedirect` and `scheme: https`, tied to the listener `http`.
+
+**At the exam:** `kubectl describe gateway` shows for every listener whether it was accepted and how many routes hang on it.
+'''
+hints = [
+  "`kubectl create secret tls --help`",
+  "`kubectl explain gateway.spec.listeners.tls`",
+  "In the route `parentRefs` has a field that names one listener: `sectionName`.",
+]
+
+[params]
+ns = { choice = ["post-office", "mailroom", "sorting-hall"] }
+app = { choice = ["letters", "parcels", "stamps"] }
+dir = { choice = ["sealing-wax", "signet", "envelope"] }
+host = { choice = ["post.example", "mail.example", "counter.example"] }
+
+[[check]]
+name = "The seal lies ready"
+points = 1
+why = "The Secret `seal` in `{{ns}}` must have the type `kubernetes.io/tls` and hold the certificate from the folder."
+kind = "field"
+resource = "secret/seal"
+namespace = "{{ns}}"
+path = "{.type}"
+equals = "kubernetes.io/tls"
+
+[[check]]
+name = "The page comes sealed"
+points = 4
+why = "`https://{{host}}/` has to show the page with the certificate from the folder. Look at the listener `https` with `kubectl -n {{ns}} describe gateway gate`."
+kind = "script"
+run = "curl -s -m 8 --retry 4 --retry-delay 2 --retry-all-errors --cacert /opt/course/{{dir}}/tls.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/"
+equals = "sealed letters"
+
+[[check]]
+name = "Nothing goes through unsealed"
+points = 2
+why = "Both listeners exist, but the route hangs only on `https`: `sectionName: https` in its `parentRefs`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get gateway gate -o jsonpath='{.spec.listeners[*].name}{"\n"}'
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' -H 'Host: {{host}}' http://localhost/
+'''
+equals = "http https\n404"
+
+[[doc]]
+label = "Gateway API"
+url = "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+
+[translation.ru]
+title = "Печать на воротах"
+question = '''
+Ворота почты открыты, но каждое письмо едет через них незапечатанным. В пространстве имён `{{ns}}` Gateway `gate` слушает только порт `80`, а HTTPRoute `{{app}}` ведёт к Service `{{app}}`.
+
+Сертификат для `{{host}}` готов: `/opt/course/{{dir}}/tls.crt` и `tls.key`.
+
+1. Положите его в TLS Secret `seal` в `{{ns}}`.
+2. Дайте Gateway второй listener с именем `https`: порт `443`, протокол `HTTPS`, для хоста `{{host}}`, с этим сертификатом. TLS заканчивается на воротах. Listener `http` остаётся.
+3. Страницы должны приходить **только** через `https`: привяжите HTTPRoute `{{app}}` к этому listener.
+'''
+notes = [
+  "Тип `tls` не примет ключ, который не подходит к сертификату.",
+  "`Terminate`: ворота вскрывают конверт, дальше всё идёт открытым текстом.",
+  "`sectionName` называет listener. Без него маршрут висит на всех сразу.",
+  "Доверьтесь только этому сертификату и посмотрите, придёт ли страница.",
+]
+explanation = '''
+В Gateway API сертификат принадлежит **Gateway**, а не маршруту. Так делится работа: кто отвечает за ворота, следит за сертификатами, а команды лишь вешают свои маршруты.
+
+`Terminate` расшифровывает на воротах, `Passthrough` передаёт запечатанный конверт дальше и требует TLSRoute. Из нескольких listener побеждает тот, у кого `hostname` точнее, и у каждого может быть свой сертификат.
+
+Если Secret лежит в другом пространстве имён, там его должен разрешить ReferenceGrant. Иначе listener покажет `ResolvedRefs: False` с причиной `RefNotPermitted`.
+
+Обычно порт 80 оставляют открытым, чтобы отправлять людей дальше: HTTPRoute с фильтром `RequestRedirect` и `scheme: https`, привязанный к listener `http`.
+
+**На экзамене:** `kubectl describe gateway` показывает по каждому listener, принят ли он и сколько маршрутов на нём висит.
+'''
+hints = [
+  "`kubectl create secret tls --help`",
+  "`kubectl explain gateway.spec.listeners.tls`",
+  "У маршрута в `parentRefs` есть поле, которое называет один listener: `sectionName`.",
+]
+checks = [
+  ["Печать готова", "Secret `seal` в `{{ns}}` должен иметь тип `kubernetes.io/tls` и содержать сертификат из папки."],
+  ["Страница приходит запечатанной", "`https://{{host}}/` должен показать страницу с сертификатом из папки. Посмотрите на listener `https` через `kubectl -n {{ns}} describe gateway gate`."],
+  ["Без печати ничего не проходит", "Оба listener есть, но маршрут висит только на `https`: `sectionName: https` в его `parentRefs`."],
+]
+
+[translation.uk]
+title = "Печатка на брамі"
+question = '''
+Брама пошти відчинена, але кожен лист їде крізь неї незапечатаним. У просторі імен `{{ns}}` Gateway `gate` слухає лише порт `80`, а HTTPRoute `{{app}}` веде до Service `{{app}}`.
+
+Сертифікат для `{{host}}` готовий: `/opt/course/{{dir}}/tls.crt` і `tls.key`.
+
+1. Покладіть його в TLS Secret `seal` у `{{ns}}`.
+2. Дайте Gateway другий listener з іменем `https`: порт `443`, протокол `HTTPS`, для хоста `{{host}}`, з цим сертифікатом. TLS закінчується на брамі. Listener `http` лишається.
+3. Сторінки мають приходити **лише** через `https`: прив’яжіть HTTPRoute `{{app}}` до цього listener.
+'''
+notes = [
+  "Тип `tls` не прийме ключ, який не підходить до сертифіката.",
+  "`Terminate`: брама розкриває конверт, далі все йде відкритим текстом.",
+  "`sectionName` називає listener. Без нього маршрут висить на всіх одразу.",
+  "Довіртеся лише цьому сертифікату й погляньте, чи прийде сторінка.",
+]
+explanation = '''
+У Gateway API сертифікат належить **Gateway**, а не маршруту. Так ділиться робота: хто відповідає за браму, стежить за сертифікатами, а команди лише вішають свої маршрути.
+
+`Terminate` розшифровує на брамі, `Passthrough` передає запечатаний конверт далі й потребує TLSRoute. З кількох listener перемагає той, у кого `hostname` точніший, і кожен може мати свій сертифікат.
+
+Якщо Secret лежить в іншому просторі імен, там його має дозволити ReferenceGrant. Інакше listener покаже `ResolvedRefs: False` з причиною `RefNotPermitted`.
+
+Зазвичай порт 80 лишають відкритим, щоб відправляти людей далі: HTTPRoute з фільтром `RequestRedirect` і `scheme: https`, прив’язаний до listener `http`.
+
+**На іспиті:** `kubectl describe gateway` показує за кожним listener, чи його прийнято і скільки маршрутів на ньому висить.
+'''
+hints = [
+  "`kubectl create secret tls --help`",
+  "`kubectl explain gateway.spec.listeners.tls`",
+  "Маршрут має в `parentRefs` поле, яке називає один listener: `sectionName`.",
+]
+checks = [
+  ["Печатка готова", "Secret `seal` у `{{ns}}` має бути типу `kubernetes.io/tls` і містити сертифікат із теки."],
+  ["Сторінка приходить запечатаною", "`https://{{host}}/` має показати сторінку з сертифікатом із теки. Погляньте на listener `https` через `kubectl -n {{ns}} describe gateway gate`."],
+  ["Без печатки ніщо не проходить", "Обидва listener є, але маршрут висить лише на `https`: `sectionName: https` у його `parentRefs`."],
+]

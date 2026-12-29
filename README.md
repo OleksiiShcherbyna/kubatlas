@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Learn Kubernetes for the exam by repairing a real cluster on your own computer.</b><br>
-  CKA · CKAD · CKS · KCNA · KCSA · and Docker
+  CKA · CKAD · CKS · CKNE · KCNA · KCSA · and Docker
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>115 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>126 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -159,13 +159,15 @@ A course of its own with its own map: images, containers, networking, storage, C
 
 ## What is in it
 
-| | CKA | CKAD | CKS | KCNA | KCSA | Docker |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 66 | 56 | 54 | | | |
-| Questions | some | some | some | 148 | 143 | 36 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
+| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 71 | 56 | 54 | 28 | | | |
+| Questions | some | some | some | | 148 | 143 | 36 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
 
-Many tasks count for more than one exam: there are 115 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 115 on a live cluster: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 126 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 126 on a live cluster: the checks must fail before the solution and pass after it.
+
+The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in the lab only as kinds of objects: you write what they need, and that is what is checked. Everything else in it really runs, down to the packet.
 
 ## The cluster looks after itself
 
@@ -264,4 +266,4 @@ As close as it can honestly be. The tasks and questions follow the official curr
 
 ## License
 
-[Apache License 2.0](LICENSE). Kubatlas is independent and has no ties to the CNCF or the Linux Foundation. Kubernetes, CKA, CKAD, CKS, KCNA and KCSA are their trademarks.
+[Apache License 2.0](LICENSE). Kubatlas is independent and has no ties to the CNCF or the Linux Foundation. Kubernetes, CKA, CKAD, CKS, CKNE, KCNA and KCSA are their trademarks.

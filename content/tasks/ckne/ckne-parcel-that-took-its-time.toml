@@ -1,0 +1,185 @@
+id = "ckne-parcel-that-took-its-time"
+title = "The parcel that took its time"
+topics = ["ckne/observability/troubleshooting-end-to-end-network-performance-with-tracing"]
+level = "medium"
+minutes = 8
+question = '''
+Customers complain: now and then an order takes for ever. The traces of three orders lie in `/opt/course/{{dir}}/spans.jsonl`, one span per line:
+
+- `trace` says which order it belongs to, `span` is its own number and `parent` the one that called it;
+- `ms` says how long it took, **including** everything it waited for.
+
+1. Write the `trace` of the slowest order into `trace.txt` in the same folder.
+2. In this order one service spends the most time **itself**, without waiting for others. Write its name into `service.txt`.
+3. That service sends no traces of its own yet. Give its Deployment in the namespace `{{ns}}` the variables `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.{{ns}}:4317`, and see to it with `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` that it follows the decision of its caller and otherwise records `{{share}}` of the requests.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+python3 - > /opt/course/{{dir}}/spans.jsonl <<'PY'
+import json
+def order(trace, extra):
+    own = {"gateway": 4, "orders": 11, "stock": 9, "payment": 14, "delivery": 12}
+    for name, more in extra.items(): own[name] += more
+    calls = {"gateway": ["orders"], "orders": ["stock", "payment", "delivery"], "stock": [], "payment": [], "delivery": []}
+    out = []
+    def walk(name, parent):
+        number = f"{trace[:4]}{len(out):02d}"
+        out.append(None); at = len(out) - 1
+        total = own[name] + sum(walk(c, number) for c in calls[name])
+        out[at] = {"trace": trace, "span": number, "parent": parent, "service": name, "ms": total}
+        return total
+    walk("gateway", None)
+    return out
+all = [*order("5b8aa5a2d2c8", {}), *order("{{slow}}", {"{{guilty}}": 2300, "orders": 160}), *order("e19d0c3377fe", {"stock": 310})]
+all.sort(key=lambda s: s["span"][::-1])
+for s in all: print(json.dumps(s))
+PY
+chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+for d in stock payment delivery; do
+  kubectl -n {{ns}} create deployment $d --image=busybox:1.37 -- sleep infinity
+done
+for d in stock payment delivery; do kubectl -n {{ns}} rollout status deployment $d --timeout=120s; done
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# The first span of a trace has no parent, and it lasts as long as the whole order.
+grep '"parent": null' spans.jsonl
+slow=$(grep '"parent": null' spans.jsonl | sed 's/.*"trace": "\([^"]*\)".*"ms": \([0-9]*\).*/\2 \1/' | sort -nr | head -1 | cut -d' ' -f2)
+echo $slow > trace.txt
+
+# `gateway` and `orders` last long only because they wait. Without those they called, the longest is left.
+grep $slow spans.jsonl
+grep $slow spans.jsonl | grep -vE '"(gateway|orders)"' | sed 's/.*"service": "\([^"]*\)".*"ms": \([0-9]*\).*/\2 \1/' | sort -nr | head -1 | cut -d' ' -f2 > service.txt
+
+# `parentbased`: whoever is called does what the caller has decided. So a trace is whole or not there at all.
+kubectl -n {{ns}} set env deployment/$(cat service.txt) OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.{{ns}}:4317 \
+  OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG={{share}}
+'''
+explanation = '''
+A trace follows one request through all services. Each **span** is one piece of work with a beginning, an end and a parent. The outer spans are always the longest, because they wait for the inner ones; the guilty one is found by its **own** time: the length minus that of its children.
+
+The services recognise each other by the HTTP header `traceparent`. If a single one does not pass it on, the trace breaks in two at that point. If there is a gap between a call and the arrival at the called service, then the time was lost on the way: in the network, in DNS or in a queue.
+
+Recording everything costs memory and bandwidth. `parentbased_traceidratio` decides once, at the beginning. If every service threw its own dice, almost only torn traces would be left.
+
+**At the exam:** the variables with `OTEL_` are the same in every language. They can be set without touching the program.
+'''
+hints = [
+  "`\"parent\": null` marks the beginning of each order.",
+  "The time of its own is `ms` minus the `ms` of all spans that name it as their parent.",
+  "The sampler is called `parentbased_traceidratio`, and its argument is the share.",
+]
+
+[params]
+ns = { choice = ["warehouse", "dispatch", "mail-order"] }
+dir = { choice = ["order-slips", "stopwatch", "tracking"] }
+slow = { choice = ["9f02c47be611", "c7714d90ab3e", "2e6b83f15dd4"] }
+guilty = { choice = ["stock", "payment", "delivery"] }
+share = { choice = ["0.05", "0.1", "0.25"] }
+
+[[check]]
+name = "The slowest order is found"
+points = 2
+why = "Compare the three spans without a parent. Their `ms` is the time of the whole order."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/trace.txt"
+equals = "{{slow}}"
+
+[[check]]
+name = "The guilty service is named"
+points = 3
+why = "From the time of each span take away that of its children. What waits for others is not guilty."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/service.txt"
+equals = "{{guilty}}"
+
+[[check]]
+name = "From now on it sends traces itself"
+points = 3
+why = "The Deployment `{{guilty}}` needs all three variables: the address of the collector, `parentbased_traceidratio` and `{{share}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment {{guilty}} -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' | grep ^OTEL_ | sort
+'''
+equals = "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.{{ns}}:4317\nOTEL_TRACES_SAMPLER=parentbased_traceidratio\nOTEL_TRACES_SAMPLER_ARG={{share}}"
+
+[[doc]]
+label = "OpenTelemetry: Traces"
+url = "https://opentelemetry.io/docs/concepts/signals/traces/"
+
+[translation.ru]
+title = "Посылка, которая не торопилась"
+question = '''
+Покупатели жалуются: иногда заказ идёт целую вечность. Трассы трёх заказов лежат в `/opt/course/{{dir}}/spans.jsonl`, по одному span в строке:
+
+- `trace` говорит, к какому заказу он относится, `span` это его номер, а `parent` номер того, кто его вызвал;
+- `ms` говорит, сколько он длился **вместе** со всем, чего ждал.
+
+1. Запишите `trace` самого медленного заказа в `trace.txt` в той же папке.
+2. В этом заказе один сервис тратит больше всех времени **сам**, без ожидания других. Запишите его имя в `service.txt`.
+3. Сам этот сервис трассы пока не отправляет. Дайте его Deployment в пространстве имён `{{ns}}` переменную `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.{{ns}}:4317` и настройте через `OTEL_TRACES_SAMPLER` и `OTEL_TRACES_SAMPLER_ARG`, чтобы он следовал решению того, кто его вызвал, а в остальных случаях записывал долю запросов `{{share}}`.
+'''
+notes = [
+  "У первого span в трассе нет родителя, и длится он столько же, сколько весь заказ.",
+  "`gateway` и `orders` долгие только потому, что ждут. Среди тех, кого они вызвали, виноват самый долгий.",
+  "`parentbased`: вызванный делает то, что решил вызвавший. Поэтому трасса либо целая, либо её нет.",
+]
+explanation = '''
+Трасса идёт за одним запросом через все сервисы. Каждый **span** это кусок работы с началом, концом и родителем. Внешние всегда самые длинные, потому что ждут внутренних; виновника узнают по **собственному** времени: длительность минус длительность детей.
+
+Сервисы узнают друг друга по HTTP-заголовку `traceparent`. Если хоть один не передаст его дальше, трасса в этом месте порвётся надвое. А если между вызовом и приходом в вызванный сервис виден разрыв, время потерялось в дороге: в сети, в DNS или в очереди.
+
+Записывать всё подряд дорого для памяти и канала. `parentbased_traceidratio` решает один раз, в начале. Если бы каждый сервис бросал свой кубик, остались бы почти одни рваные трассы.
+
+**На экзамене:** переменные `OTEL_` одинаковы для всех языков. Их можно задать, не трогая программу.
+'''
+hints = [
+  "`\"parent\": null` отмечает начало каждого заказа.",
+  "Собственное время это `ms` минус `ms` всех span, у которых он указан родителем.",
+  "Sampler называется `parentbased_traceidratio`, а его аргумент это доля.",
+]
+checks = [
+  ["Самый медленный заказ найден", "Сравните три span без родителя. Их `ms` это время всего заказа."],
+  ["Виновный сервис назван", "Из времени каждого span вычтите время его детей. Кто ждёт других, тот не виноват."],
+  ["Теперь он сам отправляет трассы", "Deployment `{{guilty}}` нужны все три переменные: адрес сборщика, `parentbased_traceidratio` и `{{share}}`."],
+]
+
+[translation.uk]
+title = "Посилка, яка не поспішала"
+question = '''
+Покупці скаржаться: часом замовлення йде цілу вічність. Траси трьох замовлень лежать у `/opt/course/{{dir}}/spans.jsonl`, по одному span у рядку:
+
+- `trace` каже, до якого замовлення він належить, `span` це його номер, а `parent` номер того, хто його викликав;
+- `ms` каже, скільки він тривав **разом** з усім, на що чекав.
+
+1. Запишіть `trace` найповільнішого замовлення в `trace.txt` у тій самій теці.
+2. У цьому замовленні один сервіс витрачає найбільше часу **сам**, без чекання на інших. Запишіть його ім’я в `service.txt`.
+3. Сам цей сервіс траси поки не надсилає. Дайте його Deployment у просторі імен `{{ns}}` змінну `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.{{ns}}:4317` і налаштуйте через `OTEL_TRACES_SAMPLER` та `OTEL_TRACES_SAMPLER_ARG`, щоб він слухався рішення того, хто його викликав, а в інших випадках записував частку запитів `{{share}}`.
+'''
+notes = [
+  "Перший span у трасі не має батька, і триває він стільки ж, скільки все замовлення.",
+  "`gateway` і `orders` довгі лише тому, що чекають. Серед тих, кого вони викликали, винен найдовший.",
+  "`parentbased`: викликаний робить те, що вирішив той, хто викликав. Тому траса або ціла, або її немає.",
+]
+explanation = '''
+Траса йде за одним запитом крізь усі сервіси. Кожен **span** це шматок роботи з початком, кінцем і батьком. Зовнішні завжди найдовші, бо чекають на внутрішні; винуватця впізнають за **власним** часом: тривалість мінус тривалість дітей.
+
+Сервіси впізнають один одного за HTTP-заголовком `traceparent`. Якщо бодай один не передасть його далі, траса в цьому місці порветься надвоє. А якщо між викликом і приходом у викликаний сервіс видно розрив, час загубився в дорозі: у мережі, у DNS або в черзі.
+
+Записувати все підряд дорого для пам’яті та каналу. `parentbased_traceidratio` вирішує один раз, на початку. Якби кожен сервіс кидав свій кубик, лишилися б майже самі рвані траси.
+
+**На іспиті:** змінні `OTEL_` однакові для всіх мов. Їх можна задати, не чіпаючи програму.
+'''
+hints = [
+  "`\"parent\": null` позначає початок кожного замовлення.",
+  "Власний час це `ms` мінус `ms` усіх span, у яких він указаний батьком.",
+  "Sampler називається `parentbased_traceidratio`, а його аргумент це частка.",
+]
+checks = [
+  ["Найповільніше замовлення знайдено", "Порівняйте три span без батька. Їхній `ms` це час усього замовлення."],
+  ["Винний сервіс названо", "Від часу кожного span відніміть час його дітей. Хто чекає на інших, той не винен."],
+  ["Тепер він сам надсилає траси", "Deployment `{{guilty}}` потрібні всі три змінні: адреса збирача, `parentbased_traceidratio` і `{{share}}`."],
+]

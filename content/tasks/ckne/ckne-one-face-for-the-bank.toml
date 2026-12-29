@@ -1,0 +1,220 @@
+id = "ckne-one-face-for-the-bank"
+title = "One face for the bank"
+topics = ["ckne/advanced-traffic-management/configuring-egress-gateways-for-cluster-exit-traffic"]
+level = "medium"
+minutes = 7
+question = '''
+The bank lets in only addresses that it has on its list. But our pods appear there with the address of whichever node they happen to run on. Cilium can send them out through one gate with one fixed address.
+
+1. The gate is to be the only node of this cluster: give it the label `egress: {{gate}}`.
+2. Create the CiliumEgressGatewayPolicy `{{app}}-to-bank`:
+   - it holds for the pods with the label `app: {{app}}` in the namespace `{{ns}}` **only**; pods of the same name live in other namespaces, too;
+   - for the way to `198.51.100.0/24`, except `198.51.100.{{skip}}/32`: this one is reached directly;
+   - out through the node with the label from step 1, with the address `203.0.113.{{face}}`.
+
+The lab has the kind of Cilium, but not Cilium itself. What counts is what you write down.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: ciliumegressgatewaypolicies.cilium.io}
+spec:
+  group: cilium.io
+  scope: Cluster
+  names: {plural: ciliumegressgatewaypolicies, singular: ciliumegressgatewaypolicy, kind: CiliumEgressGatewayPolicy, shortNames: [cegp]}
+  versions:
+  - name: v2
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [selectors, destinationCIDRs]
+            properties:
+              selectors:
+                type: array
+                description: "Whose traffic goes through the gate."
+                items:
+                  type: object
+                  properties:
+                    podSelector: {type: object, description: "Labels of the pods. The namespace counts as the label io.kubernetes.pod.namespace.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+                    namespaceSelector: {type: object, description: "Labels of the namespace.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+              destinationCIDRs: {type: array, description: "For the way to these networks.", items: {type: string} }
+              excludedCIDRs: {type: array, description: "But not for these within them.", items: {type: string} }
+              egressGateway:
+                type: object
+                required: [nodeSelector]
+                description: "The node that serves as the gate."
+                properties:
+                  nodeSelector: {type: object, properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+                  egressIP: {type: string, description: "The address the traffic goes out with."}
+                  interface: {type: string, description: "Or the first address of this card."}
+YAML
+kubectl wait --for=condition=Established crd/ciliumegressgatewaypolicies.cilium.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sleep infinity
+'''
+cleanup = '''
+kubectl delete ciliumegressgatewaypolicy {{app}}-to-bank --ignore-not-found
+kubectl label nodes --all egress- >/dev/null 2>&1 || true
+'''
+solution = '''
+kubectl label nodes --all egress={{gate}} --overwrite
+
+# The policy has no namespace of its own, so it has to say from which one the pods are. Kubernetes gives every namespace a label with its name.
+kubectl apply -f - <<'YAML'
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata:
+  name: {{app}}-to-bank
+spec:
+  selectors:
+  - podSelector:
+      matchLabels:
+        app: {{app}}
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ns}}
+  destinationCIDRs:
+  - 198.51.100.0/24
+  excludedCIDRs:
+  - 198.51.100.{{skip}}/32
+  egressGateway:
+    nodeSelector:
+      matchLabels:
+        egress: {{gate}}
+    egressIP: 203.0.113.{{face}}
+YAML
+kubectl get ciliumegressgatewaypolicies
+'''
+explanation = '''
+When a pod leaves the cluster, its node exchanges the address of the pod for its own (masquerading). Whoever runs on ten nodes shows the world ten faces, and tomorrow others. An egress gateway leads the traffic to one node first, and only there the address is exchanged.
+
+`selectors` is a list: its entries are joined by "or". Within an entry `podSelector` and `namespaceSelector` hold together. Forgetting the namespace is the classic mistake with kinds that hold for the whole cluster.
+
+The address must really exist on the node, otherwise the traffic goes nowhere. And the gate is a single point: if it fails, the way to the bank is closed. Istio solves the same differently, with a proxy as an egress gateway that can also look at hosts and paths.
+
+**At the exam:** a policy like this does not forbid anything. Who wants the way out to be possible only through the gate needs a NetworkPolicy as well.
+'''
+hints = [
+  "`kubectl explain ciliumegressgatewaypolicy.spec --recursive`",
+  "Every namespace carries the label `kubernetes.io/metadata.name` with its own name.",
+]
+
+[params]
+ns = { choice = ["treasury", "payroll", "accounts"] }
+app = { choice = ["cashier", "ledger", "courier"] }
+gate = { choice = ["south", "harbour", "main"] }
+skip = { min = 5, max = 60 }
+face = { min = 10, max = 200 }
+
+[[check]]
+name = "The gate has its label"
+points = 1
+why = "The node needs the label `egress: {{gate}}`: `kubectl label node NAME egress={{gate}}`."
+kind = "script"
+run = "kubectl get nodes -o jsonpath='{.items[0].metadata.labels.egress}'"
+equals = "{{gate}}"
+
+[[check]]
+name = "It holds for the right pods only"
+points = 3
+why = "One entry in `selectors` must name both: the label `app: {{app}}` and the namespace `{{ns}}`."
+kind = "script"
+run = '''
+kubectl get ciliumegressgatewaypolicy {{app}}-to-bank -o json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)["spec"]["selectors"]
+pod = s[0]["podSelector"]["matchLabels"]
+home = s[0].get("namespaceSelector", {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") or pod.get("io.kubernetes.pod.namespace")
+print(len(s), pod["app"], home)' 2>/dev/null
+'''
+equals = "1 {{app}} {{ns}}"
+
+[[check]]
+name = "The way out is right"
+points = 3
+why = "Look at `destinationCIDRs`, `excludedCIDRs`, and under `egressGateway` at `nodeSelector` and `egressIP`."
+kind = "field"
+resource = "ciliumegressgatewaypolicy/{{app}}-to-bank"
+path = "{.spec.destinationCIDRs[*]} {.spec.excludedCIDRs[*]} {.spec.egressGateway.nodeSelector.matchLabels.egress} {.spec.egressGateway.egressIP}"
+equals = "198.51.100.0/24 198.51.100.{{skip}}/32 {{gate}} 203.0.113.{{face}}"
+
+[[doc]]
+label = "Cilium: Egress Gateway"
+url = "https://docs.cilium.io/en/stable/network/egress-gateway/egress-gateway/"
+
+[translation.ru]
+title = "Одно лицо для банка"
+question = '''
+Банк пускает только адреса из своего списка. Но наши поды приходят туда с адресом того узла, на котором им случилось работать. Cilium умеет выпускать их через одни ворота с одним постоянным адресом.
+
+1. Воротами будет единственный узел этого кластера: дайте ему метку `egress: {{gate}}`.
+2. Создайте CiliumEgressGatewayPolicy `{{app}}-to-bank`:
+   - она действует **только** для подов с меткой `app: {{app}}` в пространстве имён `{{ns}}`; тёзки живут и в других пространствах;
+   - для пути к `198.51.100.0/24`, кроме `198.51.100.{{skip}}/32`: туда ходят напрямую;
+   - наружу через узел с меткой из шага 1, с адресом `203.0.113.{{face}}`.
+
+В лаборатории есть вид объектов Cilium, но не сам Cilium. Важно то, что вы запишете.
+'''
+notes = [
+  "У политики нет своего пространства имён, поэтому она должна сказать, откуда поды. Каждому пространству имён Kubernetes даёт метку с его именем.",
+]
+explanation = '''
+Когда под выходит из кластера, узел меняет его адрес на свой (masquerading). Кто работает на десяти узлах, показывает миру десять лиц, а завтра другие. Egress gateway сначала ведёт трафик на один узел, и адрес меняется только там.
+
+`selectors` это список: его записи соединены через «или». Внутри одной записи `podSelector` и `namespaceSelector` действуют вместе. Забыть пространство имён это классическая ошибка с видами, которые действуют на весь кластер.
+
+Адрес должен на самом деле быть на узле, иначе трафик уйдёт в никуда. И ворота одни: если они откажут, дорога в банк закрыта. Istio решает это иначе, через прокси в роли egress gateway, который умеет смотреть ещё на хосты и пути.
+
+**На экзамене:** такая политика ничего не запрещает. Кому нужно, чтобы наружу можно было выйти только через ворота, добавляет NetworkPolicy.
+'''
+hints = [
+  "`kubectl explain ciliumegressgatewaypolicy.spec --recursive`",
+  "У каждого пространства имён есть метка `kubernetes.io/metadata.name` с его именем.",
+]
+checks = [
+  ["У ворот есть метка", "Узлу нужна метка `egress: {{gate}}`: `kubectl label node ИМЯ egress={{gate}}`."],
+  ["Действует только для нужных подов", "Одна запись в `selectors` должна называть и метку `app: {{app}}`, и пространство имён `{{ns}}`."],
+  ["Путь наружу верный", "Проверьте `destinationCIDRs`, `excludedCIDRs`, а внутри `egressGateway` поля `nodeSelector` и `egressIP`."],
+]
+
+[translation.uk]
+title = "Одне обличчя для банку"
+question = '''
+Банк пускає лише адреси зі свого списку. Але наші поди приходять туди з адресою того вузла, на якому їм випало працювати. Cilium уміє випускати їх через одну браму з однією сталою адресою.
+
+1. Брамою буде єдиний вузол цього кластера: дайте йому мітку `egress: {{gate}}`.
+2. Створіть CiliumEgressGatewayPolicy `{{app}}-to-bank`:
+   - вона діє **лише** для подів з міткою `app: {{app}}` у просторі імен `{{ns}}`; тезки живуть і в інших просторах;
+   - для шляху до `198.51.100.0/24`, крім `198.51.100.{{skip}}/32`: туди ходять напряму;
+   - назовні через вузол з міткою з кроку 1, з адресою `203.0.113.{{face}}`.
+
+У лабораторії є вид об’єктів Cilium, але не сам Cilium. Важить те, що ви запишете.
+'''
+notes = [
+  "Політика не має свого простору імен, тому вона має сказати, звідки поди. Кожному простору імен Kubernetes дає мітку з його іменем.",
+]
+explanation = '''
+Коли под виходить із кластера, вузол міняє його адресу на свою (masquerading). Хто працює на десяти вузлах, показує світові десять облич, а завтра інші. Egress gateway спершу веде трафік на один вузол, і адреса міняється лише там.
+
+`selectors` це список: його записи з’єднані через «або». Усередині одного запису `podSelector` і `namespaceSelector` діють разом. Забути простір імен це класична помилка з видами, які діють на весь кластер.
+
+Адреса має насправді бути на вузлі, інакше трафік піде в нікуди. І брама одна: якщо вона відмовить, дорогу до банку закрито. Istio розв’язує це інакше, через проксі в ролі egress gateway, який уміє дивитися ще на хости та шляхи.
+
+**На іспиті:** така політика нічого не забороняє. Кому треба, щоб назовні можна було вийти лише через браму, додає NetworkPolicy.
+'''
+hints = [
+  "`kubectl explain ciliumegressgatewaypolicy.spec --recursive`",
+  "Кожен простір імен має мітку `kubernetes.io/metadata.name` зі своїм іменем.",
+]
+checks = [
+  ["Брама має мітку", "Вузлу потрібна мітка `egress: {{gate}}`: `kubectl label node ІМ’Я egress={{gate}}`."],
+  ["Діє лише для потрібних подів", "Один запис у `selectors` має називати і мітку `app: {{app}}`, і простір імен `{{ns}}`."],
+  ["Шлях назовні правильний", "Перевірте `destinationCIDRs`, `excludedCIDRs`, а всередині `egressGateway` поля `nodeSelector` і `egressIP`."],
+]

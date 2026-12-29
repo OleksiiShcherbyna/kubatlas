@@ -1,0 +1,169 @@
+id = "ckne-hand-that-turns-the-sign"
+title = "The hand that turns the signpost"
+topics = ["ckne/core-infrastructure-and-cni/using-linux-tools-for-packet-level-issues", "ckne/service-networking-and-dns/understanding-kube-proxy-and-cni-alternatives", "cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "hard"
+minutes = 9
+question = '''
+A Service has an address that no machine owns, and yet the packets arrive. Follow one of them. In the namespace `{{ns}}` the Service `{{app}}` leads to three pods.
+
+Work on the node, with `sudo` where it is needed, and write into `/opt/course/{{dir}}`:
+
+1. `mode.txt`: the mode in which kube-proxy works here. It tells you itself at `http://localhost:10249/proxyMode`.
+2. `chain.txt`: the name of the chain in the table `nat` that the packets for this Service enter. It begins with `KUBE-SVC-`.
+3. `targets.txt`: all addresses to which the rules turn these packets, one per line as `address:port`.
+
+Take the last two from the rules of the node, not from the EndpointSlices. Change nothing.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 --replicas=3 -- httpd -f -p {{port}} -h /etc
+kubectl -n {{ns}} expose deployment {{app}} --port=80 --target-port={{port}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# kube-proxy listens for such questions on the node itself.
+curl -s http://localhost:10249/proxyMode > mode.txt; cat mode.txt
+
+# Every rule carries the name of the Service as a comment.
+sudo iptables-save -t nat | grep '{{ns}}/{{app}} cluster IP'
+sudo iptables-save -t nat | grep -- '-A KUBE-SERVICES' | grep '{{ns}}/{{app}} cluster IP' | grep -o 'KUBE-SVC-[A-Z0-9]*' | head -1 > chain.txt
+
+# From there one jump leads to each pod, and only the last rule changes the address.
+sudo iptables-save -t nat | grep -- "-A $(cat chain.txt) "
+sudo iptables-save -t nat | grep '{{ns}}/{{app}}"' | grep -o 'to-destination [0-9.:]*' | cut -d' ' -f2 | sort -u > targets.txt
+cat targets.txt
+'''
+explanation = '''
+The address of a Service exists only in the rules. In the mode `iptables` a packet goes `KUBE-SERVICES` → `KUBE-SVC-…` → `KUBE-SEP-…`, one chain for the Service and one for each pod. Which pod it will be is decided by chance: with three pods the first rule takes a third, the second half of the rest, the third everything that is left. The last chain writes the address of the pod into the packet (`DNAT`).
+
+That explains why `ping` to a Service is of no use, and why a change needs a moment: kube-proxy has to write the rules on every node.
+
+In the mode `nftables` the same stands in maps, which stay fast with thousands of Services. Cilium can do without kube-proxy altogether and turns the packets with eBPF; there you find no such rules, but `cilium-dbg service list`.
+
+**At the exam:** no rule for a Service that exists? Then it has no ready endpoints, or kube-proxy does not run.
+'''
+hints = [
+  "`sudo iptables-save -t nat | grep {{ns}}/{{app}}` shows everything that belongs to the Service.",
+  "The entry is in the chain `KUBE-SERVICES`: which chain does it jump to with `-j`?",
+  "The addresses follow after `--to-destination`.",
+]
+
+[params]
+ns = { choice = ["crossroads", "junction", "milestone"] }
+app = { choice = ["signpost", "ferry", "tollgate"] }
+dir = { choice = ["packet", "footsteps", "wayfarer"] }
+port = { choice = ["8080", "8088", "9090"] }
+
+[[check]]
+name = "The way of working is known"
+points = 1
+why = "`curl http://localhost:10249/proxyMode` on the node answers with one word."
+kind = "script"
+run = '[ -s /opt/course/{{dir}}/mode.txt ] && [ "$(xargs < /opt/course/{{dir}}/mode.txt)" = "$(curl -s http://localhost:10249/proxyMode)" ] && echo right'
+equals = "right"
+
+[[check]]
+name = "The chain of the Service is found"
+points = 3
+why = "In the chain `KUBE-SERVICES` look for the comment `{{ns}}/{{app}} cluster IP`. The name behind `-j` belongs into the file."
+kind = "script"
+run = '''
+want=$(iptables-save -t nat | grep -- '-A KUBE-SERVICES' | grep '{{ns}}/{{app}} cluster IP' | grep -o 'KUBE-SVC-[A-Z0-9]*' | head -1)
+[ -n "$want" ] && [ "$(xargs < /opt/course/{{dir}}/chain.txt)" = "$want" ] && echo right
+'''
+equals = "right"
+
+[[check]]
+name = "All targets are written down"
+points = 3
+why = "There are three, one for each pod, in the form `10.42.0.7:{{port}}`. They stand after `--to-destination`."
+kind = "script"
+run = '''
+want=$(kubectl -n {{ns}} get pods -l app={{app}} -o jsonpath='{range .items[*]}{.status.podIP}:{{port}}{"\n"}{end}' | sort -u | xargs)
+[ "$(sort -u /opt/course/{{dir}}/targets.txt | xargs)" = "$want" ] && echo right
+'''
+equals = "right"
+
+[[doc]]
+label = "Virtual IPs and Service Proxies"
+url = "https://kubernetes.io/docs/reference/networking/virtual-ips/"
+
+[translation.ru]
+title = "Кто поворачивает указатель"
+question = '''
+У Service есть адрес, которого нет ни у одной машины, и всё-таки пакеты доходят. Пройдите за одним из них. В пространстве имён `{{ns}}` Service `{{app}}` ведёт к трём подам.
+
+Работайте на узле, где нужно, с `sudo`, и запишите в `/opt/course/{{dir}}`:
+
+1. `mode.txt`: режим, в котором здесь работает kube-proxy. Он сам отвечает по адресу `http://localhost:10249/proxyMode`.
+2. `chain.txt`: имя цепочки в таблице `nat`, куда попадают пакеты для этого Service. Оно начинается с `KUBE-SVC-`.
+3. `targets.txt`: все адреса, на которые правила поворачивают эти пакеты, по одному в строке в виде `адрес:порт`.
+
+Два последних ответа берите из правил узла, а не из EndpointSlice. Ничего не меняйте.
+'''
+notes = [
+  "На такие вопросы kube-proxy отвечает прямо на узле.",
+  "В комментарии каждого правила стоит имя Service.",
+  "Оттуда по одному переходу на каждый под, и только последнее правило меняет адрес.",
+]
+explanation = '''
+Адрес Service существует только в правилах. В режиме `iptables` пакет идёт так: `KUBE-SERVICES` → `KUBE-SVC-…` → `KUBE-SEP-…`, одна цепочка на Service и по одной на каждый под. Под выбирается случайно: при трёх подах первое правило забирает треть, второе половину остатка, третье всё, что осталось. Последняя цепочка записывает в пакет адрес пода (`DNAT`).
+
+Отсюда ясно, почему `ping` до Service ничего не даёт и почему изменение доходит не мгновенно: kube-proxy должен переписать правила на каждом узле.
+
+В режиме `nftables` то же самое лежит в таблицах, которые остаются быстрыми и при тысячах сервисов. Cilium умеет обходиться вовсе без kube-proxy и поворачивает пакеты с помощью eBPF; таких правил там нет, зато есть `cilium-dbg service list`.
+
+**На экзамене:** Service есть, а правила для него нет? Значит, у него нет готовых endpoints или не работает kube-proxy.
+'''
+hints = [
+  "`sudo iptables-save -t nat | grep {{ns}}/{{app}}` покажет всё, что относится к Service.",
+  "Вход находится в цепочке `KUBE-SERVICES`: куда ведёт переход `-j`?",
+  "Адреса стоят после `--to-destination`.",
+]
+checks = [
+  ["Режим работы известен", "`curl http://localhost:10249/proxyMode` на узле отвечает одним словом."],
+  ["Цепочка Service найдена", "В цепочке `KUBE-SERVICES` ищите комментарий `{{ns}}/{{app}} cluster IP`. В файл нужно имя после `-j`."],
+  ["Все цели записаны", "Их три, по одной на под, в виде `10.42.0.7:{{port}}`. Они стоят после `--to-destination`."],
+]
+
+[translation.uk]
+title = "Хто повертає вказівник"
+question = '''
+Service має адресу, якої немає в жодної машини, і все ж пакети доходять. Пройдіть за одним із них. У просторі імен `{{ns}}` Service `{{app}}` веде до трьох подів.
+
+Працюйте на вузлі, де треба, з `sudo`, і запишіть у `/opt/course/{{dir}}`:
+
+1. `mode.txt`: режим, у якому тут працює kube-proxy. Він сам відповідає за адресою `http://localhost:10249/proxyMode`.
+2. `chain.txt`: ім’я ланцюжка в таблиці `nat`, куди потрапляють пакети для цього Service. Воно починається з `KUBE-SVC-`.
+3. `targets.txt`: усі адреси, на які правила повертають ці пакети, по одній у рядку у вигляді `адреса:порт`.
+
+Дві останні відповіді беріть із правил вузла, а не з EndpointSlice. Нічого не змінюйте.
+'''
+notes = [
+  "На такі запитання kube-proxy відповідає прямо на вузлі.",
+  "У коментарі кожного правила стоїть ім’я Service.",
+  "Звідти по одному переходу на кожен под, і лише останнє правило змінює адресу.",
+]
+explanation = '''
+Адреса Service існує лише в правилах. У режимі `iptables` пакет іде так: `KUBE-SERVICES` → `KUBE-SVC-…` → `KUBE-SEP-…`, один ланцюжок на Service і по одному на кожен под. Под обирається випадково: за трьох подів перше правило забирає третину, друге половину решти, третє все, що лишилося. Останній ланцюжок записує в пакет адресу пода (`DNAT`).
+
+Звідси ясно, чому `ping` до Service нічого не дає і чому зміна доходить не миттєво: kube-proxy має переписати правила на кожному вузлі.
+
+У режимі `nftables` те саме лежить у таблицях, які лишаються швидкими й за тисяч сервісів. Cilium уміє обходитися зовсім без kube-proxy і повертає пакети за допомогою eBPF; таких правил там немає, зате є `cilium-dbg service list`.
+
+**На іспиті:** Service є, а правила для нього немає? Отже, він не має готових endpoints або не працює kube-proxy.
+'''
+hints = [
+  "`sudo iptables-save -t nat | grep {{ns}}/{{app}}` покаже все, що стосується Service.",
+  "Вхід міститься в ланцюжку `KUBE-SERVICES`: куди веде перехід `-j`?",
+  "Адреси стоять після `--to-destination`.",
+]
+checks = [
+  ["Режим роботи відомий", "`curl http://localhost:10249/proxyMode` на вузлі відповідає одним словом."],
+  ["Ланцюжок Service знайдено", "У ланцюжку `KUBE-SERVICES` шукайте коментар `{{ns}}/{{app}} cluster IP`. У файл потрібне ім’я після `-j`."],
+  ["Усі цілі записано", "Їх три, по одній на под, у вигляді `10.42.0.7:{{port}}`. Вони стоять після `--to-destination`."],
+]

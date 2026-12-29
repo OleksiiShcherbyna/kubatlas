@@ -1,0 +1,171 @@
+id = "ckne-pipe-that-drips"
+title = "The pipe that drips"
+topics = ["ckne/observability/analyzing-network-health-using-metrics", "cka/troubleshooting/monitor-cluster-and-application-resource-usage"]
+level = "medium"
+minutes = 7
+question = '''
+Water is being lost somewhere in the house. In the namespace `{{ns}}` the pods `kitchen`, `bathroom` and `garden` count what goes through their network cards. Each one shows its counters at `:9100/metrics` in the format of Prometheus. You can ask from the pod `plumber`.
+
+1. One pod is losing packets **right now**. Write its name into `/opt/course/{{dir}}/leak.txt`. Beware: a large number may be an old story.
+2. Write a query in PromQL into `/opt/course/{{dir}}/query.txt`, which a dashboard can use from now on: how many packets per second are dropped (`net_packets_dropped_total`), averaged over the last `{{window}}` minutes, added up for each `pod`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+drop() {
+  case $1 in {{leak}}) echo "12 3";; bathroom) echo "48211 0";; *) echo "7 0";; esac
+}
+for p in kitchen bathroom garden; do
+  set -- $(drop $p)
+  kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: $p, labels: {pipe: $p}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: meter
+    image: busybox:1.37
+    ports: [{containerPort: 9100, name: metrics}]
+    command:
+    - sh
+    - -c
+    - |
+      mkdir -p /www; n=$1; r=800
+      while :; do
+        { echo '# HELP net_packets_received_total Packets that came in.'; echo '# TYPE net_packets_received_total counter'
+          echo 'net_packets_received_total{pod="$p",interface="eth0"}' \$r
+          echo '# HELP net_packets_dropped_total Packets that got lost.'; echo '# TYPE net_packets_dropped_total counter'
+          echo 'net_packets_dropped_total{pod="$p",interface="eth0"}' \$n; } > /www/new
+        mv /www/new /www/metrics; n=\$((n+$2)); r=\$((r+90)); sleep 1
+      done &
+      exec httpd -f -p 9100 -h /www
+YAML
+done
+kubectl -n {{ns}} run plumber --image=busybox:1.37 --restart=Never --command -- sleep infinity
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# A counter only ever grows. One look says nothing, so look twice.
+for round in 1 2; do
+  for p in kitchen bathroom garden; do
+    ip=$(kubectl -n {{ns}} get pod $p -o jsonpath='{.status.podIP}')
+    kubectl -n {{ns}} exec plumber -- wget -qO- http://$ip:9100/metrics | grep ^net_packets_dropped_total
+  done
+  sleep 4
+done
+echo {{leak}} > /opt/course/{{dir}}/leak.txt
+
+# Prometheus does the same: `rate` is the growth per second, `sum by` adds the cards of one pod.
+echo 'sum by (pod) (rate(net_packets_dropped_total[{{window}}m]))' > /opt/course/{{dir}}/query.txt
+'''
+explanation = '''
+A **counter** knows only one direction, and it begins at zero when the program restarts. Its height tells how long something has been counting, not how bad things are today. Only the growth is of interest: `rate(…[5m])` gives it per second and copes with restarts.
+
+First `rate`, then `sum`. The other way round Prometheus would add counters, and the restart of a single pod would look like a fall of the whole sum.
+
+What is worth looking at in the network of a cluster: dropped packets and errors for each card, repeated TCP segments, the answers of CoreDNS with `SERVFAIL` (`coredns_dns_responses_total`), and how long kube-proxy needs for its rules (`kubeproxy_sync_proxy_rules_duration_seconds`).
+
+**At the exam:** a pod shows its metrics to everybody who asks. `kubectl get --raw` or a `wget` from a neighbouring pod is enough; Prometheus is not needed for a first look.
+'''
+hints = [
+  "Ask twice, a few seconds apart, and compare.",
+  "`rate(NAME[5m])` is the average growth per second over five minutes.",
+  "`sum by (label) (…)` adds up everything that has the same label.",
+]
+
+[params]
+ns = { choice = ["waterworks", "boiler-room", "basement"] }
+dir = { choice = ["water-meter", "pipe-wrench", "damp-patch"] }
+leak = { choice = ["kitchen", "garden"] }
+window = { choice = ["5", "10", "15"] }
+
+[[check]]
+name = "The leak is found"
+points = 3
+why = "Look at `net_packets_dropped_total` of every pod twice. Not the largest number counts, but the one that is growing."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/leak.txt"
+equals = "{{leak}}"
+
+[[check]]
+name = "The query keeps watch from now on"
+points = 3
+why = "It takes `rate` over `[{{window}}m]` first and then `sum by (pod)`."
+kind = "script"
+run = '''
+tr -d ' \n"' < /opt/course/{{dir}}/query.txt | grep -qxE 'sumby\(pod\)\(rate\(net_packets_dropped_total\[{{window}}m\]\)\)|sum\(rate\(net_packets_dropped_total\[{{window}}m\]\)\)by\(pod\)' && echo right
+'''
+equals = "right"
+
+[[doc]]
+label = "Metrics for Kubernetes System Components"
+url = "https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/"
+
+[[doc]]
+label = "Prometheus: functions of PromQL"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/"
+
+[translation.ru]
+title = "Труба, которая капает"
+question = '''
+Где-то в доме теряется вода. В пространстве имён `{{ns}}` поды `kitchen`, `bathroom` и `garden` считают, что проходит через их сетевые карты. Счётчики каждого видны на `:9100/metrics` в формате Prometheus. Спрашивать можно из пода `plumber`.
+
+1. Один под теряет пакеты **прямо сейчас**. Запишите его имя в `/opt/course/{{dir}}/leak.txt`. Осторожно: большое число может быть старой историей.
+2. Запишите в `/opt/course/{{dir}}/query.txt` запрос на PromQL, которым дальше будет пользоваться дашборд: сколько пакетов в секунду теряется (`net_packets_dropped_total`), в среднем за последние минуты в количестве `{{window}}`, в сумме по каждому `pod`.
+'''
+notes = [
+  "Счётчик только растёт. Один взгляд ничего не говорит, поэтому смотрите дважды.",
+  "Prometheus делает то же самое: `rate` это прирост в секунду, а `sum by` складывает карты одного пода.",
+]
+explanation = '''
+**Счётчик** (counter) знает только одно направление, а при перезапуске программы начинает с нуля. Его высота говорит, как долго он считает, а не насколько всё плохо сегодня. Интересен только прирост: `rate(…[5m])` показывает его в секунду и переживает перезапуски.
+
+Сначала `rate`, потом `sum`. Наоборот Prometheus складывал бы счётчики, и перезапуск одного пода выглядел бы падением всей суммы.
+
+На что стоит смотреть в сети кластера: потерянные пакеты и ошибки по каждой карте, повторные TCP-сегменты, ответы CoreDNS с `SERVFAIL` (`coredns_dns_responses_total`) и сколько времени kube-proxy тратит на свои правила (`kubeproxy_sync_proxy_rules_duration_seconds`).
+
+**На экзамене:** под показывает метрики любому, кто спросит. Хватит `kubectl get --raw` или `wget` из соседнего пода; для первого взгляда Prometheus не нужен.
+'''
+hints = [
+  "Спросите дважды с перерывом в несколько секунд и сравните.",
+  "`rate(ИМЯ[5m])` это средний прирост в секунду за пять минут.",
+  "`sum by (метка) (…)` складывает всё, у чего метка одинаковая.",
+]
+checks = [
+  ["Протечка найдена", "Посмотрите `net_packets_dropped_total` каждого пода дважды. Важно не самое большое число, а то, которое растёт."],
+  ["Теперь запрос следит за этим", "Сначала `rate` за `[{{window}}m]`, а потом `sum by (pod)`."],
+]
+
+[translation.uk]
+title = "Труба, яка капає"
+question = '''
+Десь у будинку губиться вода. У просторі імен `{{ns}}` поди `kitchen`, `bathroom` і `garden` рахують, що проходить крізь їхні мережеві карти. Лічильники кожного видно на `:9100/metrics` у форматі Prometheus. Питати можна з пода `plumber`.
+
+1. Один под губить пакети **просто зараз**. Запишіть його ім’я в `/opt/course/{{dir}}/leak.txt`. Обережно: велике число може бути давньою історією.
+2. Запишіть у `/opt/course/{{dir}}/query.txt` запит на PromQL, яким далі користуватиметься дашборд: скільки пакетів на секунду губиться (`net_packets_dropped_total`), у середньому за останні хвилини в кількості `{{window}}`, у сумі за кожним `pod`.
+'''
+notes = [
+  "Лічильник лише росте. Один погляд нічого не каже, тому дивіться двічі.",
+  "Prometheus робить те саме: `rate` це приріст за секунду, а `sum by` складає карти одного пода.",
+]
+explanation = '''
+**Лічильник** (counter) знає лише один напрямок, а після перезапуску програми починає з нуля. Його висота каже, як довго він рахує, а не наскільки все погано сьогодні. Цікавий лише приріст: `rate(…[5m])` показує його за секунду й переживає перезапуски.
+
+Спершу `rate`, потім `sum`. Навпаки Prometheus складав би лічильники, і перезапуск одного пода виглядав би падінням усієї суми.
+
+На що варто дивитися в мережі кластера: загублені пакети та помилки за кожною картою, повторні TCP-сегменти, відповіді CoreDNS із `SERVFAIL` (`coredns_dns_responses_total`) і скільки часу kube-proxy витрачає на свої правила (`kubeproxy_sync_proxy_rules_duration_seconds`).
+
+**На іспиті:** под показує метрики будь-кому, хто спитає. Вистачить `kubectl get --raw` або `wget` із сусіднього пода; для першого погляду Prometheus не потрібен.
+'''
+hints = [
+  "Спитайте двічі з перервою в кілька секунд і порівняйте.",
+  "`rate(ІМ’Я[5m])` це середній приріст за секунду за п’ять хвилин.",
+  "`sum by (мітка) (…)` складає все, що має однакову мітку.",
+]
+checks = [
+  ["Протікання знайдено", "Погляньте на `net_packets_dropped_total` кожного пода двічі. Важить не найбільше число, а те, яке росте."],
+  ["Тепер запит стежить за цим", "Спершу `rate` за `[{{window}}m]`, а потім `sum by (pod)`."],
+]

@@ -1,0 +1,219 @@
+id = "ckne-visitors-book"
+title = "The visitors' book of the night watch"
+topics = ["ckne/observability/auditing-traffic-with-logs", "ckne/network-security-and-policy/securing-traffic-with-network-policies", "cka/services-networking/define-and-enforce-network-policies"]
+level = "hard"
+minutes = 10
+question = '''
+Since last night nobody gets into the archive in the namespace `{{ns}}`. A NetworkPolicy `archive-door` was made, and a night watchman wrote down every attempt: the pod `watchman` prints one line per connection in its log, in the format of Hubble.
+
+1. How many connections were refused (`DROPPED`) altogether? Write the number into `/opt/course/{{dir}}/refused.txt`.
+2. Two pods were turned away at the archive. One belongs to us and has the label `role: {{friend}}`, the other is a stranger. Write the name of the **stranger** into `stranger.txt` in the same folder.
+3. Repair the policy `archive-door` so that our pod gets to the archive on port `{{port}}` again, and the stranger still does not. Do not open more than necessary.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: archive, namespace: {{ns}}, labels: {app: archive}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: main, image: busybox:1.37, command: [sh, -c, "echo old papers > /tmp/index.html; exec httpd -f -p {{port}} -h /tmp"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: {{friend}}-0, namespace: {{ns}}, labels: {role: {{friend}}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: main, image: busybox:1.37, command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: {{stranger}}, namespace: {{ns}}, labels: {role: visitor}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: main, image: busybox:1.37, command: [sleep, infinity]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: archive-door, namespace: {{ns}}}
+spec:
+  podSelector: {matchLabels: {app: archive}}
+  policyTypes: [Ingress]
+  ingress:
+  - from: [{podSelector: {matchLabels: {role: {{friend}}}}}]
+    ports: [{protocol: TCP, port: 5423}]
+YAML
+python3 - > /tmp/kubatlas-{{ns}}.log <<'PY'
+import json
+friend, stranger, port, extra = "{{friend}}-0", "{{stranger}}", {{port}}, {{extra}}
+def line(verdict, source, target, to, n):
+    return {"time": f"2026-12-29T02:{n // 60:02d}:{n % 60:02d}Z", "verdict": verdict,
+            "source": {"namespace": "{{ns}}", "pod_name": source},
+            "destination": {"namespace": "{{ns}}", "pod_name": target},
+            "l4": {"TCP": {"destination_port": to}}, "Type": "L3_L4"}
+n = 0
+for i in range(6 + extra):
+    for x in ([("FORWARDED", friend, "clock", 8080)] if i % 2 else []) + [("DROPPED", friend, "archive", port)] \
+           + ([("DROPPED", stranger, "archive", port)] if i % 3 == 0 else []) \
+           + ([("DROPPED", "lift", "boiler", 443)] if i == 4 else []) + [("FORWARDED", "lift", "clock", 8080)]:
+        n += 7
+        print(json.dumps(line(x[0], x[1], x[2], x[3], n)))
+PY
+kubectl -n {{ns}} create configmap night --from-file=book=/tmp/kubatlas-{{ns}}.log
+rm -f /tmp/kubatlas-{{ns}}.log
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: watchman, namespace: {{ns}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: main, image: busybox:1.37, command: [sh, -c, "cat /night/book; exec sleep infinity"], volumeMounts: [{name: night, mountPath: /night}]}]
+  volumes: [{name: night, configMap: {name: night}}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+kubectl -n {{ns}} logs watchman > /tmp/night-{{ns}}.log
+grep -c '"verdict": "DROPPED"' /tmp/night-{{ns}}.log > refused.txt
+
+# Who was turned away at the archive, and at which port?
+grep DROPPED /tmp/night-{{ns}}.log | grep '"pod_name": "archive"' | grep -o '"source": {[^}]*}' | sort | uniq -c
+kubectl -n {{ns}} get pods --show-labels
+echo {{stranger}} > stranger.txt
+
+# The sender is right, the port is not: the log says {{port}}, the policy 5423.
+kubectl -n {{ns}} describe networkpolicy archive-door
+kubectl -n {{ns}} patch networkpolicy archive-door --type=json -p '[{"op": "replace", "path": "/spec/ingress/0/ports/0/port", "value": {{port}}}]'
+sleep 3
+ip=$(kubectl -n {{ns}} get pod archive -o jsonpath='{.status.podIP}')
+kubectl -n {{ns}} exec {{friend}}-0 -- wget -qO- -T 5 http://$ip:{{port}}
+'''
+explanation = '''
+A refused connection leaves no trace in the pod: the program sees only a timeout, and the other side sees nothing at all. The answer lies with whoever enforces the policy. Cilium writes every connection with its verdict, `FORWARDED` or `DROPPED`, and `hubble observe --verdict DROPPED` shows it live. Calico has the action `Log` for it.
+
+A flow names both sides and the port. Compared with the policy one sees at once what does not fit: the sender, the direction or, as here, the port.
+
+NetworkPolicies are added up. What one of them allows cannot be forbidden by another, so an "additional" generous policy is never harmless. Repair the narrow one instead.
+
+**At the exam:** `kubectl describe networkpolicy` translates the policy into plain words. It is the quickest way to find a slip in the brackets.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs watchman | grep DROPPED | wc -l`",
+  "`kubectl -n {{ns}} get pods --show-labels` says who belongs to us.",
+  "Compare `destination_port` in the log with the port in the policy.",
+]
+
+[params]
+ns = { choice = ["museum", "town-archive", "cloister"] }
+dir = { choice = ["night-watch", "visitors", "lantern"] }
+friend = { choice = ["scholar", "keeper", "restorer"] }
+stranger = { choice = ["hat-and-coat", "late-guest", "somebody"] }
+port = { choice = ["5432", "8443", "9200"] }
+extra = { min = 1, max = 9 }
+
+[[check]]
+name = "The refused ones are counted"
+points = 2
+why = "Count the lines with the verdict `DROPPED`, of all pods and not only at the archive."
+kind = "script"
+run = '[ "$(xargs < /opt/course/{{dir}}/refused.txt)" = "$(kubectl -n {{ns}} logs watchman | grep -c DROPPED)" ] && echo right'
+equals = "right"
+
+[[check]]
+name = "The stranger is named"
+points = 2
+why = "Look at the `source` of the refused connections to `archive`. The one without the label `role: {{friend}}` is the stranger."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/stranger.txt"
+equals = "{{stranger}}"
+
+[[check]]
+name = "Our pod gets in, the stranger does not"
+points = 4
+why = "`archive-door` must allow port `{{port}}`, and still only for pods with `role: {{friend}}`."
+kind = "script"
+run = '''
+ip=$(kubectl -n {{ns}} get pod archive -o jsonpath='{.status.podIP}')
+kubectl -n {{ns}} exec {{friend}}-0 -- wget -qO- -T 6 http://$ip:{{port}} 2>/dev/null
+kubectl -n {{ns}} exec {{stranger}} -- wget -qO- -T 3 http://$ip:{{port}} >/dev/null 2>&1 || echo closed
+'''
+equals = "old papers\nclosed"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[[doc]]
+label = "Cilium: Hubble"
+url = "https://docs.cilium.io/en/stable/observability/hubble/hubble-cli/"
+
+[translation.ru]
+title = "Книга ночного сторожа"
+question = '''
+С прошлой ночи в архив в пространстве имён `{{ns}}` не попадает никто. Там появилась NetworkPolicy `archive-door`, а ночной сторож записал каждую попытку: под `watchman` выводит в журнал по строке на соединение, в формате Hubble.
+
+1. Сколько соединений всего было отклонено (`DROPPED`)? Запишите число в `/opt/course/{{dir}}/refused.txt`.
+2. У архива развернули два пода. Один свой, с меткой `role: {{friend}}`, другой чужой. Запишите имя **чужого** в `stranger.txt` в той же папке.
+3. Исправьте политику `archive-door`, чтобы наш под снова попадал в архив на порт `{{port}}`, а чужой по-прежнему нет. Не открывайте больше, чем нужно.
+'''
+notes = [
+  "Кого развернули у архива и на каком порту?",
+  "Отправитель верный, а порт нет: в журнале {{port}}, в политике 5423.",
+]
+explanation = '''
+Отклонённое соединение не оставляет в поде следов: программа видит только таймаут, а другая сторона вообще ничего. Ответ знает тот, кто следит за политикой. Cilium записывает каждое соединение с вердиктом, `FORWARDED` или `DROPPED`, и `hubble observe --verdict DROPPED` показывает это вживую. У Calico для этого есть действие `Log`.
+
+В записи названы обе стороны и порт. Сравните с политикой, и сразу видно, что не сходится: отправитель, направление или, как здесь, порт.
+
+NetworkPolicy складываются. Что разрешила одна, другая запретить не может, поэтому щедрая «дополнительная» политика никогда не безобидна. Исправляйте узкую.
+
+**На экзамене:** `kubectl describe networkpolicy` переводит политику на человеческий язык. Так быстрее всего заметить промах в скобках.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs watchman | grep DROPPED | wc -l`",
+  "Кто свой, покажет `kubectl -n {{ns}} get pods --show-labels`.",
+  "Сравните `destination_port` в журнале с портом в политике.",
+]
+checks = [
+  ["Отклонённые посчитаны", "Считайте строки с вердиктом `DROPPED` у всех подов, а не только у архива."],
+  ["Чужой назван", "Посмотрите `source` у отклонённых соединений к `archive`. Чужой тот, у кого нет метки `role: {{friend}}`."],
+  ["Свой проходит, чужой нет", "`archive-door` должна разрешать порт `{{port}}`, и по-прежнему только подам с `role: {{friend}}`."],
+]
+
+[translation.uk]
+title = "Книга нічного сторожа"
+question = '''
+З минулої ночі до архіву в просторі імен `{{ns}}` не потрапляє ніхто. Там з’явилася NetworkPolicy `archive-door`, а нічний сторож записав кожну спробу: под `watchman` виводить у журнал по рядку на з’єднання, у форматі Hubble.
+
+1. Скільки з’єднань усього було відхилено (`DROPPED`)? Запишіть число в `/opt/course/{{dir}}/refused.txt`.
+2. Біля архіву розвернули два поди. Один свій, з міткою `role: {{friend}}`, інший чужий. Запишіть ім’я **чужого** в `stranger.txt` у тій самій теці.
+3. Виправте політику `archive-door`, щоб наш под знову потрапляв до архіву на порт `{{port}}`, а чужий, як і раніше, ні. Не відкривайте більше, ніж треба.
+'''
+notes = [
+  "Кого розвернули біля архіву і на якому порту?",
+  "Відправник правильний, а порт ні: у журналі {{port}}, у політиці 5423.",
+]
+explanation = '''
+Відхилене з’єднання не лишає в поді слідів: програма бачить лише тайм-аут, а інша сторона взагалі нічого. Відповідь знає той, хто стежить за політикою. Cilium записує кожне з’єднання з вердиктом, `FORWARDED` або `DROPPED`, і `hubble observe --verdict DROPPED` показує це наживо. Calico має для цього дію `Log`.
+
+У записі названо обидві сторони та порт. Порівняйте з політикою, і одразу видно, що не сходиться: відправник, напрямок або, як тут, порт.
+
+NetworkPolicy додаються. Що дозволила одна, інша заборонити не може, тому щедра «додаткова» політика ніколи не є безневинною. Виправляйте вузьку.
+
+**На іспиті:** `kubectl describe networkpolicy` перекладає політику людською мовою. Так найшвидше помітити огріх у дужках.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs watchman | grep DROPPED | wc -l`",
+  "Хто свій, покаже `kubectl -n {{ns}} get pods --show-labels`.",
+  "Порівняйте `destination_port` у журналі з портом у політиці.",
+]
+checks = [
+  ["Відхилені пораховано", "Рахуйте рядки з вердиктом `DROPPED` у всіх подів, а не лише біля архіву."],
+  ["Чужого названо", "Погляньте на `source` у відхилених з’єднань до `archive`. Чужий той, хто не має мітки `role: {{friend}}`."],
+  ["Свій проходить, чужий ні", "`archive-door` має дозволяти порт `{{port}}`, і, як і раніше, лише подам із `role: {{friend}}`."],
+]

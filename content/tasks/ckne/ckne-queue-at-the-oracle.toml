@@ -1,0 +1,263 @@
+id = "ckne-queue-at-the-oracle"
+title = "The queue at the oracle"
+topics = ["ckne/advanced-traffic-management/optimizing-llm-traffic"]
+level = "hard"
+minutes = 9
+question = '''
+In the namespace `{{ns}}` a language model answers questions. An ordinary Service hands them out in turn, and so a short question waits behind a very long one while the pod beside it is bored. The Gateway API Inference Extension does better: an endpoint picker looks at how full each server is and which one already knows the beginning of the text.
+
+1. Create the InferencePool `oracle` in `{{ns}}` for the pods with the label `app: oracle`. They listen on port `{{port}}`, and the picker is the Service `picker` on port `9002`. If the picker is silent, the questions are to be **let through** all the same.
+2. A new model is ready as the pool `oracle-next`. The HTTPRoute `ask` still leads to the Service `oracle`. Turn it to the two pools: `{{old}}` parts go to `oracle`, `{{new}}` parts to `oracle-next`.
+3. An answer may take its time: give the rule a timeout of `{{wait}}s` for the whole request.
+
+The lab has the kinds of the extension, but no picker and no graphics card. What counts is what you write down.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: inferencepools.inference.networking.k8s.io
+  annotations: {api-approved.kubernetes.io: "https://github.com/kubernetes-sigs/gateway-api-inference-extension/pull/1173"}
+spec:
+  group: inference.networking.k8s.io
+  scope: Namespaced
+  names: {plural: inferencepools, singular: inferencepool, kind: InferencePool, shortNames: [infpool]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [selector, targetPorts, endpointPickerRef]
+            description: "Pods that serve the same model, and who chooses among them."
+            properties:
+              selector: {type: object, required: [matchLabels], properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+              targetPorts: {type: array, minItems: 1, maxItems: 8, description: "The ports the model servers listen on.", items: {type: object, required: [number], properties: {number: {type: integer, minimum: 1, maximum: 65535} } } }
+              endpointPickerRef:
+                type: object
+                required: [name]
+                description: "The Service of the endpoint picker."
+                properties:
+                  group: {type: string}
+                  kind: {type: string, default: Service}
+                  name: {type: string}
+                  port: {type: object, required: [number], properties: {number: {type: integer} } }
+                  failureMode: {type: string, enum: [FailOpen, FailClose], default: FailClose, description: "What happens when the picker does not answer."}
+YAML
+kubectl wait --for=condition=Established crd/inferencepools.inference.networking.k8s.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: oracle, namespace: {{ns}}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: oracle}}
+  template:
+    metadata: {labels: {app: oracle}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: model, image: busybox:1.37, command: [httpd, -f, -p, "{{port}}", -h, /etc]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: oracle, namespace: {{ns}}}
+spec: {selector: {app: oracle}, ports: [{port: 80, targetPort: {{port}}}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: picker, namespace: {{ns}}}
+spec: {selector: {app: picker}, ports: [{port: 9002}]}
+---
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata: {name: oracle-next, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: oracle-next}}
+  targetPorts: [{number: {{port}}}]
+  endpointPickerRef: {name: picker, port: {number: 9002}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: temple, namespace: {{ns}}}
+spec:
+  gatewayClassName: traefik
+  listeners: [{name: http, port: 80, protocol: HTTP}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: ask, namespace: {{ns}}}
+spec:
+  parentRefs: [{name: temple}]
+  hostnames: [oracle.example]
+  rules:
+  - matches: [{path: {type: PathPrefix, value: /v1}}]
+    backendRefs: [{name: oracle, port: 80}]
+YAML
+kubectl -n {{ns}} rollout status deployment oracle --timeout=120s
+'''
+solution = '''
+# A pool is like a Service, but it does not choose by itself: it asks the picker.
+kubectl explain inferencepool.spec
+kubectl apply -f - <<'YAML'
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: oracle
+  namespace: {{ns}}
+spec:
+  selector:
+    matchLabels:
+      app: oracle
+  targetPorts:
+  - number: {{port}}
+  endpointPickerRef:
+    name: picker
+    port:
+      number: 9002
+    failureMode: FailOpen
+YAML
+
+# A backend that is no Service has to say its group and its kind. The weights are shares, not percent.
+kubectl -n {{ns}} patch httproute ask --type=json -p '[
+  {"op": "replace", "path": "/spec/rules/0/backendRefs", "value": [
+    {"group": "inference.networking.k8s.io", "kind": "InferencePool", "name": "oracle", "weight": {{old}}},
+    {"group": "inference.networking.k8s.io", "kind": "InferencePool", "name": "oracle-next", "weight": {{new}}}]},
+  {"op": "add", "path": "/spec/rules/0/timeouts", "value": {"request": "{{wait}}s"}}]'
+kubectl -n {{ns}} get httproute ask -o yaml
+'''
+explanation = '''
+Requests to a language model are not alike: one is done in a moment, the next writes for a minute. "Everybody in turn" therefore distributes badly. The endpoint picker asks the model servers for their queue and the free memory for keys and values, and prefers the one that has already worked through the same beginning of a text.
+
+`failureMode` decides about the case that the picker fails. `FailOpen` lets the gateway choose any pod: slower, but there is an answer. `FailClose` refuses, and that is what you get when you write nothing.
+
+Because a pool is a backend like any other, everything the Gateway API can do works with it: weights for a careful change of the model, matching by header, several pools behind one address.
+
+**At the exam:** in `backendRefs` the kind `Service` is assumed. For everything else write `group` and `kind`.
+'''
+hints = [
+  "`kubectl -n {{ns}} get infpool oracle-next -o yaml` shows how a pool looks.",
+  "`failureMode` stands under `endpointPickerRef` and knows two values.",
+  "`kubectl explain httproute.spec.rules.timeouts`",
+]
+
+[params]
+ns = { choice = ["delphi", "temple", "sanctuary"] }
+port = { choice = ["8000", "8080", "3000"] }
+old = { choice = ["80", "90", "95"] }
+new = { choice = ["5", "10", "20"] }
+wait = { choice = ["120", "180", "300"] }
+
+[[check]]
+name = "The pool is in order"
+points = 4
+why = "The InferencePool `oracle` needs the label `app: oracle`, the port `{{port}}`, the picker `picker` on 9002 and `failureMode: FailOpen`."
+kind = "field"
+resource = "inferencepool/oracle"
+namespace = "{{ns}}"
+path = "{.spec.selector.matchLabels.app} {.spec.targetPorts[*].number} {.spec.endpointPickerRef.name} {.spec.endpointPickerRef.port.number} {.spec.endpointPickerRef.failureMode}"
+equals = "oracle {{port}} picker 9002 FailOpen"
+
+[[check]]
+name = "The questions are shared between the models"
+points = 3
+why = "The rule of `ask` must name both pools with `kind: InferencePool` and their weights, and no longer the Service."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get httproute ask -o jsonpath='{range .spec.rules[*].backendRefs[*]}{.group}/{.kind}/{.name}={.weight}{"\n"}{end}' | sort
+'''
+equals = "inference.networking.k8s.io/InferencePool/oracle-next={{new}}\ninference.networking.k8s.io/InferencePool/oracle={{old}}"
+
+[[check]]
+name = "An answer may take its time"
+points = 1
+why = "The rule needs `timeouts.request: {{wait}}s`."
+kind = "field"
+resource = "httproute/ask"
+namespace = "{{ns}}"
+path = "{.spec.rules[0].timeouts.request}"
+equals = "{{wait}}s"
+
+[[doc]]
+label = "Gateway API Inference Extension"
+url = "https://gateway-api-inference-extension.sigs.k8s.io/"
+
+[[doc]]
+label = "HTTPRoute"
+url = "https://gateway-api.sigs.k8s.io/reference/api-types/httproute/"
+
+[translation.ru]
+title = "Очередь к оракулу"
+question = '''
+В пространстве имён `{{ns}}` на вопросы отвечает языковая модель. Обычный Service раздаёт их по очереди, поэтому короткий вопрос ждёт за очень длинным, пока соседний под скучает. Gateway API Inference Extension делает умнее: endpoint picker смотрит, насколько занят каждый сервер и какой из них уже знает начало текста.
+
+1. Создайте в `{{ns}}` InferencePool `oracle` для подов с меткой `app: oracle`. Они слушают на порту `{{port}}`, а picker это Service `picker` на порту `9002`. Если picker молчит, вопросы всё равно должны **проходить**.
+2. Новая модель готова, это пул `oracle-next`. HTTPRoute `ask` пока ведёт к Service `oracle`. Поверните его на два пула: доля `{{old}}` идёт в `oracle`, доля `{{new}}` в `oracle-next`.
+3. Ответ может занять время: дайте правилу таймаут `{{wait}}s` на весь запрос.
+
+В лаборатории есть виды объектов этого расширения, но нет ни picker, ни видеокарты. Важно то, что вы запишете.
+'''
+notes = [
+  "Пул похож на Service, но сам не выбирает: он спрашивает picker.",
+  "Если цель не Service, нужны её группа и вид. Веса это доли, а не проценты.",
+]
+explanation = '''
+Запросы к языковой модели не похожи друг на друга: один готов сразу, другой пишется минуту. Поэтому раздавать «всем по очереди» плохо. Endpoint picker узнаёт у серверов модели длину очереди и свободную память для ключей и значений и предпочитает тот, который уже обработал такое же начало текста.
+
+`failureMode` решает, что будет, если откажет сам picker. С `FailOpen` шлюз выберет любой под: медленнее, зато ответ будет. `FailClose` отклоняет запрос, и его вы получите, если ничего не написать.
+
+Пул это такая же цель, как любая другая, поэтому с ним работает всё, что умеет Gateway API: веса для осторожной смены модели, отбор по заголовку, несколько пулов за одним адресом.
+
+**На экзамене:** в `backendRefs` по умолчанию подразумевается `Service`. Для всего остального пишите `group` и `kind`.
+'''
+hints = [
+  "Как выглядит пул, покажет `kubectl -n {{ns}} get infpool oracle-next -o yaml`.",
+  "`failureMode` стоит внутри `endpointPickerRef` и знает два значения.",
+  "`kubectl explain httproute.spec.rules.timeouts`",
+]
+checks = [
+  ["Пул в порядке", "InferencePool `oracle` нужны метка `app: oracle`, порт `{{port}}`, picker `picker` на 9002 и `failureMode: FailOpen`."],
+  ["Вопросы поделены между моделями", "Правило `ask` должно называть оба пула с `kind: InferencePool` и их весами, а Service там быть уже не должно."],
+  ["Ответ может занять время", "Правилу нужен `timeouts.request: {{wait}}s`."],
+]
+
+[translation.uk]
+title = "Черга до оракула"
+question = '''
+У просторі імен `{{ns}}` на запитання відповідає мовна модель. Звичайний Service роздає їх по черзі, тому коротке запитання чекає за дуже довгим, поки сусідній под нудьгує. Gateway API Inference Extension робить розумніше: endpoint picker дивиться, наскільки зайнятий кожен сервер і який із них уже знає початок тексту.
+
+1. Створіть у `{{ns}}` InferencePool `oracle` для подів з міткою `app: oracle`. Вони слухають на порту `{{port}}`, а picker це Service `picker` на порту `9002`. Якщо picker мовчить, запитання все одно мають **проходити**.
+2. Нова модель готова, це пул `oracle-next`. HTTPRoute `ask` поки веде до Service `oracle`. Поверніть його на два пули: частка `{{old}}` іде в `oracle`, частка `{{new}}` в `oracle-next`.
+3. Відповідь може забрати час: дайте правилу тайм-аут `{{wait}}s` на весь запит.
+
+У лабораторії є види об’єктів цього розширення, але немає ні picker, ні відеокарти. Важить те, що ви запишете.
+'''
+notes = [
+  "Пул схожий на Service, але сам не обирає: він питає picker.",
+  "Якщо ціль не Service, потрібні її група та вид. Ваги це частки, а не відсотки.",
+]
+explanation = '''
+Запити до мовної моделі не схожі один на одного: один готовий одразу, інший пишеться хвилину. Тому роздавати «всім по черзі» погано. Endpoint picker дізнається в серверів моделі довжину черги та вільну пам’ять для ключів і значень і віддає перевагу тому, який уже обробив такий самий початок тексту.
+
+`failureMode` вирішує, що буде, якщо відмовить сам picker. З `FailOpen` шлюз обере будь-який под: повільніше, зате відповідь буде. `FailClose` відхиляє запит, і його ви отримаєте, якщо нічого не написати.
+
+Пул це така сама ціль, як будь-яка інша, тому з ним працює все, що вміє Gateway API: ваги для обережної зміни моделі, відбір за заголовком, кілька пулів за однією адресою.
+
+**На іспиті:** у `backendRefs` за замовчуванням мається на увазі `Service`. Для всього іншого пишіть `group` і `kind`.
+'''
+hints = [
+  "Як виглядає пул, покаже `kubectl -n {{ns}} get infpool oracle-next -o yaml`.",
+  "`failureMode` стоїть усередині `endpointPickerRef` і знає два значення.",
+  "`kubectl explain httproute.spec.rules.timeouts`",
+]
+checks = [
+  ["Пул у порядку", "InferencePool `oracle` потрібні мітка `app: oracle`, порт `{{port}}`, picker `picker` на 9002 і `failureMode: FailOpen`."],
+  ["Запитання поділено між моделями", "Правило `ask` має називати обидва пули з `kind: InferencePool` та їхніми вагами, а Service там бути вже не повинно."],
+  ["Відповідь може забрати час", "Правилу потрібен `timeouts.request: {{wait}}s`."],
+]

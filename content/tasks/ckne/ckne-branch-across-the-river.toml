@@ -1,0 +1,233 @@
+id = "ckne-branch-across-the-river"
+title = "The branch across the river"
+topics = ["ckne/advanced-traffic-management/implementing-cross-cluster-service-discovery-and-load-balancing"]
+level = "medium"
+minutes = 8
+question = '''
+The bakery has two clusters, one on each bank of the river. Both have the namespace `{{ns}}` and in it the Service `{{app}}`. Whoever asks for bread on one bank shall also get it from the other. For this there is the Multi-Cluster Services API.
+
+1. Offer the Service `{{app}}` of this cluster to all others: create the matching ServiceExport.
+2. The Deployment `shop` still asks at `http://{{app}}`, which means only this bank. Its variable `BREAD_URL` shall name the Service of **all** clusters together, with the full name.
+3. The bank over there gets a share at the gate, too. The object ServiceImport `{{app}}` is already there. Let the HTTPRoute `counter` send `{{here}}` parts to the Service of this cluster and `{{there}}` parts to the ServiceImport, both on port `80`.
+
+The lab has the kinds, but no second cluster. What counts is what you write down.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: serviceexports.multicluster.x-k8s.io
+spec:
+  group: multicluster.x-k8s.io
+  scope: Namespaced
+  names: {plural: serviceexports, singular: serviceexport, kind: ServiceExport, shortNames: [svcex]}
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: "Offers the Service of the same name and namespace to all clusters of the set."
+        properties:
+          spec: {type: object, properties: {exportedLabels: {type: object, additionalProperties: {type: string} }, exportedAnnotations: {type: object, additionalProperties: {type: string} } } }
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: serviceimports.multicluster.x-k8s.io
+spec:
+  group: multicluster.x-k8s.io
+  scope: Namespaced
+  names: {plural: serviceimports, singular: serviceimport, kind: ServiceImport, shortNames: [svcim]}
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: "A Service that one or more clusters have offered. The controller makes it, not a person."
+        properties:
+          spec:
+            type: object
+            properties:
+              type: {type: string, enum: [ClusterSetIP, Headless]}
+              ips: {type: array, items: {type: string} }
+              ports: {type: array, items: {type: object, properties: {name: {type: string}, port: {type: integer}, protocol: {type: string} } } }
+YAML
+kubectl wait --for=condition=Established crd/serviceexports.multicluster.x-k8s.io crd/serviceimports.multicluster.x-k8s.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- httpd -f -p 8080 -h /etc
+kubectl -n {{ns}} expose deployment {{app}} --port=80 --target-port=8080
+kubectl -n {{ns}} create deployment shop --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} set env deployment shop BREAD_URL=http://{{app}}
+kubectl apply -f - <<'YAML'
+apiVersion: multicluster.x-k8s.io/v1alpha1
+kind: ServiceImport
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec: {type: ClusterSetIP, ips: [10.96.7.7], ports: [{port: 80, protocol: TCP}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: river, namespace: {{ns}}}
+spec:
+  gatewayClassName: traefik
+  listeners: [{name: http, port: 80, protocol: HTTP}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: counter, namespace: {{ns}}}
+spec:
+  parentRefs: [{name: river}]
+  hostnames: [bread.example]
+  rules: [{backendRefs: [{name: {{app}}, port: 80}]}]
+YAML
+kubectl -n {{ns}} rollout status deployment shop --timeout=120s
+'''
+solution = '''
+# The export has no settings: name and namespace say which Service is meant.
+kubectl apply -f - <<'YAML'
+apiVersion: multicluster.x-k8s.io/v1alpha1
+kind: ServiceExport
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+YAML
+
+# `cluster.local` is this cluster, `clusterset.local` is all of them together.
+kubectl -n {{ns}} set env deployment shop BREAD_URL=http://{{app}}.{{ns}}.svc.clusterset.local
+kubectl -n {{ns}} rollout status deployment shop --timeout=90s
+
+# To the route the other bank is a backend like any other, only of another kind.
+kubectl -n {{ns}} patch httproute counter --type=json -p '[{"op": "replace", "path": "/spec/rules/0/backendRefs", "value": [
+  {"name": "{{app}}", "port": 80, "weight": {{here}}},
+  {"group": "multicluster.x-k8s.io", "kind": "ServiceImport", "name": "{{app}}", "port": 80, "weight": {{there}}}]}]'
+'''
+explanation = '''
+The API rests on one agreement: a namespace of the same name means the same in every cluster of the set. That is why the ServiceExport needs neither address nor target. The controller collects the endpoints of all clusters that export the Service and makes a ServiceImport from them, with an address of its own.
+
+The name `{{app}}.{{ns}}.svc.clusterset.local` leads there. The short name still means the Service in one's own cluster, so nothing changes for programs until you want it.
+
+The API is only a description. Cilium Cluster Mesh, Submariner or the cloud do the work, and they need two things that are easily overlooked: the ranges of the pods must not overlap, and the nodes must reach each other.
+
+**At the exam:** Cilium knows a second way without these kinds: the annotation `service.cilium.io/global: "true"` on the Services of the same name in both clusters.
+'''
+hints = [
+  "`kubectl explain serviceexport` says how the right Service is found.",
+  "The ending of the name is `svc.clusterset.local`.",
+  "`backendRefs` takes `group` and `kind`. For the group see `kubectl api-resources | grep serviceimport`.",
+]
+
+[params]
+ns = { choice = ["bakery", "mill-shop", "patisserie"] }
+app = { choice = ["bread", "pretzels", "buns"] }
+here = { choice = ["70", "80", "90"] }
+there = { choice = ["10", "20", "30"] }
+
+[[check]]
+name = "The Service is offered to the others"
+points = 2
+why = "The ServiceExport has to be called `{{app}}` and to live in `{{ns}}`, just like the Service."
+kind = "script"
+run = "kubectl -n {{ns}} get serviceexport {{app}} -o jsonpath='{.metadata.name}'"
+equals = "{{app}}"
+
+[[check]]
+name = "The shop asks all clusters"
+points = 2
+why = "`BREAD_URL` must be `http://{{app}}.{{ns}}.svc.clusterset.local`, and the pod with it must run."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment shop --timeout=40s >/dev/null 2>&1
+kubectl -n {{ns}} exec deploy/shop -- printenv BREAD_URL
+'''
+equals = "http://{{app}}.{{ns}}.svc.clusterset.local"
+
+[[check]]
+name = "The other bank gets its share"
+points = 3
+why = "The rule of `counter` needs two backends: the Service with {{here}} parts and the ServiceImport with {{there}} parts, both on port 80."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get httproute counter -o jsonpath='{range .spec.rules[*].backendRefs[*]}{.kind} {.group} {.name} {.port} {.weight}{"\n"}{end}' | tr -s ' ' | sort
+'''
+equals = "Service {{app}} 80 {{here}}\nServiceImport multicluster.x-k8s.io {{app}} 80 {{there}}"
+
+[[doc]]
+label = "Multi-Cluster Services API"
+url = "https://multicluster.sigs.k8s.io/concepts/multicluster-services-api/"
+
+[translation.ru]
+title = "Филиал на том берегу"
+question = '''
+У пекарни два кластера, по одному на каждом берегу реки. В обоих есть пространство имён `{{ns}}`, а в нём Service `{{app}}`. Кто просит хлеб на одном берегу, должен получать его и с другого. Для этого есть Multi-Cluster Services API.
+
+1. Предложите Service `{{app}}` этого кластера всем остальным: создайте подходящий ServiceExport.
+2. Deployment `shop` пока спрашивает на `http://{{app}}`, то есть только на этом берегу. Его переменная `BREAD_URL` должна называть Service **всех** кластеров вместе, полным именем.
+3. Доля на воротах положена и тому берегу. Объект ServiceImport `{{app}}` уже есть. Пусть HTTPRoute `counter` отправляет долю `{{here}}` в Service этого кластера, а долю `{{there}}` в ServiceImport, оба на порт `80`.
+
+В лаборатории есть виды объектов, но нет второго кластера. Важно то, что вы запишете.
+'''
+notes = [
+  "Настроек у экспорта нет: какой Service имеется в виду, говорят имя и пространство имён.",
+  "`cluster.local` это этот кластер, `clusterset.local` все вместе.",
+  "Для маршрута другой берег такая же цель, как любая другая, только другого вида.",
+]
+explanation = '''
+Этот API держится на одной договорённости: пространство имён с одним и тем же именем значит одно и то же во всех кластерах набора. Поэтому ServiceExport не нужны ни адрес, ни цель. Контроллер собирает endpoints всех кластеров, которые экспортируют Service, и делает из них ServiceImport со своим адресом.
+
+Туда ведёт имя `{{app}}.{{ns}}.svc.clusterset.local`. Короткое имя по-прежнему означает Service в своём кластере, так что для программ ничего не меняется, пока вы сами этого не захотите.
+
+API это только описание. Работу делают Cilium Cluster Mesh, Submariner или облако, и им нужны две вещи, которые легко упустить: диапазоны подов не должны пересекаться, а узлы должны доставать друг до друга.
+
+**На экзамене:** у Cilium есть и второй способ, без этих видов: аннотация `service.cilium.io/global: "true"` на одноимённых сервисах в обоих кластерах.
+'''
+hints = [
+  "`kubectl explain serviceexport` говорит, как находится нужный Service.",
+  "Имя заканчивается на `svc.clusterset.local`.",
+  "В `backendRefs` можно указать `group` и `kind`. Группу покажет `kubectl api-resources | grep serviceimport`.",
+]
+checks = [
+  ["Service предложен остальным", "ServiceExport должен называться `{{app}}` и жить в `{{ns}}`, как и сам Service."],
+  ["Магазин спрашивает все кластеры", "`BREAD_URL` должен быть `http://{{app}}.{{ns}}.svc.clusterset.local`, и под с ним должен работать."],
+  ["Другой берег получает свою долю", "Правилу `counter` нужны две цели: Service с долей {{here}} и ServiceImport с долей {{there}}, обе на порту 80."],
+]
+
+[translation.uk]
+title = "Філія на тому березі"
+question = '''
+Пекарня має два кластери, по одному на кожному березі річки. В обох є простір імен `{{ns}}`, а в ньому Service `{{app}}`. Хто просить хліб на одному березі, має отримувати його і з іншого. Для цього є Multi-Cluster Services API.
+
+1. Запропонуйте Service `{{app}}` цього кластера всім іншим: створіть відповідний ServiceExport.
+2. Deployment `shop` поки питає на `http://{{app}}`, тобто лише на цьому березі. Його змінна `BREAD_URL` має називати Service **усіх** кластерів разом, повним іменем.
+3. Частка на брамі належить і тому берегу. Об’єкт ServiceImport `{{app}}` уже є. Нехай HTTPRoute `counter` відправляє частку `{{here}}` у Service цього кластера, а частку `{{there}}` у ServiceImport, обидва на порт `80`.
+
+У лабораторії є види об’єктів, але немає другого кластера. Важить те, що ви запишете.
+'''
+notes = [
+  "Налаштувань в експорту немає: який Service мається на увазі, кажуть ім’я та простір імен.",
+  "`cluster.local` це цей кластер, `clusterset.local` усі разом.",
+  "Для маршруту інший берег така сама ціль, як будь-яка інша, лише іншого виду.",
+]
+explanation = '''
+Цей API тримається на одній домовленості: простір імен з тим самим іменем означає те саме в усіх кластерах набору. Тому ServiceExport не потрібні ні адреса, ні ціль. Контролер збирає endpoints усіх кластерів, які експортують Service, і робить із них ServiceImport зі своєю адресою.
+
+Туди веде ім’я `{{app}}.{{ns}}.svc.clusterset.local`. Коротке ім’я, як і раніше, означає Service у своєму кластері, тож для програм нічого не змінюється, доки ви самі цього не захочете.
+
+API це лише опис. Роботу роблять Cilium Cluster Mesh, Submariner або хмара, і їм потрібні дві речі, які легко проґавити: діапазони подів не мають перетинатися, а вузли мають діставати один до одного.
+
+**На іспиті:** Cilium має і другий спосіб, без цих видів: анотація `service.cilium.io/global: "true"` на однойменних сервісах в обох кластерах.
+'''
+hints = [
+  "`kubectl explain serviceexport` каже, як знаходиться потрібний Service.",
+  "Ім’я закінчується на `svc.clusterset.local`.",
+  "У `backendRefs` можна вказати `group` і `kind`. Групу покаже `kubectl api-resources | grep serviceimport`.",
+]
+checks = [
+  ["Service запропоновано іншим", "ServiceExport має називатися `{{app}}` і жити в `{{ns}}`, як і сам Service."],
+  ["Крамниця питає всі кластери", "`BREAD_URL` має бути `http://{{app}}.{{ns}}.svc.clusterset.local`, і под із ним має працювати."],
+  ["Інший берег отримує свою частку", "Правилу `counter` потрібні дві цілі: Service з часткою {{here}} і ServiceImport з часткою {{there}}, обидві на порту 80."],
+]
