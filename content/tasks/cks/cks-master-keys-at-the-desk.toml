@@ -1,0 +1,230 @@
+id = "cks-master-keys-at-the-desk"
+title = "Master keys at the desk"
+topics = ["cks/cluster-setup/protect-node-metadata-and-endpoints", "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access"]
+level = "hard"
+minutes = 9
+question = '''
+At `http://169.254.77.7:8077/keys` this node hands out its access keys, just as a cloud does at `169.254.169.254`. In the namespace `{{ns}}` the NetworkPolicy `deny-metadata` forbids this address to all pods. Rightly so, but the pod `agent` really needs the keys and has been standing still since.
+
+1. Create the NetworkPolicy `allow-agent`: pods with the label `role: node-agent` may reach `169.254.77.7` on TCP port `8077`, and only that.
+2. Someone has copied the labels, so the pods of the Deployment `{{app}}` carry `role: node-agent` too. They must not reach the keys: take the label away from them.
+3. `deny-metadata` stays as it is.
+'''
+setup = '''
+set -e
+ip addr replace 169.254.77.7/32 dev lo
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: metadata, namespace: {{ns}}, labels: {app: metadata}}
+spec:
+  hostNetwork: true
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sh, -c, "mkdir -p /www; echo master-key > /www/keys; exec httpd -f -p 169.254.77.7:8077 -h /www"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: deny-metadata, namespace: {{ns}}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.0.0/16]}}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: agent, namespace: {{ns}}, labels: {app: agent, role: node-agent}}
+spec: {terminationGracePeriodSeconds: 1, containers: [{name: main, image: "busybox:1.37", command: [sleep, infinity]}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}, role: node-agent}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{name: main, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} wait --for=condition=Ready pod/agent pod/metadata --timeout=120s
+'''
+cleanup = "ip addr del 169.254.77.7/32 dev lo 2>/dev/null || true"
+solution = '''
+# Policies add up: what one of them allows is allowed. So the exception is a policy of its own, for one label, one address and one port.
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-agent
+  namespace: {{ns}}
+spec:
+  podSelector:
+    matchLabels:
+      role: node-agent
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 169.254.77.7/32
+    ports:
+    - protocol: TCP
+      port: 8077
+YAML
+
+# The label sits in the template of the Deployment. With `null` a patch removes a field, and new pods come without it.
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"metadata": {"labels": {"role": null}}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+
+# The agent gets the keys, the other one does not.
+for i in $(seq 20); do kubectl -n {{ns}} exec agent -- wget -qO- -T 3 http://169.254.77.7:8077/keys && break; sleep 1; done
+kubectl -n {{ns}} exec deploy/{{app}} -- wget -qO- -T 3 http://169.254.77.7:8077/keys || echo refused
+'''
+explanation = '''
+In the cloud every node can fetch credentials from a fixed address, without any password: who asks from this machine is trusted. A pod asks from this machine as well. So one broken web application is enough to act in the name of the node. That is why the address is closed for everybody and opened only for those who need it.
+
+NetworkPolicies have no order and no "deny". Each one only **allows**, and all of them add up. A pod that several policies select may do everything that at least one of them allows. An exception is therefore never written into the strict policy, but beside it, as narrow as possible.
+
+It also follows that a label is a **permission**. Who may set labels on pods can let them through. That is why it pays to look at who else carries the label: `kubectl get pods -A -l role=node-agent`.
+
+**At the exam:** exactly this pair is asked for often: one policy that forbids `169.254.169.254` with `except`, and a second one that allows it for one label.
+'''
+hints = [
+  "Do not change `deny-metadata`. A second policy with its own `podSelector` adds what is allowed.",
+  "One address is `ipBlock.cidr: 169.254.77.7/32`. The `ports` belong into the same entry of `egress`, beside `to`.",
+  "Change the label in `spec.template.metadata.labels` of the Deployment, not on the pod: `kubectl -n {{ns}} edit deployment {{app}}`.",
+]
+
+[params]
+ns = { choice = ["grand-hotel", "reception", "night-shift"] }
+app = { choice = ["minibar", "laundry", "elevator"] }
+
+[[check]]
+name = "The agent gets its keys"
+points = 3
+why = "`allow-agent` selects `role: node-agent` and allows `169.254.77.7/32` on TCP `8077`."
+kind = "script"
+run = '''
+for i in $(seq 5); do kubectl -n {{ns}} exec agent -- wget -qO- -T 3 http://169.254.77.7:8077/keys 2>/dev/null && break; sleep 1; done
+'''
+equals = "master-key"
+
+[[check]]
+name = "Only this address and this port"
+points = 2
+why = "In `egress` stands one entry, with one address under `to` and one port under `ports`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get networkpolicy allow-agent -o json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)["spec"]
+print(s["podSelector"].get("matchLabels"), [(t.get("ipBlock"), sorted(t)) for e in s["egress"] for t in e.get("to", [{}])], [(p.get("port"), p.get("protocol")) for e in s["egress"] for p in e.get("ports", [{}])])'
+'''
+equals = "{'role': 'node-agent'} [({'cidr': '169.254.77.7/32'}, ['ipBlock'])] [(8077, 'TCP')]"
+
+[[check]]
+name = "Nobody else gets them"
+points = 3
+why = "The pods of `{{app}}` run without the label `role`, and the keys stay closed to them."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=60s >/dev/null
+sleep 2
+kubectl -n {{ns}} get pods -l role=node-agent -o jsonpath='{.items[*].metadata.name}'; echo
+p=$(kubectl -n {{ns}} get pods -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+kubectl -n {{ns}} exec $p -- true && ! kubectl -n {{ns}} exec $p -- wget -qO- -T 3 http://169.254.77.7:8077/keys 2>/dev/null && echo refused
+'''
+equals = "agent\nrefused"
+
+[[check]]
+name = "The strict policy is still there"
+points = 1
+why = "`deny-metadata` still selects all pods and leaves out `169.254.0.0/16`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get networkpolicy deny-metadata -o jsonpath='{.spec.podSelector} {.spec.egress[*].to[*].ipBlock}'
+'''
+equals = '{} {"cidr":"0.0.0.0/0","except":["169.254.0.0/16"]}'
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[[doc]]
+label = "Securing a Cluster: restricting cloud metadata API access"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/#restricting-cloud-metadata-api-access"
+
+[translation.ru]
+title = "Ключи от всех дверей"
+question = '''
+По адресу `http://169.254.77.7:8077/keys` этот узел раздаёт свои ключи доступа, как облако по адресу `169.254.169.254`. В пространстве имён `{{ns}}` NetworkPolicy `deny-metadata` закрывает этот адрес для всех подов. И правильно, но поду `agent` ключи действительно нужны, и с тех пор он простаивает.
+
+1. Создайте NetworkPolicy `allow-agent`: поды с меткой `role: node-agent` могут обращаться к `169.254.77.7` на TCP-порт `8077`, и только туда.
+2. Кто-то скопировал метки, и поды Deployment `{{app}}` тоже получили `role: node-agent`. Им ключи не положены: уберите у них эту метку.
+3. `deny-metadata` остаётся как есть.
+'''
+notes = [
+  "Политики складываются: разрешено то, что разрешает хотя бы одна. Поэтому исключение делают отдельной политикой: одна метка, один адрес, один порт.",
+  "Метка записана в шаблоне Deployment. Значение `null` в patch удаляет поле, и новые поды появляются уже без неё.",
+  "Агент получает ключи, а другой под нет.",
+]
+explanation = '''
+В облаке любой узел может получить учётные данные по постоянному адресу без пароля: кто спрашивает с этой машины, тому доверяют. Но под тоже спрашивает с этой машины. Достаточно одного взломанного веб-приложения, чтобы действовать от имени узла. Поэтому адрес закрывают для всех и открывают только тем, кому он нужен.
+
+У NetworkPolicy нет порядка и нет «запретить». Каждая только **разрешает**, и все они складываются. Под, который выбран несколькими политиками, может всё, что разрешает хотя бы одна из них. Поэтому исключение пишут не в строгую политику, а рядом с ней, и как можно уже.
+
+Отсюда же следует, что метка это **разрешение**. Кто может ставить метки подам, тот может их и пропустить. Поэтому полезно посмотреть, у кого ещё есть такая метка: `kubectl get pods -A -l role=node-agent`.
+
+**На экзамене:** часто просят именно эту пару: одна политика закрывает `169.254.169.254` через `except`, вторая открывает его для одной метки.
+'''
+hints = [
+  "Не меняйте `deny-metadata`. Вторая политика со своим `podSelector` добавит то, что разрешено.",
+  "Один адрес это `ipBlock.cidr: 169.254.77.7/32`. `ports` стоит в той же записи `egress`, рядом с `to`.",
+  "Меняйте метку в `spec.template.metadata.labels` у Deployment, а не у пода: `kubectl -n {{ns}} edit deployment {{app}}`.",
+]
+checks = [
+  ["Агент получает ключи", "`allow-agent` выбирает `role: node-agent` и разрешает `169.254.77.7/32` на TCP `8077`."],
+  ["Только этот адрес и этот порт", "В `egress` одна запись: один адрес в `to` и один порт в `ports`."],
+  ["Больше никто их не получает", "Поды `{{app}}` работают без метки `role`, и ключи для них закрыты."],
+  ["Строгая политика на месте", "`deny-metadata` по-прежнему выбирает все поды и исключает `169.254.0.0/16`."],
+]
+
+[translation.uk]
+title = "Ключі від усіх дверей"
+question = '''
+За адресою `http://169.254.77.7:8077/keys` цей вузол роздає свої ключі доступу, як хмара за адресою `169.254.169.254`. У просторі імен `{{ns}}` NetworkPolicy `deny-metadata` закриває цю адресу для всіх подів. І правильно, але поду `agent` ключі справді потрібні, і відтоді він простоює.
+
+1. Створіть NetworkPolicy `allow-agent`: поди з міткою `role: node-agent` можуть звертатися до `169.254.77.7` на TCP-порт `8077`, і тільки туди.
+2. Хтось скопіював мітки, і поди Deployment `{{app}}` теж отримали `role: node-agent`. Їм ключі не належать: приберіть у них цю мітку.
+3. `deny-metadata` лишається як є.
+'''
+notes = [
+  "Політики додаються: дозволено те, що дозволяє хоча б одна. Тому виняток роблять окремою політикою: одна мітка, одна адреса, один порт.",
+  "Мітку записано в шаблоні Deployment. Значення `null` у patch видаляє поле, і нові поди з’являються вже без неї.",
+  "Агент отримує ключі, а інший под ні.",
+]
+explanation = '''
+У хмарі будь-який вузол може отримати облікові дані за сталою адресою без пароля: хто питає з цієї машини, тому довіряють. Але под теж питає з цієї машини. Досить одного зламаного вебзастосунку, щоб діяти від імені вузла. Тому адресу закривають для всіх і відкривають лише тим, кому вона потрібна.
+
+NetworkPolicy не має порядку і не має «заборонити». Кожна лише **дозволяє**, і всі вони додаються. Под, який вибрали кілька політик, може все, що дозволяє хоча б одна з них. Тому виняток пишуть не в суворій політиці, а поруч із нею, і якомога вужче.
+
+Звідси ж випливає, що мітка це **дозвіл**. Хто може ставити мітки подам, той може їх і пропустити. Тому корисно подивитися, хто ще має таку мітку: `kubectl get pods -A -l role=node-agent`.
+
+**На іспиті:** часто просять саме цю пару: одна політика закриває `169.254.169.254` через `except`, друга відкриває його для однієї мітки.
+'''
+hints = [
+  "Не змінюйте `deny-metadata`. Друга політика зі своїм `podSelector` додасть те, що дозволено.",
+  "Одна адреса це `ipBlock.cidr: 169.254.77.7/32`. `ports` стоїть у тому самому записі `egress`, поруч із `to`.",
+  "Змінюйте мітку в `spec.template.metadata.labels` у Deployment, а не в поді: `kubectl -n {{ns}} edit deployment {{app}}`.",
+]
+checks = [
+  ["Агент отримує ключі", "`allow-agent` вибирає `role: node-agent` і дозволяє `169.254.77.7/32` на TCP `8077`."],
+  ["Лише ця адреса і цей порт", "В `egress` один запис: одна адреса в `to` й один порт у `ports`."],
+  ["Більше ніхто їх не отримує", "Поди `{{app}}` працюють без мітки `role`, і ключі для них закриті."],
+  ["Сувора політика на місці", "`deny-metadata` і далі вибирає всі поди та виключає `169.254.0.0/16`."],
+]

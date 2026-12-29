@@ -1,0 +1,216 @@
+id = "cks-guest-who-will-not-leave"
+title = "The guest who will not leave"
+topics = ["cks/cluster-hardening/upgrade-kubernetes-to-avoid-vulnerabilities", "cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters"]
+level = "medium"
+minutes = 9
+question = '''
+A hole in the kubelet is to be closed today, but on the first worker `kubectl drain` hangs: a pod from `{{ns}}` refuses to go. The control plane already runs `v1.36.{{patch}}`.
+
+1. Which PodDisruptionBudget in `{{ns}}` lets nobody go? Write its name into `/opt/course/{{dir}}/blocker.txt`.
+2. Correct it: at every moment **two** pods of its application must stay, and the third may go. It must not be deleted, and the Deployments stay as they are.
+3. Finish `/opt/course/{{dir}}/worker.sh`, the upgrade of the node `worker-1` to `1.36.{{patch}}`. Three commands are missing at the marked places. The node is not a control plane.
+
+No node is upgraded really, and nothing has to be drained.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+for app in {{app}} lobby kitchen; do
+  kubectl -n {{ns}} create deployment $app --image=busybox:1.37 --replicas=$([ $app = {{app}} ] && echo 3 || echo 2) -- sleep infinity
+done
+kubectl apply -f - <<'YAML'
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: always-somebody, namespace: {{ns}}}
+spec: {minAvailable: 1, selector: {matchLabels: {app: lobby}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: one-at-a-time, namespace: {{ns}}}
+spec: {maxUnavailable: 1, selector: {matchLabels: {app: kitchen}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{pdb}}, namespace: {{ns}}}
+spec: {minAvailable: 100%, selector: {matchLabels: {app: {{app}}}}}
+YAML
+for app in {{app}} lobby kitchen; do kubectl -n {{ns}} rollout status deployment $app --timeout=120s; done
+cat > /opt/course/{{dir}}/worker.sh <<'SH'
+#!/bin/sh
+set -e
+kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data
+apt-get install -y kubeadm='1.36.{{patch}}-*'
+# 1. let kubeadm renew the settings of this node
+
+# 2. install the new kubelet and kubectl
+
+systemctl daemon-reload && systemctl restart kubelet
+# 3. let pods come to the node again
+
+SH
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# The column ALLOWED DISRUPTIONS says how many pods may go now. Zero means that every drain waits here.
+kubectl -n {{ns}} get pdb
+kubectl -n {{ns}} get pdb -o jsonpath='{range .items[?(@.status.disruptionsAllowed==0)]}{.metadata.name}{"\n"}{end}' | tee /opt/course/{{dir}}/blocker.txt
+
+# 100% of three are three: nobody may go. Two of three leave room for one.
+kubectl -n {{ns}} patch pdb {{pdb}} --type merge -p '{"spec": {"minAvailable": 2}}'
+kubectl -n {{ns}} get pdb
+
+# `upgrade apply` belongs to the first control plane only. Every other node gets `upgrade node`.
+cat > /opt/course/{{dir}}/worker.sh <<'SH'
+#!/bin/sh
+set -e
+kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data
+apt-get install -y kubeadm='1.36.{{patch}}-*'
+kubeadm upgrade node
+apt-get install -y kubelet='1.36.{{patch}}-*' kubectl='1.36.{{patch}}-*'
+systemctl daemon-reload && systemctl restart kubelet
+kubectl uncordon worker-1
+SH
+'''
+explanation = '''
+A patch that stays in the drawer closes no hole. In practice it is rarely the upgrade itself that fails, but the emptying of the node: `kubectl drain` asks politely for every pod, through the API for evictions, and a **PodDisruptionBudget** may say no. Then the command repeats its question for ever.
+
+A budget that never lets anybody go (`minAvailable: 100%`, or as many as there are replicas, or `maxUnavailable: 0`) does not protect an application. It only makes sure that its node grows old. A good budget leaves room for at least one pod.
+
+`--force` does not help here: it is meant for pods without a controller. `--disable-eviction` would delete the pods past every budget, and that is just what the owners of the application wanted to prevent.
+
+The order on a worker: empty it, `kubeadm`, `kubeadm upgrade node`, `kubelet`, let pods in again. The control plane always goes first, because a kubelet must never be newer than the API server.
+
+**At the exam:** do not forget `kubectl uncordon`. Without it the node stays closed (`SchedulingDisabled`), and points are lost although the upgrade worked.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pdb` shows in ALLOWED DISRUPTIONS how many pods may go now.",
+  "In `spec.minAvailable` a plain number may stand instead of a percentage.",
+  "On a worker it is `kubeadm upgrade node`, without a version. And at the end the opposite of `drain`: `kubectl uncordon`.",
+]
+
+[params]
+dir = { choice = ["checkout", "late-guest", "room-service"] }
+ns = { choice = ["pension", "motel", "guesthouse"] }
+app = { choice = ["pianist", "novelist", "professor"] }
+pdb = { choice = ["do-not-disturb", "quiet-please", "nobody-leaves"] }
+patch = { choice = ["4", "5", "7"] }
+
+[[check]]
+name = "Who blocks the way"
+points = 2
+why = "The PodDisruptionBudget whose `ALLOWED DISRUPTIONS` was `0`."
+kind = "script"
+run = '''
+tr -d ' \n' < /opt/course/{{dir}}/blocker.txt
+'''
+equals = "{{pdb}}"
+
+[[check]]
+name = "One may go, two stay"
+points = 3
+why = "`minAvailable: 2` or `maxUnavailable: 1` for `{{pdb}}`, with three replicas as before."
+kind = "script"
+run = '''
+for i in $(seq 10); do
+  s=$(kubectl -n {{ns}} get pdb {{pdb}} -o jsonpath='{.status.disruptionsAllowed} {.status.desiredHealthy} {.status.expectedPods}')
+  [ "$s" = "1 2 3" ] && break; sleep 1
+done
+echo "$s"
+'''
+equals = "1 2 3"
+
+[[check]]
+name = "The upgrade of the worker"
+points = 4
+why = "`kubeadm upgrade node`, then `kubelet` and `kubectl` in version `1.36.{{patch}}`, then the restart and `kubectl uncordon worker-1`."
+kind = "script"
+run = '''
+grep -v '^ *#' /opt/course/{{dir}}/worker.sh | grep -oE '(kubectl drain worker-1)|(install.* kubeadm=.?1\.36\.{{patch}}-)|(kubeadm upgrade node *$)|(install.* kubelet=.?1\.36\.{{patch}}-)|(restart kubelet)|(kubectl uncordon worker-1)|(kubeadm upgrade apply)' | sed -E 's/.*drain.*/1/; s/.*kubelet=.*/4/; s/.*kubeadm=.*/2/; s/.*upgrade node.*/3/; s/.*restart.*/5/; s/.*uncordon.*/6/; s/.*apply.*/wrong/' | xargs
+'''
+equals = "1 2 3 4 5 6"
+
+[[doc]]
+label = "Upgrading Linux nodes"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/upgrading-linux-nodes/"
+
+[[doc]]
+label = "Specifying a Disruption Budget for your Application"
+url = "https://kubernetes.io/docs/tasks/run-application/configure-pdb/"
+
+[translation.ru]
+title = "Гость, который не уходит"
+question = '''
+Дыру в kubelet нужно закрыть сегодня, но на первом рабочем узле `kubectl drain` зависает: под из `{{ns}}` не хочет уходить. Control plane уже работает на `v1.36.{{patch}}`.
+
+1. Какой PodDisruptionBudget в `{{ns}}` никого не отпускает? Запишите его имя в `/opt/course/{{dir}}/blocker.txt`.
+2. Исправьте его: в любой момент должны оставаться **два** пода его приложения, третий может уйти. Удалять его нельзя, Deployment тоже не трогайте.
+3. Допишите `/opt/course/{{dir}}/worker.sh`, обновление узла `worker-1` до `1.36.{{patch}}`. В отмеченных местах не хватает трёх команд. Это не control plane.
+
+По-настоящему узлы не обновляются, и освобождать ничего не нужно.
+'''
+notes = [
+  "Столбец ALLOWED DISRUPTIONS говорит, сколько подов может уйти сейчас. Ноль значит, что любой drain здесь будет ждать.",
+  "100% от трёх это три: уйти нельзя никому. Два из трёх оставляют место для одного.",
+  "`upgrade apply` нужен только первому узлу control plane. Для всех остальных есть `upgrade node`.",
+]
+explanation = '''
+Обновление, которое лежит в ящике, ничего не закрывает. На деле срывается обычно не само обновление, а освобождение узла: `kubectl drain` вежливо просит уйти каждый под через API вытеснения, и **PodDisruptionBudget** может отказать. Тогда команда повторяет вопрос без конца.
+
+Бюджет, который никогда никого не отпускает (`minAvailable: 100%`, или столько же, сколько реплик, или `maxUnavailable: 0`), приложение не защищает. Он только следит, чтобы его узел старел. Хороший бюджет оставляет место хотя бы для одного пода.
+
+`--force` здесь не поможет: он для подов без контроллера. `--disable-eviction` удалил бы поды в обход всех бюджетов, а именно этого владельцы приложения и не хотели.
+
+Порядок на рабочем узле: освободить, `kubeadm`, `kubeadm upgrade node`, `kubelet`, снова пустить поды. Control plane всегда идёт первым, потому что kubelet не может быть новее API-сервера.
+
+**На экзамене:** не забудьте `kubectl uncordon`. Без него узел остаётся закрытым (`SchedulingDisabled`), и баллы теряются, хотя обновление удалось.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pdb` в столбце ALLOWED DISRUPTIONS показывает, сколько подов может уйти сейчас.",
+  "В `spec.minAvailable` вместо процентов может стоять обычное число.",
+  "На рабочем узле это `kubeadm upgrade node`, без версии. А в конце обратное к `drain`: `kubectl uncordon`.",
+]
+checks = [
+  ["Кто загораживает дорогу", "PodDisruptionBudget, у которого `ALLOWED DISRUPTIONS` был `0`."],
+  ["Один может уйти, два остаются", "`minAvailable: 2` или `maxUnavailable: 1` у `{{pdb}}`, реплик по-прежнему три."],
+  ["Обновление рабочего узла", "`kubeadm upgrade node`, затем `kubelet` и `kubectl` версии `1.36.{{patch}}`, потом перезапуск и `kubectl uncordon worker-1`."],
+]
+
+[translation.uk]
+title = "Гість, який не йде"
+question = '''
+Дірку в kubelet треба закрити сьогодні, але на першому робочому вузлі `kubectl drain` зависає: под із `{{ns}}` не хоче йти. Control plane уже працює на `v1.36.{{patch}}`.
+
+1. Який PodDisruptionBudget у `{{ns}}` нікого не відпускає? Запишіть його ім’я в `/opt/course/{{dir}}/blocker.txt`.
+2. Виправте його: будь-якої миті мають лишатися **два** поди його застосунку, третій може піти. Видаляти його не можна, Deployment теж не чіпайте.
+3. Допишіть `/opt/course/{{dir}}/worker.sh`, оновлення вузла `worker-1` до `1.36.{{patch}}`. У позначених місцях бракує трьох команд. Це не control plane.
+
+Насправді вузли не оновлюються, і звільняти нічого не треба.
+'''
+notes = [
+  "Стовпець ALLOWED DISRUPTIONS каже, скільки подів може піти зараз. Нуль означає, що будь-який drain тут чекатиме.",
+  "100% від трьох це три: піти не може ніхто. Два з трьох лишають місце для одного.",
+  "`upgrade apply` потрібен лише першому вузлу control plane. Для всіх інших є `upgrade node`.",
+]
+explanation = '''
+Оновлення, що лежить у шухляді, нічого не закриває. Насправді зривається зазвичай не саме оновлення, а звільнення вузла: `kubectl drain` чемно просить піти кожен под через API витіснення, і **PodDisruptionBudget** може відмовити. Тоді команда повторює запитання без кінця.
+
+Бюджет, який ніколи нікого не відпускає (`minAvailable: 100%`, або стільки ж, скільки реплік, або `maxUnavailable: 0`), застосунок не захищає. Він лише стежить, щоб його вузол старів. Добрий бюджет лишає місце хоча б для одного пода.
+
+`--force` тут не допоможе: він для подів без контролера. `--disable-eviction` видалив би поди в обхід усіх бюджетів, а саме цього власники застосунку й не хотіли.
+
+Порядок на робочому вузлі: звільнити, `kubeadm`, `kubeadm upgrade node`, `kubelet`, знову пустити поди. Control plane завжди йде першим, бо kubelet не може бути новішим за API-сервер.
+
+**На іспиті:** не забудьте `kubectl uncordon`. Без нього вузол лишається закритим (`SchedulingDisabled`), і бали втрачаються, хоча оновлення вдалося.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pdb` у стовпці ALLOWED DISRUPTIONS показує, скільки подів може піти зараз.",
+  "У `spec.minAvailable` замість відсотків може стояти звичайне число.",
+  "На робочому вузлі це `kubeadm upgrade node`, без версії. А наприкінці протилежне до `drain`: `kubectl uncordon`.",
+]
+checks = [
+  ["Хто загороджує дорогу", "PodDisruptionBudget, у якого `ALLOWED DISRUPTIONS` був `0`."],
+  ["Один може піти, два лишаються", "`minAvailable: 2` або `maxUnavailable: 1` у `{{pdb}}`, реплік і далі три."],
+  ["Оновлення робочого вузла", "`kubeadm upgrade node`, далі `kubelet` і `kubectl` версії `1.36.{{patch}}`, потім перезапуск і `kubectl uncordon worker-1`."],
+]

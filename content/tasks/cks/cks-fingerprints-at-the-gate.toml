@@ -1,0 +1,168 @@
+id = "cks-fingerprints-at-the-gate"
+title = "Fingerprints at the gate"
+topics = ["cks/cluster-setup/verify-platform-binaries-before-deploying"]
+level = "medium"
+minutes = 7
+question = '''
+In `/opt/course/{{dir}}/bin` lie four programs for new nodes: `kube-apiserver`, `kube-controller-manager`, `kube-proxy` and `kubelet`. The list of their genuine SHA-512 checksums, from the page of the release, is `/opt/course/{{dir}}/release.txt`.
+
+1. Delete from `bin` every program whose checksum does not match. The genuine ones stay.
+2. The pod `{{app}}` in the namespace `{{ns}}` already works with a `kubelet` of its own, `/tools/kubelet`. Is it genuine? Write `genuine` or `forged` into `/opt/course/{{dir}}/pod.txt`.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}; mkdir -p $D/bin; cd $D/bin
+for f in kube-apiserver kube-controller-manager kube-proxy kubelet; do head -c 40000 /dev/urandom > $f; done
+{ echo "Kubernetes v1.36.4, linux/amd64, sha512"; echo; for f in kube-proxy kubelet kube-apiserver kube-controller-manager; do echo "$f"; echo "  $(sha512sum $f | cut -d' ' -f1)"; done; } > ../release.txt
+cp kubelet /tmp/{{dir}}-kubelet
+[ {{pod}} = genuine ] || printf 'x' | dd of=/tmp/{{dir}}-kubelet bs=1 seek=20000 conv=notrunc 2>/dev/null
+[ "$(sha512sum < /tmp/{{dir}}-kubelet)" != "$(sha512sum < kubelet)" ] || [ {{pod}} = genuine ] || printf 'y' | dd of=/tmp/{{dir}}-kubelet bs=1 seek=20000 conv=notrunc 2>/dev/null
+for f in {{bad}}; do printf 'zz' | dd of=$f bs=1 seek=100 conv=notrunc 2>/dev/null; echo >> $f; done
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create configmap tools --from-file=kubelet=/tmp/{{dir}}-kubelet
+rm /tmp/{{dir}}-kubelet
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sleep, infinity]
+    volumeMounts: [{name: tools, mountPath: /tools}]
+  volumes: [{name: tools, configMap: {name: tools}}]
+YAML
+kubectl -n {{ns}} wait --for=condition=Ready pod/{{app}} --timeout=120s
+chmod -R a+rwX $D
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# The checksum of each program is looked for in the list. Nobody can compare 128 characters by eye, grep can.
+cd /opt/course/{{dir}}/bin
+for f in *; do
+  sum=$(sha512sum $f | cut -d' ' -f1)
+  grep -A1 "^$f\$" ../release.txt | grep -q $sum && echo "$f: genuine" || { echo "$f: forged"; rm $f; }
+done
+
+# The program in the pod is measured where it lies. The image has a sha512sum of its own.
+sum=$(kubectl -n {{ns}} exec {{app}} -- sha512sum /tools/kubelet | cut -d' ' -f1)
+grep -A1 '^kubelet$' ../release.txt | grep -q $sum && echo genuine > ../pod.txt || echo forged > ../pod.txt
+cat ../pod.txt
+'''
+explanation = '''
+A checksum is the fingerprint of a file: change one bit and all of it is different. If it matches the published one, the file is exactly the one the project has released, no matter by which way it came.
+
+What counts is **where the list comes from**. If file and list lie on the same mirror, whoever forges the one forges the other as well. So the list is fetched from the page of the release itself, `https://dl.k8s.io`, and best checked by its signature.
+
+Size, date and the output of `--version` prove nothing: they are easy to imitate. And in a pod one does not check by the name of the image but by the file that is really there. If the image has no `sha512sum`, the file is copied out with `kubectl cp` or read from `/proc/<pid>/root` on the node.
+
+**At the exam:** the task is worth easy points as long as one does not compare by eye. Put both sums into one file, one below the other, and run `uniq` over it: one line left means they are equal.
+'''
+hints = [
+  "`sha512sum FILE` prints the checksum. `grep` finds it in the list, or does not.",
+  "A checksum may stand in the list, but below another name. Look at the name as well: `grep -A1 '^kubelet$' release.txt`.",
+  "In the pod: `kubectl -n {{ns}} exec {{app}} -- sha512sum /tools/kubelet`.",
+]
+
+[params]
+dir = { choice = ["border-post", "city-gate", "checkpoint"] }
+ns = { choice = ["harbor-watch", "patrol", "watchtower"] }
+app = { choice = ["guard", "sentry", "ranger"] }
+bad = { choice = ["kube-proxy kubelet", "kube-apiserver kube-proxy", "kube-controller-manager kubelet"] }
+pod = { choice = ["genuine", "forged"] }
+
+[[check]]
+name = "Only genuine programs are left"
+points = 4
+why = "In `bin` lie exactly the programs whose checksum stands in `release.txt` below their name."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}/bin
+for f in kube-apiserver kube-controller-manager kube-proxy kubelet; do
+  case " {{bad}} " in *" $f "*) [ -e $f ] && echo "$f is still there" ;; *) [ -e $f ] || echo "$f is missing" ;; esac
+done
+echo done
+'''
+equals = "done"
+
+[[check]]
+name = "The kubelet in the pod"
+points = 3
+why = "Compare the checksum of `/tools/kubelet` in the pod with the one in `release.txt`."
+kind = "script"
+run = '''
+tr -d ' \n' < /opt/course/{{dir}}/pod.txt
+'''
+equals = "{{pod}}"
+
+[[doc]]
+label = "Download Kubernetes: binaries and checksums"
+url = "https://kubernetes.io/releases/download/#binaries"
+
+[[doc]]
+label = "Verify Signed Kubernetes Artifacts"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/verify-signed-artifacts/"
+
+[translation.ru]
+title = "Отпечатки у ворот"
+question = '''
+В `/opt/course/{{dir}}/bin` лежат четыре программы для новых узлов: `kube-apiserver`, `kube-controller-manager`, `kube-proxy` и `kubelet`. Список их настоящих контрольных сумм SHA-512 со страницы релиза записан в `/opt/course/{{dir}}/release.txt`.
+
+1. Удалите из `bin` все программы, у которых сумма не совпадает. Настоящие остаются.
+2. Под `{{app}}` в пространстве имён `{{ns}}` уже работает со своим `kubelet`, `/tools/kubelet`. Настоящий ли он? Запишите `genuine` (настоящий) или `forged` (подделка) в `/opt/course/{{dir}}/pod.txt`.
+'''
+notes = [
+  "Сумму каждой программы ищем в списке. 128 знаков на глаз не сравнить, а grep справится.",
+  "Программу в поде измеряем там, где она лежит. В образе есть свой sha512sum.",
+]
+explanation = '''
+Контрольная сумма это отпечаток файла: стоит изменить один бит, и она вся другая. Если сумма совпала с опубликованной, это ровно тот файл, который выпустил проект, каким бы путём он ни пришёл.
+
+Важно, **откуда взят список**. Если файл и список лежат на одном зеркале, кто подделал одно, подделает и другое. Поэтому список берут со страницы самого релиза, `https://dl.k8s.io`, а лучше ещё и проверяют его подпись.
+
+Размер, дата и вывод `--version` ничего не доказывают: их легко подделать. И в поде смотрят не на имя образа, а на файл, который там действительно лежит. Если в образе нет `sha512sum`, файл копируют через `kubectl cp` или читают на узле из `/proc/<pid>/root`.
+
+**На экзамене:** это лёгкие баллы, если не сравнивать на глаз. Запишите обе суммы в один файл, одну под другой, и пропустите через `uniq`: осталась одна строка, значит они равны.
+'''
+hints = [
+  "`sha512sum ФАЙЛ` печатает сумму. `grep` найдёт её в списке или не найдёт.",
+  "Сумма может стоять в списке под другим именем. Смотрите и на имя: `grep -A1 '^kubelet$' release.txt`.",
+  "В поде: `kubectl -n {{ns}} exec {{app}} -- sha512sum /tools/kubelet`.",
+]
+checks = [
+  ["Остались только настоящие программы", "В `bin` лежат ровно те программы, чья сумма стоит в `release.txt` под их именем."],
+  ["Kubelet в поде", "Сравните сумму `/tools/kubelet` в поде с той, что в `release.txt`."],
+]
+
+[translation.uk]
+title = "Відбитки біля брами"
+question = '''
+У `/opt/course/{{dir}}/bin` лежать чотири програми для нових вузлів: `kube-apiserver`, `kube-controller-manager`, `kube-proxy` і `kubelet`. Перелік їхніх справжніх контрольних сум SHA-512 зі сторінки релізу записано в `/opt/course/{{dir}}/release.txt`.
+
+1. Видаліть із `bin` усі програми, у яких сума не збігається. Справжні лишаються.
+2. Под `{{app}}` у просторі імен `{{ns}}` уже працює зі своїм `kubelet`, `/tools/kubelet`. Чи справжній він? Запишіть `genuine` (справжній) або `forged` (підробка) у `/opt/course/{{dir}}/pod.txt`.
+'''
+notes = [
+  "Суму кожної програми шукаємо в переліку. 128 знаків на око не порівняти, а grep упорається.",
+  "Програму в поді вимірюємо там, де вона лежить. В образі є свій sha512sum.",
+]
+explanation = '''
+Контрольна сума це відбиток файлу: варто змінити один біт, і вона вся інша. Якщо сума збіглася з опублікованою, це саме той файл, який випустив проєкт, хоч яким шляхом він прийшов.
+
+Важливо, **звідки взято перелік**. Якщо файл і перелік лежать на одному дзеркалі, хто підробив одне, підробить і друге. Тому перелік беруть зі сторінки самого релізу, `https://dl.k8s.io`, а краще ще й перевіряють його підпис.
+
+Розмір, дата і вивід `--version` нічого не доводять: їх легко підробити. І в поді дивляться не на ім’я образу, а на файл, який там справді лежить. Якщо в образі немає `sha512sum`, файл копіюють через `kubectl cp` або читають на вузлі з `/proc/<pid>/root`.
+
+**На іспиті:** це легкі бали, якщо не порівнювати на око. Запишіть обидві суми в один файл, одну під одною, і пропустіть через `uniq`: лишився один рядок, отже вони рівні.
+'''
+hints = [
+  "`sha512sum ФАЙЛ` друкує суму. `grep` знайде її в переліку або не знайде.",
+  "Сума може стояти в переліку під іншим ім’ям. Дивіться й на ім’я: `grep -A1 '^kubelet$' release.txt`.",
+  "У поді: `kubectl -n {{ns}} exec {{app}} -- sha512sum /tools/kubelet`.",
+]
+checks = [
+  ["Лишилися тільки справжні програми", "У `bin` лежать саме ті програми, чия сума стоїть у `release.txt` під їхнім ім’ям."],
+  ["Kubelet у поді", "Порівняйте суму `/tools/kubelet` у поді з тією, що в `release.txt`."],
+]

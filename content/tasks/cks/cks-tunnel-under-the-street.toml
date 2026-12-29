@@ -1,0 +1,257 @@
+id = "cks-tunnel-under-the-street"
+title = "A tunnel under the street"
+topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption"]
+level = "hard"
+minutes = 10
+question = '''
+The network of the cluster is run by Cilium, in the namespace `cilium`. Between the nodes everything travels in plain text.
+
+1. **The tunnel:** switch on WireGuard. In the ConfigMap `cilium-config` the setting `enable-wireguard` has to be `"true"`.
+2. The agents of the DaemonSet `cilium` read their settings only at the start. See to it that all of them work with the new one.
+3. **Show your papers:** with the CiliumNetworkPolicy `{{app}}-mutual` in `{{ns}}` the pods `app: {{app}}` accept connections only from `app: {{client}}`, only on TCP port `8080`, and only after both sides have proved who they are (`authentication`, mode `required`).
+
+The lab has the kinds and settings of Cilium, but not Cilium itself. `kubectl explain ciliumnetworkpolicy.spec --recursive` helps.
+'''
+setup = '''
+set -e
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: ciliumnetworkpolicies.cilium.io}
+spec:
+  group: cilium.io
+  scope: Namespaced
+  names: {plural: ciliumnetworkpolicies, singular: ciliumnetworkpolicy, kind: CiliumNetworkPolicy, shortNames: [cnp]}
+  versions:
+  - name: v2
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            description: "Who may talk to the pods, and how."
+            properties:
+              endpointSelector: {type: object, description: "The pods this holds for.", properties: {matchLabels: {type: object, additionalProperties: {type: string} } } }
+              ingress:
+                type: array
+                description: "What may come in. Everything else is refused."
+                items:
+                  type: object
+                  properties:
+                    fromEndpoints: {type: array, description: "From these pods.", items: {type: object, properties: {matchLabels: {type: object, additionalProperties: {type: string} } } } }
+                    authentication: {type: object, description: "Whether both sides have to prove who they are.", required: [mode], properties: {mode: {type: string, enum: [disabled, required, test-always-fail]} } }
+                    toPorts: {type: array, items: {type: object, properties: {ports: {type: array, items: {type: object, required: [port], properties: {port: {type: string, description: "A number in quotes."}, protocol: {type: string, enum: [TCP, UDP, SCTP, ANY]} } } } } } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: cilium}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: cilium-config, namespace: cilium}
+data: {enable-ipv4: "true", enable-wireguard: "false", routing-mode: tunnel, tunnel-protocol: vxlan}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: cilium, namespace: cilium, labels: {k8s-app: cilium}}
+spec:
+  selector: {matchLabels: {k8s-app: cilium}}
+  template:
+    metadata: {labels: {k8s-app: cilium}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: cilium-agent
+        image: busybox:1.37
+        command: [sh, -c, "if grep -q true /config/enable-wireguard; then echo Encryption: Wireguard; else echo Encryption: Disabled; fi | tee /tmp/status; exec sleep infinity"]
+        volumeMounts: [{name: config, mountPath: /config}]
+      volumes: [{name: config, configMap: {name: cilium-config}}]
+YAML
+kubectl wait --for=condition=Established crd/ciliumnetworkpolicies.cilium.io --timeout=60s
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} create deployment {{client}} --image=busybox:1.37 -- sleep infinity
+kubectl -n cilium rollout status daemonset cilium --timeout=120s
+'''
+solution = '''
+# The values of a ConfigMap are text, so "true" needs its quotes.
+kubectl -n cilium patch configmap cilium-config -p '{"data": {"enable-wireguard": "true"}}'
+
+# A changed ConfigMap restarts nothing. The agents have to be started anew, and then they say what they do.
+kubectl -n cilium rollout restart daemonset cilium
+kubectl -n cilium rollout status daemonset cilium --timeout=120s
+kubectl -n cilium logs daemonset/cilium
+
+# Who, how and where stand together in one entry of `ingress`: all of it has to be true at once.
+kubectl apply -f - <<'YAML'
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{app}}-mutual
+  namespace: {{ns}}
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{app}}
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        app: {{client}}
+    authentication:
+      mode: required
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+YAML
+'''
+explanation = '''
+These are two different protections, and one does not replace the other.
+
+**WireGuard** encrypts everything that travels from node to node, without the pods noticing anything. It helps against somebody who listens on the wire. But it encrypts for everybody alike: a strange pod in the cluster gets the same tunnel.
+
+**Mutual authentication** answers the other question: who is talking to me? Each side proves by a certificate which workload it is, and only then are packets let through. In Cilium this proof does not encrypt anything by itself, so for both one needs both.
+
+With Istio it is one thing: the proxies prove who they are and encrypt in the same step (mTLS).
+
+In a CiliumNetworkPolicy what stands in **one** entry of `ingress` is connected with "and", separate entries with "or". If `authentication` slips into an entry of its own, connections without any proof are allowed again.
+
+**At the exam:** the documentation of Cilium may be open. Look for "Mutual Authentication" and copy the example. In a real cluster `cilium-dbg encrypt status` in an agent shows whether the tunnel works.
+'''
+hints = [
+  "`kubectl -n cilium edit configmap cilium-config`, and then `rollout restart` for the DaemonSet.",
+  "In the policy `endpointSelector` says for whom it holds, and `fromEndpoints` who may come.",
+  "`authentication` and `toPorts` stand in the same entry of `ingress` as `fromEndpoints`. The port is written in quotes.",
+]
+
+[params]
+ns = { choice = ["bank", "old-town", "mint"] }
+app = { choice = ["vault", "treasury", "ledger"] }
+client = { choice = ["teller", "courier", "auditor"] }
+
+[[check]]
+name = "WireGuard is switched on"
+points = 2
+why = "In the ConfigMap `cilium-config` stands `enable-wireguard: \"true\"`, and the other settings are still there."
+kind = "script"
+run = '''
+kubectl -n cilium get configmap cilium-config -o jsonpath='{.data.enable-wireguard} {.data.enable-ipv4} {.data.routing-mode}'
+'''
+equals = "true true tunnel"
+
+[[check]]
+name = "All agents work with it"
+points = 3
+why = "After the change the DaemonSet needs `kubectl -n cilium rollout restart daemonset cilium`."
+kind = "script"
+run = '''
+kubectl -n cilium rollout status daemonset cilium --timeout=60s >/dev/null
+for p in $(kubectl -n cilium get pods -l k8s-app=cilium --field-selector=status.phase=Running -o name); do kubectl -n cilium exec $p -- cat /tmp/status; done | sort -u
+'''
+equals = "Encryption: Wireguard"
+
+[[check]]
+name = "Only with papers"
+points = 4
+why = "One entry of `ingress` with `fromEndpoints`, `authentication.mode: required` and the port `8080`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get ciliumnetworkpolicy {{app}}-mutual -o json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)["spec"]
+print(s["endpointSelector"].get("matchLabels"))
+for i in s["ingress"]:
+    print([e.get("matchLabels") for e in i.get("fromEndpoints", [])], i.get("authentication"), [(p["port"], p.get("protocol")) for t in i.get("toPorts", []) for p in t["ports"]])'
+'''
+equals = "{'app': '{{app}}'}\n[{'app': '{{client}}'}] {'mode': 'required'} [('8080', 'TCP')]"
+
+[[doc]]
+label = "Cilium: WireGuard Transparent Encryption"
+url = "https://docs.cilium.io/en/stable/security/network/encryption-wireguard/"
+
+[[doc]]
+label = "Cilium: Mutual Authentication"
+url = "https://docs.cilium.io/en/stable/network/servicemesh/mutual-authentication/mutual-authentication/"
+
+[translation.ru]
+title = "Тоннель под улицей"
+question = '''
+Сетью кластера управляет Cilium в пространстве имён `cilium`. Между узлами всё идёт открытым текстом.
+
+1. **Тоннель:** включите WireGuard. В ConfigMap `cilium-config` настройка `enable-wireguard` должна быть `"true"`.
+2. Агенты DaemonSet `cilium` читают настройки только при запуске. Сделайте так, чтобы все они работали с новой.
+3. **Предъявите документы:** с CiliumNetworkPolicy `{{app}}-mutual` в `{{ns}}` поды `app: {{app}}` принимают соединения только от `app: {{client}}`, только на TCP-порт `8080` и только после того, как обе стороны доказали, кто они (`authentication`, режим `required`).
+
+В лаборатории есть типы и настройки Cilium, но самого Cilium нет. Поможет `kubectl explain ciliumnetworkpolicy.spec --recursive`.
+'''
+notes = [
+  "Значения в ConfigMap это текст, поэтому \"true\" пишут в кавычках.",
+  "Изменённый ConfigMap ничего не перезапускает. Агентов нужно запустить заново, и тогда они сами скажут, что делают.",
+  "Кто, как и куда стоят вместе в одной записи `ingress`: всё это должно выполняться сразу.",
+]
+explanation = '''
+Это две разные защиты, и одна не заменяет другую.
+
+**WireGuard** шифрует всё, что идёт с узла на узел, и поды этого не замечают. Это помогает против того, кто слушает провод. Но шифрует он для всех одинаково: чужой под в кластере получит такой же тоннель.
+
+**Взаимная аутентификация** отвечает на другой вопрос: кто со мной говорит? Каждая сторона доказывает сертификатом, какая она программа, и только после этого пакеты пропускают. Само по себе это доказательство в Cilium ничего не шифрует, поэтому для того и другого нужны обе настройки.
+
+В Istio это одно целое: прокси доказывают, кто они, и сразу же шифруют (mTLS).
+
+В CiliumNetworkPolicy всё, что стоит в **одной** записи `ingress`, связано через «и», а отдельные записи через «или». Если `authentication` окажется в своей записи, соединения без документов снова разрешены.
+
+**На экзамене:** документацию Cilium можно открыть. Найдите «Mutual Authentication» и скопируйте пример. В настоящем кластере работу тоннеля покажет `cilium-dbg encrypt status` внутри агента.
+'''
+hints = [
+  "`kubectl -n cilium edit configmap cilium-config`, а потом `rollout restart` для DaemonSet.",
+  "В политике `endpointSelector` говорит, для кого она, а `fromEndpoints`, кому можно прийти.",
+  "`authentication` и `toPorts` стоят в той же записи `ingress`, что и `fromEndpoints`. Порт пишут в кавычках.",
+]
+checks = [
+  ["WireGuard включён", "В ConfigMap `cilium-config` стоит `enable-wireguard: \"true\"`, а остальные настройки на месте."],
+  ["Все агенты работают с ним", "После изменения нужен `kubectl -n cilium rollout restart daemonset cilium`."],
+  ["Только с документами", "Одна запись `ingress` с `fromEndpoints`, `authentication.mode: required` и портом `8080`."],
+]
+
+[translation.uk]
+title = "Тунель під вулицею"
+question = '''
+Мережею кластера керує Cilium у просторі імен `cilium`. Між вузлами все йде відкритим текстом.
+
+1. **Тунель:** увімкніть WireGuard. У ConfigMap `cilium-config` налаштування `enable-wireguard` має бути `"true"`.
+2. Агенти DaemonSet `cilium` читають налаштування лише під час запуску. Зробіть так, щоб усі вони працювали з новим.
+3. **Пред’явіть документи:** з CiliumNetworkPolicy `{{app}}-mutual` у `{{ns}}` поди `app: {{app}}` приймають з’єднання лише від `app: {{client}}`, лише на TCP-порт `8080` і лише після того, як обидві сторони довели, хто вони (`authentication`, режим `required`).
+
+У лабораторії є типи й налаштування Cilium, але самого Cilium немає. Допоможе `kubectl explain ciliumnetworkpolicy.spec --recursive`.
+'''
+notes = [
+  "Значення в ConfigMap це текст, тому \"true\" пишуть у лапках.",
+  "Змінений ConfigMap нічого не перезапускає. Агентів треба запустити заново, і тоді вони самі скажуть, що роблять.",
+  "Хто, як і куди стоять разом в одному записі `ingress`: усе це має виконуватися одразу.",
+]
+explanation = '''
+Це два різні захисти, і один не замінює інший.
+
+**WireGuard** шифрує все, що йде з вузла на вузол, і поди цього не помічають. Це допомагає проти того, хто слухає дріт. Але шифрує він для всіх однаково: чужий под у кластері отримає такий самий тунель.
+
+**Взаємна автентифікація** відповідає на інше питання: хто зі мною говорить? Кожна сторона доводить сертифікатом, яка вона програма, і лише після цього пакети пропускають. Сам собою цей доказ у Cilium нічого не шифрує, тому для того й іншого потрібні обидва налаштування.
+
+В Istio це одне ціле: проксі доводять, хто вони, і одразу шифрують (mTLS).
+
+У CiliumNetworkPolicy все, що стоїть в **одному** записі `ingress`, пов’язано через «і», а окремі записи через «або». Якщо `authentication` опиниться у своєму записі, з’єднання без документів знову дозволені.
+
+**На іспиті:** документацію Cilium можна відкрити. Знайдіть «Mutual Authentication» і скопіюйте приклад. У справжньому кластері роботу тунелю покаже `cilium-dbg encrypt status` усередині агента.
+'''
+hints = [
+  "`kubectl -n cilium edit configmap cilium-config`, а потім `rollout restart` для DaemonSet.",
+  "У політиці `endpointSelector` каже, для кого вона, а `fromEndpoints`, кому можна прийти.",
+  "`authentication` і `toPorts` стоять у тому самому записі `ingress`, що й `fromEndpoints`. Порт пишуть у лапках.",
+]
+checks = [
+  ["WireGuard увімкнено", "У ConfigMap `cilium-config` стоїть `enable-wireguard: \"true\"`, а решта налаштувань на місці."],
+  ["Усі агенти працюють із ним", "Після зміни потрібен `kubectl -n cilium rollout restart daemonset cilium`."],
+  ["Лише з документами", "Один запис `ingress` з `fromEndpoints`, `authentication.mode: required` і портом `8080`."],
+]
