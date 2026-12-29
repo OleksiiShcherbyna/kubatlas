@@ -15,8 +15,6 @@ use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, TIGHT};
 use crate::view::{View, explained, one_line, press, ring, round, small, strong, text};
 use crate::words;
 
-const DAY: u64 = 24 * 60 * 60;
-
 /// Why these tasks were put together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leg {
@@ -121,7 +119,7 @@ impl App {
 
     /// How it stands with the day of the exam.
     pub fn plan(&self, exam: &Exam) -> Plan {
-        let today = self.now / DAY;
+        let today = date::today(self.now);
         let days = match self.progress.settings.days.get(&exam.id) {
             Some(day) if *day == today => return Plan::Now,
             Some(day) if *day > today => day - today,
@@ -130,7 +128,7 @@ impl App {
         let tasks: BTreeSet<&str> = self.library.of(&exam.id).map(|t| t.id.as_str()).collect();
         let done = |id: &&&str| {
             let record = self.progress.tasks.get(**id);
-            record.is_some_and(|r| r.solved > 0 && r.solved / DAY == today)
+            record.is_some_and(|r| r.solved > 0 && date::today(r.solved) == today)
         };
         let done = tasks.iter().filter(done).count();
         let open = self.library.of(&exam.id).filter(|t| !self.sits(t)).count();
@@ -336,7 +334,7 @@ impl App {
     /// The first day of the month that is looked at in the calendar.
     pub fn first_month(&self) -> (i32, u32) {
         let day = self.progress.settings.days.get(&self.exam);
-        let today = self.now / DAY;
+        let today = date::today(self.now);
         let day = day.copied().filter(|d| *d >= today).unwrap_or(today);
         let (year, month, _) = date::date_of(day as i64);
         (year, month)
@@ -346,7 +344,7 @@ impl App {
     pub fn calendar_card(&self, (year, month): (i32, u32)) -> View<'_> {
         const CELL: f32 = 40.0;
         let (c, w) = (self.colors(), self.words());
-        let today = (self.now / DAY) as i64;
+        let today = date::today(self.now) as i64;
         let chosen = self.progress.settings.days.get(&self.exam);
         let chosen = chosen.map(|d| *d as i64);
         let first = date::day_of(year, month, 1);
@@ -454,7 +452,7 @@ mod tests {
         let mut app = fresh();
         let exam = app.current_exam().unwrap().clone();
         assert_eq!(app.plan(&exam), Plan::Open);
-        let today = app.now / DAY;
+        let today = date::today(app.now);
         drop(app.update(Message::ExamDay(Some(today + 22))));
         let Plan::Sail { days, left, of } = app.plan(&exam) else {
             panic!("{:?}", app.plan(&exam));

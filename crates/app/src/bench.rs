@@ -262,7 +262,9 @@ impl App {
         if !work.task.docs.is_empty() {
             // Only the exams with practical tasks let one read the documentation.
             let own = self.current_exam().is_some_and(|e| e.own);
-            let label = if own || work.task.kind() == Kind::Question {
+            let label = if own {
+                w.papers
+            } else if work.task.kind() == Kind::Question {
                 w.read_more
             } else {
                 w.docs

@@ -223,7 +223,11 @@ impl Progress {
     /// Whether there is anything in it besides the settings.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.tasks.is_empty() && self.exams.is_empty() && self.drills.is_empty()
+        self.tasks.is_empty()
+            && self.exams.is_empty()
+            && self.drills.is_empty()
+            && self.read.is_empty()
+            && self.lessons.is_empty()
     }
 
     /// Adds what was done on another computer. Nothing is lost on either side, and the same file
@@ -286,16 +290,16 @@ impl Progress {
         record.swift |= swift;
     }
 
-    /// Takes down that something was done on this day.
-    pub fn seen_on(&mut self, now: u64) {
-        self.days.insert(now / DAY);
+    /// Takes down that something was done on this day. The time is that of the place, not of Greenwich.
+    pub fn seen_on(&mut self, here: u64) {
+        self.days.insert(here / DAY);
     }
 
     /// Earlier versions did not write the days down. What is known of them is filled in.
-    pub fn tidy_days(&mut self) {
+    pub fn tidy_days(&mut self, day: impl Fn(u64) -> u64) {
         let tasks = self.tasks.values().filter(|t| t.tries > 0).map(|t| t.last);
         let exams = self.exams.iter().map(|e| e.finished);
-        let days: Vec<u64> = tasks.chain(exams).map(|at| at / DAY).collect();
+        let days: Vec<u64> = tasks.chain(exams).map(day).collect();
         self.days.extend(days);
     }
 

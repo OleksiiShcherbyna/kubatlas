@@ -2,6 +2,7 @@
 
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::{Error, Result};
@@ -31,13 +32,37 @@ impl Output {
     }
 }
 
-fn drain(mut from: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        // What came before an error is still worth showing.
-        let _ = from.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
+/// What a program says, collected on a thread of its own.
+struct Drain {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Drain {
+    fn of(mut from: impl Read + Send + 'static) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&bytes);
+        let thread = std::thread::spawn(move || {
+            let mut part = vec![0; 16 * 1024];
+            // What came before an error is still worth showing.
+            while let Ok(n @ 1..) = from.read(&mut part) {
+                let mut all = into.lock().unwrap_or_else(|e| e.into_inner());
+                all.extend_from_slice(&part[..n]);
+            }
+        });
+        Self { bytes, thread }
+    }
+
+    /// The program has ended. Something it left running may still hold the pipe, and for that
+    /// nobody waits.
+    fn text(self) -> String {
+        let start = Instant::now();
+        while !self.thread.is_finished() && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let all = self.bytes.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&all).into_owned()
+    }
 }
 
 fn wait(child: &mut Child, timeout: Duration) -> Result<i32> {
@@ -87,8 +112,8 @@ pub(crate) fn run_with(
         command.creation_flags(0x0800_0000);
     }
     let mut child = command.spawn()?;
-    let stdout = child.stdout.take().map(drain);
-    let stderr = child.stderr.take().map(drain);
+    let stdout = child.stdout.take().map(Drain::of);
+    let stderr = child.stderr.take().map(Drain::of);
     if let Some(mut stdin) = child.stdin.take() {
         // On a thread of its own: a program that writes before it reads would block both.
         std::thread::spawn(move || {
@@ -97,9 +122,7 @@ pub(crate) fn run_with(
         });
     }
     let code = wait(&mut child, timeout)?;
-    let text = |t: Option<std::thread::JoinHandle<String>>| {
-        t.and_then(|t| t.join().ok()).unwrap_or_default()
-    };
+    let text = |t: Option<Drain>| t.map(Drain::text).unwrap_or_default();
     Ok(Output {
         code,
         stdout: text(stdout),
@@ -130,6 +153,20 @@ mod tests {
         let out = run("sleep", &["30"], "", Duration::from_millis(100));
         assert!(matches!(out, Err(Error::Timeout(_))));
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn what_a_program_leaves_running_holds_up_nobody() {
+        let start = Instant::now();
+        let out = run(
+            "sh",
+            &["-c", "echo done; sleep 30 &"],
+            "",
+            Duration::from_secs(9),
+        )
+        .unwrap();
+        assert_eq!(out.stdout, "done\n");
+        assert!(start.elapsed() < Duration::from_secs(8));
     }
 
     #[test]

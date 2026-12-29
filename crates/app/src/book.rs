@@ -11,7 +11,7 @@ use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
 use crate::view::{
-    MARGIN, View, code_line, dot, explained, loud, press, press_with, round, rule, scrolling,
+    MARGIN, View, code_line, dot, explained, link, loud, press, press_with, round, rule, scrolling,
     small, strong, text,
 };
 
@@ -134,7 +134,8 @@ impl App {
                 };
                 if let Some(lesson) = self.lessons.get(here) {
                     self.progress.read.insert(lesson.id.clone());
-                    self.progress.seen_on(crate::app::seconds());
+                    self.progress
+                        .seen_on(crate::date::here(crate::app::seconds()));
                     self.save();
                 }
                 if self.page == Page::Task {
@@ -238,7 +239,12 @@ impl App {
             return space().into();
         };
         let first = self.lessons_here().next().map(|(i, _)| i) == Some(open.which);
-        let why = first.then(|| text(w.lessons_why).size(BODY).color(c.soft));
+        let about = if lesson.exam == "docker" {
+            w.lessons_docker
+        } else {
+            w.lessons_why
+        };
+        let why = first.then(|| text(about).size(BODY).color(c.soft));
         let title = column![loud(lesson.title(self.language), TITLE)]
             .push(why)
             .spacing(NEAR);
@@ -248,6 +254,7 @@ impl App {
         let mut content = column![
             title,
             self.lesson_parts(open, false),
+            self.papers(lesson),
             press_with(c, Look::Primary, Icon::Check, name, done)
         ]
         .spacing(WIDE);
@@ -283,6 +290,16 @@ impl App {
             .width(Fill)
             .height(Fill)
             .into()
+    }
+
+    /// Where the makers of the thing explain it themselves.
+    fn papers<'a>(&'a self, lesson: &'a Lesson) -> View<'a> {
+        let c = self.colors();
+        let mut list = column![small(self.words().papers, c.soft)].spacing(2);
+        for doc in &lesson.docs {
+            list = list.push(link(c, &doc.label, Message::Link(doc.url.clone())));
+        }
+        list.into()
     }
 
     fn has_practice(&self, lesson: &Lesson) -> bool {
@@ -322,6 +339,7 @@ impl App {
         let content = column![]
             .push(names)
             .push(self.lesson_parts(open, there))
+            .push(self.lessons.get(open.which).map(|l| self.papers(l)))
             .push(press(c, Look::Plain, name, done))
             .spacing(WIDE);
         scrolling(c, content)
@@ -403,8 +421,17 @@ impl App {
             }
             if !part.command.is_empty() {
                 let mut lines = column![];
+                let mut goes_on = false;
                 for line in &part.command {
-                    let sign = text("$").size(14.0).line_height(1.6).font(theme::CODE);
+                    // What belongs to the command above has no sign of its own.
+                    let said: String = line.iter().map(|(_, word)| word.as_str()).collect();
+                    let sign = if goes_on || said.starts_with(' ') {
+                        " "
+                    } else {
+                        "$"
+                    };
+                    goes_on = said.trim_end().ends_with('\\');
+                    let sign = text(sign).size(14.0).line_height(1.6).font(theme::CODE);
                     lines = lines.push(row![sign.color(c.good), code_line(c, line)].spacing(NEAR));
                 }
                 let lines = row![lines.width(Fill)]
@@ -427,7 +454,9 @@ impl App {
             let sheet = container(sheet)
                 .width(Fill)
                 .style(theme::field(c.code.back, theme::RADIUS));
-            block = block.push(sheet);
+            // Some parts only say something.
+            let shows = !part.code.is_empty() || !part.command.is_empty();
+            block = block.push(shows.then_some(sheet));
             list = list.push(smooth::rise(c.ground, open.which as u64, block));
         }
         list.into()

@@ -219,6 +219,7 @@ fn out_of_reach(err: &str) -> bool {
     [
         "connection refused",
         "Unable to connect to the server",
+        "The connection to the server",
         "i/o timeout",
         "TLS handshake timeout",
         "ServiceUnavailable",

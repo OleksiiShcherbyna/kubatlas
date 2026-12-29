@@ -25,6 +25,7 @@ words! {
     lessons: "Lessons", "Уроки", "Уроки";
     lesson: "Lesson", "Урок", "Урок";
     lessons_why: "From the first line of code on. Every example is a whole program: type it, change it, see what it prints.", "Від першого рядка коду. Кожен приклад це ціла програма: наберіть її, змініть і подивіться, що вона друкує.", "С первой строки кода. Каждый пример это целая программа: наберите её, измените и посмотрите, что она печатает.";
+    lessons_docker: "From the first container to work in production. Type every command yourself, change it, see what happens.", "Від першого контейнера до справжньої роботи. Набирайте кожну команду самі, змінюйте її й дивіться, що станеться.", "От первого контейнера до настоящей работы. Набирайте каждую команду сами, меняйте её и смотрите, что будет.";
     lesson_new: "How is this written?", "Як це пишуть?", "Как это пишут?";
     lesson_look: "The syntax this task needs, on another example:", "Синтаксис для цього завдання, на іншому прикладі:", "Синтаксис для этого задания, на другом примере:";
     lesson_prints: "prints", "друкує", "печатает";
@@ -226,6 +227,7 @@ words! {
     no_extra: "{it} could not be fetched. Is the internet there? Press Start again.", "Не вдалося завантажити {it}. Чи є інтернет? Натисніть «Почати» ще раз.", "Не удалось скачать {it}. Есть ли интернет? Нажмите «Начать» ещё раз.";
     needs_extra: "The first task of this kind fetches {it} into the machine of the cluster. That takes a minute or two and needs the internet, once.", "Перше завдання такого виду завантажує {it} у машину кластера. Це займе хвилину чи дві й потребує інтернету, один раз.", "Первое задание такого вида скачивает {it} в машину кластера. Это займёт минуту или две и потребует интернета, один раз.";
     next: "Next question", "Наступне питання", "Следующий вопрос";
+    papers: "Official documentation", "Офіційна документація", "Официальная документация";
     read_more: "Read more", "Докладніше", "Подробнее";
     choose: "Correct answers to find", "Правильних відповідей", "Верных ответов";
     right_answer: "Correct answer", "Правильна відповідь", "Правильный ответ";

@@ -144,7 +144,7 @@ impl App {
             let hue = tone(record.passed);
             let words = if record.passed { w.passed } else { w.failed };
             let took = clock_face(Duration::from_secs(record.took));
-            let (_, month, day) = date::date_of((record.finished / 86_400) as i64);
+            let (_, month, day) = date::date_of(date::today(record.finished) as i64);
             // Against the one before.
             let before = i.checked_sub(1).map(|i| records[i].percent);
             let change = before.map(|b| i64::from(record.percent) - i64::from(b));

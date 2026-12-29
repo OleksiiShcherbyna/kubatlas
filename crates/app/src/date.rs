@@ -30,6 +30,26 @@ pub fn date_of(day: i64) -> (i32, u32, u32) {
     (year as i32, month as u32, date as u32)
 }
 
+/// The same moment as a clock on the wall here shows it: a day begins at midnight of whoever
+/// learns, not at that of Greenwich.
+pub fn here(at: u64) -> u64 {
+    if cfg!(test) {
+        return at;
+    }
+    let moment = i64::try_from(at)
+        .ok()
+        .and_then(|at| chrono::DateTime::from_timestamp(at, 0));
+    let ahead = moment.map_or(0, |m| {
+        i64::from(m.with_timezone(&chrono::Local).offset().local_minus_utc())
+    });
+    at.saturating_add_signed(ahead)
+}
+
+/// The day of this moment, counted since 1970.
+pub fn today(at: u64) -> u64 {
+    here(at) / 86_400
+}
+
 /// From 0 for Monday to 6 for Sunday.
 pub fn weekday(day: i64) -> usize {
     (day + 3).rem_euclid(7) as usize

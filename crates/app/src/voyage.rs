@@ -260,7 +260,7 @@ impl App {
                 self.progress.solved_so(id, how.clean, how.swift);
             }
         }
-        self.progress.seen_on(now);
+        self.progress.seen_on(crate::date::here(now));
         self.gained(before, now);
     }
 
@@ -487,7 +487,7 @@ impl App {
         let miles = (self.miles() as f32 * self.counted()).round();
         let badge = self.badge(c, false);
         let count = format!("{miles} {}", words::POINTS);
-        let row_of_days = self.progress.row_of_days(self.now);
+        let row_of_days = self.progress.row_of_days(crate::date::here(self.now));
         let names = column![
             row![
                 loud(self.ladder().name(self.language, here), crate::theme::TITLE).width(Fill),

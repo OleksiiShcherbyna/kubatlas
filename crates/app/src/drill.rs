@@ -217,7 +217,7 @@ impl App {
     /// All were right once: a round is over, and without a clock it goes on from the beginning.
     fn end_drill(&mut self) {
         let now = self.now;
-        self.progress.seen_on(now);
+        self.progress.seen_on(crate::date::here(now));
         let mode = self.run.as_ref().map(|r| r.mode.clone());
         if mode != Some(Mode::Round) {
             let more = self.draw_drills(&mode.unwrap_or_default());

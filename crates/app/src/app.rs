@@ -29,6 +29,8 @@ use crate::words::{self, Words};
 
 /// How long a check waits for pods that are still starting.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// The same at the end of an exam, where many tasks are looked at.
+const LAST_MINUTE: Duration = Duration::from_secs(8);
 
 /// Where Multipass can be had.
 pub const MULTIPASS: &str = "https://canonical.com/multipass/install";
@@ -346,6 +348,16 @@ impl Work {
         }
     }
 
+    /// It is prepared, or is being prepared, and not solved yet.
+    fn in_the_cluster(&self) -> bool {
+        self.task.kind() == Kind::Task
+            && match self.stage {
+                Stage::Fresh => false,
+                Stage::Working => self.took.is_none(),
+                Stage::Preparing | Stage::Checking => true,
+            }
+    }
+
     pub fn right_answers(&self) -> BTreeSet<usize> {
         let right = self.task.choices.iter().enumerate();
         right.filter(|(_, c)| c.correct).map(|(i, _)| i).collect()
@@ -471,6 +483,10 @@ pub struct App {
     pub copied: Option<(String, u64)>,
     /// Multipass is being installed; as soon as it is there the lab is made.
     pub installing: bool,
+    /// The cluster did not come up just now.
+    tired: bool,
+    /// The task that stands in the cluster while another one is looked at.
+    aside: Option<Work>,
     /// From a page that is just coming to one that is there.
     pub arrival: Animation<bool>,
     /// From where it comes, in points.
@@ -810,7 +826,8 @@ pub fn seconds() -> u64 {
 }
 
 fn percent(points: Points) -> u32 {
-    (points.share() * 100.0).floor() as u32
+    // In whole numbers: 0.29 * 100 is a little less than 29.
+    points.earned * 100 / points.total.max(1)
 }
 
 impl App {
@@ -843,7 +860,7 @@ impl App {
                 crate::smooth::keep_still(progress.settings.calm);
                 app.progress = progress;
                 // What was done before there was a logbook counts too.
-                app.progress.tidy_days();
+                app.progress.tidy_days(crate::date::today);
                 app.stamp(seconds());
                 // Who has worked with it before knows it.
                 let new = !app.progress.settings.welcomed && app.progress.tasks.is_empty();
@@ -908,6 +925,8 @@ impl App {
             books: false,
             copied: None,
             installing: false,
+            tired: false,
+            aside: None,
             arrival: Animation::new(false)
                 .quick()
                 .easing(animation::Easing::EaseOutCubic)
@@ -1058,6 +1077,10 @@ impl App {
     }
 
     fn go(&mut self, page: Page) {
+        // A window that was open over night shows the new day.
+        if !self.sitting_now() {
+            self.now = seconds();
+        }
         if self.page != page {
             let way = sideways(page.place().cmp(&self.page.place()));
             self.page = page;
@@ -1215,7 +1238,7 @@ impl App {
             }
             Message::CarriedIn(Ok(Some(read))) => {
                 self.progress.join(*read);
-                self.progress.tidy_days();
+                self.progress.tidy_days(crate::date::today);
                 self.stamp(seconds());
                 self.save();
                 self.carried = Some(w.carry_added);
@@ -1437,7 +1460,18 @@ impl App {
             }
             Message::Open(id) => {
                 if let Some(task) = self.library.get(&id) {
-                    self.work = Some(Work::new(task, &Seed::fresh(), self.language));
+                    // What stands in the cluster waits there: its names must stay as they are.
+                    let left = self.work.take();
+                    if let Some(work) = left.filter(Work::in_the_cluster) {
+                        self.aside = Some(work);
+                    }
+                    self.work = match self.aside.take() {
+                        Some(work) if work.task.id == id => Some(work),
+                        other => {
+                            self.aside = other;
+                            Some(Work::new(task, &Seed::fresh(), self.language))
+                        }
+                    };
                     self.lesson_for_work();
                     self.go(Page::Task);
                 }
@@ -1722,6 +1756,7 @@ impl App {
                 self.progress.seals.clear();
                 self.progress.drills.clear();
                 self.progress.read.clear();
+                self.progress.lessons.clear();
                 self.progress.best_round.clear();
                 self.course = None;
                 self.asked.clear();
@@ -1800,7 +1835,18 @@ impl App {
         let w = self.words();
         match message {
             Message::LabFound(state) => {
+                // The machine is on, but what is in it did not come up just now. Beginning again
+                // by itself would never end: whoever learns decides, with the button to start it.
+                let tired = std::mem::take(&mut self.tired);
+                let state = match state {
+                    LabState::Running if tired => LabState::Stopped,
+                    state => state,
+                };
                 self.lab_state = state;
+                if matches!(state, LabState::Absent | LabState::Stopped) {
+                    // Switched off or deleted from outside: nothing is prepared any more.
+                    self.forget_the_cluster();
+                }
                 if self.leave == Leave::Stopping {
                     if state != LabState::Running {
                         self.end_film();
@@ -1859,6 +1905,7 @@ impl App {
             }
             Message::LabReady(Err(e)) => {
                 self.notice = Some(e);
+                self.tired = true;
                 self.then = None;
                 return self.update_lab(Message::LabLook);
             }
@@ -1886,6 +1933,7 @@ impl App {
             work.stage = Stage::Fresh;
             work.began = None;
         }
+        self.aside = None;
     }
 
     /// Whether the lab has to be made or switched on first. Then that is done, and what was asked
@@ -1957,10 +2005,28 @@ impl App {
         {
             return first;
         }
+        // Somebody looks at another task meanwhile. What comes is for the one that was left.
+        if let Message::Prepared(id, _)
+        | Message::Before(id, _)
+        | Message::Looked(id, _)
+        | Message::Checked(id, _) = &message
+            && self.work.as_ref().is_none_or(|w| w.task.id != *id)
+            && self.aside.as_ref().is_some_and(|w| w.task.id == *id)
+        {
+            std::mem::swap(&mut self.work, &mut self.aside);
+            let done = self.update_task(message);
+            std::mem::swap(&mut self.work, &mut self.aside);
+            return done;
+        }
         let lab = Arc::clone(&self.lab);
         match &message {
             Message::Start | Message::Check if self.busy => return Task::none(),
-            Message::Start | Message::Check => self.busy = true,
+            Message::Start => {
+                self.busy = true;
+                // The cluster is made clean for this one.
+                self.aside = None;
+            }
+            Message::Check => self.busy = true,
             Message::Prepared(id, _) | Message::Checked(id, _) => {
                 self.busy = false;
                 if self.work.as_ref().is_none_or(|w| w.task.id != *id) {
@@ -2032,7 +2098,10 @@ impl App {
                     return look_for_lab();
                 }
             }
-            Message::Before(id, report) if work.task.id == id && !report.unsure() => {
+            // Who was quicker than the second look is not told that it was right from the start.
+            Message::Before(id, report)
+                if work.task.id == id && !report.unsure() && !report.passed() =>
+            {
                 work.before = Some(report);
             }
             Message::Check => {
@@ -2142,15 +2211,24 @@ impl App {
                 sitting.phase = Phase::Grading;
                 sitting.stop.store(true, Order::Relaxed);
                 let looked_at = |w: &Work| w.task.kind() == Kind::Task && w.ready == Ready::Yes;
-                let tasks: Vec<Option<Exercise>> = sitting
+                let tasks: Vec<Option<(Exercise, Option<Report>)>> = sitting
                     .works
                     .iter()
-                    .map(|w| looked_at(w).then(|| w.task.clone()))
+                    .map(|w| looked_at(w).then(|| (w.task.clone(), w.before.clone())))
                     .collect();
                 return on_thread(move |tell| {
                     let reports = side_by_side(tasks.len(), |i| {
-                        let task = tasks.get(i)?.as_ref()?;
-                        Some(grade(&lab, task, Duration::ZERO))
+                        let (task, before) = tasks.get(i)?.as_ref()?;
+                        let first = grade(&lab, task, Duration::ZERO);
+                        // What was made in the last minute may still be starting.
+                        let wait = first
+                            .as_ref()
+                            .is_ok_and(|now| !now.passed() && before.as_ref() != Some(now));
+                        Some(if wait {
+                            grade(&lab, task, LAST_MINUTE)
+                        } else {
+                            first
+                        })
                     });
                     let reports: Result<Vec<_>, _> =
                         reports.into_iter().map(Option::transpose).collect();
@@ -2267,6 +2345,7 @@ impl App {
         self.end_film();
         // An exam starts in a cluster of its own; an open task is over.
         self.work = None;
+        self.aside = None;
         self.go(Page::Exam);
         let lab = Arc::clone(&self.lab);
         on_thread(move |tell| {
@@ -2332,7 +2411,7 @@ impl App {
             self.open_terminal();
         }
         // The tasks of an exam do not count as practised, neither solved nor to be repeated.
-        self.progress.seen_on(now);
+        self.progress.seen_on(crate::date::here(now));
         self.gained(before, now);
         self.save();
         self.arrive(BELOW);
@@ -2497,6 +2576,59 @@ mod tests {
 
     fn app() -> App {
         App::with(Library::built_in().unwrap())
+    }
+
+    #[test]
+    fn a_task_waits_while_another_one_is_looked_at() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        let other = "cka-three-sockets-in-the-wall";
+        let send = |app: &mut App, m| drop(app.update(m));
+        send(&mut app, Message::Open(SHOP.into()));
+        let setup = app.work.as_ref().unwrap().task.setup.clone();
+        send(&mut app, Message::Start);
+        // While the cluster is being prepared somebody looks elsewhere and comes back.
+        send(&mut app, Message::Open(other.into()));
+        send(&mut app, Message::Prepared(SHOP.into(), Ok(())));
+        assert_eq!(app.work.as_ref().unwrap().task.id, other);
+        assert!(!app.busy);
+        send(&mut app, Message::Open(SHOP.into()));
+        let work = app.work.as_ref().unwrap();
+        assert_eq!((work.stage, &work.task.setup), (Stage::Working, &setup));
+        assert!(app.aside.is_none());
+        // Without the cluster there is nothing to come back to.
+        send(&mut app, Message::Open(other.into()));
+        send(&mut app, Message::LabStop);
+        send(&mut app, Message::Open(SHOP.into()));
+        assert_eq!(app.work.as_ref().unwrap().stage, Stage::Fresh);
+    }
+
+    #[test]
+    fn a_lab_that_does_not_come_up_is_not_started_for_ever() {
+        let mut app = app();
+        drop(app.update(Message::LabFound(LabState::Running)));
+        assert!(matches!(app.lab_state, LabState::Busy(_)));
+        drop(app.update(Message::LabReady(Err("broken".into()))));
+        drop(app.update(Message::LabFound(LabState::Running)));
+        assert_eq!(app.lab_state, LabState::Stopped);
+        // Whoever presses the button tries once more.
+        drop(app.update(Message::LabUp));
+        assert!(matches!(app.lab_state, LabState::Busy(_)));
+    }
+
+    #[test]
+    fn percent_are_counted_in_whole_numbers() {
+        for earned in 0..=100 {
+            assert_eq!(percent(Points { earned, total: 100 }), earned);
+        }
+        assert_eq!(
+            percent(Points {
+                earned: 2,
+                total: 3
+            }),
+            66
+        );
+        assert_eq!(percent(Points::default()), 0);
     }
 
     fn send(app: &mut App, message: Message) {
@@ -2754,7 +2886,7 @@ mod tests {
         assert_eq!(app.work.as_ref().unwrap().stage, Stage::Preparing);
         // Nothing starts behind the back of who went elsewhere meanwhile.
         app.busy = false;
-        app.lab_state = LabState::Stopped;
+        send(&mut app, Message::LabFound(LabState::Stopped));
         send(&mut app, Message::Open(SHOP.into()));
         send(&mut app, Message::Start);
         send(&mut app, Message::Go(Page::Progress));
