@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Learn Kubernetes for the exam by repairing a real cluster on your own computer.</b><br>
-  CKA · CKAD · CKS · KCNA · KCSA
+  CKA · CKAD · CKS · KCNA · KCSA · and Docker
 </p>
 
 <p align="center">
@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/plates/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
+  <img src="docs/charts/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
 </p>
 
 <p align="center">
-  <b>101 practical tasks</b> on a live cluster · <b>143 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>105 practical tasks</b> on a live cluster · <b>179 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -52,9 +52,25 @@ f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/kubatlas/releases/late
 
 It fetches the program and everything its cluster needs, about 1 GB. After that no internet is needed. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
 
+No `curl`? A fresh Ubuntu may lack it: `sudo apt install curl`.
+
 **Nothing else to prepare.** The cluster runs in [Multipass](https://canonical.com/multipass), a free program from Canonical. If you do not have it, Kubatlas downloads its installer, checks it and opens it when you start your first task. Your system asks for the password once, and the rest happens by itself.
 
-**Your computer** needs 3 GB of free memory and up to 15 GB of disk space. On Windows Home, Multipass also needs [VirtualBox](https://www.virtualbox.org), because that edition has no Hyper-V.
+**Your computer** needs 3 GB of free memory and up to 15 GB of disk space. The questions work without any of that.
+
+<details>
+<summary><b>On a computer that has just been set up</b></summary>
+<br>
+
+| | Runs on | What may still come up |
+|---|---|---|
+| macOS | Apple silicon. No Intel Macs. | The installer of Multipass asks for your password. |
+| Windows | Windows 10 and 11, 64 bit | Multipass uses Hyper-V, which may have to be switched on, with a restart. Windows Home has no Hyper-V: install [VirtualBox](https://www.virtualbox.org) first. The program is not signed by a paid certificate, so Smart App Control, where it is on, can refuse it. |
+| Linux | x86_64: Ubuntu 22.04, Debian 12, Fedora and newer | Multipass comes as a snap. Ubuntu has that on board, elsewhere [install snapd](https://snapcraft.io/docs/installing-snapd) first. |
+
+Virtualization must be switched on in the firmware, as it is on nearly every computer. A virtual machine is no good place for the cluster: it would be one inside another.
+
+</details>
 
 ## Three steps
 
@@ -63,14 +79,14 @@ It fetches the program and everything its cluster needs, about 1 GB. After that 
 | Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
 <p align="center">
-  <img src="docs/plates/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/charts/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
 </p>
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
 
 Names and numbers change with every attempt, so you learn the idea and not the answer.
 
-Drag the line between task and terminal, or give the terminal the whole window. Everything goes from the keyboard too: with `Cmd` on a Mac and `Ctrl+Shift` elsewhere, `K` starts and checks, `I` gives a hint, `N` opens the next task and `E` widens the terminal.
+Drag the line between task and terminal, or give the terminal the whole window. Everything goes from the keyboard too: with `Cmd` on a Mac and `Ctrl+Shift` elsewhere, `K` starts and checks, `I` gives a hint, `N` opens the next task and `E` widens the terminal. In the list the arrow keys choose a task and Enter opens it.
 
 ## A course up to the day of the exam
 
@@ -78,8 +94,8 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/plates/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
-<td width="50%"><img src="docs/plates/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
+<td width="50%"><img src="docs/charts/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
+<td width="50%"><img src="docs/charts/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
@@ -94,11 +110,11 @@ An atlas is a book of charts, and here each exam has one, with a coast of its ow
 Every solved task brings miles, a mile for each minute it is worth. Miles carry you from deckhand to admiral. What you do especially well earns a stamp in your logbook: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/plates/solved.png" width="940" alt="A solved task: a new rank and a new stamp in the logbook">
+  <img src="docs/charts/solved.png" width="940" alt="A solved task: a new rank and a new stamp in the logbook">
 </p>
 
 <p align="center">
-  <img src="docs/plates/progress.png" width="940" alt="The logbook with rank, miles and stamps, and the charts of all exams">
+  <img src="docs/charts/progress.png" width="940" alt="The logbook with rank, miles and stamps, and the charts of all exams">
 </p>
 
 ## The practice exam is an exam
@@ -107,12 +123,12 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 <table>
 <tr>
-<td width="50%"><img src="docs/plates/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
-<td width="50%"><img src="docs/plates/score.png" alt="The score of a practice exam"></td>
+<td width="50%"><img src="docs/charts/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
+<td width="50%"><img src="docs/charts/score.png" alt="The score of a practice exam"></td>
 </tr>
 <tr>
 <td valign="top"><b>During the exam</b><br>Time, numbers, a flag for later. Nothing else.</td>
-<td valign="top"><b>Afterwards</b><br>By topic and by task: your time, what was missing, and the solution beside it.</td>
+<td valign="top"><b>Afterwards</b><br>By topic and by task: your time, what was missing, and the solution beside it. Under Progress you see one exam after another, and which topics eat your time.</td>
 </tr>
 </table>
 
@@ -120,8 +136,8 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 <table>
 <tr>
-<td width="50%"><img src="docs/plates/solution.png" alt="A solution in steps, with coloured code"></td>
-<td width="50%"><img src="docs/plates/question.png" alt="A question with its explanation"></td>
+<td width="50%"><img src="docs/charts/solution.png" alt="A solution in steps, with coloured code"></td>
+<td width="50%"><img src="docs/charts/question.png" alt="A question with its explanation"></td>
 </tr>
 <tr>
 <td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal.</td>
@@ -131,24 +147,32 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 **What went wrong comes back.** A task that did not work out waits for you on the first page. Once you get it right it returns after a day, and once more after a week. Then it has stuck.
 
+## Docker as well
+
+<p align="center">
+  <img src="docs/charts/docker.png" width="940" alt="The Docker course: the plan of a port, its six topics and the questions">
+</p>
+
+A course of its own, with the plan of a port instead of a sea chart: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, and a test at the end. It needs no cluster and no Docker.
+
 ## What is in it
 
-| | CKA | CKAD | CKS | KCNA | KCSA |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 55 | 49 | 50 | | |
-| Questions | some | some | some | 74 | 69 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ |
+| | CKA | CKAD | CKS | KCNA | KCSA | Docker |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 56 | 49 | 54 | | | |
+| Questions | some | some | some | 74 | 69 | 36 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
 
-Many tasks count for more than one exam: there are 101 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 101 on a live cluster: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 105 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 105 on a live cluster: the checks must fail before the solution and pass after it.
 
 ## The cluster looks after itself
 
-A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing outside it changes, and Kubatlas never touches a cluster it did not make. It turns on when you start a task. Turn it off when you are done for today, and the memory is free again. Deleted, it leaves nothing behind, and the next task makes a new one.
+A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing outside it changes, and Kubatlas never touches a cluster it did not make. It turns on when you start a task. When you close the window, Kubatlas asks whether to turn it off, so that the memory is free again, and remembers your answer if you like. Deleted, it leaves nothing behind, and the next task makes a new one.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/plates/cluster.png" alt="The cluster is being created"></td>
-<td width="50%"><img src="docs/plates/languages.png" alt="A task in Ukrainian"></td>
+<td width="50%"><img src="docs/charts/cluster.png" alt="The cluster is being created"></td>
+<td width="50%"><img src="docs/charts/languages.png" alt="A task in Ukrainian"></td>
 </tr>
 <tr>
 <td valign="top"><b>Made while you watch</b><br>A few minutes, once.</td>
@@ -156,7 +180,7 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 </tr>
 </table>
 
-Your progress stays on your computer. Kubatlas is written in Rust with no browser inside, and it draws only while something moves. Too much motion? One switch in the settings stops it.
+Your progress stays on your computer. To take it to another one, save it to a file in the settings and open it there: it is added to what is there already. Kubatlas is written in Rust with no browser inside, and it draws only while something moves. Too much motion? One switch in the settings stops it.
 
 ## Build it yourself
 
@@ -215,7 +239,7 @@ The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).
 
 A task is one TOML file. [Look at one](content/tasks/cka/cka-quiet-storefront.toml), change it, and run `kubatlas lint`, then `kubatlas verify` with its name. A good first step: correct a translation.
 
-Kubernetes is the first subject, and it need not stay the only one. In [curriculum.toml](content/curriculum.toml) a subject is three lines, and an exam or a course names the subject it belongs to:
+Kubernetes was the first subject, Docker is the second, and there is room for more. In [curriculum.toml](content/curriculum.toml) a subject is three lines, and an exam or a course names the subject it belongs to:
 
 ```toml
 [[subject]]
@@ -224,7 +248,7 @@ name = "Rust"
 lab = "nothing"      # or "cluster"
 ```
 
-Its courses then stand in the column at the left below Kubernetes, each with a chart, topics, questions, a timed exam and repetition. What is good to know before the exam goes into [content/tips](content/tips), in three languages. Nothing in the program has to change for that as long as the subject has questions, or tasks that run in the cluster. Tasks in another kind of workshop, a compiler for example, need that workshop written first.
+Its courses then stand in the column at the left beside the others, each with a chart, topics, questions, a timed exam and repetition. What is good to know before the exam goes into [content/tips](content/tips), in three languages. Nothing in the program has to change for that as long as the subject has questions, or tasks that run in the cluster. Tasks in another kind of workshop, a compiler for example, need that workshop written first.
 
 ## Thanks
 

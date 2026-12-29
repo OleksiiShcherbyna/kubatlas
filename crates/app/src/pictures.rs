@@ -241,16 +241,24 @@ fn pictures(code: &str, language: Language, dark: bool) {
         for (exam, part) in [
             ("cks", None),
             ("kcna", None),
+            ("docker", None),
             ("kcsa", Some("kubernetes-threat-model")),
         ] {
             app.exam = exam.into();
             app.part = part.map(String::from);
             page(&mut app, &name(exam));
+            sizes(&mut app, &name(exam));
         }
         app.part = None;
         drop(app.update(Message::ExamFor("cks".into())));
         app.page = Page::ExamIntro;
         page(&mut app, &name("exam"));
+        drop(app.update(Message::ExamFor("docker".into())));
+        page(&mut app, &name("exam-docker"));
+        app.page = Page::Progress;
+        page(&mut app, &name("progress-docker"));
+        app.page = Page::ExamIntro;
+        drop(app.update(Message::ExamFor("cks".into())));
         sizes(&mut app, &name("exam"));
         app.exam = "cka".into();
         app.lab_state = LabState::Running;
@@ -336,6 +344,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
         drop(app.update(Message::CloseWith(Closing::Stop)));
         page(&mut app, &name("leaving"));
         app.leave = crate::app::Leave::No;
+        app.lab_state = LabState::Running;
         app.settings_tab = 2;
         page(&mut app, &name("settings-program"));
 

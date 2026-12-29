@@ -1,0 +1,46 @@
+id = "docker-what-stays-on-the-pier"
+title = "What stays on the pier"
+topics = ["docker/images/dockerfile"]
+level = "easy"
+minutes = 1
+question = "`docker build .` first sends 2 GB to the builder: `.git`, `node_modules` and old logs. None of it belongs into the image. Where is that settled?"
+explanation = "`.dockerignore` keeps files out of the build context, so they are neither sent nor copied by `COPY . .`. It also protects against a `.env` with passwords ending up in the image. Docker does not look at `.gitignore`."
+
+[[choice]]
+text = "In `.gitignore`, which Docker reads as well"
+
+[[choice]]
+text = "With `RUN rm -rf .git` as the first step"
+
+[[choice]]
+text = "In a file `.dockerignore` beside the Dockerfile"
+correct = true
+
+[[choice]]
+text = "With `EXPOSE`, which names what may be seen"
+
+[[doc]]
+label = "Build context: .dockerignore"
+url = "https://docs.docker.com/build/concepts/context/#dockerignore-files"
+
+[translation.ru]
+title = "Что остаётся на причале"
+question = "`docker build .` сначала отправляет сборщику 2 ГБ: `.git`, `node_modules` и старые журналы. В образе ничего из этого не нужно. Где это настроить?"
+explanation = "`.dockerignore` не пускает файлы в контекст сборки, поэтому их не отправляют и `COPY . .` их не копирует. Заодно в образ не попадёт `.env` с паролями. На `.gitignore` Docker не смотрит."
+choices = [
+  "В `.gitignore`, Docker его тоже читает",
+  "Первым шагом `RUN rm -rf .git`",
+  "В файле `.dockerignore` рядом с Dockerfile",
+  "Через `EXPOSE`, он называет то, что видно",
+]
+
+[translation.uk]
+title = "Що лишається на причалі"
+question = "`docker build .` спершу надсилає збирачу 2 ГБ: `.git`, `node_modules` і старі журнали. В образі нічого з цього не потрібно. Де це налаштувати?"
+explanation = "`.dockerignore` не пускає файли в контекст збирання, тому їх не надсилають і `COPY . .` їх не копіює. Заразом в образ не потрапить `.env` з паролями. На `.gitignore` Docker не дивиться."
+choices = [
+  "У `.gitignore`, Docker його теж читає",
+  "Першим кроком `RUN rm -rf .git`",
+  "У файлі `.dockerignore` поруч із Dockerfile",
+  "Через `EXPOSE`, він називає те, що видно",
+]

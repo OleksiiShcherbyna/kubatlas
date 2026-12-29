@@ -1,0 +1,46 @@
+id = "docker-started-is-not-ready"
+title = "Started is not ready"
+topics = ["docker/compose/startup-order"]
+level = "medium"
+minutes = 1
+question = "`web` has `depends_on: [db]` and still falls over at the start, because the database does not accept connections yet. What is right?"
+explanation = "The short form waits only until the container has **started**, not until the program in it is ready. With a health check Compose knows the difference. The order in the file means nothing, and `RUN` works at the build. A good program tries again by itself as well: a database can also go away later."
+
+[[choice]]
+text = "Give `db` a `healthcheck` and let `web` wait for `condition: service_healthy`"
+correct = true
+
+[[choice]]
+text = "Write `db` above `web` in the file: Compose starts from top to bottom"
+
+[[choice]]
+text = "Give the database time with `RUN sleep 30` in the Dockerfile of `web`"
+
+[[choice]]
+text = "Start with `docker compose up -d --no-deps`"
+
+[[doc]]
+label = "Control startup order"
+url = "https://docs.docker.com/compose/how-tos/startup-order/"
+
+[translation.ru]
+title = "Запущен, но не готов"
+question = "У `web` стоит `depends_on: [db]`, но на старте он всё равно падает: база ещё не принимает соединения. Как правильно?"
+explanation = "Короткая форма ждёт, только пока контейнер **запустится**, а не пока программа в нём будет готова. С healthcheck Compose видит разницу. Порядок в файле ничего не значит, а `RUN` работает при сборке. Хорошая программа и сама повторяет попытку: база может пропасть и позже."
+choices = [
+  "Дать `db` проверку `healthcheck`, а `web` пусть ждёт `condition: service_healthy`",
+  "Записать `db` в файле выше, чем `web`: Compose запускает сверху вниз",
+  "Дать базе время строкой `RUN sleep 30` в Dockerfile сервиса `web`",
+  "Запускать `docker compose up -d --no-deps`",
+]
+
+[translation.uk]
+title = "Запущений, але не готовий"
+question = "У `web` стоїть `depends_on: [db]`, але на старті він однаково падає: база ще не приймає з’єднань. Як правильно?"
+explanation = "Коротка форма чекає, лише поки контейнер **запуститься**, а не поки програма в ньому буде готова. З healthcheck Compose бачить різницю. Порядок у файлі нічого не означає, а `RUN` працює під час збирання. Добра програма й сама повторює спробу: база може зникнути й пізніше."
+choices = [
+  "Дати `db` перевірку `healthcheck`, а `web` хай чекає на `condition: service_healthy`",
+  "Записати `db` у файлі вище, ніж `web`: Compose запускає згори вниз",
+  "Дати базі час рядком `RUN sleep 30` у Dockerfile сервісу `web`",
+  "Запускати `docker compose up -d --no-deps`",
+]

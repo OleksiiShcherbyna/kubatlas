@@ -195,7 +195,9 @@ impl App {
     /// Readiness and plan, side by side.
     pub fn standing_cards<'a>(&'a self, exam: &'a Exam, slim: bool) -> Option<View<'a>> {
         let ready = self.ready_card(exam, slim)?;
-        let cards = row![ready, self.plan_card(exam)].spacing(GAP);
+        // There is no day to plan for where nobody holds an exam.
+        let plan = (!exam.own).then(|| self.plan_card(exam));
+        let cards = row![ready].push(plan).spacing(GAP);
         Some(cards.into())
     }
 

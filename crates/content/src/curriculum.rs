@@ -85,6 +85,9 @@ pub struct Exam {
     pub passing: u32,
     /// How many tasks a practice exam draws.
     pub length: usize,
+    /// A course of our own: nobody holds an exam in it, and the weights are ours.
+    #[serde(default)]
+    pub own: bool,
     /// The version the exam runs, where it has one.
     #[serde(default)]
     pub version: Option<String>,

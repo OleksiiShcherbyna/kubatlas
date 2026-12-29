@@ -1,0 +1,46 @@
+id = "docker-a-copy-of-the-chest"
+title = "A copy of the chest"
+topics = ["docker/storage/volumes"]
+level = "hard"
+minutes = 1
+question = "The volume `dbdata` is to be packed into an archive in the current folder. Which command does it?"
+explanation = "A short-lived container gets both: the volume and a folder of the host, and packs from one into the other. `docker save` packs images, and `docker cp` needs a container. With a database one stops it first or uses its own tool, otherwise the copy may be torn."
+
+[[choice]]
+text = "`docker save dbdata | gzip > db.tgz`, since a volume is packed like an image"
+
+[[choice]]
+text = "`docker run --rm -v dbdata:/data -v \"$PWD:/out\" busybox tar czf /out/db.tgz -C /data .`"
+correct = true
+
+[[choice]]
+text = "`docker volume export dbdata --format tgz --output \"$PWD/db.tgz\"`"
+
+[[choice]]
+text = "`docker cp dbdata:/ - | gzip > db.tgz`, without any container"
+
+[[doc]]
+label = "Back up, restore, or migrate data volumes"
+url = "https://docs.docker.com/engine/storage/volumes/#back-up-restore-or-migrate-data-volumes"
+
+[translation.ru]
+title = "Копия сундука"
+question = "Том `dbdata` нужно упаковать в архив в текущей папке. Какая команда это сделает?"
+explanation = "Короткоживущий контейнер получает сразу и том, и папку хоста, и перекладывает из одного в другое. `docker save` упаковывает образы, а `docker cp` нужен контейнер. Базу сначала останавливают или копируют её собственным инструментом, иначе копия может оказаться рваной."
+choices = [
+  "`docker save dbdata | gzip > db.tgz`: том упаковывается так же, как образ",
+  "`docker run --rm -v dbdata:/data -v \"$PWD:/out\" busybox tar czf /out/db.tgz -C /data .`",
+  "`docker volume export dbdata --format tgz --output \"$PWD/db.tgz\"`",
+  "`docker cp dbdata:/ - | gzip > db.tgz`, и контейнер не нужен",
+]
+
+[translation.uk]
+title = "Копія скрині"
+question = "Том `dbdata` треба запакувати в архів у поточній теці. Яка команда це зробить?"
+explanation = "Короткоживучий контейнер отримує одразу і том, і теку хоста, і перекладає з одного в інше. `docker save` пакує образи, а `docker cp` потребує контейнера. Базу спершу зупиняють або копіюють її власним інструментом, інакше копія може вийти рваною."
+choices = [
+  "`docker save dbdata | gzip > db.tgz`: том пакується так само, як образ",
+  "`docker run --rm -v dbdata:/data -v \"$PWD:/out\" busybox tar czf /out/db.tgz -C /data .`",
+  "`docker volume export dbdata --format tgz --output \"$PWD/db.tgz\"`",
+  "`docker cp dbdata:/ - | gzip > db.tgz`, і контейнер не потрібен",
+]

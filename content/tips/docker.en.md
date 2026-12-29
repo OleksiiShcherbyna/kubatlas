@@ -1,0 +1,5 @@
+- **An image is a stack of layers.** Each instruction makes one, and what changes often stands last.
+- **A container is a process.** When the process ends, the container ends, and what it wrote stays only in a volume.
+- **From outside to inside:** `-p HOST:CONTAINER`, `-v HOST:CONTAINER`. What comes first always belongs to the host.
+- **Names instead of addresses:** in a network of your own, and in Compose always, containers find each other by name.
+- **Look before you guess:** `docker ps -a`, `docker logs`, `docker inspect`, `docker compose config`.

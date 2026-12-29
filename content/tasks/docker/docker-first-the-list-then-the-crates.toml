@@ -1,0 +1,46 @@
+id = "docker-first-the-list-then-the-crates"
+title = "First the list, then the crates"
+topics = ["docker/images/build-cache"]
+level = "easy"
+minutes = 1
+question = "After every change to a single line of the program, `docker build` installs all packages anew, which takes four minutes. The Dockerfile says `COPY . .` and then `RUN npm ci`. What helps?"
+explanation = "Each instruction makes a layer, and a layer is taken from the cache only as long as nothing before it has changed. `COPY . .` changes with every edited line, so everything after it is done again. Copy what seldom changes first. `--no-cache` does the opposite: it throws the cache away. `COPY` and `RUN` are two instructions and cannot be joined."
+
+[[choice]]
+text = "Copy `package.json` and the lock file first, install, and copy the rest afterwards"
+correct = true
+
+[[choice]]
+text = "Put `RUN npm ci` at the very end, after `CMD`"
+
+[[choice]]
+text = "Join `COPY` and `RUN` in one line with `&&`"
+
+[[choice]]
+text = "Build with `--no-cache`, so that Docker looks more closely"
+
+[[doc]]
+label = "Optimize cache usage in builds"
+url = "https://docs.docker.com/build/cache/optimize/"
+
+[translation.ru]
+title = "Сначала накладная, потом ящики"
+question = "После правки одной строки программы `docker build` заново ставит все пакеты, и это четыре минуты. В Dockerfile стоит `COPY . .`, а за ним `RUN npm ci`. Что поможет?"
+explanation = "Каждая инструкция создаёт слой, и слой берётся из кэша, только пока до него ничего не изменилось. `COPY . .` меняется с каждой правкой, поэтому всё после него выполняется снова. Сначала копируйте то, что меняется редко. `--no-cache` делает обратное: выбрасывает кэш. А `COPY` и `RUN` это две разные инструкции, их не соединить."
+choices = [
+  "Сначала скопировать `package.json` и lock-файл, установить пакеты и только потом копировать остальное",
+  "Поставить `RUN npm ci` в самый конец, после `CMD`",
+  "Соединить `COPY` и `RUN` в одну строку через `&&`",
+  "Собирать с `--no-cache`, чтобы Docker смотрел внимательнее",
+]
+
+[translation.uk]
+title = "Спершу накладна, потім ящики"
+question = "Після правки одного рядка програми `docker build` заново ставить усі пакети, і це чотири хвилини. У Dockerfile стоїть `COPY . .`, а за ним `RUN npm ci`. Що допоможе?"
+explanation = "Кожна інструкція створює шар, і шар беруть із кешу, лише поки до нього нічого не змінилося. `COPY . .` змінюється з кожною правкою, тому все після нього виконується знову. Спершу копіюйте те, що змінюється рідко. `--no-cache` робить протилежне: викидає кеш. А `COPY` і `RUN` це дві різні інструкції, їх не з’єднати."
+choices = [
+  "Спершу скопіювати `package.json` і lock-файл, встановити пакети й лише потім копіювати решту",
+  "Поставити `RUN npm ci` в самий кінець, після `CMD`",
+  "З’єднати `COPY` і `RUN` в один рядок через `&&`",
+  "Збирати з `--no-cache`, щоб Docker дивився уважніше",
+]

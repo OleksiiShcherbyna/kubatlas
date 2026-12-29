@@ -1,0 +1,46 @@
+id = "docker-written-in-the-sand"
+title = "Written in the sand"
+topics = ["docker/storage/tmpfs"]
+level = "medium"
+minutes = 1
+question = "A program puts decrypted keys into `/run/keys` for a moment. They must never reach a disk and are to be gone when the container stops. What fits on Linux?"
+explanation = "A tmpfs mount lives in memory only and ends with the container. A volume and a folder of the host lie on the disk. So does the layer of the container: it stays after `stop` and goes only with `rm`. If memory runs short, a tmpfs may be swapped out, so swap is best switched off or encrypted."
+
+[[choice]]
+text = "`-v keys:/run/keys`"
+
+[[choice]]
+text = "`-v /tmp/keys:/run/keys`"
+
+[[choice]]
+text = "`--tmpfs /run/keys`"
+correct = true
+
+[[choice]]
+text = "The own layer of the container, it disappears anyway"
+
+[[doc]]
+label = "tmpfs mounts"
+url = "https://docs.docker.com/engine/storage/tmpfs/"
+
+[translation.ru]
+title = "Написано на песке"
+question = "Программа ненадолго кладёт расшифрованные ключи в `/run/keys`. На диск они попасть не должны, а при остановке контейнера должны исчезнуть. Что подойдёт на Linux?"
+explanation = "tmpfs живёт только в памяти и заканчивается вместе с контейнером. Том и папка хоста лежат на диске. Слой контейнера тоже: он остаётся после `stop` и уходит только с `rm`. Если памяти не хватает, tmpfs может попасть в swap, поэтому swap лучше отключить или зашифровать."
+choices = [
+  "`-v keys:/run/keys`",
+  "`-v /tmp/keys:/run/keys`",
+  "`--tmpfs /run/keys`",
+  "Собственный слой контейнера, он всё равно исчезнет",
+]
+
+[translation.uk]
+title = "Написано на піску"
+question = "Програма ненадовго кладе розшифровані ключі в `/run/keys`. На диск вони потрапити не мають, а під час зупинки контейнера мають зникнути. Що підійде на Linux?"
+explanation = "tmpfs живе лише в пам’яті й закінчується разом із контейнером. Том і тека хоста лежать на диску. Шар контейнера теж: він лишається після `stop` і йде тільки з `rm`. Якщо пам’яті бракує, tmpfs може потрапити у swap, тому swap краще вимкнути або зашифрувати."
+choices = [
+  "`-v keys:/run/keys`",
+  "`-v /tmp/keys:/run/keys`",
+  "`--tmpfs /run/keys`",
+  "Власний шар контейнера, він однаково зникне",
+]

@@ -84,6 +84,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: cargo build -p kubatlas-cli --locked
+      # A new Windows has no libraries of Visual C++.
+      - run: |
+          cargo build -p kubatlas-get --locked
+          for f in kubatlas-cli kubatlas-get; do
+            ! grep -qai 'vcruntime140' target/debug/$f.exe || { echo "::error title=clean::$f.exe needs VCRUNTIME140.dll"; exit 1; }
+          done
       - name: There is none yet
         run: '! target/debug/kubatlas-cli state'
       - run: target/debug/kubatlas-cli installer | tee where.txt
@@ -118,6 +124,25 @@ jobs:
           code=${PIPESTATUS[0]}
           echo "::notice title=window::$(grep -E '^(window|thread|assertion|  )' exam.log | tail -c 3000 | tr '\n' ' ')"
           exit $code
+
+  # Systems just installed, with nothing added to them: the programs start there too.
+  clean:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
+      - run: cargo build --locked -p kubatlas -p kubatlas-cli -p kubatlas-get
+      - run: |
+          for image in ubuntu:22.04 ubuntu:24.04 debian:12 fedora:latest; do
+            said=$(docker run --rm -v "$PWD/target/debug:/k:ro" "$image" sh -c '
+              for f in kubatlas kubatlas-cli kubatlas-get; do LD_BIND_NOW=1 ldd /k/$f; done
+              KUBATLAS_FROM=/nowhere /k/kubatlas-get; /k/kubatlas-cli list kcna | head -2' 2>&1)
+            echo "$said"
+            if echo "$said" | grep -E 'not found|GLIBC'; then echo "::error title=$image::$(echo "$said" | grep -E 'not found|GLIBC' | tr '\n' ' ')"; exit 1; fi
+            echo "$said" | grep -q 'kcna-' || { echo "::error title=$image::$(echo "$said" | tail -c 1500 | tr '\n' ' ')"; exit 1; }
+          done
 
   # What a learner does: installs with one line, presses one button, and a lab is made from the
   # files that came along.

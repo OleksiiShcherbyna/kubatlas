@@ -115,13 +115,11 @@ impl App {
             press_with(c, Look::Plain, Icon::Calendar, day, ask),
             small(w.day_later, c.soft)
         ];
-        column![
-            loud(w.welcome_exam, crate::theme::TITLE),
-            list,
-            day.spacing(GAP).align_y(Center)
-        ]
-        .spacing(ROOM)
-        .into()
+        let own = self.current_exam().is_some_and(|e| e.own);
+        column![loud(w.welcome_exam, crate::theme::TITLE), list]
+            .push((!own).then(|| day.spacing(GAP).align_y(Center)))
+            .spacing(ROOM)
+            .into()
     }
 
     fn welcome_way(&self) -> View<'_> {

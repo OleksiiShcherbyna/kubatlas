@@ -1,0 +1,46 @@
+id = "docker-leave-the-crane-in-the-yard"
+title = "Leave the crane in the yard"
+topics = ["docker/images/multi-stage-builds"]
+level = "easy"
+minutes = 1
+question = "The image of a small Go program weighs 900 MB: the compiler and all sources are in it. Running it needs only one file. What is the usual way out?"
+explanation = "In a multi-stage build only the last stage becomes the image; what the stages before it needed stays behind. Deleting in a later layer hides the files, but the earlier layer still holds them, and the image stays as heavy as before."
+
+[[choice]]
+text = "A second stage: `FROM` a small image and `COPY --from=build` the finished file"
+correct = true
+
+[[choice]]
+text = "Delete the compiler in a last `RUN rm -rf /usr/local/go`"
+
+[[choice]]
+text = "Pack the image with `docker save | gzip`"
+
+[[choice]]
+text = "Start the container with `--memory 100m`"
+
+[[doc]]
+label = "Multi-stage builds"
+url = "https://docs.docker.com/build/building/multi-stage/"
+
+[translation.ru]
+title = "Кран остаётся на верфи"
+question = "Образ маленькой программы на Go весит 900 МБ: в нём компилятор и все исходники. Для работы нужен один файл. Как это обычно решают?"
+explanation = "В многоэтапной сборке образом становится только последний этап, а всё, что нужно было раньше, остаётся позади. Удаление в новом слое лишь прячет файлы: прежний слой по-прежнему их хранит, и образ не легчает."
+choices = [
+  "Вторым этапом: `FROM` с маленьким образом и `COPY --from=build` готового файла",
+  "Удалить компилятор последним `RUN rm -rf /usr/local/go`",
+  "Сжать образ через `docker save | gzip`",
+  "Запускать контейнер с `--memory 100m`",
+]
+
+[translation.uk]
+title = "Кран лишається на верфі"
+question = "Образ маленької програми на Go важить 900 МБ: у ньому компілятор і всі вихідні коди. Для роботи потрібен один файл. Як це зазвичай розв’язують?"
+explanation = "У багатоетапному збиранні образом стає лише останній етап, а все, що було потрібно раніше, лишається позаду. Видалення в новому шарі тільки ховає файли: попередній шар і далі їх зберігає, і образ не легшає."
+choices = [
+  "Другим етапом: `FROM` з маленьким образом і `COPY --from=build` готового файлу",
+  "Видалити компілятор останнім `RUN rm -rf /usr/local/go`",
+  "Стиснути образ через `docker save | gzip`",
+  "Запускати контейнер із `--memory 100m`",
+]

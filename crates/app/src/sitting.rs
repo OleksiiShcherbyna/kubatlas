@@ -35,13 +35,22 @@ impl App {
         page(c, 1120.0, self.soft(c.ground, content))
     }
 
+    /// What the exam that is chosen is called: a course of our own ends with a test.
+    pub fn exam_word(&self) -> &'static str {
+        let w = self.words();
+        if self.current_exam().is_some_and(|e| e.own) {
+            w.own_exam
+        } else {
+            w.exam
+        }
+    }
+
     fn exam_head<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let title = column![
-            loud(format!("{} {}", w.exam, exam.short), theme::HUGE),
-            text(&exam.name).size(BODY).color(c.soft),
-        ]
-        .spacing(TIGHT);
+        let name = format!("{} {}", self.exam_word(), exam.short);
+        // A name that says no more than the title is left out.
+        let full = (exam.name != exam.short).then(|| text(&exam.name).size(BODY).color(c.soft));
+        let title = column![loud(name, theme::HUGE)].push(full).spacing(TIGHT);
         if count == 0 {
             return column![title, text(w.exam_none).size(BODY)]
                 .spacing(ROOM)
@@ -63,6 +72,7 @@ impl App {
         let hands_on = exam.kind == ExamKind::Tasks;
         let coming = matches!(self.lab_state, LabState::Busy(_)) || self.installing;
         let (note, ready) = match self.lab_state {
+            _ if exam.own => (w.own_exam_text, true),
             _ if !hands_on => (w.exam_text, true),
             _ if coming => (w.waiting, false),
             LabState::Running => (w.exam_text, true),

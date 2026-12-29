@@ -645,7 +645,7 @@ impl App {
         };
         let mut pages = vec![
             (Icon::Book, w.practice, Page::Practice),
-            (Icon::Exam, w.exam, Page::ExamIntro),
+            (Icon::Exam, self.exam_word(), Page::ExamIntro),
         ];
         if self.drills().next().is_some() {
             pages.push((Icon::Terminal, w.drill, Page::Drill));
@@ -674,7 +674,7 @@ impl App {
                 let words = strong(name, theme::LABEL).wrapping(fragment::Wrapping::None);
                 let line = row![sign, words].spacing(10).align_y(Center);
                 smooth::press(c, look, line)
-                    .padding([if low { 5 } else { 7 }, 9])
+                    .padding([if low { 4 } else { 7 }, 9])
                     .width(Fill)
                     .on_press(Message::Go(page))
                     .into()
@@ -683,9 +683,17 @@ impl App {
         let list = choice(c, Some(here), Mark::Field, list);
         let mut side = column![grip(space().width(Fill).height(TOP - 10.0)), head, list];
         if !slim {
-            side = side.push(self.subjects(low));
+            // Whatever does not fit scrolls; what lies below it is always seen.
+            let all = scrollable(self.subjects(low))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new().width(4).scroller_width(4),
+                ))
+                .style(theme::scroll(c))
+                .height(Fill);
+            side = side.push(all);
+        } else {
+            side = side.push(space::vertical());
         }
-        side = side.push(space::vertical());
         side = side.push(if slim {
             column![
                 self.rank_chip(true),
@@ -703,7 +711,7 @@ impl App {
             }
             foot.push(row![self.tongue(), self.sky()].spacing(2))
         });
-        container(side.spacing(if low { GAP } else { ROOM }))
+        container(side.spacing(if low { NEAR } else { ROOM }))
             .padding(padding::all(10).top(0))
             .width(wide)
             .height(Fill)
@@ -714,11 +722,28 @@ impl App {
     /// Each subject with its exams, and how many of the tasks are solved.
     fn subjects(&self, low: bool) -> View<'_> {
         let c = self.colors();
-        let mut list = column![].spacing(ROOM);
+        let mut list = column![].spacing(if low { NEAR } else { GAP });
+        let chosen = self.subject().map(|s| s.id.as_str());
         for subject in &self.curriculum.subjects {
-            let mut exams = column![
+            let mut names = self.curriculum.exams_of(&subject.id).map(|e| &e.short);
+            let named = !names.all(|name| *name == subject.name);
+            if low && named && chosen != Some(&subject.id) {
+                // Only the name, which leads to its first exam: there is no room for all of them.
+                let first = self.curriculum.exams_of(&subject.id).next();
+                let name = row![space().width(17), text(&subject.name).size(theme::LABEL)];
+                list = list.push(
+                    smooth::press(c, Look::Word, name.spacing(10))
+                        .padding([4, 9])
+                        .width(Fill)
+                        .on_press(first.map(|e| Message::Exam(e.id.clone()))),
+                );
+                continue;
+            }
+            // A course that is called like its subject needs no heading above it.
+            let head = named.then(|| {
                 container(small(&subject.name, c.faint)).padding(padding::left(9).bottom(TIGHT))
-            ];
+            });
+            let mut exams = column![].push(head);
             for exam in self.curriculum.exams_of(&subject.id) {
                 let here = exam.id == self.exam;
                 let (all, solved) = self.standing(&exam.id);
@@ -747,7 +772,7 @@ impl App {
                 };
                 exams = exams.push(
                     smooth::press(c, look, line)
-                        .padding([if low { 4 } else { 6 }, 9])
+                        .padding([if low { 3 } else { 6 }, 9])
                         .width(Fill)
                         .on_press(go),
                 );
@@ -789,9 +814,10 @@ impl App {
 
     /// The bar at the top during an exam.
     fn bar(&self) -> View<'_> {
-        let w = self.words();
-        let short = self.sitting.as_ref().map_or("", |s| s.exam.as_str());
-        let name = strong(format!("{} {}", w.exam, short.to_uppercase()), BODY);
+        let sitting = self.sitting.as_ref();
+        let exam = sitting.and_then(|s| self.curriculum.exam(&s.exam));
+        let short = exam.map_or("", |e| e.short.as_str());
+        let name = strong(format!("{} {short}", self.exam_word()), BODY);
         let mut right = row![].spacing(2).align_y(Center);
         if self.needs_cluster() {
             right = right.push(self.lab_chip(false));

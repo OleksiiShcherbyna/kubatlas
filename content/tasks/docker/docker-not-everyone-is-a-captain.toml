@@ -1,0 +1,46 @@
+id = "docker-not-everyone-is-a-captain"
+title = "Not everyone is a captain"
+topics = ["docker/security/users-and-capabilities"]
+level = "easy"
+minutes = 1
+question = "`docker exec web id` answers `uid=0(root)`. Why does that worry the security team, and what is the usual remedy?"
+explanation = "Without user namespaces number 0 in the container is number 0 on the host. If somebody breaks out, that person is root there. Containers get fewer capabilities by default, but that is a second wall and not a reason to leave the first one out. `docker run --user 1000` does the same at the start."
+
+[[choice]]
+text = "The user in the container has no name of its own: add `LABEL user=web` in the Dockerfile"
+
+[[choice]]
+text = "Programs of root get more computing time than others: start them with `--cpus 1`"
+
+[[choice]]
+text = "Nothing to worry about: root in a container has no rights at all"
+
+[[choice]]
+text = "Root in the container is root for the kernel too: set `USER` with an ordinary number in the Dockerfile"
+correct = true
+
+[[doc]]
+label = "Dockerfile reference: USER"
+url = "https://docs.docker.com/reference/dockerfile/#user"
+
+[translation.ru]
+title = "Не каждый здесь капитан"
+question = "`docker exec web id` отвечает `uid=0(root)`. Почему это беспокоит службу безопасности и как это обычно исправляют?"
+explanation = "Без user namespaces номер 0 в контейнере это номер 0 и на хосте. Кто выберется наружу, окажется там root. Контейнеры по умолчанию получают меньше capabilities, но это вторая стена, а не повод обойтись без первой. То же самое при запуске делает `docker run --user 1000`."
+choices = [
+  "У пользователя в контейнере нет своего имени: добавить `LABEL user=web` в Dockerfile",
+  "Программы от root получают больше процессорного времени: запустить с `--cpus 1`",
+  "Беспокоиться не о чем: у root в контейнере нет никаких прав",
+  "root в контейнере для ядра тоже root: задать `USER` с обычным номером в Dockerfile",
+]
+
+[translation.uk]
+title = "Не кожен тут капітан"
+question = "`docker exec web id` відповідає `uid=0(root)`. Чому це непокоїть службу безпеки і як це зазвичай виправляють?"
+explanation = "Без user namespaces номер 0 у контейнері це номер 0 і на хості. Хто вибереться назовні, опиниться там root. Контейнери типово отримують менше capabilities, але це друга стіна, а не привід обійтися без першої. Те саме під час запуску робить `docker run --user 1000`."
+choices = [
+  "У користувача в контейнері немає свого імені: додати `LABEL user=web` у Dockerfile",
+  "Програми від root отримують більше процесорного часу: запустити з `--cpus 1`",
+  "Непокоїтися нема чого: root у контейнері не має жодних прав",
+  "root у контейнері для ядра теж root: задати `USER` зі звичайним номером у Dockerfile",
+]
