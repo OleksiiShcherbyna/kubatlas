@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <b>156 practical tasks</b> on a live machine · <b>351 questions</b> · <b>37 lessons</b> with code · <b>practice exams</b> against the clock<br>
+  <b>159 practical tasks</b> on a live machine · <b>358 questions</b> · <b>89 lessons</b> with code · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -171,7 +171,7 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 <td width="50%"><img src="docs/livemap/beside.png" alt="The lesson beside the task that needs it"></td>
 </tr>
 <tr>
-<td valign="top"><b>Lessons from the first line on</b><br>24 for Go and 13 for Docker. Every example is a whole program with what it prints, and every build runs them all to see that this is true.</td>
+<td valign="top"><b>Lessons from the first line on</b><br>46 for Go and 43 for Docker, from the first step to work in production. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
 <td valign="top"><b>The syntax beside the task</b><br>Each practical task of these courses has the lessons it needs in a tab of its own, on another example. One press puts the example into the terminal.</td>
 </tr>
 </table>
@@ -182,7 +182,7 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
   <img src="docs/livemap/docker.png" width="940" alt="The Docker course: a ship with its containers, practice first">
 </p>
 
-A course of its own with its own picture: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, a test at the end, and 15 practical tasks with a real Docker. They come first in every topic: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
+A course of its own with its own picture: images, containers, networking, storage, Compose, security, and what goes on under the hood. 43 lessons lead from `docker run` over fast and small images to namespaces, cgroups, supply chains and a service built from nothing. Then 15 practical tasks with a real Docker, 43 questions out of everyday work and a test at the end. The practice: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
 
 ## Go
 
@@ -190,20 +190,20 @@ A course of its own with its own picture: images, containers, networking, storag
   <img src="docs/livemap/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
-From the first `go mod init` to a small web service: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 15 practical tasks and 24 questions for Go 1.27. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
+From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 46 lessons for Go 1.27 go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, and end with a whole program in five steps. With them 18 practical tasks and 24 questions. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
 
 ## What is in it
 
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 71 | 57 | 54 | 28 | | | 15 | 15 |
-| Questions | some | some | some | | 148 | 143 | 36 | 24 |
+| Practical tasks | 71 | 57 | 54 | 28 | | | 15 | 18 |
+| Questions | some | some | some | | 148 | 143 | 43 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test |
-| Lessons with code | | | | | | | 13 | 24 |
+| Lessons with code | | | | | | | 43 | 46 |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 156 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 156 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 159 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 159 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 
