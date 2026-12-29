@@ -57,6 +57,7 @@ printf '#!/bin/sh\nkubeadm init --pod-network-cidr=10.96.0.0/16\n' > $D/init.sh
 chmod -R a+rwX $D
 '''
 solution = '''
+# One file, three documents: this node, the whole cluster, the kubelet. All of them go through the address of the balancer.
 cd /opt/course/{{dir}}
 cat > kubeadm.yaml <<'YAML'
 apiVersion: kubeadm.k8s.io/v1beta4
@@ -80,10 +81,14 @@ apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
 cgroupDriver: systemd
 YAML
+
+# The balancer has to know all three servers.
 cat >> haproxy.cfg <<'CFG'
   server cp-2 192.168.50.12:6443 check
   server cp-3 192.168.50.13:6443 check
 CFG
+
+# With `--upload-certs` the other two get the certificates by themselves.
 printf '#!/bin/sh\nkubeadm init --config kubeadm.yaml --upload-certs\n' > init.sh
 '''
 explanation = '''
@@ -200,6 +205,11 @@ question = '''
 3. `haproxy.cfg`: балансировщик должен знать все три сервера, каждый с `check`.
 4. `init.sh`: команда для первого сервера. Она берёт всё из `kubeadm.yaml` и кладёт сертификаты туда, где их заберут два других.
 '''
+notes = [
+  "Один файл, три документа: этот узел, весь кластер, kubelet. Все ходят через адрес балансировщика.",
+  "Балансировщик должен знать все три сервера.",
+  "С `--upload-certs` остальные двое получат сертификаты сами.",
+]
 explanation = '''
 Самая важная строка здесь `controlPlaneEndpoint`. Этот адрес попадает в сертификаты и в каждый kubeconfig. Без него все узлы запомнят адрес `cp-1`: он упадёт, два других будут живы, но никто их не найдёт. Добавлять строку потом тяжело, поэтому задавайте её, даже если управляющий узел пока один.
 
@@ -237,6 +247,11 @@ question = '''
 3. `haproxy.cfg`: балансувальник має знати всі три сервери, кожен із `check`.
 4. `init.sh`: команда для першого сервера. Вона бере все з `kubeadm.yaml` і кладе сертифікати туди, де їх заберуть два інші.
 '''
+notes = [
+  "Один файл, три документи: цей вузол, увесь кластер, kubelet. Усі ходять через адресу балансувальника.",
+  "Балансувальник має знати всі три сервери.",
+  "З `--upload-certs` решта двоє отримають сертифікати самі.",
+]
 explanation = '''
 Найважливіший рядок тут `controlPlaneEndpoint`. Ця адреса потрапляє в сертифікати й у кожен kubeconfig. Без неї всі вузли запам’ятають адресу `cp-1`: він впаде, два інші будуть живі, але ніхто їх не знайде. Додавати рядок потім важко, тому задавайте його, навіть якщо керівний вузол поки один.
 

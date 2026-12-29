@@ -45,6 +45,7 @@ F
 chmod -R a+rwX /opt/course/{{dir}}
 '''
 solution = '''
+# Two kitchens: the program is built in the first, and only what is finished goes into the second. A number for the user can be checked by Kubernetes, a name cannot.
 cd /opt/course/{{dir}}
 cat > Dockerfile <<'F'
 FROM golang:1.26 AS build
@@ -59,6 +60,8 @@ USER {{uid}}
 EXPOSE 8080
 CMD ["/server"]
 F
+
+# The rule in the notes has to say the same.
 sed -i 's/^- Run the program as .*/- Run the program as `USER {{uid}}`, never as the administrator./' rules.md
 '''
 explanation = '''
@@ -167,6 +170,10 @@ question = '''
 
 Собирать здесь ничего не нужно, важен сам файл.
 '''
+notes = [
+  "Две кухни: в первой программу собирают, во вторую идёт только готовое. Номер пользователя Kubernetes может проверить, а имя нет.",
+  "Правило в заметках должно говорить то же самое.",
+]
 explanation = '''
 Каждая инструкция оставляет слой, а слои можно читать по одному. Поэтому пароль в `ENV` виден каждому, у кого есть образ: хватит `docker history` или `docker inspect`. Удалять его строкой ниже тоже бесполезно. Его место в Secret, а в контейнер он попадает, только когда запускается под.
 
@@ -205,6 +212,10 @@ question = '''
 
 Збирати тут нічого не треба, важить сам файл.
 '''
+notes = [
+  "Дві кухні: у першій програму збирають, у другу йде лише готове. Номер користувача Kubernetes може перевірити, а ім’я ні.",
+  "Правило в нотатках має казати те саме.",
+]
 explanation = '''
 Кожна інструкція лишає шар, а шари можна читати по одному. Тому пароль в `ENV` видно кожному, хто має образ: вистачить `docker history` або `docker inspect`. Видаляти його рядком нижче теж марно. Його місце в Secret, а в контейнер він потрапляє, лише коли запускається под.
 

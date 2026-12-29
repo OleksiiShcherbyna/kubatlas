@@ -66,6 +66,7 @@ cleanup = '''
 rm -f /opt/kubatlas/{{dir}}-old
 '''
 solution = '''
+# The first key writes. The old one stays behind it, for what it has written still has to be read.
 cd /opt/course/{{dir}}
 old=$(awk '/secret:/ {print $2}' enc/config.yaml)
 cat > enc/config.yaml <<YAML
@@ -83,10 +84,14 @@ resources:
         secret: $old
   - identity: {}
 YAML
+
+# The API server is told where the file is, and the folder is mounted into its pod.
 sed -i -e 's|^    - --authorization-mode.*|&\
     - --encryption-provider-config=/etc/kubernetes/enc/config.yaml|' -e 's|^    volumeMounts:|&\
     - {name: enc, mountPath: /etc/kubernetes/enc, readOnly: true}|' -e 's|^  volumes:|&\
   - {name: enc, hostPath: {path: /etc/kubernetes/enc, type: Directory}}|' manifests/kube-apiserver.yaml
+
+# What is already stored is only encrypted when it is written again.
 echo 'kubectl get secrets -A -o json | kubectl replace -f -' > rewrite.sh
 '''
 explanation = '''
@@ -195,6 +200,11 @@ question = '''
 3. **Включить:** в `manifests/kube-apiserver.yaml` API-сервер должен использовать этот файл и видеть его.
 4. **Старые записи:** запишите в `rewrite.sh` одну команду, которая перезапишет все Secret во всех пространствах имён, чтобы зашифровались и они. Выполнять её не нужно.
 '''
+notes = [
+  "Первый ключ пишет. Старый остаётся за ним, ведь записанное им ещё нужно читать.",
+  "Серверу API говорят, где файл, а папку подключают к его поду.",
+  "Уже сохранённое зашифруется только тогда, когда его запишут снова.",
+]
 explanation = '''
 Первый провайдер в списке **пишет**, все остальные только **читают**. В этом весь секрет. Если впереди `identity`, не шифруется ничего, как бы важно ни выглядел файл. С ключами внутри провайдера то же самое: первый шифрует, остальные лишь открывают.
 
@@ -228,6 +238,11 @@ question = '''
 3. **Увімкнути:** у `manifests/kube-apiserver.yaml` API-сервер має використовувати цей файл і бачити його.
 4. **Старі записи:** запишіть у `rewrite.sh` одну команду, яка перезапише всі Secret в усіх просторах імен, щоб зашифрувалися і вони. Виконувати її не треба.
 '''
+notes = [
+  "Перший ключ пише. Старий лишається за ним, бо записане ним ще треба читати.",
+  "Серверу API кажуть, де файл, а теку підключають до його пода.",
+  "Уже збережене зашифрується лише тоді, коли його запишуть знову.",
+]
 explanation = '''
 Перший провайдер у списку **пише**, усі інші лише **читають**. У цьому весь секрет. Якщо попереду `identity`, не шифрується нічого, хоч який поважний вигляд має файл. Із ключами всередині провайдера те саме: перший шифрує, решта лише відкривають.
 

@@ -115,9 +115,11 @@ spec:
 YAML
 '''
 solution = '''
+# The names `v1` and `v2` are given in the DestinationRule, and the route uses them.
 kubectl -n {{ns}} get destinationrule menu -o yaml
 kubectl explain destinationrule.spec.trafficPolicy.outlierDetection
 
+# Shares go into the VirtualService, the fuse goes into the DestinationRule.
 kubectl apply -f - <<YAML
 apiVersion: networking.istio.io/v1
 kind: VirtualService
@@ -147,6 +149,8 @@ spec:
       baseEjectionTime: 30s
       maxEjectionPercent: 50
 YAML
+
+# The failure is made by the proxy. The program itself is not touched.
 kubectl -n {{ns}} patch virtualservice ratings --type=json -p '[
   {"op": "add", "path": "/spec/http/0/fault", "value": {"abort": {"httpStatus": 500, "percentage": {"value": 100}}}}]'
 '''
@@ -236,6 +240,11 @@ question = '''
 
 Лаборатория знает типы Istio, но самого прокси нет. Важны сами объекты.
 '''
+notes = [
+  "Имена `v1` и `v2` заданы в DestinationRule, а маршрут ими пользуется.",
+  "Доли идут в VirtualService, предохранитель в DestinationRule.",
+  "Сбой устраивает прокси. Саму программу это не затрагивает.",
+]
 explanation = '''
 Три старых знакомых в новой одежде. Доли по весам вы знаете из Gateway API, только здесь они работают между программами внутри кластера. Подмножества берутся из DestinationRule. Если VirtualService называет такое, которого там нет, посетитель получит 503.
 
@@ -267,6 +276,11 @@ question = '''
 
 Лабораторія знає типи Istio, але самого проксі немає. Важать самі об’єкти.
 '''
+notes = [
+  "Назви `v1` і `v2` задано в DestinationRule, а маршрут ними користується.",
+  "Частки йдуть у VirtualService, запобіжник у DestinationRule.",
+  "Збій влаштовує проксі. Самої програми це не торкається.",
+]
 explanation = '''
 Троє старих знайомих у новому вбранні. Частки за вагами ви знаєте з Gateway API, тільки тут вони працюють між програмами всередині кластера. Підмножини беруться з DestinationRule. Якщо VirtualService називає таку, якої там немає, відвідувач отримає 503.
 

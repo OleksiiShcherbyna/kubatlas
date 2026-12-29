@@ -26,7 +26,10 @@ kubectl -n {{ns}} create role {{role}} --verb='*' --resource=pods,pods/exec,pods
 kubectl -n {{ns}} create rolebinding {{role}} --role={{role}} --serviceaccount={{ns}}:{{sa}}
 '''
 solution = '''
+# See first what the role can do now.
 kubectl -n {{ns}} describe role {{role}}
+
+# One rule for each thing, without a single star. `resourceNames` narrows it down to one Secret.
 kubectl apply -f - <<'YAML'
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -51,6 +54,8 @@ rules:
   resourceNames: [{{secret}}]
   verbs: [get]
 YAML
+
+# Read the list with the eyes of the account.
 kubectl -n {{ns}} auth can-i --list --as=system:serviceaccount:{{ns}}:{{sa}}
 '''
 explanation = '''
@@ -131,6 +136,11 @@ question = '''
 
 RoleBinding правильный и остаётся как есть.
 '''
+notes = [
+  "Сначала посмотрите, что роль может сейчас.",
+  "По правилу на каждую вещь, без единой звёздочки. `resourceNames` сужает доступ до одного Secret.",
+  "Прочитайте список глазами учётной записи.",
+]
 explanation = '''
 RBAC умеет только разрешать, запретов в нём нет. Что не разрешено ни одним правилом, то отклоняется. Поэтому право забирают, вычёркивая его из правила.
 
@@ -168,6 +178,11 @@ question = '''
 
 RoleBinding правильний і лишається як є.
 '''
+notes = [
+  "Спершу подивіться, що роль може зараз.",
+  "По правилу на кожну річ, без жодної зірочки. `resourceNames` звужує доступ до одного Secret.",
+  "Прочитайте список очима облікового запису.",
+]
 explanation = '''
 RBAC уміє тільки дозволяти, заборон у ньому немає. Що не дозволено жодним правилом, те відхиляється. Тому право забирають, викреслюючи його з правила.
 

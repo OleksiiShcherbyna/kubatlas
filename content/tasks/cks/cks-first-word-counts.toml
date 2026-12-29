@@ -49,11 +49,13 @@ rm -f /etc/sysctl.d/99-{{dir}}.conf; [ -f /opt/kubatlas/{{dir}}-sysctl ] && sysc
 rm -f /opt/kubatlas/{{dir}}-sysctl
 '''
 solution = '''
+# In `sshd_config` the first line that fits is the one that counts, so the wrong one has to go.
 cd /opt/course/{{dir}}
 sed -i -e '/^PermitRootLogin yes/d' -e 's/^PasswordAuthentication .*/PasswordAuthentication no/' \
   -e 's/^X11Forwarding .*/X11Forwarding no/' -e 's/^MaxAuthTries .*/MaxAuthTries {{tries}}/' sshd_config
 sudo sshd -T -f $PWD/sshd_config | grep -iE 'rootlogin|passwordauth|x11forw|maxauth'
 
+# The kernel reads the file at the next start. `sysctl -p` makes it hold now.
 sudo sed -i -e 's/rp_filter = .*/rp_filter = 1/' -e 's/accept_redirects = .*/accept_redirects = 0/' \
   -e 's/dmesg_restrict = .*/dmesg_restrict = 1/' /etc/sysctl.d/99-{{dir}}.conf
 sudo sysctl -p /etc/sysctl.d/99-{{dir}}.conf
@@ -143,6 +145,10 @@ question = '''
 
 Действовать это должно и сейчас, и после перезагрузки.
 '''
+notes = [
+  "В `sshd_config` действует первая подходящая строка, поэтому неверную нужно убрать.",
+  "Ядро прочитает файл при следующем запуске. `sysctl -p` применяет его сейчас.",
+]
 explanation = '''
 В `sshd_config` действует **первое** найденное значение, все следующие пропускают. Поэтому строгая строка в конце ничего не даёт, пока выше стоит старая. У `sysctl` наоборот: побеждает последнее. Так что верьте не файлу, а программе: `sshd -T` и `sysctl NAME`.
 
@@ -184,6 +190,10 @@ question = '''
 
 Діяти це має і зараз, і після перезавантаження.
 '''
+notes = [
+  "У `sshd_config` діє перший рядок, що підходить, тож хибний треба прибрати.",
+  "Ядро прочитає файл під час наступного запуску. `sysctl -p` застосовує його зараз.",
+]
 explanation = '''
 У `sshd_config` діє **перше** знайдене значення, усі наступні пропускають. Тому суворий рядок у кінці нічого не дає, доки вище стоїть старий. У `sysctl` навпаки: перемагає останнє. Тож вірте не файлу, а програмі: `sshd -T` і `sysctl NAME`.
 

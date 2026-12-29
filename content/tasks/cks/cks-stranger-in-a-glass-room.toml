@@ -19,6 +19,7 @@ kubectl -n {{ns}} create deployment ours --image=busybox:1.37 -- sleep infinity
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# The handler is the name under which containerd knows the runtime. `overhead` counts what the sandbox itself needs.
 kubectl apply -f - <<'YAML'
 apiVersion: node.k8s.io/v1
 kind: RuntimeClass
@@ -28,6 +29,8 @@ handler: runc
 overhead:
   podFixed: {cpu: 20m, memory: 24Mi}
 YAML
+
+# One line in the pod chooses the class.
 kubectl -n {{ns}} patch deployment {{app}} --type=merge -p '{"spec": {"template": {"spec": {"runtimeClassName": "{{class}}"}}}}'
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 kubectl -n {{ns}} get pods -o custom-columns=NAME:.metadata.name,CLASS:.spec.runtimeClassName,OVERHEAD:.spec.overhead
@@ -107,6 +110,10 @@ Deployment `{{app}}` в пространстве имён `{{ns}}` выполн�
 
 В настоящем кластере обработчиком был бы `runsc` (gVisor) или `kata`. В лаборатории их нет, поэтому возьмите тот, что есть: `runc`.
 '''
+notes = [
+  "Handler: это имя, под которым containerd знает среду. `overhead` учитывает, сколько нужно самой песочнице.",
+  "Одна строка в поде выбирает класс.",
+]
 explanation = '''
 У контейнеров одного узла общее ядро. Ошибка в нём ведёт из любого контейнера ко всем остальным. gVisor ставит между ними собственное ядро, Kata маленькую виртуальную машину. И то и другое стоит скорости, поэтому это для кода, которому вы не доверяете, а не для всего подряд.
 
@@ -137,6 +144,10 @@ Deployment `{{app}}` у просторі імен `{{ns}}` виконує код
 
 У справжньому кластері обробником був би `runsc` (gVisor) або `kata`. У лабораторії їх немає, тож візьміть той, що є: `runc`.
 '''
+notes = [
+  "Handler: це ім’я, під яким containerd знає середовище. `overhead` враховує, скільки потребує сама пісочниця.",
+  "Один рядок у поді обирає клас.",
+]
 explanation = '''
 Контейнери одного вузла мають спільне ядро. Помилка в ньому веде з будь-якого контейнера до всіх інших. gVisor ставить між ними власне ядро, Kata маленьку віртуальну машину. І те й інше коштує швидкості, тому це для коду, якому ви не довіряєте, а не для всього поспіль.
 

@@ -42,8 +42,11 @@ kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
 kubectl -n {{ns}} set image deployment {{app}} {{app}}=busybox:1.37-friday
 '''
 solution = '''
+# Without a number, `undo` goes back to the version before this one.
 kubectl -n {{ns}} rollout history deployment {{app}}
 kubectl -n {{ns}} rollout undo deployment {{app}}
+
+# From now on a new pod has to be ready before an old one goes.
 kubectl -n {{ns}} patch deployment {{app}} -p '
 spec:
   strategy:
@@ -51,6 +54,8 @@ spec:
       maxUnavailable: 0
       maxSurge: 1
 '
+
+# Wait until it is through.
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 explanation = '''
@@ -115,6 +120,11 @@ question = '''
 2. Сделайте так, чтобы неудачный релиз больше не мог навредить: во время обновления не должно пропадать ни одного пода, а сверх нормы можно запускать не больше одного.
 3. Все реплики ({{replicas}}) должны быть готовы.
 '''
+notes = [
+  "Без номера `undo` возвращает предыдущую версию.",
+  "Теперь новый под должен быть готов, прежде чем исчезнет старый.",
+  "Дождитесь конца.",
+]
 explanation = '''
 Deployment хранит старые ReplicaSet, поэтому для отката хватает одной команды: `kubectl rollout undo`. Без `--to-revision` она возвращает предыдущую версию, здесь это релиз 42.
 
@@ -144,6 +154,11 @@ question = """
 2. Зробіть так, щоб невдалий реліз більше не міг нашкодити: під час оновлення не має зникати жоден под, а понад норму можна запускати не більше одного.
 3. Усі репліки ({{replicas}}) мають бути готові.
 """
+notes = [
+  "Без номера `undo` повертає попередню версію.",
+  "Відтепер новий под має бути готовий, перш ніж зникне старий.",
+  "Дочекайтеся кінця.",
+]
 explanation = """
 Deployment зберігає старі ReplicaSet, тому для відкату досить однієї команди: `kubectl rollout undo`. Без `--to-revision` вона повертає попередню версію, тут це реліз 42.
 

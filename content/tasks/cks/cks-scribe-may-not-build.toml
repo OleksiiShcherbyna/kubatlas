@@ -30,9 +30,11 @@ chmod -R a+rX /opt/kubatlas
 '''
 cleanup = "rm -rf /opt/kubatlas /var/lib/kubelet/seccomp/profiles/{{profile}}.json"
 solution = '''
+# The kubelet looks for profiles in one folder only.
 sudo mkdir -p /var/lib/kubelet/seccomp/profiles
 sudo cp /opt/kubatlas/{{profile}}.json /var/lib/kubelet/seccomp/profiles/
 
+# The path is written from that folder on.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: Pod
@@ -52,6 +54,7 @@ spec:
 YAML
 kubectl -n {{ns}} wait --for=condition=Ready pod/{{pod}} --timeout=60s
 
+# Writing is allowed, building is not.
 kubectl -n {{ns}} exec {{pod}} -- touch /tmp/letter
 kubectl -n {{ns}} exec {{pod}} -- mkdir /tmp/house || echo "refused by the kernel"
 '''
@@ -123,6 +126,11 @@ question = '''
 2. Создайте в пространстве имён `{{ns}}` под `{{pod}}` с образом `busybox:1.37`, который выполняет `sleep infinity` под этим профилем.
 3. Проверьте: `mkdir` в поде должен завершаться ошибкой, а запись в файл должна работать.
 '''
+notes = [
+  "Kubelet ищет профили только в одной папке.",
+  "Путь пишут относительно этой папки.",
+  "Писать можно, строить нельзя.",
+]
 explanation = '''
 Любая программа говорит с ядром через системные вызовы, а seccomp решает, какие из них пропустить. Здешний профиль разрешает всё, а на `mkdir` отвечает «не разрешено». В жизни поступают наоборот: `defaultAction` запрещает, а всё, что программе нужно, перечислено.
 
@@ -154,6 +162,11 @@ question = '''
 2. Створіть у просторі імен `{{ns}}` под `{{pod}}` з образом `busybox:1.37`, який виконує `sleep infinity` під цим профілем.
 3. Перевірте: `mkdir` у поді має завершуватися помилкою, а запис у файл має працювати.
 '''
+notes = [
+  "Kubelet шукає профілі лише в одній теці.",
+  "Шлях пишуть відносно цієї теки.",
+  "Писати можна, будувати ні.",
+]
 explanation = '''
 Кожна програма говорить з ядром через системні виклики, а seccomp вирішує, які з них пропустити. Тутешній профіль дозволяє все, а на `mkdir` відповідає «не дозволено». У житті роблять навпаки: `defaultAction` забороняє, а все, що програмі потрібно, перелічено.
 

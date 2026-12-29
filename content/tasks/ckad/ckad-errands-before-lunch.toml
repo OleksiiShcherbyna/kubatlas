@@ -46,10 +46,13 @@ kubectl -n {{ns}} wait --for=condition=Ready pod {{pod}} --timeout=60s
 '''
 cleanup = "rm -rf /opt/kubatlas"
 solution = '''
+# Four errands, one line each. Everything after `--` belongs to the container.
 kubectl -n {{ns}} exec {{pod}} -- touch /tmp/ready
 kubectl -n {{ns}} cp {{pod}}:/data/{{file}} /opt/kubatlas/errands/{{file}}
 kubectl -n {{ns}} patch cronjob {{cron}} -p '{"spec": {"suspend": false}}'
 kubectl get nodes -o wide > /opt/kubatlas/errands/nodes.txt
+
+# Read over what was written.
 cat /opt/kubatlas/errands/*
 '''
 explanation = '''
@@ -132,6 +135,10 @@ question = '''
 3. CronJob `{{cron}}` приостановили на праздники, и с тех пор его никто не разбудил. Пусть снова работает.
 4. Сохраните список всех узлов с адресами и версиями, каким его печатает `kubectl get nodes -o wide`, в `/opt/kubatlas/errands/nodes.txt`. Старый список там уже есть, от него надо избавиться.
 '''
+notes = [
+  "Четыре поручения, каждое на одну строку. Всё после `--` предназначено контейнеру.",
+  "Перечитайте записанное.",
+]
 explanation = '''
 - `kubectl exec POD -- COMMAND` выполняет команду внутри контейнера. Всё, что после `--`, относится к команде. Для перенаправления, например `>`, нужна оболочка: `-- sh -c 'echo hi > /tmp/file'`, иначе `>` заберёт себе ваша собственная.
 - `kubectl cp POD:/path /path` копирует в обе стороны. Внутри контейнера ему нужен `tar`; если его нет в образе, поможет `kubectl exec POD -- cat FILE > file`.
@@ -164,6 +171,10 @@ question = '''
 3. CronJob `{{cron}}` призупинили на свята, і відтоді його ніхто не розбудив. Нехай знову працює.
 4. Збережіть список усіх вузлів з адресами й версіями, яким його друкує `kubectl get nodes -o wide`, у `/opt/kubatlas/errands/nodes.txt`. Старий список там уже є, його треба позбутися.
 '''
+notes = [
+  "Чотири доручення, кожне на один рядок. Усе після `--` призначене контейнеру.",
+  "Перечитайте записане.",
+]
 explanation = '''
 - `kubectl exec POD -- COMMAND` виконує команду всередині контейнера. Усе, що після `--`, належить до команди. Для перенаправлення, наприклад `>`, потрібна оболонка: `-- sh -c 'echo hi > /tmp/file'`, інакше `>` забере собі ваша власна.
 - `kubectl cp POD:/path /path` копіює в обидва боки. Усередині контейнера йому потрібен `tar`; якщо його немає в образі, допоможе `kubectl exec POD -- cat FILE > file`.

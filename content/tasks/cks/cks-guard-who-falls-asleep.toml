@@ -78,10 +78,13 @@ YAML
 chmod -R a+rwX $D
 '''
 solution = '''
+# `defaultAllow: false` means: when the guard does not answer, nobody gets in.
 cd /opt/course/{{dir}}
 sed -i -e 's/old-guard.yaml/guard.yaml/' -e 's/allowTTL: .*/allowTTL: {{ttl}}/' \
   -e 's/defaultAllow: true/defaultAllow: false/' admission/config.yaml
 sed -i 's|http://guard|https://guard|' admission/guard.yaml
+
+# The API server needs three things: the plugin, the path to its file, and the folder mounted into its pod.
 sed -i -e 's|plugins=NodeRestriction|plugins=NodeRestriction,ImagePolicyWebhook\
     - --admission-control-config-file=/etc/kubernetes/admission/config.yaml|' -e 's|^    volumeMounts:|&\
     - {name: admission, mountPath: /etc/kubernetes/admission, readOnly: true}|' -e 's|^  volumes:|&\
@@ -182,6 +185,10 @@ question = '''
 2. **Верный адрес:** в настройках назван файл, которого нет. Нужный это `admission/guard.yaml`. И спрашивать охранника можно только по `https`.
 3. **Включить:** в `manifests/kube-apiserver.yaml` включите плагин `ImagePolicyWebhook`, не потеряв того, что уже есть, и передайте API-серверу настройки. Папка `/etc/kubernetes/admission` должна быть ему видна.
 '''
+notes = [
+  "`defaultAllow: false` означает: если сторож не отвечает, никто не войдёт.",
+  "Серверу API нужны три вещи: плагин, путь к его файлу и подключённая к поду папка.",
+]
 explanation = '''
 `defaultAllow` решает, что будет, если охранник молчит. При `true` достаточно помешать службе, и пройдёт любой образ: по-английски это называют fail open. При `false` кластер лучше откажет. Цена такая: служба должна быть не менее надёжной, чем сам API-сервер, иначе никто не запустит ни одного пода, даже под с самим охранником.
 
@@ -211,6 +218,10 @@ question = '''
 2. **Правильна адреса:** у налаштуваннях названо файл, якого немає. Потрібний це `admission/guard.yaml`. І питати охоронця можна лише через `https`.
 3. **Увімкнути:** у `manifests/kube-apiserver.yaml` увімкніть плагін `ImagePolicyWebhook`, не втративши того, що вже є, і передайте API-серверу налаштування. Тека `/etc/kubernetes/admission` має бути йому видна.
 '''
+notes = [
+  "`defaultAllow: false` означає: якщо вартовий не відповідає, ніхто не ввійде.",
+  "Серверу API потрібні три речі: плагін, шлях до його файлу й підключена до пода тека.",
+]
 explanation = '''
 `defaultAllow` вирішує, що буде, якщо охоронець мовчить. За `true` досить завадити службі, і пройде будь-який образ: англійською це називають fail open. За `false` кластер радше відмовить. Ціна така: служба має бути не менш надійною, ніж сам API-сервер, інакше ніхто не запустить жодного пода, навіть пода із самим охоронцем.
 

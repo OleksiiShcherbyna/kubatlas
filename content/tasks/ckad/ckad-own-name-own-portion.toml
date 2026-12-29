@@ -19,10 +19,12 @@ kubectl -n {{ns}} create deployment tables --image=busybox:1.37 --replicas=2 -- 
 kubectl -n {{ns}} rollout status deployment tables --timeout=120s
 '''
 solution = '''
+# An account, a role, and the link between them.
 kubectl -n {{ns}} create serviceaccount {{sa}}
 kubectl -n {{ns}} create role see-pods --verb=get,list --resource=pods
 kubectl -n {{ns}} create rolebinding see-pods --role=see-pods --serviceaccount={{ns}}:{{sa}}
 
+# A request is what the pod is promised, a limit is what it may take at most.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: Pod
@@ -39,6 +41,8 @@ spec:
       requests: {cpu: {{cpu}}, memory: 64Mi}
       limits: {cpu: 200m, memory: 128Mi}
 YAML
+
+# The kernel keeps the limit in a file, and it can be read.
 kubectl -n {{ns}} wait --for=condition=Ready pod/{{pod}} --timeout=90s
 kubectl -n {{ns}} exec {{pod}} -- cat /sys/fs/cgroup/memory.max
 '''
@@ -124,6 +128,11 @@ question = '''
 
 ServiceAccount `default` остаётся без прав.
 '''
+notes = [
+  "Учётная запись, роль и связь между ними.",
+  "Запрос: это поду обещано. Лимит: больше он не возьмёт.",
+  "Ядро держит лимит в файле, и его можно прочитать.",
+]
 explanation = '''
 Если ничего не сказать, под работает как `default`. Любое право, выданное ему, получает каждый под пространства имён, который ни о чём не просил. Поэтому каждой программе, которая говорит с API, свой ServiceAccount, а всем остальным `automountServiceAccountToken: false`.
 
@@ -155,6 +164,11 @@ question = '''
 
 ServiceAccount `default` лишається без прав.
 '''
+notes = [
+  "Обліковий запис, роль і зв’язок між ними.",
+  "Запит: це обіцяно поду. Ліміт: більше він не візьме.",
+  "Ядро тримає ліміт у файлі, і його можна прочитати.",
+]
 explanation = '''
 Якщо нічого не сказати, под працює як `default`. Будь-яке право, видане йому, отримує кожен под простору імен, який ні про що не просив. Тому кожній програмі, яка говорить з API, свій ServiceAccount, а всім іншим `automountServiceAccountToken: false`.
 

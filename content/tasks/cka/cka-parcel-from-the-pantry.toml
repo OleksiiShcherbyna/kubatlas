@@ -70,13 +70,16 @@ cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
 true
 '''
 solution = '''
+# Look first which versions there are and what can be set.
 helm repo add pantry http://localhost:8879
 helm repo update
 helm search repo pantry --versions
 helm show values pantry/bakery --version 1.2.0
 
+# The version is named, so that nothing newer comes by chance.
 helm -n {{ns}} install {{rel}} pantry/bakery --version 1.2.0 --set replicas={{count}},greeting={{word}} --wait
 
+# The history shows which revision was still good. Going back makes a new revision.
 helm -n {{ns}} history oven
 helm -n {{ns}} rollback oven 2 --wait
 '''
@@ -156,6 +159,11 @@ question = '''
 2. Установите из него чарт `bakery` как релиз `{{rel}}` в пространство имён `{{ns}}`: версия `1.2.0`, а не самая новая, реплик `{{count}}`, приветствие `{{word}}`.
 3. Релиз `oven` в том же пространстве имён завис после последнего обновления. Верните его к последней версии, которая работала.
 '''
+notes = [
+  "Сначала посмотрите, какие есть версии и что можно настроить.",
+  "Версия названа, чтобы случайно не пришла более новая.",
+  "История показывает, какая ревизия ещё была исправной. Возврат создаёт новую ревизию.",
+]
 explanation = '''
 **Чарт** это пакет, **релиз** это одна его установка со своим именем, а **ревизия** это одно состояние релиза. Каждый `install`, `upgrade` и `rollback` создаёт новую ревизию.
 
@@ -187,6 +195,11 @@ question = '''
 2. Встановіть із нього чарт `bakery` як реліз `{{rel}}` у простір імен `{{ns}}`: версія `1.2.0`, а не найновіша, реплік `{{count}}`, привітання `{{word}}`.
 3. Реліз `oven` у тому самому просторі імен завис після останнього оновлення. Поверніть його до останньої версії, яка працювала.
 '''
+notes = [
+  "Спершу подивіться, які є версії і що можна налаштувати.",
+  "Версію названо, щоб випадково не прийшла новіша.",
+  "Історія показує, яка ревізія ще була справною. Повернення створює нову ревізію.",
+]
 explanation = '''
 **Чарт** це пакет, **реліз** це одне його встановлення з власним іменем, а **ревізія** це один стан релізу. Кожен `install`, `upgrade` і `rollback` створює нову ревізію.
 

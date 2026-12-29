@@ -55,9 +55,11 @@ spec:
 YAML
 '''
 solution = '''
+# Three patients, three reasons. The events name each of them.
 kubectl -n {{ns}} get pods
 kubectl -n {{ns}} describe pods | grep -E '^Name:|Reason:|Message:|Image:' 
 
+# One command ends at once, one image does not exist, one limit is too small.
 kubectl -n {{ns}} patch deployment fever --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/command", "value": ["sleep", "infinity"]}]'
 kubectl -n {{ns}} patch deployment cough -p '{"spec": {"template": {"spec": {"containers": [{"name": "main", "image": "busybox:1.37", "imagePullPolicy": "IfNotPresent"}]}}}}'
 kubectl -n {{ns}} set resources deployment appetite --limits=memory={{memory}}
@@ -142,6 +144,10 @@ question = '''
 2. `cough` даже не запускается. В имени образа описка: имелся в виду `busybox:1.37`. Заодно: версия образа зафиксирована, поэтому узел должен скачивать его, **только если его ещё нет**.
 3. `appetite` работает мгновение, а потом его останавливают силой. Ему нужен предел памяти `{{memory}}`. Саму программу менять нельзя.
 '''
+notes = [
+  "Трое больных, три причины. События называют каждую.",
+  "Одна команда сразу завершается, одного образа не существует, один лимит слишком мал.",
+]
 explanation = '''
 Уже колонка `STATUS` говорит, где искать:
 
@@ -175,6 +181,10 @@ question = '''
 2. `cough` навіть не запускається. В імені образу описка: мався на увазі `busybox:1.37`. Заразом: версію образу зафіксовано, тому вузол має завантажувати його, **лише якщо його ще немає**.
 3. `appetite` працює мить, а потім його зупиняють силоміць. Йому потрібна межа пам’яті `{{memory}}`. Саму програму змінювати не можна.
 '''
+notes = [
+  "Троє хворих, три причини. Події називають кожну.",
+  "Одна команда одразу завершується, одного образу не існує, один ліміт замалий.",
+]
 explanation = '''
 Уже колонка `STATUS` каже, де шукати:
 

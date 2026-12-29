@@ -73,9 +73,11 @@ kubectl -n {{ns}} rollout status deployment {{app}}-v1 --timeout=120s
 kubectl -n {{ns}} rollout status deployment {{app}}-v2 --timeout=120s
 '''
 solution = '''
+# The cluster itself knows the names of the fields.
 kubectl explain traefikservice.spec.weighted.sticky.cookie
 kubectl explain middleware.spec.headers | grep -i access
 
+# The TraefikService splits the guests and remembers them with a cookie. The route points to it and not to a Service.
 kubectl apply -f - <<'YAML'
 apiVersion: traefik.io/v1alpha1
 kind: TraefikService
@@ -107,6 +109,8 @@ spec:
     middlewares: [{name: cors}]
     services: [{kind: TraefikService, name: {{app}}}]
 YAML
+
+# About four of five come to the old version, and the answer carries the headers.
 sleep 4
 for i in $(seq 20); do curl -s -H 'Host: {{app}}.example' http://localhost/; done | sort | uniq -c
 curl -si -H 'Host: {{app}}.example' -H 'Origin: https://app.example' http://localhost/ | grep -iE 'cookie|access'
@@ -190,6 +194,11 @@ question = '''
 
 Помогут типы `TraefikService` (с `weighted`) и `Middleware` (с `headers`). Их поля посмотрите через `kubectl explain`.
 '''
+notes = [
+  "Кластер сам знает имена полей.",
+  "TraefikService делит гостей и запоминает их через cookie. Маршрут указывает на него, а не на Service.",
+  "Примерно четверо из пяти попадают в старую версию, а в ответе есть нужные заголовки.",
+]
 explanation = '''
 Одни только доли опасны, если программа что-то помнит. Человек кладёт вещь в корзину у старой версии, а платить приходит к новой. Поэтому первое назначение запоминают в cookie. Другие прокси предлагают для этого адрес посетителя (у HAProxy это `load-balance: source`), но за маршрутизатором большой фирмы один адрес на тысячу человек. А для долгих соединений лучше `leastconn`: следующий идёт туда, где ждут меньше всего.
 
@@ -221,6 +230,11 @@ question = '''
 
 Допоможуть типи `TraefikService` (з `weighted`) і `Middleware` (з `headers`). Їхні поля подивіться через `kubectl explain`.
 '''
+notes = [
+  "Кластер сам знає назви полів.",
+  "TraefikService ділить гостей і запам’ятовує їх через cookie. Маршрут вказує на нього, а не на Service.",
+  "Приблизно четверо з п’яти потрапляють до старої версії, а відповідь має потрібні заголовки.",
+]
 explanation = '''
 Самі лише частки небезпечні, якщо програма щось пам’ятає. Людина кладе річ у кошик у старої версії, а платити приходить до нової. Тому перше призначення запам’ятовують у cookie. Інші проксі пропонують для цього адресу відвідувача (у HAProxy це `load-balance: source`), але за маршрутизатором великої фірми одна адреса на тисячу людей. А для довгих з’єднань краще `leastconn`: наступний іде туди, де чекають найменше.
 

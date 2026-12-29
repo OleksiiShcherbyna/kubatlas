@@ -29,7 +29,10 @@ YAML
 '''
 cleanup = "rm -rf /opt/kubatlas"
 solution = '''
+# First of all the letters are made safe: with `Retain` the volume outlives its claim.
 kubectl patch persistentvolume {{pv}} -p '{"spec": {"persistentVolumeReclaimPolicy": "Retain", "capacity": {"storage": "{{size}}"}}}'
+
+# The empty class keeps the claim from ordering a new volume, and `volumeName` names the old one.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -63,6 +66,8 @@ spec:
     persistentVolumeClaim:
       claimName: {{pvc}}
 YAML
+
+# The letters are still there, and the volume is `Bound`.
 kubectl -n {{ns}} wait --for=condition=Ready pod reader --timeout=90s
 kubectl -n {{ns}} exec reader -- sh -c 'cat /letters/first.txt; echo received > /letters/receipt.txt'
 kubectl get persistentvolume {{pv}}
@@ -136,6 +141,11 @@ question = '''
 3. Создайте Pod `reader` с образом `busybox:1.37` и командой `sleep infinity`. Письма он видит в `/letters`.
 4. Изнутри пода запишите слово `received` в файл `/letters/receipt.txt`.
 '''
+notes = [
+  "Сначала сберегите письма: с `Retain` том переживёт свою заявку.",
+  "Пустой класс не даёт заявке заказать новый том, а `volumeName` называет старый.",
+  "Письма на месте, том в состоянии `Bound`.",
+]
 explanation = '''
 Заявка находит том, если сходятся три вещи: размер, режим доступа и класс. Ловушка здесь в классе. Если не указать `storageClassName`, заявка получит класс по умолчанию, а он создаст **новый** пустой том. `storageClassName: ""` значит: никакого, дайте готовый. `volumeName` называет его по имени, чтобы не достался другой.
 
@@ -166,6 +176,11 @@ question = '''
 3. Створіть Pod `reader` з образом `busybox:1.37` і командою `sleep infinity`. Листи він бачить у `/letters`.
 4. Зсередини пода запишіть слово `received` у файл `/letters/receipt.txt`.
 '''
+notes = [
+  "Спершу збережіть листи: з `Retain` том переживе свою заявку.",
+  "Порожній клас не дає заявці замовити новий том, а `volumeName` називає старий.",
+  "Листи на місці, том у стані `Bound`.",
+]
 explanation = '''
 Заявка знаходить том, якщо сходяться три речі: розмір, режим доступу й клас. Пастка тут у класі. Якщо не вказати `storageClassName`, заявка отримає типовий клас, а він створить **новий** порожній том. `storageClassName: ""` означає: ніякого, дайте готовий. `volumeName` називає його на ім’я, щоб не дістався інший.
 

@@ -38,12 +38,17 @@ YAML
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# The password comes out of the file and does not end up in the history of the shell.
 kubectl -n {{ns}} create secret docker-registry warehouse-pass \
   --docker-server=registry.company.example --docker-username=ci-bot \
   --docker-password="$(cat /opt/course/{{ns}}/password)" --docker-email=ci@company.example
+
+# The account carries the pass, and every new pod of it gets it.
 kubectl -n {{ns}} patch serviceaccount {{sa}} --type=merge -p '{"imagePullSecrets": [{"name": "warehouse-pass"}]}'
 kubectl -n {{ns}} rollout restart deployment {{app}}
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+
+# The old pass is thrown away last, when nobody needs it any more.
 kubectl -n {{ns}} delete secret stale-pass
 '''
 explanation = '''
@@ -139,6 +144,11 @@ question = '''
 3. Он должен быть и у подов Deployment `{{app}}`. В сам Deployment ничего об этом не пишите.
 4. После этого Secret `stale-pass` можно убрать.
 '''
+notes = [
+  "Пароль берётся из файла и не попадает в историю оболочки.",
+  "Пропуск носит учётная запись, и его получает каждый её новый под.",
+  "Старый пропуск выбрасывают в конце, когда он уже никому не нужен.",
+]
 explanation = '''
 Пропуск можно повесить на под или на ServiceAccount. У ServiceAccount его пишут один раз, и получает его каждый под, даже если в манифесте о нём забыли. Kubernetes переносит запись в `imagePullSecrets` пода, когда под **создаётся**. Поэтому работающие поды не замечают перемены, пока их не заменят.
 
@@ -170,6 +180,11 @@ question = '''
 3. Вона має бути і в подів Deployment `{{app}}`. У сам Deployment нічого про це не пишіть.
 4. Після цього Secret `stale-pass` можна прибрати.
 '''
+notes = [
+  "Пароль береться з файлу й не потрапляє до історії оболонки.",
+  "Перепустку носить обліковий запис, і її отримує кожен його новий под.",
+  "Стару перепустку викидають наприкінці, коли вона вже нікому не потрібна.",
+]
 explanation = '''
 Перепустку можна повісити на под або на ServiceAccount. У ServiceAccount її пишуть один раз, і отримує її кожен под, навіть якщо в маніфесті про неї забули. Kubernetes переносить запис у `imagePullSecrets` пода, коли под **створюється**. Тому поди, що працюють, не помічають зміни, доки їх не замінять.
 

@@ -56,12 +56,19 @@ YAML
 kubectl -n {{ns}} rollout status deployment {{one}} --timeout=120s
 '''
 solution = '''
+# A digest names exactly one image. A tag can point to another one tomorrow.
 kubectl -n {{ns}} set image deployment/{{one}} main=$(cat /opt/course/{{ns}}/approved.txt)
+
+# A fixed version need not be fetched each time.
 kubectl -n {{ns}} set image deployment/{{two}} main=busybox:1.37
 kubectl -n {{ns}} patch deployment {{two}} -p '{"spec": {"template": {"spec": {"containers": [
   {"name": "main", "imagePullPolicy": "IfNotPresent"}]}}}}'
+
+# In a CronJob the pod lies two templates deep.
 kubectl -n {{ns}} patch cronjob night-stock -p '{"spec": {"jobTemplate": {"spec": {"template": {"spec":
   {"containers": [{"name": "main", "imagePullPolicy": "Always"}]}}}}}}'
+
+# Both have come up again.
 kubectl -n {{ns}} rollout status deployment {{one}} --timeout=120s
 kubectl -n {{ns}} rollout status deployment {{two}} --timeout=120s
 '''
@@ -137,6 +144,12 @@ question = '''
 2. Deployment `{{two}}` работает с `busybox:latest`. Дайте ему версию `1.37`. Образ уже есть на узле, и каждый раз спрашивать о нём незачем.
 3. CronJob `night-stock` берёт то, что лежит на узле, и никогда не спрашивает реестр. Он должен спрашивать **каждый раз**, чтобы закрытый образ не достался кому попало лишь потому, что его раньше скачал другой.
 '''
+notes = [
+  "Digest называет ровно один образ. Тег завтра может указывать на другой.",
+  "Постоянную версию не нужно каждый раз загружать.",
+  "В CronJob под лежит на два шаблона глубже.",
+  "Оба снова работают.",
+]
 explanation = '''
 Тег это наклейка, её в любой момент можно переклеить на другую коробку. Digest это отпечаток содержимого: изменится один байт, и он будет другим. Кто закрепил digest, тот завтра запустит то же, что проверил сегодня. `latest` полная противоположность. Он даже не значит «самый новый», это просто имя, которое берут, когда никакого не назвали.
 
@@ -166,6 +179,12 @@ question = '''
 2. Deployment `{{two}}` працює з `busybox:latest`. Дайте йому версію `1.37`. Образ уже є на вузлі, і щоразу питати про нього немає потреби.
 3. CronJob `night-stock` бере те, що лежить на вузлі, і ніколи не питає реєстр. Він має питати **щоразу**, щоб закритий образ не дістався будь-кому лише тому, що раніше його завантажив інший.
 '''
+notes = [
+  "Digest називає рівно один образ. Тег завтра може вказувати на інший.",
+  "Сталу версію не треба щоразу завантажувати.",
+  "У CronJob под лежить на два шаблони глибше.",
+  "Обидва знову працюють.",
+]
 explanation = '''
 Тег це наліпка, її будь-коли можна переклеїти на іншу коробку. Digest це відбиток вмісту: зміниться один байт, і він буде іншим. Хто закріпив digest, той завтра запустить те саме, що перевірив сьогодні. `latest` повна протилежність. Він навіть не означає «найновіший», це просто ім’я, яке беруть, коли жодного не назвали.
 

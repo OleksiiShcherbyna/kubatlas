@@ -41,8 +41,10 @@ YAML
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# The controller that already runs here says how it is called.
 kubectl get gatewayclass traefik -o jsonpath='{.spec.controllerName}{"\n"}'
 
+# Three links of one chain: the class names the controller, the gateway names the class, the route names the gateway.
 kubectl apply -f - <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
@@ -79,6 +81,8 @@ spec:
     - name: {{app}}
       port: 80
 YAML
+
+# The gateway is on air, and the page comes through it.
 kubectl -n {{ns}} wait --for=condition=Programmed gateway/front --timeout=60s
 sleep 3
 curl -s -H 'Host: {{host}}' http://localhost/
@@ -160,6 +164,11 @@ question = '''
 
 Проверьте на узле: `curl -H 'Host: {{host}}' http://localhost/`
 '''
+notes = [
+  "Контроллер, который здесь уже работает, подскажет, как его зовут.",
+  "Три звена одной цепи: класс называет контроллер, шлюз называет класс, маршрут называет шлюз.",
+  "Шлюз работает, и страница приходит через него.",
+]
 explanation = '''
 То, что раньше втискивали в один Ingress, Gateway API раскладывает на три объекта, и у каждого свой хозяин. **GatewayClass** даёт тот, кто поставил контроллер, **Gateway** те, кто ведёт кластер, а **HTTPRoute** команда приложения.
 
@@ -191,6 +200,11 @@ question = '''
 
 Перевірте на вузлі: `curl -H 'Host: {{host}}' http://localhost/`
 '''
+notes = [
+  "Контролер, який тут уже працює, підкаже, як його звати.",
+  "Три ланки одного ланцюга: клас називає контролер, шлюз називає клас, маршрут називає шлюз.",
+  "Шлюз працює, і сторінка приходить через нього.",
+]
 explanation = '''
 Те, що раніше втискали в один Ingress, Gateway API розкладає на три об’єкти, і кожен має свого господаря. **GatewayClass** дає той, хто поставив контролер, **Gateway** ті, хто веде кластер, а **HTTPRoute** команда застосунку.
 

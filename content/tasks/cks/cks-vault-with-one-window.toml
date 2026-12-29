@@ -49,6 +49,7 @@ YAML
 for ns in {{ns}} {{watch}} street; do kubectl -n $ns wait --for=condition=Ready pod --all --timeout=120s; done
 '''
 solution = '''
+# The first policy closes everything, the second opens one window. Policies only ever add up: none of them takes away what another allows.
 kubectl apply -f - <<'YAML'
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -78,6 +79,8 @@ spec:
     - protocol: TCP
       port: 9100
 YAML
+
+# The window is open for whoever is meant to see through it.
 for i in $(seq 20); do kubectl -n {{watch}} exec scraper -- nc -z -w 3 vault.{{ns}} 9100 && echo "the window is open" && break; sleep 1; done
 '''
 explanation = '''
@@ -166,6 +169,10 @@ question = '''
 
 Сами пространства имён и их метки не меняйте.
 '''
+notes = [
+  "Первая политика закрывает всё, вторая открывает одно окно. Политики только складываются: ни одна не отнимает разрешённого другой.",
+  "Окно открыто для того, кому оно предназначено.",
+]
 explanation = '''
 Пустой `podSelector: {}` означает все поды пространства имён, в том числе будущие. Если указаны оба типа и нет ни одного правила, ничто не войдёт и ничто не выйдет. С этого начинается любое закрытое пространство имён.
 
@@ -197,6 +204,10 @@ question = '''
 
 Самі простори імен та їхні мітки не змінюйте.
 '''
+notes = [
+  "Перша політика зачиняє все, друга відчиняє одне вікно. Політики лише додаються: жодна не забирає дозволеного іншою.",
+  "Вікно відчинене для того, кому воно призначене.",
+]
 explanation = '''
 Порожній `podSelector: {}` означає всі поди простору імен, зокрема й майбутні. Якщо вказано обидва типи й немає жодного правила, ніщо не ввійде й ніщо не вийде. З цього починається кожен закритий простір імен.
 

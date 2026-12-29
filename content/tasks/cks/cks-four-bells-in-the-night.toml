@@ -149,13 +149,18 @@ cleanup = '''
 rm -f /usr/local/bin/falco
 '''
 solution = '''
+# Let the rules run over the recording first: that shows which of them keep silent.
 cd /opt/course/{{dir}}
 falco -r rules.yaml -e night.jsonl || true
+
+# One change for each rule. An editor does as well.
 sed -i -e 's/disabled_pkg_mgr/apk, apt-get, yum/' \
   -e '/rule: Shell Test/,/tags/ {s/Shell Test/Detect Shell/; s/never_match/spawned_process/; s/priority: .*/priority: WARNING/}' \
   -e '/rule: Read Sensitive/,/tags/ {s#open_read and#open_read and container and#; s#/etc/hostname#/etc/shadow#; s/priority: .*/priority: CRITICAL/}' \
   -e '/rule: Mining/,/tags/ {s/8080/{{pool}}/; s/priority: .*/priority: WARNING/}' \
   -e '/rule: Package/,/tags/ {s/spawned_process and/spawned_process and container and/; s/priority: .*/priority: ERROR/}' rules.yaml
+
+# Now all four are heard, and the rules can go into the cluster.
 falco -r rules.yaml -e night.jsonl
 kubectl -n falco create configmap falco-custom-rules --from-file=custom-rules.yaml=rules.yaml
 '''
@@ -251,6 +256,11 @@ question = '''
 
 В лаборатории вместо `falco` маленькая замена. Она знает слова, которые есть в этом файле, и читает записи, а не ядро.
 '''
+notes = [
+  "Сначала прогоните правила по записи: видно, какие из них молчат.",
+  "По одной правке на правило. Подойдёт и редактор.",
+  "Теперь слышны все четыре, и правила можно отдать кластеру.",
+]
 explanation = '''
 Правило состоит из пяти частей: `rule`, `desc`, `condition`, `output` и `priority`. Условие собирают из полей, таких как `proc.name` и `fd.name`, и макросов, то есть кусков условия с именем. `spawned_process` значит «запустили программу», `container` значит «не на самом узле». Длинные перечисления держат в одном месте, в `lists`.
 
@@ -291,6 +301,11 @@ question = '''
 
 У лабораторії замість `falco` маленька заміна. Вона знає слова, які є в цьому файлі, і читає записи, а не ядро.
 '''
+notes = [
+  "Спершу проженіть правила по запису: видно, які з них мовчать.",
+  "По одній правці на правило. Згодиться й редактор.",
+  "Тепер чути всі чотири, і правила можна віддати кластеру.",
+]
 explanation = '''
 Правило складається з п’яти частин: `rule`, `desc`, `condition`, `output` і `priority`. Умову збирають із полів, як-от `proc.name` і `fd.name`, та макросів, тобто шматків умови з ім’ям. `spawned_process` означає «запустили програму», `container` означає «не на самому вузлі». Довгі переліки тримають в одному місці, у `lists`.
 

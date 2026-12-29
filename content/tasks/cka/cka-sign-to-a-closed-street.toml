@@ -73,10 +73,12 @@ kubectl apply -f /opt/course/{{route}}.yaml
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# The status of the route says what it does not find: the gateway, the Service, the port.
 kubectl get gateway -A
 kubectl -n {{ns}} get httproute {{route}} -o jsonpath='{.status}{"\n"}'
 kubectl -n {{ns}} get service {{app}}
 
+# Put all four mistakes right in the file. An editor does as well.
 sed -i -e 's/legacy-gate/city-gate/' -e 's#/deprecated#/pay#' \
   -e 's/{{app}}-old/{{app}}/' -e 's/port: 80$/port: {{port}}/' /opt/course/{{route}}.yaml
 kubectl apply -f /opt/course/{{route}}.yaml
@@ -163,6 +165,10 @@ question = '''
 
 Манифест лежит в `/opt/course/{{route}}.yaml`. В конце кластер и файл должны совпадать. Хост и метку не меняйте.
 '''
+notes = [
+  "Статус маршрута говорит, чего он не находит: шлюза, Service, порта.",
+  "Исправьте в файле все четыре ошибки. Подойдёт и редактор.",
+]
 explanation = '''
 Маршрут трижды указывает в пустоту: на Gateway, на Service и на порт. Первая ошибка прячет остальные, ведь без Gateway маршрут вообще никто не читает. Его `status` остаётся пустым, и это уже подсказка.
 
@@ -196,6 +202,10 @@ question = '''
 
 Маніфест лежить у `/opt/course/{{route}}.yaml`. Наприкінці кластер і файл мають збігатися. Хост і мітку не змінюйте.
 '''
+notes = [
+  "Статус маршруту каже, чого він не знаходить: шлюзу, Service, порту.",
+  "Виправте у файлі всі чотири помилки. Згодиться й редактор.",
+]
 explanation = '''
 Маршрут тричі вказує в порожнечу: на Gateway, на Service і на порт. Перша помилка ховає решту, адже без Gateway маршрут узагалі ніхто не читає. Його `status` лишається порожнім, і це вже підказка.
 

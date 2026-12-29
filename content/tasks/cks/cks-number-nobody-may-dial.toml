@@ -60,6 +60,7 @@ kubectl -n {{open}} wait --for=condition=Ready pod/phone --timeout=120s
 kubectl -n {{shut}} wait --for=condition=Ready pod/clerk --timeout=120s
 '''
 solution = '''
+# Everything but one address in the first namespace, only addresses of the cluster in the second. The network of the cluster lies within 10.0.0.0/8, so DNS keeps working.
 kubectl apply -f - <<'YAML'
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -88,6 +89,8 @@ spec:
     - ipBlock:
         cidr: 10.0.0.0/8
 YAML
+
+# Inside the house everything still works.
 for i in $(seq 20); do kubectl -n {{shut}} exec clerk -- wget -qO- -T 5 http://salaries/ && break; sleep 1; done
 '''
 explanation = '''
@@ -169,6 +172,10 @@ question = '''
 1. В пространстве имён `{{open}}` создайте NetworkPolicy `deny-metadata`. Она касается **всех** подов: наружу можно куда угодно, кроме `169.254.169.254`.
 2. В `{{shut}}` у NetworkPolicy `egress-internal-only` указан не тот диапазон, и открыт весь интернет. Исправьте: поды должны доставать только до `10.0.0.0/8`, сети компании и кластера.
 '''
+notes = [
+  "В первом пространстве имён всё, кроме одного адреса, во втором только адреса кластера. Сеть кластера лежит в 10.0.0.0/8, поэтому DNS работает дальше.",
+  "Внутри всё работает по-прежнему.",
+]
 explanation = '''
 NetworkPolicy умеет только разрешать. Поэтому «всё, кроме» записывают как разрешение с дырой: `cidr: 0.0.0.0/0` и `except`. Запрещающих правил не бывает.
 
@@ -199,6 +206,10 @@ question = '''
 1. У просторі імен `{{open}}` створіть NetworkPolicy `deny-metadata`. Вона стосується **всіх** подів: назовні можна куди завгодно, крім `169.254.169.254`.
 2. У `{{shut}}` NetworkPolicy `egress-internal-only` має не той діапазон, і відкрито весь інтернет. Виправте: поди мають діставати лише до `10.0.0.0/8`, мережі компанії та кластера.
 '''
+notes = [
+  "У першому просторі імен усе, крім однієї адреси, у другому лише адреси кластера. Мережа кластера лежить у 10.0.0.0/8, тож DNS працює далі.",
+  "Усередині все працює, як і раніше.",
+]
 explanation = '''
 NetworkPolicy вміє лише дозволяти. Тому «все, крім» записують як дозвіл із діркою: `cidr: 0.0.0.0/0` і `except`. Правил, що забороняють, не буває.
 

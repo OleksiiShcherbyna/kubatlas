@@ -25,10 +25,12 @@ kubectl create clusterrolebinding admin-lookalike --clusterrole=view --group=vis
 '''
 cleanup = "rm -rf /opt/kubatlas"
 solution = '''
+# Who is `cluster-admin`, and who should not be?
 kubectl get clusterrolebindings -o wide | grep cluster-admin
 kubectl delete clusterrolebinding {{binding}}
 kubectl auth can-i '*' '*' --as=system:serviceaccount:{{ns}}:{{sa}} || true
 
+# A filter in `jsonpath` makes the first list, and `!` in front of a label makes the second: those that do not have it.
 cd /opt/kubatlas/audit
 kubectl get clusterrolebindings -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{.metadata.name}{"\n"}{end}' > admins.txt
 kubectl get namespaces -l '!pod-security.kubernetes.io/enforce' --no-headers -o custom-columns=NAME:.metadata.name > open-doors.txt
@@ -108,6 +110,10 @@ question = '''
 2. Затем запишите в `admins.txt` имена всех ClusterRoleBinding, которые **всё ещё** дают ClusterRole `cluster-admin`, по одному на строку. Старый список там уже есть, и он неверный.
 3. Запишите в `open-doors.txt` имена всех пространств имён **без** метки `pod-security.kubernetes.io/enforce`, по одному на строку.
 '''
+notes = [
+  "Кто здесь `cluster-admin`, а кто не должен бы?",
+  "Первый список даёт фильтр в `jsonpath`, второй даёт `!` перед меткой: те, у кого её нет.",
+]
 explanation = '''
 `cluster-admin` может всё, в том числе читать любые Secret. Эту власть даёт привязка, а её имя ни о чём не говорит. Поэтому смотрят на `roleRef`, а не на имя: `admin-lookalike` звучит опасно, но разрешает только смотреть, а `{{binding}}` звучит безобидно.
 
@@ -137,6 +143,10 @@ question = '''
 2. Потім запишіть у `admins.txt` імена всіх ClusterRoleBinding, які **досі** дають ClusterRole `cluster-admin`, по одному на рядок. Старий список там уже є, і він неправильний.
 3. Запишіть у `open-doors.txt` імена всіх просторів імен **без** мітки `pod-security.kubernetes.io/enforce`, по одному на рядок.
 '''
+notes = [
+  "Хто є `cluster-admin`, а хто не мав би?",
+  "Перший список дає фільтр у `jsonpath`, другий дає `!` перед міткою: ті, що її не мають.",
+]
 explanation = '''
 `cluster-admin` може все, зокрема читати будь-які Secret. Цю владу дає прив’язка, а її ім’я ні про що не каже. Тому дивляться на `roleRef`, а не на ім’я: `admin-lookalike` звучить небезпечно, але дозволяє тільки дивитися, а `{{binding}}` звучить невинно.
 

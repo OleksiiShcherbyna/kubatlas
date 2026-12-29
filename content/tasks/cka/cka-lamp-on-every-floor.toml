@@ -19,6 +19,7 @@ kubectl taint nodes --all --overwrite reserved-for={{who}}:NoSchedule
 '''
 cleanup = "kubectl taint nodes --all reserved-for-"
 solution = '''
+# A toleration without a key fits every taint, so the pod comes to every node. The folder of the node is mounted for reading only.
 kubectl apply -f - <<'YAML'
 apiVersion: apps/v1
 kind: DaemonSet
@@ -55,6 +56,8 @@ spec:
           path: /var/log
           type: Directory
 YAML
+
+# It runs and sees the logs of the node.
 kubectl -n {{ns}} rollout status daemonset {{ds}} --timeout=60s
 kubectl -n {{ns}} exec daemonset/{{ds}} -- ls /host/log/pods
 '''
@@ -139,6 +142,10 @@ question = '''
 3. Каталог `/var/log` узла виден в контейнере как `/host/log`. Писать туда контейнер **не** должен.
 4. Узел зарезервирован пометкой taint. Она остаётся, а ваш под всё равно там работает, какие бы пометки на узле ни стояли.
 '''
+notes = [
+  "Toleration без ключа подходит к любому taint, поэтому под будет на каждом узле. Папка узла подключена только для чтения.",
+  "Работает и видит журналы узла.",
+]
 explanation = '''
 Deployment спрашивает: сколько подов? DaemonSet спрашивает: на каких узлах? У него нет `replicas`, потому что ответ даёт число узлов. Так на каждую машину попадают сборщики логов, сетевые плагины и мониторинг.
 
@@ -170,6 +177,10 @@ question = '''
 3. Каталог `/var/log` вузла видно в контейнері як `/host/log`. Писати туди контейнер **не** повинен.
 4. Вузол зарезервовано позначкою taint. Вона лишається, а ваш под однаково там працює, хоч би які позначки стояли на вузлі.
 '''
+notes = [
+  "Toleration без ключа пасує до будь-якого taint, тож под буде на кожному вузлі. Теку вузла підключено лише для читання.",
+  "Працює й бачить журнали вузла.",
+]
 explanation = '''
 Deployment питає: скільки подів? DaemonSet питає: на яких вузлах? У нього немає `replicas`, бо відповідь дає кількість вузлів. Так на кожну машину потрапляють збирачі логів, мережеві плагіни й моніторинг.
 

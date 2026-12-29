@@ -18,7 +18,10 @@ kubectl create namespace {{ns}}
 kubectl -n {{ns}} create secret generic door-code --from-literal=token=knock-{{floor}}-times
 '''
 solution = '''
+# The values that are no secret go into a ConfigMap.
 kubectl -n {{ns}} create configmap rules --from-literal=mode={{mode}} --from-literal=floor={{floor}}
+
+# A `projected` volume puts a ConfigMap, a Secret and the labels of the pod into one folder.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: Pod
@@ -62,6 +65,8 @@ spec:
     emptyDir:
       sizeLimit: {{size}}
 YAML
+
+# Look at it from the inside.
 kubectl -n {{ns}} wait --for=condition=Ready pod {{pod}} --timeout=60s
 kubectl -n {{ns}} exec {{pod}} -- sh -c 'echo $COLOR $MY_NAME; tail -n +1 /etc/badge/*'
 '''
@@ -160,6 +165,11 @@ question = '''
 4. **Один-единственный том** в `/etc/badge` содержит четыре файла: `mode` и `floor` из ConfigMap, `token` из Secret и `labels` с метками пода.
 5. В `/scratch` под может хранить записи, которые потом никому не нужны, не больше `{{size}}`.
 '''
+notes = [
+  "Значения, которые не секретны, идут в ConfigMap.",
+  "Том `projected` складывает ConfigMap, Secret и метки пода в одну папку.",
+  "Посмотрите изнутри.",
+]
 explanation = '''
 Обычный том берёт файлы из одного источника. Два тома в один каталог не положить: второй закроет первый. Для этого есть том `projected`: он раскладывает несколько источников рядом в одном каталоге.
 
@@ -194,6 +204,11 @@ question = '''
 4. **Один-єдиний том** у `/etc/badge` містить чотири файли: `mode` і `floor` з ConfigMap, `token` із Secret і `labels` з мітками пода.
 5. У `/scratch` под може зберігати записи, які потім нікому не потрібні, не більше ніж `{{size}}`.
 '''
+notes = [
+  "Значення, які не є таємними, йдуть до ConfigMap.",
+  "Том `projected` складає ConfigMap, Secret і мітки пода в одну теку.",
+  "Погляньте зсередини.",
+]
 explanation = '''
 Звичайний том бере файли з одного джерела. Два томи в один каталог не покласти: другий закриє перший. Для цього є том `projected`: він розкладає кілька джерел поруч в одному каталозі.
 

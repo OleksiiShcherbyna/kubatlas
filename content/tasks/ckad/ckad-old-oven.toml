@@ -44,13 +44,18 @@ spec: {selector: {app: {{app}}}, ports: [{port: 80, targetPort: 8080}]}
 YAML
 '''
 solution = '''
+# The events say which probe ran out of patience.
 kubectl -n {{ns}} describe pods | grep -i unhealthy
+
+# Until the startup probe has succeeded, the other two keep quiet. Here it has 30 tries, one every 2 seconds.
 kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {"containers": [{
   "name": "oven",
   "startupProbe":   {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 2, "failureThreshold": 30},
   "livenessProbe":  {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 10, "failureThreshold": 3},
   "readinessProbe": {"httpGet": {"path": "/ready", "port": 8080}, "periodSeconds": 5}
 }]}}}}'
+
+# The oven is hot, and the Service has its address.
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
 '''
@@ -133,6 +138,11 @@ Deployment `{{app}}` слушает порт `8080`. Когда печь тёп�
 
 Команду не меняйте.
 '''
+notes = [
+  "События говорят, у какой проверки кончилось терпение.",
+  "Пока startup-проверка не прошла, две другие молчат. Здесь у неё 30 попыток, по одной на 2 секунды.",
+  "Печь горячая, и у Service есть её адрес.",
+]
 explanation = '''
 Три вопроса, три последствия:
 
@@ -170,6 +180,11 @@ Deployment `{{app}}` слухає порт `8080`. Коли піч тепла, `
 
 Команду не змінюйте.
 '''
+notes = [
+  "Події кажуть, якій перевірці урвався терпець.",
+  "Доки startup-перевірка не пройшла, дві інші мовчать. Тут у неї 30 спроб, по одній на 2 секунди.",
+  "Піч гаряча, і Service має її адресу.",
+]
 explanation = '''
 Три запитання, три наслідки:
 

@@ -286,6 +286,24 @@ pub fn exam_of(task: &Exercise) -> &str {
 }
 
 /// A line of code with its colours. What does not fit goes on in the next line.
+/// A sentence in which code stands between backticks.
+fn note<'a>(c: Colors, words: &str) -> View<'a> {
+    let part = |(i, part): (usize, &str)| {
+        let part = iced::widget::span::<(), iced::Font>(part.to_owned());
+        if i % 2 == 1 {
+            part.font(theme::TERM).color(c.accent)
+        } else {
+            part
+        }
+    };
+    let spans: Vec<_> = words.split('`').enumerate().map(part).collect();
+    iced::widget::rich_text(spans)
+        .size(BODY)
+        .font(theme::TEXT)
+        .width(Fill)
+        .into()
+}
+
 pub fn code_line<'a>(c: Colors, line: &[(crate::code::Kind, String)]) -> View<'a> {
     let spans = line.iter().map(|(kind, words)| {
         // A line may end between words, but not within `-l` or a path. The sign that says so is
@@ -892,7 +910,7 @@ impl App {
                 strong((i + 1).to_string(), BODY + 1.0)
                     .color(c.chart.course)
                     .width(14),
-                text(step.note.as_str()).size(BODY).width(Fill),
+                note(c, &step.note),
                 tools,
             ]
             .spacing(NEAR)

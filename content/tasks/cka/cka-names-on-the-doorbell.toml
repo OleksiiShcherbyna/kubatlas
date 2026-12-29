@@ -64,10 +64,13 @@ kubectl -n {{ns}} rollout status deployment {{one}} --timeout=120s
 kubectl -n {{ns}} rollout status deployment {{two}} --timeout=120s
 '''
 solution = '''
+# The class says which controller takes care of the Ingress. A star at the end of a path means `Prefix`.
 kubectl get ingressclass
 kubectl -n {{ns}} create ingress doorbell --class=traefik \
   --rule='{{host}}/*={{one}}:80' \
   --rule='{{host}}/menu*={{two}}:8080'
+
+# Every path leads to its own Service.
 kubectl -n {{ns}} describe ingress doorbell
 sleep 3
 curl -s -H 'Host: {{host}}' http://localhost/
@@ -151,6 +154,10 @@ question = '''
 
 Проверьте на узле: `curl -H 'Host: {{host}}' http://localhost/menu/`
 '''
+notes = [
+  "Класс говорит, какой контроллер займётся Ingress. Звёздочка в конце пути означает `Prefix`.",
+  "Каждый путь ведёт к своему Service.",
+]
 explanation = '''
 Ingress это всего лишь записка с правилами. Кто-то должен её прочитать: контроллер, например Traefik, HAProxy или собственный контроллер облака. Какой именно, говорит `ingressClassName`. Без контроллера Ingress есть, адреса у него нет, и ничего не происходит.
 
@@ -183,6 +190,10 @@ question = '''
 
 Перевірте на вузлі: `curl -H 'Host: {{host}}' http://localhost/menu/`
 '''
+notes = [
+  "Клас каже, який контролер подбає про Ingress. Зірочка в кінці шляху означає `Prefix`.",
+  "Кожен шлях веде до свого Service.",
+]
 explanation = '''
 Ingress це лише записка з правилами. Хтось має її прочитати: контролер, наприклад Traefik, HAProxy або власний контролер хмари. Який саме, каже `ingressClassName`. Без контролера Ingress є, адреси він не має, і нічого не відбувається.
 

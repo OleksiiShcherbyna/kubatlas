@@ -48,6 +48,7 @@ YAML
 kubectl -n {{ns}} wait --for=condition=Available deployment --all --timeout=120s
 '''
 solution = '''
+# An account of its own, and it says that no key is to be handed out.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: ServiceAccount
@@ -56,9 +57,12 @@ metadata:
   namespace: {{ns}}
 automountServiceAccountToken: false
 YAML
+
+# The program gets the new account, and the common one no longer hands out keys either.
 kubectl -n {{ns}} set serviceaccount deployment {{app}} {{sa}}
 kubectl -n {{ns}} patch serviceaccount default -p '{"automountServiceAccountToken": false}'
 
+# The folder with the key is gone.
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 kubectl -n {{ns}} exec deployment/{{app}} -- ls /var/run/secrets/kubernetes.io/serviceaccount || echo "no key, as wanted"
 '''
@@ -144,6 +148,11 @@ Deployment `{{app}}` в пространстве имён `{{ns}}` только 
 
 А вот Deployment `watcher` токен нужен. У него своя учётная запись, и он должен работать дальше.
 '''
+notes = [
+  "Собственная учётная запись, и в ней сказано, что ключ не выдавать.",
+  "Программа получает новую запись, а общая тоже больше не раздаёт ключи.",
+  "Папки с ключом больше нет.",
+]
 explanation = '''
 Если не сказано иное, Kubernetes кладёт токен в каждый под, а под без указанной учётной записи получает `default`. Взломав программу, злоумышленник найдёт ключ и попробует открыть им все двери, к которым он подходит.
 
@@ -176,6 +185,11 @@ Deployment `{{app}}` у просторі імен `{{ns}}` лише показу
 
 А от Deployment `watcher` токен потрібен. Він має свій обліковий запис і повинен працювати далі.
 '''
+notes = [
+  "Власний обліковий запис, і в ньому сказано, що ключ не видавати.",
+  "Програма отримує новий запис, а спільний теж більше не роздає ключів.",
+  "Теки з ключем більше немає.",
+]
 explanation = '''
 Якщо не сказано інакше, Kubernetes кладе токен у кожен под, а под без указаного облікового запису отримує `default`. Зламавши програму, зловмисник знайде ключ і спробує відчинити ним усі двері, до яких він підходить.
 

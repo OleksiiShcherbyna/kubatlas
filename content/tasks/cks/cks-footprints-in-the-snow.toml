@@ -34,11 +34,16 @@ cleanup = '''
 rm -f /opt/kubatlas/{{dir}}-pod
 '''
 solution = '''
+# Who read the passwords, and in which container? The host itself does not count.
 cd /opt/course/{{dir}}
 grep shadow falco.log | grep -v container_id=host | tee alert.log
 c=$(sed 's/.*container_id=\(.*\))/\1/' alert.log)
+
+# Falco knows the beginning of the container ID, and the cluster knows to which pod it belongs.
 kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.containerStatuses[*].containerID}{"\n"}{end}' \
   | grep $c | cut -d' ' -f1 | tee pod.txt
+
+# A deleted pod comes back. Set its Deployment to zero, and nothing is lost for the inquiry.
 kubectl -n hillside get pods --show-labels
 kubectl -n hillside scale deployment {{bad}} --replicas=0
 '''
@@ -115,6 +120,11 @@ question = '''
 2. Какой это был под? Запишите его в `pod.txt` как `NAMESPACE/POD`.
 3. Остановите его: уменьшите его Deployment до нуля. Все остальные продолжают работать.
 '''
+notes = [
+  "Кто читал пароли и в каком контейнере? Сам узел не считается.",
+  "Falco знает начало ID контейнера, а кластер знает, какому поду он принадлежит.",
+  "Удалённый под вернётся. Поставьте его Deployment на ноль, и для расследования всё сохранится.",
+]
 explanation = '''
 Falco сидит рядом с ядром и видит там процессы и контейнеры, а подов сначала не видит. Обычно он спрашивает среду выполнения контейнеров и дописывает `k8s.pod.name` и `k8s.ns.name`. Если не вышло, остаётся только номер, первые двенадцать знаков. Полный стоит у пода в `status.containerStatuses[].containerID`. На самом узле быстрее `crictl ps`: он показывает номер и под рядом.
 
@@ -144,6 +154,11 @@ question = '''
 2. Який це був под? Запишіть його в `pod.txt` як `NAMESPACE/POD`.
 3. Зупиніть його: зменште його Deployment до нуля. Усі інші працюють далі.
 '''
+notes = [
+  "Хто читав паролі і в якому контейнері? Сам вузол не рахується.",
+  "Falco знає початок ID контейнера, а кластер знає, якому поду він належить.",
+  "Видалений под повернеться. Поставте його Deployment на нуль, і для розслідування все збережеться.",
+]
 explanation = '''
 Falco сидить поруч із ядром і бачить там процеси й контейнери, а подів спершу не бачить. Зазвичай він питає середовище виконання контейнерів і дописує `k8s.pod.name` та `k8s.ns.name`. Якщо не вийшло, лишається тільки номер, перші дванадцять знаків. Повний стоїть у пода в `status.containerStatuses[].containerID`. На самому вузлі швидше `crictl ps`: він показує номер і под поруч.
 

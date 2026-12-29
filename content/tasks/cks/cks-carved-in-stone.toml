@@ -40,11 +40,14 @@ YAML
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# One field, and the ConfigMap can never be changed again.
 kubectl -n {{ns}} patch configmap login -p '{"immutable": true}'
 
+# There is no flag for it, so the line is added to the YAML.
 kubectl -n {{ns}} create secret generic db-creds --from-literal=password=super-secret --dry-run=client -o yaml \
   | sed '$a immutable: true' | kubectl apply -f -
 
+# What cannot be changed is replaced: a new name, the program moves over, the old one goes.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: ConfigMap
@@ -146,6 +149,11 @@ question = '''
 2. Создайте Secret `db-creds` с ключом `password` и значением `super-secret`, неизменяемый с самого начала.
 3. По ConfigMap `rules-v1` сеанс длится `24h`. Нужно `{{wait}}`, но этот уже высечен в камне. Сделайте новую редакцию, `rules-v2`, тоже неизменяемую и в остальном такую же, переведите на неё Deployment `{{app}}`, а `rules-v1` потом выбросьте.
 '''
+notes = [
+  "Одно поле, и ConfigMap больше никогда не изменить.",
+  "Флага для этого нет, поэтому строку дописывают в YAML.",
+  "Неизменяемое заменяют: новое имя, программа переходит на него, старое удаляют.",
+]
 explanation = '''
 `immutable: true` это дорога в одну сторону: ни содержимое, ни само поле больше не изменит никто. Остаётся только удалить и создать заново. Значит, это защита от оплошностей и от тихой подмены, но не от того, кому можно удалять. Это решает RBAC.
 
@@ -176,6 +184,11 @@ question = '''
 2. Створіть Secret `db-creds` з ключем `password` і значенням `super-secret`, незмінний від самого початку.
 3. За ConfigMap `rules-v1` сеанс триває `24h`. Треба `{{wait}}`, але цей уже викарбувано в камені. Зробіть нову редакцію, `rules-v2`, теж незмінну й в усьому іншому таку саму, переведіть на неї Deployment `{{app}}`, а `rules-v1` потім викиньте.
 '''
+notes = [
+  "Одне поле, і ConfigMap більше ніколи не змінити.",
+  "Прапорця для цього немає, тож рядок дописують до YAML.",
+  "Незмінне замінюють: нове ім’я, програма переходить на нього, старе видаляють.",
+]
 explanation = '''
 `immutable: true` це дорога в один бік: ні вмісту, ні самого поля більше не змінить ніхто. Лишається тільки видалити й створити заново. Отже, це захист від недогляду й від тихої підміни, але не від того, кому можна видаляти. Це вирішує RBAC.
 

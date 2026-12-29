@@ -39,8 +39,10 @@ YAML
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
 '''
 solution = '''
+# The port of the container has a name, and the Service may use it.
 kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].ports}{"\n"}'
 
+# One Service opens a port on every node. The other has no address of its own and names the pods themselves.
 kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: Service
@@ -71,6 +73,8 @@ spec:
     port: 80
     targetPort: web
 YAML
+
+# Both have found the pods.
 kubectl -n {{ns}} get endpointslices
 '''
 explanation = '''
@@ -156,6 +160,11 @@ Deployment `{{app}}` в пространстве имён `{{ns}}` работа�
 
 Deployment не меняйте.
 '''
+notes = [
+  "У порта контейнера есть имя, и Service может им воспользоваться.",
+  "Один Service открывает порт на каждом узле. У второго нет своего адреса, он называет сами поды.",
+  "Оба нашли поды.",
+]
 explanation = '''
 Здесь легко перепутать три номера. `nodePort` открыт на каждом узле, `port` относится к адресу самого Service, а на `targetPort` слушает контейнер. В `targetPort` можно написать имя, и тогда при смене номера ничего исправлять не придётся.
 
@@ -185,6 +194,11 @@ Deployment `{{app}}` у просторі імен `{{ns}}` працює, але 
 
 Deployment не змінюйте.
 '''
+notes = [
+  "Порт контейнера має ім’я, і Service може ним скористатися.",
+  "Один Service відкриває порт на кожному вузлі. Другий не має власної адреси й називає самі поди.",
+  "Обидва знайшли поди.",
+]
 explanation = '''
 Тут легко переплутати три номери. `nodePort` відкритий на кожному вузлі, `port` належить адресі самого Service, а на `targetPort` слухає контейнер. У `targetPort` можна написати назву, і тоді після зміни номера нічого не доведеться виправляти.
 

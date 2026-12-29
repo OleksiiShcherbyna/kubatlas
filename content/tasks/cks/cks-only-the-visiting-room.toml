@@ -72,6 +72,7 @@ YAML
 kubectl -n {{apps}} rollout status deployment {{svc}} --timeout=120s
 '''
 solution = '''
+# The route leads into another namespace, so that one has to agree. The grant lets in one kind, from one place, to one Service.
 kubectl apply -f - <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -99,7 +100,11 @@ spec:
   to:
   - {group: "", kind: Service, name: {{svc}}}
 YAML
+
+# The old grant allowed everything.
 kubectl -n {{apps}} delete referencegrant everything
+
+# The visiting room answers.
 sleep 3
 curl -s -H 'Host: status.example' http://localhost/healthz/
 '''
@@ -176,6 +181,11 @@ question = '''
 1. HTTPRoute `{{route}}` в пространстве имён `gates` должен относиться к Gateway `main-gate`, хост `status.example`. Пропускать он должен **только** `/healthz` и то, что ниже. Через `debug-gate` больше ничего открываться не должно.
 2. В `{{apps}}` ReferenceGrant `everything` разрешает слишком много. Замените его на `allow-gates`: только HTTPRoute из `gates` и только к Service `{{svc}}`.
 '''
+notes = [
+  "Маршрут ведёт в другое пространство имён, поэтому оно должно согласиться. Разрешение пускает один вид, из одного места, к одному Service.",
+  "Старое разрешение позволяло всё.",
+  "Комната для посетителей отвечает.",
+]
 explanation = '''
 Маршрут не может просто так указать на Service в чужом пространстве имён. Хозяин Service должен согласиться, и ReferenceGrant и есть это согласие. Поэтому лежит он у **цели**, а не у маршрута. Иначе любой, кому можно писать маршруты, вытащил бы наружу какой угодно Service.
 
@@ -204,6 +214,11 @@ question = '''
 1. HTTPRoute `{{route}}` у просторі імен `gates` має належати до Gateway `main-gate`, хост `status.example`. Пропускати він має **лише** `/healthz` і те, що нижче. Через `debug-gate` більше нічого не повинно відкриватися.
 2. У `{{apps}}` ReferenceGrant `everything` дозволяє забагато. Замініть його на `allow-gates`: лише HTTPRoute з `gates` і лише до Service `{{svc}}`.
 '''
+notes = [
+  "Маршрут веде в інший простір імен, тож той має погодитися. Дозвіл пускає один вид, з одного місця, до одного Service.",
+  "Старий дозвіл дозволяв усе.",
+  "Кімната для відвідувачів відповідає.",
+]
 explanation = '''
 Маршрут не може просто так указати на Service у чужому просторі імен. Господар Service має погодитися, і ReferenceGrant і є цією згодою. Тому лежить він у **цілі**, а не в маршруту. Інакше кожен, кому можна писати маршрути, витягнув би назовні будь-який Service.
 

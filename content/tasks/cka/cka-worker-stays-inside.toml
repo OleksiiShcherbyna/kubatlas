@@ -63,6 +63,7 @@ kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=150s
 kubectl -n elsewhere wait --for=condition=Ready pod --all --timeout=150s
 '''
 solution = '''
+# Who may go only to the database still has to ask for its name, so DNS stays open. Within one entry both selectors must fit.
 kubectl apply -f - <<'YAML'
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -95,6 +96,8 @@ spec:
     - protocol: TCP
       port: 53
 YAML
+
+# The database still answers.
 for i in $(seq 20); do kubectl -n {{ns}} exec worker -- nc -z -w 3 db {{port}} && echo "the database answers" && break; sleep 1; done
 '''
 explanation = '''
@@ -182,6 +185,10 @@ question = '''
 
 Всё остальное, что исходит от `worker`, нужно заблокировать. Другие поды ничего не должны заметить.
 '''
+notes = [
+  "Кто ходит только к базе, должен узнать её адрес, поэтому DNS остаётся открытым. В одном пункте должны совпасть оба селектора.",
+  "База по-прежнему отвечает.",
+]
 explanation = '''
 Как только под попал под политику с `Egress`, блокируется всё, что из него исходит, кроме перечисленного. Чаще всего забывают про DNS. Без него `worker` не найдёт имя `db`, и покажется, будто ошибка в правиле для базы.
 
@@ -213,6 +220,10 @@ question = '''
 
 Усе інше, що виходить від `worker`, треба заблокувати. Інші поди нічого не мають помітити.
 '''
+notes = [
+  "Хто ходить лише до бази, мусить дізнатися її адресу, тож DNS лишається відкритим. В одному пункті мають збігтися обидва селектори.",
+  "База відповідає, як і раніше.",
+]
 explanation = '''
 Щойно под потрапив під політику з `Egress`, блокується все, що з нього виходить, крім переліченого. Найчастіше забувають про DNS. Без нього `worker` не знайде ім’я `db`, і здаватиметься, ніби помилка в правилі для бази.
 

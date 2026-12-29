@@ -16,6 +16,7 @@ Every night somebody stays late in the office to close the books. Kubernetes can
 '''
 setup = "kubectl create namespace {{ns}}"
 solution = '''
+# `Forbid` stands with the schedule, the limits stand with the job, and `restartPolicy` stands with the pod.
 kubectl apply -f - <<'YAML'
 apiVersion: batch/v1
 kind: CronJob
@@ -37,6 +38,8 @@ spec:
             image: busybox:1.37
             command: [sh, -c, "echo books closed"]
 YAML
+
+# Nobody has to wait for the night: this runs it now.
 kubectl -n {{ns}} create job {{name}}-now --from=cronjob/{{name}}
 kubectl -n {{ns}} wait --for=condition=Complete job/{{name}}-now --timeout=60s
 kubectl -n {{ns}} logs job/{{name}}-now
@@ -112,6 +115,10 @@ question = '''
 3. После неудачи запуск повторяется не больше `2` раз, а запуск, который длится дольше `{{limit}}` секунд, останавливается.
 4. Не ждите ночи: запустите один раз вручную прямо сейчас. Job называется `{{name}}-now` и создаётся из этого CronJob.
 '''
+notes = [
+  "`Forbid` стоит у расписания, ограничения у задания, а `restartPolicy` у пода.",
+  "Ждать ночи не нужно: так он запустится сейчас.",
+]
 explanation = '''
 CronJob создаёт Job, а Job создаёт поды. У каждого из трёх свой `spec`, и большинство ошибок возникает, когда поле стоит на уровень выше или ниже, чем нужно. Когда запускать и можно ли накладываться, решает CronJob. Сколько раз пробовать и сколько ждать, решает Job. Что запускать, описано в поде.
 
@@ -140,6 +147,10 @@ question = '''
 3. Після невдачі запуск повторюється не більше ніж `2` рази, а запуск, який триває довше за `{{limit}}` секунд, зупиняється.
 4. Не чекайте ночі: запустіть один раз вручну просто зараз. Job називається `{{name}}-now` і створюється з цього CronJob.
 '''
+notes = [
+  "`Forbid` стоїть біля розкладу, обмеження біля завдання, а `restartPolicy` біля пода.",
+  "Чекати ночі не треба: так він запуститься зараз.",
+]
 explanation = '''
 CronJob створює Job, а Job створює поди. Кожен із трьох має свій `spec`, і більшість помилок виникає, коли поле стоїть на рівень вище або нижче, ніж треба. Коли запускати й чи можна накладатися, вирішує CronJob. Скільки разів пробувати й скільки чекати, вирішує Job. Що запускати, описано в поді.
 

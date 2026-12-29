@@ -12,6 +12,7 @@ Every team has its own notes about backups, and half of them are wrong. From now
 '''
 setup = "kubectl create namespace {{ns}}"
 solution = '''
+# The name of the definition is the plural and the group. The schema sorts out what makes no sense.
 kubectl apply -f - <<'YAML'
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -45,6 +46,8 @@ spec:
                 minimum: 1
                 maximum: {{max}}
 YAML
+
+# Only when the API knows the new kind can an object of it be created.
 kubectl wait --for=condition=Established crd/backupplans.{{group}} --timeout=60s
 
 kubectl apply -f - <<'YAML'
@@ -138,6 +141,10 @@ question = '''
 2. В плане есть `spec.schedule`, строка, которую указывать **обязательно**, и `spec.keep`, целое число от `1` до `{{max}}`.
 3. В пространстве имён `{{ns}}` создайте BackupPlan `nightly` с расписанием `0 2 * * *`, который хранит `7` копий.
 '''
+notes = [
+  "Имя определения состоит из множественного числа и группы. Схема отсеивает бессмысленные значения.",
+  "Только когда API знает новый вид, можно создать его объект.",
+]
 explanation = '''
 CustomResourceDefinition знакомит API-сервер с новым видом объектов. После этого `kubectl`, RBAC и подписки работают с ним как с любым другим. Имя всегда строится как `МНОЖЕСТВЕННОЕ_ЧИСЛО.ГРУППА`, иначе определение не примут.
 
@@ -168,6 +175,10 @@ question = '''
 2. У плані є `spec.schedule`, рядок, який вказувати **обов’язково**, і `spec.keep`, ціле число від `1` до `{{max}}`.
 3. У просторі імен `{{ns}}` створіть BackupPlan `nightly` з розкладом `0 2 * * *`, який зберігає `7` копій.
 '''
+notes = [
+  "Ім’я визначення складається з множини та групи. Схема відсіює безглузді значення.",
+  "Лише коли API знає новий вид, можна створити його об’єкт.",
+]
 explanation = '''
 CustomResourceDefinition знайомить API-сервер із новим видом об’єктів. Після цього `kubectl`, RBAC і підписки працюють із ним, як із будь-яким іншим. Назва завжди має вигляд `МНОЖИНА.ГРУПА`, інакше визначення не приймуть.
 

@@ -148,16 +148,21 @@ rm -f /usr/local/bin/falco
 rm -f /opt/kubatlas/{{dir}}-shipped
 '''
 solution = '''
+# JSON, the address of the receiver, the port and the plugins: four lines of the configuration.
 cd /opt/course/{{dir}}
 sed -i -e 's/^json_output: .*/json_output: true/' \
   -e '/^http_output:/,/url:/ {s/enabled: false/enabled: true/; s|url: .*|url: http://alert-receiver.falco.svc.cluster.local:8080/alerts|}' \
   -e 's|http://:1234/|http://:{{port}}/|' -e 's/^load_plugins: .*/load_plugins: [k8saudit, json]/' falco.yaml
+
+# Only what is to change goes into the second file. The rule itself stays as it came.
 cat > overrides.yaml <<'YAML'
 - rule: Run shell untrusted
   priority: CRITICAL
   override:
     priority: replace
 YAML
+
+# Falco reads the files in this order, and the later one wins.
 falco -c falco.yaml -r falco_rules.yaml -r overrides.yaml -e night.jsonl
 kubectl -n falco create configmap falco-rule-overrides --from-file=overrides.yaml
 '''
@@ -257,6 +262,11 @@ Falco работает и всё видит, но его сообщения по
 
 `priority` в настройках остаётся `warning`. `falco` в лаборатории это маленькая замена, она ничего не отправляет.
 '''
+notes = [
+  "JSON, адрес получателя, порт и плагины: четыре строки настроек.",
+  "Во второй файл идёт только то, что меняется. Само правило остаётся, каким было.",
+  "Falco читает файлы в этом порядке, и более поздний побеждает.",
+]
 explanation = '''
 Человеку JSON читать хуже, зато программе не нужно гадать, где кончается пользователь и начинается команда. По `http_output` сообщение идёт прямо к получателю. Часто это Falcosidekick, а он передаёт дальше: в Slack, на пейджер, в SIEM. То, что есть только в журнале пода, исчезнет вместе с подом, а взломщик с правами ещё и сотрёт его.
 
@@ -293,6 +303,11 @@ Falco працює і все бачить, але його повідомлен�
 
 `priority` у налаштуваннях лишається `warning`. `falco` у лабораторії це маленька заміна, вона нічого не надсилає.
 '''
+notes = [
+  "JSON, адреса отримувача, порт і плагіни: чотири рядки налаштувань.",
+  "У другий файл іде лише те, що змінюється. Саме правило лишається, як було.",
+  "Falco читає файли в цьому порядку, і пізніший перемагає.",
+]
 explanation = '''
 Людині JSON читати гірше, зате програмі не треба гадати, де закінчується користувач і починається команда. Через `http_output` повідомлення йде просто до отримувача. Часто це Falcosidekick, а він передає далі: у Slack, на пейджер, у SIEM. Те, що є лише в журналі пода, зникне разом із подом, а зламник із правами ще й зітре його.
 

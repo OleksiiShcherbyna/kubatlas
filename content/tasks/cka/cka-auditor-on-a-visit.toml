@@ -18,12 +18,15 @@ kubectl create namespace {{ns}}
 kubectl -n visitors create serviceaccount {{sa}}
 '''
 solution = '''
+# Nodes and volumes belong to no namespace, so the rights to them are given for the whole cluster.
 kubectl create clusterrole {{role}} --verb=get,list,watch \
   --resource=nodes,persistentvolumes,storageclasses.storage.k8s.io
 kubectl create clusterrolebinding {{role}} --clusterrole={{role}} --serviceaccount=visitors:{{sa}}
 
+# A RoleBinding may point to a ClusterRole. Then `view` holds in this one namespace only.
 kubectl -n {{ns}} create rolebinding {{role}} --clusterrole=view --serviceaccount=visitors:{{sa}}
 
+# Ask in the name of the auditor.
 kubectl auth can-i list nodes --as=system:serviceaccount:visitors:{{sa}}
 kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:visitors:{{sa}}
 '''
@@ -122,6 +125,11 @@ question = '''
 1. Создайте ClusterRole `{{role}}`: `get`, `list` и `watch` для узлов, PersistentVolume и StorageClass. Назначьте её аудитору на весь кластер через ClusterRoleBinding `{{role}}`.
 2. В пространстве имён `{{ns}}`, и только там, аудитору можно смотреть ещё и поды с другими обычными объектами. Возьмите ClusterRole `view`, которая есть в любом кластере, и RoleBinding `{{role}}`.
 '''
+notes = [
+  "Узлы и тома не принадлежат пространствам имён, поэтому права на них дают на весь кластер.",
+  "RoleBinding может ссылаться на ClusterRole. Тогда `view` действует только в этом пространстве имён.",
+  "Спросите от имени аудитора.",
+]
 explanation = '''
 Узлы, PersistentVolume и StorageClass живут вне пространств имён. Доступ к ним даёт только **ClusterRole** вместе с **ClusterRoleBinding**.
 
@@ -152,6 +160,11 @@ question = '''
 1. Створіть ClusterRole `{{role}}`: `get`, `list` і `watch` для вузлів, PersistentVolume і StorageClass. Призначте її аудиторові на весь кластер через ClusterRoleBinding `{{role}}`.
 2. У просторі імен `{{ns}}`, і лише там, аудиторові можна дивитися ще й поди з іншими звичайними об’єктами. Візьміть ClusterRole `view`, яка є в кожному кластері, і RoleBinding `{{role}}`.
 '''
+notes = [
+  "Вузли й томи не належать до просторів імен, тож права на них дають на весь кластер.",
+  "RoleBinding може вказувати на ClusterRole. Тоді `view` діє лише в цьому просторі імен.",
+  "Спитайте від імені аудитора.",
+]
 explanation = '''
 Вузли, PersistentVolume і StorageClass живуть поза просторами імен. Доступ до них дає лише **ClusterRole** разом із **ClusterRoleBinding**.
 

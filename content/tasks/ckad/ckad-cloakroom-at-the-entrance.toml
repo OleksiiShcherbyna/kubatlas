@@ -43,10 +43,12 @@ YAML
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# The cluster itself knows the fields. The password file becomes a Secret with the key `users`.
 kubectl api-resources --api-group=traefik.io
 kubectl explain middleware.spec.rateLimit
 kubectl -n {{ns}} create secret generic staff --from-file=users=/opt/course/{{ns}}/users
 
+# Each Middleware does one thing, and the route puts them one behind the other. The order counts.
 kubectl apply -f - <<'YAML'
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
@@ -81,6 +83,8 @@ spec:
     middlewares: [{name: staff-only}, {name: coat-off}]
     services: [{name: {{app}}, port: 80}]
 YAML
+
+# The hall is open to all, the back room only with the password.
 sleep 4
 curl -s -H 'Host: {{app}}.example' http://localhost/house/
 curl -s -u {{user}}:curtain-up -H 'Host: {{app}}.example' http://localhost/house/admin/
@@ -167,6 +171,11 @@ question = '''
 2. **По одному:** в среднем 10 запросов в секунду, а разом не больше 20. Кто напирает, получает 429.
 3. **Только для своих:** ниже `/house/admin` спрашивают имя и пароль. Запись для `{{user}}` готова и лежит в `/opt/course/{{ns}}/users`. Её место в Secret `staff` под ключом `users`. Пароль для пробы `curtain-up`.
 '''
+notes = [
+  "Кластер сам знает поля. Файл паролей становится Secret с ключом `users`.",
+  "Каждый Middleware делает что-то одно, а маршрут ставит их друг за другом. Порядок имеет значение.",
+  "В зал пускают всех, в служебную комнату только с паролем.",
+]
 explanation = '''
 Дополнительные типы в кластере кажутся чужими только сначала. `kubectl api-resources` их перечислит, `kubectl explain` знает их поля, а `get`, `apply` и `describe` работают как всегда. Именно это и значит строка программы экзамена про ресурсы, расширяющие Kubernetes.
 
@@ -200,6 +209,11 @@ question = '''
 2. **По одному:** у середньому 10 запитів на секунду, а разом не більше ніж 20. Хто напирає, отримує 429.
 3. **Лише для своїх:** нижче `/house/admin` питають ім’я та пароль. Запис для `{{user}}` готовий і лежить у `/opt/course/{{ns}}/users`. Його місце в Secret `staff` під ключем `users`. Пароль для проби `curtain-up`.
 '''
+notes = [
+  "Кластер сам знає поля. Файл паролів стає Secret з ключем `users`.",
+  "Кожен Middleware робить щось одне, а маршрут ставить їх один за одним. Порядок має значення.",
+  "До зали пускають усіх, до службової кімнати лише з паролем.",
+]
 explanation = '''
 Додаткові типи в кластері здаються чужими лише спочатку. `kubectl api-resources` їх перелічить, `kubectl explain` знає їхні поля, а `get`, `apply` і `describe` працюють як завжди. Саме це й означає рядок програми іспиту про ресурси, що розширюють Kubernetes.
 

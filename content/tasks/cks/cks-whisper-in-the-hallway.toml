@@ -110,12 +110,14 @@ kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 --replicas=2 --
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 '''
 solution = '''
+# The label works only for new pods, so they are started anew. Then each has two containers.
 kubectl label namespace {{ns}} istio-injection=enabled
 sleep 2
 kubectl -n {{ns}} rollout restart deployment {{app}}
 kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
 kubectl -n {{ns}} get pods
 
+# `STRICT` accepts only encrypted talk, and the second rule turns away who comes from another namespace.
 kubectl apply -f - <<'YAML'
 apiVersion: security.istio.io/v1
 kind: PeerAuthentication
@@ -219,6 +221,10 @@ question = '''
 
 В лаборатории есть типы Istio и sidecar, но настоящего прокси нет. Важны сами объекты. Поможет `kubectl explain authorizationpolicy.spec --recursive`.
 '''
+notes = [
+  "Метка действует только на новые поды, поэтому их перезапускают. После этого в каждом два контейнера.",
+  "`STRICT` принимает только зашифрованный разговор, а второе правило отсылает тех, кто из другого пространства имён.",
+]
 explanation = '''
 Метка действует через admission: при **создании** пода в него вписывают второй контейнер. Поэтому с работающими подами метка ничего не делает, их нужно заменить. В новых версиях Istio вместо `istio-injection=enabled` встречается `istio.io/rev=...`.
 
@@ -252,6 +258,10 @@ question = '''
 
 У лабораторії є типи Istio і sidecar, але справжнього проксі немає. Важать самі об’єкти. Допоможе `kubectl explain authorizationpolicy.spec --recursive`.
 '''
+notes = [
+  "Мітка діє лише на нові поди, тож їх перезапускають. Після цього в кожному два контейнери.",
+  "`STRICT` приймає лише зашифровану розмову, а друге правило відсилає тих, хто з іншого простору імен.",
+]
 explanation = '''
 Мітка діє через admission: під час **створення** пода в нього вписують другий контейнер. Тому з подами, що працюють, мітка нічого не робить, їх треба замінити. У нових версіях Istio замість `istio-injection=enabled` трапляється `istio.io/rev=...`.
 

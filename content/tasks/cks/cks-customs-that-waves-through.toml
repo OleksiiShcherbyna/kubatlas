@@ -59,9 +59,12 @@ cleanup = '''
 rm -f /usr/local/bin/trivy
 '''
 solution = '''
+# Trivy ends with 0 whatever it has found, unless `--exit-code` says otherwise.
 cd /opt/course/{{dir}}
 trivy --version > scanner.txt
 sed -i 's/--severity LOW --exit-code 0/--severity HIGH,CRITICAL --exit-code 1/' gate.sh
+
+# Now the gate stops a bad image, and whoever is stopped goes on the list.
 for i in $(cat images.txt); do ./gate.sh $i > /dev/null || echo $i; done > rejected.txt
 cat rejected.txt
 '''
@@ -144,6 +147,10 @@ question = '''
 
 Интернета в лаборатории нет, поэтому `trivy` здесь маленькая замена с теми же флагами.
 '''
+notes = [
+  "Trivy завершается с 0, что бы ни нашёл, если `--exit-code` не говорит другого.",
+  "Теперь ворота останавливают плохой образ, и остановленные идут в список.",
+]
 explanation = '''
 Сканер находит, но сам ничего не останавливает: Trivy завершается с `0`, даже если список длинный. Воротами отчёт делает только `--exit-code 1`, потому что неудачную команду понимает любая система сборки.
 
@@ -177,6 +184,10 @@ question = '''
 
 Інтернету в лабораторії немає, тому `trivy` тут маленька заміна з тими самими прапорцями.
 '''
+notes = [
+  "Trivy завершується з 0, хоч би що знайшов, якщо `--exit-code` не каже інакше.",
+  "Тепер ворота зупиняють поганий образ, і зупинені йдуть до списку.",
+]
 explanation = '''
 Сканер знаходить, але сам нічого не зупиняє: Trivy завершується з `0`, навіть якщо список довгий. Воротами звіт робить лише `--exit-code 1`, бо невдалу команду розуміє будь-яка система збірки.
 

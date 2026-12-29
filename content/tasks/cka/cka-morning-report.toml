@@ -29,10 +29,13 @@ kubectl -n {{ns}} wait --for=jsonpath='{.status.phase}'=Failed pod guard-b --tim
 '''
 cleanup = "rm -rf /opt/kubatlas"
 solution = '''
+# The server counts out the pods, sorts them and cuts out one field: `--field-selector`, `--sort-by`, `jsonpath`.
 cd /opt/kubatlas/report
 kubectl -n {{ns}} get pods --field-selector=status.phase=Running --no-headers | wc -l > running.txt
 kubectl -n {{ns}} get pods --sort-by=.metadata.creationTimestamp --no-headers -o custom-columns=NAME:.metadata.name > by-age.txt
 kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].image}' > image.txt
+
+# The column RESTARTS is in the ordinary output already.
 kubectl get pods -A > restarts.txt
 kubectl api-resources --namespaced=false -o name > cluster-wide.txt
 '''
@@ -128,6 +131,10 @@ question = '''
 4. `restarts.txt`: список, который `kubectl get pods` печатает для **всех** пространств имён, вместе с заголовком. Старый там уже лежит, его нужно заменить.
 5. `cluster-wide.txt`: имена всех видов объектов, которые не относятся ни к какому пространству имён, как их знает `kubectl api-resources`, по одному в строке.
 '''
+notes = [
+  "Сервер сам отбирает поды, упорядочивает их и вырезает одно поле: `--field-selector`, `--sort-by`, `jsonpath`.",
+  "Столбец RESTARTS есть уже в обычном выводе.",
+]
 explanation = '''
 Кто умеет точно спросить, тому не нужен `grep`:
 
@@ -164,6 +171,10 @@ question = '''
 4. `restarts.txt`: список, який `kubectl get pods` друкує для **всіх** просторів імен, разом із заголовком. Старий там уже лежить, його треба замінити.
 5. `cluster-wide.txt`: назви всіх видів об’єктів, які не належать до жодного простору імен, як їх знає `kubectl api-resources`, по одній у рядку.
 '''
+notes = [
+  "Сервер сам відбирає поди, упорядковує їх і вирізає одне поле: `--field-selector`, `--sort-by`, `jsonpath`.",
+  "Стовпець RESTARTS є вже у звичайному виводі.",
+]
 explanation = '''
 Хто вміє точно спитати, тому не потрібен `grep`:
 

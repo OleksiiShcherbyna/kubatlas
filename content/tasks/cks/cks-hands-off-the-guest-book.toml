@@ -50,10 +50,12 @@ cleanup = '''
 [ -f /etc/apparmor.d/guest-book-{{app}} ] && apparmor_parser -R /etc/apparmor.d/guest-book-{{app}}; rm -f /etc/apparmor.d/guest-book-{{app}}
 '''
 solution = '''
+# The profile has to be loaded on the node before a pod can ask for it.
 sudo cp /opt/course/{{ns}}/profile /etc/apparmor.d/guest-book-{{app}}
 sudo apparmor_parser -r /etc/apparmor.d/guest-book-{{app}}
 sudo aa-status | grep guest-book-{{app}}
 
+# The pod names the profile as the kernel knows it, not the file.
 kubectl -n {{ns}} patch deployment {{app}} --type=merge -p '{"spec": {"template": {"spec": {
   "securityContext": {"appArmorProfile": {"type": "Localhost",
     "localhostProfile": "guest-book-{{app}}"}}}}}}'
@@ -128,6 +130,10 @@ question = '''
 1. Установите профиль на узле как `/etc/apparmor.d/guest-book-{{app}}` и загрузите его, чтобы он действовал.
 2. Поды Deployment `{{app}}` должны работать под этим профилем. Используйте поле в `securityContext`, а не старую аннотацию.
 '''
+notes = [
+  "Профиль должен быть загружен на узле, прежде чем его попросит под.",
+  "Под называет профиль так, как его знает ядро, а не файл.",
+]
 explanation = '''
 AppArmor это ограда вокруг программы, за которой следит само ядро. Root внутри контейнера её тоже не перелезет. А тот, кто настроил только права на файлы, надеется, что root никто не станет.
 
@@ -156,6 +162,10 @@ question = '''
 1. Установіть профіль на вузлі як `/etc/apparmor.d/guest-book-{{app}}` і завантажте його, щоб він діяв.
 2. Поди Deployment `{{app}}` мають працювати під цим профілем. Використайте поле в `securityContext`, а не стару анотацію.
 '''
+notes = [
+  "Профіль має бути завантажений на вузлі, перш ніж його попросить под.",
+  "Под називає профіль так, як його знає ядро, а не файл.",
+]
 explanation = '''
 AppArmor це огорожа навколо програми, за якою стежить саме ядро. Root усередині контейнера її теж не перелізе. А той, хто налаштував лише права на файли, сподівається, що root ніхто не стане.
 
