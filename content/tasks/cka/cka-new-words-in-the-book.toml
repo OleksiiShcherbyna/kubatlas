@@ -1,0 +1,192 @@
+id = "cka-new-words-in-the-book"
+title = "New words in the dictionary"
+topics = ["cka/cluster-architecture-installation-configuration/understand-crds-install-and-configure-operators", "ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes"]
+level = "easy"
+minutes = 5
+question = '''
+A restaurant has taught the cluster new kinds of objects, all of them in the API group `{{group}}`. The one who did it has left, and there is no manual.
+
+1. Write the full names of all CustomResourceDefinitions of this group into `/opt/course/{{dir}}/crds.txt`, one per line.
+2. Find out with `kubectl explain` what a `Table` needs, and create the Table `window` in the namespace `{{ns}}` with `{{seats}}` seats. It has to be reserved for `{{guest}}`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: tables.{{group}}}
+spec:
+  group: {{group}}
+  scope: Namespaced
+  names: {kind: Table, plural: tables, singular: table}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - {name: Seats, type: integer, jsonPath: .spec.seats}
+    - {name: Guest, type: string, jsonPath: .spec.reservedFor}
+    schema:
+      openAPIV3Schema:
+        type: object
+        required: [spec]
+        properties:
+          spec:
+            type: object
+            required: [seats]
+            properties:
+              seats: {type: integer, minimum: 1, maximum: 12, description: How many guests can sit here.}
+              reservedFor: {type: string, description: The name of the guest who has booked.}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: dishes.{{group}}}
+spec:
+  group: {{group}}
+  scope: Namespaced
+  names: {kind: Dish, plural: dishes, singular: dish}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec: {type: object, properties: {price: {type: integer}}}
+YAML
+kubectl wait --for=condition=Established crd/tables.{{group}} crd/dishes.{{group}} --timeout=60s
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+kubectl delete crd tables.{{group}} dishes.{{group}} --ignore-not-found
+'''
+solution = '''
+# The name of a CRD is always `<plural>.<group>`.
+kubectl get crd -o name | grep '\.{{group}}$' | cut -d/ -f2 > /opt/course/{{dir}}/crds.txt
+cat /opt/course/{{dir}}/crds.txt
+
+# The new kind explains itself like the built-in ones.
+kubectl explain table.spec
+
+kubectl apply -f - <<'YAML'
+apiVersion: {{group}}/v1
+kind: Table
+metadata:
+  name: window
+  namespace: {{ns}}
+spec:
+  seats: {{seats}}
+  reservedFor: {{guest}}
+YAML
+
+# It is listed like any other object.
+kubectl -n {{ns}} get tables
+'''
+explanation = '''
+A CustomResourceDefinition teaches the API server a new kind. From then on `get`, `explain`, `apply`, labels and RBAC work with it as with a pod. `kubectl api-resources --api-group={{group}}` lists the kinds of a group as well, with their short names.
+
+The CRD brings a schema with it. A wrong type or a missing field that is required is refused when you create the object. Fields the schema does not know are not refused by the server but dropped; `kubectl` warns you about them.
+
+By itself such an object does nothing. Only a controller that watches the kind turns the note "table for {{seats}}" into something real; together they are called an operator.
+
+**At the exam:** `kubectl explain` with `--recursive` shows the whole tree at a glance, also for kinds you have never seen.
+'''
+hints = [
+  "`kubectl get crd` lists them all; the group is the part behind the first dot.",
+  "`kubectl explain table.spec` shows the fields with their type and meaning.",
+  "The first line of the manifest is `apiVersion: {{group}}/v1`.",
+]
+
+[params]
+ns = { choice = ["dining-room", "terrace", "winter-garden"] }
+dir = { choice = ["menu-card", "guest-list", "dictionary"] }
+group = { choice = ["bistro.example", "tavern.example", "trattoria.example"] }
+guest = { choice = ["olena", "marco", "yuki"] }
+seats = { min = 2, max = 8 }
+
+[[check]]
+name = "Both new kinds are listed"
+points = 2
+why = "The file must hold the full names of the CRDs of the group `{{group}}`, such as `tables.{{group}}`, one per line and no others."
+kind = "script"
+run = "sort /opt/course/{{dir}}/crds.txt | xargs"
+equals = "dishes.{{group}} tables.{{group}}"
+
+[[check]]
+name = "The table at the window is reserved"
+points = 3
+why = "The Table `window` in `{{ns}}` needs `spec.seats` and `spec.reservedFor`. `kubectl explain table.spec` shows how they are written."
+kind = "script"
+run = "kubectl -n {{ns}} get tables.{{group}} window -o jsonpath='{.spec.seats} {.spec.reservedFor}'"
+equals = "{{seats}} {{guest}}"
+
+[[doc]]
+label = "Custom Resources"
+url = "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/"
+
+[translation.ru]
+title = "Новые слова в словаре"
+question = '''
+Ресторан научил кластер новым видам объектов, все они в группе API `{{group}}`. Кто это сделал, уже ушёл, а инструкции нет.
+
+1. Запишите полные имена всех CustomResourceDefinition этой группы в `/opt/course/{{dir}}/crds.txt`, по одному в строке.
+2. С помощью `kubectl explain` выясните, что нужно виду `Table`, и создайте в пространстве имён `{{ns}}` объект Table `window` с числом мест `{{seats}}`. Стол должен быть зарезервирован за гостем `{{guest}}`.
+'''
+notes = [
+  "Имя CRD всегда выглядит как `<множественное число>.<группа>`.",
+  "Новый вид объясняет себя так же, как встроенные.",
+  "В списке он ничем не отличается от других объектов.",
+]
+explanation = '''
+CustomResourceDefinition учит API-сервер новому виду. Дальше `get`, `explain`, `apply`, метки и RBAC работают с ним, как с подом. Виды группы с короткими именами показывает и `kubectl api-resources --api-group={{group}}`.
+
+Вместе с CRD приходит схема. Неверный тип или пропущенное обязательное поле отклоняются при создании. Поля, которых схема не знает, сервер не отклоняет, а отбрасывает; `kubectl` об этом предупредит.
+
+Сам по себе такой объект ничего не делает. Только контроллер, который следит за этим видом, превращает запись «стол на {{seats}}» во что-то настоящее; вместе они называются оператором.
+
+**На экзамене:** `kubectl explain` с `--recursive` показывает сразу всё дерево, даже у видов, которых вы никогда не видели.
+'''
+hints = [
+  "`kubectl get crd` покажет все; группа это часть после первой точки.",
+  "`kubectl explain table.spec` покажет поля, их тип и смысл.",
+  "Первая строка манифеста: `apiVersion: {{group}}/v1`.",
+]
+checks = [
+  ["Оба новых вида в списке", "В файле должны быть полные имена CRD группы `{{group}}`, например `tables.{{group}}`, по одному в строке и без чужих."],
+  ["Стол у окна зарезервирован", "Объекту Table `window` в `{{ns}}` нужны `spec.seats` и `spec.reservedFor`. Как они пишутся, покажет `kubectl explain table.spec`."],
+]
+
+[translation.uk]
+title = "Нові слова у словнику"
+question = '''
+Ресторан навчив кластер нових видів об’єктів, усі вони в групі API `{{group}}`. Хто це зробив, уже пішов, а інструкції немає.
+
+1. Запишіть повні імена всіх CustomResourceDefinition цієї групи в `/opt/course/{{dir}}/crds.txt`, по одному в рядку.
+2. За допомогою `kubectl explain` з’ясуйте, що потрібно виду `Table`, і створіть у просторі імен `{{ns}}` об’єкт Table `window` з кількістю місць `{{seats}}`. Стіл має бути зарезервований за гостем `{{guest}}`.
+'''
+notes = [
+  "Ім’я CRD завжди має вигляд `<множина>.<група>`.",
+  "Новий вид пояснює себе так само, як вбудовані.",
+  "У списку він нічим не відрізняється від інших об’єктів.",
+]
+explanation = '''
+CustomResourceDefinition навчає API-сервер нового виду. Далі `get`, `explain`, `apply`, мітки та RBAC працюють із ним, як із подом. Види групи з короткими іменами показує й `kubectl api-resources --api-group={{group}}`.
+
+Разом із CRD приходить схема. Хибний тип або пропущене обов’язкове поле відхиляються під час створення. Поля, яких схема не знає, сервер не відхиляє, а відкидає; `kubectl` про це попередить.
+
+Сам собою такий об’єкт нічого не робить. Лише контролер, який стежить за цим видом, перетворює запис «стіл на {{seats}}» на щось справжнє; разом вони називаються оператором.
+
+**На іспиті:** `kubectl explain` з `--recursive` показує одразу все дерево, навіть у видів, яких ви ніколи не бачили.
+'''
+hints = [
+  "`kubectl get crd` покаже всі; група це частина після першої крапки.",
+  "`kubectl explain table.spec` покаже поля, їхній тип і зміст.",
+  "Перший рядок маніфесту: `apiVersion: {{group}}/v1`.",
+]
+checks = [
+  ["Обидва нові види у списку", "У файлі мають бути повні імена CRD групи `{{group}}`, наприклад `tables.{{group}}`, по одному в рядку й без чужих."],
+  ["Стіл біля вікна зарезервовано", "Об’єкту Table `window` у `{{ns}}` потрібні `spec.seats` і `spec.reservedFor`. Як вони пишуться, покаже `kubectl explain table.spec`."],
+]

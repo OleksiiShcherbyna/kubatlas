@@ -1,0 +1,175 @@
+id = "ckad-two-changes-one-breath"
+title = "Two changes in one breath"
+topics = ["ckad/application-deployment/understand-deployments-and-how-to-perform-rolling-updates", "cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks"]
+level = "easy"
+minutes = 5
+question = '''
+Every change of the menu makes the kitchen start all its pods anew. Today there are two changes, and the cook asks for a single restart.
+
+In the namespace `{{ns}}` runs the Deployment `{{app}}`.
+
+1. Pause its rollout.
+2. Set the variable `MENU` to `{{menu}}`, and let the container request `{{cpu}}` CPU.
+3. Let the rollout go on. Both changes must arrive in **one** new version.
+4. Write into the annotation `kubernetes.io/change-cause` of the Deployment why it was done: `{{menu}} menu`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: cook
+        image: busybox:1.37
+        command: [sleep, infinity]
+        env: [{name: MENU, value: everyday}]
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+'''
+solution = '''
+# While it is paused, changes are only collected.
+kubectl -n {{ns}} rollout pause deployment {{app}}
+kubectl -n {{ns}} set env deployment {{app}} MENU={{menu}}
+kubectl -n {{ns}} set resources deployment {{app}} --requests=cpu={{cpu}}
+
+# The annotation belongs to the Deployment, so it starts no pods.
+kubectl -n {{ns}} annotate deployment {{app}} kubernetes.io/change-cause="{{menu}} menu" --overwrite
+
+# Now everything goes out at once.
+kubectl -n {{ns}} rollout resume deployment {{app}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} rollout history deployment {{app}}
+'''
+explanation = '''
+Each change of the pod template makes a new ReplicaSet and with it new pods. Two commands one after the other mean two rollouts, and the pods of the first are thrown away at once. `rollout pause` holds everything back until `rollout resume`.
+
+`rollout history` shows the revisions, and beside each the text of `kubernetes.io/change-cause`. Without it one sees only numbers.
+
+While a Deployment is paused, `rollout undo` does not work. A forgotten pause is a common reason why "my change does nothing".
+
+**At the exam:** `kubectl edit` changes several fields with one save and also makes only one version.
+'''
+hints = [
+  "Look at `kubectl rollout --help`: besides `status` and `undo` there are two more verbs that belong together.",
+  "`kubectl set env` and `kubectl set resources` change the template without an editor.",
+]
+
+[params]
+ns = { choice = ["canteen", "bistro", "tavern"] }
+app = { choice = ["stove", "grill", "oven"] }
+menu = { choice = ["autumn", "winter", "spring"] }
+cpu = { choice = ["20m", "30m", "40m"] }
+
+[[check]]
+name = "Both changes have arrived"
+points = 3
+why = "`MENU` has to be `{{menu}}` and the CPU request `{{cpu}}`, and the rollout must not be paused any more."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="MENU")].value} {.spec.template.spec.containers[0].resources.requests.cpu} {.status.updatedReplicas}/{.status.readyReplicas}'
+'''
+equals = "{{menu}} {{cpu}} 2/2"
+
+[[check]]
+name = "In one new version, not in two"
+points = 3
+why = "There may be two ReplicaSets, the old one and one new one. A third means that the changes went out one after the other."
+kind = "script"
+run = "kubectl -n {{ns}} get replicasets -l app={{app}} --no-headers | wc -l | tr -d ' '"
+equals = "2"
+
+[[check]]
+name = "The reason is written down"
+points = 2
+why = "The annotation `kubernetes.io/change-cause` belongs to the Deployment itself: `kubectl annotate deployment …`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.metadata.annotations.kubernetes\\.io/change-cause}"
+equals = "{{menu}} menu"
+
+[[doc]]
+label = "Pausing and Resuming a rollout of a Deployment"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pausing-and-resuming-a-deployment"
+
+[translation.ru]
+title = "Две правки на одном дыхании"
+question = '''
+Из-за каждой правки меню кухня перезапускает все свои поды. Сегодня правок две, и повар просит обойтись одним перезапуском.
+
+В пространстве имён `{{ns}}` работает Deployment `{{app}}`.
+
+1. Приостановите его обновление (rollout).
+2. Задайте переменной `MENU` значение `{{menu}}`, а контейнеру запрос `{{cpu}}` CPU.
+3. Возобновите обновление. Обе правки должны прийти **одной** новой версией.
+4. Запишите в аннотацию `kubernetes.io/change-cause` у Deployment причину: `{{menu}} menu`.
+'''
+notes = [
+  "Пока стоит пауза, правки только копятся.",
+  "Аннотация относится к самому Deployment, поэтому новых подов не запускает.",
+  "Теперь всё уходит разом.",
+]
+explanation = '''
+Каждая правка шаблона пода создаёт новый ReplicaSet, а с ним и новые поды. Две команды подряд это два обновления, и поды первого сразу идут на выброс. `rollout pause` придерживает всё до `rollout resume`.
+
+`rollout history` показывает ревизии, а рядом с каждой текст из `kubernetes.io/change-cause`. Без него видны одни номера.
+
+Пока Deployment на паузе, `rollout undo` не работает. Забытая пауза часто и есть ответ на вопрос «почему моя правка ничего не делает».
+
+**На экзамене:** `kubectl edit` меняет несколько полей одним сохранением и тоже создаёт лишь одну версию.
+'''
+hints = [
+  "Загляните в `kubectl rollout --help`: кроме `status` и `undo` там есть ещё два парных глагола.",
+  "`kubectl set env` и `kubectl set resources` меняют шаблон без редактора.",
+]
+checks = [
+  ["Обе правки пришли", "`MENU` должна быть `{{menu}}`, запрос CPU `{{cpu}}`, а обновление больше не должно стоять на паузе."],
+  ["Одной новой версией, а не двумя", "ReplicaSet может быть два: старый и один новый. Третий значит, что правки ушли одна за другой."],
+  ["Причина записана", "Аннотация `kubernetes.io/change-cause` ставится на сам Deployment: `kubectl annotate deployment …`."],
+]
+
+[translation.uk]
+title = "Дві зміни на одному подиху"
+question = '''
+Через кожну зміну меню кухня перезапускає всі свої поди. Сьогодні змін дві, і кухар просить обійтися одним перезапуском.
+
+У просторі імен `{{ns}}` працює Deployment `{{app}}`.
+
+1. Призупиніть його оновлення (rollout).
+2. Задайте змінній `MENU` значення `{{menu}}`, а контейнеру запит `{{cpu}}` CPU.
+3. Відновіть оновлення. Обидві зміни мають прийти **однією** новою версією.
+4. Запишіть в анотацію `kubernetes.io/change-cause` у Deployment причину: `{{menu}} menu`.
+'''
+notes = [
+  "Поки стоїть пауза, зміни лише накопичуються.",
+  "Анотація належить самому Deployment, тому нових подів не запускає.",
+  "Тепер усе йде разом.",
+]
+explanation = '''
+Кожна зміна шаблону пода створює новий ReplicaSet, а з ним і нові поди. Дві команди поспіль це два оновлення, і поди першого одразу йдуть на викид. `rollout pause` притримує все до `rollout resume`.
+
+`rollout history` показує ревізії, а поруч із кожною текст із `kubernetes.io/change-cause`. Без нього видно самі номери.
+
+Поки Deployment на паузі, `rollout undo` не працює. Забута пауза часто і є відповіддю на питання «чому моя зміна нічого не робить».
+
+**На іспиті:** `kubectl edit` змінює кілька полів одним збереженням і теж створює лише одну версію.
+'''
+hints = [
+  "Зазирніть у `kubectl rollout --help`: крім `status` і `undo` там є ще два парні дієслова.",
+  "`kubectl set env` і `kubectl set resources` змінюють шаблон без редактора.",
+]
+checks = [
+  ["Обидві зміни прийшли", "`MENU` має бути `{{menu}}`, запит CPU `{{cpu}}`, а оновлення більше не має стояти на паузі."],
+  ["Однією новою версією, а не двома", "ReplicaSet може бути два: старий і один новий. Третій означає, що зміни пішли одна за одною."],
+  ["Причину записано", "Анотація `kubernetes.io/change-cause` ставиться на сам Deployment: `kubectl annotate deployment …`."],
+]

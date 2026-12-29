@@ -1,0 +1,174 @@
+id = "cka-who-turns-the-meter"
+title = "Who turns the meter?"
+topics = ["cka/troubleshooting/monitor-cluster-and-application-resource-usage", "ckad/application-observability-and-maintenance/use-built-in-cli-tools-to-monitor-kubernetes-applications"]
+level = "easy"
+minutes = 4
+question = '''
+The electricity meter of the house spins, and nobody admits to it. In the namespace `{{ns}}` live the pods `kitchen`, `cellar` and `attic`. One of them uses far more CPU than the others.
+
+Write into the folder `/opt/course/{{dir}}`:
+
+1. `pod.txt`: the name of the pod that uses the most CPU.
+2. `container.txt`: the name of the container in it that is to blame.
+3. `limit.txt`: how much CPU this container may use at most, as it stands in the pod.
+
+Only the word itself, nothing more. The first measured values appear about a minute after the start.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+for p in kitchen cellar attic; do
+  work="sleep infinity"; [ $p = {{busy}} ] && work="while :; do :; done"
+  kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: $p}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - {name: lamp, image: busybox:1.37, command: [sleep, infinity], resources: {requests: {cpu: 10m}, limits: {cpu: 50m}}}
+  - {name: {{thing}}, image: busybox:1.37, command: [sh, -c, "$work"], resources: {requests: {cpu: 10m}, limits: {cpu: {{limit}}}}}
+YAML
+done
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# The Metrics Server needs a moment for new pods.
+until [ "$(kubectl -n {{ns}} top pods --no-headers 2>/dev/null | wc -l)" = 3 ]; do sleep 5; done
+kubectl -n {{ns}} top pods --sort-by=cpu
+kubectl -n {{ns}} top pods --sort-by=cpu --no-headers | head -1 | awk '{print $1}' > /opt/course/{{dir}}/pod.txt
+
+# With `--containers` every container has a line of its own.
+kubectl -n {{ns}} top pod {{busy}} --containers
+kubectl -n {{ns}} top pod {{busy}} --containers --no-headers | sort -k3 -nr | head -1 | awk '{print $2}' > /opt/course/{{dir}}/container.txt
+
+# What is allowed does not stand in the metrics but in the pod.
+kubectl -n {{ns}} get pod {{busy}} -o jsonpath='{.spec.containers[?(@.name=="{{thing}}")].resources.limits.cpu}' > /opt/course/{{dir}}/limit.txt
+'''
+explanation = '''
+`kubectl top` shows the present use, and `--sort-by=cpu` puts the greediest first. `--containers` divides a pod into its containers. `m` is a thousandth of a core.
+
+Use, request and limit are three different numbers. The request reserves room on a node, the limit slows down, and only `top` tells what is really going on. A container that stands at its limit all the time is being slowed down.
+
+The values come from the Metrics Server, which asks the kubelets about every 15 seconds. It keeps no history; for that one takes Prometheus.
+
+**At the exam:** `kubectl top pods -A --sort-by=memory` answers the same question for memory in the whole cluster.
+'''
+hints = [
+  "`kubectl top pods --help` shows how one sorts.",
+  "The same command with `--containers` looks into the pod.",
+  "The limit is in the manifest: `kubectl -n {{ns}} get pod … -o yaml`.",
+]
+
+[params]
+ns = { choice = ["house", "villa", "cottage"] }
+dir = { choice = ["meter", "invoice-of-power", "fuse-box"] }
+busy = { choice = ["kitchen", "cellar", "attic"] }
+thing = { choice = ["heater", "pump", "fan"] }
+limit = { choice = ["120m", "150m", "180m"] }
+
+[[check]]
+name = "The pod is found"
+points = 2
+why = "`kubectl -n {{ns}} top pods --sort-by=cpu` shows the greediest pod at the top. Only its name belongs into the file."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/pod.txt"
+equals = "{{busy}}"
+
+[[check]]
+name = "The container is found"
+points = 2
+why = "With `--containers` you see which of the two containers uses the CPU."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/container.txt"
+equals = "{{thing}}"
+
+[[check]]
+name = "The limit is written down"
+points = 1
+why = "What is asked for is `resources.limits.cpu` of this container, not its present use."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/limit.txt"
+equals = "{{limit}}"
+
+[[doc]]
+label = "Resource metrics pipeline"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/"
+
+[translation.ru]
+title = "Кто крутит счётчик?"
+question = '''
+Электрический счётчик в доме крутится, а сознаваться никто не хочет. В пространстве имён `{{ns}}` живут поды `kitchen`, `cellar` и `attic`. Один из них тратит намного больше CPU, чем остальные.
+
+Запишите в папку `/opt/course/{{dir}}`:
+
+1. `pod.txt`: имя пода, который тратит больше всех CPU.
+2. `container.txt`: имя виновного контейнера в этом поде.
+3. `limit.txt`: сколько CPU этому контейнеру можно самое большее, как это записано в поде.
+
+Только само слово, больше ничего. Первые измерения появляются примерно через минуту после запуска.
+'''
+notes = [
+  "Для новых подов Metrics Server нужно немного времени.",
+  "С `--containers` у каждого контейнера своя строка.",
+  "Разрешённое записано не в метриках, а в самом поде.",
+]
+explanation = '''
+`kubectl top` показывает расход прямо сейчас, а `--sort-by=cpu` ставит самого прожорливого первым. `--containers` раскладывает под на контейнеры. `m` это тысячная доля ядра.
+
+Расход, запрос и лимит это три разных числа. Запрос бронирует место на узле, лимит притормаживает, и только `top` говорит, что происходит на самом деле. Контейнер, который всё время стоит у своего лимита, притормаживают.
+
+Значения приходят от Metrics Server, он опрашивает kubelet примерно каждые 15 секунд. Истории он не хранит, для неё берут Prometheus.
+
+**На экзамене:** `kubectl top pods -A --sort-by=memory` отвечает на тот же вопрос о памяти во всём кластере.
+'''
+hints = [
+  "`kubectl top pods --help` показывает, как сортировать.",
+  "Та же команда с `--containers` заглядывает внутрь пода.",
+  "Лимит стоит в манифесте: `kubectl -n {{ns}} get pod … -o yaml`.",
+]
+checks = [
+  ["Под найден", "`kubectl -n {{ns}} top pods --sort-by=cpu` показывает самый прожорливый под сверху. В файл нужно только имя."],
+  ["Контейнер найден", "С `--containers` видно, какой из двух контейнеров тратит CPU."],
+  ["Лимит записан", "Нужен `resources.limits.cpu` этого контейнера, а не его нынешний расход."],
+]
+
+[translation.uk]
+title = "Хто крутить лічильник?"
+question = '''
+Електричний лічильник у будинку крутиться, а зізнаватися ніхто не хоче. У просторі імен `{{ns}}` живуть поди `kitchen`, `cellar` і `attic`. Один із них витрачає набагато більше CPU, ніж інші.
+
+Запишіть у теку `/opt/course/{{dir}}`:
+
+1. `pod.txt`: ім’я пода, який витрачає найбільше CPU.
+2. `container.txt`: ім’я винного контейнера в цьому поді.
+3. `limit.txt`: скільки CPU цьому контейнеру дозволено щонайбільше, як це записано в поді.
+
+Лише саме слово, більше нічого. Перші вимірювання з’являються приблизно за хвилину після запуску.
+'''
+notes = [
+  "Для нових подів Metrics Server потрібно трохи часу.",
+  "З `--containers` кожен контейнер має свій рядок.",
+  "Дозволене записано не в метриках, а в самому поді.",
+]
+explanation = '''
+`kubectl top` показує витрати просто зараз, а `--sort-by=cpu` ставить найненажерливішого першим. `--containers` розкладає под на контейнери. `m` це тисячна частка ядра.
+
+Витрати, запит і ліміт це три різні числа. Запит бронює місце на вузлі, ліміт пригальмовує, і лише `top` каже, що відбувається насправді. Контейнер, який увесь час стоїть біля свого ліміту, пригальмовують.
+
+Значення приходять від Metrics Server, він опитує kubelet приблизно кожні 15 секунд. Історії він не зберігає, для неї беруть Prometheus.
+
+**На іспиті:** `kubectl top pods -A --sort-by=memory` відповідає на те саме питання про пам’ять у всьому кластері.
+'''
+hints = [
+  "`kubectl top pods --help` показує, як сортувати.",
+  "Та сама команда з `--containers` зазирає всередину пода.",
+  "Ліміт стоїть у маніфесті: `kubectl -n {{ns}} get pod … -o yaml`.",
+]
+checks = [
+  ["Под знайдено", "`kubectl -n {{ns}} top pods --sort-by=cpu` показує найненажерливіший под угорі. У файл потрібне лише ім’я."],
+  ["Контейнер знайдено", "З `--containers` видно, який із двох контейнерів витрачає CPU."],
+  ["Ліміт записано", "Потрібен `resources.limits.cpu` цього контейнера, а не його нинішні витрати."],
+]

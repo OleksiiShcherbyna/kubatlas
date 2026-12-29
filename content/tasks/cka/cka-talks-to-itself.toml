@@ -1,0 +1,161 @@
+id = "cka-talks-to-itself"
+title = "The one who talks to himself"
+topics = ["cka/services-networking/understand-connectivity-between-pods", "cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "medium"
+minutes = 7
+question = '''
+On the farm everybody should be reachable on port `8080`. The pods `barn`, `mill` and `stable` in the namespace `{{ns}}` are all `Running`, but one of them never answers when it is called.
+
+1. Call all three from the pod `phone` in the same namespace, by their IP addresses, and write the name of the silent one into `/opt/course/{{dir}}/silent.txt`.
+2. Its program is healthy, but it listens only to itself. Correct that so that every pod in the cluster can reach it. The name, the label and the answer of the pod stay as they are.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+for p in barn mill stable; do
+  on=8080; [ $p = {{deaf}} ] && on=127.0.0.1:8080
+  kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: $p, labels: {farm: $p}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sh, -c, "mkdir -p /www; echo here is $p > /www/index.html; exec httpd -f -p $on -h /www"]
+YAML
+done
+kubectl -n {{ns}} run phone --image=busybox:1.37 --restart=Never --command -- sleep infinity
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# Every pod has an address of its own, and every pod may call every other one.
+kubectl -n {{ns}} get pods -o wide
+for p in barn mill stable; do
+  ip=$(kubectl -n {{ns}} get pod $p -o jsonpath='{.status.podIP}')
+  kubectl -n {{ns}} exec phone -- wget -qO- -T 3 http://$ip:8080 || echo $p > /opt/course/{{dir}}/silent.txt
+done
+cat /opt/course/{{dir}}/silent.txt
+
+# Inside the pod one sees where the program listens: at 127.0.0.1 only.
+kubectl -n {{ns}} exec {{deaf}} -- netstat -tln
+
+# The command of a pod cannot be changed, so the pod is made anew.
+kubectl -n {{ns}} get pod {{deaf}} -o yaml | sed 's/127.0.0.1:8080/8080/g' > /tmp/{{deaf}}.yaml
+kubectl replace --force -f /tmp/{{deaf}}.yaml
+kubectl -n {{ns}} wait --for=condition=Ready pod {{deaf}} --timeout=60s
+'''
+explanation = '''
+In Kubernetes every pod can reach every other one by its IP address, on every node and without translation of addresses. But an address is no use if nobody listens behind it.
+
+`127.0.0.1` is the pod itself. A program that binds to it answers its own containers and nobody else; for the outside it has to be `0.0.0.0`. Many programs for developers start with `127.0.0.1`, and in a container this shows only now. `containerPort` in the manifest opens nothing: it is a note.
+
+"Connection refused" means: the way is free, nobody listens. A timeout means rather that a NetworkPolicy or the network is in the way.
+
+**At the exam:** `kubectl replace --force -f` deletes and creates in one step. It saves time wherever a field cannot be changed.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o wide` shows the addresses. From `phone` you call with `kubectl exec phone -- wget -qO- -T 3 http://…:8080`.",
+  "`netstat -tln` in the silent pod shows at which address it listens.",
+  "Save the pod with `-o yaml`, correct the command and use `kubectl replace --force -f`.",
+]
+
+[params]
+ns = { choice = ["farm", "ranch", "homestead"] }
+dir = { choice = ["calls", "phone-book", "switchboard"] }
+deaf = { choice = ["barn", "mill", "stable"] }
+
+[[check]]
+name = "The silent one is named"
+points = 2
+why = "Call every address from `phone`. Only the name of the pod that does not answer belongs into the file."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/silent.txt"
+equals = "{{deaf}}"
+
+[[check]]
+name = "Now it answers the others"
+points = 4
+why = "Called from `phone`, the pod `{{deaf}}` has to answer on port 8080. The program must listen on all addresses, not on `127.0.0.1`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} wait --for=condition=Ready pod {{deaf}} --timeout=30s >/dev/null 2>&1
+ip=$(kubectl -n {{ns}} get pod {{deaf}} -l farm={{deaf}} -o jsonpath='{.status.podIP}' 2>/dev/null || kubectl -n {{ns}} get pod {{deaf}} -o jsonpath='{.status.podIP}')
+kubectl -n {{ns}} exec phone -- wget -qO- -T 4 http://$ip:8080 2>/dev/null
+'''
+equals = "here is {{deaf}}"
+
+[[doc]]
+label = "Cluster Networking"
+url = "https://kubernetes.io/docs/concepts/cluster-administration/networking/"
+
+[[doc]]
+label = "Debug Running Pods"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/"
+
+[translation.ru]
+title = "Тот, кто говорит сам с собой"
+question = '''
+На ферме до каждого должно быть можно дозвониться на порт `8080`. Поды `barn`, `mill` и `stable` в пространстве имён `{{ns}}` все в состоянии `Running`, но один никогда не отвечает на звонки.
+
+1. Позвоните всем трём из пода `phone` в том же пространстве имён по их IP-адресам и запишите имя молчаливого в `/opt/course/{{dir}}/silent.txt`.
+2. Программа в нём здорова, но слушает только саму себя. Исправьте это, чтобы до неё мог достучаться любой под кластера. Имя, метка и ответ пода должны остаться прежними.
+'''
+notes = [
+  "У каждого пода свой адрес, и любой под может позвонить любому.",
+  "Внутри пода видно, где слушает программа: только на 127.0.0.1.",
+  "Команду пода изменить нельзя, поэтому под создают заново.",
+]
+explanation = '''
+В Kubernetes любой под достаёт до любого по IP-адресу, на любом узле и без подмены адресов. Но от адреса мало толку, если за ним никто не слушает.
+
+`127.0.0.1` это сам под. Программа, которая слушает там, отвечает своим контейнерам и больше никому; для остальных нужен `0.0.0.0`. Многие программы для разработки стартуют с `127.0.0.1`, и заметно это становится только в контейнере. `containerPort` в манифесте ничего не открывает: это заметка.
+
+«Connection refused» значит: дорога свободна, но никто не слушает. Таймаут скорее говорит, что мешает NetworkPolicy или сеть.
+
+**На экзамене:** `kubectl replace --force -f` удаляет и создаёт за один шаг. Это бережёт время везде, где поле нельзя изменить.
+'''
+hints = [
+  "Адреса покажет `kubectl -n {{ns}} get pods -o wide`. Из `phone` звонят так: `kubectl exec phone -- wget -qO- -T 3 http://…:8080`.",
+  "`netstat -tln` в молчаливом поде покажет, на каком адресе он слушает.",
+  "Сохраните под через `-o yaml`, исправьте команду и выполните `kubectl replace --force -f`.",
+]
+checks = [
+  ["Молчаливый назван", "Позвоните из `phone` на каждый адрес. В файл нужно только имя пода, который не отвечает."],
+  ["Теперь он отвечает остальным", "На звонок из `phone` под `{{deaf}}` должен ответить на порту 8080. Программа должна слушать на всех адресах, а не на `127.0.0.1`."],
+]
+
+[translation.uk]
+title = "Той, хто говорить сам із собою"
+question = '''
+На фермі до кожного має бути можна додзвонитися на порт `8080`. Поди `barn`, `mill` і `stable` у просторі імен `{{ns}}` усі у стані `Running`, але один ніколи не відповідає на дзвінки.
+
+1. Зателефонуйте всім трьом із пода `phone` у тому самому просторі імен за їхніми IP-адресами й запишіть ім’я мовчазного в `/opt/course/{{dir}}/silent.txt`.
+2. Програма в ньому здорова, але слухає лише саму себе. Виправте це, щоб до неї міг достукатися будь-який под кластера. Ім’я, мітка та відповідь пода мають лишитися попередніми.
+'''
+notes = [
+  "Кожен под має свою адресу, і будь-який под може зателефонувати будь-якому.",
+  "Усередині пода видно, де слухає програма: лише на 127.0.0.1.",
+  "Команду пода змінити не можна, тому под створюють знову.",
+]
+explanation = '''
+У Kubernetes будь-який под дістає до будь-якого за IP-адресою, на будь-якому вузлі й без підміни адрес. Але з адреси мало користі, якщо за нею ніхто не слухає.
+
+`127.0.0.1` це сам под. Програма, яка слухає там, відповідає своїм контейнерам і більше нікому; для інших потрібен `0.0.0.0`. Багато програм для розробки стартують із `127.0.0.1`, і помітно це стає лише в контейнері. `containerPort` у маніфесті нічого не відкриває: це нотатка.
+
+«Connection refused» означає: дорога вільна, але ніхто не слухає. Тайм-аут радше каже, що заважає NetworkPolicy або мережа.
+
+**На іспиті:** `kubectl replace --force -f` видаляє та створює за один крок. Це береже час усюди, де поле не можна змінити.
+'''
+hints = [
+  "Адреси покаже `kubectl -n {{ns}} get pods -o wide`. Із `phone` телефонують так: `kubectl exec phone -- wget -qO- -T 3 http://…:8080`.",
+  "`netstat -tln` у мовчазному поді покаже, на якій адресі він слухає.",
+  "Збережіть под через `-o yaml`, виправте команду й виконайте `kubectl replace --force -f`.",
+]
+checks = [
+  ["Мовчазного названо", "Зателефонуйте з `phone` на кожну адресу. У файл потрібне лише ім’я пода, який не відповідає."],
+  ["Тепер він відповідає іншим", "На дзвінок із `phone` под `{{deaf}}` має відповісти на порту 8080. Програма має слухати на всіх адресах, а не на `127.0.0.1`."],
+]

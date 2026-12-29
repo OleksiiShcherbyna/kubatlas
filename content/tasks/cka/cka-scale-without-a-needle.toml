@@ -1,0 +1,193 @@
+id = "cka-scale-without-a-needle"
+title = "A scale without a needle"
+topics = ["cka/workloads-scheduling/configure-workload-autoscaling"]
+level = "medium"
+minutes = 7
+question = '''
+The bakery has bought an autoscaler, but it has never moved. `kubectl get hpa` shows `<unknown>` where the load should be.
+
+In the namespace `{{ns}}` the HorizontalPodAutoscaler `{{app}}` is meant to look after the Deployment `{{app}}`.
+
+1. Find out why it does not measure anything. There are **two** causes, one after the other.
+2. Repair both. A container that gives no CPU request should get `{{cpu}}`; the others stay as they are.
+3. The bakery grows: allow up to `{{max}}` replicas.
+
+The first measurement appears after about a minute.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: baker
+        image: busybox:1.37
+        command: [sleep, infinity]
+        resources: {requests: {cpu: 50m}}
+      - name: scribe
+        image: busybox:1.37
+        command: [sleep, infinity]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: {{app}}}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{app}}-old}
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+  - type: Resource
+    resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=150s
+'''
+solution = '''
+# The conditions at the end tell what it cannot do: here the target does not exist.
+kubectl -n {{ns}} describe hpa {{app}}
+kubectl -n {{ns}} patch hpa {{app}} -p '{"spec": {"maxReplicas": {{max}}, "scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "{{app}}"}}}'
+
+# A percentage needs a request in every container of the pod.
+kubectl -n {{ns}} set resources deployment {{app}} -c scribe --requests=cpu={{cpu}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=90s
+
+# After about a minute there is a number.
+kubectl -n {{ns}} wait --for=condition=ScalingActive hpa/{{app}} --timeout=200s
+kubectl -n {{ns}} get hpa {{app}}
+'''
+explanation = '''
+An autoscaler works in two steps, and its conditions name the step at which it fails. `AbleToScale: False` with `FailedGetScale` means that the target was not found. `ScalingActive: False` with `FailedGetResourceMetric` means that there is no measured value.
+
+Seventy percent of what? Of the CPU **request**. If only one container in the pod has none, the share cannot be calculated for the whole pod. Sidecars are forgotten most often. With `type: ContainerResource` one can also measure a single container.
+
+The measured values come from the Metrics Server. If `kubectl top pods` is silent, too, then look there.
+
+**At the exam:** `kubectl describe hpa` tells more than `get`; read its conditions and events from the bottom up.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe hpa {{app}}` says in its conditions what it is missing.",
+  "Compare `scaleTargetRef.name` with `kubectl -n {{ns}} get deployments`.",
+  "The pod has two containers. Which of them has no request?",
+]
+
+[params]
+ns = { choice = ["pastry", "bagels", "rolls"] }
+app = { choice = ["dough", "crust", "yeast"] }
+cpu = { choice = ["10m", "20m", "30m"] }
+max = { min = 4, max = 8 }
+
+[[check]]
+name = "It looks at the right Deployment"
+points = 2
+why = "`scaleTargetRef` must name the Deployment `{{app}}`, and `maxReplicas` must be {{max}}."
+kind = "field"
+resource = "hpa/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.scaleTargetRef.name} {.spec.maxReplicas}"
+equals = "{{app}} {{max}}"
+
+[[check]]
+name = "Every container says what it needs"
+points = 2
+why = "The container `scribe` needs the request `{{cpu}}`, and `baker` keeps its `50m`."
+kind = "field"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[?(@.name==\"baker\")].resources.requests.cpu} {.spec.template.spec.containers[?(@.name==\"scribe\")].resources.requests.cpu}"
+equals = "50m {{cpu}}"
+
+[[check]]
+name = "The needle moves"
+points = 3
+why = "The autoscaler must know the present load. After the repair this takes a minute or two: `kubectl get hpa` then shows a percentage."
+kind = "script"
+run = "kubectl -n {{ns}} wait --for=condition=ScalingActive hpa/{{app}} --timeout=20s >/dev/null 2>&1 && echo measures"
+equals = "measures"
+
+[[doc]]
+label = "Horizontal Pod Autoscaling"
+url = "https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/"
+
+[translation.ru]
+title = "Весы без стрелки"
+question = '''
+Пекарня завела автомасштабирование, но оно ни разу не сработало. Там, где должна быть нагрузка, `kubectl get hpa` показывает `<unknown>`.
+
+В пространстве имён `{{ns}}` HorizontalPodAutoscaler `{{app}}` должен следить за Deployment `{{app}}`.
+
+1. Выясните, почему он ничего не измеряет. Причин **две**, одна за другой.
+2. Исправьте обе. Контейнеру, который не указал запрос CPU, дайте `{{cpu}}`, остальное не меняйте.
+3. Пекарня растёт: разрешите до `{{max}}` реплик.
+
+Первое измерение появится примерно через минуту.
+'''
+notes = [
+  "Условия в конце говорят, чего он не может: здесь нет самой цели.",
+  "Для процентов запрос нужен каждому контейнеру пода.",
+  "Примерно через минуту появится число.",
+]
+explanation = '''
+Автомасштабирование работает в два шага, и условия (conditions) называют тот, на котором оно споткнулось. `AbleToScale: False` с `FailedGetScale` значит, что цель не найдена. `ScalingActive: False` с `FailedGetResourceMetric` значит, что нет измеренного значения.
+
+Семьдесят процентов от чего? От **запроса** CPU. Если его нет хотя бы у одного контейнера, долю для всего пода не посчитать. Чаще всего забывают про sidecar. С `type: ContainerResource` можно измерять и один контейнер.
+
+Измерения приходят от Metrics Server. Если молчит и `kubectl top pods`, ищите там.
+
+**На экзамене:** `kubectl describe hpa` расскажет больше, чем `get`; читайте условия и события снизу вверх.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe hpa {{app}}` в условиях говорит, чего ему не хватает.",
+  "Сравните `scaleTargetRef.name` с выводом `kubectl -n {{ns}} get deployments`.",
+  "В поде два контейнера. У какого из них нет запроса?",
+]
+checks = [
+  ["Он следит за нужным Deployment", "`scaleTargetRef` должен называть Deployment `{{app}}`, а `maxReplicas` должно быть {{max}}."],
+  ["Каждый контейнер говорит, сколько ему нужно", "Контейнеру `scribe` нужен запрос `{{cpu}}`, а у `baker` остаётся `50m`."],
+  ["Стрелка движется", "Автомасштабирование должно знать текущую нагрузку. После исправления это займёт минуту или две: тогда `kubectl get hpa` покажет проценты."],
+]
+
+[translation.uk]
+title = "Терези без стрілки"
+question = '''
+Пекарня завела автомасштабування, але воно жодного разу не спрацювало. Там, де має бути навантаження, `kubectl get hpa` показує `<unknown>`.
+
+У просторі імен `{{ns}}` HorizontalPodAutoscaler `{{app}}` має стежити за Deployment `{{app}}`.
+
+1. З’ясуйте, чому він нічого не вимірює. Причин **дві**, одна за одною.
+2. Виправте обидві. Контейнеру, який не вказав запит CPU, дайте `{{cpu}}`, решту не змінюйте.
+3. Пекарня росте: дозвольте до `{{max}}` реплік.
+
+Перше вимірювання з’явиться приблизно за хвилину.
+'''
+notes = [
+  "Умови в кінці кажуть, чого він не може: тут немає самої цілі.",
+  "Для відсотків запит потрібен кожному контейнеру пода.",
+  "Приблизно за хвилину з’явиться число.",
+]
+explanation = '''
+Автомасштабування працює у два кроки, і умови (conditions) називають той, на якому воно спіткнулося. `AbleToScale: False` з `FailedGetScale` означає, що ціль не знайдено. `ScalingActive: False` з `FailedGetResourceMetric` означає, що немає виміряного значення.
+
+Сімдесят відсотків від чого? Від **запиту** CPU. Якщо його немає бодай в одного контейнера, частку для всього пода не порахувати. Найчастіше забувають про sidecar. З `type: ContainerResource` можна вимірювати й один контейнер.
+
+Вимірювання приходять від Metrics Server. Якщо мовчить і `kubectl top pods`, шукайте там.
+
+**На іспиті:** `kubectl describe hpa` розповість більше, ніж `get`; читайте умови та події знизу вгору.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe hpa {{app}}` в умовах каже, чого йому бракує.",
+  "Порівняйте `scaleTargetRef.name` з виводом `kubectl -n {{ns}} get deployments`.",
+  "У поді два контейнери. У якого з них немає запиту?",
+]
+checks = [
+  ["Він стежить за потрібним Deployment", "`scaleTargetRef` має називати Deployment `{{app}}`, а `maxReplicas` має бути {{max}}."],
+  ["Кожен контейнер каже, скільки йому треба", "Контейнеру `scribe` потрібен запит `{{cpu}}`, а в `baker` лишається `50m`."],
+  ["Стрілка рухається", "Автомасштабування має знати поточне навантаження. Після виправлення це займе хвилину або дві: тоді `kubectl get hpa` покаже відсотки."],
+]

@@ -1,0 +1,157 @@
+id = "ckad-recipe-card"
+title = "The recipe card on the fridge"
+topics = ["ckad/application-environment-configuration-and-security/understand-configmaps", "cka/workloads-scheduling/use-configmaps-and-secrets-to-configure-applications"]
+level = "easy"
+minutes = 5
+question = '''
+Grandmother's settings hang on the fridge, in the file `/opt/course/{{dir}}/kitchen.env`. A pod is to cook by them.
+
+1. In the namespace `{{ns}}` create the ConfigMap `kitchen` from this file, so that **each line** becomes a key of its own.
+2. Create the Pod `{{pod}}` with the image `busybox:1.37` and the command `sleep infinity`.
+3. It gets **all** keys of the ConfigMap as environment variables at once, without naming them one by one.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+printf 'OVEN={{oven}}\nMINUTES={{minutes}}\nSPICE={{spice}}\n' > /opt/course/{{dir}}/kitchen.env
+chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# `--from-env-file` reads line by line, `--from-file` would make one key with the whole file.
+kubectl -n {{ns}} create configmap kitchen --from-env-file=/opt/course/{{dir}}/kitchen.env
+kubectl -n {{ns}} get configmap kitchen -o yaml
+
+# `envFrom` takes over everything that is in the ConfigMap.
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pod}}
+  namespace: {{ns}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sleep, infinity]
+    envFrom:
+    - configMapRef:
+        name: kitchen
+YAML
+
+# Look at it from the inside.
+kubectl -n {{ns}} wait --for=condition=Ready pod {{pod}} --timeout=60s
+kubectl -n {{ns}} exec {{pod}} -- env
+'''
+explanation = '''
+Two flags that are easily confused: `--from-env-file` makes a key of each line `NAME=value`, `--from-file` makes one single key that is called like the file and holds all of it. The second is right for a whole configuration file that is to be mounted as a volume.
+
+`envFrom` takes all keys, `env` with `valueFrom.configMapKeyRef` takes a single one and may give it another name. If both name the same variable, `env` wins.
+
+Variables are read when the container starts. If you change the ConfigMap later, the pod notices nothing until it is made anew.
+
+**At the exam:** `kubectl run … --dry-run=client -o yaml > pod.yaml` writes the frame of the pod, and you add the three lines of `envFrom`.
+'''
+hints = [
+  "`kubectl create configmap --help` shows three ways to read a file. Which one makes a key of each line?",
+  "`kubectl explain pod.spec.containers.envFrom`",
+]
+
+[params]
+ns = { choice = ["grandma", "sunday", "family"] }
+dir = { choice = ["fridge", "drawer", "cupboard"] }
+pod = { choice = ["pie", "soup", "stew"] }
+oven = { choice = ["160", "180", "200"] }
+minutes = { min = 20, max = 55 }
+spice = { choice = ["thyme", "paprika", "cumin"] }
+
+[[check]]
+name = "Every line is a key"
+points = 2
+why = "The ConfigMap `kitchen` must have the keys `OVEN`, `MINUTES` and `SPICE`. With `--from-file` there would be only one, `kitchen.env`."
+kind = "field"
+resource = "configmap/kitchen"
+namespace = "{{ns}}"
+path = "{.data.OVEN} {.data.MINUTES} {.data.SPICE}"
+equals = "{{oven}} {{minutes}} {{spice}}"
+
+[[check]]
+name = "The pod knows the whole recipe"
+points = 3
+why = "All three variables have to be in the environment of the pod `{{pod}}`, and they must come from the ConfigMap through `envFrom`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec {{pod}} -- sh -c 'echo $OVEN $MINUTES $SPICE'
+kubectl -n {{ns}} get pod {{pod}} -o jsonpath='{.spec.containers[0].envFrom[*].configMapRef.name}'
+'''
+equals = "{{oven}} {{minutes}} {{spice}}\nkitchen"
+
+[[doc]]
+label = "Configure a Pod to Use a ConfigMap"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/"
+
+[translation.ru]
+title = "Рецепт на холодильнике"
+question = '''
+Бабушкины настройки висят на холодильнике, в файле `/opt/course/{{dir}}/kitchen.env`. По ним должен готовить под.
+
+1. В пространстве имён `{{ns}}` создайте из этого файла ConfigMap `kitchen` так, чтобы **каждая строка** стала отдельным ключом.
+2. Создайте Pod `{{pod}}` с образом `busybox:1.37` и командой `sleep infinity`.
+3. Он получает **все** ключи ConfigMap сразу как переменные окружения, без перечисления по одному.
+'''
+notes = [
+  "`--from-env-file` читает построчно, а `--from-file` сделал бы один ключ со всем файлом.",
+  "`envFrom` забирает всё, что есть в ConfigMap.",
+  "Посмотрите изнутри.",
+]
+explanation = '''
+Два флага легко перепутать: `--from-env-file` делает ключ из каждой строки `ИМЯ=значение`, а `--from-file` создаёт один ключ с именем файла и всем его содержимым. Второй хорош для целого файла настроек, который подключают томом.
+
+`envFrom` забирает все ключи, а `env` с `valueFrom.configMapKeyRef` берёт один и может дать ему другое имя. Если оба называют одну переменную, побеждает `env`.
+
+Переменные читаются при запуске контейнера. Если позже изменить ConfigMap, под ничего не заметит, пока его не создадут заново.
+
+**На экзамене:** `kubectl run … --dry-run=client -o yaml > pod.yaml` напишет заготовку пода, а вы добавите три строки `envFrom`.
+'''
+hints = [
+  "`kubectl create configmap --help` показывает три способа прочитать файл. Какой делает ключ из каждой строки?",
+  "`kubectl explain pod.spec.containers.envFrom`",
+]
+checks = [
+  ["Каждая строка стала ключом", "В ConfigMap `kitchen` должны быть ключи `OVEN`, `MINUTES` и `SPICE`. С `--from-file` получился бы один, `kitchen.env`."],
+  ["Под знает весь рецепт", "Все три переменные должны быть в окружении пода `{{pod}}`, и прийти они должны из ConfigMap через `envFrom`."],
+]
+
+[translation.uk]
+title = "Рецепт на холодильнику"
+question = '''
+Бабусині налаштування висять на холодильнику, у файлі `/opt/course/{{dir}}/kitchen.env`. За ними має готувати под.
+
+1. У просторі імен `{{ns}}` створіть із цього файлу ConfigMap `kitchen` так, щоб **кожен рядок** став окремим ключем.
+2. Створіть Pod `{{pod}}` з образом `busybox:1.37` і командою `sleep infinity`.
+3. Він отримує **всі** ключі ConfigMap одразу як змінні оточення, без переліку по одному.
+'''
+notes = [
+  "`--from-env-file` читає порядково, а `--from-file` зробив би один ключ з усім файлом.",
+  "`envFrom` забирає все, що є в ConfigMap.",
+  "Погляньте зсередини.",
+]
+explanation = '''
+Два прапорці легко сплутати: `--from-env-file` робить ключ із кожного рядка `ІМ’Я=значення`, а `--from-file` створює один ключ з іменем файлу й усім його вмістом. Другий добрий для цілого файлу налаштувань, який підключають томом.
+
+`envFrom` забирає всі ключі, а `env` з `valueFrom.configMapKeyRef` бере один і може дати йому інше ім’я. Якщо обидва називають ту саму змінну, перемагає `env`.
+
+Змінні читаються під час запуску контейнера. Якщо пізніше змінити ConfigMap, под нічого не помітить, поки його не створять знову.
+
+**На іспиті:** `kubectl run … --dry-run=client -o yaml > pod.yaml` напише заготовку пода, а ви додасте три рядки `envFrom`.
+'''
+hints = [
+  "`kubectl create configmap --help` показує три способи прочитати файл. Який робить ключ із кожного рядка?",
+  "`kubectl explain pod.spec.containers.envFrom`",
+]
+checks = [
+  ["Кожен рядок став ключем", "У ConfigMap `kitchen` мають бути ключі `OVEN`, `MINUTES` і `SPICE`. З `--from-file` вийшов би один, `kitchen.env`."],
+  ["Под знає весь рецепт", "Усі три змінні мають бути в оточенні пода `{{pod}}`, і прийти вони мають із ConfigMap через `envFrom`."],
+]

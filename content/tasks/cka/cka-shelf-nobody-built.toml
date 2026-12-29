@@ -1,0 +1,178 @@
+id = "cka-shelf-nobody-built"
+title = "The shelf nobody built"
+topics = ["cka/storage/implement-storage-classes-and-dynamic-volume-provisioning"]
+level = "easy"
+minutes = 6
+question = '''
+The library has ordered a shelf, and the order has been lying there for days. In the namespace `{{ns}}` the pod `librarian` is `Pending`, and so is its claim `books`.
+
+1. Find out what the claim is waiting for, and create it. The pod and the claim themselves are right and stay as they are.
+2. The disks come from the provisioner `rancher.io/local-path`. A volume is made only when a pod needs it, and it goes when its claim is deleted.
+3. Claims of this kind may be enlarged later.
+4. It must **not** become the default for the cluster.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: books}
+spec:
+  storageClassName: {{class}}
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 50Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: librarian}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sh, -c, "echo catalogue > /shelf/list; exec sleep infinity"]
+    volumeMounts: [{name: shelf, mountPath: /shelf}]
+  volumes: [{name: shelf, persistentVolumeClaim: {claimName: books}}]
+YAML
+'''
+cleanup = "rm -rf /var/lib/rancher/k3s/storage/pvc-*_{{ns}}_books"
+solution = '''
+# The events of the claim name the class that is missing.
+kubectl -n {{ns}} describe pvc books
+kubectl get storageclass
+
+kubectl apply -f - <<'YAML'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{class}}
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+YAML
+
+# The claim notices the class by itself.
+kubectl -n {{ns}} wait --for=condition=Ready pod librarian --timeout=150s
+kubectl -n {{ns}} get pvc books
+'''
+explanation = '''
+A claim names its class only by the name. If there is no such class, nothing fails loudly: the claim waits, and as soon as the class appears it goes on by itself. So one does not have to touch either the claim or the pod.
+
+`WaitForFirstConsumer` lets the scheduler choose the node first and makes the disk where the pod will run. `reclaimPolicy: Delete` is also what you get when you write nothing.
+
+Of a StorageClass almost nothing can be changed afterwards. Whoever makes a mistake deletes it and creates it anew; volumes that exist already do not suffer.
+
+**At the exam:** the default class carries the annotation `storageclass.kubernetes.io/is-default-class: "true"`. A claim without `storageClassName` gets that one.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pvc books`: what stands in the last lines?",
+  "`kubectl get storageclass local-path -o yaml` is a good pattern. Leave out the annotation about the default.",
+]
+
+[params]
+ns = { choice = ["library", "archive", "reading-room"] }
+class = { choice = ["oak", "birch", "walnut"] }
+
+[[check]]
+name = "The librarian works"
+points = 3
+why = "The claim must be `Bound` and the pod must run. The name of the class is in the claim: `{{class}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} wait --for=condition=Ready pod librarian --timeout=40s >/dev/null 2>&1
+kubectl -n {{ns}} exec librarian -- cat /shelf/list 2>/dev/null
+kubectl -n {{ns}} get pvc books -o jsonpath='{.status.phase}'
+'''
+equals = "catalogue\nBound"
+
+[[check]]
+name = "The class is as ordered"
+points = 3
+why = "Look at `provisioner`, `volumeBindingMode`, `reclaimPolicy` and `allowVolumeExpansion`."
+kind = "field"
+resource = "storageclass/{{class}}"
+path = "{.provisioner} {.volumeBindingMode} {.reclaimPolicy} {.allowVolumeExpansion}"
+equals = "rancher.io/local-path WaitForFirstConsumer Delete true"
+
+[[check]]
+name = "The default is still the old one"
+points = 1
+why = "The new class exists, but only `local-path` may carry the annotation `is-default-class: \"true\"`."
+kind = "script"
+run = '''
+kubectl get storageclass {{class}} -o name 2>/dev/null
+kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}'
+'''
+equals = "storageclass.storage.k8s.io/{{class}}\nlocal-path"
+
+[[doc]]
+label = "Storage Classes"
+url = "https://kubernetes.io/docs/concepts/storage/storage-classes/"
+
+[translation.ru]
+title = "Полка, которую никто не сделал"
+question = '''
+Библиотека заказала полку, и заказ лежит уже несколько дней. В пространстве имён `{{ns}}` под `librarian` висит в `Pending`, и его заявка `books` тоже.
+
+1. Выясните, чего ждёт заявка, и создайте это. Сам под и сама заявка правильные, их не меняйте.
+2. Диски выдаёт provisioner `rancher.io/local-path`. Том создаётся, только когда он нужен поду, и исчезает вместе с заявкой.
+3. Такие заявки позже можно увеличивать.
+4. Для кластера это **не** должно стать выбором по умолчанию.
+'''
+notes = [
+  "События заявки называют класс, которого не хватает.",
+  "Заявка сама заметит появившийся класс.",
+]
+explanation = '''
+Заявка ссылается на класс только по имени. Если такого класса нет, громкой ошибки не будет: заявка ждёт и, как только класс появится, продолжит сама. Поэтому трогать ни её, ни под не нужно.
+
+При `WaitForFirstConsumer` планировщик сначала выбирает узел, и диск создаётся там, где будет работать под. `reclaimPolicy: Delete` вы получите, и если ничего не написать.
+
+В StorageClass задним числом почти ничего не изменить. Кто ошибся, удаляет класс и создаёт заново; уже созданные тома от этого не страдают.
+
+**На экзамене:** у класса по умолчанию есть аннотация `storageclass.kubernetes.io/is-default-class: "true"`. Его получит заявка без `storageClassName`.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pvc books`: что написано в последних строках?",
+  "`kubectl get storageclass local-path -o yaml` хороший образец. Аннотацию о выборе по умолчанию не переносите.",
+]
+checks = [
+  ["Библиотекарь работает", "Заявка должна быть `Bound`, а под запущен. Имя класса стоит в заявке: `{{class}}`."],
+  ["Класс такой, как заказан", "Проверьте `provisioner`, `volumeBindingMode`, `reclaimPolicy` и `allowVolumeExpansion`."],
+  ["По умолчанию остался прежний", "Новый класс есть, но аннотация `is-default-class: \"true\"` должна быть только у `local-path`."],
+]
+
+[translation.uk]
+title = "Полиця, якої ніхто не зробив"
+question = '''
+Бібліотека замовила полицю, і замовлення лежить уже кілька днів. У просторі імен `{{ns}}` под `librarian` висить у `Pending`, і його заявка `books` теж.
+
+1. З’ясуйте, на що чекає заявка, і створіть це. Сам под і сама заявка правильні, їх не змінюйте.
+2. Диски видає provisioner `rancher.io/local-path`. Том створюється, лише коли він потрібен поду, і зникає разом із заявкою.
+3. Такі заявки пізніше можна збільшувати.
+4. Для кластера це **не** має стати вибором за замовчуванням.
+'''
+notes = [
+  "Події заявки називають клас, якого бракує.",
+  "Заявка сама помітить клас, що з’явився.",
+]
+explanation = '''
+Заявка посилається на клас лише за іменем. Якщо такого класу немає, гучної помилки не буде: заявка чекає і, щойно клас з’явиться, продовжить сама. Тому чіпати ні її, ні под не треба.
+
+За `WaitForFirstConsumer` планувальник спершу обирає вузол, і диск створюється там, де працюватиме под. `reclaimPolicy: Delete` ви отримаєте, і якщо нічого не написати.
+
+У StorageClass заднім числом майже нічого не змінити. Хто помилився, видаляє клас і створює знову; уже створені томи від цього не страждають.
+
+**На іспиті:** клас за замовчуванням має анотацію `storageclass.kubernetes.io/is-default-class: "true"`. Його отримає заявка без `storageClassName`.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pvc books`: що написано в останніх рядках?",
+  "`kubectl get storageclass local-path -o yaml` добрий зразок. Анотацію про вибір за замовчуванням не переносьте.",
+]
+checks = [
+  ["Бібліотекар працює", "Заявка має бути `Bound`, а под запущений. Ім’я класу стоїть у заявці: `{{class}}`."],
+  ["Клас такий, як замовлено", "Перевірте `provisioner`, `volumeBindingMode`, `reclaimPolicy` і `allowVolumeExpansion`."],
+  ["За замовчуванням лишився попередній", "Новий клас є, але анотація `is-default-class: \"true\"` має бути лише в `local-path`."],
+]

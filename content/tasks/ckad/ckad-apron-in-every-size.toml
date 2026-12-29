@@ -1,0 +1,218 @@
+id = "ckad-apron-in-every-size"
+title = "An apron in every size"
+topics = ["ckad/application-deployment/kustomize", "cka/cluster-architecture-installation-configuration/use-helm-and-kustomize-to-install-cluster-components"]
+level = "medium"
+minutes = 8
+question = '''
+A tailor sews one apron and changes only the size for each shop. The pattern lies in `/opt/course/{{dir}}/base`, and nobody may touch it.
+
+Somebody has begun an overlay for the shop `{{shop}}` in `/opt/course/{{dir}}/overlays/{{shop}}`, but `kubectl kustomize` only reports an error.
+
+1. Repair the overlay so that it finds the base.
+2. All names must begin with `{{shop}}-`, and everything belongs into the namespace `{{ns}}`, which is there already.
+3. With a **patch** in the overlay give the container `sewer` the variable `SIZE` with the value `{{size}}`.
+4. Apply the overlay to the cluster.
+'''
+setup = '''
+set -e
+D=/opt/course/{{dir}}
+mkdir -p $D/base $D/overlays/{{shop}}
+cat > $D/base/kustomization.yaml <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- deployment.yaml
+YAML
+cat > $D/base/deployment.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apron
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apron
+  template:
+    metadata:
+      labels:
+        app: apron
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: sewer
+        image: busybox:1.37
+        command: [sh, -c, "echo sewing size $SIZE; exec sleep infinity"]
+        env:
+        - name: SIZE
+          value: medium
+YAML
+cat > $D/overlays/{{shop}}/kustomization.yaml <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../base
+YAML
+chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}/overlays/{{shop}}
+
+# From the overlay it is two steps up to the base. The patch names only what is different.
+cat > kustomization.yaml <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: {{ns}}
+namePrefix: {{shop}}-
+resources:
+- ../../base
+patches:
+- patch: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: apron
+    spec:
+      template:
+        spec:
+          containers:
+          - name: sewer
+            env:
+            - name: SIZE
+              value: {{size}}
+YAML
+
+# First look at the result, then send it off.
+kubectl kustomize .
+kubectl apply -k .
+kubectl -n {{ns}} rollout status deployment {{shop}}-apron --timeout=90s
+'''
+explanation = '''
+Paths in a `kustomization.yaml` count from the folder in which it lies. The overlay is in `overlays/{{shop}}`, so the base is two steps up. `kubectl kustomize` prints the finished manifests and changes nothing: the best first step whenever something looks strange.
+
+A patch is a piece of the manifest. Kustomize finds its place by `kind` and `metadata.name`, and here the name is the one from the **base**, without the prefix. Containers and variables are matched by their own `name`, so the rest of the list stays as it is.
+
+`namePrefix` also corrects references: a Service, a ConfigMap or a Secret that the Deployment names gets the prefix in both places.
+
+**At the exam:** the folder goes behind `-k`, not behind `-f`: `kubectl apply -k .`.
+'''
+hints = [
+  "`kubectl kustomize /opt/course/{{dir}}/overlays/{{shop}}` tells which path it cannot find.",
+  "The prefix is a line of its own: `namePrefix`. The namespace is another one.",
+  "Under `patches` stands a list. Each entry can hold its text right there: `- patch: |`.",
+]
+
+[params]
+dir = { choice = ["tailor", "workshop", "atelier"] }
+shop = { choice = ["harbour", "market", "station"] }
+ns = { choice = ["aprons", "uniforms", "clothes"] }
+size = { choice = ["small", "large", "huge"] }
+
+[[check]]
+name = "The overlay can be built again"
+points = 2
+why = "`kubectl kustomize` in the overlay must print the Deployment `{{shop}}-apron`. The path in `resources` counts from the folder of the overlay."
+kind = "script"
+run = "kubectl kustomize /opt/course/{{dir}}/overlays/{{shop}} 2>/dev/null | grep -x '  name: {{shop}}-apron' | xargs"
+equals = "name: {{shop}}-apron"
+
+[[check]]
+name = "The size comes from a patch, the base is untouched"
+points = 3
+why = "The base must still say `medium`, and the result of the overlay `{{size}}`."
+kind = "script"
+run = '''
+D=/opt/course/{{dir}}
+kubectl kustomize $D/base 2>/dev/null | grep -A1 'name: SIZE' | tail -1 | xargs
+kubectl kustomize $D/overlays/{{shop}} 2>/dev/null | grep -A1 'name: SIZE' | tail -1 | xargs
+'''
+equals = "value: medium\nvalue: {{size}}"
+
+[[check]]
+name = "The shop sews"
+points = 3
+why = "Apply it with `kubectl apply -k`. The Deployment `{{shop}}-apron` in `{{ns}}` has to run."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{shop}}-apron --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} logs deployment/{{shop}}-apron 2>/dev/null
+'''
+equals = "sewing size {{size}}"
+
+[[doc]]
+label = "Declarative Management of Kubernetes Objects Using Kustomize"
+url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/"
+
+[translation.ru]
+title = "Фартук любого размера"
+question = '''
+Портной шьёт один фартук, а для каждого магазина меняет только размер. Выкройка лежит в `/opt/course/{{dir}}/base`, и трогать её нельзя.
+
+Кто-то начал overlay для магазина `{{shop}}` в `/opt/course/{{dir}}/overlays/{{shop}}`, но `kubectl kustomize` сообщает только об ошибке.
+
+1. Почините overlay, чтобы он находил base.
+2. Все имена должны начинаться с `{{shop}}-`, а всё содержимое должно попасть в пространство имён `{{ns}}`, оно уже есть.
+3. С помощью **патча** в overlay задайте контейнеру `sewer` переменную `SIZE` со значением `{{size}}`.
+4. Примените overlay к кластеру.
+'''
+notes = [
+  "От overlay до base два шага вверх. Патч называет только то, что отличается.",
+  "Сначала посмотрите на результат, потом отправляйте.",
+]
+explanation = '''
+Пути в `kustomization.yaml` отсчитываются от папки, где он лежит. Overlay находится в `overlays/{{shop}}`, значит, base на два шага выше. `kubectl kustomize` печатает готовые манифесты и ничего не меняет: лучший первый шаг, когда что-то выглядит странно.
+
+Патч это кусок манифеста. Место для него Kustomize находит по `kind` и `metadata.name`, и имя здесь то, что в **base**, без приставки. Контейнеры и переменные сопоставляются по собственному `name`, поэтому остальной список не меняется.
+
+`namePrefix` исправляет и ссылки: Service, ConfigMap или Secret, которые называет Deployment, получат приставку в обоих местах.
+
+**На экзамене:** папку пишут после `-k`, а не после `-f`: `kubectl apply -k .`.
+'''
+hints = [
+  "`kubectl kustomize /opt/course/{{dir}}/overlays/{{shop}}` скажет, какой путь он не находит.",
+  "Приставка это отдельная строка: `namePrefix`. Пространство имён ещё одна.",
+  "Под `patches` стоит список. Текст патча можно написать прямо в нём: `- patch: |`.",
+]
+checks = [
+  ["Overlay снова собирается", "`kubectl kustomize` в overlay должен напечатать Deployment `{{shop}}-apron`. Путь в `resources` отсчитывается от папки overlay."],
+  ["Размер задан патчем, base не тронут", "В base по-прежнему должно быть `medium`, а в результате overlay `{{size}}`."],
+  ["Магазин шьёт", "Примените через `kubectl apply -k`. Deployment `{{shop}}-apron` в `{{ns}}` должен работать."],
+]
+
+[translation.uk]
+title = "Фартух будь-якого розміру"
+question = '''
+Кравець шиє один фартух, а для кожної крамниці змінює лише розмір. Викрійка лежить у `/opt/course/{{dir}}/base`, і чіпати її не можна.
+
+Хтось почав overlay для крамниці `{{shop}}` у `/opt/course/{{dir}}/overlays/{{shop}}`, але `kubectl kustomize` повідомляє лише про помилку.
+
+1. Полагодьте overlay, щоб він знаходив base.
+2. Усі імена мають починатися з `{{shop}}-`, а весь вміст має потрапити у простір імен `{{ns}}`, він уже є.
+3. За допомогою **патча** в overlay задайте контейнеру `sewer` змінну `SIZE` зі значенням `{{size}}`.
+4. Застосуйте overlay до кластера.
+'''
+notes = [
+  "Від overlay до base два кроки вгору. Патч називає лише те, що відрізняється.",
+  "Спершу погляньте на результат, потім надсилайте.",
+]
+explanation = '''
+Шляхи в `kustomization.yaml` рахуються від теки, де він лежить. Overlay міститься в `overlays/{{shop}}`, отже, base на два кроки вище. `kubectl kustomize` друкує готові маніфести й нічого не змінює: найкращий перший крок, коли щось виглядає дивно.
+
+Патч це шматок маніфесту. Місце для нього Kustomize знаходить за `kind` і `metadata.name`, і ім’я тут те, що в **base**, без префікса. Контейнери та змінні зіставляються за власним `name`, тому решта списку не змінюється.
+
+`namePrefix` виправляє й посилання: Service, ConfigMap або Secret, які називає Deployment, отримають префікс в обох місцях.
+
+**На іспиті:** теку пишуть після `-k`, а не після `-f`: `kubectl apply -k .`.
+'''
+hints = [
+  "`kubectl kustomize /opt/course/{{dir}}/overlays/{{shop}}` скаже, якого шляху він не знаходить.",
+  "Префікс це окремий рядок: `namePrefix`. Простір імен ще один.",
+  "Під `patches` стоїть список. Текст патча можна написати просто в ньому: `- patch: |`.",
+]
+checks = [
+  ["Overlay знову збирається", "`kubectl kustomize` в overlay має надрукувати Deployment `{{shop}}-apron`. Шлях у `resources` рахується від теки overlay."],
+  ["Розмір задано патчем, base не зачеплено", "У base, як і раніше, має бути `medium`, а в результаті overlay `{{size}}`."],
+  ["Крамниця шиє", "Застосуйте через `kubectl apply -k`. Deployment `{{shop}}-apron` у `{{ns}}` має працювати."],
+]

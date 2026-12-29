@@ -1,0 +1,131 @@
+id = "ckad-opening-day"
+title = "Opening day"
+topics = ["ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services", "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints"]
+level = "easy"
+minutes = 5
+question = '''
+The kiosk opens today. The namespace `{{ns}}` is there, but it is still empty. This is a good first practice: two commands are enough.
+
+1. Create the Deployment `{{app}}` with `{{count}}` replicas and the image `busybox:1.37`. Its command is `httpd -f -p 8080 -h /etc`.
+2. Create the Service `{{app}}` for it, reachable only inside the cluster: port `80` of the Service leads to port `8080` of the pods.
+3. Look whether the Service has found all its pods.
+'''
+setup = "kubectl create namespace {{ns}}"
+solution = '''
+# Everything behind the two dashes is the command in the container.
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 --replicas={{count}} -- httpd -f -p 8080 -h /etc
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=90s
+
+# `expose` takes the labels of the Deployment, so the Service finds the right pods.
+kubectl -n {{ns}} expose deployment {{app}} --port=80 --target-port=8080
+
+# One address for each pod that is ready.
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}}
+'''
+explanation = '''
+A Deployment keeps the wanted number of pods alive, but their addresses change with every new pod. The Service stands before them with one address and one name that stay: `http://{{app}}.{{ns}}`.
+
+It finds its pods by labels. `kubectl create deployment` gives them `app={{app}}`, and `kubectl expose` copies exactly this selector. `--port` is the door of the Service, `--target-port` the port on which the program in the pod listens.
+
+The addresses found stand in the EndpointSlices. If the list is empty, either the labels do not fit or no pod is ready.
+
+**At the exam:** both commands print a manifest with `--dry-run=client -o yaml` when you want to change something before you create it.
+'''
+hints = [
+  "`kubectl create deployment --help` shows at the end of the examples how to give a command.",
+  "`kubectl expose deployment … --port=… --target-port=…` makes the Service.",
+]
+
+[params]
+ns = { choice = ["kiosk", "snackbar", "ice-cream"] }
+app = { choice = ["counter", "window", "till"] }
+count = { choice = ["2", "3"] }
+
+[[check]]
+name = "All pods are at work"
+points = 2
+why = "The Deployment `{{app}}` in `{{ns}}` needs {{count}} ready replicas."
+kind = "ready"
+resource = "deployment/{{app}}"
+namespace = "{{ns}}"
+replicas = "{{count}}"
+
+[[check]]
+name = "The Service leads to them"
+points = 3
+why = "The Service `{{app}}` must be of the type ClusterIP and lead from port 80 to port 8080, and it must know the address of every pod."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort}{"\n"}'
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name={{app}} -o jsonpath='{.items[*].endpoints[*].addresses[0]}' | wc -w | tr -d ' '
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://$(kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.clusterIP}')/hosts
+'''
+equals = "ClusterIP 80 8080\n{{count}}\n200"
+
+[[doc]]
+label = "Connecting Applications with Services"
+url = "https://kubernetes.io/docs/tutorials/services/connect-applications-service/"
+
+[translation.ru]
+title = "День открытия"
+question = '''
+Киоск открывается сегодня. Пространство имён `{{ns}}` уже есть, но пока пустое. Это хорошая первая практика: хватит двух команд.
+
+1. Создайте Deployment `{{app}}` с числом реплик `{{count}}` и образом `busybox:1.37`. Его команда: `httpd -f -p 8080 -h /etc`.
+2. Создайте для него Service `{{app}}`, доступный только внутри кластера: порт `80` у Service ведёт на порт `8080` подов.
+3. Проверьте, все ли поды нашёл Service.
+'''
+notes = [
+  "Всё, что после двух дефисов, это команда в контейнере.",
+  "`expose` берёт метки у Deployment, поэтому Service находит нужные поды.",
+  "По одному адресу на каждый готовый под.",
+]
+explanation = '''
+Deployment поддерживает нужное число подов, но их адреса меняются с каждым новым подом. Перед ними стоит Service с постоянным адресом и именем: `http://{{app}}.{{ns}}`.
+
+Свои поды он находит по меткам. `kubectl create deployment` даёт им `app={{app}}`, а `kubectl expose` копирует ровно этот селектор. `--port` это дверь Service, а `--target-port` порт, на котором слушает программа в поде.
+
+Найденные адреса лежат в EndpointSlice. Если список пуст, то либо не совпали метки, либо ни один под не готов.
+
+**На экзамене:** обе команды с `--dry-run=client -o yaml` напечатают манифест, если перед созданием нужно что-то изменить.
+'''
+hints = [
+  "`kubectl create deployment --help` в конце примеров показывает, как задать команду.",
+  "Service создаёт `kubectl expose deployment … --port=… --target-port=…`.",
+]
+checks = [
+  ["Все поды на работе", "Deployment `{{app}}` в `{{ns}}` нужно готовых реплик: {{count}}."],
+  ["Service ведёт к ним", "Service `{{app}}` должен быть типа ClusterIP, вести с порта 80 на порт 8080 и знать адрес каждого пода."],
+]
+
+[translation.uk]
+title = "День відкриття"
+question = '''
+Кіоск відкривається сьогодні. Простір імен `{{ns}}` уже є, але поки порожній. Це добра перша практика: вистачить двох команд.
+
+1. Створіть Deployment `{{app}}` з кількістю реплік `{{count}}` і образом `busybox:1.37`. Його команда: `httpd -f -p 8080 -h /etc`.
+2. Створіть для нього Service `{{app}}`, доступний лише всередині кластера: порт `80` у Service веде на порт `8080` подів.
+3. Перевірте, чи всі поди знайшов Service.
+'''
+notes = [
+  "Усе, що після двох дефісів, це команда в контейнері.",
+  "`expose` бере мітки в Deployment, тому Service знаходить потрібні поди.",
+  "По одній адресі на кожен готовий под.",
+]
+explanation = '''
+Deployment підтримує потрібну кількість подів, але їхні адреси змінюються з кожним новим подом. Перед ними стоїть Service з постійною адресою та іменем: `http://{{app}}.{{ns}}`.
+
+Свої поди він знаходить за мітками. `kubectl create deployment` дає їм `app={{app}}`, а `kubectl expose` копіює рівно цей селектор. `--port` це двері Service, а `--target-port` порт, на якому слухає програма в поді.
+
+Знайдені адреси лежать в EndpointSlice. Якщо список порожній, то або не збіглися мітки, або жоден под не готовий.
+
+**На іспиті:** обидві команди з `--dry-run=client -o yaml` надрукують маніфест, якщо перед створенням треба щось змінити.
+'''
+hints = [
+  "`kubectl create deployment --help` наприкінці прикладів показує, як задати команду.",
+  "Service створює `kubectl expose deployment … --port=… --target-port=…`.",
+]
+checks = [
+  ["Усі поди на роботі", "Deployment `{{app}}` у `{{ns}}` потрібно готових реплік: {{count}}."],
+  ["Service веде до них", "Service `{{app}}` має бути типу ClusterIP, вести з порту 80 на порт 8080 і знати адресу кожного пода."],
+]

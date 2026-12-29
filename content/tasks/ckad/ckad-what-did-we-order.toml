@@ -1,0 +1,216 @@
+id = "ckad-what-did-we-order"
+title = "What did we order again?"
+topics = ["ckad/application-deployment/use-the-helm-package-manager-to-deploy-existing-packages", "cka/cluster-architecture-installation-configuration/use-helm-and-kustomize-to-install-cluster-components"]
+level = "medium"
+minutes = 7
+question = '''
+The flower shop was installed with Helm months ago, and nobody remembers with which settings. The chart lies in `/opt/course/{{dir}}/chart`.
+
+In the namespace `{{ns}}` there are the releases `{{rel}}` and `trial`.
+
+1. Write the values that were set for `{{rel}}` by its owner into `/opt/course/{{dir}}/values.yaml`. Only these, not the defaults of the chart.
+2. Upgrade `{{rel}}` with the same chart to `{{count}}` replicas. **Everything else must stay as it is.**
+3. The release `trial` is no longer needed. Remove it with everything that belongs to it.
+'''
+setup = '''
+set -e
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+D=/opt/course/{{dir}}; mkdir -p $D/chart/templates
+printf 'apiVersion: v2\nname: flowers\ndescription: A flower shop\nversion: 1.0.0\n' > $D/chart/Chart.yaml
+cat > $D/chart/values.yaml <<'YAML'
+replicas: 1
+flower: daisy
+wrapping: paper
+YAML
+cat > $D/chart/templates/all.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-flowers"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata: {labels: {app: "{{ .Release.Name }}"}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [sh, -c, "echo {{ .Values.flower }} in {{ .Values.wrapping }}; exec sleep infinity"]
+YAML
+chmod -R a+rwX $D
+kubectl create namespace {{ns}}
+H=/opt/kubatlas/helm
+$H -n {{ns}} install {{rel}} $D/chart --set flower={{flower}},wrapping={{wrap}} >/dev/null
+$H -n {{ns}} install trial $D/chart >/dev/null
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+'''
+solution = '''
+# `get values` shows only what was set, with `--all` also the defaults.
+helm list -n {{ns}}
+helm -n {{ns}} get values {{rel}} -o yaml > /opt/course/{{dir}}/values.yaml
+cat /opt/course/{{dir}}/values.yaml
+
+# The old settings come along with the file. The new number is added to them.
+helm -n {{ns}} upgrade {{rel}} /opt/course/{{dir}}/chart -f /opt/course/{{dir}}/values.yaml --set replicas={{count}} --wait
+
+# Helm knows what belongs to the release and takes all of it away.
+helm -n {{ns}} uninstall trial --wait
+'''
+explanation = '''
+Helm keeps every release in the cluster together with its settings. `helm get values` brings them back even when the file they came from is lost, and `helm get manifest` shows the finished manifests.
+
+The trap is the upgrade. As soon as you give `--set` or `-f`, Helm begins again from the defaults of the chart, and `flower` would be a daisy once more. So either hand over the old values as a file or use `--reuse-values`. With a new version of a chart the file is the better way, for `--reuse-values` does not know settings that are new in it.
+
+`helm uninstall` removes the objects **and** the history. `--keep-history` would keep the latter.
+
+**At the exam:** `helm list -A` shows the releases of all namespaces. Without `-n` you see only those of the current one.
+'''
+hints = [
+  "`helm get --help` lists what Helm still knows about a release.",
+  "After `helm upgrade … --set replicas=…` look at `helm get values`: are the flower and the wrapping still there?",
+  "`--reuse-values` or `-f` with the saved file keep the old settings.",
+]
+
+[params]
+dir = { choice = ["bouquet", "greenhouse", "meadow"] }
+ns = { choice = ["florist", "blossom", "petals"] }
+rel = { choice = ["corner", "avenue", "plaza"] }
+flower = { choice = ["tulip", "peony", "lilac"] }
+wrap = { choice = ["silk", "linen", "straw"] }
+count = { choice = ["2", "3"] }
+
+[[check]]
+name = "The settings are written down"
+points = 2
+why = "`helm get values {{rel}} -n {{ns}} -o yaml` prints exactly the values that were set. The defaults of the chart do not belong into the file."
+kind = "script"
+run = '''
+python3 - <<'PY'
+import re
+lines = open("/opt/course/{{dir}}/values.yaml").read().splitlines()
+print(*sorted(l.strip() for l in lines if re.match(r"\w+: \S", l)))
+PY
+'''
+equals = "flower: {{flower}} wrapping: {{wrap}}"
+
+[[check]]
+name = "More replicas, the same flowers"
+points = 4
+why = "After the upgrade there have to be `{{count}}` replicas, and the shop must still sell `{{flower}} in {{wrap}}`. Without the old values Helm goes back to the defaults."
+kind = "script"
+run = '''
+kubectl -n {{ns}} rollout status deployment {{rel}}-flowers --timeout=30s >/dev/null 2>&1
+kubectl -n {{ns}} get deployment {{rel}}-flowers -o jsonpath='{.status.readyReplicas} ready{"\n"}'
+kubectl -n {{ns}} logs deployment/{{rel}}-flowers 2>/dev/null | tail -1
+/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml -n {{ns}} get values {{rel}} -o json | grep -o '"replicas":{{count}}'
+'''
+equals = "{{count}} ready\n{{flower}} in {{wrap}}\n\"replicas\":{{count}}"
+
+[[check]]
+name = "The trial is over"
+points = 2
+why = "Neither the release `trial` nor its Deployment may be left. `helm uninstall` removes both."
+kind = "script"
+run = '''
+/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml -n {{ns}} list -aq | xargs
+kubectl -n {{ns}} get deployments -o name | xargs
+'''
+equals = "{{rel}}\ndeployment.apps/{{rel}}-flowers"
+
+[[doc]]
+label = "Helm: helm get values"
+url = "https://helm.sh/docs/helm/helm_get_values/"
+
+[[doc]]
+label = "Helm: helm upgrade"
+url = "https://helm.sh/docs/helm/helm_upgrade/"
+
+[translation.ru]
+title = "А что мы заказывали?"
+question = '''
+Цветочный магазин установили через Helm много месяцев назад, и никто не помнит, с какими настройками. Chart лежит в `/opt/course/{{dir}}/chart`.
+
+В пространстве имён `{{ns}}` есть релизы `{{rel}}` и `trial`.
+
+1. Запишите значения, которые для `{{rel}}` задал его владелец, в `/opt/course/{{dir}}/values.yaml`. Только их, без значений chart по умолчанию.
+2. Обновите `{{rel}}` тем же chart до `{{count}}` реплик. **Всё остальное должно остаться как было.**
+3. Релиз `trial` больше не нужен. Удалите его со всем, что к нему относится.
+'''
+notes = [
+  "`get values` показывает только заданное, а с `--all` ещё и значения по умолчанию.",
+  "Старые настройки приходят из файла, новое число добавляется к ним.",
+  "Helm знает, что относится к релизу, и убирает всё это.",
+]
+explanation = '''
+Helm хранит каждый релиз в кластере вместе с настройками. `helm get values` вернёт их, даже если исходный файл потерян, а `helm get manifest` покажет готовые манифесты.
+
+Ловушка в обновлении. Стоит указать `--set` или `-f`, и Helm начинает заново со значений chart по умолчанию: `flower` снова стал бы ромашкой. Поэтому либо передайте старые значения файлом, либо добавьте `--reuse-values`. Для новой версии chart лучше файл: `--reuse-values` не знает о появившихся в ней настройках.
+
+`helm uninstall` удаляет и объекты, **и** историю. Историю сохранил бы `--keep-history`.
+
+**На экзамене:** `helm list -A` показывает релизы всех пространств имён. Без `-n` видны только релизы текущего.
+'''
+hints = [
+  "`helm get --help` перечислит, что Helm ещё помнит о релизе.",
+  "После `helm upgrade … --set replicas=…` посмотрите `helm get values`: цветок и обёртка на месте?",
+  "`--reuse-values` или `-f` с сохранённым файлом удержат старые настройки.",
+]
+checks = [
+  ["Настройки записаны", "`helm get values {{rel}} -n {{ns}} -o yaml` печатает ровно то, что было задано. Значениям chart по умолчанию в файле не место."],
+  ["Реплик больше, цветы те же", "После обновления должно быть реплик: `{{count}}`, а магазин по-прежнему продаёт `{{flower}} in {{wrap}}`. Без старых значений Helm вернётся к значениям по умолчанию."],
+  ["Проба закончена", "Не должно остаться ни релиза `trial`, ни его Deployment. `helm uninstall` убирает и то и другое."],
+]
+
+[translation.uk]
+title = "А що ми замовляли?"
+question = '''
+Квіткову крамницю встановили через Helm багато місяців тому, і ніхто не пам’ятає, з якими налаштуваннями. Chart лежить у `/opt/course/{{dir}}/chart`.
+
+У просторі імен `{{ns}}` є релізи `{{rel}}` і `trial`.
+
+1. Запишіть значення, які для `{{rel}}` задав його власник, у `/opt/course/{{dir}}/values.yaml`. Лише їх, без типових значень chart.
+2. Оновіть `{{rel}}` тим самим chart до `{{count}}` реплік. **Усе інше має лишитися як було.**
+3. Реліз `trial` більше не потрібен. Видаліть його з усім, що до нього належить.
+'''
+notes = [
+  "`get values` показує лише задане, а з `--all` ще й типові значення.",
+  "Старі налаштування приходять із файлу, нове число додається до них.",
+  "Helm знає, що належить до релізу, і прибирає все це.",
+]
+explanation = '''
+Helm зберігає кожен реліз у кластері разом із налаштуваннями. `helm get values` поверне їх, навіть якщо початковий файл загублено, а `helm get manifest` покаже готові маніфести.
+
+Пастка в оновленні. Варто вказати `--set` або `-f`, і Helm починає спочатку з типових значень chart: `flower` знову став би ромашкою. Тому або передайте старі значення файлом, або додайте `--reuse-values`. Для нової версії chart кращий файл: `--reuse-values` не знає про налаштування, які в ній з’явилися.
+
+`helm uninstall` видаляє й об’єкти, **і** історію. Історію зберіг би `--keep-history`.
+
+**На іспиті:** `helm list -A` показує релізи всіх просторів імен. Без `-n` видно лише релізи поточного.
+'''
+hints = [
+  "`helm get --help` перелічить, що Helm іще пам’ятає про реліз.",
+  "Після `helm upgrade … --set replicas=…` погляньте на `helm get values`: квітка й обгортка на місці?",
+  "`--reuse-values` або `-f` зі збереженим файлом утримають старі налаштування.",
+]
+checks = [
+  ["Налаштування записано", "`helm get values {{rel}} -n {{ns}} -o yaml` друкує рівно те, що було задано. Типовим значенням chart у файлі не місце."],
+  ["Реплік більше, квіти ті самі", "Після оновлення має бути реплік: `{{count}}`, а крамниця, як і раніше, продає `{{flower}} in {{wrap}}`. Без старих значень Helm повернеться до типових."],
+  ["Пробу закінчено", "Не має лишитися ні релізу `trial`, ні його Deployment. `helm uninstall` прибирає і те, і те."],
+]
