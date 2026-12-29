@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>105 practical tasks</b> on a live cluster · <b>179 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>105 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -162,7 +162,7 @@ A course of its own with its own map: images, containers, networking, storage, C
 | | CKA | CKAD | CKS | KCNA | KCSA | Docker |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | Practical tasks | 56 | 49 | 54 | | | |
-| Questions | some | some | some | 74 | 69 | 36 |
+| Questions | some | some | some | 148 | 143 | 36 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
 
 Many tasks count for more than one exam: there are 105 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 105 on a live cluster: the checks must fail before the solution and pass after it.
