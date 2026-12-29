@@ -32,13 +32,13 @@ use app::App;
 use iced::advanced::graphics::text::cosmic_text;
 
 /// The font of the window, and the one of code and of the terminal.
-const ONEST: iced::Font = iced::Font::with_name("Onest");
+const SANS: iced::Font = iced::Font::with_name("Source Sans 3");
 const MONO: iced::Font = iced::Font {
     family: iced::font::Family::Name("JetBrains Mono"),
     ..iced::Font::MONOSPACE
 };
 const FONT_FILES: [&[u8]; 2] = [
-    include_bytes!("../assets/fonts/Onest-Variable.ttf"),
+    include_bytes!("../assets/fonts/SourceSans3-Variable.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf"),
 ];
 
@@ -59,7 +59,7 @@ fn load_font() {
             system.load_font(file.into());
         }
         let fonts = system.raw().db_mut();
-        for name in ["Onest", "JetBrains Mono"] {
+        for name in ["Source Sans 3", "JetBrains Mono"] {
             // The last one of this name is ours: the computer may have one too.
             let ours = |f: &&cosmic_text::fontdb::FaceInfo| {
                 f.families.iter().any(|(family, _)| family == name)
@@ -86,7 +86,7 @@ fn main() -> iced::Result {
         .style(App::style)
         .subscription(App::subscription)
         .scale_factor(App::scale)
-        .default_font(ONEST)
+        .default_font(SANS)
         .antialiasing(true)
         .window(iced::window::Settings {
             size: iced::Size::new(1400.0, 880.0),

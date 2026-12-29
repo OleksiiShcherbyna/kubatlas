@@ -1,4 +1,4 @@
-//! The first page: the exams as covers, their topics and their tasks.
+//! The first page: the chart of the exam, its topics and its tasks.
 
 use iced::widget::{column, container, row, scrollable, space, stack, text_input, tooltip};
 use iced::{Center, Fill, Size, padding};
@@ -75,7 +75,7 @@ impl App {
             None => exam.name.clone(),
         };
         let count = strong(format!("{solved} / {all}"), BODY);
-        let short = loud(&exam.short, 32.0).line_height(1.1);
+        let short = loud(&exam.short, theme::HUGE).line_height(1.1);
         let short = explained(c, short, name, below);
         let share = solved as f32 / all.max(1) as f32;
         let mut words = column![
@@ -96,9 +96,9 @@ impl App {
             .align_y(Center)
             .style(theme::field(c.ground, 0.0));
         // Within the scale that runs along the edge.
-        let edge = 9.0;
+        let edge = crate::chart::EDGE;
         let lead = if slim { 280.0 } else { TITLE } + edge;
-        let height = if low { 196.0 } else { 216.0 };
+        let height = if low { 210.0 } else { 220.0 };
         let chart = stack![
             self.chart(exam, lead),
             container(card).padding(padding::all(edge).right(0))
@@ -115,7 +115,7 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         let mut here = Some(0);
         let everything = row![
-            strong(w.all_topics, 14.0).width(Fill),
+            strong(w.all_topics, theme::LABEL).width(Fill),
             small(self.standing(&exam.id).0.to_string(), c.soft)
         ]
         .align_y(Center);
@@ -134,17 +134,22 @@ impl App {
             }
             let share = solved as f32 / tasks.len().max(1) as f32;
             let name = row![
-                strong((i + 1).to_string(), 14.0)
+                strong((i + 1).to_string(), theme::LABEL)
                     .color(c.chart.course)
                     .width(14),
-                text(domain.title(self.language)).size(14.0).width(Fill),
+                text(domain.title(self.language))
+                    .size(theme::LABEL)
+                    .width(Fill),
                 small(format!("{}%", domain.weight), c.soft),
             ]
             .spacing(NEAR);
             let state = row![
                 space().width(14),
                 meter(share, c.line, c.chart.course, 3.0),
-                small(format!("{solved} / {}", tasks.len()), c.faint),
+                // As wide everywhere, so that all bars end at the same line.
+                small(format!("{solved} / {}", tasks.len()), c.soft)
+                    .width(50)
+                    .align_x(iced::alignment::Horizontal::Right),
             ]
             .spacing(NEAR)
             .align_y(Center);
@@ -327,8 +332,8 @@ impl App {
         }
         let place = exam.domains.iter().position(|d| d.id == domain.id);
         let head = row![
-            strong((place.unwrap_or(0) + 1).to_string(), 17.0).color(c.chart.course),
-            strong(domain.title(self.language), 17.0),
+            strong((place.unwrap_or(0) + 1).to_string(), theme::LARGE).color(c.chart.course),
+            strong(domain.title(self.language), theme::LARGE),
             small(tasks.len().to_string(), c.faint)
         ]
         .spacing(10)

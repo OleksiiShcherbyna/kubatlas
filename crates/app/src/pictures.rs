@@ -19,7 +19,7 @@ fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, p
     // What pops up is already there.
     crate::smooth::keep_still(true);
     let settings = iced::Settings {
-        default_font: crate::ONEST,
+        default_font: crate::SANS,
         ..iced::Settings::default()
     };
     let mut ui = iced_test::Simulator::with_size(settings, size, view);
@@ -407,7 +407,7 @@ fn speed() {
     crate::smooth::keep_still(true);
     use iced::advanced::renderer::Headless;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
-    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let size = Size::new(1400.0, 880.0);
     let mut pages = |app: &mut App, name: &str| {
@@ -601,7 +601,7 @@ fn a_page_at_rest_draws_nothing() {
     use iced::advanced::{clipboard, renderer::Headless};
     use iced::{Event, mouse, window};
     use iced_test::runtime::user_interface::{Cache, State, UserInterface};
-    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let mut app = fresh();
     app.lab_state = LabState::Running;
@@ -689,7 +689,7 @@ fn frames_of_what_moves() {
     crate::load_font();
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     let size = Size::new(1400.0, 880.0);
-    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let ready = Message::Prepared("cka-quiet-storefront".into(), Ok(()));
     let shop = Message::Open("cka-quiet-storefront".into());
@@ -1018,7 +1018,7 @@ fn nothing_flashes_when_something_changes() {
     use iced::advanced::renderer::Headless;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     let size = Size::new(1400.0, 880.0);
-    let made = iced::Renderer::new(crate::ONEST, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let shop = || Message::Open("cka-quiet-storefront".into());
     for dark in [true, false] {

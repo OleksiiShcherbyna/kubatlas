@@ -47,6 +47,42 @@ pub fn small<'a>(words: impl fragment::IntoFragment<'a>, color: Color) -> iced::
     text(words).size(SMALL).color(color)
 }
 
+/// How wide these words are in one line.
+fn width_of(words: &str, size: f32) -> f32 {
+    use iced::advanced::text::Paragraph as _;
+    <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::Text {
+        content: words,
+        bounds: Size::INFINITE,
+        size: size.into(),
+        line_height: fragment::LineHeight::default(),
+        font: theme::TEXT,
+        align_x: iced::advanced::text::Alignment::Left,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: fragment::Shaping::Advanced,
+        wrapping: fragment::Wrapping::None,
+    })
+    .min_bounds()
+    .width
+}
+
+/// One line of small words. What does not fit is left out after a whole word.
+pub fn one_line<'a>(words: String, color: Color) -> View<'a> {
+    let line = responsive(move |room| {
+        let mut shown = words.clone();
+        while width_of(&shown, SMALL) > room.width {
+            let kept = shown.trim_end_matches('…').trim_end();
+            let Some((kept, _)) = kept.rsplit_once(' ') else {
+                break;
+            };
+            shown = format!("{}…", kept.trim_end_matches([',', ':']));
+        }
+        small(shown, color)
+            .wrapping(fragment::Wrapping::None)
+            .into()
+    });
+    container(line).height(SMALL * 1.3).clip(true).into()
+}
+
 pub fn press<'a>(
     c: Colors,
     look: Look,
@@ -111,7 +147,7 @@ pub fn tabs<'a>(
     for (i, (name, message)) in names.into_iter().enumerate() {
         let here = chosen == Some(i);
         let look = if here { Look::Chosen } else { Look::Word };
-        let words = strong(name, 14.0).wrapping(fragment::Wrapping::None);
+        let words = strong(name, theme::LABEL).wrapping(fragment::Wrapping::None);
         line = line.push(
             smooth::press(c, look, words)
                 .padding([9, 0])
@@ -129,7 +165,9 @@ pub fn segments<'a>(
 ) -> View<'a> {
     let mut line = row![];
     for (i, (name, message)) in names.into_iter().enumerate() {
-        let words = text(name).size(14.0).wrapping(fragment::Wrapping::None);
+        let words = text(name)
+            .size(theme::LABEL)
+            .wrapping(fragment::Wrapping::None);
         let (look, words) = if chosen == Some(i) {
             (Look::Chosen, words.font(theme::STRONG))
         } else {
@@ -285,13 +323,14 @@ pub fn exam_of(task: &Exercise) -> &str {
     topic.split('/').next().unwrap_or(topic)
 }
 
-/// A line of code with its colours. What does not fit goes on in the next line.
 /// A sentence in which code stands between backticks.
 fn note<'a>(c: Colors, words: &str) -> View<'a> {
     let part = |(i, part): (usize, &str)| {
         let part = iced::widget::span::<(), iced::Font>(part.to_owned());
         if i % 2 == 1 {
-            part.font(theme::TERM).color(c.accent)
+            part.font(theme::TERM)
+                .size(theme::TERM_SIZE)
+                .color(c.accent)
         } else {
             part
         }
@@ -304,6 +343,7 @@ fn note<'a>(c: Colors, words: &str) -> View<'a> {
         .into()
 }
 
+/// A line of code with its colours. What does not fit goes on in the next line.
 pub fn code_line<'a>(c: Colors, line: &[(crate::code::Kind, String)]) -> View<'a> {
     let spans = line.iter().map(|(kind, words)| {
         // A line may end between words, but not within `-l` or a path. The sign that says so is
@@ -337,7 +377,12 @@ impl<'a> markdown::Viewer<'a, Message> for Prose {
         for span in text.spans(settings.style).iter() {
             let code = span.font == Some(theme::TERM);
             if !code || !span.text.trim().contains(' ') {
-                spans.push(span.clone());
+                let span = span.clone();
+                spans.push(if code {
+                    span.size(theme::TERM_SIZE)
+                } else {
+                    span
+                });
                 continue;
             }
             for (kind, words) in crate::code::inline(&span.text) {
@@ -346,7 +391,9 @@ impl<'a> markdown::Viewer<'a, Message> for Prose {
                 for part in words.split_inclusive(' ') {
                     let word = part.trim_end_matches(' ');
                     if !word.is_empty() {
-                        let word = iced::widget::span(word.to_owned()).font(theme::TERM);
+                        let word = iced::widget::span(word.to_owned())
+                            .font(theme::TERM)
+                            .size(theme::TERM_SIZE);
                         spans.push(word.color(kind.color(self.0)));
                     }
                     if word.len() < part.len() {
@@ -544,7 +591,7 @@ impl App {
         let head: View<'_> = if slim {
             container(logo).center_x(Fill).into()
         } else {
-            let name = row![logo, loud("Kubatlas", 17.0)]
+            let name = row![logo, loud("Kubatlas", theme::LARGE)]
                 .spacing(9)
                 .align_y(Center);
             container(name).padding(padding::left(NEAR)).into()
@@ -577,7 +624,7 @@ impl App {
                     .on_press(Message::Go(page));
                 explained(c, button, name, tooltip::Position::Right)
             } else {
-                let words = strong(name, 14.0).wrapping(fragment::Wrapping::None);
+                let words = strong(name, theme::LABEL).wrapping(fragment::Wrapping::None);
                 let line = row![sign, words].spacing(10).align_y(Center);
                 smooth::press(c, look, line)
                     .padding([if low { 5 } else { 7 }, 9])
@@ -629,9 +676,9 @@ impl App {
                 let here = exam.id == self.exam;
                 let (all, solved) = self.standing(&exam.id);
                 let (look, name) = if here {
-                    (Look::Chosen, strong(&exam.short, 14.0))
+                    (Look::Chosen, strong(&exam.short, theme::LABEL))
                 } else {
-                    (Look::Word, text(&exam.short).size(14.0))
+                    (Look::Word, text(&exam.short).size(theme::LABEL))
                 };
                 // The same mark as on the chart: here one is.
                 let tone = if here {
@@ -778,7 +825,7 @@ impl App {
         }
         let line = row![
             container(sign).center_x(17),
-            column![strong(w.lab, 14.0), state],
+            column![strong(w.lab, theme::LABEL), state],
         ]
         .spacing(10)
         .align_y(Center);
@@ -829,8 +876,8 @@ impl App {
             .align_y(Center);
         let mut card = column![
             head,
-            text(w.lab_text).size(14.0).color(c.soft),
-            text(w.lab_why).size(14.0).color(c.soft)
+            text(w.lab_text).size(theme::LABEL).color(c.soft),
+            text(w.lab_why).size(theme::LABEL).color(c.soft)
         ]
         .spacing(GAP);
         if let LabState::Busy(_) = self.lab_state {
@@ -846,7 +893,7 @@ impl App {
             ));
         }
         if !self.sitting_now() {
-            let more = smooth::press(c, Look::Link, text(w.to_settings).size(14.0))
+            let more = smooth::press(c, Look::Link, text(w.to_settings).size(theme::LABEL))
                 .padding(0)
                 .on_press(Message::Go(Page::Settings));
             card = card.push(more);

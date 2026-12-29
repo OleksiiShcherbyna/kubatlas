@@ -36,7 +36,7 @@ impl App {
             let place = format!("{}, {}", exam.short, domain.title(self.language));
             facts = facts.push(small(place, c.soft).wrapping(fragment::Wrapping::None));
         }
-        let title = loud(&work.reading.title, 22.0);
+        let title = loud(&work.reading.title, theme::HEAD);
         let mut head = row![
             round(
                 c,
@@ -62,6 +62,8 @@ impl App {
                     .push(self.actions(work))
                     .spacing(ROOM),
             );
+            // As far from the edge as the answers, which leave room for the scrollbar.
+            let head = head.padding(padding::right(ROOM));
             let page = column![head, card].spacing(WIDE).max_width(800);
             return container(page)
                 .padding(padding::horizontal(WIDE).bottom(WIDE))
@@ -256,7 +258,11 @@ impl App {
                 _ => (Look::Answer, c.raised, c.soft),
             };
             let line = row![
-                disc(back, 24.0, strong((i + 1).to_string(), 14.0).color(ink)),
+                disc(
+                    back,
+                    24.0,
+                    strong((i + 1).to_string(), theme::LABEL).color(ink)
+                ),
                 container(self.prose(&work.reading.choices[i])).width(Fill)
             ]
             .spacing(ROOM)
@@ -369,7 +375,7 @@ impl App {
             () => (w.not_yet, warn),
         };
         let mut words = column![
-            strong(outcome, 17.0),
+            strong(outcome, theme::LARGE),
             small(words::points(self.language, earned, total), c.soft),
         ]
         .spacing(TIGHT)
@@ -383,7 +389,7 @@ impl App {
             words = words.push(small(why, c.soft));
         }
         let counted = if checking { 1.0 } else { self.counted() };
-        let percent = loud(format!("{:.0}%", share * counted * 100.0), 38.0).color(tone.ink);
+        let percent = loud(format!("{:.0}%", share * counted * 100.0), theme::HUGE).color(tone.ink);
         let head = column![
             row![percent, words].spacing(ROOM).align_y(Center),
             meter(share, c.line, tone.bar, 4.0),
@@ -407,7 +413,7 @@ impl App {
             match &outcome.verdict {
                 Verdict::Failed { wanted, found, .. } if !quiet => {
                     if !why.is_empty() {
-                        said = said.push(text(plain(why)).size(14.0).color(c.soft));
+                        said = said.push(text(plain(why)).size(theme::LABEL).color(c.soft));
                     }
                     for (label, value, hue) in [
                         (w.wanted, w.said(wanted), good),
@@ -430,7 +436,7 @@ impl App {
                     }
                 }
                 Verdict::Unknown(_) if !quiet => {
-                    said = said.push(text(w.unknown).size(14.0).color(c.soft));
+                    said = said.push(text(w.unknown).size(theme::LABEL).color(c.soft));
                 }
                 _ => {}
             }
@@ -537,11 +543,11 @@ impl App {
         }
         let words = match work.stage {
             Stage::Working | Stage::Checking => return None,
-            Stage::Preparing => column![strong(w.preparing, 20.0), working(c)],
+            Stage::Preparing => column![strong(w.preparing, theme::HEAD), working(c)],
             Stage::Fresh => {
                 let on = !self.busy && work.task.needs.is_empty();
                 column![
-                    loud(w.not_ready, 24.0),
+                    loud(w.not_ready, theme::TITLE),
                     text(w.not_ready_why).size(BODY).color(c.soft),
                     press(c, Look::Primary, w.start, on.then_some(Message::Start)),
                 ]
@@ -583,9 +589,12 @@ impl App {
                 .style(theme::inlay(c, theme::TERMINAL))
                 .into();
         }
-        let mut words = column![loud(w.lab, 24.0), text(w.lab_text).size(BODY).color(c.soft)]
-            .spacing(20)
-            .max_width(440);
+        let mut words = column![
+            loud(w.lab, theme::TITLE),
+            text(w.lab_text).size(BODY).color(c.soft)
+        ]
+        .spacing(20)
+        .max_width(440);
         match self.lab_state {
             LabState::Unknown | LabState::Running | LabState::Leaving | LabState::Going => {
                 words = words.push(small(self.lab_words().1, c.soft));

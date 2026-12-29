@@ -38,7 +38,7 @@ impl App {
     fn exam_head<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let title = column![
-            loud(format!("{} {}", w.exam, exam.short), 32.0),
+            loud(format!("{} {}", w.exam, exam.short), theme::HUGE),
             text(&exam.name).size(BODY).color(c.soft),
         ]
         .spacing(TIGHT);
@@ -47,7 +47,9 @@ impl App {
                 .spacing(ROOM)
                 .into();
         }
-        let fact = |number: String, name: &'a str| column![loud(number, 28.0), small(name, c.soft)];
+        let fact = |number: String, name: &'a str| {
+            column![loud(number, theme::TITLE), small(name, c.soft)]
+        };
         let facts = row![
             fact(count.to_string(), words::tasks(self.language, count)),
             fact(
@@ -144,7 +146,9 @@ impl App {
         let share = left.as_secs_f32() / sitting.clock.seconds.max(1) as f32;
         let time = column![
             row![
-                strong(clock_face(left), 24.0).font(theme::CODE).color(ink),
+                strong(clock_face(left), theme::HEAD)
+                    .font(theme::CODE)
+                    .color(ink),
                 small(w.left, c.soft)
             ]
             .spacing(NEAR)
@@ -203,7 +207,7 @@ impl App {
             Kind::Task => w.exam_task,
             Kind::Question => w.exam_question,
         };
-        let title = loud(format!("{what} {}", sitting.at + 1), 21.0);
+        let title = loud(format!("{what} {}", sitting.at + 1), theme::HEAD);
         let of = small(format!("/ {}", sitting.works.len()), c.soft);
         let title = row![title, of].spacing(NEAR).align_y(iced::Bottom);
         let words = column![title, content].spacing(ROOM);
@@ -249,7 +253,7 @@ impl App {
         } else {
             Color::TRANSPARENT
         };
-        let number = strong((i + 1).to_string(), 14.0)
+        let number = strong((i + 1).to_string(), theme::LABEL)
             .color(ink)
             .wrapping(fragment::Wrapping::None);
         smooth::press(
@@ -284,7 +288,7 @@ impl App {
         let hands_on = sitting.works.iter().any(|w| w.task.kind() == Kind::Task);
         let exam = self.curriculum.exam(&sitting.exam);
         let fact = |number: String, name: &'a str| {
-            column![loud(number, 24.0), small(name, c.soft)].spacing(2)
+            column![loud(number, theme::TITLE), small(name, c.soft)].spacing(2)
         };
         let mark = exam.map_or(66, |e| e.passing);
         let facts = row![
@@ -298,7 +302,7 @@ impl App {
             w.exam_closed_book
         };
         let left = column![
-            loud(w.exam_ready, 32.0),
+            loud(w.exam_ready, theme::HUGE),
             text(w.exam_ready_why).size(BODY).color(c.soft),
             space().height(NEAR),
             answers,
@@ -331,7 +335,7 @@ impl App {
     fn exam_wait<'a>(&'a self, sitting: &'a Sitting, words: &'a str) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let wheel = ring(None, [c.line, c.hue.bar], 32.0, 3.0, space());
-        let mut card = column![wheel, strong(words, 20.0)]
+        let mut card = column![wheel, strong(words, theme::HEAD)]
             .spacing(20)
             .align_x(Center);
         if sitting.phase == Phase::Preparing {
@@ -355,7 +359,7 @@ impl App {
             press(c, Look::Plain, w.exam_go_on, Some(Message::Finish(false))),
         ]
         .spacing(NEAR);
-        let content = column![strong(w.exam_sure, 20.0), answers].spacing(20);
+        let content = column![strong(w.exam_sure, theme::HEAD), answers].spacing(20);
         self.dialog(content, Message::Finish(false))
     }
 
@@ -372,7 +376,7 @@ impl App {
         let mark = self.curriculum.exam(&sitting.exam);
         let mark = mark.map_or(String::new(), |e| format!("{}: {}%", w.needed, e.passing));
         let verdict = column![
-            strong(words, 20.0).color(sign.ink),
+            strong(words, theme::HEAD).color(sign.ink),
             number,
             meter(share, c.line, sign.bar, 4.0),
             small(mark, c.soft)
@@ -448,7 +452,7 @@ impl App {
             // What one learns from is the mistake.
             let mut right = column![
                 self.prose(&work.reading.question),
-                strong(w.right_answer, 14.0).color(good.ink)
+                strong(w.right_answer, theme::LABEL).color(good.ink)
             ]
             .spacing(NEAR);
             for i in work.right_answers() {

@@ -100,40 +100,40 @@ pub struct Sheet {
 }
 
 pub const DARK: Colors = Colors {
-    ground: hex(0x111c24),
+    ground: hex(0x0f1c28),
     side: hex(0x0a1319),
-    raised: hex(0x20303b),
-    hover: hex(0x182732),
-    line: hex(0x283944),
-    mark: hex(0x6d7b83),
-    text: hex(0xe9eef0),
-    soft: hex(0xb9c4c9),
-    faint: hex(0xaab8c0),
+    raised: hex(0x1d3140),
+    hover: hex(0x162734),
+    line: hex(0x263a49),
+    mark: hex(0x6a7f8e),
+    text: hex(0xeef3f6),
+    soft: hex(0xb7c6d0),
+    faint: hex(0xa6b8c4),
     shadow: veil(0x000000, 0.5),
     on_accent: hex(0xffffff),
-    hue: hue(0x1b3442, 0x2a6d93, 0x4c9cc6, 0x92cbe9),
-    accent: hex(0x92cbe9),
+    hue: hue(0x173850, 0x1f72a4, 0x47a4d8, 0x8ccdf2),
+    accent: hex(0x8ccdf2),
     good: hex(0x8ed6a4),
     warn: hex(0xefc476),
     bad: hex(0xffa99c),
     signs: [
         hue(0x1c3527, 0x26794a, 0x4bb474, 0x8ed6a4),
-        hue(0x3a3120, 0x8a5c0c, 0xd9a03f, 0xefc476),
+        hue(0x2a2b28, 0x8a5c0c, 0xd9a03f, 0xefc476),
         hue(0x43262a, 0xb83e35, 0xe87366, 0xffa99c),
     ],
     chart: Sheet {
-        paper: hex(0x111c24),
-        land: hex(0x3b3a2c),
-        shallow: hex(0x24495a),
-        water: hex(0x1b3543),
-        deep: hex(0x122a37),
-        coast: hex(0x9fb4bd),
-        course: hex(0xf06aa8),
+        paper: hex(0x0f1c28),
+        land: hex(0x4b442f),
+        shallow: hex(0x245a78),
+        water: hex(0x1a4058),
+        deep: hex(0x112d40),
+        coast: hex(0xa9c0cd),
+        course: hex(0xff6fae),
     },
     code: Code {
         back: hex(0x0a1319),
         plain: hex(0xe3eaec),
-        command: hex(0x92cbe9),
+        command: hex(0x8ccdf2),
         word: hex(0xd0b0f5),
         flag: hex(0xefc476),
         text: hex(0x9edcac),
@@ -144,38 +144,38 @@ pub const DARK: Colors = Colors {
 };
 
 pub const LIGHT: Colors = Colors {
-    ground: hex(0xfdfdfb),
-    side: hex(0xf0f2f1),
-    raised: hex(0xe6eaea),
-    hover: hex(0xf3f5f4),
-    line: hex(0xd9dedd),
-    mark: hex(0x85929a),
-    text: hex(0x17232a),
-    soft: hex(0x44525a),
-    faint: hex(0x4d5a62),
+    ground: hex(0xffffff),
+    side: hex(0xeef2f5),
+    raised: hex(0xe3eaef),
+    hover: hex(0xf2f6f9),
+    line: hex(0xd5dee4),
+    mark: hex(0x7f909c),
+    text: hex(0x10202c),
+    soft: hex(0x3f515e),
+    faint: hex(0x4b5c69),
     shadow: veil(0x17232a, 0.18),
     on_accent: hex(0xffffff),
-    hue: hue(0xdcebf3, 0x1b5a7c, 0x2c7ba5, 0x174f6e),
-    accent: hex(0x174f6e),
+    hue: hue(0xdaecf8, 0x0f5a8a, 0x1f83bd, 0x0d4f79),
+    accent: hex(0x0d4f79),
     good: hex(0x1d6138),
     warn: hex(0x774a00),
     bad: hex(0x9f2a20),
     signs: [
         hue(0xdff0e4, 0x237245, 0x2f9058, 0x1d6138),
-        hue(0xf8ecd0, 0x875600, 0xb87a10, 0x774a00),
+        hue(0xfdf2d6, 0x875600, 0xb87a10, 0x774a00),
         hue(0xf9e4e0, 0xb23a2e, 0xd4574a, 0x9f2a20),
     ],
     chart: Sheet {
-        paper: hex(0xfdfdfb),
-        land: hex(0xf1e4bd),
-        shallow: hex(0xa9d0e4),
-        water: hex(0xcfe5ef),
-        deep: hex(0xeef6f9),
-        coast: hex(0x33454f),
-        course: hex(0xb51767),
+        paper: hex(0xffffff),
+        land: hex(0xf5e0a6),
+        shallow: hex(0x9acdea),
+        water: hex(0xc6e4f4),
+        deep: hex(0xeaf6fc),
+        coast: hex(0x2b4152),
+        course: hex(0xc2126b),
     },
     code: Code {
-        back: hex(0xf3f5f4),
+        back: hex(0xf2f6f9),
         plain: hex(0x1c2930),
         command: hex(0x174f8e),
         word: hex(0x74309c),
@@ -225,15 +225,15 @@ pub const fn sheet_of(land: Land, dark: bool) -> Sheet {
     }
 }
 
-pub const TEXT: Font = crate::ONEST;
+pub const TEXT: Font = crate::SANS;
 pub const STRONG: Font = Font {
     weight: Weight::Semibold,
-    ..crate::ONEST
+    ..crate::SANS
 };
 /// For the few words that are as large as a picture.
 pub const LOUD: Font = Font {
     weight: Weight::Bold,
-    ..crate::ONEST
+    ..crate::SANS
 };
 pub const CODE: Font = crate::MONO;
 /// Code within a sentence, a little stronger than the words around it.
@@ -242,15 +242,21 @@ pub const TERM: Font = Font {
     ..crate::MONO
 };
 
+/// The letters of code are taller than those around them, so within a sentence they are smaller.
+pub const TERM_SIZE: f32 = 15.0;
+
 /// Text sizes.
-pub const SMALL: f32 = 13.5;
-pub const BODY: f32 = 15.0;
-pub const LARGE: f32 = 18.0;
-pub const TITLE: f32 = 28.0;
+pub const SMALL: f32 = 14.5;
+pub const LABEL: f32 = 15.5;
+pub const BODY: f32 = 16.5;
+pub const LARGE: f32 = 19.0;
+pub const HEAD: f32 = 23.0;
+pub const TITLE: f32 = 29.0;
+pub const HUGE: f32 = 36.0;
 
 /// The corners of a button and of a card.
-pub const RADIUS: f32 = 8.0;
-pub const CARD: f32 = 12.0;
+pub const RADIUS: f32 = 6.0;
+pub const CARD: f32 = 8.0;
 
 /// Every distance is one of these.
 pub const TIGHT: f32 = 4.0;
@@ -362,7 +368,7 @@ pub fn sheet(c: Colors) -> impl Fn(&Theme) -> container::Style {
 pub fn inlay(c: Colors, back: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(back.into()),
-        border: border::rounded(CARD - 2.0).width(1).color(c.line),
+        border: border::rounded(CARD).width(1).color(c.line),
         ..container::Style::default()
     }
 }
@@ -371,7 +377,7 @@ pub fn inlay(c: Colors, back: Color) -> impl Fn(&Theme) -> container::Style {
 pub fn afloat(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(c.ground.into()),
-        border: border::rounded(RADIUS + 2.0).width(1).color(c.line),
+        border: border::rounded(CARD).width(1).color(c.line),
         shadow: Shadow {
             color: c.shadow,
             offset: Vector::new(0.0, 10.0),

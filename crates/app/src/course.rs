@@ -12,7 +12,7 @@ use crate::date;
 use crate::icon::Icon;
 use crate::smooth;
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, TIGHT};
-use crate::view::{View, explained, press, ring, round, small, strong, text};
+use crate::view::{View, explained, one_line, press, ring, round, small, strong, text};
 use crate::words;
 
 const DAY: u64 = 24 * 60 * 60;
@@ -207,7 +207,9 @@ impl App {
         tools: iced::widget::Row<'a, Message>,
     ) -> View<'a> {
         let c = self.colors();
-        let words = column![strong(title, BODY), small(words, c.soft)].width(Fill);
+        // One line, whatever the topic is called: its full name stands in the list.
+        let words = one_line(words, c.soft);
+        let words = column![strong(title, BODY), words].width(Fill);
         let line = row![sign, words, tools.spacing(TIGHT).align_y(Center)]
             .spacing(GAP)
             .align_y(Center);
@@ -225,8 +227,8 @@ impl App {
         let (percent, weak) = self.readiness(exam)?;
         let share = percent as f32 / 100.0;
         let tone = c.signs[usize::from(percent < exam.passing)];
-        let number = strong(percent.to_string(), 14.0);
-        let sign = ring(Some(share), [c.line, tone.bar], 42.0, 3.5, number);
+        // The number stands beside it.
+        let sign = ring(Some(share), [c.line, tone.bar], 34.0, 5.0, space());
         let words = match weak {
             Some(d) if slim => d.title(self.language).to_owned(),
             Some(d) => format!("{}: {}", w.most_to_gain, d.title(self.language)),
@@ -386,7 +388,7 @@ impl App {
             }
             grid = grid.push(line);
         }
-        let title = strong(w.when_exam, 20.0);
+        let title = strong(w.when_exam, theme::HEAD);
         let mut foot = row![].spacing(NEAR);
         if chosen.is_some() {
             let none = Some(Message::ExamDay(None));

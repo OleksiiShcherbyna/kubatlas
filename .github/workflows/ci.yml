@@ -76,12 +76,8 @@ jobs:
   # A computer without Multipass: Kubatlas fetches the installer, and once it has run the program
   # finds Multipass, although it was open all the while and knows only the old PATH.
   no-multipass:
-    strategy:
-      fail-fast: false
-      matrix:
-        # The other Macs of GitHub are virtual machines themselves, and Multipass refuses those.
-        os: [macos-15-intel, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # Not on a Mac: those of GitHub are virtual machines themselves, and Multipass refuses them.
+    runs-on: windows-latest
     timeout-minutes: 30
     defaults: { run: { shell: bash } }
     steps:
@@ -91,10 +87,7 @@ jobs:
       - name: There is none yet
         run: '! target/debug/kubatlas-cli state'
       - run: target/debug/kubatlas-cli installer | tee where.txt
-      - if: runner.os == 'macOS'
-        run: sudo installer -pkg "$(cat where.txt)" -target /
-      - if: runner.os == 'Windows'
-        shell: pwsh
+      - shell: pwsh
         run: |
           $file = (Get-Content where.txt).Trim()
           $p = Start-Process msiexec -ArgumentList '/i', "`"$file`"", '/qn', '/norestart', '/l*v', 'msi.log' -Wait -PassThru
@@ -105,7 +98,7 @@ jobs:
             said=$(target/debug/kubatlas-cli state 2>&1) && break
             sleep 3
           done
-          echo "::notice title=${{ matrix.os }}::$said"
+          echo "::notice title=windows::$said"
           [ "$said" = Absent ]
 
   # A whole practice exam through the window itself: its buttons are pressed, its threads work in

@@ -16,7 +16,7 @@ use crate::theme::{self, Sheet};
 /// How far the points are apart at which the height is known.
 const STEP: f32 = 9.0;
 /// The frame around the chart.
-const EDGE: f32 = 9.0;
+pub const EDGE: f32 = 11.0;
 /// From here up it is land, and from there up the water is shallow.
 const LAND: f32 = 0.60;
 const SHALLOWS: [f32; 2] = [0.53, 0.44];
@@ -321,11 +321,21 @@ impl Sea {
         if size.height > 150.0 {
             let mut best = 0.0;
             for i in 0..40 {
-                let at = Point::new(size.width * (0.1 + 0.02 * i as f32), size.height - 52.0);
-                for at in [at, Point::new(at.x, 52.0)] {
+                let at = Point::new(size.width * (0.1 + 0.02 * i as f32), size.height - 54.0);
+                for at in [at, Point::new(at.x, 60.0)] {
                     let away = course.iter().map(|p| p.distance(at)).fold(80.0, f32::min);
                     let score = away / 80.0 + (LAND - net.near(at));
-                    if away > 44.0 && at.x > lead + 50.0 && score > best {
+                    // It is printed on the water, never on land.
+                    let berth = Rectangle::new(at - Vector::new(38.0, 38.0), Size::new(76.0, 76.0));
+                    let afloat = kind == Land::Trail
+                        || kind == Land::Port && !quays.iter().any(|q| q.intersects(&berth))
+                        || kind == Land::Sea
+                            && (0..12).all(|i| {
+                                let a = (i as f32 * 30.0).to_radians();
+                                let by = Vector::new(a.cos() * 38.0, a.sin() * 38.0);
+                                net.near(at + by) < LAND
+                            });
+                    if afloat && away > 52.0 && at.x > lead + 50.0 && score > best {
                         (best, rose) = (score, Some(at));
                     }
                 }
@@ -371,6 +381,9 @@ impl Sea {
             frame.stroke(&smooth(lines), line(ink.coast.scale_alpha(0.28), 0.8));
         }
         let land = smooth(&self.land);
+        // Along the shore the water is a little darker, as old charts have it.
+        frame.stroke(&land, line(ink.coast.scale_alpha(0.13), 9.0));
+        frame.stroke(&land, line(ink.coast.scale_alpha(0.13), 4.5));
         frame.fill(&land, filled(ink.land));
         frame.stroke(&land, line(ink.coast, 1.2));
         for lines in &self.heights {
@@ -527,9 +540,10 @@ fn border(frame: &mut Frame, size: Size, ink: Sheet) {
         frame.fill_rectangle(Point::new(x, y), Size::new(wide, tall), ink.paper);
     }
     let part = 30.0;
-    let (from, thick) = (3.0, 3.0);
+    let (from, thick) = (3.5, 4.0);
+    // An odd number of parts: at both ends the scale is dark.
     let along = |long: f32| {
-        let count = ((long - 2.0 * EDGE) / part).round().max(1.0);
+        let count = ((long - 2.0 * EDGE) / part / 2.0).floor() * 2.0 + 1.0;
         let part = (long - 2.0 * EDGE) / count;
         (0..count as i32)
             .step_by(2)
@@ -545,9 +559,18 @@ fn border(frame: &mut Frame, size: Size, ink: Sheet) {
             frame.fill_rectangle(Point::new(x, y), Size::new(thick, part), ink.coast);
         }
     }
-    for by in [0.5, EDGE] {
+    // The corners are set in, and the scale runs between two fine lines.
+    for (x, y) in [
+        (from, from),
+        (w - EDGE + from, from),
+        (from, h - EDGE + from),
+        (w - EDGE + from, h - EDGE + from),
+    ] {
+        frame.fill_rectangle(Point::new(x, y), Size::new(thick, thick), ink.course);
+    }
+    for (by, wide) in [(0.75, 1.5), (EDGE, 1.0)] {
         let inner = Size::new(w - 2.0 * by, h - 2.0 * by);
-        frame.stroke_rectangle(Point::new(by, by), inner, line(ink.coast, 1.0));
+        frame.stroke_rectangle(Point::new(by, by), inner, line(ink.coast, wide));
     }
 }
 
@@ -573,14 +596,30 @@ fn rose(frame: &mut Frame, middle: Point, ink: Sheet) {
         let mark = Path::line(at(degrees, 35.0), at(degrees, 35.0 - long));
         frame.stroke(&mark, line(tone, 0.9));
     }
-    let needle = Path::new(|p| {
-        p.move_to(at(0.0, 31.0));
-        p.line_to(at(150.0, 5.0));
-        p.line_to(at(210.0, 5.0));
+    // Four long points and four short ones, each half dark and half light.
+    for (from, long, wide) in [(45.0, 13.0, 3.6), (0.0, 23.0, 4.6)] {
+        for i in 0..4 {
+            let way = from + i as f32 * 90.0;
+            for (side, dark) in [(-45.0, true), (45.0, false)] {
+                let half = Path::new(|p| {
+                    p.move_to(middle);
+                    p.line_to(at(way + side, wide));
+                    p.line_to(at(way, long));
+                    p.close();
+                });
+                frame.fill(&half, if dark { ink.course } else { ink.paper });
+                frame.stroke(&half, line(ink.course, 0.7));
+            }
+        }
+    }
+    // North is where the ring is broken.
+    let north = Path::new(|p| {
+        p.move_to(at(0.0, 42.0));
+        p.line_to(at(-7.0, 33.0));
+        p.line_to(at(7.0, 33.0));
         p.close();
     });
-    frame.fill(&needle, tone);
-    frame.stroke(&Path::line(middle, at(180.0, 20.0)), line(tone, 0.9));
+    frame.fill(&north, ink.course);
 }
 
 impl<Message> Chart<Message> {

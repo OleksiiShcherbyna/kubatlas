@@ -63,7 +63,7 @@ impl App {
             (w.day, Message::Theme(false)),
         ];
         column![
-            loud(w.welcome, 34.0),
+            loud(w.welcome, crate::theme::HUGE),
             text(w.welcome_why).size(BODY).color(c.soft),
             row![
                 segments(c, here, languages),
@@ -116,7 +116,7 @@ impl App {
             small(w.day_later, c.soft)
         ];
         column![
-            loud(w.welcome_exam, 28.0),
+            loud(w.welcome_exam, crate::theme::TITLE),
             list,
             day.spacing(GAP).align_y(Center)
         ]
@@ -145,7 +145,10 @@ impl App {
         let mut list = column![].spacing(WIDE);
         for (i, (name, why)) in steps.into_iter().enumerate() {
             let number = strong((i + 1).to_string(), BODY).color(c.on_accent);
-            let words = column![strong(name, 17.0), text(why).size(BODY).color(c.soft)];
+            let words = column![
+                strong(name, crate::theme::LARGE),
+                text(why).size(BODY).color(c.soft)
+            ];
             list = list.push(
                 row![
                     disc(c.hue.fill, 28.0, number),
@@ -161,7 +164,7 @@ impl App {
             ]
             .spacing(NEAR)
         });
-        column![loud(w.welcome_way, 28.0), list]
+        column![loud(w.welcome_way, crate::theme::TITLE), list]
             .push(note)
             .spacing(WIDE)
             .into()

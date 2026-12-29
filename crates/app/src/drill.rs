@@ -177,7 +177,7 @@ impl App {
         let all = self.drills().count();
         let known = |(_, d): &(usize, &Drill)| self.progress.drills.get(&d.id) > Some(&0);
         let known = self.drills().filter(known).count();
-        let fact = |number: String, name| column![loud(number, 28.0), small(name, c.soft)];
+        let fact = |number: String, name| column![loud(number, theme::TITLE), small(name, c.soft)];
         let mut facts = row![fact(format!("{known} / {all}"), w.drill_known)].spacing(32);
         let subject = self.subject().map_or("", |s| s.id.as_str());
         if let Some(best) = self.progress.best_round.get(subject) {
@@ -322,7 +322,7 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         let took = clock_face(std::time::Duration::from_secs(run.took.unwrap_or(0)));
         let well = run.done.iter().filter(|(_, _, at_once)| *at_once).count();
-        let fact = |number: String, name| column![loud(number, 34.0), small(name, c.soft)];
+        let fact = |number: String, name| column![loud(number, theme::HUGE), small(name, c.soft)];
         let facts = row![
             fact(format!("{well} / {}", run.all), w.drill_at_once),
             fact(took, w.drill_time),

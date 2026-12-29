@@ -525,7 +525,8 @@ impl App {
         } else {
             let miles = self.miles();
             let count = format!("{miles} {}", words::miles(self.language, miles as usize));
-            let names = column![strong(name, 14.0), small(count, c.soft)].width(Fill);
+            let names =
+                column![strong(name, crate::theme::LABEL), small(count, c.soft)].width(Fill);
             let head = row![sleeve.width(26).height(30), names]
                 .spacing(10)
                 .align_y(Center);
@@ -553,7 +554,11 @@ impl App {
         let row_of_days = self.progress.row_of_days(self.now);
         let names = column![
             row![
-                loud(rank_name(self.land(), self.language, here), 26.0).width(Fill),
+                loud(
+                    rank_name(self.land(), self.language, here),
+                    crate::theme::TITLE
+                )
+                .width(Fill),
                 strong(count, BODY)
             ]
             .align_y(Center),
@@ -630,7 +635,7 @@ impl App {
             text: true,
         });
         let words = column![
-            strong(title, 17.0),
+            strong(title, crate::theme::LARGE),
             meter(share, c.line, c.signs[1].bar, 4.0),
             small(self.way_on(), c.soft)
         ]
@@ -679,7 +684,7 @@ impl App {
         let words = column![
             small(w.new_rank, c.soft),
             sleeve.width(110).height(132),
-            loud(name, 34.0),
+            loud(name, crate::theme::HUGE),
             container(meter(share, c.line, c.signs[1].bar, 4.0)).width(260),
             small(self.way_on(), c.soft),
             press(c, Look::Primary, w.cheer, Some(Message::Cheered)),
