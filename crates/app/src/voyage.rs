@@ -15,7 +15,7 @@ use crate::rank::{Badge, Ladder, RUNGS, Standing, ladder, path};
 use crate::scene::line;
 use crate::smooth::{self, Glide, frame, meter};
 use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SMALL, TIGHT, field};
-use crate::view::{View, explained, loud, press, small, strong, text};
+use crate::view::{MARGIN, View, explained, loud, press, section, small, strong, text};
 use crate::words;
 
 /// What a practice exam brings when it is passed for the first time.
@@ -513,9 +513,9 @@ impl App {
             }
             seals = seals.push(line);
         }
-        column![head, self.all_ranks(), seals]
-            .spacing(ROOM + GAP)
-            .into()
+        let whole = column![head, self.all_ranks()].spacing(ROOM + GAP);
+        let seals = section(c, w.awards, seals.padding(iced::padding::top(NEAR)));
+        column![whole, seals].spacing(MARGIN).into()
     }
 
     fn seal(&self, seal: Seal) -> View<'_> {

@@ -89,6 +89,7 @@ impl App {
                     Look::Answer
                 };
                 let how = match exam.kind {
+                    _ if exam.own => w.by_lessons,
                     ExamKind::Tasks => w.by_hand,
                     ExamKind::Questions => w.by_questions,
                 };
@@ -124,10 +125,17 @@ impl App {
 
     fn welcome_way(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let hands_on = self
-            .current_exam()
-            .is_some_and(|e| e.kind == ExamKind::Tasks);
-        let steps = if hands_on {
+        // A course of our own begins with lessons, and has work for the hands too.
+        let own = self.current_exam().is_some_and(|e| e.own);
+        let tasks = |e: &kubatlas_content::Exam| e.kind == ExamKind::Tasks;
+        let hands_on = own || self.current_exam().is_some_and(tasks);
+        let steps = if own {
+            [
+                (w.lessons, w.way_lesson),
+                (w.hands_on, w.way_own),
+                (w.step_check, w.way_check),
+            ]
+        } else if hands_on {
             [
                 (w.step_start, w.way_prepare),
                 (w.step_solve, w.way_solve),

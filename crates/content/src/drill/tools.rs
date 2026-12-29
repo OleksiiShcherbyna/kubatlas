@@ -254,7 +254,9 @@ pub fn go(line: &str) -> Line {
 pub fn ask_docker(line: &str) -> String {
     let (_, at) = docker(line);
     let mut all = split(line);
-    let at = at.unwrap_or(all.len());
+    // `docker tag` has no flags of its own, and takes one at the end for a third image.
+    let tag = all.iter().take(3).position(|w| w == "tag");
+    let at = tag.map(|t| t + 1).or(at).unwrap_or(all.len());
     all.insert(at, "--help".into());
     let quoted = |word: String| format!("'{}'", word.replace('\'', r"'\''"));
     all.into_iter().map(quoted).collect::<Vec<_>>().join(" ")
@@ -338,6 +340,10 @@ mod tests {
             "'docker' 'run' '-d' '--help' 'nginx' 'sh' '-c' 'a b'"
         );
         assert_eq!(ask_docker("docker ps -a"), "'docker' 'ps' '-a' '--help'");
+        assert_eq!(
+            ask_docker("docker tag a b"),
+            "'docker' 'tag' '--help' 'a' 'b'"
+        );
     }
 
     #[test]

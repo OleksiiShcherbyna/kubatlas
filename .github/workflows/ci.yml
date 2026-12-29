@@ -97,7 +97,8 @@ jobs:
           bash -lic 'eval "$PROMPT_COMMAND"; echo "$LS_COLORS"' 2>/dev/null | grep -q 'ow=01;34'
       - if: matrix.tasks == 'docker-'
         run: target/debug/kubatlas-cli drills docker --here
-      - if: matrix.tasks == 'docker-'
+      # Also when the drills failed: one run tells everything.
+      - if: matrix.tasks == 'docker-' && !cancelled()
         run: sudo target/debug/kubatlas-cli lessons docker
       - if: matrix.tasks == 'go-'
         run: sudo env PATH="/usr/local/go/bin:$PATH" target/debug/kubatlas-cli lessons go

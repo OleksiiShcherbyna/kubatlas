@@ -400,6 +400,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
             page(&mut app, &name(&format!("welcome-{at}")));
             sizes(&mut app, &name(&format!("welcome-{at}")));
         }
+        let exam = std::mem::replace(&mut app.exam, "go".into());
+        page(&mut app, &name("welcome-go"));
+        app.exam = exam;
         app.welcome = None;
         app.page = Page::Drill;
         for id in ["scale", "pods-everywhere", "rollout-undo", "taint"] {
