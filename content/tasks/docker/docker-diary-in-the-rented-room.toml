@@ -1,0 +1,173 @@
+id = "docker-diary-in-the-rented-room"
+title = "The diary in the rented room"
+topics = ["docker/storage/volumes", "docker/storage/bind-mounts"]
+level = "medium"
+minutes = 8
+needs = ["docker"]
+question = '''
+The container `{{app}}` keeps a diary in `/data/diary.txt`, but only inside of itself. Whoever removes the container throws the diary away with it.
+
+1. Create the volume `{{volume}}` and bring the diary **as it is now** into it. No line may get lost.
+2. Make the container `{{app}}` anew with the same image and the same command, `sh /start.sh`: the volume lies at `/data`, and the file `/opt/course/{{dir}}/start.sh` of this machine at `/start.sh`, **read only**.
+3. Save the diary for bad days as well: `/opt/course/{{dir}}/backup.tar` holds the file `diary.txt`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/start.sh <<'F'
+mkdir -p /data
+echo "opened again" >> /data/diary.txt
+exec sleep infinity
+F
+chmod -R a+rwX /opt/course/{{dir}}
+docker volume rm {{volume}} >/dev/null 2>&1 || true
+docker create --name {{app}} --init busybox:1.37 sh /start.sh >/dev/null
+docker cp /opt/course/{{dir}}/start.sh {{app}}:/start.sh >/dev/null
+docker start {{app}} >/dev/null
+sleep 1
+docker exec {{app}} sh -c 'echo "found a {{thing}} on the beach" >> /data/diary.txt'
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+docker rm -f {{app}}; docker volume rm {{volume}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# Out of the old container first, as long as it is there. `docker cp` works in both directions.
+docker cp {{app}}:/data/diary.txt diary.txt
+tar cf backup.tar diary.txt
+
+# A volume is filled by way of a container that borrows it for a moment.
+docker volume create {{volume}}
+docker run --rm -v {{volume}}:/data -v "$PWD":/from:ro busybox:1.37 tar xf /from/backup.tar -C /data
+rm diary.txt
+
+docker rm -f {{app}}
+docker run -d --name {{app}} --init \
+  --mount type=volume,src={{volume}},dst=/data \
+  --mount type=bind,src="$PWD"/start.sh,dst=/start.sh,readonly \
+  busybox:1.37 sh /start.sh
+sleep 1
+docker exec {{app}} cat /data/diary.txt
+'''
+explanation = '''
+What a container writes lands in its own thin layer, and that goes with the container. A **volume** belongs to Docker and outlives every container that uses it. It is the right place for databases. A **bind mount** shows a file or folder of the machine inside; it is right for settings and for source code while you work.
+
+An empty volume hides nothing: when it is attached for the first time, Docker copies into it what the *image* has at this place. What the old *container* had written does not come along. A bind mount copies nothing at all.
+
+With `-v` a missing path is silently made as an empty folder. `--mount` reports an error instead, so a slip in the name is noticed at once.
+
+**In everyday work:** `docker system prune` leaves volumes alone, `docker volume prune` and `docker compose down -v` do not.
+'''
+hints = [
+  "Copy before you remove: `docker cp CONTAINER:/data/diary.txt .`",
+  "A container that lives only for a moment can fill a volume: `docker run --rm -v VOLUME:/data -v \"$PWD\":/from busybox:1.37 cp …`",
+  "Read only: `:ro` at the end of `-v`, or `readonly` with `--mount`.",
+]
+
+[params]
+app = { choice = ["diary", "logbook", "journal"] }
+volume = { choice = ["memories", "shelf", "chest"] }
+dir = { choice = ["rented-room", "attic-room", "guest-room"] }
+thing = { choice = ["bottle", "shell", "compass", "boot"] }
+
+[[check]]
+name = "Nothing got lost"
+points = 3
+why = "In the volume `{{volume}}` the diary must have the line about the {{thing}}, and after it one more from the new start."
+kind = "script"
+run = "docker run --rm --network none -v {{volume}}:/v:ro busybox:1.37 sed -n '1,3p' /v/diary.txt 2>/dev/null"
+equals = "opened again\nfound a {{thing}} on the beach\nopened again"
+
+[[check]]
+name = "The diary has a home of its own"
+points = 3
+why = "The container `{{app}}` runs with the volume `{{volume}}` at `/data` and with `start.sh` as a read-only bind mount at `/start.sh`."
+kind = "script"
+run = '''
+docker inspect {{app}} | python3 -c '
+import json, sys
+c = json.load(sys.stdin)[0]
+print(c["State"]["Status"])
+for m in sorted(c["Mounts"], key=lambda m: m["Destination"]):
+    print(m["Type"], m.get("Name") or m["Source"], m["Destination"], "rw" if m["RW"] else "ro")' 2>/dev/null
+'''
+equals = "running\nvolume {{volume}} /data rw\nbind /opt/course/{{dir}}/start.sh /start.sh ro"
+
+[[check]]
+name = "There is a copy for bad days"
+points = 2
+why = "`tar tf /opt/course/{{dir}}/backup.tar` must show `diary.txt`, with the line about the {{thing}} in it."
+kind = "script"
+run = "tar xOf /opt/course/{{dir}}/backup.tar --wildcards '*diary.txt' 2>/dev/null | grep -c 'found a {{thing}}'"
+equals = "1"
+
+[[doc]]
+label = "Volumes"
+url = "https://docs.docker.com/engine/storage/volumes/"
+
+[translation.ru]
+title = "Дневник в съёмной комнате"
+question = '''
+Контейнер `{{app}}` ведёт дневник в `/data/diary.txt`, но только внутри себя. Кто удалит контейнер, выбросит вместе с ним и дневник.
+
+1. Создайте том `{{volume}}` и перенесите в него дневник **в нынешнем виде**. Ни одна строка не должна пропасть.
+2. Создайте контейнер `{{app}}` заново с тем же образом и той же командой `sh /start.sh`: том подключён в `/data`, а файл этой машины `/opt/course/{{dir}}/start.sh` в `/start.sh`, **только для чтения**.
+3. Сохраните дневник и на чёрный день: в `/opt/course/{{dir}}/backup.tar` должен лежать файл `diary.txt`.
+'''
+notes = [
+  "Сначала достаём из старого контейнера, пока он есть. `docker cp` работает в обе стороны.",
+  "Том наполняют через контейнер, который берёт его на минуту.",
+]
+explanation = '''
+Всё, что пишет контейнер, попадает в его собственный тонкий слой и исчезает вместе с ним. **Том** (volume) принадлежит Docker и переживает любой контейнер, который им пользуется. Это место для баз данных. **Bind mount** показывает внутри файл или папку машины; он хорош для настроек и для исходного кода во время работы.
+
+Пустой том ничего не прячет: при первом подключении Docker копирует в него то, что лежит на этом месте в *образе*. То, что успел написать старый *контейнер*, туда не попадёт. А bind mount не копирует вообще ничего.
+
+С `-v` отсутствующий путь молча создаётся как пустая папка. `--mount` вместо этого сообщает об ошибке, и опечатка видна сразу.
+
+**В работе:** `docker system prune` тома не трогает, а `docker volume prune` и `docker compose down -v` удаляют.
+'''
+hints = [
+  "Сначала копия, потом удаление: `docker cp КОНТЕЙНЕР:/data/diary.txt .`",
+  "Том может наполнить контейнер на одну минуту: `docker run --rm -v ТОМ:/data -v \"$PWD\":/from busybox:1.37 cp …`",
+  "Только для чтения: `:ro` в конце `-v` или `readonly` у `--mount`.",
+]
+checks = [
+  ["Ничего не пропало", "В томе `{{volume}}` в дневнике должна быть строка со словом `{{thing}}`, а после неё ещё одна, от нового запуска."],
+  ["У дневника свой дом", "Контейнер `{{app}}` работает с томом `{{volume}}` в `/data`, а `start.sh` подключён в `/start.sh` через bind mount только для чтения."],
+  ["Есть копия на чёрный день", "`tar tf /opt/course/{{dir}}/backup.tar` должен показать `diary.txt`, а в нём должна быть строка со словом `{{thing}}`."],
+]
+
+[translation.uk]
+title = "Щоденник у винайнятій кімнаті"
+question = '''
+Контейнер `{{app}}` веде щоденник у `/data/diary.txt`, але лише всередині себе. Хто видалить контейнер, викине разом із ним і щоденник.
+
+1. Створіть том `{{volume}}` і перенесіть у нього щоденник **у нинішньому вигляді**. Жоден рядок не має пропасти.
+2. Створіть контейнер `{{app}}` знову з тим самим образом і тією самою командою `sh /start.sh`: том підключено в `/data`, а файл цієї машини `/opt/course/{{dir}}/start.sh` у `/start.sh`, **лише для читання**.
+3. Збережіть щоденник і на чорний день: у `/opt/course/{{dir}}/backup.tar` має лежати файл `diary.txt`.
+'''
+notes = [
+  "Спершу дістаємо зі старого контейнера, поки він є. `docker cp` працює в обидва боки.",
+  "Том наповнюють через контейнер, який бере його на хвилину.",
+]
+explanation = '''
+Усе, що пише контейнер, потрапляє в його власний тонкий шар і зникає разом із ним. **Том** (volume) належить Docker і переживає будь-який контейнер, який ним користується. Це місце для баз даних. **Bind mount** показує всередині файл або теку машини; він добрий для налаштувань і для вихідного коду під час роботи.
+
+Порожній том нічого не ховає: під час першого підключення Docker копіює в нього те, що лежить на цьому місці в *образі*. Те, що встиг написати старий *контейнер*, туди не потрапить. А bind mount не копіює взагалі нічого.
+
+З `-v` відсутній шлях мовчки створюється як порожня тека. `--mount` натомість повідомляє про помилку, і одрук видно одразу.
+
+**У роботі:** `docker system prune` томів не чіпає, а `docker volume prune` і `docker compose down -v` видаляють.
+'''
+hints = [
+  "Спершу копія, потім видалення: `docker cp КОНТЕЙНЕР:/data/diary.txt .`",
+  "Том може наповнити контейнер на одну хвилину: `docker run --rm -v ТОМ:/data -v \"$PWD\":/from busybox:1.37 cp …`",
+  "Лише для читання: `:ro` наприкінці `-v` або `readonly` у `--mount`.",
+]
+checks = [
+  ["Нічого не пропало", "У томі `{{volume}}` у щоденнику має бути рядок зі словом `{{thing}}`, а після нього ще один, від нового запуску."],
+  ["Щоденник має свій дім", "Контейнер `{{app}}` працює з томом `{{volume}}` у `/data`, а `start.sh` підключено в `/start.sh` через bind mount лише для читання."],
+  ["Є копія на чорний день", "`tar tf /opt/course/{{dir}}/backup.tar` має показати `diary.txt`, а в ньому має бути рядок зі словом `{{thing}}`."],
+]

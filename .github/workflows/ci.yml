@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tasks: [cka-, ckad-, cks-, ckne-]
+        tasks: [cka-, ckad-, cks-, ckne-, docker-]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -53,6 +53,13 @@ jobs:
       - run: cargo build -p kubatlas-cli --locked
       - run: sudo install -D /dev/null /etc/kubatlas/lab
       - run: target/debug/kubatlas-cli up --here
+      # The machines here have a Docker already. A lab has none, and Kubatlas has to fetch it.
+      - if: matrix.tasks == 'docker-'
+        run: |
+          sudo systemctl stop docker.socket docker containerd
+          sudo apt-get purge -y -q 'docker-*' containerd.io >/dev/null
+          sudo rm -rf /etc/docker /var/lib/docker /var/lib/containerd /usr/libexec/docker/cli-plugins /usr/local/lib/docker
+          hash -r; ! command -v docker
       - run: target/debug/kubatlas-cli verify ${{ matrix.tasks }} --here
       - if: matrix.tasks == 'cka-'
         run: target/debug/kubatlas-cli drills --here

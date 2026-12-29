@@ -1,0 +1,172 @@
+id = "docker-neighbours-without-a-doorbell"
+title = "Neighbours without a doorbell"
+topics = ["docker/networking/container-dns", "docker/networking/publishing-ports", "docker/networking/network-drivers"]
+level = "medium"
+minutes = 7
+needs = ["docker"]
+question = '''
+The containers `{{shop}}` and `{{store}}` run side by side, but `{{shop}}` does not find its neighbour by name. Besides, everybody in the street can look into the store: its port is open to the whole world.
+
+1. Create a network `{{net}}` of our own. Both containers have to be in it, so that `{{shop}}` reaches the store at `http://{{store}}:5432`.
+2. The `{{shop}}` listens on port `8080`. Publish it on port `{{port}}` of this machine, but **only for the machine itself**, at the address `127.0.0.1`.
+3. The store must no longer be published at all.
+
+You may make the containers anew. Name, image and command have to stay: `docker inspect` shows them, and in `/opt/course/{{dir}}/start.sh` stands how they were started.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/start.sh <<'F'
+docker run -d --name {{store}} -p 15432:5432 busybox:1.37 sh -c 'mkdir -p /www; echo flour and sugar > /www/index.html; exec httpd -f -p 5432 -h /www'
+docker run -d --name {{shop}} busybox:1.37 sh -c 'mkdir -p /www; echo open today > /www/index.html; exec httpd -f -p 8080 -h /www'
+F
+chmod -R a+rwX /opt/course/{{dir}}
+docker network rm {{net}} >/dev/null 2>&1 || true
+sh /opt/course/{{dir}}/start.sh >/dev/null
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+docker rm -f {{shop}} {{store}}; docker network rm {{net}}
+'''
+solution = '''
+# Only networks of your own have a name server for the containers. The one called `bridge` has none.
+docker network create {{net}}
+
+# Ports are fixed when a container is made. So both are made anew.
+docker rm -f {{shop}} {{store}}
+docker run -d --name {{store}} --network {{net}} busybox:1.37 sh -c 'mkdir -p /www; echo flour and sugar > /www/index.html; exec httpd -f -p 5432 -h /www'
+docker run -d --name {{shop}} --network {{net}} -p 127.0.0.1:{{port}}:8080 busybox:1.37 sh -c 'mkdir -p /www; echo open today > /www/index.html; exec httpd -f -p 8080 -h /www'
+
+# From neighbour to neighbour, and from outside.
+sleep 1
+docker exec {{shop}} wget -qO- http://{{store}}:5432
+curl -s http://127.0.0.1:{{port}}
+docker port {{shop}}
+'''
+explanation = '''
+In a network that you have made yourself, Docker answers at `127.0.0.11` for the names of all containers in it. In the default network `bridge` there are only addresses, and they change.
+
+Containers in the same network reach each other at **every** port. `-p` is needed only for those who come from outside. So a database seldom needs one.
+
+`-p 8080:80` opens the door at all addresses of the machine, and Docker writes its rules in front of those of many firewalls. `ufw` does not notice. With `127.0.0.1:` in front, only the machine itself gets in.
+
+**In everyday work:** one network for each project keeps the projects apart. A running container is added with `docker network connect`; only ports cannot be added later.
+'''
+hints = [
+  "`docker network create`, and then `--network` with `docker run`.",
+  "The long form of `-p` is `ADDRESS:PORT_OUTSIDE:PORT_INSIDE`.",
+]
+
+[params]
+net = { choice = ["alley", "courtyard", "lane"] }
+shop = { choice = ["bakery", "cafe", "tearoom"] }
+store = { choice = ["pantry", "cellar", "larder"] }
+dir = { choice = ["neighbours", "street", "doorbells"] }
+port = { choice = ["8181", "8282", "8383"] }
+
+[[check]]
+name = "The neighbours find each other"
+points = 3
+why = "Both containers must be in `{{net}}`, and from `{{shop}}` the address `http://{{store}}:5432` must answer."
+kind = "script"
+run = '''
+docker network inspect {{net}} -f '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}' 2>/dev/null | grep -cxE '{{shop}}|{{store}}'
+docker exec {{shop}} wget -qO- -T 4 http://{{store}}:5432 2>/dev/null
+'''
+equals = "2\nflour and sugar"
+
+[[check]]
+name = "The shop is open, but only for the house"
+points = 3
+why = "`docker port {{shop}}` must show `127.0.0.1:{{port}}` and nothing else, and the page must come."
+kind = "script"
+run = '''
+docker port {{shop}} 2>/dev/null
+curl -s -m 4 http://127.0.0.1:{{port}}
+'''
+equals = "8080/tcp -> 127.0.0.1:{{port}}\nopen today"
+
+[[check]]
+name = "Nobody looks into the store"
+points = 2
+why = "`{{store}}` has to run without `-p`. Its neighbours in the network do not need it."
+kind = "script"
+run = '''
+docker inspect -f '{{.State.Status}}' {{store}} 2>/dev/null
+[ -z "$(docker port {{store}} 2>/dev/null)" ] && echo closed
+'''
+equals = "running\nclosed"
+
+[[doc]]
+label = "Networking overview"
+url = "https://docs.docker.com/engine/network/"
+
+[translation.ru]
+title = "Соседи без звонка"
+question = '''
+Контейнеры `{{shop}}` и `{{store}}` работают рядом, но `{{shop}}` не находит соседа по имени. Вдобавок на склад может заглянуть вся улица: его порт открыт всему миру.
+
+1. Создайте собственную сеть `{{net}}`. В ней должны быть оба контейнера, чтобы `{{shop}}` доставал до склада по адресу `http://{{store}}:5432`.
+2. `{{shop}}` слушает на порту `8080`. Опубликуйте его на порту `{{port}}` этой машины, но **только для неё самой**, на адресе `127.0.0.1`.
+3. Склад вообще не должен быть опубликован.
+
+Контейнеры можно создать заново. Имя, образ и команда должны остаться прежними: их покажет `docker inspect`, а в `/opt/course/{{dir}}/start.sh` записано, как их запускали.
+'''
+notes = [
+  "Сервер имён для контейнеров есть только в собственных сетях. В сети `bridge` его нет.",
+  "Порты задаются при создании контейнера, поэтому оба создаём заново.",
+  "От соседа к соседу и снаружи.",
+]
+explanation = '''
+В сети, которую вы создали сами, Docker отвечает на `127.0.0.11` за имена всех её контейнеров. В сети по умолчанию, `bridge`, есть только адреса, и они меняются.
+
+Контейнеры одной сети достают друг до друга по **любому** порту. `-p` нужен только тем, кто приходит снаружи. Поэтому базе данных он нужен редко.
+
+`-p 8080:80` открывает дверь на всех адресах машины, причём Docker ставит свои правила перед правилами многих фаерволов. `ufw` этого не заметит. С `127.0.0.1:` впереди войти может только сама машина.
+
+**В работе:** отдельная сеть на каждый проект держит проекты порознь. Работающий контейнер добавляют через `docker network connect`; потом не добавить только порты.
+'''
+hints = [
+  "`docker network create`, а потом `--network` у `docker run`.",
+  "Длинная запись `-p` выглядит так: `АДРЕС:ПОРТ_СНАРУЖИ:ПОРТ_ВНУТРИ`.",
+]
+checks = [
+  ["Соседи находят друг друга", "Оба контейнера должны быть в `{{net}}`, и из `{{shop}}` должен отвечать адрес `http://{{store}}:5432`."],
+  ["Магазин открыт, но только для своих", "`docker port {{shop}}` должен показывать `127.0.0.1:{{port}}` и больше ничего, а страница должна приходить."],
+  ["На склад никто не заглядывает", "`{{store}}` должен работать без `-p`. Соседям по сети он не нужен."],
+]
+
+[translation.uk]
+title = "Сусіди без дзвінка"
+question = '''
+Контейнери `{{shop}}` і `{{store}}` працюють поруч, але `{{shop}}` не знаходить сусіда за іменем. На додачу на склад може зазирнути вся вулиця: його порт відкритий усьому світові.
+
+1. Створіть власну мережу `{{net}}`. У ній мають бути обидва контейнери, щоб `{{shop}}` діставав до складу за адресою `http://{{store}}:5432`.
+2. `{{shop}}` слухає на порту `8080`. Опублікуйте його на порту `{{port}}` цієї машини, але **лише для неї самої**, на адресі `127.0.0.1`.
+3. Склад узагалі не має бути опублікований.
+
+Контейнери можна створити знову. Ім’я, образ і команда мають лишитися попередніми: їх покаже `docker inspect`, а в `/opt/course/{{dir}}/start.sh` записано, як їх запускали.
+'''
+notes = [
+  "Сервер імен для контейнерів є лише у власних мережах. У мережі `bridge` його немає.",
+  "Порти задаються під час створення контейнера, тому обидва створюємо знову.",
+  "Від сусіда до сусіда і зовні.",
+]
+explanation = '''
+У мережі, яку ви створили самі, Docker відповідає на `127.0.0.11` за імена всіх її контейнерів. У мережі за замовчуванням, `bridge`, є лише адреси, і вони змінюються.
+
+Контейнери однієї мережі дістають один до одного за **будь-яким** портом. `-p` потрібен лише тим, хто приходить зовні. Тому базі даних він потрібен рідко.
+
+`-p 8080:80` відчиняє двері на всіх адресах машини, причому Docker ставить свої правила перед правилами багатьох фаєрволів. `ufw` цього не помітить. З `127.0.0.1:` попереду ввійти може лише сама машина.
+
+**У роботі:** окрема мережа на кожен проєкт тримає проєкти нарізно. Контейнер, що працює, додають через `docker network connect`; потім не додати лише порти.
+'''
+hints = [
+  "`docker network create`, а потім `--network` у `docker run`.",
+  "Довгий запис `-p` виглядає так: `АДРЕСА:ПОРТ_ЗОВНІ:ПОРТ_ВСЕРЕДИНІ`.",
+]
+checks = [
+  ["Сусіди знаходять один одного", "Обидва контейнери мають бути в `{{net}}`, і з `{{shop}}` має відповідати адреса `http://{{store}}:5432`."],
+  ["Крамниця відчинена, але лише для своїх", "`docker port {{shop}}` має показувати `127.0.0.1:{{port}}` і більше нічого, а сторінка має приходити."],
+  ["На склад ніхто не зазирає", "`{{store}}` має працювати без `-p`. Сусідам по мережі він не потрібен."],
+]

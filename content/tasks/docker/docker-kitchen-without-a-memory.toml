@@ -1,0 +1,187 @@
+id = "docker-kitchen-without-a-memory"
+title = "The kitchen without a memory"
+topics = ["docker/images/build-cache", "docker/images/dockerfile", "ckad/application-design-and-build/define-build-and-modify-container-images"]
+level = "medium"
+minutes = 8
+needs = ["docker"]
+question = '''
+In `/opt/course/{{dir}}` lies the recipe of the image `{{app}}`. Every comma changed in `menu.txt` makes the kitchen peel all the vegetables again: the slow step `prepare.sh` runs at every build. Besides, the password in `.env` travels along in the image.
+
+1. Rewrite the `Dockerfile` so that a change of `menu.txt` no longer runs `prepare.sh` again. It depends only on `vegetables.txt`.
+2. See to it that `.env` and the folder `.git` never get into the image, whatever is copied. Leave the files themselves where they are.
+3. Build the image as `{{app}}:{{version}}`. The container has to print the menu, as before.
+
+Build with `docker build`. `prepare.sh` itself stays as it is.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}/.git; cd /opt/course/{{dir}}
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+WORKDIR /kitchen
+COPY . .
+RUN sh prepare.sh
+CMD ["cat", "/kitchen/menu.txt"]
+F
+printf 'carrots\nleeks\npotatoes\n' > vegetables.txt
+echo 'Soup of the day' > menu.txt
+printf 'sleep 3\nsort vegetables.txt > peeled.txt\nhead -c 12 /dev/urandom | md5sum > when.txt\n' > prepare.sh
+echo 'PASSWORD=sugar-and-milk' > .env
+echo 'ref: refs/heads/main' > .git/HEAD
+chmod -R a+rwX /opt/course/{{dir}}
+docker build -q -t {{app}}:old .
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# What stands here is not even sent to the builder.
+printf '.git\n.env\n' > .dockerignore
+
+# What seldom changes comes first. From the first changed line on, everything is built anew.
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+WORKDIR /kitchen
+COPY vegetables.txt prepare.sh ./
+RUN sh prepare.sh
+COPY . .
+CMD ["cat", "/kitchen/menu.txt"]
+F
+docker build -t {{app}}:{{version}} .
+
+# Try it: a new menu, and the slow step says CACHED.
+cp menu.txt /tmp/menu.bak
+echo 'Stew of the day' > menu.txt
+docker build --progress=plain -t try . 2>&1 | grep -A1 'prepare.sh$'
+cp /tmp/menu.bak menu.txt
+docker run --rm {{app}}:{{version}}
+'''
+explanation = '''
+Docker compares every line with the last build. For `COPY` the contents of the files count, for `RUN` only the text of the command. As soon as one line does not fit, this one and **all after it** are done again. So: first what seldom changes, last what changes every day.
+
+This is why nearly every recipe begins with the list of dependencies: `COPY package.json`, `RUN npm ci`, and only then `COPY . .`.
+
+`.dockerignore` works before all that. What it names does not reach the builder, and so no `COPY . .` can take it along by mistake. A file deleted later with `RUN rm` would still be there in the layer below.
+
+**In everyday work:** `docker history IMAGE` shows how large each layer is, `docker build --no-cache` forgets everything.
+'''
+hints = [
+  "Which files does `prepare.sh` read? Only these and the script itself have to be there before `RUN`.",
+  "A file called `.dockerignore` beside the Dockerfile names what stays outside, one entry per line.",
+]
+
+[params]
+dir = { choice = ["soup-kitchen", "canteen-image", "bistro-image"] }
+app = { choice = ["soup", "stew", "broth"] }
+version = { choice = ["1.1", "1.2", "2.0"] }
+
+[[check]]
+name = "The image is there and prints the menu"
+points = 2
+why = "`docker run --rm {{app}}:{{version}}` has to print the contents of `menu.txt`."
+kind = "script"
+run = "docker run --rm --network none {{app}}:{{version}} 2>/dev/null | cmp -s - /opt/course/{{dir}}/menu.txt && echo same"
+equals = "same"
+
+[[check]]
+name = "The password stays at home"
+points = 2
+why = "Neither `.env` nor `.git` may be in the image, and both have to be still in the folder. That is what `.dockerignore` is for."
+kind = "script"
+run = '''
+docker run --rm --network none {{app}}:{{version}} sh -c 'ls -A /kitchen; find / -xdev -name .env -o -xdev -name .git' 2>/dev/null | grep -E '\.env|\.git$' || { docker image inspect {{app}}:{{version}} >/dev/null 2>&1 && echo clean; }
+ls -d /opt/course/{{dir}}/.env /opt/course/{{dir}}/.git | wc -l | tr -d ' '
+'''
+equals = "clean\n2"
+
+[[check]]
+name = "A new menu costs no time"
+points = 4
+why = "The check builds a copy of your folder twice, with a different `menu.txt` each time. The result of `prepare.sh` has to stay the same; otherwise it ran again."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -a /opt/course/{{dir}}/. $t; cd $t
+grep -q prepare.sh Dockerfile || exit 0
+for n in 1 2; do
+  echo "Menu $n" > menu.txt
+  docker build -q -t kubatlas-check:$n . >/dev/null 2>&1 || exit 0
+done
+a=$(docker run --rm --network none kubatlas-check:1 cat /kitchen/when.txt); b=$(docker run --rm --network none kubatlas-check:2 cat /kitchen/when.txt)
+m=$(docker run --rm --network none kubatlas-check:2)
+docker rmi -f kubatlas-check:1 kubatlas-check:2 >/dev/null 2>&1; rm -rf $t
+[ -n "$a" ] && [ "$a" = "$b" ] && [ "$m" = "Menu 2" ] && echo cached
+'''
+equals = "cached"
+
+[[doc]]
+label = "Docker build cache"
+url = "https://docs.docker.com/build/cache/"
+
+[translation.ru]
+title = "Кухня без памяти"
+question = '''
+В `/opt/course/{{dir}}` лежит рецепт образа `{{app}}`. Стоит поменять в `menu.txt` одну запятую, и кухня заново чистит все овощи: медленный шаг `prepare.sh` выполняется при каждой сборке. Вдобавок вместе с образом уезжает пароль из `.env`.
+
+1. Перепишите `Dockerfile` так, чтобы изменение `menu.txt` больше не запускало `prepare.sh`. Он зависит только от `vegetables.txt`.
+2. Сделайте так, чтобы `.env` и папка `.git` никогда не попадали в образ, что бы ни копировалось. Сами файлы оставьте на месте.
+3. Соберите образ как `{{app}}:{{version}}`. Контейнер должен, как и раньше, печатать меню.
+
+Собирайте командой `docker build`. Сам `prepare.sh` не меняйте.
+'''
+notes = [
+  "Что записано здесь, даже не отправляется сборщику.",
+  "Сначала то, что меняется редко. Начиная с первой изменённой строки всё собирается заново.",
+  "Проверьте: новое меню, а у медленного шага написано CACHED.",
+]
+explanation = '''
+Docker сравнивает каждую строку с прошлой сборкой. Для `COPY` важно содержимое файлов, для `RUN` только текст команды. Как только одна строка не совпала, заново выполняются она и **все после неё**. Поэтому сначала то, что меняется редко, а в конце то, что меняется каждый день.
+
+Вот почему почти любой рецепт начинается со списка зависимостей: `COPY package.json`, `RUN npm ci` и только потом `COPY . .`.
+
+`.dockerignore` срабатывает раньше всего этого. Что в нём названо, до сборщика не доходит, поэтому никакой `COPY . .` не прихватит это по ошибке. А файл, удалённый потом через `RUN rm`, остался бы в слое ниже.
+
+**В работе:** `docker history ОБРАЗ` показывает размер каждого слоя, а `docker build --no-cache` забывает всё.
+'''
+hints = [
+  "Какие файлы читает `prepare.sh`? До `RUN` нужны только они и сам скрипт.",
+  "Файл `.dockerignore` рядом с Dockerfile перечисляет, что остаётся снаружи, по одному в строке.",
+]
+checks = [
+  ["Образ есть и печатает меню", "`docker run --rm {{app}}:{{version}}` должен напечатать содержимое `menu.txt`."],
+  ["Пароль остаётся дома", "В образе не должно быть ни `.env`, ни `.git`, а в папке оба должны остаться. Для этого и нужен `.dockerignore`."],
+  ["Новое меню не отнимает времени", "Проверка дважды собирает копию вашей папки с разным `menu.txt`. Результат `prepare.sh` должен остаться прежним, иначе он запускался снова."],
+]
+
+[translation.uk]
+title = "Кухня без пам’яті"
+question = '''
+У `/opt/course/{{dir}}` лежить рецепт образу `{{app}}`. Варто змінити в `menu.txt` одну кому, і кухня знову чистить усі овочі: повільний крок `prepare.sh` виконується за кожної збірки. На додачу разом з образом їде пароль із `.env`.
+
+1. Перепишіть `Dockerfile` так, щоб зміна `menu.txt` більше не запускала `prepare.sh`. Він залежить лише від `vegetables.txt`.
+2. Зробіть так, щоб `.env` і тека `.git` ніколи не потрапляли в образ, хоч би що копіювалося. Самі файли залиште на місці.
+3. Зберіть образ як `{{app}}:{{version}}`. Контейнер має, як і раніше, друкувати меню.
+
+Збирайте командою `docker build`. Сам `prepare.sh` не змінюйте.
+'''
+notes = [
+  "Що записано тут, навіть не надсилається збирачу.",
+  "Спершу те, що змінюється рідко. Починаючи з першого зміненого рядка все збирається знову.",
+  "Перевірте: нове меню, а повільний крок каже CACHED.",
+]
+explanation = '''
+Docker порівнює кожен рядок із минулою збіркою. Для `COPY` важить вміст файлів, для `RUN` лише текст команди. Щойно один рядок не збігся, знову виконуються він і **всі після нього**. Тому спершу те, що змінюється рідко, а наприкінці те, що змінюється щодня.
+
+Ось чому майже кожен рецепт починається зі списку залежностей: `COPY package.json`, `RUN npm ci` і лише потім `COPY . .`.
+
+`.dockerignore` спрацьовує раніше за все це. Що в ньому названо, до збирача не доходить, тому жоден `COPY . .` не прихопить це помилково. А файл, видалений потім через `RUN rm`, лишився б у шарі нижче.
+
+**У роботі:** `docker history ОБРАЗ` показує розмір кожного шару, а `docker build --no-cache` забуває все.
+'''
+hints = [
+  "Які файли читає `prepare.sh`? До `RUN` потрібні лише вони та сам скрипт.",
+  "Файл `.dockerignore` поруч із Dockerfile перелічує, що лишається зовні, по одному в рядку.",
+]
+checks = [
+  ["Образ є і друкує меню", "`docker run --rm {{app}}:{{version}}` має надрукувати вміст `menu.txt`."],
+  ["Пароль лишається вдома", "В образі не має бути ні `.env`, ні `.git`, а в теці обидва мають лишитися. Для цього й потрібен `.dockerignore`."],
+  ["Нове меню не забирає часу", "Перевірка двічі збирає копію вашої теки з різним `menu.txt`. Результат `prepare.sh` має лишитися тим самим, інакше він запускався знову."],
+]

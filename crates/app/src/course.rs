@@ -93,11 +93,7 @@ impl App {
         let mut topics: Vec<(f32, usize, std::vec::IntoIter<&Exercise>)> = Vec::new();
         for domain in &exam.domains {
             let all = self.tasks_of(exam, domain);
-            let mut open: Vec<_> = all
-                .iter()
-                .copied()
-                .filter(|t| !self.sits(t) && t.needs.is_empty())
-                .collect();
+            let mut open: Vec<_> = all.iter().copied().filter(|t| !self.sits(t)).collect();
             open.sort_by_key(|t| !self.progress.to_repeat(&t.id, self.now));
             let each = domain.weight as f32 / all.len().max(1) as f32;
             topics.push((each, open.len(), open.into_iter()));

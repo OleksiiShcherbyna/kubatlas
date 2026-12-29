@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use iced::widget::markdown;
 use iced::{Animation, Rectangle, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
-    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Subject, Task as Exercise,
-    Translation,
+    Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Need, Seed, Subject,
+    Task as Exercise, Translation,
 };
 use kubatlas_exam::{Clock, Points, Score, draw, namespaces, score, sit};
 use kubatlas_grader::{Report, grade, grade_before, grade_telling};
@@ -1491,7 +1491,7 @@ impl App {
         };
         let ready = self.lab_state == LabState::Running && !self.busy;
         let message = match (key, work.stage) {
-            ('k', Stage::Fresh) if ready && work.task.needs.is_empty() => Message::Start,
+            ('k', Stage::Fresh) if ready => Message::Start,
             ('k', Stage::Working) if ready => Message::Check,
             ('i', _) if work.hints < work.reading.hints.len() => {
                 drop(self.update(Message::Tab(Tab::Hints)));
@@ -1525,7 +1525,6 @@ impl App {
         let all: Vec<&Exercise> = self
             .library
             .of(exam)
-            .filter(|t| t.needs.is_empty())
             .filter(|t| kind.is_none_or(|k| t.kind() == k) && but != Some(t.id.as_str()))
             .collect();
         let open = |t: &&Exercise| !self.progress.solved(&t.id);
@@ -1838,7 +1837,11 @@ impl App {
                 let task = task.clone();
                 return on_thread(move |tell| {
                     let _alone = alone();
-                    let done = lab.prepare(&task.setup, &task.cleanup);
+                    let done = if task.needs.contains(&Need::Docker) {
+                        lab.prepare_with_docker(&task.setup, &task.cleanup)
+                    } else {
+                        lab.prepare(&task.setup, &task.cleanup)
+                    };
                     let good = done.is_ok();
                     let done = done.map_err(|e| w.trouble(&e));
                     say(tell, Message::Prepared(task.id.clone(), done));

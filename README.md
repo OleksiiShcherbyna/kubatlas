@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>126 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>132 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -155,17 +155,17 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
   <img src="docs/lines/docker.png" width="940" alt="The Docker course: its six lines and the questions">
 </p>
 
-A course of its own with its own map: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, and a test at the end. It needs no cluster and no Docker.
+A course of its own with its own map: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, a test at the end, and six practical tasks with a real Docker: speed up a build, tame a container, join two of them, save a volume, put a Compose file in order, lock everything down. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
 
 ## What is in it
 
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 71 | 56 | 54 | 28 | | | |
+| Practical tasks | 71 | 57 | 54 | 28 | | | 6 |
 | Questions | some | some | some | | 148 | 143 | 36 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
 
-Many tasks count for more than one exam: there are 126 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 126 on a live cluster: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 132 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 132 on a live cluster: the checks must fail before the solution and pass after it.
 
 The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in the lab only as kinds of objects: you write what they need, and that is what is checked. Everything else in it really runs, down to the packet.
 

@@ -20,9 +20,10 @@ pub struct Task {
     pub level: Level,
     /// The time it should take at the exam.
     pub minutes: u32,
-    /// What the cluster needs beyond a plain one: `istio`, `falco`.
+    /// What the lab needs beyond a plain cluster. It is fetched when the task is started, so such a
+    /// task does not come up in an exam.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub needs: Vec<String>,
+    pub needs: Vec<Need>,
     /// It changes the node for everyone on it, so nothing else can stand beside it in an exam.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
@@ -61,6 +62,14 @@ pub struct Task {
     /// The same words in other languages, by language code.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub translation: BTreeMap<String, Translation>,
+}
+
+/// Something that is not in every lab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Need {
+    /// Docker with Compose.
+    Docker,
 }
 
 /// How hard a task is.

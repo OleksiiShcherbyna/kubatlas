@@ -15,7 +15,8 @@ pub use drill::{Drill, Slip};
 pub use library::{Library, Problem};
 pub use params::{Param, Seed, Values, fill};
 pub use task::{
-    Check, Choice, Doc, Kind, Language, Level, Matcher, Rule, Source, Task, Translation, is_note,
+    Check, Choice, Doc, Kind, Language, Level, Matcher, Need, Rule, Source, Task, Translation,
+    is_note,
 };
 
 /// What can go wrong while reading tasks.

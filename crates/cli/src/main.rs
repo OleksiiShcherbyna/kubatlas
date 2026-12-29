@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use kubatlas_content::{Curriculum, Drill, Kind, Library, Seed, Task};
+use kubatlas_content::{Curriculum, Drill, Kind, Library, Need, Seed, Task};
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
 use kubatlas_lab::{Host, Lab, Local, Multipass, Step, Supply};
 
@@ -63,10 +63,17 @@ fn print_report(report: &Report) {
 }
 
 /// Solves a task as its author does. The checks must fail before and pass after.
+fn prepare<H: Host>(lab: &Lab<H>, task: &Task) -> kubatlas_lab::Result<()> {
+    if task.needs.contains(&Need::Docker) {
+        lab.prepare_with_docker(&task.setup, &task.cleanup)
+    } else {
+        lab.prepare(&task.setup, &task.cleanup)
+    }
+}
+
 fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
     let text = |e: kubatlas_lab::Error| e.to_string();
-    lab.prepare(&task.setup, &task.cleanup)
-        .map_err(|e| format!("setup: {e}"))?;
+    prepare(lab, task).map_err(|e| format!("setup: {e}"))?;
     let before = grade(lab, task, Duration::ZERO).map_err(text)?;
     if before.passed() {
         return Err("passes before anything is done".into());
@@ -108,7 +115,7 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
         if task.kind() == Kind::Question {
             continue;
         }
-        if task.solution.is_empty() || !task.needs.is_empty() {
+        if task.solution.is_empty() {
             skipped += 1;
             continue;
         }
@@ -260,7 +267,7 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
         }
         "start" => {
             let task = find(one, two)?;
-            lab.prepare(&task.setup, &task.cleanup)?;
+            prepare(&lab, &task)?;
             println!("{}\n\n{}", task.title, task.question);
         }
         "check" => {

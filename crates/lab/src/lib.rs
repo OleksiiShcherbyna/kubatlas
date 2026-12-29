@@ -3,6 +3,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod cluster;
+mod docker;
 mod exam;
 mod host;
 mod local;
@@ -30,6 +31,9 @@ const PATIENCE: u32 = 10;
 /// What can go wrong with the lab.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// Docker could not be fetched into the lab.
+    #[error("Docker: {0}")]
+    Docker(String),
     /// A program the lab needs is not installed.
     #[error("{0} is not installed")]
     Missing(&'static str),

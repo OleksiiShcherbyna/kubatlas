@@ -341,7 +341,7 @@ impl App {
         let all = exam.domains.iter().filter(wanted);
         let all = all.flat_map(|d| self.tasks_of(exam, d));
         let open: Vec<&Exercise> = all
-            .filter(|t| !self.progress.solved(&t.id) && t.needs.is_empty())
+            .filter(|t| !self.progress.solved(&t.id))
             .filter(|t| self.page != crate::app::Page::Task || now != Some(&t.id))
             .collect();
         if self.filter == Filter::Again {

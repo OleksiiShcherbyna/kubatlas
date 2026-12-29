@@ -178,7 +178,8 @@ words! {
     tasks_solved: "Tasks solved", "Розв’язано завдань", "Решено заданий";
     open: "Open", "Відкрити", "Открыть";
     close: "Close", "Закрити", "Закрыть";
-    needs: "This task needs an add-on that the cluster does not have yet:", "Для цього завдання потрібне доповнення, якого в кластері ще немає:", "Для этого задания нужно дополнение, которого в кластере ещё нет:";
+    no_docker: "Docker could not be fetched. Is the internet there? Press Start again.", "Не вдалося завантажити Docker. Чи є інтернет? Натисніть «Почати» ще раз.", "Не удалось скачать Docker. Есть ли интернет? Нажмите «Начать» ещё раз.";
+    needs_docker: "The first task of this kind fetches Docker into the machine of the cluster. That takes a minute or two and needs the internet, once.", "Перше завдання такого виду завантажує Docker у машину кластера. Це займе хвилину чи дві й потребує інтернету, один раз.", "Первое задание такого вида скачивает Docker в машину кластера. Это займёт минуту или две и потребует интернета, один раз.";
     next: "Next question", "Наступне питання", "Следующий вопрос";
     read_more: "Read more", "Докладніше", "Подробнее";
     choose: "Correct answers to find", "Скільки відповідей правильні", "Сколько ответов верны";
@@ -433,6 +434,7 @@ impl Words {
             Error::Missing(program) => format!("{program} {}", self.not_installed),
             Error::Timeout(_) => self.too_long.into(),
             Error::NotOurs => self.not_ours.into(),
+            Error::Docker(why) => format!("{} {why}", self.no_docker),
             // The words of another program, which has only its own.
             Error::Failed(_) | Error::Io(_) => error.to_string(),
         }

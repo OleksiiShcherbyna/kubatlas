@@ -1,0 +1,160 @@
+id = "docker-lodger-who-eats-all"
+title = "The lodger who eats everything"
+topics = ["docker/containers/resources", "docker/containers/lifecycle", "docker/containers/logs", "docker/containers/inspection"]
+level = "medium"
+minutes = 7
+needs = ["docker"]
+question = '''
+The container `{{app}}` was started in a hurry. It takes as much memory as it likes, and when it falls over it stays down.
+
+1. Before you touch it: it wrote down a code word in its log at the start. Save the word, and nothing else, in `/opt/course/{{dir}}/code.txt`.
+2. Give the **running** container a limit of `{{memory}}` MiB of memory without swap, and see to it that Docker starts it again whenever it falls over, but not when you have stopped it yourself. It must not be made anew: it is still the same container afterwards.
+3. The container `{{app}}-old` ended long ago. Write its exit code into `/opt/course/{{dir}}/exit.txt`, then remove it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+docker run -d --name {{app}} --network none busybox:1.37 sh -c 'echo starting; echo "code word: {{word}}"; echo ready; trap "exit 0" TERM; while :; do sleep 1; done' >/dev/null
+docker run --name {{app}}-old --network none busybox:1.37 sh -c 'echo out of flour; exit {{code}}' >/dev/null || true
+docker inspect -f '{{.Id}}' {{app}} > /etc/kubatlas/lodger
+'''
+cleanup = "rm -rf /opt/course/{{dir}} /etc/kubatlas/lodger"
+solution = '''
+cd /opt/course/{{dir}}
+# Everything the program prints ends up in the log.
+docker logs {{app}} 2>&1 | sed -n 's/^code word: //p' > code.txt
+
+# `update` changes limits and the restart policy while the container runs.
+docker update --memory {{memory}}m --memory-swap {{memory}}m --restart unless-stopped {{app}}
+docker stats --no-stream {{app}}
+
+# A container that has ended keeps its exit code and its log until it is removed.
+docker ps -a
+docker inspect {{app}}-old --format '{{.State.ExitCode}}' > exit.txt
+docker rm {{app}}-old
+'''
+explanation = '''
+Without a limit a container may take all the memory of the machine, and then the kernel looks for a victim, often quite another program. With `--memory` the limit hits the right one: exit code `137` (128 + 9) and `OOMKilled: true` in `docker inspect`. If `--memory-swap` equals `--memory`, there is no swap.
+
+The restart policies: `no` is the default, `on-failure` starts again only after an error, `always` even after a restart of Docker although you had stopped it, `unless-stopped` respects your stop.
+
+Limits and policy can be changed while running. Ports, volumes and variables cannot: for these the container is made anew, and so nothing that matters may live in it.
+
+**In everyday work:** `docker logs --since 10m -f NAME` follows along, and `docker events` tells when something fell over.
+'''
+hints = [
+  "`docker logs`, `docker ps -a` and `docker inspect` are enough to look around.",
+  "`docker update --help`",
+  "Without swap: `--memory-swap` gets the same value as `--memory`.",
+]
+
+[params]
+dir = { choice = ["boarding-house", "lodgers", "house-rules"] }
+app = { choice = ["lodger", "tenant", "roomer"] }
+word = { choice = ["thimble", "lantern", "walnut", "pepper"] }
+code = { min = 3, max = 90 }
+memory = { choice = ["32", "48", "64"] }
+
+[[check]]
+name = "The code word is saved"
+points = 1
+why = "`docker logs {{app}}` shows it in the second line. Only the word itself belongs into the file."
+kind = "script"
+run = "xargs < /opt/course/{{dir}}/code.txt"
+equals = "{{word}}"
+
+[[check]]
+name = "The same lodger, but with limits"
+points = 4
+why = "The container has to run, still with the same ID, with {{memory}} MiB for memory and for memory with swap, and with the policy `unless-stopped`."
+kind = "script"
+run = '''
+docker inspect {{app}} | python3 -c '
+import json, sys
+c = json.load(sys.stdin)[0]; h = c["HostConfig"]
+print("same" if c["Id"] == open("/etc/kubatlas/lodger").read().strip() else "another", c["State"]["Status"], h["Memory"] >> 20, h["MemorySwap"] >> 20, h["RestartPolicy"]["Name"])' 2>/dev/null
+'''
+equals = "same running {{memory}} {{memory}} unless-stopped"
+
+[[check]]
+name = "The old one has moved out"
+points = 2
+why = "Its exit code is {{code}}, and `docker ps -a` no longer shows `{{app}}-old`."
+kind = "script"
+run = '''
+xargs < /opt/course/{{dir}}/exit.txt
+docker ps -a --format '{{.Names}}' | grep -qx '{{app}}-old' || echo gone
+'''
+equals = "{{code}}\ngone"
+
+[[doc]]
+label = "Resource constraints"
+url = "https://docs.docker.com/engine/containers/resource_constraints/"
+
+[translation.ru]
+title = "Жилец, который съедает всё"
+question = '''
+Контейнер `{{app}}` запускали в спешке. Памяти он берёт сколько хочет, а если упадёт, то так и лежит.
+
+1. Прежде чем его трогать: при запуске он записал в журнал кодовое слово. Сохраните его, и ничего больше, в `/opt/course/{{dir}}/code.txt`.
+2. Дайте **работающему** контейнеру предел `{{memory}}` MiB памяти без swap и настройте, чтобы Docker поднимал его после каждого падения, но не после того, как вы остановили его сами. Создавать заново нельзя: потом это должен быть тот же самый контейнер.
+3. Контейнер `{{app}}-old` давно завершился. Запишите его код выхода в `/opt/course/{{dir}}/exit.txt`, а потом удалите его.
+'''
+notes = [
+  "Всё, что печатает программа, попадает в журнал.",
+  "`update` меняет пределы и политику перезапуска на ходу.",
+  "Завершившийся контейнер хранит код выхода и журнал, пока его не удалят.",
+]
+explanation = '''
+Без предела контейнер может забрать всю память машины, и тогда ядро ищет жертву, часто совсем другую программу. С `--memory` под удар попадает виновник: код выхода `137` (128 + 9) и `OOMKilled: true` в `docker inspect`. Если `--memory-swap` равен `--memory`, swap нет.
+
+Политики перезапуска: `no` стоит по умолчанию, `on-failure` поднимает только после ошибки, `always` даже после перезапуска Docker, хотя вы контейнер остановили, а `unless-stopped` уважает вашу остановку.
+
+Пределы и политику можно менять на ходу. Порты, тома и переменные нельзя: для них контейнер создают заново, поэтому ничего ценного в нём жить не должно.
+
+**В работе:** `docker logs --since 10m -f ИМЯ` показывает журнал вживую, а `docker events` говорит, когда что-то упало.
+'''
+hints = [
+  "Чтобы осмотреться, хватит `docker logs`, `docker ps -a` и `docker inspect`.",
+  "`docker update --help`",
+  "Без swap: у `--memory-swap` то же значение, что у `--memory`.",
+]
+checks = [
+  ["Кодовое слово сохранено", "`docker logs {{app}}` показывает его во второй строке. В файле должно быть только само слово."],
+  ["Жилец тот же, но с пределами", "Контейнер должен работать, с прежним ID, с {{memory}} MiB и для памяти, и для памяти со swap, и с политикой `unless-stopped`."],
+  ["Старый съехал", "Его код выхода {{code}}, а `docker ps -a` больше не показывает `{{app}}-old`."],
+]
+
+[translation.uk]
+title = "Мешканець, який з’їдає все"
+question = '''
+Контейнер `{{app}}` запускали поспіхом. Пам’яті він бере скільки хоче, а якщо впаде, то так і лежить.
+
+1. Перш ніж його чіпати: під час запуску він записав у журнал кодове слово. Збережіть його, і нічого більше, у `/opt/course/{{dir}}/code.txt`.
+2. Дайте контейнеру, **що працює**, межу `{{memory}}` MiB пам’яті без swap і налаштуйте, щоб Docker піднімав його після кожного падіння, але не після того, як ви зупинили його самі. Створювати знову не можна: потім це має бути той самий контейнер.
+3. Контейнер `{{app}}-old` давно завершився. Запишіть його код виходу в `/opt/course/{{dir}}/exit.txt`, а потім видаліть його.
+'''
+notes = [
+  "Усе, що друкує програма, потрапляє в журнал.",
+  "`update` змінює межі та політику перезапуску на ходу.",
+  "Контейнер, що завершився, зберігає код виходу й журнал, доки його не видалять.",
+]
+explanation = '''
+Без межі контейнер може забрати всю пам’ять машини, і тоді ядро шукає жертву, часто зовсім іншу програму. З `--memory` під удар потрапляє винуватець: код виходу `137` (128 + 9) і `OOMKilled: true` у `docker inspect`. Якщо `--memory-swap` дорівнює `--memory`, swap немає.
+
+Політики перезапуску: `no` стоїть за замовчуванням, `on-failure` піднімає лише після помилки, `always` навіть після перезапуску Docker, хоча ви контейнер зупинили, а `unless-stopped` поважає вашу зупинку.
+
+Межі та політику можна змінювати на ходу. Порти, томи та змінні не можна: для них контейнер створюють знову, тому нічого цінного в ньому жити не повинно.
+
+**У роботі:** `docker logs --since 10m -f ІМ’Я` показує журнал наживо, а `docker events` каже, коли щось упало.
+'''
+hints = [
+  "Щоб роздивитися, вистачить `docker logs`, `docker ps -a` і `docker inspect`.",
+  "`docker update --help`",
+  "Без swap: `--memory-swap` має те саме значення, що й `--memory`.",
+]
+checks = [
+  ["Кодове слово збережено", "`docker logs {{app}}` показує його в другому рядку. У файлі має бути лише саме слово."],
+  ["Мешканець той самий, але з межами", "Контейнер має працювати, з попереднім ID, з {{memory}} MiB і для пам’яті, і для пам’яті зі swap, і з політикою `unless-stopped`."],
+  ["Старий виїхав", "Його код виходу {{code}}, а `docker ps -a` більше не показує `{{app}}-old`."],
+]

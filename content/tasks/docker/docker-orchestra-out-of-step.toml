@@ -1,0 +1,199 @@
+id = "docker-orchestra-out-of-step"
+title = "The orchestra out of step"
+topics = ["docker/compose/startup-order", "docker/compose/services", "docker/compose/configuration"]
+level = "medium"
+minutes = 9
+needs = ["docker"]
+question = '''
+In `/opt/course/{{dir}}` a Compose file starts two services: `piano`, which needs a few seconds for tuning, and `violin`, which falls silent at once if it hears no piano. Today the violin always starts too early.
+
+1. Give `piano` a healthcheck: `wget -q -O /dev/null http://localhost:7000/ready` every second, with up to `30` retries.
+2. `violin` shall start only when `piano` is **healthy**.
+3. The key they play in stands fixed in the file. Take it from the variable `KEY` instead, with `{{old}}` as the default when nothing is set. Set it to `{{key}}` in the file `.env`.
+4. Start both in the background. In the end both are running.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/compose.yaml <<'F'
+name: {{dir}}
+services:
+  piano:
+    image: busybox:1.37
+    init: true
+    command: sh -c 'mkdir -p /www; sleep 5; echo tuned > /www/ready; exec httpd -f -p 7000 -h /www'
+  violin:
+    image: busybox:1.37
+    init: true
+    environment:
+      KEY: {{old}}
+    command: sh -c 'wget -q -T 2 -O /dev/null http://piano:7000/ready || { echo no piano; exit 1; }; echo playing in $$KEY; exec sleep infinity'
+F
+chmod -R a+rwX /opt/course/{{dir}}
+cd /opt/course/{{dir}}; docker compose up -d >/dev/null 2>&1 || true
+'''
+cleanup = '''
+docker rm -f $(docker ps -aq --filter label=com.docker.compose.project={{dir}}); docker network rm {{dir}}_default
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+docker compose ps -a
+docker compose logs violin
+
+# "Started" is not "ready". Only the healthcheck knows the difference, and `condition` waits for it.
+cat > compose.yaml <<'F'
+name: {{dir}}
+services:
+  piano:
+    image: busybox:1.37
+    init: true
+    command: sh -c 'mkdir -p /www; sleep 5; echo tuned > /www/ready; exec httpd -f -p 7000 -h /www'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:7000/ready"]
+      interval: 1s
+      retries: 30
+  violin:
+    image: busybox:1.37
+    init: true
+    depends_on:
+      piano:
+        condition: service_healthy
+    environment:
+      KEY: ${KEY:-{{old}}}
+    command: sh -c 'wget -q -T 2 -O /dev/null http://piano:7000/ready || { echo no piano; exit 1; }; echo playing in $$KEY; exec sleep infinity'
+F
+
+# Compose reads `.env` beside the file by itself. `config` shows what becomes of it.
+echo 'KEY={{key}}' > .env
+docker compose config | grep KEY
+docker compose up -d
+docker compose logs violin
+'''
+explanation = '''
+`depends_on` as a plain list only fixes the **order**: first one container starts, then the other. Whether the first one can do its work yet, nobody asks. With `condition: service_healthy` Compose waits for the healthcheck. A third way is `service_completed_successfully`, for example for a migration that has to be done before the program starts.
+
+It works only at the start. If the piano drops out later, nobody stops the violin. That is why a program should try again by itself when a neighbour is missing.
+
+`${KEY:-C}` is filled in by Compose from the environment or from `.env`, the variables of your shell come first. `$$` stands for a real dollar sign, which the shell in the container then gets to see.
+
+**In everyday work:** `docker compose config` prints the file with everything filled in. Look there first when a value surprises you.
+'''
+hints = [
+  "`depends_on` has a long form with the name of the service and, below it, `condition`.",
+  "The default stands behind `:-`, as in `${NAME:-value}`.",
+  "`docker compose up -d` makes anew only what has changed.",
+]
+
+[params]
+dir = { choice = ["orchestra", "chamber-music", "concert"] }
+old = { choice = ["C-major", "G-major", "F-major"] }
+key = { choice = ["A-minor", "D-minor", "E-minor"] }
+
+[[check]]
+name = "The piano says when it is tuned"
+points = 2
+why = "The service `piano` needs a `healthcheck` with an interval of one second and 30 retries, and has to be `healthy`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}
+docker inspect -f '{{.State.Health.Status}} {{.Config.Healthcheck.Interval}} {{.Config.Healthcheck.Retries}}' $(docker compose ps -aq piano) 2>/dev/null
+'''
+equals = "healthy 1s 30"
+
+[[check]]
+name = "The violin waits and then plays"
+points = 4
+why = "`violin` needs `depends_on` with `condition: service_healthy`. It must be running and play in `{{key}}`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}
+docker compose config --format json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["violin"]["depends_on"]["piano"]["condition"])' 2>/dev/null
+docker inspect -f '{{.State.Status}}' $(docker compose ps -aq violin) 2>/dev/null
+docker compose logs --no-log-prefix violin 2>/dev/null | tail -1
+'''
+equals = "service_healthy\nrunning\nplaying in {{key}}"
+
+[[check]]
+name = "The key can be changed from outside"
+points = 2
+why = "`KEY` comes from `.env`. Without this file the default `{{old}}` must hold."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}
+key() { docker compose "$@" config --format json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["violin"]["environment"]["KEY"])' 2>/dev/null; }
+unset KEY; key; key --env-file /dev/null
+'''
+equals = "{{key}}\n{{old}}"
+
+[[doc]]
+label = "Control startup order"
+url = "https://docs.docker.com/compose/how-tos/startup-order/"
+
+[translation.ru]
+title = "Оркестр не в такт"
+question = '''
+В `/opt/course/{{dir}}` файл Compose запускает два сервиса: `piano`, которому нужно несколько секунд на настройку, и `violin`, которая сразу умолкает, если не слышит рояля. Сегодня скрипка всегда вступает слишком рано.
+
+1. Дайте `piano` проверку здоровья (healthcheck): `wget -q -O /dev/null http://localhost:7000/ready` каждую секунду, до `30` попыток.
+2. `violin` должна запускаться, только когда `piano` в состоянии **healthy**.
+3. Тональность записана прямо в файле. Берите её из переменной `KEY`, а если ничего не задано, пусть будет `{{old}}`. В файле `.env` задайте `{{key}}`.
+4. Запустите оба сервиса в фоне. В конце оба должны работать.
+'''
+notes = [
+  "«Запущен» ещё не значит «готов». Разницу знает только healthcheck, и `condition` ждёт именно его.",
+  "Файл `.env` рядом Compose читает сам. Что из этого вышло, покажет `config`.",
+]
+explanation = '''
+`depends_on` простым списком задаёт лишь **порядок**: сначала запускается один контейнер, потом другой. Может ли первый уже работать, никто не спрашивает. С `condition: service_healthy` Compose ждёт проверки здоровья. Есть и третий вариант, `service_completed_successfully`: например, для миграции, которая должна закончиться до запуска программы.
+
+Действует это только при старте. Если рояль замолчит позже, скрипку никто не остановит. Поэтому программа должна сама пробовать ещё раз, когда соседа нет.
+
+`${KEY:-C}` подставляет Compose из окружения или из `.env`, причём переменные вашей оболочки важнее. `$$` это настоящий знак доллара, его увидит уже оболочка в контейнере.
+
+**В работе:** `docker compose config` печатает файл со всеми подстановками. Туда и смотрите первым делом, если значение вас удивило.
+'''
+hints = [
+  "У `depends_on` есть длинная запись: имя сервиса, а под ним `condition`.",
+  "Значение по умолчанию стоит после `:-`, например `${ИМЯ:-значение}`.",
+  "`docker compose up -d` создаёт заново только то, что изменилось.",
+]
+checks = [
+  ["Рояль говорит, когда настроен", "Сервису `piano` нужен `healthcheck` с интервалом в одну секунду и 30 попытками, и он должен быть `healthy`."],
+  ["Скрипка ждёт, а потом играет", "`violin` нужен `depends_on` с `condition: service_healthy`. Она должна работать и играть в тональности `{{key}}`."],
+  ["Тональность меняется снаружи", "`KEY` берётся из `.env`. Без этого файла должно действовать значение по умолчанию `{{old}}`."],
+]
+
+[translation.uk]
+title = "Оркестр не в такт"
+question = '''
+У `/opt/course/{{dir}}` файл Compose запускає два сервіси: `piano`, якому треба кілька секунд на налаштування, і `violin`, яка одразу змовкає, якщо не чує рояля. Сьогодні скрипка завжди вступає зарано.
+
+1. Дайте `piano` перевірку здоров’я (healthcheck): `wget -q -O /dev/null http://localhost:7000/ready` щосекунди, до `30` спроб.
+2. `violin` має запускатися, лише коли `piano` у стані **healthy**.
+3. Тональність записана просто у файлі. Беріть її зі змінної `KEY`, а якщо нічого не задано, хай буде `{{old}}`. У файлі `.env` задайте `{{key}}`.
+4. Запустіть обидва сервіси у фоні. Наприкінці обидва мають працювати.
+'''
+notes = [
+  "«Запущений» ще не означає «готовий». Різницю знає лише healthcheck, і `condition` чекає саме на нього.",
+  "Файл `.env` поруч Compose читає сам. Що з цього вийшло, покаже `config`.",
+]
+explanation = '''
+`depends_on` простим списком задає лише **порядок**: спершу запускається один контейнер, потім інший. Чи може перший уже працювати, ніхто не питає. З `condition: service_healthy` Compose чекає на перевірку здоров’я. Є і третій варіант, `service_completed_successfully`: наприклад, для міграції, яка має закінчитися до запуску програми.
+
+Діє це лише під час старту. Якщо рояль замовкне пізніше, скрипку ніхто не зупинить. Тому програма має сама пробувати ще раз, коли сусіда немає.
+
+`${KEY:-C}` підставляє Compose з оточення або з `.env`, причому змінні вашої оболонки важливіші. `$$` це справжній знак долара, його побачить уже оболонка в контейнері.
+
+**У роботі:** `docker compose config` друкує файл з усіма підстановками. Туди й дивіться насамперед, якщо значення вас здивувало.
+'''
+hints = [
+  "`depends_on` має довгий запис: ім’я сервісу, а під ним `condition`.",
+  "Значення за замовчуванням стоїть після `:-`, наприклад `${ІМ’Я:-значення}`.",
+  "`docker compose up -d` створює знову лише те, що змінилося.",
+]
+checks = [
+  ["Рояль каже, коли налаштований", "Сервісу `piano` потрібен `healthcheck` з інтервалом в одну секунду та 30 спробами, і він має бути `healthy`."],
+  ["Скрипка чекає, а потім грає", "`violin` потрібен `depends_on` з `condition: service_healthy`. Вона має працювати й грати в тональності `{{key}}`."],
+  ["Тональність змінюється зовні", "`KEY` береться з `.env`. Без цього файлу має діяти значення за замовчуванням `{{old}}`."],
+]

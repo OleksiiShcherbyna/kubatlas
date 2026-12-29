@@ -1,0 +1,205 @@
+id = "docker-guest-with-the-master-key"
+title = "A guest with the master key"
+topics = ["docker/security/hardening", "docker/security/users-and-capabilities", "docker/security/secrets", "docker/security/daemon"]
+level = "hard"
+minutes = 9
+needs = ["docker"]
+question = '''
+The container `{{app}}` only shows a web page, but it was let in like the landlord: as root, with all rights, with the socket of Docker in its hands, and with the password in its environment, where `docker inspect` shows it to everybody.
+
+`/opt/course/{{dir}}/start.sh` is how it was started. Make `{{app}}` anew, with the same image and the same command, but so:
+
+1. It runs as user and group `{{uid}}`.
+2. No capabilities at all, and no process may gain new rights (`no-new-privileges`). Not `--privileged`.
+3. Its file system is **read only**. Only `/tmp` can be written to, and it lives in memory.
+4. The socket of Docker does not get in.
+5. The password comes as the file `/run/secrets/password`, read only, from `/opt/course/{{dir}}/password`. It is no longer in the environment.
+6. The page goes on being reachable at `http://127.0.0.1:{{port}}`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+printf '%s\n' '{{word}}-and-honey' > /opt/course/{{dir}}/password
+cat > /opt/course/{{dir}}/start.sh <<'F'
+docker run -d --name {{app}} --init --privileged \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e PASSWORD={{word}}-and-honey \
+  -p 127.0.0.1:{{port}}:8080 \
+  busybox:1.37 sh -c 'echo welcome > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
+F
+chmod -R a+rwX /opt/course/{{dir}}
+sh /opt/course/{{dir}}/start.sh >/dev/null
+'''
+cleanup = '''
+docker rm -f {{app}}
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+docker rm -f {{app}}
+
+# Take everything away, then give back only what the program really needs: a place for its temporary files.
+docker run -d --name {{app}} --init \
+  --user {{uid}}:{{uid}} \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --read-only --tmpfs /tmp \
+  --mount type=bind,src="$PWD"/password,dst=/run/secrets/password,readonly \
+  -p 127.0.0.1:{{port}}:8080 \
+  busybox:1.37 sh -c 'echo welcome > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
+
+# Look at it from the inside and from the outside.
+sleep 1
+docker exec {{app}} id
+docker exec {{app}} sh -c 'echo x > /etc/x' || true
+curl -s http://127.0.0.1:{{port}}
+'''
+explanation = '''
+The worst of it was the **socket**. Whoever may speak to Docker can start a container that has the whole disk of the machine inside, and so is root there. `--privileged` is hardly better: all capabilities and all devices.
+
+The rest are locks one behind the other. Without root a hole in the program is worth much less. Without capabilities and with `no-new-privileges` not even a `setuid` file helps. On a read-only file system nothing can be left behind.
+
+Variables are a poor place for passwords: they stand in `docker inspect`, every child process inherits them, and they like to turn up in error reports. A file can be read by the one who needs it. Compose has `secrets:` for this, and it puts them in the same place, `/run/secrets`.
+
+**In everyday work:** a port below 1024 needs no root in a container of today's Docker. The user can also be fixed in the image with `USER`, then nobody can forget it.
+'''
+hints = [
+  "`docker run --help | grep -E 'cap|read-only|tmpfs|security|user'`",
+  "A program that wants to write to `/tmp` on a read-only file system needs `--tmpfs /tmp`.",
+  "Which of the options of `start.sh` are simply left out?",
+]
+
+[params]
+app = { choice = ["guestbook", "reception", "lobby"] }
+dir = { choice = ["master-key", "guest-room-keys", "key-rack"] }
+uid = { min = 1500, max = 9000 }
+word = { choice = ["milk", "ginger", "lemon"] }
+port = { choice = ["8484", "8585", "8686"] }
+
+[[check]]
+name = "The guest is no longer the landlord"
+points = 4
+why = "Look at `--user`, `--cap-drop ALL`, `--security-opt no-new-privileges`, and see that `--privileged` is gone."
+kind = "script"
+run = '''
+docker inspect {{app}} | python3 -c '
+import json, sys
+c = json.load(sys.stdin)[0]; h = c["HostConfig"]
+safe = any(o.startswith("no-new-privileges") and not o.endswith("false") for o in h["SecurityOpt"] or [])
+print(c["Config"]["User"], "privileged" if h["Privileged"] else "plain", *(h["CapDrop"] or []), *(h["CapAdd"] or []), "sealed" if safe else "open")' 2>/dev/null
+'''
+equals = "{{uid}}:{{uid}} plain ALL sealed"
+
+[[check]]
+name = "It cannot leave anything behind"
+points = 3
+why = "`--read-only` for the file system, `--tmpfs /tmp` for the temporary files, and no `docker.sock` among the mounts."
+kind = "script"
+run = '''
+docker inspect {{app}} 2>/dev/null | python3 -c '
+import json, sys
+c = json.load(sys.stdin)[0]
+print(c["HostConfig"]["ReadonlyRootfs"], "/tmp" in (c["HostConfig"]["Tmpfs"] or {}) or any(m["Type"] == "tmpfs" and m["Destination"] == "/tmp" for m in c["Mounts"]), any("docker.sock" in m.get("Source", "") for m in c["Mounts"]))' 2>/dev/null
+'''
+equals = "True True False"
+
+[[check]]
+name = "The password lies in a file"
+points = 2
+why = "It must be found at `/run/secrets/password`, not writable, and no longer in `docker inspect`."
+kind = "script"
+run = '''
+docker exec {{app}} cat /run/secrets/password 2>/dev/null
+docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/secrets/password"}}{{.RW}}{{end}}{{end}}' {{app}} 2>/dev/null
+docker inspect {{app}} 2>/dev/null | grep -c '{{word}}-and-honey'
+'''
+equals = "{{word}}-and-honey\nfalse\n0"
+
+[[check]]
+name = "The page is still there"
+points = 2
+why = "`curl http://127.0.0.1:{{port}}` has to answer. If not, `docker logs {{app}}` says what the program is missing."
+kind = "script"
+run = "curl -s -m 5 http://127.0.0.1:{{port}}; docker inspect -f '{{.State.Status}} {{.HostConfig.ReadonlyRootfs}}' {{app}} 2>/dev/null"
+equals = "welcome\nrunning true"
+
+[[doc]]
+label = "Docker Engine security"
+url = "https://docs.docker.com/engine/security/"
+
+[translation.ru]
+title = "Гость с ключом от всех дверей"
+question = '''
+Контейнер `{{app}}` всего лишь показывает страницу, но впустили его как хозяина дома: от root, со всеми правами, с сокетом Docker в руках и с паролем в окружении, где его любому покажет `docker inspect`.
+
+В `/opt/course/{{dir}}/start.sh` записано, как его запускали. Создайте `{{app}}` заново, с тем же образом и той же командой, но так:
+
+1. Он работает от пользователя и группы `{{uid}}`.
+2. Никаких capabilities, и ни один процесс не может получить новые права (`no-new-privileges`). Без `--privileged`.
+3. Файловая система **только для чтения**. Писать можно лишь в `/tmp`, и он живёт в памяти.
+4. Сокет Docker внутрь не попадает.
+5. Пароль приходит файлом `/run/secrets/password`, только для чтения, из `/opt/course/{{dir}}/password`. В окружении его больше нет.
+6. Страница по-прежнему доступна по адресу `http://127.0.0.1:{{port}}`.
+'''
+notes = [
+  "Заберите всё, а потом верните только то, что программе действительно нужно: место для временных файлов.",
+  "Посмотрите изнутри и снаружи.",
+]
+explanation = '''
+Хуже всего был **сокет**. Кто может говорить с Docker, тот запустит контейнер со всем диском машины внутри и станет там root. `--privileged` немногим лучше: это все capabilities и все устройства.
+
+Остальное это замки один за другим. Без root дыра в программе стоит гораздо меньше. Без capabilities и с `no-new-privileges` не поможет даже файл с `setuid`. А в файловой системе только для чтения ничего не оставить на память.
+
+Переменные плохое место для паролей: они видны в `docker inspect`, их наследует каждый дочерний процесс, и они любят всплывать в отчётах об ошибках. Файл читает тот, кому он нужен. В Compose для этого есть `secrets:`, и он кладёт их туда же, в `/run/secrets`.
+
+**В работе:** порту ниже 1024 в контейнере современного Docker root не нужен. Пользователя можно закрепить и в образе через `USER`, тогда про него никто не забудет.
+'''
+hints = [
+  "`docker run --help | grep -E 'cap|read-only|tmpfs|security|user'`",
+  "Программе, которая пишет в `/tmp`, при файловой системе только для чтения нужен `--tmpfs /tmp`.",
+  "Какие параметры из `start.sh` можно просто убрать?",
+]
+checks = [
+  ["Гость больше не хозяин", "Проверьте `--user`, `--cap-drop ALL`, `--security-opt no-new-privileges` и то, что `--privileged` исчез."],
+  ["Он ничего не может оставить после себя", "`--read-only` для файловой системы, `--tmpfs /tmp` для временных файлов, и никакого `docker.sock` среди подключений."],
+  ["Пароль лежит в файле", "Он должен быть в `/run/secrets/password`, без права записи, и больше не должен появляться в `docker inspect`."],
+  ["Страница на месте", "`curl http://127.0.0.1:{{port}}` должен отвечать. Если нет, `docker logs {{app}}` скажет, чего программе не хватает."],
+]
+
+[translation.uk]
+title = "Гість із ключем від усіх дверей"
+question = '''
+Контейнер `{{app}}` лише показує сторінку, але впустили його як господаря дому: від root, з усіма правами, із сокетом Docker у руках і з паролем в оточенні, де його будь-кому покаже `docker inspect`.
+
+У `/opt/course/{{dir}}/start.sh` записано, як його запускали. Створіть `{{app}}` знову, з тим самим образом і тією самою командою, але так:
+
+1. Він працює від користувача та групи `{{uid}}`.
+2. Жодних capabilities, і жоден процес не може отримати нові права (`no-new-privileges`). Без `--privileged`.
+3. Файлова система **лише для читання**. Писати можна тільки в `/tmp`, і він живе в пам’яті.
+4. Сокет Docker усередину не потрапляє.
+5. Пароль приходить файлом `/run/secrets/password`, лише для читання, з `/opt/course/{{dir}}/password`. В оточенні його більше немає.
+6. Сторінка, як і раніше, доступна за адресою `http://127.0.0.1:{{port}}`.
+'''
+notes = [
+  "Заберіть усе, а потім поверніть лише те, що програмі справді потрібно: місце для тимчасових файлів.",
+  "Погляньте зсередини та зовні.",
+]
+explanation = '''
+Найгіршим був **сокет**. Хто може говорити з Docker, той запустить контейнер з усім диском машини всередині й стане там root. `--privileged` не набагато кращий: це всі capabilities і всі пристрої.
+
+Решта це замки один за одним. Без root діра в програмі варта значно менше. Без capabilities і з `no-new-privileges` не допоможе навіть файл із `setuid`. А у файловій системі лише для читання нічого не лишити на згадку.
+
+Змінні погане місце для паролів: їх видно в `docker inspect`, їх успадковує кожен дочірній процес, і вони люблять спливати у звітах про помилки. Файл читає той, кому він потрібен. У Compose для цього є `secrets:`, і він кладе їх туди ж, у `/run/secrets`.
+
+**У роботі:** порту нижче 1024 у контейнері сучасного Docker root не потрібен. Користувача можна закріпити і в образі через `USER`, тоді про нього ніхто не забуде.
+'''
+hints = [
+  "`docker run --help | grep -E 'cap|read-only|tmpfs|security|user'`",
+  "Програмі, яка пише в `/tmp`, за файлової системи лише для читання потрібен `--tmpfs /tmp`.",
+  "Які параметри зі `start.sh` можна просто прибрати?",
+]
+checks = [
+  ["Гість більше не господар", "Перевірте `--user`, `--cap-drop ALL`, `--security-opt no-new-privileges` і те, що `--privileged` зник."],
+  ["Він нічого не може лишити після себе", "`--read-only` для файлової системи, `--tmpfs /tmp` для тимчасових файлів, і жодного `docker.sock` серед підключень."],
+  ["Пароль лежить у файлі", "Він має бути в `/run/secrets/password`, без права запису, і більше не має з’являтися в `docker inspect`."],
+  ["Сторінка на місці", "`curl http://127.0.0.1:{{port}}` має відповідати. Якщо ні, `docker logs {{app}}` скаже, чого програмі бракує."],
+]

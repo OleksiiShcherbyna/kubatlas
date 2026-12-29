@@ -218,10 +218,9 @@ impl App {
     pub fn question<'a>(&'a self, work: &'a Work) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let mut content = column![self.prose(&work.reading.question)].spacing(WIDE);
-        if !work.task.needs.is_empty() {
-            let names = work.task.needs.join(", ");
+        if !work.task.needs.is_empty() && work.stage == Stage::Fresh {
             content = content.push(
-                container(text(format!("{} {names}", w.needs)).size(BODY))
+                container(text(w.needs_docker).size(BODY))
                     .padding(ROOM)
                     .width(Fill)
                     .style(theme::field(c.signs[1].wash, theme::RADIUS)),
@@ -461,7 +460,7 @@ impl App {
             return self.question_actions(work);
         }
         let running = self.lab_state == LabState::Running;
-        let on = !self.busy && work.task.needs.is_empty();
+        let on = !self.busy;
         let again = || {
             let start = (on && running).then_some(Message::Start);
             press_with(c, Look::Plain, Icon::Again, w.restart, start)
@@ -550,7 +549,7 @@ impl App {
             Stage::Working | Stage::Checking => return None,
             Stage::Preparing => column![strong(w.preparing, theme::HEAD), working(c)],
             Stage::Fresh => {
-                let on = !self.busy && work.task.needs.is_empty();
+                let on = !self.busy;
                 column![
                     loud(w.not_ready, theme::TITLE),
                     text(w.not_ready_why).size(BODY).color(c.soft),
