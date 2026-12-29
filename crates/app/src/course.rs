@@ -58,7 +58,7 @@ impl App {
         let share = |d: &'a Domain| {
             let tasks = self.tasks_of(exam, d);
             let done = tasks.iter().filter(|t| self.sits(t)).count();
-            (!tasks.is_empty()).then(|| (d, done as f32 / tasks.len() as f32))
+            (!tasks.is_empty()).then_some((d, done as f32 / tasks.len() as f32))
         };
         exam.domains.iter().filter_map(share).collect()
     }
