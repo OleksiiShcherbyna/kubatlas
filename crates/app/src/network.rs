@@ -63,6 +63,8 @@ struct Way {
     far: Vec<f32>,
     /// Where on it the stations are.
     stops: Vec<f32>,
+    /// How large a station may be so that it does not touch the next one.
+    room: f32,
 }
 
 impl Way {
@@ -130,6 +132,7 @@ impl Way {
             points,
             far,
             stops: Vec::new(),
+            room: 1.0,
         }
     }
 }
@@ -199,6 +202,7 @@ fn ways(name: &str, counts: &[usize], size: Size) -> Vec<Way> {
         // The stations stand on the level parts, equally far from each other.
         let room: f32 = level[i].iter().map(|[a, b]| (b - a).max(0.0)).sum();
         let step = room / counts[i].max(1) as f32;
+        way.room = (step / 16.0).clamp(0.4, 1.0);
         for nth in 0..counts[i] {
             let mut rest = step * (nth as f32 + 0.5);
             let mut x = right;
@@ -223,6 +227,9 @@ fn ways(name: &str, counts: &[usize], size: Size) -> Vec<Way> {
         }
         all.push(way);
     }
+    // One size for the whole map.
+    let least = all.iter().map(|way| way.room).fold(1.0, f32::min);
+    all.iter_mut().for_each(|way| way.room = least);
     all
 }
 
@@ -346,7 +353,7 @@ impl<Message> Network<Message> {
                 if *far > seen {
                     break;
                 }
-                self.station(frame, way.at(*far), tone, stop.done, 0.0);
+                self.station(frame, way.at(*far), tone, stop.done, way.room, 0.0);
             }
             let head = way.at(0.0);
             frame.fill(&Path::circle(head, SIGN), tone);
@@ -357,14 +364,27 @@ impl<Message> Network<Message> {
         }
     }
 
-    fn station(&self, frame: &mut Frame, at: Point, tone: Color, done: bool, grown: f32) {
+    fn station(
+        &self,
+        frame: &mut Frame,
+        at: Point,
+        tone: Color,
+        done: bool,
+        room: f32,
+        grown: f32,
+    ) {
+        // The one that is pointed at shows itself in full.
+        let room = room + (1.0 - room) * grown;
         if done {
-            frame.fill(&Path::circle(at, 6.5 + 2.5 * grown), tone);
-            frame.fill(&Path::circle(at, 2.6 + 1.2 * grown), self.ground);
+            frame.fill(
+                &Path::circle(at, (6.5 + 2.5 * grown) * room.max(0.65)),
+                tone,
+            );
+            frame.fill(&Path::circle(at, (2.6 + 1.2 * grown) * room), self.ground);
         } else {
-            let ring = Path::circle(at, 4.5 + 2.5 * grown);
+            let ring = Path::circle(at, (4.5 + 2.5 * grown) * room);
             frame.fill(&ring, self.ground);
-            frame.stroke(&ring, line(tone, 2.0));
+            frame.stroke(&ring, line(tone, 1.2 + 0.8 * room));
         }
     }
 
@@ -537,7 +557,7 @@ impl<Message: Clone> canvas::Program<Message> for Network<Message> {
                 {
                     let at = way.at(*far);
                     if self.next != Some((i, nth)) {
-                        self.station(&mut frame, at, track.color, stop.done, swell);
+                        self.station(&mut frame, at, track.color, stop.done, way.room, swell);
                     }
                     self.label(&mut frame, &stop.name, at, swell);
                 }

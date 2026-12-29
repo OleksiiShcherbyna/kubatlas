@@ -196,7 +196,7 @@ impl App {
     pub fn standing_cards<'a>(&'a self, exam: &'a Exam, slim: bool) -> Option<View<'a>> {
         let ready = self.ready_card(exam, slim)?;
         // There is no day to plan for where nobody holds an exam.
-        let plan = (!exam.own).then(|| self.plan_card(exam));
+        let plan = (!exam.own).then(|| self.plan_card(exam, slim));
         let cards = row![ready].push(plan).spacing(GAP);
         Some(cards.into())
     }
@@ -212,7 +212,7 @@ impl App {
         // One line, whatever the topic is called: its full name stands in the list.
         let words = one_line(words, c.soft);
         let title = strong(title, BODY).wrapping(iced::widget::text::Wrapping::None);
-        let words = column![title, words].width(Fill);
+        let words = column![title, words].width(Fill).clip(true);
         let line = row![]
             .push(sign)
             .push(words)
@@ -253,7 +253,7 @@ impl App {
         ))
     }
 
-    fn plan_card<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+    fn plan_card<'a>(&'a self, exam: &'a Exam, slim: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let button = round(
             c,
@@ -292,7 +292,9 @@ impl App {
                 (title(days), w.time_for_exam.into(), row![go])
             }
         };
-        self.standing_card(Some(sign), title, said, tools)
+        // Without a day the button opens the calendar already.
+        let known = !matches!(self.plan(exam), Plan::Open);
+        self.standing_card((known || !slim).then_some(sign), title, said, tools)
     }
 
     /// Says over the list what is shown there.
