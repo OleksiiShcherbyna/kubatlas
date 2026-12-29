@@ -87,109 +87,144 @@ pub struct Colors {
     pub code: Code,
 }
 
-/// Ink on white, as on the signs of a station, and the colours belong to the lines.
+/// Quiet pastel tones on a warm slate: nothing shouts, and what is to be read is light.
 pub const DARK: Colors = Colors {
-    ground: hex(0x17181a),
-    side: hex(0x1e2023),
-    raised: hex(0x2b2e32),
-    hover: hex(0x232529),
-    line: hex(0x34373c),
-    mark: hex(0x7e848c),
-    text: hex(0xf5f5f3),
-    soft: hex(0xc3c7cc),
-    faint: hex(0xaeb3b9),
-    shadow: veil(0x000000, 0.55),
-    on_accent: hex(0x121314),
-    hue: hue(0x1d3350, 0xf5f5f3, 0x5aa2ff, 0x9cc8ff),
-    accent: hex(0x9cc8ff),
-    good: hex(0x7edc9f),
-    warn: hex(0xf7c65c),
-    bad: hex(0xffa79b),
+    ground: hex(0x23262b),
+    side: hex(0x2a2d33),
+    raised: hex(0x353941),
+    hover: hex(0x2f333a),
+    line: hex(0x40454e),
+    mark: hex(0x8d949e),
+    text: hex(0xf0eee9),
+    soft: hex(0xcbcac6),
+    faint: hex(0xb7b8b7),
+    shadow: veil(0x101216, 0.5),
+    on_accent: hex(0x22303e),
+    hue: hue(0x344456, 0xa9c8e4, 0x8fb4d6, 0xb4d1ea),
+    accent: hex(0xb4d1ea),
+    good: hex(0xa9d8b8),
+    warn: hex(0xecd09a),
+    bad: hex(0xf2b8ae),
     signs: [
-        hue(0x1b3826, 0x5fcb86, 0x48bd74, 0x7edc9f),
-        hue(0x3a2f16, 0xf0b93f, 0xe2a92e, 0xf7c65c),
-        hue(0x47262a, 0xff8f82, 0xf4705f, 0xffa79b),
+        hue(0x33463d, 0xa3d2b2, 0x86bf9a, 0xa9d8b8),
+        hue(0x4a4334, 0xe8c98d, 0xd8b36c, 0xecd09a),
+        hue(0x503c3c, 0xefb0a6, 0xdf9489, 0xf2b8ae),
     ],
     lines: [
-        hex(0x4b97ff),
-        hex(0xff8040),
-        hex(0x2fc07a),
-        hex(0xf26bb5),
-        hex(0xf5c02c),
-        hex(0xa48bff),
-        hex(0x2cc3d3),
+        hex(0x8fb7dd),
+        hex(0xeaa883),
+        hex(0x8dc9a4),
+        hex(0xe3a4c3),
+        hex(0xe3c47c),
+        hex(0xb9a8e0),
+        hex(0x86c8cd),
     ],
-    on_line: hex(0x121314),
+    on_line: hex(0x23262b),
     code: Code {
-        back: hex(0x101113),
-        plain: hex(0xe8e9ea),
-        command: hex(0x8fc4ff),
-        word: hex(0xd2b4ff),
-        flag: hex(0xf7c65c),
-        text: hex(0x93dfae),
-        value: hex(0xffa593),
-        note: hex(0x9da3aa),
-        sign: hex(0xa7adb3),
+        back: hex(0x1d2024),
+        plain: hex(0xe6e4df),
+        command: hex(0xa9c8e4),
+        word: hex(0xccbdea),
+        flag: hex(0xe8c98d),
+        text: hex(0xa9d8b8),
+        value: hex(0xf0b4a4),
+        note: hex(0xa0a5ab),
+        sign: hex(0xaeb1b4),
     },
 };
 
+/// The same tones by day, on paper that is a little warm.
 pub const LIGHT: Colors = Colors {
-    ground: hex(0xffffff),
-    side: hex(0xf4f4f1),
-    raised: hex(0xe8e8e4),
-    hover: hex(0xf3f3f0),
-    line: hex(0xdcdcd7),
-    mark: hex(0x868880),
-    text: hex(0x121314),
-    soft: hex(0x46494d),
-    faint: hex(0x54575b),
-    shadow: veil(0x121314, 0.22),
-    on_accent: hex(0xffffff),
-    hue: hue(0xe1edfd, 0x121314, 0x1464d2, 0x0c4ca6),
-    accent: hex(0x0c4ca6),
-    good: hex(0x11623a),
-    warn: hex(0x744800),
-    bad: hex(0xa52318),
+    ground: hex(0xfcfaf6),
+    side: hex(0xf5f1ea),
+    raised: hex(0xebe6dc),
+    hover: hex(0xf4f0e8),
+    line: hex(0xe0dacf),
+    mark: hex(0x8f8c84),
+    text: hex(0x2c3036),
+    soft: hex(0x4b5057),
+    faint: hex(0x575b60),
+    shadow: veil(0x4a4436, 0.2),
+    on_accent: hex(0x21344a),
+    hue: hue(0xe1ebf4, 0xb7d1e8, 0x6c95be, 0x2f5a85),
+    accent: hex(0x2f5a85),
+    good: hex(0x2f6347),
+    warn: hex(0x745019),
+    bad: hex(0x984338),
     signs: [
-        hue(0xdcf2e4, 0x14733f, 0x189150, 0x11623a),
-        hue(0xfcefc9, 0x875500, 0xc08300, 0x744800),
-        hue(0xfbe3df, 0xc02b1d, 0xd93a2b, 0xa52318),
+        hue(0xe0efe4, 0xb5dcc2, 0x5e9e7b, 0x2f6347),
+        hue(0xf8ecd2, 0xf0d6a0, 0xb8893c, 0x745019),
+        hue(0xf8e4df, 0xf1c3ba, 0xcb7a6d, 0x984338),
     ],
     lines: [
-        hex(0x1464d2),
-        hex(0xe4570f),
-        hex(0x0b8a4b),
-        hex(0xc92a82),
-        hex(0xc08300),
-        hex(0x6a48cf),
-        hex(0x078a99),
+        hex(0x6b94bc),
+        hex(0xc87d54),
+        hex(0x5d9c7a),
+        hex(0xc278a0),
+        hex(0xb38939),
+        hex(0x9280c4),
+        hex(0x4e9ba2),
     ],
-    on_line: hex(0xffffff),
+    on_line: hex(0x23262b),
     code: Code {
-        back: hex(0xf4f4f1),
-        plain: hex(0x1d1f21),
-        command: hex(0x0c4ca6),
-        word: hex(0x7030a4),
-        flag: hex(0x8a4600),
-        text: hex(0x11623a),
-        value: hex(0xa82c3a),
-        note: hex(0x5b5f64),
-        sign: hex(0x585c61),
+        back: hex(0xf5f1ea),
+        plain: hex(0x2c3036),
+        command: hex(0x2f5a85),
+        word: hex(0x67508f),
+        flag: hex(0x7d5018),
+        text: hex(0x2f6347),
+        value: hex(0x984338),
+        note: hex(0x5f6266),
+        sign: hex(0x5c6065),
     },
 };
 
-/// The sign over all pages. It is black by day too, as the signs of a station are.
-pub const SIGN: Colors = Colors {
-    ground: hex(0x0c0d0e),
-    side: hex(0x0c0d0e),
-    raised: hex(0x292b2e),
-    hover: hex(0x212326),
+/// The sign over all pages: a tone deeper than the page, so that it stays a sign.
+const SIGN_DARK: Colors = Colors {
+    ground: hex(0x1d2024),
+    side: hex(0x1d2024),
+    raised: hex(0x353941),
+    hover: hex(0x2b2f35),
     // What is open here is grey: the colours belong to the lines.
-    hue: hue(0x292b2e, 0xf5f5f3, 0x7e848c, 0x9cc8ff),
+    hue: hue(0x353941, 0xa9c8e4, 0x8d949e, 0xb4d1ea),
     ..DARK
 };
 
+const SIGN_LIGHT: Colors = Colors {
+    ground: hex(0xefeae0),
+    side: hex(0xefeae0),
+    raised: hex(0xdfd8ca),
+    hover: hex(0xe8e2d6),
+    line: hex(0xd8d1c3),
+    soft: hex(0x43484f),
+    faint: hex(0x474b50),
+    hue: hue(0xdfd8ca, 0xb7d1e8, 0x857f73, 0x2a5077),
+    accent: hex(0x2a5077),
+    signs: [
+        hue(0xd9ead9, 0xb5dcc2, 0x4f8f6c, 0x29583e),
+        hue(0xf4e5c4, 0xf0d6a0, 0xa67a30, 0x654413),
+        hue(0xf5dbd4, 0xf1c3ba, 0xbf6b5e, 0x863a30),
+    ],
+    ..LIGHT
+};
+
 impl Colors {
+    /// The colours of the sign over a page of these, also halfway between day and night.
+    pub fn sign(&self) -> Self {
+        SIGN_DARK.toward(SIGN_LIGHT, self.day())
+    }
+
+    /// How much it is day, from 0 to 1.
+    fn day(&self) -> f32 {
+        let way = LIGHT.ground.r - DARK.ground.r;
+        ((self.ground.r - DARK.ground.r) / way).clamp(0.0, 1.0)
+    }
+
+    /// The colour of a topic for whole areas: by day a line has to be strong, an area does not.
+    pub fn area(&self, nth: usize) -> Color {
+        mix(self.track(nth), self.ground, 0.42 * self.day())
+    }
+
     /// The colour of a topic, by its place in the exam.
     pub fn track(&self, nth: usize) -> Color {
         self.lines[nth % self.lines.len()]
@@ -237,8 +272,8 @@ pub const ROOM: f32 = 16.0;
 pub const WIDE: f32 = 24.0;
 
 /// The ground of the terminal, dark on light pages too, and what is selected in it.
-pub const TERMINAL: Color = hex(0x101113);
-pub const SELECTED: Color = hex(0x2f4562);
+pub const TERMINAL: Color = hex(0x25292f);
+pub const SELECTED: Color = hex(0x40566e);
 
 pub const fn colors(dark: bool) -> Colors {
     if dark { DARK } else { LIGHT }
@@ -542,7 +577,7 @@ mod tests {
 
     #[test]
     fn every_text_can_be_read() {
-        for c in [DARK, LIGHT, SIGN] {
+        for c in [DARK, LIGHT, SIGN_DARK, SIGN_LIGHT] {
             let words = [c.text, c.soft, c.faint, c.accent];
             let grounds = [c.ground, c.side, c.raised, c.hover];
             let all = c.signs.into_iter().chain([c.hue]);
@@ -563,6 +598,9 @@ mod tests {
                 assert!(contrast(line, c.ground) >= 3.0, "{line:?}");
                 // Large and bold, on a sign.
                 assert!(contrast(c.on_line, line) >= 3.0, "{line:?}");
+            }
+            for nth in 0..c.lines.len() {
+                assert!(contrast(c.on_line, c.area(nth)) >= 4.5, "{nth}");
             }
         }
         assert!(contrast(DARK.text, TERMINAL) >= 9.0);

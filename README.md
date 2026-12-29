@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/Pitchfork-us/kubatlas/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/Pitchfork-us/kubatlas/ci.yml?branch=main&style=flat-square&label=build"></a>
   <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-1b5a7c?style=flat-square&logo=kubernetes&logoColor=white">
-  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20browser%20inside-b51767?style=flat-square&logo=rust&logoColor=white">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20Electron-b51767?style=flat-square&logo=rust&logoColor=white">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-237245?style=flat-square"></a>
 </p>
 
@@ -26,9 +26,6 @@
 </p>
 
 ## Install
-
-> [!NOTE]
-> The first release is on its way. Until it is out these lines have nothing to fetch, so [build it yourself](#build-it-yourself): two commands.
 
 One line. No account and no administrator. The same line brings Kubatlas up to date.
 

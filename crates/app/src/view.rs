@@ -15,7 +15,7 @@ use crate::logo::Logo;
 use crate::network::{Network, Picks, Stop, Track};
 use crate::smooth::{self, Mark, Ring, arrive, choice, rise};
 use crate::theme::{
-    self, BODY, CARD, Colors, GAP, Hue, LARGE, Look, NEAR, ROOM, SIGN, SMALL, TIGHT, Toward, WIDE,
+    self, BODY, CARD, Colors, GAP, Hue, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, Toward, WIDE,
 };
 
 /// The sign at the top: where one is, where one can go, and what the window is moved by. The
@@ -255,7 +255,7 @@ pub fn bullet<'a>(c: Colors, nth: usize, size: f32) -> View<'a> {
         .color(c.on_line);
     container(number)
         .center(size)
-        .style(theme::field(c.track(nth), size / 2.0))
+        .style(theme::field(c.area(nth), size / 2.0))
         .into()
 }
 
@@ -685,7 +685,7 @@ impl App {
 
     /// The sign over the pages: what is learned, the pages, and at the right how it stands.
     fn sign(&self, wide: f32) -> View<'_> {
-        let (c, w) = (SIGN, self.words());
+        let (c, w) = (self.colors().sign(), self.words());
         let slim = wide < 900.0;
         let logo = canvas(Logo { tile: false }).width(26).height(26);
         let name = (wide >= 1240.0).then(|| loud("Kubatlas", theme::LARGE).color(c.text));
@@ -854,7 +854,7 @@ impl App {
 
     /// The button with the language of the window.
     fn tongue(&self) -> View<'_> {
-        let (c, w) = (SIGN, self.words());
+        let (c, w) = (self.colors().sign(), self.words());
         let look = if self.languages {
             Look::Picked
         } else {
@@ -877,13 +877,18 @@ impl App {
         } else {
             (Icon::Moon, w.night)
         };
-        let button = round(SIGN, Look::Quiet, sky, Some(Message::Theme(!self.dark)));
+        let button = round(
+            self.colors().sign(),
+            Look::Quiet,
+            sky,
+            Some(Message::Theme(!self.dark)),
+        );
         explained(self.colors(), button, name, tooltip::Position::Bottom)
     }
 
     /// The sign during an exam.
     fn bar(&self) -> View<'_> {
-        let c = SIGN;
+        let c = self.colors().sign();
         let sitting = self.sitting.as_ref();
         let exam = sitting.and_then(|s| self.curriculum.exam(&s.exam));
         let short = exam.map_or("", |e| e.short.as_str());
@@ -952,7 +957,7 @@ impl App {
     }
 
     fn lab_chip(&self, named: bool) -> View<'_> {
-        let (c, w) = (SIGN, self.words());
+        let (c, w) = (self.colors().sign(), self.words());
         let (tone, state) = self.lab_words();
         let moving = matches!(
             self.lab_state,
@@ -1167,7 +1172,7 @@ const FAR_IN: f32 = 28.0;
 
 /// What lies between the window and a card that asks something.
 fn veil<'a>(down: bool) -> View<'a> {
-    let tone = Color::from_rgba8(12, 13, 14, 0.6);
+    let tone = Color::from_rgba8(38, 42, 48, 0.55);
     canvas(crate::smooth::Veil { down, tone })
         .width(Fill)
         .height(Fill)

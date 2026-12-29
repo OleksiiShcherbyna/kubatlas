@@ -546,6 +546,8 @@ pub enum Message {
     FilmLarge(bool),
     /// It goes on in the browser.
     FilmOutside,
+    /// It is written down how far it is.
+    FilmKeep,
     /// The window is to follow the pointer.
     Drag,
     /// The line between the words and the terminal is taken, or let go.
@@ -1027,6 +1029,9 @@ impl App {
         if matches!(self.lab_state, LabState::Busy(_)) || working || self.drilling() {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
+        if self.film.is_some() {
+            all.push(iced::time::every(Duration::from_secs(20)).map(|_| Message::FilmKeep));
+        }
         if self.installing {
             all.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::LabPoll));
         }
@@ -1302,7 +1307,8 @@ impl App {
             Message::Film(_)
             | Message::Filmed(_)
             | Message::FilmLarge(_)
-            | Message::FilmOutside => return self.update_film(message),
+            | Message::FilmOutside
+            | Message::FilmKeep => return self.update_film(message),
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);

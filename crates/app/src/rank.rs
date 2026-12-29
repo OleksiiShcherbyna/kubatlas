@@ -296,11 +296,12 @@ impl Badge {
         if self.standing != Standing::Ahead {
             // Between the ring and the enamel a little of the ground is seen.
             let plate = size / 2.0 - thick * 2.1;
-            frame.fill(&closed(&self.ladder.outline(plate)), tone);
+            let area = c.area(self.rank).scale_alpha(seen);
+            frame.fill(&closed(&self.ladder.outline(plate)), area);
             if size >= 40.0 {
                 // A fine line near the edge, as it is pressed into metal.
                 let edge = self.ladder.outline(plate - (size * 0.035).max(2.0));
-                let faint: Color = mix(c.track(self.rank), c.on_line, 0.35);
+                let faint: Color = mix(c.area(self.rank), c.on_line, 0.35);
                 frame.stroke(
                     &closed(&edge),
                     around(faint.scale_alpha(seen), (size * 0.012).max(0.8)),

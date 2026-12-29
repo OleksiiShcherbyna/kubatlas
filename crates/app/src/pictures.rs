@@ -260,6 +260,15 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.page = Page::Videos;
         page(&mut app, &name("videos"));
         sizes(&mut app, &name("videos"));
+        let lesson = app.curriculum.videos_of("docker", app.language).next();
+        let lesson = lesson.expect("a lesson").clone();
+        app.film = Some((lesson.clone(), true));
+        page(&mut app, &name("film"));
+        sizes(&mut app, &name("film"));
+        app.film = Some((lesson, false));
+        page(&mut app, &name("film-small"));
+        sizes(&mut app, &name("film-small"));
+        app.film = None;
         app.page = Page::ExamIntro;
         drop(app.update(Message::ExamFor("cks".into())));
         sizes(&mut app, &name("exam"));

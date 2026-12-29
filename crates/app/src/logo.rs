@@ -19,7 +19,7 @@ fn shade(v: u32) -> Color {
 impl Logo {
     fn draw_in(self, frame: &mut Frame, side: f32) {
         let middle = Point::new(side / 2.0, side / 2.0);
-        let ink = shade(0x0c0d0e);
+        let ink = shade(0x23262b);
         if self.tile {
             // The margin macOS leaves around its icons.
             let m = side * 0.098;
@@ -38,7 +38,7 @@ impl Logo {
             middle + Vector::new(a.cos() * r, a.sin() * r)
         };
         // Each line comes along two edges of the cube and then in to the middle.
-        for (first, tone) in [(0, 0x4b97ff), (2, 0xffc62e), (4, 0xff5a36)] {
+        for (first, tone) in [(0, 0x8fb7dd), (2, 0xe3c47c), (4, 0xea9f85)] {
             let way = Path::new(|p| {
                 p.move_to(corner(first));
                 p.line_to(corner(first + 1));

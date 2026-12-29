@@ -193,6 +193,7 @@ impl App {
                     return self.update(Message::Link(url));
                 }
             }
+            Message::FilmKeep => self.keep_place(),
             Message::FilmLarge(large) => {
                 if let Some(film) = &mut self.film {
                     film.1 = large;

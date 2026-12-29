@@ -115,7 +115,7 @@ impl App {
             let piece = container(space())
                 .height(Fill)
                 .width(Length::FillPortion(domain.weight as u16))
-                .style(theme::plain(c.track(i)));
+                .style(theme::plain(c.area(i)));
             bar = bar.push(piece);
             names = names.push(
                 row![

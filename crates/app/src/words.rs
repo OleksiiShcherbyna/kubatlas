@@ -22,7 +22,7 @@ words! {
     new_rank: "New rank", "Нове звання", "Новое звание";
     to_next_rank: "To the next rank:", "До нового звання:", "До нового звания:";
     videos: "Videos", "Відео", "Видео";
-    videos_why: "Free lessons on YouTube, picked by hand. They open in the browser. Watch a part, then try the same here with your own hands.", "Безкоштовні уроки на YouTube, відібрані вручну. Відкриваються в браузері. Подивіться частину, а потім спробуйте те саме тут власноруч.", "Бесплатные уроки на YouTube, отобранные вручную. Открываются в браузере. Посмотрите часть, а потом попробуйте то же самое здесь своими руками.";
+    videos_why: "Free lessons on YouTube, picked by hand. They play right here, large or in a corner beside your task. Watch a part, then try the same here with your own hands.", "Безкоштовні уроки на YouTube, відібрані вручну. Ідуть просто тут: великі або в кутку, поруч із завданням. Подивіться частину, а потім спробуйте те саме тут власноруч.", "Бесплатные уроки на YouTube, отобранные вручную. Идут прямо здесь: крупно или в углу, рядом с заданием. Посмотрите часть, а потом попробуйте то же самое здесь своими руками.";
     hands_on: "Practice", "Практика", "Практика";
     questions: "Questions", "Питання", "Вопросы";
     weak_short: "Weakest topic: no.", "Слабка тема: №", "Слабая тема: №";

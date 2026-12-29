@@ -14,7 +14,7 @@ use crate::app::{App, Message, Page};
 use crate::network::line;
 use crate::rank::{Badge, Ladder, RUNGS, Standing, ladder, path};
 use crate::smooth::{self, Glide, frame, meter};
-use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SIGN, SMALL, TIGHT, field};
+use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SMALL, TIGHT, field};
 use crate::view::{View, explained, loud, press, small, strong, text};
 use crate::words;
 
@@ -462,7 +462,7 @@ impl App {
 
     /// The rank in the sign over the pages: a press shows the journal.
     pub fn rank_chip(&self, named: bool) -> View<'_> {
-        let c = SIGN;
+        let c = self.colors().sign();
         let (here, _, _) = self.rank_line();
         let badge = self.badge(c, false);
         let miles = self.miles();
@@ -691,7 +691,7 @@ impl<Message> canvas::Program<Message> for Ticket {
         ));
         let ticket = ticket(w, h);
         let ink = if self.given {
-            frame.fill(&ticket, self.c.track(nth).scale_alpha(down));
+            frame.fill(&ticket, self.c.area(nth).scale_alpha(down));
             self.c.on_line.scale_alpha(down)
         } else {
             frame.stroke(&ticket, line(self.c.mark.scale_alpha(0.7), 1.2));

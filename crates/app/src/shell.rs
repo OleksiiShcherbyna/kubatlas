@@ -35,6 +35,12 @@ pub enum Message {
     Paste(Option<String>),
 }
 
+/// What programs in the terminal colour, in the tones of the window: normal, then bright.
+const ANSI: [u32; 16] = [
+    0x2f333a, 0xe39a8f, 0x9ccbab, 0xe0c084, 0x93b6d8, 0xb9a8e0, 0x8ac5ca, 0xcbcac6, 0x8d949e,
+    0xf2b8ae, 0xb4dfc2, 0xf0d6a0, 0xb4d1ea, 0xcfc2ee, 0xa9dade, 0xf7f5f0,
+];
+
 const FONT: Font = crate::MONO;
 
 fn rgb(c: iced::Color) -> Rgb {
@@ -49,7 +55,7 @@ fn palette() -> Palette {
         background: rgb(crate::theme::TERMINAL),
         cursor: rgb(c.accent),
         min_contrast: 3.0,
-        ..Palette::default()
+        ansi: ANSI.map(Rgb::hex),
     }
 }
 

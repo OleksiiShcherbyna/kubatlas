@@ -132,7 +132,7 @@ impl App {
         let chart = canvas(Columns {
             all: records[first..]
                 .iter()
-                .map(|r| (r.percent as f32, tone(r.passed).bar))
+                .map(|r| (r.percent as f32, tone(r.passed).fill))
                 .collect(),
             mark: mark as f32,
             line: c.mark,

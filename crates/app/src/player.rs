@@ -383,6 +383,7 @@ pub mod screen {
 #[cfg(not(target_os = "linux"))]
 pub mod screen {
     use std::cell::{Cell, RefCell};
+    use std::mem::ManuallyDrop;
 
     use iced::Rectangle;
     use wry::dpi::{LogicalPosition, LogicalSize};
@@ -404,9 +405,13 @@ pub mod screen {
         window.ipc.postMessage(all.map((n) => Math.max(0, Math.floor(n || 0))).join(' '));
     }, 2000)";
 
-    // Views belong to the thread of the window, and so do these.
+    /// So far to the left it is out of every window. A view that is hidden would stop the film.
+    const AWAY: f32 = 20_000.0;
+
+    // Views belong to the thread of the window, and so do these. A view that is still there when
+    // the thread ends goes with the program: it cannot be taken down any more by then.
     thread_local! {
-        static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
+        static VIEW: RefCell<Option<ManuallyDrop<WebView>>> = const { RefCell::new(None) };
         static LAST: Cell<Option<(Rectangle, bool)>> = const { Cell::new(None) };
         static REACHED: Cell<Option<super::Reached>> = const { Cell::new(None) };
     }
@@ -460,7 +465,7 @@ pub mod screen {
             .with_download_started_handler(|_, _| false)
             .build_as_child(&window)
             .map_err(|e| e.to_string())?;
-        VIEW.set(Some(view));
+        VIEW.set(Some(ManuallyDrop::new(view)));
         Ok(())
     }
 
@@ -473,14 +478,13 @@ pub mod screen {
                 return;
             }
             LAST.set(Some((at, seen)));
-            if before.is_none_or(|(old, _)| old != at) {
-                drop(view.set_bounds(area(at)));
+            let shift = if seen { 0.0 } else { -AWAY };
+            drop(view.set_bounds(area(at + iced::Vector::new(shift, 0.0))));
+            if before.is_none() {
+                drop(view.set_visible(true));
             }
-            if before.is_none_or(|(_, old)| old != seen) {
-                if !seen {
-                    drop(view.focus_parent());
-                }
-                drop(view.set_visible(seen));
+            if !seen {
+                drop(view.focus_parent());
             }
         });
     }
@@ -495,7 +499,9 @@ pub mod screen {
 
     pub fn close() {
         give_back();
-        VIEW.set(None);
+        if let Some(view) = VIEW.take() {
+            drop(ManuallyDrop::into_inner(view));
+        }
         LAST.set(None);
         REACHED.set(None);
     }
