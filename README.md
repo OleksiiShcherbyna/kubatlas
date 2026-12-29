@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>105 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
+  <b>115 practical tasks</b> on a live cluster · <b>327 questions</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
@@ -161,11 +161,11 @@ A course of its own with its own map: images, containers, networking, storage, C
 
 | | CKA | CKAD | CKS | KCNA | KCSA | Docker |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 56 | 49 | 54 | | | |
+| Practical tasks | 66 | 56 | 54 | | | |
 | Questions | some | some | some | 148 | 143 | 36 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | final test |
 
-Many tasks count for more than one exam: there are 105 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 105 on a live cluster: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 115 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 115 on a live cluster: the checks must fail before the solution and pass after it.
 
 ## The cluster looks after itself
 
@@ -238,6 +238,8 @@ The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).
 </details>
 
 ## Add a task, or a whole subject
+
+[CONTRIBUTING.md](CONTRIBUTING.md) tells in a few minutes how to correct a text, add a question or a practice, and try it.
 
 A task is one TOML file. [Look at one](content/tasks/cka/cka-quiet-storefront.toml), change it, and run `kubatlas lint`, then `kubatlas verify` with its name. A good first step: correct a translation.
 
