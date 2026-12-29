@@ -434,6 +434,13 @@ pub struct App {
     pub way: Vector,
     /// Not the page comes, only a part of it.
     pub within: bool,
+    /// The line between the words and the terminal is being moved.
+    pub grabbed: bool,
+    /// The terminal has the whole page.
+    pub wide: bool,
+    /// There is a new rank that has not been looked at.
+    pub cheer: bool,
+    pub settings_tab: usize,
     /// What the last success has brought.
     pub gain: crate::voyage::Gain,
     /// Since when the numbers of a page count up.
@@ -471,6 +478,18 @@ pub enum Message {
     Find(String),
     /// The window is to follow the pointer.
     Drag,
+    /// The line between the words and the terminal is taken, or let go.
+    Grab(bool),
+    /// It is moved to this part of the width.
+    Split(f32),
+    /// The terminal alone, or with the words again.
+    Widen,
+    /// A new rank has been seen.
+    Cheered,
+    /// Another page of the settings.
+    SettingsTab(usize),
+    /// A shortcut for the task that is open.
+    Shortcut(char),
     /// The window is to fill the screen, or no longer.
     Zoom,
     /// Its tasks are to be shown.
@@ -624,6 +643,28 @@ fn key(event: iced::keyboard::Event) -> Option<Message> {
     }
 }
 
+/// Cmd on a Mac and Ctrl+Shift elsewhere, with one of these letters whatever the layout.
+fn shortcut(event: &iced::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Modifiers};
+    let iced::Event::Keyboard(Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        repeat: false,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    let wanted = if cfg!(target_os = "macos") {
+        Modifiers::LOGO
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    let letter = key.to_latin(*physical_key)?.to_ascii_lowercase();
+    (*modifiers == wanted && "kine".contains(letter)).then_some(Message::Shortcut(letter))
+}
+
 fn seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -714,6 +755,10 @@ impl App {
                 .go(true, now),
             way: BELOW,
             within: false,
+            grabbed: false,
+            wide: false,
+            cheer: false,
+            settings_tab: 0,
             gain: crate::voyage::Gain::default(),
             counting: now,
             turned: None,
@@ -880,6 +925,10 @@ impl App {
         if open.is_some_and(|w| w.task.kind() == Kind::Question) {
             all.push(iced::keyboard::listen().filter_map(key));
         }
+        if open.is_some_and(|w| w.task.kind() == Kind::Task) {
+            // The terminal does not send these on to the shell.
+            all.push(iced::event::listen_with(|event, _, _| shortcut(&event)));
+        }
         if let Some(terminal) = &self.terminal {
             all.push(terminal.subscription().map(Message::Terminal));
         }
@@ -943,6 +992,23 @@ impl App {
                     return self.update(Message::Open(id));
                 }
             }
+            Message::Grab(on) => {
+                self.grabbed = on;
+                if !on {
+                    self.save();
+                }
+            }
+            Message::Split(share) => {
+                self.progress.settings.split = (share * 100.0).round().clamp(28.0, 70.0) as u16;
+            }
+            Message::Widen => self.wide = !self.wide,
+            Message::Cheered => self.cheer = false,
+            Message::SettingsTab(tab) => {
+                let way = sideways(tab.cmp(&self.settings_tab));
+                self.settings_tab = tab;
+                self.arrive_within(way);
+            }
+            Message::Shortcut(key) => return self.shortcut(key),
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);
@@ -1110,6 +1176,34 @@ impl App {
             Ok(terminal) => self.terminal = Some(terminal),
             Err(e) => self.notice = Some(e),
         }
+    }
+
+    /// What a shortcut does now. Where its button is not there, nothing.
+    fn shortcut(&mut self, key: char) -> Task<Message> {
+        if key == 'e' {
+            return self.update(Message::Widen);
+        }
+        // In an exam there is nothing to check and no hint.
+        let Some(work) = self.work.as_ref().filter(|_| self.page == Page::Task) else {
+            return Task::none();
+        };
+        let ready = self.lab_state == LabState::Running && !self.busy;
+        let message = match (key, work.stage) {
+            ('k', Stage::Fresh) if ready && work.task.needs.is_empty() => Message::Start,
+            ('k', Stage::Working) if ready => Message::Check,
+            ('i', _) if work.hints < work.reading.hints.len() => {
+                drop(self.update(Message::Tab(Tab::Hints)));
+                Message::Hint
+            }
+            ('n', Stage::Working) if work.report.as_ref().is_some_and(Report::passed) => {
+                match self.ahead() {
+                    Some(next) => Message::Open(next.id.clone()),
+                    None => return Task::none(),
+                }
+            }
+            _ => return Task::none(),
+        };
+        self.update(message)
     }
 
     /// Another question of the same exam, drawn at random.
@@ -2110,6 +2204,36 @@ mod tests {
         ] {
             assert_eq!(lifted(as_it_is), as_it_is);
         }
+    }
+
+    #[test]
+    fn a_shortcut_does_what_its_button_does() {
+        let mut app = app();
+        send(&mut app, Message::Shortcut('k'));
+        assert!(app.work.is_none(), "without a task there is nothing to do");
+        send(&mut app, Message::Open("cka-quiet-storefront".into()));
+        send(&mut app, Message::Shortcut('k'));
+        assert_eq!(app.work.as_ref().unwrap().stage, Stage::Fresh, "no cluster");
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::Shortcut('i'));
+        assert_eq!(app.work.as_ref().unwrap().hints, 1);
+        assert_eq!(app.work.as_ref().unwrap().tab, Tab::Hints);
+        send(&mut app, Message::Shortcut('k'));
+        assert_eq!(app.work.as_ref().unwrap().stage, Stage::Preparing);
+        send(&mut app, Message::Shortcut('e'));
+        assert!(app.wide);
+    }
+
+    #[test]
+    fn the_line_beside_the_terminal_keeps_room_for_both() {
+        let mut app = app();
+        send(&mut app, Message::Grab(true));
+        for (to, is) in [(0.5, 50), (0.01, 28), (0.99, 70)] {
+            send(&mut app, Message::Split(to));
+            assert_eq!(app.progress.settings.split, is);
+        }
+        send(&mut app, Message::Grab(false));
+        assert!(!app.grabbed);
     }
 
     #[test]

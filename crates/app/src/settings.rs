@@ -1,14 +1,15 @@
 //! The page with the settings.
 
-use iced::widget::{column, row, toggler};
+use iced::widget::{column, container, row, toggler};
 use iced::{Center, Fill};
 use kubatlas_content::Language;
 
 use crate::app::{App, LabState, Message, Sure, Update};
+use crate::bench::keys;
 use crate::smooth::{self, meter};
-use crate::theme::{self, BODY, GAP, Look, NEAR, SMALL, TIGHT, TITLE, WIDE};
+use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
 use crate::view::{
-    MARGIN, View, loud, name_of, page, press, section, segments, small, strong, text,
+    MARGIN, View, loud, name_of, page, press, rule, section, segments, small, strong, tabs, text,
 };
 
 /// Where the source is.
@@ -17,15 +18,51 @@ const HOME: &str = "https://github.com/Pitchfork-us/kubatlas";
 impl App {
     pub fn settings(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let content = column![
+        let names = [w.look, w.lab, w.program];
+        let names = names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| (name, Message::SettingsTab(i)));
+        let head = column![
             loud(w.settings, TITLE),
-            self.section(w.look, self.look_settings()),
-            self.section(w.practice, self.practice_settings()),
-            self.section(w.lab, self.lab_settings()),
-            self.section(w.version, self.version_settings()),
+            column![tabs(c, Some(self.settings_tab), names), rule(c)]
         ]
-        .spacing(MARGIN);
-        page(c, 760.0, content)
+        .spacing(ROOM);
+        let part = match self.settings_tab {
+            0 => column(self.look_settings()).spacing(WIDE),
+            1 => column(self.lab_settings()).spacing(WIDE),
+            _ => column![
+                column(self.version_settings()).spacing(WIDE),
+                self.section(w.key_names, self.key_settings()),
+                self.section(w.practice, self.practice_settings()),
+            ]
+            .spacing(MARGIN),
+        };
+        page(
+            c,
+            760.0,
+            column![head, self.soft(c.ground, part)].spacing(WIDE),
+        )
+    }
+
+    /// The shortcuts, each with its keys.
+    fn key_settings(&self) -> Vec<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        [
+            (w.key_check, 'K'),
+            (w.key_hint, 'I'),
+            (w.key_next, 'N'),
+            (w.key_wide, 'E'),
+        ]
+        .into_iter()
+        .map(|(name, letter)| {
+            let words = text(keys(letter)).size(SMALL).font(theme::STRONG);
+            let cap = container(words)
+                .padding([4, 10])
+                .style(theme::field(c.raised, 6.0));
+            self.line(name, "", cap)
+        })
+        .collect()
     }
 
     /// A card with one line for each setting.
@@ -134,6 +171,7 @@ impl App {
         vec![
             small(w.lab_why, c.soft).into(),
             self.line(state, files, press(c, Look::Plain, name, message)),
+            rule(c),
             self.dangerous(
                 w.delete_lab,
                 w.delete_lab_why,

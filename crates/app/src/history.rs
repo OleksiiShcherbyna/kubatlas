@@ -11,6 +11,7 @@ use crate::sitting::NUMBER;
 use crate::smooth::{self, Columns, meter};
 use crate::theme::{BODY, GAP, LARGE, Look, NEAR, ROOM, TITLE};
 use crate::view::{MARGIN, View, loud, page, section, small, strong, tag, text};
+use kubatlas_content::Land;
 
 impl App {
     pub fn history(&self) -> View<'_> {
@@ -44,7 +45,7 @@ impl App {
                     small(format!("{done} / {all}"), c.soft),
                 ]
                 .align_y(Center);
-                let chart = container(self.chart(exam)).height(128);
+                let chart = container(self.chart(exam, 0.0)).height(128);
                 line = line.push(
                     smooth::press(c, Look::Quiet, column![chart, name].spacing(NEAR))
                         .padding(NEAR)
@@ -59,7 +60,15 @@ impl App {
         }
         let content = column![
             loud(w.progress, TITLE),
-            section(c, w.logbook, self.logbook()),
+            section(
+                c,
+                if self.land() == Land::Sea {
+                    w.logbook
+                } else {
+                    w.journal
+                },
+                self.logbook()
+            ),
             numbers,
             section(c, w.tasks_solved, exams),
             section(c, w.topics, self.topic_table()),

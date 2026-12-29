@@ -41,6 +41,8 @@ pub enum Icon {
     Close,
     Book,
     Find,
+    Widen,
+    Narrow,
 }
 
 impl Icon {
@@ -72,6 +74,8 @@ impl Icon {
             Self::Close => include_bytes!("../assets/icons/x.svg"),
             Self::Book => include_bytes!("../assets/icons/book-open.svg"),
             Self::Find => include_bytes!("../assets/icons/search.svg"),
+            Self::Widen => include_bytes!("../assets/icons/maximize-2.svg"),
+            Self::Narrow => include_bytes!("../assets/icons/minimize-2.svg"),
         }
     }
 }
@@ -126,6 +130,8 @@ impl Icon {
             | Self::Begun
             | Self::Copy
             | Self::Terminal
+            | Self::Widen
+            | Self::Narrow
             | Self::Close => (0.0, (0.0, 0.0), 1.0 + away * 0.18),
             // These two stay calm: what they do is weighty enough.
             Self::Random | Self::Power | Self::Untouched => return REST,

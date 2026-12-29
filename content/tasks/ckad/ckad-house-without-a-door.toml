@@ -41,7 +41,7 @@ cleanup = "rm -rf /opt/course/{{ns}}"
 solution = '''
 # A container with tools moves in beside the one that has none.
 kubectl -n {{ns}} debug {{pod}} --image=busybox:1.37 --target={{pod}} -c window -- sleep 3600
-until kubectl -n {{ns}} exec {{pod}} -c window -- true 2>/dev/null; do sleep 1; done
+for i in $(seq 60); do kubectl -n {{ns}} exec {{pod}} -c window -- true 2>/dev/null && break; sleep 1; done
 
 # Both share the network of the pod, so its open ports can be seen from here.
 kubectl -n {{ns}} exec {{pod}} -c window -- ps

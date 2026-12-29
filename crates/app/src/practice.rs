@@ -39,58 +39,70 @@ impl App {
             .into()
     }
 
-    /// The name of the exam with what to do next, and its chart.
+    /// The chart over the whole width, and on it, as on a printed one, a title: the exam, how far
+    /// one is, and what comes next.
     fn head<'a>(&'a self, exam: &'a Exam, low: bool, slim: bool) -> View<'a> {
+        const TITLE: f32 = 330.0;
         let (c, w) = (self.colors(), self.words());
-        let version = exam.version.as_ref().map(|version| {
-            let subject = self.subject().map_or("", |s| s.name.as_str());
-            text(format!("{subject} {version}"))
-                .size(14.0)
-                .color(c.soft)
-        });
         let below = tooltip::Position::Bottom;
         let mut buttons = row![].spacing(NEAR).align_y(Center);
         let (all, solved) = self.standing(&exam.id);
-        if let Some(task) = self.ahead() {
+        let next = self.ahead();
+        if let Some(task) = next {
             // Who has not begun has nothing to continue.
             let first = !self.progress.tasks.contains_key(&task.id) && solved == 0;
             let name = if first { w.exam_start } else { w.go_on };
-            let go = press(c, Look::Primary, name, Some(Message::Open(task.id.clone())));
-            buttons = buttons.push(explained(c, go, self.title(task), below));
+            let go = Some(Message::Open(task.id.clone()));
+            buttons = buttons.push(press(c, Look::Primary, name, go));
         }
         let random = match exam.kind {
             ExamKind::Tasks => w.random_task,
             ExamKind::Questions => w.random_question,
         };
         if all > 0 {
-            buttons = buttons.push(if slim {
-                let go = round(c, Look::Plain, Icon::Random, Some(Message::Random));
-                explained(c, go, random, below)
-            } else {
-                press(c, Look::Plain, random, Some(Message::Random))
-            });
+            let go = round(c, Look::Plain, Icon::Random, Some(Message::Random));
+            buttons = buttons.push(explained(c, go, random, below));
         }
-        let words = column![
-            loud(&exam.short, if low { 34.0 } else { 44.0 }).line_height(1.1),
-            text(&exam.name).size(14.0).color(c.soft),
+        let name = match &exam.version {
+            Some(version) => {
+                let subject = self.subject().map_or("", |s| s.name.as_str());
+                format!("{}\n{subject} {version}", exam.name)
+            }
+            None => exam.name.clone(),
+        };
+        let count = strong(format!("{solved} / {all}"), BODY);
+        let short = loud(&exam.short, 32.0).line_height(1.1);
+        let short = explained(c, short, name, below);
+        let share = solved as f32 / all.max(1) as f32;
+        let mut words = column![
+            row![short, space::horizontal(), count].align_y(iced::Bottom),
+            meter(share, c.line, c.chart.course, 3.0),
         ]
-        .push(version)
-        .push(space::vertical())
-        .push(column![
-            small(format!("{}: {solved} / {all}", w.tasks_solved), c.soft),
-            space().height(GAP),
-            buttons,
-        ]);
-        let height = if low { 172.0 } else { 236.0 };
-        row![
-            container(words)
-                .width(if slim { 250 } else { 330 })
-                .height(Fill),
-            container(self.chart(exam)).padding(padding::right(GAP)),
-        ]
-        .spacing(WIDE)
-        .height(height)
-        .into()
+        .spacing(NEAR);
+        if let Some(task) = next {
+            let title = strong(self.title(task), BODY).wrapping(iced::widget::text::Wrapping::None);
+            let title = container(title).width(Fill).clip(true);
+            words = words.push(column![small(w.up_next, c.soft), title].spacing(2));
+        }
+        let words = words.push(space().height(2)).push(buttons);
+        let card = container(words)
+            .padding(ROOM)
+            .width(if slim { 280.0 } else { TITLE })
+            .height(Fill)
+            .align_y(Center)
+            .style(theme::field(c.ground, 0.0));
+        // Within the scale that runs along the edge.
+        let edge = 9.0;
+        let lead = if slim { 280.0 } else { TITLE } + edge;
+        let height = if low { 196.0 } else { 216.0 };
+        let chart = stack![
+            self.chart(exam, lead),
+            container(card).padding(padding::all(edge).right(0))
+        ];
+        container(chart)
+            .height(height)
+            .padding(padding::right(GAP))
+            .into()
     }
 
     /// The topics with their share of the points, numbered as on the chart. One that is pressed
@@ -259,7 +271,10 @@ impl App {
     pub fn ahead(&self) -> Option<&Exercise> {
         let exam = self.current_exam()?;
         let now = self.work.as_ref().map(|w| w.task.id.as_str());
-        let all = exam.domains.iter().flat_map(|d| self.tasks_of(exam, d));
+        // Who looks at one topic goes on in it.
+        let wanted = |d: &&Domain| self.part.as_ref().is_none_or(|p| *p == d.id);
+        let all = exam.domains.iter().filter(wanted);
+        let all = all.flat_map(|d| self.tasks_of(exam, d));
         let open: Vec<&Exercise> = all
             .filter(|t| !self.progress.solved(&t.id) && t.needs.is_empty())
             .filter(|t| self.page != crate::app::Page::Task || now != Some(&t.id))
@@ -331,21 +346,26 @@ impl App {
             }
             _ => ring(Some(0.0), [c.mark, c.mark], 15.0, 1.2, space()),
         };
-        let line = row![
-            container(sign).center_x(18),
-            text(self.title(task)).size(BODY).width(Fill)
-        ]
-        .push(container(effort(c, task.level, w.level(task.level))).width(86))
-        .push(
-            small(format!("{} {}", task.minutes, w.minutes), c.soft)
-                .size(SMALL)
-                .width(52)
-                .align_x(iced::alignment::Horizontal::Right),
-        )
-        .spacing(GAP)
-        .align_y(Center);
-        smooth::press(c, Look::Quiet, line)
-            .padding([10.0, 6.0])
+        let title = if next {
+            strong(self.title(task), BODY)
+        } else if self.progress.solved(&task.id) {
+            text(self.title(task)).size(BODY).color(c.soft)
+        } else {
+            text(self.title(task)).size(BODY)
+        };
+        let line = row![container(sign).center_x(18), title.width(Fill)]
+            .push(container(effort(c, task.level, w.level(task.level))).width(86))
+            .push(
+                small(format!("{} {}", task.minutes, w.minutes), c.soft)
+                    .size(SMALL)
+                    .width(52)
+                    .align_x(iced::alignment::Horizontal::Right),
+            )
+            .spacing(GAP)
+            .align_y(Center);
+        let look = if next { Look::Picked } else { Look::Quiet };
+        smooth::press(c, look, line)
+            .padding([10.0, 8.0])
             .width(Fill)
             .on_press(Message::Open(task.id.clone()))
             .into()

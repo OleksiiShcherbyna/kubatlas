@@ -3,7 +3,8 @@
 use std::cmp::Ordering;
 use std::time::Duration;
 
-use iced::widget::{column, container, row, space, text as fragment};
+use iced::mouse::Interaction;
+use iced::widget::{column, container, mouse_area, row, space, stack, text as fragment};
 use iced::{Center, Color, Fill, Length, Size, padding};
 use kubatlas_content::Kind;
 use kubatlas_exam::clock_face;
@@ -15,8 +16,8 @@ use crate::icon::{Icon, icon, popping};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
 use crate::view::{
-    View, disc, dot, effort, exam_of, link, loud, press, press_with, ring, round, rule, scrolling,
-    small, strong, tabs, text, working,
+    View, disc, dot, effort, exam_of, explained, link, loud, press, press_with, ring, round, rule,
+    scrolling, small, strong, tabs, text, working,
 };
 use crate::words;
 
@@ -73,6 +74,7 @@ impl App {
         if let Some(clock) = self.task_clock(work) {
             head = head.push(clock);
         }
+        head = head.push(self.widen());
         let names = [
             (Tab::Task, w.task),
             (Tab::Hints, w.hints),
@@ -97,21 +99,63 @@ impl App {
         column![head, rule(c), self.beside_terminal(brief.into(), size)].into()
     }
 
-    /// The words at the left, and the terminal at the right up to the edges of the window.
+    /// The words at the left, and the terminal at the right up to the edges of the window. The
+    /// line between them can be moved.
     pub fn beside_terminal<'a>(&'a self, left: View<'a>, size: Size) -> View<'a> {
+        let c = self.colors();
+        if self.wide {
+            return container(self.lab_side()).padding(GAP).into();
+        }
+        let share = self.progress.settings.split.clamp(28, 70);
         // In a small window the words need their half.
-        let share = if size.width < 1000.0 { 50 } else { 44 };
-        row![
+        let share = if size.width < 1000.0 {
+            share.max(46)
+        } else {
+            share
+        };
+        let tone = if self.grabbed { c.hue.bar } else { c.mark };
+        let knob = container(space())
+            .width(4)
+            .height(44)
+            .style(theme::field(tone, 2.0));
+        let line = mouse_area(container(knob).center_x(GAP).center_y(Fill))
+            .on_press(Message::Grab(true))
+            .interaction(Interaction::ResizingHorizontally);
+        let both = row![
             container(left)
-                .padding(padding::all(20).top(GAP).left(WIDE).right(GAP))
+                .padding(padding::all(20).top(GAP).left(WIDE).right(NEAR))
                 .width(Length::FillPortion(share))
                 .height(Fill),
+            line,
             container(self.lab_side())
                 .padding(padding::all(GAP).left(0))
                 .width(Length::FillPortion(100 - share))
                 .height(Fill),
-        ]
-        .into()
+        ];
+        let wide = size.width.max(1.0);
+        // While it is moved the pointer belongs to it, also over the terminal.
+        let hand = self.grabbed.then(|| {
+            mouse_area(space().width(Fill).height(Fill))
+                .on_move(move |at| Message::Split(at.x / wide))
+                .on_release(Message::Grab(false))
+                .interaction(Interaction::ResizingHorizontally)
+        });
+        stack![both].push(hand).into()
+    }
+
+    /// The button that gives the terminal the whole page.
+    pub fn widen(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let there = self.lab_state == LabState::Running && self.terminal.is_some();
+        let (which, name) = if self.wide {
+            (Icon::Narrow, w.narrow)
+        } else {
+            (Icon::Widen, w.widen)
+        };
+        let button = round(c, Look::Quiet, which, Some(Message::Widen));
+        let name = format!("{name}  {}", keys('E'));
+        (there || self.wide)
+            .then(|| explained(c, button, name, iced::widget::tooltip::Position::Bottom))
     }
 
     /// Where one is on the way: prepare, solve, check.
@@ -621,6 +665,15 @@ impl App {
             list = list.push(line.spacing(GAP).align_y(Center));
         }
         list.into()
+    }
+}
+
+/// How the keys of a shortcut are written on this system.
+pub fn keys(letter: char) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌘{letter}")
+    } else {
+        format!("Ctrl+Shift+{letter}")
     }
 }
 

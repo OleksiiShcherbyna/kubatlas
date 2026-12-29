@@ -121,6 +121,8 @@ pub struct Settings {
     pub scale: u16,
     /// The size of the text in the terminal.
     pub terminal: u16,
+    /// How much of the width the words beside the terminal have, in percent.
+    pub split: u16,
     /// Nothing glides or grows.
     pub calm: bool,
     /// Does not look for a new version at the start.
@@ -134,6 +136,7 @@ impl Default for Settings {
             light: false,
             scale: 100,
             terminal: 14,
+            split: 44,
             calm: false,
             quiet: false,
         }

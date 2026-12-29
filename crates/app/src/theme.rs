@@ -3,6 +3,7 @@
 use iced::font::Weight;
 use iced::widget::{container, scrollable, text_input, toggler};
 use iced::{Color, Font, Shadow, Theme, Vector, border};
+use kubatlas_content::Land;
 
 const fn hex(v: u32) -> Color {
     Color::from_rgb(
@@ -99,15 +100,15 @@ pub struct Sheet {
 }
 
 pub const DARK: Colors = Colors {
-    ground: hex(0x14191c),
-    side: hex(0x0e1214),
-    raised: hex(0x252d32),
-    hover: hex(0x1c2327),
-    line: hex(0x2c353a),
+    ground: hex(0x111c24),
+    side: hex(0x0a1319),
+    raised: hex(0x20303b),
+    hover: hex(0x182732),
+    line: hex(0x283944),
     mark: hex(0x6d7b83),
     text: hex(0xe9eef0),
     soft: hex(0xb9c4c9),
-    faint: hex(0xa3b0b6),
+    faint: hex(0xaab8c0),
     shadow: veil(0x000000, 0.5),
     on_accent: hex(0xffffff),
     hue: hue(0x1b3442, 0x2a6d93, 0x4c9cc6, 0x92cbe9),
@@ -121,16 +122,16 @@ pub const DARK: Colors = Colors {
         hue(0x43262a, 0xb83e35, 0xe87366, 0xffa99c),
     ],
     chart: Sheet {
-        paper: hex(0x14191c),
+        paper: hex(0x111c24),
         land: hex(0x3b3a2c),
         shallow: hex(0x24495a),
         water: hex(0x1b3543),
-        deep: hex(0x15262f),
+        deep: hex(0x122a37),
         coast: hex(0x9fb4bd),
         course: hex(0xf06aa8),
     },
     code: Code {
-        back: hex(0x0e1214),
+        back: hex(0x0a1319),
         plain: hex(0xe3eaec),
         command: hex(0x92cbe9),
         word: hex(0xd0b0f5),
@@ -151,7 +152,7 @@ pub const LIGHT: Colors = Colors {
     mark: hex(0x85929a),
     text: hex(0x17232a),
     soft: hex(0x44525a),
-    faint: hex(0x55626a),
+    faint: hex(0x4d5a62),
     shadow: veil(0x17232a, 0.18),
     on_accent: hex(0xffffff),
     hue: hue(0xdcebf3, 0x1b5a7c, 0x2c7ba5, 0x174f6e),
@@ -186,6 +187,44 @@ pub const LIGHT: Colors = Colors {
     },
 };
 
+/// The inks of a chart for what it shows. The pages around it stay the same for every subject.
+pub const fn sheet_of(land: Land, dark: bool) -> Sheet {
+    match (land, dark) {
+        (Land::Sea, true) => DARK.chart,
+        (Land::Sea, false) => LIGHT.chart,
+        (Land::Port, true) => Sheet {
+            land: hex(0x2b3338),
+            shallow: hex(0x3a7391),
+            water: hex(0x17313e),
+            deep: hex(0x132833),
+            ..DARK.chart
+        },
+        (Land::Port, false) => Sheet {
+            land: hex(0xe6e5de),
+            shallow: hex(0x7db0c9),
+            water: hex(0xc9dfe9),
+            deep: hex(0xdcebf2),
+            ..LIGHT.chart
+        },
+        (Land::Trail, true) => Sheet {
+            land: hex(0x4a4030),
+            shallow: hex(0x343723),
+            water: hex(0x22331f),
+            deep: hex(0x17261c),
+            coast: hex(0xb4bba3),
+            ..DARK.chart
+        },
+        (Land::Trail, false) => Sheet {
+            land: hex(0xdcc39c),
+            shallow: hex(0xe9dfbd),
+            water: hex(0xd5e5c6),
+            deep: hex(0xeaf2e2),
+            coast: hex(0x4b4536),
+            ..LIGHT.chart
+        },
+    }
+}
+
 pub const TEXT: Font = crate::ONEST;
 pub const STRONG: Font = Font {
     weight: Weight::Semibold,
@@ -204,7 +243,7 @@ pub const TERM: Font = Font {
 };
 
 /// Text sizes.
-pub const SMALL: f32 = 13.0;
+pub const SMALL: f32 = 13.5;
 pub const BODY: f32 = 15.0;
 pub const LARGE: f32 = 18.0;
 pub const TITLE: f32 = 28.0;
@@ -221,7 +260,7 @@ pub const ROOM: f32 = 16.0;
 pub const WIDE: f32 = 24.0;
 
 /// The ground of the terminal, dark on light pages too, and what is selected in it.
-pub const TERMINAL: Color = hex(0x10191c);
+pub const TERMINAL: Color = hex(0x0d1820);
 pub const SELECTED: Color = hex(0x2c4a53);
 
 pub const fn colors(dark: bool) -> Colors {

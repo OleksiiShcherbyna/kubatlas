@@ -88,7 +88,8 @@ fn a_whole_exam() {
             "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml\nset -e\n{}",
             task.solution
         );
-        let out = lab.exec(&script, Duration::from_secs(240)).unwrap();
+        let out = lab.exec(&script, Duration::from_secs(240));
+        let out = out.unwrap_or_else(|e| panic!("{}: {e}", task.id));
         assert_eq!(out.code, 0, "{}: {}", task.id, out.last_words());
     }
     println!("window: solved");

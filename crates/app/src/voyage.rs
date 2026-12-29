@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke};
 use iced::widget::{canvas as drawn, column, container, row, tooltip};
 use iced::{Center, Event, Fill, Length, Point, Rectangle, Renderer, Theme, Vector, mouse};
-use kubatlas_content::{Kind, Language, Level, Task as Exercise};
+use kubatlas_content::{Kind, Land, Language, Level, Task as Exercise};
 
 use crate::app::{App, Message, Page};
 use crate::chart::line;
 use crate::smooth::{self, Glide, frame, meter};
 use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SMALL, TIGHT, field, mix};
-use crate::view::{View, explained, loud, small, strong, text};
+use crate::view::{View, explained, loud, press, small, strong, text};
 use crate::words;
 
 /// How many miles each rank takes. The first is there from the beginning.
@@ -125,7 +125,10 @@ impl Seal {
         }
     }
 
-    pub fn name(self, language: Language) -> &'static str {
+    pub fn name(self, language: Language, land: Land) -> &'static str {
+        if land != Land::Sea {
+            return self.plain_name(language);
+        }
         let [en, uk, ru] = match self {
             Self::First => ["Casting off", "Відчалили", "Отчалили"],
             Self::Clean => ["No pilot", "Без лоцмана", "Без лоцмана"],
@@ -139,6 +142,25 @@ impl Seal {
             Self::Coasts => ["All coasts", "Усі береги", "Все берега"],
             Self::Port => ["In port", "У порту", "В порту"],
             Self::Flagship => ["Flagship", "Флагман", "Флагман"],
+        };
+        pick(language, en, uk, ru)
+    }
+
+    /// What it is called where there is no sea.
+    fn plain_name(self, language: Language) -> &'static str {
+        let [en, uk, ru] = match self {
+            Self::First => ["First step", "Перший крок", "Первый шаг"],
+            Self::Clean => ["On your own", "Самотужки", "Без помощи"],
+            Self::Swift => ["In good time", "Вчасно", "Точно в срок"],
+            Self::Storm => ["A hard one", "Міцний горішок", "Крепкий орешек"],
+            Self::Mended => ["Second try", "Друга спроба", "Вторая попытка"],
+            Self::Days => ["Three days", "Три дні", "Три дня"],
+            Self::Week => ["A whole week", "Цілий тиждень", "Целая неделя"],
+            Self::Harbour => ["A whole topic", "Ціла тема", "Целая тема"],
+            Self::Half => ["Halfway", "Пів шляху", "Полпути"],
+            Self::Coasts => ["Everywhere", "Усюди", "Везде"],
+            Self::Port => ["Exam passed", "Іспит складено", "Экзамен сдан"],
+            Self::Flagship => ["With honours", "З відзнакою", "С отличием"],
         };
         pick(language, en, uk, ru)
     }
@@ -223,39 +245,107 @@ pub fn rank(miles: u32) -> usize {
     RANKS.iter().rposition(|m| *m <= miles).unwrap_or(0)
 }
 
-pub fn rank_name(language: Language, rank: usize) -> &'static str {
-    const EN: [&str; 8] = [
-        "Deckhand",
-        "Sailor",
-        "Helmsman",
-        "Boatswain",
-        "Navigator",
-        "First mate",
-        "Captain",
-        "Admiral",
-    ];
-    const UK: [&str; 8] = [
-        "Юнга",
-        "Матрос",
-        "Стерновий",
-        "Боцман",
-        "Штурман",
-        "Старпом",
-        "Капітан",
-        "Адмірал",
-    ];
-    const RU: [&str; 8] = [
-        "Юнга",
-        "Матрос",
-        "Рулевой",
-        "Боцман",
-        "Штурман",
-        "Старпом",
-        "Капитан",
-        "Адмирал",
-    ];
+pub fn rank_name(land: Land, language: Language, rank: usize) -> &'static str {
+    let [en, uk, ru]: [[&str; 8]; 3] = match land {
+        Land::Sea => [
+            [
+                "Deckhand",
+                "Sailor",
+                "Helmsman",
+                "Boatswain",
+                "Navigator",
+                "First mate",
+                "Captain",
+                "Admiral",
+            ],
+            [
+                "Юнга",
+                "Матрос",
+                "Стерновий",
+                "Боцман",
+                "Штурман",
+                "Старпом",
+                "Капітан",
+                "Адмірал",
+            ],
+            [
+                "Юнга",
+                "Матрос",
+                "Рулевой",
+                "Боцман",
+                "Штурман",
+                "Старпом",
+                "Капитан",
+                "Адмирал",
+            ],
+        ],
+        Land::Port => [
+            [
+                "Dockhand",
+                "Loader",
+                "Crane hand",
+                "Tally clerk",
+                "Foreman",
+                "Dispatcher",
+                "Pilot",
+                "Harbour master",
+            ],
+            [
+                "Вантажник",
+                "Стропальник",
+                "Кранівник",
+                "Обліковець",
+                "Бригадир",
+                "Диспетчер",
+                "Лоцман",
+                "Начальник порту",
+            ],
+            [
+                "Грузчик",
+                "Стропальщик",
+                "Крановщик",
+                "Учётчик",
+                "Бригадир",
+                "Диспетчер",
+                "Лоцман",
+                "Начальник порта",
+            ],
+        ],
+        Land::Trail => [
+            [
+                "Newcomer",
+                "Walker",
+                "Hiker",
+                "Climber",
+                "Pathfinder",
+                "Rope leader",
+                "Guide",
+                "Summiteer",
+            ],
+            [
+                "Новачок",
+                "Мандрівник",
+                "Турист",
+                "Скелелаз",
+                "Слідопит",
+                "Ведучий зв’язки",
+                "Провідник",
+                "Підкорювач вершин",
+            ],
+            [
+                "Новичок",
+                "Путник",
+                "Турист",
+                "Скалолаз",
+                "Следопыт",
+                "Ведущий связки",
+                "Проводник",
+                "Покоритель вершин",
+            ],
+        ],
+    };
     let of = |all: [&'static str; 8]| all[rank.min(7)];
-    pick(language, of(EN), of(UK), of(RU))
+    pick(language, of(en), of(uk), of(ru))
 }
 
 /// What the last solved task or passed exam has brought.
@@ -279,10 +369,25 @@ impl App {
         task.minutes.max(1)
     }
 
+    /// What the charts of this subject show.
+    pub fn land(&self) -> Land {
+        self.subject().map_or(Land::Sea, |s| s.chart)
+    }
+
+    /// Each subject is a voyage of its own.
     pub fn miles(&self) -> u32 {
-        let solved = |t: &&Exercise| self.progress.solved(&t.id);
+        let ours = |exam: &str| self.exams().any(|e| e.id == exam);
+        let here = |t: &&Exercise| {
+            let mut exams = t.topics.iter().filter_map(|topic| topic.split('/').next());
+            exams.any(ours)
+        };
+        let solved = |t: &&Exercise| self.progress.solved(&t.id) && here(t);
         let tasks = self.library.tasks.iter().filter(solved).map(Self::miles_of);
-        let passed = self.progress.exams.iter().filter(|e| e.passed);
+        let passed = self
+            .progress
+            .exams
+            .iter()
+            .filter(|e| e.passed && ours(&e.exam));
         let exams: BTreeSet<&str> = passed.map(|e| e.exam.as_str()).collect();
         tasks.sum::<u32>() + EXAM * exams.len() as u32
     }
@@ -304,6 +409,7 @@ impl App {
     pub fn gained(&mut self, before: u32, now: u64) {
         let miles = self.miles();
         let seals = self.stamp(now);
+        self.cheer |= rank(miles) > rank(before);
         self.gain = Gain {
             miles: miles.saturating_sub(before),
             rank: rank(miles) > rank(before),
@@ -389,7 +495,7 @@ impl App {
         let Some(left) = left else {
             return self.words().at_the_top.into();
         };
-        let next = rank_name(self.language, here + 1);
+        let next = rank_name(self.land(), self.language, here + 1);
         let miles = words::miles(self.language, left as usize);
         match self.language {
             Language::English => format!("{left} {miles} to the next rank: {next}"),
@@ -407,7 +513,7 @@ impl App {
             c,
             text: false,
         });
-        let name = rank_name(self.language, here);
+        let name = rank_name(self.land(), self.language, here);
         let go = Message::Go(Page::Progress);
         let button: View<'_> = if slim {
             let sleeve = sleeve.width(26).height(26);
@@ -447,7 +553,7 @@ impl App {
         let row_of_days = self.progress.row_of_days(self.now);
         let names = column![
             row![
-                loud(rank_name(self.language, here), 26.0).width(Fill),
+                loud(rank_name(self.land(), self.language, here), 26.0).width(Fill),
                 strong(count, BODY)
             ]
             .align_y(Center),
@@ -479,7 +585,7 @@ impl App {
         let (have, need) = self.toward(seal);
         let ink = if given { c.text } else { c.faint };
         let mut words = column![
-            strong(seal.name(self.language), SMALL)
+            strong(seal.name(self.language, self.land()), SMALL)
                 .color(ink)
                 .align_x(Center)
         ]
@@ -509,7 +615,7 @@ impl App {
             return None;
         }
         let (here, share, _) = self.rank_line();
-        let name = rank_name(self.language, here);
+        let name = rank_name(self.land(), self.language, here);
         let title = if gain.rank {
             format!("{}: {name}", w.new_rank)
         } else if gain.miles > 0 {
@@ -543,7 +649,7 @@ impl App {
             });
             let words = column![
                 small(w.new_seal, c.soft),
-                strong(seal.name(self.language), BODY),
+                strong(seal.name(self.language, self.land()), BODY),
                 text(seal.why(self.language)).size(SMALL).color(c.soft),
             ]
             .width(Fill);
@@ -558,6 +664,30 @@ impl App {
             .width(Fill)
             .style(field(c.signs[1].wash, CARD));
         Some(smooth::rise(c.ground, 3, card).at_once().into())
+    }
+
+    /// A new rank is worth a moment of its own.
+    pub fn cheer_card(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let (here, share, _) = self.rank_line();
+        let sleeve = drawn(Sleeve {
+            rank: here,
+            c,
+            text: true,
+        });
+        let name = rank_name(self.land(), self.language, here);
+        let words = column![
+            small(w.new_rank, c.soft),
+            sleeve.width(110).height(132),
+            loud(name, 34.0),
+            container(meter(share, c.line, c.signs[1].bar, 4.0)).width(260),
+            small(self.way_on(), c.soft),
+            press(c, Look::Primary, w.cheer, Some(Message::Cheered)),
+        ]
+        .spacing(ROOM)
+        .align_x(Center);
+        let card = container(words).padding([12, 48]);
+        self.dialog(card, Message::Cheered)
     }
 
     /// How the open task was solved.
@@ -774,6 +904,30 @@ mod tests {
             swift: true,
         };
         vec![(id.into(), percent, how)]
+    }
+
+    #[test]
+    fn a_new_rank_is_shown_until_it_was_seen() {
+        let mut app = app();
+        let all: Vec<_> = app.library.tasks.iter().map(|t| t.id.clone()).collect();
+        for id in all.iter().filter(|id| id.starts_with("cka-")).take(4) {
+            app.take_down(&done(id, 100), 1);
+        }
+        assert!(app.cheer && rank(app.miles()) > 0);
+        assert!(crate::pictures::found(&app, "New rank"));
+        drop(app.update(Message::Cheered));
+        assert!(!app.cheer);
+    }
+
+    /// What is done for one subject brings nobody a rank in another.
+    #[test]
+    fn every_subject_has_miles_of_its_own() {
+        let mut app = app();
+        app.take_down(&done("cka-quiet-storefront", 100), 1);
+        assert!(app.miles() > 0);
+        crate::pictures::with_a_language(&mut app);
+        app.exam = "rust-basics".into();
+        assert_eq!((app.miles(), app.land()), (0, Land::Trail));
     }
 
     #[test]

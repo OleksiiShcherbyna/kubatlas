@@ -181,8 +181,9 @@ pub fn effort<'a>(c: Colors, level: Level, name: &'a str) -> View<'a> {
         Level::Hard => 3,
     };
     let mut line = row![].spacing(2).align_y(iced::Bottom).height(11);
+    let tone = c.signs[steps as usize - 1].bar;
     for i in 0..3 {
-        let tone = if i < steps { c.soft } else { c.line };
+        let tone = if i < steps { tone } else { c.line };
         let step = container(space()).width(3).height(5 + 3 * i);
         line = line.push(step.style(theme::plain(tone)));
     }
@@ -362,7 +363,11 @@ impl<'a> markdown::Viewer<'a, Message> for Prose {
 
 impl App {
     pub fn colors(&self) -> Colors {
-        let (now, before) = (theme::colors(self.dark), theme::colors(!self.dark));
+        let of = |dark| Colors {
+            chart: theme::sheet_of(self.land(), dark),
+            ..theme::colors(dark)
+        };
+        let (now, before) = (of(self.dark), of(!self.dark));
         let t = self.turning();
         if t < 1.0 { before.toward(now, t) } else { now }
     }
@@ -386,17 +391,18 @@ impl App {
     }
 
     /// The chart of an exam, with as much of the course sailed as there is solved.
-    pub fn chart<'a>(&self, exam: &Exam) -> View<'a> {
+    /// So much at its left is under the title.
+    pub fn chart<'a>(&self, exam: &Exam, lead: f32) -> View<'a> {
         let (all, solved) = self.standing(&exam.id);
-        self.draw_chart(exam, solved as f32 / all.max(1) as f32)
+        self.draw_chart(exam, solved as f32 / all.max(1) as f32, lead)
     }
 
     /// The same chart before the voyage: an exam knows nothing of what was practised.
     pub fn sea<'a>(&self, exam: &Exam) -> View<'a> {
-        self.draw_chart(exam, 0.0)
+        self.draw_chart(exam, 0.0, 0.0)
     }
 
-    fn draw_chart<'a>(&self, exam: &Exam, share: f32) -> View<'a> {
+    fn draw_chart<'a>(&self, exam: &Exam, share: f32, lead: f32) -> View<'a> {
         let stops = exam.domains.iter().map(|d| {
             let tasks = self.tasks_of(exam, d);
             let done = share > 0.0
@@ -414,6 +420,8 @@ impl App {
         let here = |d: &kubatlas_content::Domain| self.part.as_ref() == Some(&d.id);
         let tasks = self.page == Page::Practice;
         canvas(Chart {
+            land: self.land(),
+            lead,
             name: exam.id.clone(),
             ink: self.colors().chart,
             stops: stops.collect(),
@@ -489,6 +497,8 @@ impl App {
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking));
         let above = if asking && self.page == Page::Exam {
             Some(self.finish_question())
+        } else if self.cheer && !self.sitting_now() {
+            Some(self.cheer_card())
         } else if self.lab_card {
             Some(self.lab_card())
         } else if self.languages {

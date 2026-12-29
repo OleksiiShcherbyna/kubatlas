@@ -161,9 +161,10 @@ impl App {
         let bar = row![
             time,
             container(numbers.wrap().vertical_spacing(TIGHT)).width(Fill),
-            finish
         ]
-        .spacing(WIDE)
+        .push(self.widen().filter(|_| work.task.kind() == Kind::Task))
+        .push(finish)
+        .spacing(ROOM)
         .align_y(Center);
         let bar = container(bar).padding(padding::horizontal(WIDE).bottom(GAP));
 
@@ -280,24 +281,48 @@ impl App {
             press(c, Look::Quiet, w.exam_call_off, Some(Message::CallOff)),
         ]
         .spacing(NEAR);
-        let mut card = column![
-            loud(w.exam_ready, 28.0),
-            strong(clock_face(whole), 56.0).font(theme::CODE),
-            text(w.exam_ready_why)
-                .size(BODY)
-                .color(c.soft)
-                .align_x(Center),
+        let hands_on = sitting.works.iter().any(|w| w.task.kind() == Kind::Task);
+        let exam = self.curriculum.exam(&sitting.exam);
+        let fact = |number: String, name: &'a str| {
+            column![loud(number, 24.0), small(name, c.soft)].spacing(2)
+        };
+        let mark = exam.map_or(66, |e| e.passing);
+        let facts = row![
+            fact(count.to_string(), words::tasks(self.language, count)),
+            fact(format!("{mark}%"), w.needed),
+        ]
+        .spacing(32);
+        let book = if hands_on {
+            w.exam_open_book
+        } else {
+            w.exam_closed_book
+        };
+        let left = column![
+            loud(w.exam_ready, 32.0),
+            text(w.exam_ready_why).size(BODY).color(c.soft),
+            space().height(NEAR),
             answers,
         ]
-        .spacing(20)
-        .align_x(Center);
-        if sitting.works.iter().any(|w| w.task.kind() == Kind::Task) {
+        .spacing(GAP)
+        .width(Fill);
+        let clock = strong(clock_face(whole), 52.0)
+            .font(theme::CODE)
+            .line_height(1.1);
+        let right = column![clock, facts, small(book, c.soft)]
+            .spacing(GAP)
+            .width(300);
+        let mut card = column![].spacing(WIDE);
+        if let Some(exam) = exam {
+            card = card.push(container(self.sea(exam)).height(220));
+        }
+        card = card.push(row![left, right].spacing(MARGIN));
+        if hands_on {
             let share = there as f32 / count.max(1) as f32;
             let words = small(format!("{}: {there} / {count}", w.exam_prepared), c.soft);
-            let bar = container(meter(share, c.line, c.hue.bar, 3.0)).width(220);
-            card = card.push(column![words, bar].spacing(NEAR).align_x(Center));
+            let bar = meter(share, c.line, c.hue.bar, 3.0);
+            card = card.push(column![words, bar].spacing(NEAR));
         }
-        container(container(card).padding(40).max_width(460))
+        container(container(card).padding(MARGIN).max_width(920))
             .center(Fill)
             .into()
     }

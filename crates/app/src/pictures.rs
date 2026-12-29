@@ -204,6 +204,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
             app.take_down(&[done("cka-crowded-team")], d * day);
         }
         app.take_down(&[done(&storefront.id)], 2 * day);
+        app.cheer = false;
         page(&mut app, &name("solved"));
         app.progress = kept;
         app.now = now;
@@ -295,11 +296,18 @@ fn pictures(code: &str, language: Language, dark: bool) {
             app.take_down(&[(id.clone(), 100, how)], day);
         }
         app.page = Page::Progress;
+        app.cheer = true;
+        page(&mut app, &name("cheer"));
+        app.cheer = false;
         page(&mut app, &name("progress"));
         app.exam = "ckad".into();
         app.page = Page::Settings;
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
+        app.settings_tab = 1;
+        page(&mut app, &name("settings-lab"));
+        app.settings_tab = 2;
+        page(&mut app, &name("settings-program"));
 
         app.page = Page::Practice;
         app.exam = "cka".into();
@@ -308,6 +316,10 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("subjects"));
         app.exam = "rust-basics".into();
         page(&mut app, &name("language"));
+        if let Some(subject) = app.curriculum.subjects.last_mut() {
+            subject.chart = kubatlas_content::Land::Port;
+        }
+        page(&mut app, &name("port"));
         app.curriculum = kubatlas_content::Curriculum::official();
         app.exam = "kcna".into();
         drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
@@ -444,10 +456,7 @@ fn what_went_wrong_is_offered_again() {
 #[test]
 fn topics_levels_and_the_search_narrow_the_list() {
     let mut app = fresh();
-    let (audit, shop) = (
-        "An auditor comes to visit",
-        "The storefront nobody can reach",
-    );
+    let (audit, shop) = ("A newcomer at the gate", "The storefront nobody can reach");
     assert!(found(&app, audit) && found(&app, shop));
     let topic = click(&app, "30%");
     drop(app.update(topic.clone()));
@@ -459,7 +468,7 @@ fn topics_levels_and_the_search_narrow_the_list() {
     assert!(!found(&app, audit), "this one is not easy");
     let all = click(&app, "All");
     drop(app.update(all));
-    drop(app.update(Message::Find(" AUDITOR comes".into())));
+    drop(app.update(Message::Find(" NEWCOMER at".into())));
     assert!(found(&app, audit) && !found(&app, shop));
     drop(app.update(Message::Exam("ckad".into())));
     assert!(
@@ -469,12 +478,13 @@ fn topics_levels_and_the_search_narrow_the_list() {
 }
 
 /// Something else to learn, only for the tests.
-fn with_a_language(app: &mut App) {
-    use kubatlas_content::{Place, Subject};
+pub fn with_a_language(app: &mut App) {
+    use kubatlas_content::{Land, Place, Subject};
     app.curriculum.subjects.push(Subject {
         id: "rust".into(),
         name: "Rust".into(),
         lab: Place::Nothing,
+        chart: Land::Trail,
     });
     let mut exam = app.curriculum.exam("kcna").expect("an exam").clone();
     exam.id = "rust-basics".into();
@@ -742,7 +752,11 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
     let mut asking = exam();
     asking.push(Message::Finish(true));
     let go = |page| vec![Message::Go(page)];
+    let settings = |tab| vec![Message::Go(Page::Settings), Message::SettingsTab(tab)];
+    let mut wide = tab(Tab::Task);
+    wide.push(Message::Widen);
     vec![
+        ("wide", on, wide),
         ("tasks", on, vec![]),
         ("card", on, vec![Message::LabCard]),
         ("card off", LabState::Stopped, vec![Message::LabCard]),
@@ -799,11 +813,14 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
         ("asking", on, asking),
         ("progress", on, go(Page::Progress)),
         ("settings", on, go(Page::Settings)),
+        ("lab", on, settings(1)),
+        ("program", on, settings(2)),
         (
             "sure",
             on,
             vec![
                 Message::Go(Page::Settings),
+                Message::SettingsTab(1),
                 Message::Ask(Some(crate::app::Sure::DeleteLab)),
             ],
         ),
@@ -914,9 +931,12 @@ fn every_button_can_be_pressed() {
         "settings: Scale",
         "settings: TerminalSize",
         "settings: Calm",
-        "settings: Quiet",
-        "settings: Ask",
-        "settings: LabStop",
+        "program: Quiet",
+        "settings: SettingsTab",
+        "lab: Ask",
+        "lab: LabStop",
+        "working: Grab",
+        "wide: Widen",
         "sure: Do",
         "sure: Ask",
         "trouble: Dismiss",

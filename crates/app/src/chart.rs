@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use iced::advanced::text::Paragraph as _;
 use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke, Text};
 use iced::{Color, Event, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
+use kubatlas_content::Land;
 
 use crate::smooth::{Glide, QUICK, ease, frame, still};
 use crate::theme::{self, Sheet};
@@ -21,6 +22,10 @@ const LAND: f32 = 0.60;
 const SHALLOWS: [f32; 2] = [0.53, 0.44];
 
 pub struct Chart<Message> {
+    /// What it shows.
+    pub land: Land,
+    /// So much at the left is covered by the title. The course begins after it.
+    pub lead: f32,
     /// Each exam has another coast.
     pub name: String,
     pub ink: Sheet,
@@ -45,6 +50,12 @@ struct Sea {
     depths: Vec<(Point, u32)>,
     course: Vec<Point>,
     rose: Option<Point>,
+    kind: Land,
+    /// Lines of the same height, in the mountains.
+    heights: Vec<Vec<Vec<Point>>>,
+    /// The quays of a port, and the containers on them with their colour from 0 to 3.
+    quays: Vec<Rectangle>,
+    boxes: Vec<(Rectangle, u8)>,
 }
 
 #[derive(Default)]
@@ -247,7 +258,7 @@ impl Net {
 }
 
 impl Sea {
-    fn of(name: &str, size: Size) -> Self {
+    fn of(kind: Land, name: &str, size: Size, lead: f32) -> Self {
         let seed = name.bytes().fold(0x811c_9dc5_u32, |h, b| {
             (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
         });
@@ -266,8 +277,16 @@ impl Sea {
             tall,
             all: all.collect(),
         };
-        let course = net.course(size);
+        let mut course = net.course(size);
         net.clear(&course);
+        let (quays, boxes) = if kind == Land::Port {
+            port(seed, size, &course)
+        } else {
+            Default::default()
+        };
+        if lead > 0.0 {
+            course.retain(|p| p.x > lead + 30.0);
+        }
         let clear = |at: Point, by: f32| course.iter().all(|p| p.distance(at) > by);
         let mut depths = Vec::new();
         let mut rose = None;
@@ -283,8 +302,18 @@ impl Sea {
                     Size::new(size.width - 52.0, size.height - 44.0),
                 );
                 let deep = net.near(at);
-                if inside.contains(at) && deep < LAND - 0.03 && clear(at, 20.0) {
-                    depths.push((at, 2 + ((LAND - deep) * 150.0) as u32));
+                let free = match kind {
+                    Land::Sea => deep < LAND - 0.03,
+                    Land::Port => !quays.iter().any(|q| q.expand(12.0).contains(at)),
+                    // Not every height is written down.
+                    Land::Trail => chance(seed, x + 70, y + 70) < 0.45,
+                };
+                if inside.contains(at) && at.x > lead + 14.0 && free && clear(at, 20.0) {
+                    let number = match kind {
+                        Land::Trail => 300 + (deep * 2400.0) as u32 / 5 * 5,
+                        _ => 2 + ((LAND - deep).max(0.0) * 150.0) as u32,
+                    };
+                    depths.push((at, number));
                 }
             }
         }
@@ -296,7 +325,7 @@ impl Sea {
                 for at in [at, Point::new(at.x, 52.0)] {
                     let away = course.iter().map(|p| p.distance(at)).fold(80.0, f32::min);
                     let score = away / 80.0 + (LAND - net.near(at));
-                    if away > 44.0 && score > best {
+                    if away > 44.0 && at.x > lead + 50.0 && score > best {
                         (best, rose) = (score, Some(at));
                     }
                 }
@@ -305,9 +334,25 @@ impl Sea {
         if let Some(rose) = rose {
             depths.retain(|(at, _)| at.distance(rose) > 50.0);
         }
+        let heights = match kind {
+            Land::Trail => HEIGHTS.map(|level| net.lines(level, size)).to_vec(),
+            _ => Vec::new(),
+        };
+        let port = kind == Land::Port;
+        let lines = |level| {
+            if port {
+                Vec::new()
+            } else {
+                net.lines(level, size)
+            }
+        };
         Self {
-            land: net.lines(LAND, size),
-            shallows: SHALLOWS.map(|level| net.lines(level, size)),
+            land: lines(LAND),
+            shallows: SHALLOWS.map(lines),
+            kind,
+            heights,
+            quays,
+            boxes,
             depths,
             course,
             rose,
@@ -328,6 +373,22 @@ impl Sea {
         let land = smooth(&self.land);
         frame.fill(&land, filled(ink.land));
         frame.stroke(&land, line(ink.coast, 1.2));
+        for lines in &self.heights {
+            frame.stroke(&smooth(lines), line(ink.coast.scale_alpha(0.22), 0.8));
+        }
+        for quay in &self.quays {
+            frame.fill_rectangle(quay.position(), quay.size(), ink.land);
+            frame.stroke_rectangle(quay.position(), quay.size(), line(ink.coast, 1.0));
+        }
+        for (place, tone) in &self.boxes {
+            let tone = match tone {
+                0 => ink.shallow,
+                1 => ink.coast.scale_alpha(0.30),
+                2 => ink.course.scale_alpha(0.45),
+                _ => ink.coast.scale_alpha(0.55),
+            };
+            frame.fill_rectangle(place.position(), place.size(), tone);
+        }
         let grid = line(ink.coast.scale_alpha(0.14), 1.0);
         for i in 1..(size.width / 120.0) as i32 + 1 {
             let x = i as f32 * 120.0;
@@ -356,6 +417,63 @@ impl Sea {
         }
         border(frame, size, ink);
     }
+}
+
+/// The lines of the same height that are drawn beside those between two tones.
+const HEIGHTS: [f32; 6] = [0.36, 0.40, 0.485, 0.565, 0.65, 0.70];
+
+/// Quays from above and from below with containers in rows, and between them the fairway.
+fn port(seed: u32, size: Size, course: &[Point]) -> (Vec<Rectangle>, Vec<(Rectangle, u8)>) {
+    const WIDE: f32 = 84.0;
+    const WATER: f32 = 34.0;
+    let (mut quays, mut boxes) = (Vec::new(), Vec::new());
+    for column in 0..(size.width / WIDE).ceil() as i32 {
+        let left = column as f32 * WIDE;
+        let near = course
+            .iter()
+            .filter(|p| p.x > left - WATER && p.x < left + WIDE + WATER);
+        let (top, bottom) = near.fold((size.height / 2.0, size.height / 2.0), |(a, b), p| {
+            (p.y.min(a), p.y.max(b))
+        });
+        // Between two quays there is water for the ships that are being unloaded.
+        let basin = 12.0 + 16.0 * chance(seed, column, 7);
+        for (side, (from, to)) in [(0.0, top - WATER), (bottom + WATER, size.height)]
+            .into_iter()
+            .enumerate()
+        {
+            let shorter = 26.0 * chance(seed, column, side as i32 + 20);
+            let (from, to) = if side == 0 {
+                (from, to - shorter)
+            } else {
+                (from + shorter, to)
+            };
+            if to - from < 30.0 {
+                continue;
+            }
+            let quay = Rectangle::new(Point::new(left, from), Size::new(WIDE - basin, to - from));
+            let (across, down) = (15.0, 8.0);
+            for y in 0..((quay.height - 12.0) / down) as i32 {
+                for x in 0..((quay.width - 10.0) / across) as i32 {
+                    let at = (column * 31 + x, y + side as i32 * 97);
+                    // Every third row is a way for the trucks.
+                    if y % 3 == 2 || chance(seed, at.0, at.1) < 0.28 {
+                        continue;
+                    }
+                    let corner = Point::new(
+                        quay.x + 6.0 + x as f32 * across,
+                        quay.y + 6.0 + y as f32 * down,
+                    );
+                    let tone = (chance(seed, at.0 + 400, at.1) * 4.0) as u8;
+                    boxes.push((
+                        Rectangle::new(corner, Size::new(across - 2.0, down - 2.0)),
+                        tone.min(3),
+                    ));
+                }
+            }
+            quays.push(quay);
+        }
+    }
+    (quays, boxes)
 }
 
 fn filled(color: Color) -> canvas::Fill {
@@ -481,9 +599,15 @@ impl<Message> Chart<Message> {
     /// Draws up the sea, if this one is not there in this size yet.
     fn ready(&self, state: &ChartState, size: Size) {
         let mut kept = state.sea.borrow_mut();
-        let known = |(name, of, _): &(String, Size, Sea)| *name == self.name && *of == size;
+        let known = |(name, of, sea): &(String, Size, Sea)| {
+            *name == self.name && *of == size && sea.kind == self.land
+        };
         if !kept.as_ref().is_some_and(known) {
-            *kept = Some((self.name.clone(), size, Sea::of(&self.name, size)));
+            *kept = Some((
+                self.name.clone(),
+                size,
+                Sea::of(self.land, &self.name, size, self.lead),
+            ));
             state.paper.clear();
         }
     }
@@ -701,15 +825,28 @@ impl<Message: Clone> canvas::Program<Message> for Chart<Message> {
 mod tests {
     use super::*;
 
+    /// The title covers a part of the chart, and in a port no quay stands in the way.
+    #[test]
+    fn every_kind_of_chart_has_its_course() {
+        for land in [Land::Sea, Land::Port, Land::Trail] {
+            let sea = Sea::of(land, "cka", Size::new(1100.0, 200.0), 340.0);
+            assert!(sea.course.len() > 30, "{land:?}");
+            assert!(sea.course.iter().all(|p| p.x > 340.0), "{land:?}");
+            let dry = |p: &Point| sea.quays.iter().any(|q| q.contains(*p));
+            assert!(!sea.course.iter().any(dry), "{land:?}");
+            assert_eq!(sea.quays.is_empty(), land != Land::Port);
+        }
+    }
+
     /// Whatever the exam and the size, there is water to sail on and land to look at.
     #[test]
     fn the_course_stays_on_the_water() {
         for name in ["cka", "ckad", "cks", "kcna", "kcsa", "rust-basics"] {
             for size in [Size::new(420.0, 168.0), Size::new(1100.0, 236.0)] {
-                let sea = Sea::of(name, size);
+                let sea = Sea::of(Land::Sea, name, size, 0.0);
                 assert!(!sea.land.is_empty(), "{name} {size:?}");
                 assert!(sea.course.len() > 30, "{name} {size:?}");
-                assert_eq!(sea.course, Sea::of(name, size).course);
+                assert_eq!(sea.course, Sea::of(Land::Sea, name, size, 0.0).course);
                 for line in &sea.land {
                     let near = |p: &Point| sea.course.iter().any(|q| q.distance(*p) < 16.0);
                     assert!(
