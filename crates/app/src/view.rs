@@ -6,8 +6,9 @@ use iced::widget::{
 };
 use iced::{Center, Color, Element, Fill, Shrink, Size, border, padding};
 use kubatlas_content::{Exam, Language, Level, Place, Task as Exercise};
+use kubatlas_store::Closing;
 
-use crate::app::{App, LabState, Message, Page, Phase, Stage, Work};
+use crate::app::{App, LabState, Leave, Message, Page, Phase, Stage, Work};
 use crate::chart::Chart;
 use crate::code::Step;
 use crate::icon::{Icon, icon};
@@ -558,6 +559,7 @@ impl App {
         if let Some(at) = self.welcome {
             let page = container(self.welcome(at, size)).style(theme::plain(c.ground));
             let above = self.calendar.map(|month| self.calendar_card(month));
+            let above = self.leave_question().or(above);
             return stack![page].push(above).into();
         }
         let mut all = row![];
@@ -566,7 +568,9 @@ impl App {
         }
         let window = container(all.push(sheet)).style(theme::plain(c.side));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking));
-        let above = if asking && self.page == Page::Exam {
+        let above = if self.leave != Leave::No {
+            self.leave_question()
+        } else if asking && self.page == Page::Exam {
             Some(self.finish_question())
         } else if self.cheer && !self.sitting_now() {
             Some(self.cheer_card())
@@ -581,6 +585,49 @@ impl App {
         };
         // Always a stack: the window under a card stays the same, and nothing in it comes anew.
         stack![window].push(above).into()
+    }
+
+    /// Whether the cluster is to be turned off with the window, or that it is just going.
+    fn leave_question(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let always = match self.leave {
+            Leave::No => return None,
+            Leave::Asking(always) => always,
+            Leave::Stopping => {
+                let content = column![
+                    strong(w.leaving, theme::HEAD),
+                    text(w.leaving_why).size(BODY).color(c.soft),
+                    crate::smooth::running(c.raised, c.hue.bar, 4.0),
+                    press(c, Look::Plain, w.leave_now, Some(Message::Close)),
+                ];
+                return Some(
+                    self.dialog(content.spacing(20).width(400), Message::Leave(self.leave)),
+                );
+            }
+        };
+        let words = column![text(w.leave_why).size(BODY).color(c.soft)]
+            .push(
+                self.sitting_now()
+                    .then(|| text(w.leave_exam).size(BODY).color(c.signs[1].ink)),
+            )
+            .spacing(TIGHT);
+        let tick = iced::widget::checkbox(always)
+            .label(w.leave_always)
+            .size(18)
+            .text_size(BODY)
+            .font(theme::TEXT)
+            .style(theme::tick(c))
+            .on_toggle(|on| Message::Leave(Leave::Asking(on)));
+        let with = |closing| Some(Message::CloseWith(closing));
+        let answers = row![
+            press(c, Look::Primary, w.leave_stop, with(Closing::Stop)),
+            press(c, Look::Plain, w.leave_keep, with(Closing::Keep)),
+            space().width(Fill),
+            press(c, Look::Quiet, w.cancel, Some(Message::Leave(Leave::No))),
+        ]
+        .spacing(NEAR);
+        let content = column![strong(w.leave, theme::HEAD), words, tick, answers];
+        Some(self.dialog(content.spacing(20).width(520), Message::Leave(Leave::No)))
     }
 
     /// The pages, and below them everything that can be learned.

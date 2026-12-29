@@ -1,7 +1,7 @@
 //! Every colour, size and radius of the window, in one place.
 
 use iced::font::Weight;
-use iced::widget::{container, scrollable, text_input, toggler};
+use iced::widget::{checkbox, container, scrollable, text_input, toggler};
 use iced::{Color, Font, Shadow, Theme, Vector, border};
 use kubatlas_content::Land;
 
@@ -432,12 +432,39 @@ pub fn bare(_: &Theme, _: text_input::Status) -> text_input::Style {
     }
 }
 
+/// Only an edge, around what the keys are at.
+pub fn outline(edge: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        border: border::rounded(RADIUS).width(2).color(edge),
+        ..container::Style::default()
+    }
+}
+
 /// A field with an edge.
 pub fn framed(back: Color, edge: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(back.into()),
         border: border::rounded(RADIUS).width(1).color(edge),
         ..container::Style::default()
+    }
+}
+
+/// A box to tick.
+pub fn tick(c: Colors) -> impl Fn(&Theme, checkbox::Status) -> checkbox::Style {
+    move |_, status| {
+        let (on, over) = match status {
+            checkbox::Status::Active { is_checked } | checkbox::Status::Disabled { is_checked } => {
+                (is_checked, false)
+            }
+            checkbox::Status::Hovered { is_checked } => (is_checked, true),
+        };
+        let edge = if on || over { c.hue.bar } else { c.mark };
+        checkbox::Style {
+            background: (if on { c.hue.fill } else { c.ground }).into(),
+            icon_color: c.on_accent,
+            border: border::rounded(4).width(1).color(edge),
+            text_color: Some(c.text),
+        }
     }
 }
 

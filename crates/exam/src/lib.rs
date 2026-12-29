@@ -234,6 +234,13 @@ pub struct Score {
     pub domains: BTreeMap<String, u32>,
 }
 
+/// The part of the exam a task belongs to.
+#[must_use]
+pub fn domain_of<'a>(exam: &Exam, task: &'a Task) -> Option<&'a str> {
+    let ours = |t: &'a String| t.strip_prefix(&exam.id)?.strip_prefix('/');
+    task.topics.iter().find_map(|t| ours(t)?.split('/').next())
+}
+
 /// Adds up an exam. Every task counts the same whatever its number of checks; a task that was
 /// not touched is simply given no points.
 #[must_use]
@@ -248,12 +255,7 @@ pub fn score(exam: &Exam, results: &[(&Task, Points)]) -> Score {
     };
     let mut by_domain: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for (task, points) in results {
-        let prefix = format!("{}/", exam.id);
-        let domain = task
-            .topics
-            .iter()
-            .find_map(|t| t.strip_prefix(&prefix)?.split('/').next());
-        if let Some(domain) = domain {
+        if let Some(domain) = domain_of(exam, task) {
             by_domain
                 .entry(domain.to_owned())
                 .or_default()

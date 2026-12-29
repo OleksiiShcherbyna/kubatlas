@@ -3,6 +3,7 @@
 use iced::widget::{column, container, row, toggler};
 use iced::{Center, Fill};
 use kubatlas_content::Language;
+use kubatlas_store::Closing;
 
 use crate::app::{App, LabState, Message, Sure, Update};
 use crate::bench::keys;
@@ -34,6 +35,7 @@ impl App {
             _ => column![
                 column(self.version_settings()).spacing(WIDE),
                 self.section(w.key_names, self.key_settings()),
+                self.section(w.carry, self.carry_settings()),
                 self.section(w.practice, self.practice_settings()),
             ]
             .spacing(MARGIN),
@@ -48,15 +50,21 @@ impl App {
     /// The shortcuts, each with its keys.
     fn key_settings(&self) -> Vec<View<'_>> {
         let (c, w) = (self.colors(), self.words());
+        let enter = if cfg!(target_os = "macos") {
+            "↑ ↓ Return"
+        } else {
+            "↑ ↓ Enter"
+        };
         [
-            (w.key_check, 'K'),
-            (w.key_hint, 'I'),
-            (w.key_next, 'N'),
-            (w.key_wide, 'E'),
+            (w.key_check, keys('K')),
+            (w.key_hint, keys('I')),
+            (w.key_next, keys('N')),
+            (w.key_wide, keys('E')),
+            (w.key_list, enter.into()),
         ]
         .into_iter()
-        .map(|(name, letter)| {
-            let words = text(keys(letter)).size(SMALL).font(theme::STRONG);
+        .map(|(name, keys)| {
+            let words = text(keys).size(SMALL).font(theme::STRONG);
             let cap = container(words)
                 .padding([4, 10])
                 .style(theme::field(c.raised, 6.0));
@@ -149,6 +157,32 @@ impl App {
         vec![self.dangerous(w.forget, w.forget_why, Sure::ForgetProgress, any)]
     }
 
+    /// To another computer, and from it.
+    fn carry_settings(&self) -> Vec<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let said = |what, why| {
+            if self.carried == Some(what) {
+                what
+            } else {
+                why
+            }
+        };
+        let any = !self.progress.is_empty();
+        let out = any.then_some(Message::CarryOut);
+        vec![
+            self.line(
+                w.carry_out,
+                said(w.carry_saved, w.carry_out_why),
+                press(c, Look::Plain, w.carry_save, out),
+            ),
+            self.line(
+                w.carry_in,
+                said(w.carry_added, w.carry_in_why),
+                press(c, Look::Plain, w.carry_open, Some(Message::CarryIn)),
+            ),
+        ]
+    }
+
     fn lab_settings(&self) -> Vec<View<'_>> {
         let (c, w) = (self.colors(), self.words());
         let state = format!("{}: {}", w.lab, self.lab_words().1);
@@ -167,10 +201,19 @@ impl App {
         } else {
             w.files_away
         };
+        let closing = [
+            (w.close_ask, Closing::Ask),
+            (w.close_stop, Closing::Stop),
+            (w.close_keep, Closing::Keep),
+        ];
+        let chosen = self.progress.settings.closing;
+        let closed = closing.iter().position(|(_, c)| *c == chosen);
+        let closing = closing.map(|(name, closing)| (name, Message::Closing(closing)));
         let there = matches!(self.lab_state, LabState::Stopped | LabState::Running);
         vec![
             small(w.lab_why, c.soft).into(),
             self.line(state, files, press(c, Look::Plain, name, message)),
+            self.line(w.closing, w.closing_why, segments(c, closed, closing)),
             rule(c),
             self.dangerous(
                 w.delete_lab,

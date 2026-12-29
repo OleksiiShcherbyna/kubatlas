@@ -93,6 +93,23 @@ pub struct ExamRecord {
     pub passed: bool,
     /// Percent by domain.
     pub domains: BTreeMap<String, u32>,
+    /// By domain: the seconds that were spent on the tasks that were looked at, and those that
+    /// they were given. Earlier versions did not write them down.
+    #[serde(default)]
+    pub times: BTreeMap<String, [u64; 2]>,
+}
+
+/// What becomes of the cluster when the window is closed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Closing {
+    /// Asked each time.
+    #[default]
+    Ask,
+    /// It is turned off.
+    Stop,
+    /// It goes on.
+    Keep,
 }
 
 /// Everything that is kept.
@@ -137,6 +154,8 @@ pub struct Settings {
     pub days: BTreeMap<String, u64>,
     /// The first pages were seen.
     pub welcomed: bool,
+    /// What becomes of the cluster when the window is closed.
+    pub closing: Closing,
 }
 
 impl Default for Settings {
@@ -151,11 +170,74 @@ impl Default for Settings {
             quiet: false,
             days: BTreeMap::new(),
             welcomed: false,
+            closing: Closing::Ask,
         }
     }
 }
 
+impl TaskRecord {
+    /// One task as two computers know it.
+    fn join(&mut self, other: Self) {
+        let first = [self.solved, other.solved];
+        let first = first.into_iter().filter(|at| *at > 0).min().unwrap_or(0);
+        let (tries, best) = (self.tries.max(other.tries), self.best.max(other.best));
+        let clean = self.clean || other.clean;
+        let swift = self.swift || other.swift;
+        let mended = self.mended || other.mended;
+        // When it is to be done again is known where it was done last.
+        if other.last > self.last {
+            *self = other;
+        }
+        *self = Self {
+            tries,
+            best,
+            clean,
+            swift,
+            mended,
+            solved: first,
+            ..self.clone()
+        };
+    }
+}
+
 impl Progress {
+    /// Whether there is anything in it besides the settings.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tasks.is_empty() && self.exams.is_empty() && self.drills.is_empty()
+    }
+
+    /// Adds what was done on another computer. Nothing is lost on either side, and the same file
+    /// once more changes nothing. How the window is set up stays as it is here.
+    pub fn join(&mut self, other: Self) {
+        for (id, record) in other.tasks {
+            self.tasks.entry(id).or_default().join(record);
+        }
+        for exam in other.exams {
+            let same = |e: &ExamRecord| e.seed == exam.seed && e.finished == exam.finished;
+            if !self.exams.iter().any(same) {
+                self.exams.push(exam);
+            }
+        }
+        self.exams.sort_by_key(|e| e.finished);
+        self.days.extend(other.days);
+        for (seal, at) in other.seals {
+            let here = self.seals.entry(seal).or_insert(at);
+            *here = at.min(*here);
+        }
+        for (drill, row) in other.drills {
+            let here = self.drills.entry(drill).or_default();
+            *here = row.max(*here);
+        }
+        for (subject, seconds) in other.best_round {
+            let here = self.best_round.entry(subject).or_insert(seconds);
+            *here = seconds.min(*here);
+        }
+        for (exam, day) in other.settings.days {
+            self.settings.days.entry(exam).or_insert(day);
+        }
+    }
+
     /// Takes down a check of a task.
     pub fn checked(&mut self, task: &str, percent: u32, now: u64) {
         let record = self.tasks.entry(task.to_owned()).or_default();
@@ -312,6 +394,56 @@ mod tests {
     }
 
     #[test]
+    fn what_two_computers_know_comes_together() {
+        let exam = |seed: &str, finished| ExamRecord {
+            exam: "cka".into(),
+            seed: seed.into(),
+            finished,
+            took: 60,
+            percent: 70,
+            passed: true,
+            domains: BTreeMap::new(),
+            times: BTreeMap::new(),
+        };
+        let (mut here, mut there) = (Progress::default(), Progress::default());
+        assert!(here.is_empty());
+        here.checked("both", 100, 50);
+        here.exams.push(exam("b", 60));
+        here.days.insert(1);
+        here.settings.light = true;
+        here.best_round.insert("kubernetes".into(), 90);
+        there.checked("both", 40, 70);
+        there.checked("there", 100, 20);
+        there.exams.push(exam("a", 30));
+        there.days.insert(2);
+        there.settings.days.insert("cka".into(), 9);
+        there.best_round.insert("kubernetes".into(), 80);
+        here.join(there.clone());
+        assert!(here.solved("both") && here.solved("there"));
+        // It went wrong there later than it went well here.
+        assert!(here.to_repeat("both", 71));
+        assert_eq!(
+            here.exams.iter().map(|e| e.finished).collect::<Vec<_>>(),
+            [30, 60]
+        );
+        assert_eq!((here.days.len(), here.best_round["kubernetes"]), (2, 80));
+        assert!(here.settings.light && here.settings.days["cka"] == 9);
+        let once = here.clone();
+        here.join(there);
+        assert_eq!(here, once);
+        here.join(once.clone());
+        assert_eq!(here, once);
+    }
+
+    #[test]
+    fn a_file_of_an_earlier_version_can_be_read() {
+        let old = r#"{"exams": [{"exam": "cka", "seed": "s", "finished": 1, "took": 2,
+            "percent": 3, "passed": false, "domains": {}}], "settings": {"light": true}}"#;
+        let old: Progress = serde_json::from_str(old).unwrap();
+        assert!(old.exams[0].times.is_empty() && old.settings.closing == Closing::Ask);
+    }
+
+    #[test]
     fn what_went_wrong_comes_again_until_it_sticks() {
         let mut p = Progress::default();
         p.checked("at once", 100, 10);
@@ -375,6 +507,7 @@ mod tests {
             percent: 6,
             passed: false,
             domains: BTreeMap::new(),
+            times: BTreeMap::new(),
         });
         p.tidy();
         assert_eq!(p.tasks.keys().collect::<Vec<_>>(), ["solved", "tried"]);

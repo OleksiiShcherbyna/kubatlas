@@ -88,6 +88,8 @@ fn main() -> iced::Result {
         .scale_factor(App::scale)
         .default_font(SANS)
         .antialiasing(true)
+        // The cluster may have to be turned off before.
+        .exit_on_close_request(false)
         .window(iced::window::Settings {
             size: iced::Size::new(1400.0, 880.0),
             // macOS takes the icon from the bundle.

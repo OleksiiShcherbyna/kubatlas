@@ -9,6 +9,7 @@ use iced::{Element, Fill, Size, Theme};
 use kubatlas_content::{Language, Library, Seed};
 use kubatlas_grader::{Outcome, Report, Said, Verdict};
 use kubatlas_lab::Shell;
+use kubatlas_store::Closing;
 
 use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
 use crate::drill::Event;
@@ -305,13 +306,36 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.cheer = true;
         page(&mut app, &name("cheer"));
         app.cheer = false;
+        for (nth, percent) in [38, 52, 49, 71, 80].into_iter().enumerate() {
+            let mut record = app.progress.exams[0].clone();
+            record.percent = percent;
+            record.passed = percent >= 66;
+            record.finished += 86_400 * nth as u64;
+            let ids = ["storage", "troubleshooting", "services-networking"];
+            for (id, spent) in ids.into_iter().zip([300, 2400, 900]) {
+                record.times.insert(id.into(), [spent, 1200]);
+            }
+            app.progress.exams.push(record);
+        }
         page(&mut app, &name("progress"));
+        let out = std::env::var("PICTURES").expect("PICTURES says where to");
+        shoot(
+            app.view(),
+            &crate::theme::theme(app.dark),
+            Size::new(1400.0, 2100.0),
+            &Path::new(&out).join(name("progress-whole")),
+        );
         app.exam = "ckad".into();
         app.page = Page::Settings;
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
         app.settings_tab = 1;
         page(&mut app, &name("settings-lab"));
+        drop(app.update(Message::Close));
+        page(&mut app, &name("closing"));
+        drop(app.update(Message::CloseWith(Closing::Stop)));
+        page(&mut app, &name("leaving"));
+        app.leave = crate::app::Leave::No;
         app.settings_tab = 2;
         page(&mut app, &name("settings-program"));
 
@@ -328,6 +352,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.work = None;
         app.page = Page::Practice;
         page(&mut app, &name("training"));
+        drop(app.update(Message::Step(1)));
+        drop(app.update(Message::Step(1)));
+        page(&mut app, &name("marked"));
         app.course = None;
         app.filter = crate::app::Filter::All;
         for at in 0..App::PAGES {
@@ -879,6 +906,12 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
             ],
         ),
         ("trouble", on, vec![Message::Trouble("no".into())]),
+        ("closing", on, vec![Message::Close]),
+        (
+            "leaving",
+            on,
+            vec![Message::Close, Message::CloseWith(Closing::Stop)],
+        ),
     ]
 }
 
@@ -1006,6 +1039,11 @@ fn every_button_can_be_pressed() {
         "sure: Do",
         "sure: Ask",
         "trouble: Dismiss",
+        "closing: Leave",
+        "closing: CloseWith",
+        "leaving: Close",
+        "lab: Closing",
+        "program: CarryIn",
     ] {
         assert!(seen.contains(wanted), "{wanted} is missing: {seen:#?}");
     }

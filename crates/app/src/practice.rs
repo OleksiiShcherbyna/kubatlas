@@ -4,7 +4,7 @@ use iced::widget::{column, container, row, scrollable, space, stack, text_input,
 use iced::{Center, Fill, Size, padding};
 use kubatlas_content::{Domain, Exam, ExamKind, Level, Task as Exercise};
 
-use crate::app::{App, Filter, LIST, Message};
+use crate::app::{App, Filter, LIST, MARKED, Message};
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, Mark, choice, meter};
 use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
@@ -306,18 +306,23 @@ impl App {
         open.iter().find(begun).or(open.first()).copied()
     }
 
-    /// One topic with its tasks, or nothing when none of them is wanted now.
-    fn group<'a>(
-        &'a self,
-        exam: &'a Exam,
-        domain: &'a Domain,
-        next: Option<&str>,
-    ) -> Option<View<'a>> {
-        let c = self.colors();
+    /// The tasks of the list as it stands, from top to bottom. One that belongs to two topics
+    /// stands where it is met first, or the keys would go round in a circle.
+    pub fn shown(&self) -> Vec<&Exercise> {
+        let domains = self.current_exam().into_iter().flat_map(|exam| {
+            let all = exam.domains.iter();
+            all.flat_map(move |domain| self.wanted(exam, domain))
+        });
+        let mut met = std::collections::BTreeSet::new();
+        domains.filter(|t| met.insert(&t.id)).collect()
+    }
+
+    /// The tasks of one topic that are wanted now.
+    fn wanted(&self, exam: &Exam, domain: &Domain) -> Vec<&Exercise> {
         if self.part.as_ref().is_some_and(|p| *p != domain.id) {
-            return None;
+            return Vec::new();
         }
-        let wanted = self.find.trim().to_lowercase();
+        let find = self.find.trim().to_lowercase();
         let mut tasks = self.tasks_of(exam, domain);
         tasks.retain(|t| match self.filter {
             Filter::All => true,
@@ -326,7 +331,19 @@ impl App {
             Filter::Course => self.course().is_some_and(|c| c.ids.contains(&t.id)),
             Filter::Only(level) => t.level == level,
         });
-        tasks.retain(|t| self.title(t).to_lowercase().contains(&wanted));
+        tasks.retain(|t| self.title(t).to_lowercase().contains(&find));
+        tasks
+    }
+
+    /// One topic with its tasks, or nothing when none of them is wanted now.
+    fn group<'a>(
+        &'a self,
+        exam: &'a Exam,
+        domain: &'a Domain,
+        next: Option<&str>,
+    ) -> Option<View<'a>> {
+        let c = self.colors();
+        let tasks = self.wanted(exam, domain);
         if tasks.is_empty() {
             return None;
         }
@@ -382,10 +399,14 @@ impl App {
             .spacing(GAP)
             .align_y(Center);
         let look = if next { Look::Picked } else { Look::Quiet };
-        smooth::press(c, look, line)
+        let line = smooth::press(c, look, line)
             .padding([10.0, 8.0])
             .width(Fill)
-            .on_press(Message::Open(task.id.clone()))
-            .into()
+            .on_press(Message::Open(task.id.clone()));
+        if self.marked.as_ref() != Some(&task.id) {
+            return line.into();
+        }
+        let edge = container(space().width(Fill).height(Fill)).style(theme::outline(c.accent));
+        container(stack![line, edge]).id(MARKED).into()
     }
 }

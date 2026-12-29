@@ -1,13 +1,13 @@
 //! What the window knows and what happens in it.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as Order};
 use std::time::{Duration, Instant};
 
 use iced::widget::markdown;
-use iced::{Animation, Subscription, Task, Theme, Vector, animation};
+use iced::{Animation, Rectangle, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
     Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Seed, Subject, Task as Exercise,
     Translation,
@@ -19,7 +19,7 @@ use kubatlas_lab::Local as Machine;
 #[cfg(not(test))]
 use kubatlas_lab::Multipass as Machine;
 use kubatlas_lab::{Host, Lab, State, Step, Supply};
-use kubatlas_store::{ExamRecord, Progress, Store};
+use kubatlas_store::{Closing, ExamRecord, Progress, Store};
 use kubatlas_update::Release;
 use tokio::sync::mpsc::Sender;
 
@@ -136,6 +136,16 @@ pub enum Update {
 pub enum Sure {
     DeleteLab,
     ForgetProgress,
+}
+
+/// How far the closing of the window is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leave {
+    No,
+    /// Whether the cluster is to be turned off as well; `true`: and every time from now on.
+    Asking(bool),
+    /// It closes as soon as the cluster is off.
+    Stopping,
 }
 
 /// How far the work on a task is.
@@ -423,6 +433,11 @@ pub struct App {
     pub frame: Instant,
     pub updates: Update,
     pub sure: Option<Sure>,
+    pub leave: Leave,
+    /// What became of the file with the progress.
+    pub carried: Option<&'static str>,
+    /// The task in the list that the keys are at.
+    pub marked: Option<String>,
     /// Questions and tasks that came up at random since the program was opened.
     asked: BTreeSet<String>,
     /// When the current step of the lab began.
@@ -496,6 +511,22 @@ pub enum Message {
     /// Shows this part of the exam alone, or all of them again.
     Part(Option<String>),
     Find(String),
+    /// The mark in the list goes this many tasks on.
+    Step(i32),
+    /// The cross of the window was pressed.
+    Close,
+    /// Yes or no, or the question is taken back. With the tick for every time.
+    Leave(Leave),
+    /// The cluster is turned off before, or left on.
+    CloseWith(Closing),
+    /// What is to happen from now on.
+    Closing(Closing),
+    /// Progress goes to a file, or comes from one.
+    CarryOut,
+    CarryIn,
+    /// Where it went, if a file was picked at all.
+    CarriedOut(Result<bool, String>),
+    CarriedIn(Result<Option<Box<Progress>>, String>),
     /// The window is to follow the pointer.
     Drag,
     /// The line between the words and the terminal is taken, or let go.
@@ -696,6 +727,21 @@ fn shortcut(event: &iced::Event) -> Option<Message> {
     (*modifiers == wanted && "kine".contains(letter)).then_some(Message::Shortcut(letter))
 }
 
+/// What the keys do in the list of tasks. What is written in the field is not lost: it takes the
+/// keys it needs for itself.
+fn list_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed { key, .. } = event else {
+        return None;
+    };
+    match key.as_ref() {
+        Key::Named(Named::ArrowDown) => Some(Message::Step(1)),
+        Key::Named(Named::ArrowUp) => Some(Message::Step(-1)),
+        Key::Named(Named::Enter) => Some(Message::Enter),
+        _ => None,
+    }
+}
+
 pub fn seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -776,6 +822,9 @@ impl App {
             frame: now,
             updates: Update::Unknown,
             sure: None,
+            leave: Leave::No,
+            carried: None,
+            marked: None,
             asked: BTreeSet::new(),
             lab_since: now,
             then: None,
@@ -960,6 +1009,10 @@ impl App {
             Page::Task => self.work.as_ref(),
             _ => None,
         };
+        all.push(iced::window::close_requests().map(|_| Message::Close));
+        if self.page == Page::Practice && !self.covered() {
+            all.push(iced::keyboard::listen().filter_map(list_key));
+        }
         // A task with a terminal needs the keys for the terminal.
         if open.is_some_and(|w| w.task.kind() == Kind::Question) {
             all.push(iced::keyboard::listen().filter_map(key));
@@ -972,6 +1025,95 @@ impl App {
             all.push(terminal.subscription().map(Message::Terminal));
         }
         Subscription::batch(all)
+    }
+
+    /// Something lies above the page.
+    fn covered(&self) -> bool {
+        self.leave != Leave::No
+            || self.welcome.is_some()
+            || self.cheer
+            || self.calendar.is_some()
+            || self.lab_card
+            || self.languages
+    }
+
+    /// The window goes, now or when the cluster is off.
+    fn close(&mut self, closing: Closing) -> Task<Message> {
+        if closing == Closing::Stop && self.lab_state == LabState::Running {
+            self.leave = Leave::Stopping;
+            return self.update_lab(Message::LabStop);
+        }
+        iced::exit()
+    }
+
+    /// The mark in the list goes on, and the list goes with it.
+    fn step(&mut self, by: i32) -> Task<Message> {
+        let shown = self.shown();
+        let place = |id: &str| shown.iter().position(|t| t.id == id);
+        let last = shown.len().saturating_sub(1);
+        let to = match self.marked.as_deref().and_then(place) {
+            Some(at) => at.saturating_add_signed(by as isize).min(last),
+            // The first press shows where one is.
+            None => self.ahead().and_then(|t| place(&t.id)).unwrap_or(0),
+        };
+        self.marked = shown.get(to).map(|t| t.id.clone());
+        to_the_mark()
+    }
+
+    fn carry(&mut self, message: Message) -> Task<Message> {
+        let w = self.words();
+        self.carried = None;
+        match message {
+            // A test must not open the dialogs of whoever runs it.
+            Message::CarryOut if !cfg!(test) => {
+                let progress = self.progress.clone();
+                let file = rfd::AsyncFileDialog::new()
+                    .set_file_name("kubatlas.json")
+                    .add_filter("Kubatlas", &["json"])
+                    .save_file();
+                return Task::perform(
+                    async move {
+                        let Some(file) = file.await else {
+                            return Ok(false);
+                        };
+                        let written = Store::at(file.path()).write(&progress);
+                        written.map(|()| true).map_err(|e| e.to_string())
+                    },
+                    Message::CarriedOut,
+                );
+            }
+            Message::CarryIn if !cfg!(test) => {
+                let file = rfd::AsyncFileDialog::new()
+                    .add_filter("Kubatlas", &["json"])
+                    .pick_file();
+                return Task::perform(
+                    async move {
+                        let Some(file) = file.await else {
+                            return Ok(None);
+                        };
+                        let read = Store::at(file.path()).read().map_err(|e| e.to_string())?;
+                        Ok(Some(Box::new(read)))
+                    },
+                    Message::CarriedIn,
+                );
+            }
+            Message::CarriedOut(Ok(done)) => self.carried = done.then_some(w.carry_saved),
+            Message::CarriedIn(Ok(Some(read))) if read.is_empty() => {
+                self.notice = Some(w.carry_empty.into());
+            }
+            Message::CarriedIn(Ok(Some(read))) => {
+                self.progress.join(*read);
+                self.progress.tidy_days();
+                self.stamp(seconds());
+                self.save();
+                self.carried = Some(w.carry_added);
+            }
+            Message::CarriedOut(Err(e)) => self.notice = Some(e),
+            // Not JSON, or not ours.
+            Message::CarriedIn(Err(_)) => self.notice = Some(w.carry_empty.into()),
+            _ => {}
+        }
+        Task::none()
     }
 
     /// Reads the tips for the exam that is chosen, in the language of the window.
@@ -1095,6 +1237,35 @@ impl App {
                 self.arrive_within(way);
             }
             Message::Shortcut(key) => return self.shortcut(key),
+            Message::Step(by) => return self.step(by),
+            Message::Close => {
+                // Pressed once more it is meant.
+                if self.leave != Leave::No {
+                    return iced::exit();
+                }
+                match self.progress.settings.closing {
+                    Closing::Ask if self.lab_state == LabState::Running => {
+                        self.leave = Leave::Asking(false);
+                    }
+                    closing => return self.close(closing),
+                }
+            }
+            Message::Leave(leave) => self.leave = leave,
+            Message::CloseWith(closing) => {
+                if self.leave == Leave::Asking(true) {
+                    self.progress.settings.closing = closing;
+                    self.save();
+                }
+                return self.close(closing);
+            }
+            Message::Closing(closing) => {
+                self.progress.settings.closing = closing;
+                self.save();
+            }
+            Message::CarryOut
+            | Message::CarryIn
+            | Message::CarriedOut(_)
+            | Message::CarriedIn(_) => return self.carry(message),
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);
@@ -1132,6 +1303,13 @@ impl App {
                 } else {
                     Message::Answer
                 });
+            }
+            Message::Enter if self.page == Page::Practice => {
+                let shown = self.shown();
+                let marked = shown.iter().find(|t| self.marked.as_ref() == Some(&t.id));
+                if let Some(id) = marked.map(|t| t.id.clone()) {
+                    return self.update(Message::Open(id));
+                }
             }
             Message::Enter => {}
             Message::Language(language) => {
@@ -1433,6 +1611,13 @@ impl App {
         match message {
             Message::LabFound(state) => {
                 self.lab_state = state;
+                if self.leave == Leave::Stopping {
+                    if state != LabState::Running {
+                        return iced::exit();
+                    }
+                    self.leave = Leave::No;
+                    self.notice = Some(w.leave_failed.into());
+                }
                 if self.then.is_some() && matches!(state, LabState::Absent | LabState::Stopped) {
                     self.installing = false;
                     return self.update_lab(Message::LabUp);
@@ -1914,6 +2099,14 @@ impl App {
             .collect();
         let result = score(exam, &results);
         let now = seconds();
+        let mut times: BTreeMap<String, [u64; 2]> = BTreeMap::new();
+        for work in sitting.works.iter().filter(|w| w.spent > 0) {
+            if let Some(domain) = kubatlas_exam::domain_of(exam, &work.task) {
+                let [spent, given] = times.entry(domain.to_owned()).or_default();
+                *spent += work.spent;
+                *given += u64::from(work.task.minutes) * 60;
+            }
+        }
         self.progress.exams.push(ExamRecord {
             exam: sitting.exam.clone(),
             seed: sitting.seed.0.clone(),
@@ -1924,6 +2117,7 @@ impl App {
             percent: result.percent,
             passed: result.passed,
             domains: result.domains.clone(),
+            times,
         });
         sitting.phase = Phase::Done(result);
         // The tasks of an exam do not count as practised, neither solved nor to be repeated.
@@ -2001,6 +2195,65 @@ fn to_the_top() -> Task<Message> {
 /// The list of tasks.
 pub const LIST: &str = "tasks";
 
+/// And the task in it that the keys are at.
+pub const MARKED: &str = "marked";
+
+/// Scrolls the list so far that the marked task is seen, and no further.
+fn to_the_mark() -> Task<Message> {
+    iced::advanced::widget::operate(Seek::default()).then(|y| {
+        let top = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
+        iced::widget::operation::scroll_to(LIST, top)
+    })
+}
+
+/// Finds out how far that is.
+#[derive(Default)]
+struct Seek {
+    list: Option<(Rectangle, Rectangle, Vector)>,
+    marked: Option<Rectangle>,
+}
+
+impl iced::advanced::widget::Operation<f32> for Seek {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<f32>),
+    ) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&iced::advanced::widget::Id>, bounds: Rectangle) {
+        if id == Some(&MARKED.into()) {
+            self.marked.get_or_insert(bounds);
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::advanced::widget::Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        by: Vector,
+        _: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&LIST.into()) {
+            self.list = Some((bounds, content, by));
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<f32> {
+        use iced::advanced::widget::operation::Outcome;
+        // So much of what lies before and after it is seen too.
+        const ROOM: f32 = 56.0;
+        let (Some((bounds, content, by)), Some(marked)) = (self.list, self.marked) else {
+            return Outcome::None;
+        };
+        let top = marked.y - content.y;
+        let (highest, lowest) = (top + marked.height + ROOM - bounds.height, top - ROOM);
+        let end = (content.height - bounds.height).max(0.0);
+        Outcome::Some(by.y.max(highest).min(lowest).clamp(0.0, end))
+    }
+}
+
 fn machine() -> Machine {
     // For tests this is a type with nothing in it, for the program it is not.
     #[allow(clippy::default_constructed_unit_structs)]
@@ -2038,6 +2291,76 @@ mod tests {
     fn send(app: &mut App, message: Message) {
         // What would run on a thread is not run: tests say themselves how it ended.
         drop(app.update(message));
+    }
+
+    #[test]
+    fn closing_asks_about_the_cluster_only_when_it_is_on() {
+        let mut app = app();
+        app.lab_state = LabState::Stopped;
+        send(&mut app, Message::Close);
+        assert_eq!(app.leave, Leave::No);
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::Close);
+        assert_eq!(app.leave, Leave::Asking(false));
+        send(&mut app, Message::Leave(Leave::No));
+        assert_eq!(app.progress.settings.closing, Closing::Ask);
+        // With the tick it is not asked again.
+        send(&mut app, Message::Close);
+        send(&mut app, Message::Leave(Leave::Asking(true)));
+        send(&mut app, Message::CloseWith(Closing::Stop));
+        assert_eq!(app.progress.settings.closing, Closing::Stop);
+        assert_eq!(
+            (app.leave, app.lab_state),
+            (Leave::Stopping, LabState::Leaving)
+        );
+        // It did not work: that is said, and the window stays.
+        send(&mut app, Message::LabFound(LabState::Running));
+        assert_eq!(app.leave, Leave::No);
+        assert!(app.notice.is_some());
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::Close);
+        assert_eq!(app.leave, Leave::Stopping);
+    }
+
+    #[test]
+    fn the_keys_go_through_the_list_as_it_is_shown() {
+        let mut app = app();
+        send(&mut app, Message::Enter);
+        assert_eq!(app.page, Page::Practice, "nothing is marked yet");
+        app.filter = Filter::Only(Level::Hard);
+        let shown: Vec<String> = app.shown().iter().map(|t| t.id.clone()).collect();
+        assert!(shown.len() > 3);
+        app.marked = Some(shown[0].clone());
+        send(&mut app, Message::Step(-1));
+        assert_eq!(app.marked.as_ref(), Some(&shown[0]));
+        send(&mut app, Message::Step(1));
+        assert_eq!(app.marked.as_ref(), Some(&shown[1]));
+        for _ in 0..shown.len() {
+            send(&mut app, Message::Step(1));
+        }
+        assert_eq!(app.marked.as_ref(), shown.last());
+        // What is not shown any more cannot be opened.
+        app.filter = Filter::Only(Level::Easy);
+        send(&mut app, Message::Enter);
+        assert!(app.work.is_none());
+        app.filter = Filter::Only(Level::Hard);
+        send(&mut app, Message::Enter);
+        assert_eq!(app.work.as_ref().map(|w| &w.task.id), shown.last());
+    }
+
+    #[test]
+    fn progress_of_another_computer_is_added() {
+        let mut app = app();
+        let mut other = Progress::default();
+        send(&mut app, Message::CarriedIn(Ok(Some(Box::default()))));
+        assert!(app.notice.take().is_some() && app.carried.is_none());
+        other.checked("cka-quiet-storefront", 100, 5);
+        send(&mut app, Message::CarriedIn(Ok(Some(Box::new(other)))));
+        assert!(app.progress.solved("cka-quiet-storefront"));
+        assert!(app.carried.is_some() && app.notice.is_none());
+        // Nobody picked a file.
+        send(&mut app, Message::CarriedOut(Ok(false)));
+        assert!(app.carried.is_none());
     }
 
     #[test]
