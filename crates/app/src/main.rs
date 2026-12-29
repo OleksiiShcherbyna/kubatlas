@@ -5,6 +5,7 @@
 
 mod app;
 mod bench;
+mod book;
 mod code;
 mod course;
 mod date;

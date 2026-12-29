@@ -424,6 +424,27 @@ fn pictures(code: &str, language: Language, dark: bool) {
         drop(app.update(Message::Exam("docker".into())));
         drop(app.update(Message::Go(Page::Drill)));
         page(&mut app, &name("drill-docker"));
+        drop(app.update(Message::Go(Page::Book)));
+        let which = |id| app.lessons.iter().position(|l| l.id == id).unwrap();
+        let (recipe, compose) = (which("docker-dockerfile"), which("docker-compose-file"));
+        drop(app.update(Message::Lesson(crate::book::Event::Open(recipe))));
+        page(&mut app, &name("lesson-recipe"));
+        drop(app.update(Message::Lesson(crate::book::Event::Open(compose))));
+        page(&mut app, &name("lesson-compose"));
+        drop(app.update(Message::Exam("go".into())));
+        page(&mut app, &name("go-tasks"));
+        for id in ["go-first-program", "go-variables", "go-if-and-for"] {
+            app.progress.read.insert(id.into());
+        }
+        drop(app.update(Message::Go(Page::Book)));
+        page(&mut app, &name("lessons"));
+        sizes(&mut app, &name("lessons"));
+        drop(app.update(Message::Open("go-hello-from-an-empty-folder".into())));
+        page(&mut app, &name("go-task"));
+        drop(app.update(Message::Tab(Tab::Lesson)));
+        page(&mut app, &name("go-lesson"));
+        sizes(&mut app, &name("go-lesson"));
+        app.progress.read.clear();
         drop(app.update(Message::Exam("cka".into())));
         drop(app.update(Message::Go(Page::Drill)));
         drop(app.update(Message::Drill(Event::Start)));
@@ -889,6 +910,19 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
         ("welcome exam", on, vec![Message::Welcome(Some(1))]),
         ("drill", on, go(Page::Drill)),
         (
+            "lessons",
+            on,
+            vec![Message::Exam("go".into()), Message::Go(Page::Book)],
+        ),
+        (
+            "go task",
+            on,
+            vec![
+                Message::Exam("go".into()),
+                Message::Open("go-hello-from-an-empty-folder".into()),
+            ],
+        ),
+        (
             "drilling",
             on,
             vec![Message::Go(Page::Drill), Message::Drill(Event::Start)],
@@ -1119,6 +1153,10 @@ fn every_button_can_be_pressed() {
         "welcome exam: ExamFor",
         "welcome exam: Calendar",
         "drill: Drill",
+        "lessons: Lesson",
+        "lessons: Copy",
+        "go task: Lesson",
+        "go task: Tab",
         "drilling: Drill",
         "training: Filter",
         "sure: Do",

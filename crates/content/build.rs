@@ -47,6 +47,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|file| read(file))
         .collect::<Result<Vec<_>, _>>()?;
     put("drills", serde_json::to_vec(&sheets)?)?;
+    let mut files = Vec::new();
+    collect(&content.join("lessons"), &mut files)?;
+    files.sort();
+    let mut lessons = Vec::new();
+    for file in &files {
+        let exam = file.parent().and_then(Path::file_name);
+        let exam = exam.and_then(|e| e.to_str()).unwrap_or_default();
+        let mut sheet = read(file)?;
+        for lesson in sheet["lesson"].as_array_mut().into_iter().flatten() {
+            if let Some(lesson) = lesson.as_table_mut() {
+                lesson.insert("exam".into(), exam.into());
+            }
+        }
+        lessons.extend(sheet["lesson"].as_array().cloned().unwrap_or_default());
+    }
+    put("lessons", serde_json::to_vec(&lessons)?)?;
     let mut curriculum = read(&content.join("curriculum.toml"))?;
     let tips = content.join("tips");
     println!("cargo::rerun-if-changed={}", tips.display());

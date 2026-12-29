@@ -36,6 +36,8 @@ pub const MULTIPASS: &str = "https://canonical.com/multipass/install";
 /// What is on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    /// Lessons to read.
+    Book,
     Practice,
     Task,
     ExamIntro,
@@ -52,14 +54,15 @@ impl Page {
     /// Where it lies from left to right: a task lies behind the list it is opened from.
     fn place(self) -> u8 {
         match self {
-            Self::Practice => 0,
-            Self::Task => 1,
-            Self::ExamIntro => 2,
-            Self::Exam => 3,
-            Self::Drill => 4,
-            Self::Videos => 5,
-            Self::Progress => 6,
-            Self::Settings => 7,
+            Self::Book => 0,
+            Self::Practice => 1,
+            Self::Task => 2,
+            Self::ExamIntro => 3,
+            Self::Exam => 4,
+            Self::Drill => 5,
+            Self::Videos => 6,
+            Self::Progress => 7,
+            Self::Settings => 8,
         }
     }
 }
@@ -113,6 +116,7 @@ pub enum Ready {
 /// The pages beside a task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    Lesson,
     Task,
     Hints,
     Solution,
@@ -490,6 +494,9 @@ pub struct App {
     pub drill_topics: BTreeMap<String, Vec<kubatlas_content::drill::Topic>>,
     /// The page of the commands shows all answers instead of the keys.
     pub drill_answers: bool,
+    /// The lessons to read, and the one that is open.
+    pub lessons: Vec<kubatlas_content::Lesson>,
+    pub lesson: Option<crate::book::Open>,
     pub run: Option<crate::drill::Run>,
     /// Which of the first pages is seen.
     pub welcome: Option<usize>,
@@ -579,6 +586,7 @@ pub enum Message {
     Month(i32),
     ExamDay(Option<u64>),
     Drill(crate::drill::Event),
+    Lesson(crate::book::Event),
     /// This one of the first pages, or none any more.
     Welcome(Option<usize>),
     /// The solution of a task of a finished exam is shown or hidden.
@@ -903,6 +911,8 @@ impl App {
             drill_book: kubatlas_content::Drill::built_in(),
             drill_topics: kubatlas_content::drill::topics(),
             drill_answers: false,
+            lessons: kubatlas_content::Lesson::built_in(),
+            lesson: None,
             run: None,
             welcome: None,
             gain: crate::voyage::Gain::default(),
@@ -1203,6 +1213,9 @@ impl App {
                 if page == Page::Drill {
                     return self.open_drills();
                 }
+                if page == Page::Book {
+                    self.open_book();
+                }
             }
             Message::Exam(id) => {
                 self.courses = false;
@@ -1278,6 +1291,7 @@ impl App {
                 self.calendar = None;
                 self.save();
             }
+            Message::Lesson(event) => return self.update_book(event),
             Message::Drill(event) => {
                 let begins = matches!(
                     event,
@@ -1361,6 +1375,7 @@ impl App {
             Message::Open(id) => {
                 if let Some(task) = self.library.get(&id) {
                     self.work = Some(Work::new(task, &Seed::fresh(), self.language));
+                    self.lesson_for_work();
                     self.go(Page::Task);
                 }
             }
@@ -1405,6 +1420,7 @@ impl App {
                 self.languages = false;
                 self.read_tips();
                 self.read_drill();
+                self.read_lesson();
                 let sitting = self.sitting.iter_mut().flat_map(|s| &mut s.works);
                 for work in self.work.iter_mut().chain(sitting) {
                     work.reading = Reading::of(&work.task.words(language));
@@ -1639,6 +1655,7 @@ impl App {
                 self.progress.days.clear();
                 self.progress.seals.clear();
                 self.progress.drills.clear();
+                self.progress.read.clear();
                 self.progress.best_round.clear();
                 self.course = None;
                 self.asked.clear();
@@ -2308,7 +2325,7 @@ fn set<H: Host>(lab: &Lab<H>, task: &Exercise) -> Option<Report> {
 }
 
 /// The list of tasks begins at its top again.
-fn to_the_top() -> Task<Message> {
+pub fn to_the_top() -> Task<Message> {
     let top = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 };
     iced::widget::operation::scroll_to(LIST, top)
 }

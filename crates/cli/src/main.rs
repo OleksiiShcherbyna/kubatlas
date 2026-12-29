@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use kubatlas_content::{Curriculum, Drill, Kind, Library, Need, Seed, Task};
+use kubatlas_content::{Curriculum, Drill, Kind, Lesson, Library, Need, Seed, Task};
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
 use kubatlas_lab::{Extra, Host, Lab, Local, Multipass, Step, Supply};
 
@@ -25,6 +25,7 @@ For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
   drills [subject]            see that kubectl or docker knows every answer of the short commands
+  lessons [go|docker]         run every example of the lessons and see that it prints what is said
   installer                   fetch the installer of Multipass and say where it lies
   state                       whether Multipass answers, and whether there is a lab
   exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster
@@ -172,6 +173,67 @@ fn drills<H: Host>(lab: &Lab<H>, subject: &str) -> Outcome {
     Ok(bad.is_empty())
 }
 
+/// Runs every example of the lessons with the Go or Docker of this machine, in a folder that goes away again.
+fn lessons(exam: &str) -> Outcome {
+    let root = std::env::temp_dir().join(format!("kubatlas-lessons-{}", std::process::id()));
+    let mut all = Lesson::built_in();
+    all.retain(|l| l.exam == exam);
+    // Each lesson has a folder of its own, so several can be tried side by side.
+    let one = |lesson: &Lesson| -> std::io::Result<Vec<String>> {
+        let mut bad = Vec::new();
+        for (at, part) in lesson.parts.iter().enumerate() {
+            let Some(wanted) = &part.prints else { continue };
+            // The home of the lessons lies in the folder that goes away.
+            let script = lesson
+                .script(at)
+                .replace("~/", &format!("{}/", root.display()));
+            let out = std::process::Command::new("bash")
+                .args(["-c", &script])
+                .output()?;
+            let said = String::from_utf8_lossy(&out.stdout);
+            if timeless(&said) != timeless(wanted) {
+                let why = String::from_utf8_lossy(&out.stderr);
+                bad.push(format!("{} {}: {said}{why}", lesson.id, at + 1));
+            }
+        }
+        Ok(bad)
+    };
+    let bad = std::thread::scope(|scope| {
+        let part = all.len().div_ceil(4).max(1);
+        let workers: Vec<_> = all
+            .chunks(part)
+            .map(|some| scope.spawn(|| some.iter().map(one).collect::<std::io::Result<Vec<_>>>()))
+            .collect();
+        let mut bad = Vec::new();
+        for worker in workers {
+            let found = worker.join().map_err(|_| "a worker fell over")??;
+            bad.extend(found.into_iter().flatten());
+        }
+        Ok::<_, Box<dyn std::error::Error>>(bad)
+    })?;
+    let count = all.iter().flat_map(|l| &l.parts);
+    let count = count.filter(|p| p.prints.is_some()).count();
+    std::fs::remove_dir_all(&root).ok();
+    for line in &bad {
+        println!("FAIL  {line}");
+    }
+    tell_github("examples that print something else", &bad);
+    println!("{count} examples, {} problems", bad.len());
+    Ok(bad.is_empty())
+}
+
+/// What was printed, without the seconds it took and without the IDs of Docker.
+fn timeless(said: &str) -> String {
+    let words = said.trim().split_inclusive(char::is_whitespace);
+    let time = |w: &str| {
+        let w = w.trim().trim_matches(['(', ')']).strip_suffix('s');
+        w.is_some_and(|n| n.contains('.') && n.parse::<f64>().is_ok())
+    };
+    let id = |w: &str| w.len() > 16 && w.trim().bytes().all(|b| b.is_ascii_hexdigit());
+    let kept = words.filter(|w| !time(w) && !id(w));
+    kept.collect::<String>().trim().to_owned()
+}
+
 /// Prepares a whole practice exam in one cluster, as the window does, and looks at it before
 /// anything is done: every task has to come up, and nothing may count as solved. Then it solves
 /// all of them side by side.
@@ -314,6 +376,7 @@ fn main_with(mut args: Vec<String>) -> Outcome {
     };
     match command.as_str() {
         "help" | "--help" | "-h" => print!("{HELP}"),
+        "lessons" => return lessons(args.get(1).map_or("go", String::as_str)),
         "list" => {
             for t in &library()?.tasks {
                 if args.get(1).is_none_or(|exam| t.exams().any(|e| e == exam)) {

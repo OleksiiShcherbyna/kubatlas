@@ -1,0 +1,182 @@
+//! Lessons: how something is written, before a task asks for it. Every example is a whole program
+//! with what it prints.
+
+use serde::Deserialize;
+
+use crate::{Language, Task};
+
+/// A few pages about one thing.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lesson {
+    /// Unique.
+    pub id: String,
+    /// The exam it belongs to, from the name of its folder.
+    pub exam: String,
+    /// The topic of the exam under which it stands.
+    pub domain: String,
+    /// What it prepares for: paths in the curriculum, or single tasks.
+    #[serde(rename = "for")]
+    pub serves: Vec<String>,
+    en: String,
+    uk: String,
+    ru: String,
+    /// What is said and shown, in this order.
+    #[serde(rename = "part")]
+    pub parts: Vec<Part>,
+}
+
+/// Some words, and the code they are about.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    en: String,
+    uk: String,
+    ru: String,
+    /// Where the code belongs.
+    #[serde(default = "main")]
+    pub file: String,
+    /// A whole file.
+    #[serde(default)]
+    pub code: String,
+    /// What is typed in the shell.
+    #[serde(default)]
+    pub run: String,
+    /// What comes out. Nothing: it is not to be tried by a machine.
+    pub prints: Option<String>,
+}
+
+fn main() -> String {
+    "main.go".into()
+}
+
+fn said(language: Language, [en, uk, ru]: [&String; 3]) -> &str {
+    match language {
+        Language::English => en,
+        Language::Ukrainian => uk,
+        Language::Russian => ru,
+    }
+}
+
+impl Part {
+    /// What is said, as Markdown.
+    #[must_use]
+    pub fn words(&self, language: Language) -> &str {
+        said(language, [&self.en, &self.uk, &self.ru])
+    }
+
+    /// What is typed to see it, or nothing if the code alone does nothing yet.
+    #[must_use]
+    pub fn command(&self) -> &str {
+        match self.run.trim() {
+            "" if self.prints.is_some() => "go run .",
+            run => run,
+        }
+    }
+}
+
+impl Lesson {
+    /// Those in the program, in their order.
+    #[must_use]
+    pub fn built_in() -> Vec<Self> {
+        // Read by a test on every build.
+        crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/lessons")))
+            .unwrap_or_default()
+    }
+
+    /// Its name.
+    #[must_use]
+    pub fn title(&self, language: Language) -> &str {
+        said(language, [&self.en, &self.uk, &self.ru])
+    }
+
+    /// Whether it shows what this task asks for.
+    #[must_use]
+    pub fn prepares(&self, task: &Task) -> bool {
+        let here = |s: &String| *s == task.id || task.topics.contains(s);
+        self.serves.iter().any(here)
+    }
+
+    /// The commands that write the files of this part and of those before it into a folder of
+    /// their own, and run it. The shell stays where it is.
+    #[must_use]
+    pub fn script(&self, at: usize) -> String {
+        let upto = self.parts.get(..=at).unwrap_or_default();
+        let mut files: Vec<(&str, &str)> = Vec::new();
+        for part in upto.iter().filter(|p| !p.code.is_empty()) {
+            files.retain(|(file, _)| *file != part.file);
+            files.push((&part.file, part.code.trim()));
+        }
+        let command = upto.last().map_or("", Part::command);
+        let mut out = format!("(mkdir -p ~/lessons/{0}; cd ~/lessons/{0}\n", self.id);
+        if self.exam == "go" {
+            out += "[ -f go.mod ] || go mod init example.com/try 2>/dev/null\n";
+        }
+        for (file, code) in files {
+            if let Some((folder, _)) = file.rsplit_once('/') {
+                out += &format!("mkdir -p {folder}\n");
+            }
+            out += &format!("cat > {file} <<'END'\n{code}\nEND\n");
+        }
+        out + command + ")"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Curriculum, Library};
+
+    #[test]
+    fn lessons_are_whole_and_lead_somewhere() {
+        let (all, curriculum) = (Lesson::built_in(), Curriculum::official());
+        let library = Library::built_in().unwrap();
+        assert!(all.len() >= 24);
+        for lesson in &all {
+            let id = &lesson.id;
+            let exam = curriculum.exam(&lesson.exam).unwrap();
+            assert!(exam.domains.iter().any(|d| d.id == lesson.domain), "{id}");
+            assert_eq!(all.iter().filter(|l| l.id == *id).count(), 1, "{id}");
+            for language in Language::ALL {
+                assert!(!lesson.title(language).is_empty(), "{id}");
+            }
+            for part in &lesson.parts {
+                let words = Language::ALL.map(|l| part.words(l));
+                assert!(
+                    words.iter().all(|w| !w.contains('—') && !w.contains('–')),
+                    "{id}"
+                );
+                // The same code is named in every language.
+                let code = words.map(|w| w.matches('`').count());
+                assert!(
+                    code.iter().all(|n| *n == code[0]),
+                    "{id}: {code:?} {}",
+                    words[0]
+                );
+                assert!(!part.code.is_empty() || !part.run.is_empty(), "{id}");
+            }
+            for of in &lesson.serves {
+                let used = library.tasks.iter().any(|t| lesson.prepares(t));
+                assert!(used, "{id}: {of}");
+            }
+        }
+        // Whoever has to write Go has seen how before.
+        let own = |t: &&Task| {
+            let of = |exam| t.topics[0].starts_with(exam);
+            of("go/") || of("docker/") && t.kind() == crate::Kind::Task
+        };
+        for task in library.tasks.iter().filter(own) {
+            assert!(all.iter().any(|l| l.prepares(task)), "{}", task.id);
+        }
+    }
+
+    #[test]
+    fn a_script_brings_the_files_of_the_parts_before() {
+        let all = Lesson::built_in();
+        let tests = all.iter().find(|l| l.id == "go-tests").unwrap();
+        let script = tests.script(2);
+        assert_eq!(script.matches("cat > grade_test.go").count(), 1);
+        assert!(script.contains("cat > grade.go"));
+        assert!(script.contains("too few") && script.ends_with("go test -v)"));
+    }
+}

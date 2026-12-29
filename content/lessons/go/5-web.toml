@@ -1,0 +1,347 @@
+[[lesson]]
+id = "go-json"
+domain = "web"
+for = ["go/web/json"]
+en = "JSON"
+uk = "JSON"
+ru = "JSON"
+
+[[lesson.part]]
+en = """
+`json.Marshal` turns a struct into JSON, `json.Unmarshal` reads it back. Only fields with a **capital letter** take part. The tag in backticks gives the name in JSON, `omitempty` leaves out what is empty.
+
+`Marshal` gives bytes, `string(data)` makes a text of them. `Unmarshal` wants the address, `&`."""
+uk = """
+`json.Marshal` перетворює структуру на JSON, `json.Unmarshal` читає назад. Беруть участь лише поля з **великої літери**. Тег у зворотних лапках дає ім’я в JSON, `omitempty` пропускає порожнє.
+
+`Marshal` дає байти, `string(data)` робить із них текст. `Unmarshal` потребує адреси, `&`."""
+ru = """
+`json.Marshal` превращает структуру в JSON, `json.Unmarshal` читает обратно. Участвуют только поля с **большой буквы**. Тег в обратных кавычках даёт имя в JSON, `omitempty` пропускает пустое.
+
+`Marshal` даёт байты, `string(data)` делает из них текст. `Unmarshal` требует адрес, `&`."""
+code = '''
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Book struct {
+	Title string   `json:"title"`
+	Pages int      `json:"pages"`
+	Tags  []string `json:"tags,omitempty"`
+}
+
+func main() {
+	data, err := json.Marshal(Book{Title: "Dune", Pages: 612})
+	fmt.Println(string(data), err)
+
+	var book Book
+	err = json.Unmarshal([]byte(`{"title":"Emma","tags":["old"]}`), &book)
+	fmt.Println(book.Title, book.Pages, book.Tags, err)
+
+	err = json.Unmarshal([]byte(`{"pages":"many"}`), &book)
+	fmt.Println(err != nil)
+}
+'''
+prints = '''
+{"title":"Dune","pages":612} <nil>
+Emma 0 [old] <nil>
+true
+'''
+
+[[lesson.part]]
+en = "From a file or a request one reads with a `Decoder`, into it one writes with an `Encoder`. A `strings.Reader` stands here for such a source. A missing field and one that is `0` look the same. If the difference matters, make the field a pointer: missing is then `nil`."
+uk = "З файлу чи запиту читають через `Decoder`, туди пишуть через `Encoder`. Тут таким джерелом служить `strings.Reader`. Відсутнє поле й поле з `0` виглядають однаково. Якщо різниця важлива, зробіть поле вказівником: відсутнє тоді `nil`."
+ru = "Из файла или запроса читают через `Decoder`, туда пишут через `Encoder`. Здесь таким источником служит `strings.Reader`. Отсутствующее поле и поле с `0` выглядят одинаково. Если разница важна, сделайте поле указателем: отсутствующее тогда `nil`."
+code = '''
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+)
+
+type Change struct {
+	Price *int `json:"price"`
+}
+
+func main() {
+	for _, body := range []string{`{"price":0}`, `{}`} {
+		var change Change
+		if err := json.NewDecoder(strings.NewReader(body)).Decode(&change); err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(body, "price given:", change.Price != nil)
+	}
+	json.NewEncoder(os.Stdout).Encode(map[string]int{"done": 2})
+}
+'''
+prints = '''
+{"price":0} price given: true
+{} price given: false
+{"done":2}
+'''
+
+[[lesson]]
+id = "go-http"
+domain = "web"
+for = ["go/web/http"]
+en = "A web server"
+uk = "Вебсервер"
+ru = "Веб-сервер"
+
+[[lesson.part]]
+en = """
+A handler is a function with two parameters: `w` takes the answer, `r` is the request. A `ServeMux` says which one is called for which path. The method stands in front of the path, and `{name}` in it is a part that `r.PathValue("name")` returns.
+
+`httptest` calls a server without a network, this is how one tries it out. In a real program `http.ListenAndServe(":8080", mux)` stands in its place."""
+uk = """
+Обробник це функція з двома параметрами: `w` приймає відповідь, `r` це запит. `ServeMux` каже, кого викликати для якого шляху. Перед шляхом стоїть метод, а `{name}` у ньому це частина, яку повертає `r.PathValue("name")`.
+
+`httptest` звертається до сервера без мережі, так його пробують. У справжній програмі на цьому місці `http.ListenAndServe(":8080", mux)`."""
+ru = """
+Обработчик это функция с двумя параметрами: `w` принимает ответ, `r` это запрос. `ServeMux` говорит, кого вызвать для какого пути. Перед путём стоит метод, а `{name}` в нём это часть, которую возвращает `r.PathValue("name")`.
+
+`httptest` обращается к серверу без сети, так его пробуют. В настоящей программе на этом месте `http.ListenAndServe(":8080", mux)`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+func routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /weather/{city}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "sun in %s", r.PathValue("city"))
+	})
+	return mux
+}
+
+func main() {
+	for _, path := range []string{"/weather/Lviv", "/nowhere"} {
+		w := httptest.NewRecorder()
+		routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		fmt.Printf("%d %q\n", w.Code, w.Body.String())
+	}
+}
+'''
+prints = '''
+200 "sun in Lviv"
+404 "404 page not found\n"
+'''
+
+[[lesson.part]]
+en = """
+What the client sends is in `r.Body`. The order of an answer is fixed: first the headers, then `WriteHeader` with the code, then the content. `http.Error` sends a text with an error code, and after it comes a `return`, otherwise the function goes on.
+
+A struct can hold the data, and its methods are the handlers. Every request runs in its own goroutine: data that all share needs a lock."""
+uk = """
+Те, що надсилає клієнт, лежить у `r.Body`. Порядок відповіді сталий: спершу заголовки, потім `WriteHeader` з кодом, потім вміст. `http.Error` надсилає текст із кодом помилки, і після нього стоїть `return`, інакше функція піде далі.
+
+Дані може тримати структура, а її методи це обробники. Кожен запит працює у своїй горутині: спільним даним потрібен замок."""
+ru = """
+То, что отправляет клиент, лежит в `r.Body`. Порядок ответа постоянный: сначала заголовки, потом `WriteHeader` с кодом, потом содержимое. `http.Error` отправляет текст с кодом ошибки, и после него стоит `return`, иначе функция пойдёт дальше.
+
+Данные может хранить структура, а её методы это обработчики. Каждый запрос работает в своей горутине: общим данным нужен замок."""
+code = '''
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+)
+
+type Shelf struct {
+	mu     sync.Mutex
+	titles []string
+}
+
+func (s *Shelf) add(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Title string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Title == "" {
+		http.Error(w, "a title, please", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	s.titles = append(s.titles, in.Title)
+	count := len(s.titles)
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(map[string]int{"count": count})
+}
+
+func main() {
+	shelf := &Shelf{}
+	for _, body := range []string{`{"title":"Dune"}`, `{"title":`} {
+		w := httptest.NewRecorder()
+		shelf.add(w, httptest.NewRequest("POST", "/books", strings.NewReader(body)))
+		fmt.Print(w.Code, " ", w.Body.String())
+	}
+}
+'''
+prints = '''
+201 {"count":1}
+400 a title, please
+'''
+
+[[lesson.part]]
+en = "The other side is the client. Give it a time limit, look at the error first, then close the body, then look at the code: a `500` is not an error for `Get`."
+uk = "Інша сторона це клієнт. Дайте йому обмеження в часі, спершу гляньте на помилку, потім закрийте тіло, потім дивіться на код: `500` для `Get` не помилка."
+ru = "Другая сторона это клиент. Дайте ему ограничение по времени, сначала посмотрите на ошибку, потом закройте тело, потом смотрите на код: `500` для `Get` не ошибка."
+code = '''
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"time"
+)
+
+func main() {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(server.URL)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	fmt.Printf("%d %s", resp.StatusCode, body)
+}
+'''
+prints = "404 404 page not found"
+
+[[lesson]]
+id = "go-files"
+domain = "web"
+for = ["go/web/files"]
+en = "Files"
+uk = "Файли"
+ru = "Файлы"
+
+[[lesson.part]]
+en = """
+A small file is read and written in one go: `os.ReadFile`, `os.WriteFile`. The number `0o644` says who may do what: the owner writes, all others read.
+
+Whether a file is missing asks `errors.Is(err, os.ErrNotExist)`."""
+uk = """
+Малий файл читають і пишуть за раз: `os.ReadFile`, `os.WriteFile`. Число `0o644` каже, кому що можна: власник пише, решта читає.
+
+Чи немає файлу, питають через `errors.Is(err, os.ErrNotExist)`."""
+ru = """
+Маленький файл читают и пишут за раз: `os.ReadFile`, `os.WriteFile`. Число `0o644` говорит, кому что можно: владелец пишет, остальные читают.
+
+Нет ли файла, спрашивают через `errors.Is(err, os.ErrNotExist)`."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+func main() {
+	text := "milk 2\nbread 1\nmilk 3\n"
+	if err := os.WriteFile("list.txt", []byte(text), 0o644); err != nil {
+		fmt.Println(err)
+		return
+	}
+	data, err := os.ReadFile("list.txt")
+	fmt.Println(len(data), "bytes", err)
+
+	_, err = os.ReadFile("lost.txt")
+	fmt.Println(errors.Is(err, os.ErrNotExist))
+}
+'''
+prints = '''
+22 bytes <nil>
+true
+'''
+
+[[lesson.part]]
+en = "A large file is read line by line, so it never lies in memory as a whole. `os.Open` opens it, `defer` closes it, `bufio.Scanner` gives the lines. After the loop ask `Err()`: it could also have ended because of a mistake. `strings.Fields` splits a line at its spaces."
+uk = "Великий файл читають рядок за рядком, тоді він ніколи не лежить у пам’яті цілком. `os.Open` відкриває його, `defer` закриває, `bufio.Scanner` дає рядки. Після циклу спитайте `Err()`: він міг закінчитися й через помилку. `strings.Fields` ділить рядок за пробілами."
+ru = "Большой файл читают строка за строкой, тогда он никогда не лежит в памяти целиком. `os.Open` открывает его, `defer` закрывает, `bufio.Scanner` даёт строки. После цикла спросите `Err()`: он мог закончиться и из-за ошибки. `strings.Fields` делит строку по пробелам."
+code = '''
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	file, err := os.Open("list.txt")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer file.Close()
+
+	total := map[string]int{}
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		words := strings.Fields(lines.Text())
+		n, _ := strconv.Atoi(words[1])
+		total[words[0]] += n
+	}
+	fmt.Println(total, lines.Err())
+}
+'''
+prints = "map[bread:1 milk:5] <nil>"
+
+[[lesson.part]]
+en = "`filepath.Join` puts a path together with the sign of the system, `os.MkdirAll` makes all folders on the way, `os.ReadDir` lists one."
+uk = "`filepath.Join` складає шлях зі знаком системи, `os.MkdirAll` створює всі теки дорогою, `os.ReadDir` перелічує вміст."
+ru = "`filepath.Join` складывает путь со знаком системы, `os.MkdirAll` создаёт все папки по дороге, `os.ReadDir` перечисляет содержимое."
+code = '''
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	folder := filepath.Join("photos", "2026")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, name := range []string{"sea.jpg", "cat.jpg"} {
+		os.WriteFile(filepath.Join(folder, name), nil, 0o644)
+	}
+	entries, _ := os.ReadDir(folder)
+	for _, e := range entries {
+		fmt.Println(e.Name(), filepath.Ext(e.Name()))
+	}
+}
+'''
+prints = '''
+cat.jpg .jpg
+sea.jpg .jpg
+'''

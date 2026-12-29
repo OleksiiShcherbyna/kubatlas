@@ -1,0 +1,365 @@
+[[lesson]]
+id = "go-goroutines"
+domain = "concurrency"
+for = ["go/concurrency/goroutines"]
+en = "Goroutines"
+uk = "Горутини"
+ru = "Горутины"
+
+[[lesson.part]]
+en = """
+`go` in front of a call starts it beside the rest, and the program goes on at once. That is a **goroutine**. When `main` ends, all of them end, finished or not.
+
+So somebody has to wait. A `sync.WaitGroup` does: `Go` starts a function and counts it, `Wait` waits for all of them."""
+uk = """
+`go` перед викликом запускає його поряд, а програма одразу йде далі. Це **горутина**. Коли `main` закінчується, закінчуються всі, дороблені чи ні.
+
+Тож хтось має чекати. Це робить `sync.WaitGroup`: `Go` запускає функцію й рахує її, `Wait` чекає на всі."""
+ru = """
+`go` перед вызовом запускает его рядом, а программа сразу идёт дальше. Это **горутина**. Когда `main` заканчивается, заканчиваются все, доделанные или нет.
+
+Поэтому кто-то должен ждать. Это делает `sync.WaitGroup`: `Go` запускает функцию и считает её, `Wait` ждёт все."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+func main() {
+	began := time.Now()
+	var all sync.WaitGroup
+	for range 5 {
+		all.Go(func() {
+			time.Sleep(200 * time.Millisecond)
+		})
+	}
+	all.Wait()
+	fmt.Println("five naps together under a second:", time.Since(began) < time.Second)
+}
+'''
+prints = "five naps together under a second: true"
+
+[[lesson.part]]
+en = """
+Nobody knows which goroutine is ready first. To keep the results in order, make the slice as long as needed beforehand, and let each one write only into **its own place**. No lock is needed for that.
+
+Never `append` to one slice from several goroutines: values get lost. `go run -race .` finds such mistakes."""
+uk = """
+Ніхто не знає, яка горутина впорається першою. Щоб результати стояли в порядку, заздалегідь зробіть зріз потрібної довжини, і хай кожна пише лише **на своє місце**. Замок для цього не потрібен.
+
+Ніколи не робіть `append` в один зріз із кількох горутин: значення губляться. Такі помилки знаходить `go run -race .`."""
+ru = """
+Никто не знает, какая горутина справится первой. Чтобы результаты стояли по порядку, заранее сделайте срез нужной длины, и пусть каждая пишет только **на своё место**. Замок для этого не нужен.
+
+Никогда не делайте `append` в один срез из нескольких горутин: значения теряются. Такие ошибки находит `go run -race .`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	numbers := []int{1, 2, 3, 4}
+	squares := make([]int, len(numbers))
+	var all sync.WaitGroup
+	for i, n := range numbers {
+		all.Go(func() {
+			squares[i] = n * n
+		})
+	}
+	all.Wait()
+	fmt.Println(squares)
+}
+'''
+prints = "[1 4 9 16]"
+
+[[lesson]]
+id = "go-channels"
+domain = "concurrency"
+for = ["go/concurrency/channels"]
+en = "Channels and select"
+uk = "Канали й select"
+ru = "Каналы и select"
+
+[[lesson.part]]
+en = """
+A channel carries values from one goroutine to another. `ch <- v` puts one in, `v := <-ch` takes one out. Both wait for the other side.
+
+Whoever sends closes the channel when nothing more comes. `range` takes until then. Sending into a closed channel is a panic."""
+uk = """
+Канал передає значення від однієї горутини до іншої. `ch <- v` кладе, `v := <-ch` бере. Обидва чекають на іншу сторону.
+
+Канал закриває той, хто надсилає, коли більше нічого не буде. `range` бере доти. Надсилання в закритий канал це паніка."""
+ru = """
+Канал передаёт значения от одной горутины к другой. `ch <- v` кладёт, `v := <-ch` берёт. Оба ждут другую сторону.
+
+Канал закрывает тот, кто отправляет, когда больше ничего не будет. `range` берёт до тех пор. Отправка в закрытый канал это паника."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	letters := make(chan string)
+	go func() {
+		defer close(letters)
+		for _, to := range []string{"Ann", "Bob"} {
+			letters <- "a letter for " + to
+		}
+	}()
+	for letter := range letters {
+		fmt.Println(letter)
+	}
+	fmt.Println("the bag is empty")
+}
+'''
+prints = '''
+a letter for Ann
+a letter for Bob
+the bag is empty
+'''
+
+[[lesson.part]]
+en = """
+`make(chan T, 2)` has room for two values, and sending waits only when it is full. So a channel can hand out places: put something in before the work, take it out afterwards. Never are more than two at work.
+
+`struct{}` is a value without content: only the place counts here."""
+uk = """
+`make(chan T, 2)` має місце на два значення, і надсилання чекає, лише коли все зайнято. Тож каналом можна роздавати місця: перед роботою покладіть щось, після неї заберіть. Одночасно працюють щонайбільше двоє.
+
+`struct{}` це значення без вмісту: тут важливе саме місце."""
+ru = """
+`make(chan T, 2)` имеет место на два значения, и отправка ждёт, только когда всё занято. Поэтому каналом можно раздавать места: перед работой положите что-нибудь, после неё заберите. Одновременно работают не больше двух.
+
+`struct{}` это значение без содержимого: здесь важно само место."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+func main() {
+	pumps := make(chan struct{}, 2)
+	var busy, most atomic.Int32
+	var all sync.WaitGroup
+	for range 6 {
+		all.Go(func() {
+			pumps <- struct{}{}
+			defer func() { <-pumps }()
+			now := busy.Add(1)
+			if now > most.Load() {
+				most.Store(now)
+			}
+			time.Sleep(20 * time.Millisecond)
+			busy.Add(-1)
+		})
+	}
+	all.Wait()
+	fmt.Println("never more than two:", most.Load() <= 2)
+}
+'''
+prints = "never more than two: true"
+
+[[lesson.part]]
+en = "`select` waits for several channels and takes whichever is ready first. `time.After` sends after a while, so there is an end to every patience. A `default` would make it not wait at all."
+uk = "`select` чекає на кілька каналів і бере той, що готовий першим. `time.After` надсилає через певний час, тож кожне терпіння має кінець. З `default` він не чекав би зовсім."
+ru = "`select` ждёт несколько каналов и берёт тот, что готов первым. `time.After` отправляет через некоторое время, поэтому у каждого терпения есть конец. С `default` он не ждал бы вовсе."
+code = '''
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	bus := make(chan string)
+	go func() {
+		time.Sleep(2 * time.Second)
+		bus <- "line 9"
+	}()
+	select {
+	case line := <-bus:
+		fmt.Println("here comes", line)
+	case <-time.After(100 * time.Millisecond):
+		fmt.Println("I walk")
+	}
+}
+'''
+prints = "I walk"
+
+[[lesson]]
+id = "go-locks"
+domain = "concurrency"
+for = ["go/concurrency/locks"]
+en = "Locks for shared data"
+uk = "Замки для спільних даних"
+ru = "Замки для общих данных"
+
+[[lesson.part]]
+en = """
+When several goroutines change the same value, only one may do it at a time. A `sync.Mutex` sees to it: `Lock` waits until it is free, `Unlock` gives it back. `defer` right behind it makes sure that nobody forgets.
+
+The lock lies in the struct beside what it protects. The methods need the star: a copied lock protects nothing."""
+uk = """
+Коли кілька горутин змінюють одне значення, робити це може лише одна за раз. Про це дбає `sync.Mutex`: `Lock` чекає, поки звільниться, `Unlock` віддає. `defer` одразу після нього гарантує, що ніхто не забуде.
+
+Замок лежить у структурі поруч із тим, що захищає. Методам потрібна зірочка: скопійований замок нічого не захищає."""
+ru = """
+Когда несколько горутин меняют одно значение, делать это может только одна за раз. Об этом заботится `sync.Mutex`: `Lock` ждёт, пока освободится, `Unlock` отдаёт. `defer` сразу после него гарантирует, что никто не забудет.
+
+Замок лежит в структуре рядом с тем, что защищает. Методам нужна звёздочка: скопированный замок ничего не защищает."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Counter struct {
+	mu    sync.Mutex
+	votes map[string]int
+}
+
+func (c *Counter) Vote(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.votes[name]++
+	return c.votes[name]
+}
+
+func main() {
+	counter := &Counter{votes: map[string]int{}}
+	var all sync.WaitGroup
+	for range 1000 {
+		all.Go(func() { counter.Vote("Ada") })
+	}
+	all.Wait()
+	fmt.Println(counter.Vote("Ada"))
+}
+'''
+prints = "1001"
+
+[[lesson.part]]
+en = "For a single number `atomic.Int64` is enough. What is to be made only once, however many ask for it, `sync.OnceValue` makes at the first call and then remembers."
+uk = "Для одного числа досить `atomic.Int64`. Те, що треба зробити лише раз, скільки б не просили, `sync.OnceValue` робить за першого виклику й далі пам’ятає."
+ru = "Для одного числа достаточно `atomic.Int64`. То, что нужно сделать лишь раз, сколько бы ни просили, `sync.OnceValue` делает при первом вызове и дальше помнит."
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+func main() {
+	var visits atomic.Int64
+	menu := sync.OnceValue(func() string {
+		fmt.Println("the menu is written")
+		return "soup"
+	})
+	var all sync.WaitGroup
+	for range 50 {
+		all.Go(func() {
+			visits.Add(1)
+			menu()
+		})
+	}
+	all.Wait()
+	fmt.Println(visits.Load(), menu())
+}
+'''
+prints = '''
+the menu is written
+50 soup
+'''
+
+[[lesson]]
+id = "go-context"
+domain = "concurrency"
+for = ["go/concurrency/context"]
+en = "Context: when to stop"
+uk = "Контекст: коли зупинитися"
+ru = "Контекст: когда остановиться"
+
+[[lesson.part]]
+en = """
+A `context.Context` tells everyone who works on something that it is over. It is made at the top, `context.Background()` is the empty beginning, and handed down as the first parameter, `ctx`.
+
+`WithTimeout` ends it after a while, `WithCancel` when `cancel()` is called. Always `defer cancel()`. `ctx.Err()` is `nil` as long as it goes on, and afterwards says why it ended."""
+uk = """
+`context.Context` каже всім, хто над чимось працює, що досить. Його створюють нагорі, `context.Background()` це порожній початок, і передають униз першим параметром, `ctx`.
+
+`WithTimeout` закінчує його через певний час, `WithCancel` після виклику `cancel()`. Завжди пишіть `defer cancel()`. `ctx.Err()` це `nil`, поки робота триває, а потім каже, чому вона скінчилася."""
+ru = """
+`context.Context` говорит всем, кто над чем-то работает, что хватит. Его создают наверху, `context.Background()` это пустое начало, и передают вниз первым параметром, `ctx`.
+
+`WithTimeout` заканчивает его через некоторое время, `WithCancel` после вызова `cancel()`. Всегда пишите `defer cancel()`. `ctx.Err()` это `nil`, пока работа идёт, а потом говорит, почему она закончилась."""
+code = '''
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	fmt.Println(ctx.Err())
+	<-ctx.Done()
+	fmt.Println(ctx.Err())
+}
+'''
+prints = '''
+<nil>
+context deadline exceeded
+'''
+
+[[lesson.part]]
+en = "Whoever waits listens to both: to its own work and to `ctx.Done()`. A `time.Ticker` strikes again and again on its channel `C`, and `Stop` puts it away. A plain `time.Sleep` hears nothing and sleeps to the end."
+uk = "Хто чекає, той слухає обох: свою роботу і `ctx.Done()`. `time.Ticker` б’є раз за разом у своєму каналі `C`, а `Stop` прибирає його. Звичайний `time.Sleep` нічого не чує і спить до кінця."
+ru = "Кто ждёт, тот слушает обоих: свою работу и `ctx.Done()`. `time.Ticker` бьёт раз за разом в своём канале `C`, а `Stop` убирает его. Обычный `time.Sleep` ничего не слышит и спит до конца."
+code = '''
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+func blink(ctx context.Context) int {
+	tick := time.NewTicker(40 * time.Millisecond)
+	defer tick.Stop()
+	flashes := 0
+	for {
+		select {
+		case <-tick.C:
+			flashes++
+		case <-ctx.Done():
+			return flashes
+		}
+	}
+}
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	fmt.Println("it blinked and stopped:", blink(ctx) > 2)
+}
+'''
+prints = "it blinked and stopped: true"

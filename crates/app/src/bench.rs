@@ -82,15 +82,21 @@ impl App {
             head = head.push(clock);
         }
         head = head.push(self.widen());
-        let names = [
+        let taught = self.lessons_for(&work.task).next().is_some();
+        let lesson = taught.then_some((Tab::Lesson, w.lesson));
+        let others = [
             (Tab::Task, w.task),
             (Tab::Hints, w.hints),
             (Tab::Solution, w.solution),
             (Tab::Result, w.result),
         ];
+        let names: Vec<_> = lesson.into_iter().chain(others).collect();
         let here = names.iter().position(|(tab, _)| *tab == work.tab);
-        let names = names.map(|(tab, name)| (name, Message::Tab(tab)));
+        let names = names
+            .into_iter()
+            .map(|(tab, name)| (name, Message::Tab(tab)));
         let content = match work.tab {
+            Tab::Lesson => self.lesson_beside(work),
             Tab::Task => self.question(work),
             Tab::Hints => self.hints(work),
             Tab::Solution => self.solution(work),
@@ -233,6 +239,11 @@ impl App {
         }
         if work.task.kind() == Kind::Question {
             content = content.push(self.choices(work));
+        }
+        if self.page == Page::Task
+            && let Some(card) = self.lesson_card(work)
+        {
+            content = content.push(card);
         }
         if !work.task.docs.is_empty() {
             // Only the exams with practical tasks let one read the documentation.

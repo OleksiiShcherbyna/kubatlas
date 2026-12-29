@@ -1,0 +1,334 @@
+[[lesson]]
+id = "go-structs"
+domain = "types"
+for = ["go/types/structs-and-methods"]
+en = "Structs and methods"
+uk = "Структури й методи"
+ru = "Структуры и методы"
+
+[[lesson.part]]
+en = """
+A `struct` puts several values together under one name. The values are its fields, and one gets at them with a dot.
+
+Give the fields by name. What is left out has its zero value. A name with a capital letter can be seen from other packages, one with a small letter cannot."""
+uk = """
+`struct` збирає кілька значень під одним іменем. Ці значення це поля, до них звертаються через крапку.
+
+Указуйте поля за іменем. Пропущене має нульове значення. Ім’я з великої літери видно з інших пакетів, з малої ні."""
+ru = """
+`struct` собирает несколько значений под одним именем. Эти значения это поля, к ним обращаются через точку.
+
+Указывайте поля по имени. Пропущенное имеет нулевое значение. Имя с большой буквы видно из других пакетов, с маленькой нет."""
+code = '''
+package main
+
+import "fmt"
+
+type Room struct {
+	Number int
+	Beds   int
+	Sea    bool
+}
+
+func main() {
+	room := Room{Number: 12, Beds: 2}
+	room.Sea = true
+	fmt.Println(room.Number, room.Beds, room.Sea)
+	fmt.Printf("%+v\n", room)
+}
+'''
+prints = '''
+12 2 true
+{Number:12 Beds:2 Sea:true}
+'''
+
+[[lesson.part]]
+en = """
+A **method** is a function that belongs to a type. Before its name stands who it belongs to: `(a Account)`.
+
+With `(a Account)` the method gets a copy, and what it changes is lost. With a star, `(a *Account)`, it gets the address and changes the original. `&` makes such an address, a **pointer**."""
+uk = """
+**Метод** це функція, що належить типу. Перед її іменем стоїть, кому вона належить: `(a Account)`.
+
+З `(a Account)` метод отримує копію, і його зміни зникають. Із зірочкою, `(a *Account)`, він отримує адресу і змінює оригінал. Таку адресу, **вказівник**, робить `&`."""
+ru = """
+**Метод** это функция, которая принадлежит типу. Перед её именем стоит, кому она принадлежит: `(a Account)`.
+
+С `(a Account)` метод получает копию, и его изменения пропадают. Со звёздочкой, `(a *Account)`, он получает адрес и меняет оригинал. Такой адрес, **указатель**, делает `&`."""
+code = '''
+package main
+
+import "fmt"
+
+type Account struct {
+	Owner   string
+	Balance int
+}
+
+func (a Account) Rich() bool {
+	return a.Balance >= 1000
+}
+
+func (a *Account) Deposit(sum int) {
+	a.Balance += sum
+}
+
+func main() {
+	account := &Account{Owner: "Ada"}
+	account.Deposit(700)
+	account.Deposit(400)
+	fmt.Println(account.Balance, account.Rich())
+}
+'''
+prints = "1100 true"
+
+[[lesson.part]]
+en = "One struct can stand inside another without a name of its own. Its fields and methods can then be used as if they belonged to the outer one. Go has no inheritance, things are put together like this."
+uk = "Одна структура може стояти в іншій без власного імені. Тоді її полями й методами користуються так, ніби вони належать зовнішній. Успадкування в Go немає, речі складають саме так."
+ru = "Одна структура может стоять в другой без своего имени. Тогда её полями и методами пользуются так, будто они принадлежат внешней. Наследования в Go нет, вещи складывают именно так."
+code = '''
+package main
+
+import "fmt"
+
+type Engine struct{ Power int }
+
+func (e Engine) Start() string { return fmt.Sprint("engine with ", e.Power, " hp") }
+
+type Boat struct {
+	Engine
+	Name string
+}
+
+func main() {
+	boat := Boat{Engine: Engine{Power: 90}, Name: "Seagull"}
+	fmt.Println(boat.Name, boat.Power)
+	fmt.Println(boat.Start())
+}
+'''
+prints = '''
+Seagull 90
+engine with 90 hp
+'''
+
+[[lesson]]
+id = "go-interfaces"
+domain = "types"
+for = ["go/types/interfaces"]
+en = "Interfaces"
+uk = "Інтерфейси"
+ru = "Интерфейсы"
+
+[[lesson.part]]
+en = """
+An `interface` lists methods. Every type that has these methods fits, and nowhere does it have to say so.
+
+So one function can work with things that have nothing else in common."""
+uk = """
+`interface` перелічує методи. Підходить кожен тип, який має ці методи, і ніде не треба про це писати.
+
+Тож одна функція може працювати з речами, в яких більше нічого спільного."""
+ru = """
+`interface` перечисляет методы. Подходит каждый тип, у которого есть эти методы, и нигде не нужно об этом писать.
+
+Поэтому одна функция может работать с вещами, у которых больше ничего общего."""
+code = '''
+package main
+
+import "fmt"
+
+type Speaker interface {
+	Speak() string
+}
+
+type Dog struct{ Name string }
+
+func (d Dog) Speak() string { return d.Name + " barks" }
+
+type Radio struct{}
+
+func (Radio) Speak() string { return "the radio plays" }
+
+func main() {
+	for _, s := range []Speaker{Dog{Name: "Rex"}, Radio{}} {
+		fmt.Println(s.Speak())
+	}
+}
+'''
+prints = '''
+Rex barks
+the radio plays
+'''
+
+[[lesson.part]]
+en = "The package `fmt` looks for one method by itself: whoever has `String() string` says how it is printed. `Sprintf` works like `Printf`, but returns the text instead of printing it."
+uk = "Пакет `fmt` сам шукає один метод: хто має `String() string`, той вирішує, як його друкувати. `Sprintf` працює як `Printf`, але повертає текст, а не друкує."
+ru = "Пакет `fmt` сам ищет один метод: у кого есть `String() string`, тот решает, как его печатать. `Sprintf` работает как `Printf`, но возвращает текст, а не печатает."
+code = '''
+package main
+
+import "fmt"
+
+type Time struct{ Hour, Minute int }
+
+func (t Time) String() string {
+	return fmt.Sprintf("%02d:%02d", t.Hour, t.Minute)
+}
+
+func main() {
+	fmt.Println("the train leaves at", Time{7, 5})
+}
+'''
+prints = "the train leaves at 07:05"
+
+[[lesson.part]]
+en = "`any` is the interface without methods, so everything fits in. What is really inside asks a `switch` on the type: `v.(type)`. For a single type there is `text, ok := v.(string)`. Without `ok` a wrong guess stops the program."
+uk = "`any` це інтерфейс без методів, тож підходить усе. Що насправді всередині, з’ясовує `switch` за типом: `v.(type)`. Для одного типу є `text, ok := v.(string)`. Без `ok` хибна здогадка зупиняє програму."
+ru = "`any` это интерфейс без методов, поэтому подходит всё. Что на самом деле внутри, выясняет `switch` по типу: `v.(type)`. Для одного типа есть `text, ok := v.(string)`. Без `ok` неверная догадка останавливает программу."
+code = '''
+package main
+
+import "fmt"
+
+func describe(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "nothing"
+	case int:
+		return fmt.Sprint("a number, doubled ", v*2)
+	case string:
+		return "a text with " + fmt.Sprint(len(v)) + " bytes"
+	default:
+		return fmt.Sprintf("something of type %T", v)
+	}
+}
+
+func main() {
+	fmt.Println(describe(21))
+	fmt.Println(describe("tea"))
+	fmt.Println(describe(1.5))
+}
+'''
+prints = '''
+a number, doubled 42
+a text with 3 bytes
+something of type float64
+'''
+
+[[lesson]]
+id = "go-generics"
+domain = "types"
+for = ["go/types/generics"]
+en = "Generics: one function for many types"
+uk = "Дженерики: одна функція для багатьох типів"
+ru = "Дженерики: одна функция для многих типов"
+
+[[lesson.part]]
+en = """
+In square brackets stands a placeholder for a type: `[T any]`. Whoever calls the function does not have to name the type, Go sees it.
+
+`any` allows everything, but then `T` can only be passed on. With `comparable` it can be compared by `==`, with `cmp.Ordered` also by `<`."""
+uk = """
+У квадратних дужках стоїть місце для типу: `[T any]`. Той, хто викликає функцію, тип не називає, Go бачить його сам.
+
+`any` дозволяє все, але тоді `T` можна лише передавати далі. З `comparable` його порівнюють через `==`, з `cmp.Ordered` ще й через `<`."""
+ru = """
+В квадратных скобках стоит место для типа: `[T any]`. Тот, кто вызывает функцию, тип не называет, Go видит его сам.
+
+`any` разрешает всё, но тогда `T` можно только передавать дальше. С `comparable` его сравнивают через `==`, с `cmp.Ordered` ещё и через `<`."""
+code = '''
+package main
+
+import (
+	"cmp"
+	"fmt"
+)
+
+func Largest[T cmp.Ordered](first T, rest ...T) T {
+	best := first
+	for _, v := range rest {
+		if v > best {
+			best = v
+		}
+	}
+	return best
+}
+
+func main() {
+	fmt.Println(Largest(3, 9, 4))
+	fmt.Println(Largest("pear", "apple"))
+}
+'''
+prints = '''
+9
+pear
+'''
+
+[[lesson.part]]
+en = "Two placeholders and a function as a parameter: `Map` turns every element into something else, whatever it is."
+uk = "Два місця для типів і функція як параметр: `Map` перетворює кожен елемент на щось інше, хоч би що це було."
+ru = "Два места для типов и функция как параметр: `Map` превращает каждый элемент во что-то другое, что бы это ни было."
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func Map[A, B any](list []A, change func(A) B) []B {
+	out := make([]B, 0, len(list))
+	for _, v := range list {
+		out = append(out, change(v))
+	}
+	return out
+}
+
+func main() {
+	names := []string{"ada", "bob"}
+	fmt.Println(Map(names, strings.ToUpper))
+	fmt.Println(Map(names, func(s string) int { return len(s) }))
+}
+'''
+prints = '''
+[ADA BOB]
+[3 3]
+'''
+
+[[lesson.part]]
+en = "A type can have a placeholder too. This is a stack for anything. `var zero T` is the zero value of a type one does not know yet."
+uk = "Тип теж може мати місце для типу. Це стопка для чого завгодно. `var zero T` це нульове значення типу, якого ще не знаємо."
+ru = "У типа тоже может быть место для типа. Это стопка для чего угодно. `var zero T` это нулевое значение типа, которого мы ещё не знаем."
+code = '''
+package main
+
+import "fmt"
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+func (s *Stack[T]) Pop() (T, bool) {
+	if len(s.items) == 0 {
+		var zero T
+		return zero, false
+	}
+	last := s.items[len(s.items)-1]
+	s.items = s.items[:len(s.items)-1]
+	return last, true
+}
+
+func main() {
+	var plates Stack[string]
+	plates.Push("blue")
+	plates.Push("green")
+	fmt.Println(plates.Pop())
+	fmt.Println(plates.Pop())
+	fmt.Println(plates.Pop())
+}
+'''
+prints = '''
+green true
+blue true
+ false
+'''

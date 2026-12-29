@@ -107,6 +107,21 @@ pub fn block(code: &str) -> Vec<Vec<(Kind, String)>> {
     lines.flat_map(|l| fold(read(l, &mut inside))).collect()
 }
 
+/// The lines of a file, read as its name says.
+pub fn file(name: &str, code: &str) -> Vec<Vec<(Kind, String)>> {
+    let read = |line: &str| {
+        let mut out = Vec::new();
+        let line = line.replace('\t', "    ");
+        match name.rsplit_once('.') {
+            Some((_, "go")) => go(&line, &mut out),
+            Some((_, "yaml")) => yaml(&line, &mut out),
+            _ => shell(&line, &mut Inside::default(), &mut out),
+        }
+        out
+    };
+    code.trim().lines().map(read).collect()
+}
+
 /// A command within a sentence, told apart. A name alone stays whole.
 pub fn inline(code: &str) -> Vec<(Kind, String)> {
     let mut out = Vec::new();

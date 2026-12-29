@@ -94,11 +94,11 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 <table>
 <tr>
 <td width="50%"><img src="docs/scenes/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
-<td width="50%"><img src="docs/scenes/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
+<td width="50%"><img src="docs/scenes/commands.png" alt="A command to type from memory, and all commands as keys below"></td>
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
-<td valign="top"><b>Commands against the clock</b><br>Ten short ones in a row, without a cluster. Short names and any order of the flags count, as with <code>kubectl</code> itself.</td>
+<td valign="top"><b>Commands from memory</b><br>103 short ones for <code>kubectl</code>, <code>docker</code> and <code>go</code>, each a key that takes on colour as you learn it. In peace, by topic, or ten against the clock, without a cluster.</td>
 </tr>
 </table>
 
@@ -147,6 +147,19 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 </table>
 
 **What went wrong comes back.** A task that did not work out waits for you on the first page. Once you get it right it returns after a day, and once more after a week. Then it has stuck.
+
+## First shown, then asked
+
+<table>
+<tr>
+<td width="50%"><img src="docs/scenes/lesson.png" alt="A lesson about the Dockerfile: words, the file and what it prints"></td>
+<td width="50%"><img src="docs/scenes/beside.png" alt="The lesson beside the task that needs it"></td>
+</tr>
+<tr>
+<td valign="top"><b>Lessons from the first line on</b><br>24 for Go and 13 for Docker. Every example is a whole program with what it prints, and every build runs them all to see that this is true.</td>
+<td valign="top"><b>The syntax beside the task</b><br>Each practical task of these courses has the lessons it needs in a tab of its own, on another example. One press puts the example into the terminal.</td>
+</tr>
+</table>
 
 ## Docker as well
 

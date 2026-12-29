@@ -1,0 +1,466 @@
+//! Lessons to read: the words, the code they are about, and what it prints. They have a page of
+//! their own, and stand beside a task that needs them.
+
+use iced::widget::{column, container, markdown, row, scrollable, space, tooltip};
+use iced::{Center, Fill, Size, Task, padding};
+use kubatlas_content::{Kind, Lesson, Task as Exercise};
+
+use crate::app::{App, LIST, Message, Page, Stage, Tab, Work, to_the_top};
+use crate::code::{self, Kind as Ink};
+use crate::icon::{Icon, icon};
+use crate::smooth::{self, meter};
+use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
+use crate::view::{
+    MARGIN, View, code_line, dot, explained, loud, press, press_with, round, rule, scrolling,
+    small, strong, text,
+};
+
+type Lines = Vec<Vec<(Ink, String)>>;
+
+/// The lesson that is open, taken apart once and not at every frame.
+#[derive(Debug)]
+pub struct Open {
+    /// Its place among all lessons.
+    pub which: usize,
+    parts: Vec<Part>,
+}
+
+#[derive(Debug)]
+struct Part {
+    reading: Vec<markdown::Item>,
+    code: Lines,
+    command: Lines,
+    prints: String,
+    script: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    Open(usize),
+    /// It was read; the next one follows, or the task it was opened for.
+    Read,
+}
+
+impl App {
+    /// The lessons of the course that is chosen.
+    pub fn lessons_here(&self) -> impl Iterator<Item = (usize, &Lesson)> {
+        let all = self.lessons.iter().enumerate();
+        all.filter(|(_, l)| l.exam == self.exam)
+    }
+
+    /// The lessons that show what a task asks for.
+    pub fn lessons_for(&self, task: &Exercise) -> impl Iterator<Item = (usize, &Lesson)> {
+        let all = self.lessons.iter().enumerate();
+        all.filter(|(_, l)| l.prepares(task))
+    }
+
+    fn was_read(&self, lesson: &Lesson) -> bool {
+        self.progress.read.contains(&lesson.id)
+    }
+
+    /// The page is opened: with the first lesson that was not read yet, or with the one before.
+    pub fn open_book(&mut self) {
+        let here = self.lesson.as_ref().map(|o| o.which);
+        if self.lessons_here().any(|(i, _)| Some(i) == here) {
+            return;
+        }
+        let new = self.lessons_here().find(|(_, l)| !self.was_read(l));
+        let first = new.or_else(|| self.lessons_here().next());
+        if let Some(first) = first.map(|(i, _)| i) {
+            self.show_lesson(first);
+        }
+    }
+
+    /// Lays the lesson beside the task that was opened.
+    pub fn lesson_for_work(&mut self) {
+        let which = self.work.as_ref().and_then(|work| {
+            let mut fit = self.lessons_for(&work.task);
+            let new = fit.find(|(_, l)| !self.was_read(l));
+            let first = new.or_else(|| self.lessons_for(&work.task).next());
+            first.map(|(i, _)| i)
+        });
+        if let Some(which) = which {
+            self.show_lesson(which);
+        }
+    }
+
+    fn show_lesson(&mut self, which: usize) {
+        let Some(lesson) = self.lessons.get(which) else {
+            return;
+        };
+        let language = self.language;
+        let part = |(at, part): (usize, &kubatlas_content::lesson::Part)| Part {
+            reading: markdown::parse(&crate::app::apart(part.words(language))).collect(),
+            code: if part.code.is_empty() {
+                Vec::new()
+            } else {
+                code::file(&part.file, &part.code)
+            },
+            command: code::block(part.command()),
+            prints: part.prints.as_deref().unwrap_or("").trim_end().to_owned(),
+            script: part.prints.is_some().then(|| lesson.script(at)),
+        };
+        let parts = lesson.parts.iter().enumerate().map(part).collect();
+        self.lesson = Some(Open { which, parts });
+    }
+
+    /// The same lesson in the language of the window.
+    pub fn read_lesson(&mut self) {
+        if let Some(which) = self.lesson.as_ref().map(|o| o.which) {
+            self.show_lesson(which);
+        }
+    }
+
+    pub fn update_book(&mut self, event: Event) -> Task<Message> {
+        match event {
+            Event::Open(which) => {
+                self.show_lesson(which);
+                // A question has no room for a lesson beside it.
+                let beside = self.page == Page::Task
+                    && self
+                        .work
+                        .as_ref()
+                        .is_some_and(|w| w.task.kind() == Kind::Task);
+                if beside {
+                    return self.update(Message::Tab(Tab::Lesson));
+                }
+                if self.page != Page::Book {
+                    return self.update(Message::Go(Page::Book));
+                }
+            }
+            Event::Read => {
+                let Some(here) = self.lesson.as_ref().map(|o| o.which) else {
+                    return Task::none();
+                };
+                if let Some(lesson) = self.lessons.get(here) {
+                    self.progress.read.insert(lesson.id.clone());
+                    self.progress.seen_on(crate::app::seconds());
+                    self.save();
+                }
+                if self.page == Page::Task {
+                    return match self.lesson_after(here) {
+                        Some(next) => self.update_book(Event::Open(next)),
+                        None => self.update(Message::Tab(Tab::Task)),
+                    };
+                }
+                if let Some(next) = self.lesson_after(here) {
+                    self.show_lesson(next);
+                }
+            }
+        }
+        to_the_top()
+    }
+
+    /// The lesson after this one: of the task that is open, or of the course.
+    fn lesson_after(&self, here: usize) -> Option<usize> {
+        let work = self.work.as_ref().filter(|_| self.page == Page::Task);
+        let mut all: Vec<usize> = match work {
+            Some(work) => self.lessons_for(&work.task).map(|(i, _)| i).collect(),
+            None => self.lessons_here().map(|(i, _)| i).collect(),
+        };
+        all.retain(|i| *i > here);
+        all.first().copied()
+    }
+
+    pub fn book_page(&self, size: Size) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let all = self.lessons_here().count();
+        let read = self.lessons_here().filter(|(_, l)| self.was_read(l));
+        let read = read.count();
+        let head = column![
+            row![
+                strong(w.lessons, LARGE).width(Fill),
+                small(format!("{read} / {all}"), c.soft)
+            ]
+            .align_y(Center),
+            meter(read as f32 / all.max(1) as f32, c.line, c.hue.bar, 4.0),
+        ]
+        .spacing(NEAR)
+        .padding(padding::horizontal(GAP));
+        let mut list = column![].spacing(ROOM);
+        let here = self.lesson.as_ref().map(|o| o.which);
+        let domains = self.current_exam().map_or(&[][..], |e| &e.domains);
+        // In the order in which they are read, which is not always that of the exam.
+        let first = |id: &str| self.lessons_here().position(|(_, l)| l.domain == id);
+        let mut domains: Vec<_> = domains.iter().enumerate().collect();
+        domains.retain(|(_, d)| first(&d.id).is_some());
+        domains.sort_by_key(|(_, d)| first(&d.id));
+        for (nth, domain) in domains {
+            let own = self.lessons_here().filter(|(_, l)| l.domain == domain.id);
+            let mut names = column![
+                row![
+                    dot(c.track(nth), 9.0),
+                    small(domain.title(self.language), c.soft)
+                ]
+                .spacing(NEAR)
+                .align_y(Center)
+                .padding(padding::left(GAP).bottom(2.0))
+            ];
+            for (i, lesson) in own {
+                let chosen = here == Some(i);
+                let mark: View<'_> = if self.was_read(lesson) {
+                    icon(Icon::Check, c.good, 15.0)
+                } else {
+                    space().width(15).into()
+                };
+                let title = text(lesson.title(self.language)).size(theme::LABEL);
+                let title = if chosen {
+                    title.font(theme::STRONG)
+                } else {
+                    title
+                };
+                let look = if chosen { Look::Here } else { Look::Quiet };
+                let line = row![title.width(Fill), mark].spacing(NEAR).align_y(Center);
+                names = names.push(
+                    smooth::press(c, look, line)
+                        .padding([7.0, GAP])
+                        .width(Fill)
+                        .on_press(Message::Lesson(Event::Open(i))),
+                );
+            }
+            list = list.push(names);
+        }
+        let side = column![head, scrolling(c, list)].spacing(ROOM);
+        let side = container(side)
+            .width(if size.width < 1100.0 { 250 } else { 290 })
+            .height(Fill)
+            .padding(padding::top(WIDE).left(ROOM).right(TIGHT));
+        let page = self.lesson.as_ref().map(|open| self.lesson_page(open));
+        let edge = container(space()).width(1).height(Fill);
+        row![side, edge.style(theme::plain(c.line))]
+            .push(page)
+            .into()
+    }
+
+    fn lesson_page<'a>(&'a self, open: &'a Open) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        let Some(lesson) = self.lessons.get(open.which) else {
+            return space().into();
+        };
+        let first = self.lessons_here().next().map(|(i, _)| i) == Some(open.which);
+        let why = first.then(|| text(w.lessons_why).size(BODY).color(c.soft));
+        let title = column![loud(lesson.title(self.language), TITLE)]
+            .push(why)
+            .spacing(NEAR);
+        let more = self.lesson_after(open.which).is_some();
+        let name = if more { w.lesson_got } else { w.lesson_last };
+        let done = Some(Message::Lesson(Event::Read));
+        let mut content = column![
+            title,
+            self.lesson_parts(open, false),
+            press_with(c, Look::Primary, Icon::Check, name, done)
+        ]
+        .spacing(WIDE);
+        // What was just read is best tried at once.
+        let mut own = column![];
+        let tasks = self.library.tasks.iter();
+        for task in tasks.filter(|t| t.kind() == Kind::Task && lesson.prepares(t)) {
+            let line = row![
+                icon(Icon::Terminal, c.hue.bar, 18.0),
+                text(self.title(task)).size(BODY).width(Fill),
+                small(format!("{} {}", task.minutes, w.minutes), c.soft),
+                icon(Icon::Next, c.soft, 16.0),
+            ]
+            .spacing(GAP)
+            .align_y(Center);
+            let line = smooth::press(c, Look::Plain, line)
+                .padding([GAP, ROOM])
+                .width(Fill)
+                .on_press(Message::Open(task.id.clone()));
+            own = own.push(line);
+        }
+        if lesson.exam == self.exam && self.has_practice(lesson) {
+            let own = column![strong(w.lesson_now, LARGE), rule(c), own.spacing(NEAR)];
+            content = content.push(own.spacing(GAP));
+        }
+        let column = container(content).width(Fill).max_width(780);
+        let middle = container(column)
+            .padding(padding::horizontal(MARGIN).top(WIDE).bottom(MARGIN))
+            .center_x(Fill);
+        scrollable(middle)
+            .id(LIST)
+            .style(theme::scroll(c))
+            .width(Fill)
+            .height(Fill)
+            .into()
+    }
+
+    fn has_practice(&self, lesson: &Lesson) -> bool {
+        let mut tasks = self.library.tasks.iter();
+        tasks.any(|t| t.kind() == Kind::Task && lesson.prepares(t))
+    }
+
+    /// The lessons of a task, beside its terminal.
+    pub fn lesson_beside<'a>(&'a self, work: &'a Work) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        let Some(open) = &self.lesson else {
+            return space().into();
+        };
+        let mut names = row![].spacing(NEAR);
+        let mut count = 0;
+        for (i, lesson) in self.lessons_for(&work.task) {
+            count += 1;
+            let look = if i == open.which {
+                Look::Picked
+            } else {
+                Look::Plain
+            };
+            let title = text(lesson.title(self.language)).size(SMALL);
+            names = names.push(
+                smooth::press(c, look, title)
+                    .padding([5.0, GAP])
+                    .on_press(Message::Lesson(Event::Open(i))),
+            );
+        }
+        let names = (count > 1).then(|| names.wrap().vertical_spacing(NEAR));
+        let last = self.lesson_after(open.which).is_none();
+        let name = if last { w.lesson_to_task } else { w.lesson_got };
+        let done = Some(Message::Lesson(Event::Read));
+        // Before the task is prepared there is no Go in the lab.
+        let ready = matches!(work.stage, Stage::Working | Stage::Checking);
+        let there = ready && self.terminal.as_ref().is_some_and(|t| !t.ended);
+        let content = column![]
+            .push(names)
+            .push(self.lesson_parts(open, there))
+            .push(press(c, Look::Plain, name, done))
+            .spacing(WIDE);
+        scrolling(c, content)
+    }
+
+    /// The way from a task to the lesson that shows how it is written.
+    pub fn lesson_card<'a>(&'a self, work: &'a Work) -> Option<View<'a>> {
+        let (c, w) = (self.colors(), self.words());
+        let mut names = row![].spacing(NEAR);
+        for (i, lesson) in self.lessons_for(&work.task) {
+            let mark = if self.was_read(lesson) {
+                icon(Icon::Check, c.good, 15.0)
+            } else {
+                icon(Icon::Book, c.hue.ink, 15.0)
+            };
+            let name = text(lesson.title(self.language)).size(theme::LABEL);
+            let name = row![mark, name].spacing(NEAR).align_y(Center);
+            names = names.push(
+                smooth::press(c, Look::Plain, name)
+                    .padding([7.0, GAP])
+                    .on_press(Message::Lesson(Event::Open(i))),
+            );
+        }
+        self.lessons_for(&work.task).next()?;
+        let card = column![
+            column![strong(w.lesson_new, BODY), small(w.lesson_look, c.soft)],
+            names.wrap().vertical_spacing(NEAR)
+        ]
+        .spacing(GAP);
+        let card = container(card)
+            .padding(ROOM)
+            .width(Fill)
+            .style(theme::field(c.hue.wash, theme::RADIUS));
+        Some(card.into())
+    }
+
+    /// The parts of a lesson: words, the file, how it is run and what it prints.
+    fn lesson_parts<'a>(&'a self, open: &'a Open, there: bool) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        let Some(lesson) = self.lessons.get(open.which) else {
+            return space().into();
+        };
+        let mut list = column![].spacing(MARGIN);
+        for (part, source) in open.parts.iter().zip(&lesson.parts) {
+            let mut block = column![self.prose(&part.reading)].spacing(GAP);
+            let mut sheet = column![];
+            let copied = |code: &str| {
+                let last = self.copied.as_ref();
+                last.is_some_and(|(what, _)| what.trim() == code.trim())
+            };
+            let copy = |code: &str| {
+                let (which, name) = if copied(code) {
+                    (Icon::Check, w.copied)
+                } else {
+                    (Icon::Copy, w.copy)
+                };
+                let button = round(c, Look::Quiet, which, Some(Message::Copy(code.into())));
+                explained(c, button, name, tooltip::Position::Top)
+            };
+            let into = || {
+                part.script.as_ref().filter(|_| there).map(|script| {
+                    let run = Some(Message::Type(script.clone()));
+                    let run = round(c, Look::Quiet, Icon::Start, run);
+                    explained(c, run, w.lesson_run, tooltip::Position::Top)
+                })
+            };
+            if !part.code.is_empty() {
+                let head = row![small(&source.file, c.soft).font(theme::CODE).width(Fill)]
+                    .push(into())
+                    .push(copy(&source.code))
+                    .align_y(Center)
+                    .padding(padding::left(ROOM).right(TIGHT));
+                let mut lines = column![];
+                for line in &part.code {
+                    lines = lines.push(code_line(c, line));
+                }
+                let lines = container(lines).padding(padding::all(ROOM).top(NEAR));
+                sheet = sheet.push(head).push(rule(c)).push(lines);
+            }
+            if !part.command.is_empty() {
+                let mut lines = column![];
+                for line in &part.command {
+                    let sign = text("$").size(14.0).line_height(1.6).font(theme::CODE);
+                    lines = lines.push(row![sign.color(c.good), code_line(c, line)].spacing(NEAR));
+                }
+                let lines = row![lines.width(Fill)]
+                    .push(if part.code.is_empty() { into() } else { None })
+                    .push(part.code.is_empty().then(|| copy(&source.run)))
+                    .align_y(Center);
+                let mut shell = column![lines].spacing(TIGHT);
+                if !part.prints.is_empty() {
+                    shell = shell.push(small(w.lesson_prints, c.faint)).push(
+                        text(&part.prints)
+                            .size(14.0)
+                            .line_height(1.6)
+                            .font(theme::CODE)
+                            .color(c.text),
+                    );
+                }
+                sheet = sheet.push((!part.code.is_empty()).then(|| rule(c)));
+                sheet = sheet.push(container(shell).padding([GAP, ROOM]).width(Fill));
+            }
+            let sheet = container(sheet)
+                .width(Fill)
+                .style(theme::field(c.code.back, theme::RADIUS));
+            block = block.push(sheet);
+            list = list.push(smooth::rise(c.ground, open.which as u64, block));
+        }
+        list.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pictures::{found, fresh};
+
+    #[test]
+    fn a_task_leads_to_its_lessons_and_back() {
+        let mut app = fresh();
+        drop(app.update(Message::Exam("go".into())));
+        drop(app.update(Message::Open("go-hello-from-an-empty-folder".into())));
+        assert!(found(&app, "How is this written?"));
+        drop(app.update(Message::Tab(Tab::Lesson)));
+        assert!(found(&app, "main.go"));
+        let count = app.lessons_for(&app.work.as_ref().unwrap().task).count();
+        assert!(count > 2);
+        for _ in 0..count {
+            assert_eq!(app.work.as_ref().unwrap().tab, Tab::Lesson);
+            drop(app.update(Message::Lesson(Event::Read)));
+        }
+        assert_eq!(app.work.as_ref().unwrap().tab, Tab::Task);
+        assert_eq!(app.progress.read.len(), count);
+        // The page goes on with the first one that is new.
+        drop(app.update(Message::Go(Page::Book)));
+        drop(app.update(Message::Lesson(Event::Read)));
+        assert!(app.lesson.is_some());
+        // In a course without lessons there is no way to them.
+        drop(app.update(Message::Exam("cka".into())));
+        assert!(!found(&app, "Lessons"));
+    }
+}

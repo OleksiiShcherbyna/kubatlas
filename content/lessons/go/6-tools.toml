@@ -1,0 +1,175 @@
+[[lesson]]
+id = "go-vet-and-format"
+domain = "tools"
+for = ["go/tools/vet-and-format"]
+en = "Tools that find mistakes"
+uk = "Інструменти, що знаходять помилки"
+ru = "Инструменты, которые находят ошибки"
+
+[[lesson.part]]
+en = "The compiler lets this through, but it prints nonsense: `%d` is for numbers, and a text comes. `go vet` knows such mistakes and names the file, the line and the place."
+uk = "Компілятор таке пропускає, але друкується нісенітниця: `%d` для чисел, а приходить текст. `go vet` знає такі помилки й називає файл, рядок і місце."
+ru = "Компилятор такое пропускает, но печатается бессмыслица: `%d` для чисел, а приходит текст. `go vet` знает такие ошибки и называет файл, строку и место."
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Printf("%d degrees\n", "20")
+}
+'''
+run = "go vet . 2>&1 | tail -1"
+prints = "main.go:6:14: fmt.Printf format %d has arg \"20\" of wrong type string"
+
+[[lesson.part]]
+en = "Nobody argues about the look of Go code: `gofmt` decides. `-l` lists files that are not in order, `-w` puts them right. Here the file is messed up on purpose, and afterwards nothing is listed any more."
+uk = "Про вигляд коду на Go не сперечаються: вирішує `gofmt`. `-l` перелічує файли, де немає ладу, `-w` виправляє їх. Тут файл зіпсовано навмисне, а після виправлення список порожній."
+ru = "О виде кода на Go не спорят: решает `gofmt`. `-l` перечисляет файлы, где нет порядка, `-w` исправляет их. Здесь файл испорчен нарочно, а после исправления список пуст."
+run = '''
+echo 'package main; func  unused( ) {}' > messy.go
+gofmt -l .
+gofmt -w .
+gofmt -l .
+'''
+prints = "messy.go"
+
+[[lesson]]
+id = "go-builds"
+domain = "tools"
+for = ["go/tools/builds"]
+en = "Building for another machine"
+uk = "Збирання для іншої машини"
+ru = "Сборка для другой машины"
+
+[[lesson.part]]
+en = "`version` is a variable of the package, outside of any function. Its value can be replaced when the program is built, the code stays as it is."
+uk = "`version` це змінна пакета, поза будь-якою функцією. Її значення можна підмінити під час збирання, а код лишається яким був."
+ru = "`version` это переменная пакета, вне любой функции. Её значение можно подменить при сборке, а код остаётся каким был."
+code = '''
+package main
+
+import "fmt"
+
+var version = "dev"
+
+func main() {
+	fmt.Println("radio", version)
+}
+'''
+prints = "radio dev"
+
+[[lesson.part]]
+en = "`-ldflags \"-X main.version=…\"` writes the value into the finished file. `-o` says where it goes."
+uk = "`-ldflags \"-X main.version=…\"` записує значення в готовий файл. `-o` каже, куди його покласти."
+ru = "`-ldflags \"-X main.version=…\"` записывает значение в готовый файл. `-o` говорит, куда его положить."
+run = '''
+go build -ldflags "-X main.version=2.1" -o bin/radio .
+./bin/radio
+'''
+prints = "radio 2.1"
+
+[[lesson.part]]
+en = """
+Two variables in front of the command say for whom is built: `GOOS` is the system (`linux`, `windows`, `darwin`), `GOARCH` the processor (`amd64`, `arm64`). Nothing else has to be installed.
+
+`CGO_ENABLED=0` builds without libraries of the system, so the file runs even in an empty container. `go version -m` tells how a file was built."""
+uk = """
+Дві змінні перед командою кажуть, для кого збирати: `GOOS` це система (`linux`, `windows`, `darwin`), `GOARCH` процесор (`amd64`, `arm64`). Нічого більше ставити не треба.
+
+`CGO_ENABLED=0` збирає без бібліотек системи, тож файл працює навіть у порожньому контейнері. `go version -m` каже, як файл зібрано."""
+ru = """
+Две переменные перед командой говорят, для кого собирать: `GOOS` это система (`linux`, `windows`, `darwin`), `GOARCH` процессор (`amd64`, `arm64`). Ничего больше ставить не нужно.
+
+`CGO_ENABLED=0` собирает без библиотек системы, поэтому файл работает даже в пустом контейнере. `go version -m` говорит, как файл собран."""
+run = '''
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o bin/radio-pi .
+go version -m bin/radio-pi | grep -E 'CGO|GOOS|GOARCH=' | awk '{print $2}'
+'''
+prints = '''
+CGO_ENABLED=0
+GOARCH=arm64
+GOOS=linux
+'''
+
+[[lesson]]
+id = "go-performance"
+domain = "tools"
+for = ["go/tools/performance"]
+en = "Measuring before changing"
+uk = "Спершу виміряти, потім змінювати"
+ru = "Сначала измерить, потом менять"
+
+[[lesson.part]]
+en = "Two functions with the same result. The second one tells `make` beforehand how much room it needs: length 0, room for `n`."
+uk = "Дві функції з однаковим результатом. Друга заздалегідь каже `make`, скільки місця потрібно: довжина 0, місце на `n`."
+ru = "Две функции с одинаковым результатом. Вторая заранее говорит `make`, сколько места нужно: длина 0, место на `n`."
+file = "fill.go"
+code = '''
+package fill
+
+func Grow(n int) []int {
+	var list []int
+	for i := range n {
+		list = append(list, i)
+	}
+	return list
+}
+
+func Room(n int) []int {
+	list := make([]int, 0, n)
+	for i := range n {
+		list = append(list, i)
+	}
+	return list
+}
+'''
+
+[[lesson.part]]
+en = """
+A benchmark lies in a `_test.go` file too, begins with `Benchmark` and repeats the work in `for b.Loop()`. `go test -bench=. -benchmem` prints for each the time of one round, the memory and how often memory was asked for.
+
+`testing.AllocsPerRun` counts only the last of these. Here it shows that one request is enough when the size is known."""
+uk = """
+Бенчмарк теж лежить у файлі `_test.go`, починається з `Benchmark` і повторює роботу в `for b.Loop()`. `go test -bench=. -benchmem` друкує для кожного час одного кола, пам’ять і скільки разів її просили.
+
+`testing.AllocsPerRun` рахує лише останнє. Тут видно, що одного запиту досить, коли розмір відомий."""
+ru = """
+Бенчмарк тоже лежит в файле `_test.go`, начинается с `Benchmark` и повторяет работу в `for b.Loop()`. `go test -bench=. -benchmem` печатает для каждого время одного круга, память и сколько раз её просили.
+
+`testing.AllocsPerRun` считает только последнее. Здесь видно, что одного запроса достаточно, когда размер известен."""
+file = "fill_test.go"
+code = '''
+package fill
+
+import (
+	"fmt"
+	"testing"
+)
+
+func BenchmarkGrow(b *testing.B) {
+	for b.Loop() {
+		Grow(1000)
+	}
+}
+
+func BenchmarkRoom(b *testing.B) {
+	for b.Loop() {
+		Room(1000)
+	}
+}
+
+func ExampleRoom() {
+	grow := testing.AllocsPerRun(10, func() { Grow(1000) })
+	room := testing.AllocsPerRun(10, func() { Room(1000) })
+	fmt.Println(grow > 5*room)
+	// Output: true
+}
+'''
+run = "go test -run=Example -v"
+prints = '''
+=== RUN   ExampleRoom
+--- PASS: ExampleRoom (0.00s)
+PASS
+ok  	example.com/try	0.2s
+'''

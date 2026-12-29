@@ -574,6 +574,7 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         let inside = Size::new(size.width, size.height - TOP);
         let page = match self.page {
+            Page::Book => self.book_page(inside),
             Page::Practice => self.practice(inside),
             Page::Task => self.bench(inside),
             Page::ExamIntro => self.exam_intro(inside),
@@ -718,10 +719,14 @@ impl App {
             .on_press(Message::Courses);
         let course = explained(self.colors(), course, w.courses, tooltip::Position::Bottom);
 
-        let mut pages = vec![
-            (Icon::Book, w.practice, Page::Practice),
-            (Icon::Exam, self.exam_word(), Page::ExamIntro),
-        ];
+        let mut pages = Vec::new();
+        let taught = self.lessons_here().next().is_some();
+        if taught {
+            pages.push((Icon::Book, w.lessons, Page::Book));
+        }
+        let tasks = if taught { Icon::List } else { Icon::Book };
+        pages.push((tasks, w.practice, Page::Practice));
+        pages.push((Icon::Exam, self.exam_word(), Page::ExamIntro));
         if self.drills().next().is_some() {
             pages.push((Icon::Terminal, w.drill, Page::Drill));
         }

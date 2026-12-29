@@ -1,0 +1,295 @@
+[[lesson]]
+id = "go-errors"
+domain = "errors"
+for = ["go/errors/wrapping"]
+en = "Errors"
+uk = "Помилки"
+ru = "Ошибки"
+
+[[lesson.part]]
+en = """
+In Go an error is an ordinary value. A function returns it last, and the caller asks `if err != nil`.
+
+An error that callers have to recognise gets a name: `var ErrEmpty = errors.New(…)`. On the way up everyone adds what they were doing with `fmt.Errorf` and `%w`. The original stays inside, and `errors.Is` finds it."""
+uk = """
+У Go помилка це звичайне значення. Функція повертає її останньою, а той, хто викликав, питає `if err != nil`.
+
+Помилка, яку мають упізнавати, отримує ім’я: `var ErrEmpty = errors.New(…)`. Дорогою нагору кожен додає, що саме робив, через `fmt.Errorf` і `%w`. Початкова помилка лишається всередині, і `errors.Is` її знаходить."""
+ru = """
+В Go ошибка это обычное значение. Функция возвращает её последней, а тот, кто вызвал, спрашивает `if err != nil`.
+
+Ошибка, которую должны узнавать, получает имя: `var ErrEmpty = errors.New(…)`. По дороге наверх каждый добавляет, что именно он делал, через `fmt.Errorf` и `%w`. Исходная ошибка остаётся внутри, и `errors.Is` её находит."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrEmpty = errors.New("the tank is empty")
+
+func start() error { return ErrEmpty }
+
+func drive(city string) error {
+	if err := start(); err != nil {
+		return fmt.Errorf("driving to %s: %w", city, err)
+	}
+	return nil
+}
+
+func main() {
+	err := drive("Odesa")
+	fmt.Println(err)
+	fmt.Println(err == ErrEmpty, errors.Is(err, ErrEmpty))
+}
+'''
+prints = '''
+driving to Odesa: the tank is empty
+false true
+'''
+
+[[lesson.part]]
+en = """
+When an error has to carry data, it is a type of its own with the method `Error() string`. `errors.As` looks for this type in the chain and puts it into your variable. Note the `&`: it needs the address.
+
+With `%v` instead of `%w` only the text would be left, and nothing could be found any more."""
+uk = """
+Коли помилка має нести дані, це власний тип із методом `Error() string`. `errors.As` шукає цей тип у ланцюжку й кладе його у вашу змінну. Зверніть увагу на `&`: потрібна адреса.
+
+Із `%v` замість `%w` лишився б тільки текст, і знайти вже нічого не вдалося б."""
+ru = """
+Когда ошибка должна нести данные, это свой тип с методом `Error() string`. `errors.As` ищет этот тип в цепочке и кладёт его в вашу переменную. Обратите внимание на `&`: нужен адрес.
+
+С `%v` вместо `%w` остался бы только текст, и найти уже ничего не получилось бы."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type SpeedError struct{ Allowed, Driven int }
+
+func (e *SpeedError) Error() string {
+	return fmt.Sprintf("%d km/h where %d are allowed", e.Driven, e.Allowed)
+}
+
+func check(speed int) error {
+	if speed > 50 {
+		return fmt.Errorf("camera 7: %w", &SpeedError{Allowed: 50, Driven: speed})
+	}
+	return nil
+}
+
+func main() {
+	err := check(64)
+	var tooFast *SpeedError
+	if errors.As(err, &tooFast) {
+		fmt.Println("over by", tooFast.Driven-tooFast.Allowed)
+	}
+	fmt.Println(err)
+	fmt.Println(check(40))
+}
+'''
+prints = '''
+over by 14
+camera 7: 64 km/h where 50 are allowed
+<nil>
+'''
+
+[[lesson]]
+id = "go-tests"
+domain = "errors"
+for = ["go/errors/table-tests"]
+en = "Tests"
+uk = "Тести"
+ru = "Тесты"
+
+[[lesson.part]]
+en = "This is the code to be tested. It lies in a package of its own, without a `main`."
+uk = "Ось код, який перевіряємо. Він лежить у власному пакеті, без `main`."
+ru = "Вот код, который проверяем. Он лежит в своём пакете, без `main`."
+file = "grade.go"
+code = '''
+package grade
+
+import "errors"
+
+var ErrPoints = errors.New("points out of range")
+
+func Of(points int) (string, error) {
+	switch {
+	case points < 0 || points > 100:
+		return "", ErrPoints
+	case points >= 60:
+		return "passed", nil
+	}
+	return "failed", nil
+}
+'''
+
+[[lesson.part]]
+en = """
+A test lies beside it in a file that ends in `_test.go`. Its function begins with `Test` and takes `t *testing.T`. There is no "assert": compare yourself, and report with `t.Errorf` what came and what was wanted. `t.Fatalf` also stops this test.
+
+`go test` runs them all, `-v` shows each by name."""
+uk = """
+Тест лежить поруч у файлі з кінцівкою `_test.go`. Його функція починається з `Test` і приймає `t *testing.T`. Окремого «assert» немає: порівняйте самі й через `t.Errorf` повідомте, що вийшло і чого чекали. `t.Fatalf` ще й зупиняє цей тест.
+
+`go test` запускає всі, `-v` показує кожен за іменем."""
+ru = """
+Тест лежит рядом в файле с окончанием `_test.go`. Его функция начинается с `Test` и принимает `t *testing.T`. Отдельного «assert» нет: сравните сами и через `t.Errorf` сообщите, что вышло и чего ждали. `t.Fatalf` ещё и останавливает этот тест.
+
+`go test` запускает все, `-v` показывает каждый по имени."""
+file = "grade_test.go"
+code = '''
+package grade
+
+import "testing"
+
+func TestOf(t *testing.T) {
+	got, err := Of(75)
+	if err != nil {
+		t.Fatalf("error %v, want none", err)
+	}
+	if got != "passed" {
+		t.Errorf("Of(75) = %q, want %q", got, "passed")
+	}
+}
+'''
+run = "go test"
+prints = '''
+PASS
+ok  	example.com/try	0.2s
+'''
+
+[[lesson.part]]
+en = """
+Many cases go into a **table**: a slice of structs, one row for each case. A loop runs them, and `t.Run` gives every row a name, so one sees at once which one fails.
+
+Choose the values at the borders: 59 and 60, 0 and -1, 100 and 101. That is where mistakes sit. For errors compare with `errors.Is`; for `nil` it works too."""
+uk = """
+Багато випадків складають у **таблицю**: зріз структур, по рядку на випадок. Цикл їх проходить, а `t.Run` дає кожному рядку ім’я, тож одразу видно, який не пройшов.
+
+Беріть значення на межах: 59 і 60, 0 і -1, 100 і 101. Саме там сидять помилки. Помилки порівнюйте через `errors.Is`, з `nil` це теж працює."""
+ru = """
+Много случаев складывают в **таблицу**: срез структур, по строке на случай. Цикл их проходит, а `t.Run` даёт каждой строке имя, поэтому сразу видно, какая не прошла.
+
+Берите значения на границах: 59 и 60, 0 и -1, 100 и 101. Именно там сидят ошибки. Ошибки сравнивайте через `errors.Is`, с `nil` это тоже работает."""
+file = "grade_test.go"
+code = '''
+package grade
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestOf(t *testing.T) {
+	tests := []struct {
+		name   string
+		points int
+		want   string
+		err    error
+	}{
+		{"just failed", 59, "failed", nil},
+		{"just passed", 60, "passed", nil},
+		{"too few", -1, "", ErrPoints},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Of(tt.points)
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("error %v, want %v", err, tt.err)
+			}
+			if got != tt.want {
+				t.Errorf("Of(%d) = %q, want %q", tt.points, got, tt.want)
+			}
+		})
+	}
+}
+'''
+run = "go test -v"
+prints = '''
+=== RUN   TestOf
+=== RUN   TestOf/just_failed
+=== RUN   TestOf/just_passed
+=== RUN   TestOf/too_few
+--- PASS: TestOf (0.00s)
+    --- PASS: TestOf/just_failed (0.00s)
+    --- PASS: TestOf/just_passed (0.00s)
+    --- PASS: TestOf/too_few (0.00s)
+PASS
+ok  	example.com/try	0.2s
+'''
+
+[[lesson]]
+id = "go-panics"
+domain = "errors"
+for = ["go/errors/panics"]
+en = "Panic and recover"
+uk = "Паніка і recover"
+ru = "Паника и recover"
+
+[[lesson.part]]
+en = """
+A **panic** stops the program: an index out of range, writing into a `nil` map, a method on a `nil` pointer. On the way out every `defer` is still run.
+
+`recover` inside a deferred function catches it, and the function can return an error instead. The result needs a name for that: `(err error)`."""
+uk = """
+**Паніка** зупиняє програму: номер поза межами, запис у мапу `nil`, метод на вказівнику `nil`. Дорогою назовні всі `defer` ще виконуються.
+
+`recover` у відкладеній функції ловить її, і функція може натомість повернути помилку. Для цього результат має ім’я: `(err error)`."""
+ru = """
+**Паника** останавливает программу: номер вне границ, запись в отображение `nil`, метод на указателе `nil`. По дороге наружу все `defer` ещё выполняются.
+
+`recover` в отложенной функции ловит её, и функция может вместо этого вернуть ошибку. Для этого результат имеет имя: `(err error)`."""
+code = '''
+package main
+
+import "fmt"
+
+func third(list []string) (word string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("caught: %v", r)
+		}
+	}()
+	return list[2], nil
+}
+
+func main() {
+	fmt.Println(third([]string{"a", "b", "c"}))
+	_, err := third([]string{"a"})
+	fmt.Println(err)
+}
+'''
+prints = '''
+c <nil>
+caught: runtime error: index out of range [2] with length 1
+'''
+
+[[lesson.part]]
+en = "`defer` calls run in reverse order, the last one first. Their arguments are fixed at the line of the `defer`. For what can be expected, a missing file or a wrong input, return an `error`. A panic is for mistakes in the program itself."
+uk = "Виклики `defer` виконуються у зворотному порядку, останній першим. Їхні аргументи фіксуються в рядку самого `defer`. Для очікуваного, відсутнього файлу чи хибного вводу, повертайте `error`. Паніка для помилок у самій програмі."
+ru = "Вызовы `defer` выполняются в обратном порядке, последний первым. Их аргументы фиксируются в строке самого `defer`. Для ожидаемого, отсутствующего файла или неверного ввода, возвращайте `error`. Паника для ошибок в самой программе."
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	step := 1
+	defer fmt.Println("deferred at step", step)
+	step = 2
+	defer fmt.Println("deferred at step", step)
+	fmt.Println("work")
+}
+'''
+prints = '''
+work
+deferred at step 2
+deferred at step 1
+'''

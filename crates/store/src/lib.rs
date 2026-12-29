@@ -142,6 +142,8 @@ pub struct Progress {
     pub best_round: BTreeMap<String, u64>,
     /// By the address of the lesson.
     pub lessons: BTreeMap<String, Lesson>,
+    /// The written lessons that were read to the end.
+    pub read: BTreeSet<String>,
     /// How the window is set up.
     pub settings: Settings,
 }
@@ -235,6 +237,7 @@ impl Progress {
         }
         self.exams.sort_by_key(|e| e.finished);
         self.days.extend(other.days);
+        self.read.extend(other.read);
         for (seal, at) in other.seals {
             let here = self.seals.entry(seal).or_insert(at);
             *here = at.min(*here);

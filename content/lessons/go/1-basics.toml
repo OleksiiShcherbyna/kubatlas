@@ -1,0 +1,778 @@
+# The language from the beginning. Every part with `prints` is run by `cargo run -p kubatlas-cli -- lessons`,
+# so what stands under the code is what really comes out.
+
+[[lesson]]
+id = "go-first-program"
+domain = "basics"
+for = ["go/basics/modules-and-packages", "go-hello-from-an-empty-folder"]
+en = "The first program"
+uk = "Перша програма"
+ru = "Первая программа"
+
+[[lesson.part]]
+en = "Go code lives in a **module**: a folder with a file `go.mod`. It is made once, by `go mod init` and a name. Then write the code into a file that ends in `.go`. In the terminal the editor `nano` does it: `Ctrl+O` and Enter save, `Ctrl+X` leaves."
+uk = "Код на Go живе в **модулі**: це тека з файлом `go.mod`. Його створюють один раз командою `go mod init` з іменем. Далі пишіть код у файл із кінцівкою `.go`. У терміналі для цього є редактор `nano`: `Ctrl+O` та Enter зберігають, `Ctrl+X` виходить."
+ru = "Код на Go живёт в **модуле**: это папка с файлом `go.mod`. Его создают один раз командой `go mod init` с именем. Дальше пишите код в файл с окончанием `.go`. В терминале для этого есть редактор `nano`: `Ctrl+O` и Enter сохраняют, `Ctrl+X` выходит."
+run = '''
+mkdir -p ~/coffee && cd ~/coffee
+go mod init example.com/coffee
+nano main.go
+'''
+
+[[lesson.part]]
+en = """
+This is the smallest program. It has three parts, and they always stand in this order:
+
+- `package main` says: this is a program to be run, not a library.
+- `import` names the packages that are used. `fmt` prints.
+- `func main()` is where it begins. What stands between `{` and `}` is done line by line.
+
+`go run .` builds the program in this folder and starts it. The dot means "here"."""
+uk = """
+Це найменша програма. У ній три частини, і вони завжди стоять у такому порядку:
+
+- `package main` каже: це програма для запуску, а не бібліотека.
+- `import` називає потрібні пакети. `fmt` друкує.
+- `func main()` це початок. Те, що між `{` і `}`, виконується рядок за рядком.
+
+`go run .` збирає програму в цій теці й запускає її. Крапка означає «тут»."""
+ru = """
+Это самая маленькая программа. В ней три части, и они всегда стоят в таком порядке:
+
+- `package main` говорит: это программа для запуска, а не библиотека.
+- `import` называет нужные пакеты. `fmt` печатает.
+- `func main()` это начало. То, что между `{` и `}`, выполняется строка за строкой.
+
+`go run .` собирает программу в этой папке и запускает её. Точка означает «здесь»."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("The coffee is ready.")
+}
+'''
+prints = "The coffee is ready."
+
+[[lesson.part]]
+en = """
+Words after `go run .` reach the program in `os.Args`, a list of texts. Number 0 is the program itself, the first word has number 1. `len` tells how many there are.
+
+Two packages are imported in brackets, one on each line. `Printf` puts values into a text: `%s` is a place for a text, `%d` for a whole number, `\\n` ends the line."""
+uk = """
+Слова після `go run .` потрапляють у програму через `os.Args`, це список текстів. Номер 0 це сама програма, перше слово має номер 1. `len` каже, скільки їх.
+
+Два пакети імпортують у дужках, по одному в рядку. `Printf` вставляє значення в текст: `%s` це місце для тексту, `%d` для цілого числа, `\\n` закінчує рядок."""
+ru = """
+Слова после `go run .` попадают в программу через `os.Args`, это список текстов. Номер 0 это сама программа, первое слово имеет номер 1. `len` говорит, сколько их.
+
+Два пакета импортируют в скобках, по одному в строке. `Printf` вставляет значения в текст: `%s` это место для текста, `%d` для целого числа, `\\n` заканчивает строку."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Println("words:", len(os.Args)-1)
+	fmt.Printf("a cup of %s, please\n", os.Args[1])
+}
+'''
+run = "go run . espresso"
+prints = '''
+words: 1
+a cup of espresso, please
+'''
+
+[[lesson.part]]
+en = "`go run` keeps nothing. `go build` leaves a finished file, and `-o` gives it a name. It starts without Go."
+uk = "`go run` нічого не лишає. `go build` дає готовий файл, а `-o` називає його. Він запускається без Go."
+ru = "`go run` ничего не оставляет. `go build` даёт готовый файл, а `-o` называет его. Он запускается без Go."
+run = '''
+go build -o coffee .
+./coffee latte
+'''
+prints = '''
+words: 1
+a cup of latte, please
+'''
+
+[[lesson]]
+id = "go-variables"
+domain = "basics"
+for = ["go-hello-from-an-empty-folder"]
+en = "Variables and types"
+uk = "Змінні й типи"
+ru = "Переменные и типы"
+
+[[lesson.part]]
+en = """
+`:=` makes a new variable, and Go sees from the value what type it has. After that `=` gives it another value of the same type.
+
+- `string` is a text in double quotes.
+- `int` is a whole number, `float64` one with a fraction.
+- `bool` is `true` or `false`.
+
+A variable that nobody uses is an error, and the program is not built."""
+uk = """
+`:=` створює нову змінну, і Go сам бачить тип за значенням. Далі `=` дає їй інше значення того самого типу.
+
+- `string` це текст у подвійних лапках.
+- `int` це ціле число, `float64` число з дробом.
+- `bool` це `true` або `false`.
+
+Змінна, якою ніхто не користується, це помилка, і програма не збереться."""
+ru = """
+`:=` создаёт новую переменную, и Go сам видит тип по значению. Дальше `=` даёт ей другое значение того же типа.
+
+- `string` это текст в двойных кавычках.
+- `int` это целое число, `float64` число с дробью.
+- `bool` это `true` или `false`.
+
+Переменная, которой никто не пользуется, это ошибка, и программа не соберётся."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	city := "Lviv"
+	guests := 3
+	price := 12.5
+	open := true
+
+	guests = guests + 1
+	guests++
+	fmt.Println(city, guests, price, open)
+}
+'''
+prints = "Lviv 5 12.5 true"
+
+[[lesson.part]]
+en = """
+`var` with a type makes a variable without a value of its own. It is not empty but **zero**: `0`, `""`, `false`. What never changes is a `const`.
+
+Go never mixes types by itself. To multiply an `int` by a `float64`, turn it into one: `float64(nights)`."""
+uk = """
+`var` з типом створює змінну без власного значення. Вона не порожня, а **нульова**: `0`, `""`, `false`. Те, що ніколи не змінюється, це `const`.
+
+Go ніколи не змішує типи сам. Щоб помножити `int` на `float64`, перетворіть його: `float64(nights)`."""
+ru = """
+`var` с типом создаёт переменную без своего значения. Она не пустая, а **нулевая**: `0`, `""`, `false`. То, что никогда не меняется, это `const`.
+
+Go никогда не смешивает типы сам. Чтобы умножить `int` на `float64`, преобразуйте его: `float64(nights)`."""
+code = '''
+package main
+
+import "fmt"
+
+const pricePerNight = 49.5
+
+func main() {
+	var nights int
+	var note string
+	fmt.Println(nights, note == "")
+
+	nights = 2
+	fmt.Println(float64(nights) * pricePerNight)
+}
+'''
+prints = '''
+0 true
+99
+'''
+
+[[lesson.part]]
+en = "What a user types is always a text. `strconv.Atoi` makes a number of it and also says whether that worked. `%v` prints any value, `%q` a text in quotes, `%.2f` a number with two places, `%T` the type."
+uk = "Те, що вводить користувач, завжди текст. `strconv.Atoi` робить із нього число й заразом каже, чи вийшло. `%v` друкує будь-яке значення, `%q` текст у лапках, `%.2f` число з двома знаками, `%T` тип."
+ru = "То, что вводит пользователь, всегда текст. `strconv.Atoi` делает из него число и заодно говорит, получилось ли. `%v` печатает любое значение, `%q` текст в кавычках, `%.2f` число с двумя знаками, `%T` тип."
+code = '''
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	n, err := strconv.Atoi("42")
+	fmt.Println(n+1, err)
+
+	fmt.Printf("%v %q %.2f %T\n", n, "tea", 3.14159, n)
+}
+'''
+prints = '''
+43 <nil>
+42 "tea" 3.14 int
+'''
+
+[[lesson]]
+id = "go-if-and-for"
+domain = "basics"
+for = ["go-hello-from-an-empty-folder"]
+en = "Deciding and repeating"
+uk = "Вибір і повторення"
+ru = "Выбор и повторение"
+
+[[lesson.part]]
+en = """
+`if` needs no round brackets, but always the curly ones. Things are compared with `==`, `!=`, `<`, `<=`, `>`, `>=`. `&&` is "and", `||` is "or", `!` is "not".
+
+A common pattern: give a variable its usual value first, and change it in the `if` only when there is a reason."""
+uk = """
+`if` не потребує круглих дужок, але фігурні потрібні завжди. Порівнюють через `==`, `!=`, `<`, `<=`, `>`, `>=`. `&&` це «і», `||` це «або», `!` це «не».
+
+Поширений прийом: спершу дайте змінній звичне значення, а в `if` змініть його, лише коли є причина."""
+ru = """
+`if` не нуждается в круглых скобках, но фигурные нужны всегда. Сравнивают через `==`, `!=`, `<`, `<=`, `>`, `>=`. `&&` это «и», `||` это «или», `!` это «не».
+
+Частый приём: сначала дайте переменной обычное значение, а в `if` измените его, только когда есть причина."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	degrees := 31
+	advice := "take a coat"
+	if degrees > 25 {
+		advice = "take water"
+	}
+	fmt.Println(advice)
+
+	if degrees < 0 {
+		fmt.Println("frost")
+	} else if degrees < 30 {
+		fmt.Println("mild")
+	} else {
+		fmt.Println("heat")
+	}
+}
+'''
+prints = '''
+take water
+heat
+'''
+
+[[lesson.part]]
+en = """
+Go has one word for every loop: `for`.
+
+- `for i := range 3` counts 0, 1, 2.
+- `for i := 1; i <= 10; i *= 2` has a start, a condition and a step.
+- `for n > 0` runs as long as the condition is true.
+- `for { }` never ends by itself. `break` leaves a loop, `continue` goes on to the next round."""
+uk = """
+У Go одне слово для всіх циклів: `for`.
+
+- `for i := range 3` рахує 0, 1, 2.
+- `for i := 1; i <= 10; i *= 2` має початок, умову й крок.
+- `for n > 0` працює, поки умова правдива.
+- `for { }` сам не закінчується. `break` виходить із циклу, `continue` переходить до наступного кола."""
+ru = """
+В Go одно слово для всех циклов: `for`.
+
+- `for i := range 3` считает 0, 1, 2.
+- `for i := 1; i <= 10; i *= 2` имеет начало, условие и шаг.
+- `for n > 0` работает, пока условие верно.
+- `for { }` сам не заканчивается. `break` выходит из цикла, `continue` переходит к следующему кругу."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	for i := range 3 {
+		fmt.Print(i, " ")
+	}
+	for i := 1; i <= 10; i *= 2 {
+		fmt.Print(i, " ")
+	}
+	n := 0
+	for {
+		n++
+		if n%2 == 1 {
+			continue
+		}
+		if n > 6 {
+			break
+		}
+		fmt.Print("even:", n, " ")
+	}
+	fmt.Println()
+}
+'''
+prints = "0 1 2 1 2 4 8 even:2 even:4 even:6 "
+
+[[lesson.part]]
+en = "`switch` replaces a long chain of `if`. Only the first case that fits is done, and no `break` is needed. Without a value after `switch` every `case` is a condition."
+uk = "`switch` замінює довгий ланцюжок `if`. Виконується лише перший слушний випадок, і `break` не потрібен. Якщо після `switch` немає значення, кожен `case` це умова."
+ru = "`switch` заменяет длинную цепочку `if`. Выполняется только первый подходящий случай, и `break` не нужен. Если после `switch` нет значения, каждый `case` это условие."
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	day := "sunday"
+	switch day {
+	case "saturday", "sunday":
+		fmt.Println("closed")
+	default:
+		fmt.Println("open")
+	}
+
+	age := 70
+	switch {
+	case age < 6:
+		fmt.Println("free")
+	case age >= 65:
+		fmt.Println("half")
+	default:
+		fmt.Println("full")
+	}
+}
+'''
+prints = '''
+closed
+half
+'''
+
+[[lesson]]
+id = "go-functions"
+domain = "basics"
+for = ["go/basics/functions"]
+en = "Functions"
+uk = "Функції"
+ru = "Функции"
+
+[[lesson.part]]
+en = """
+A function has a name, parameters with their types, and behind the brackets the type of its result. The type stands **after** the name: `km int`. `return` gives the result back.
+
+It can give back several values. The last one is then often an `error`, and the caller looks at it first: `nil` means that nothing went wrong."""
+uk = """
+Функція має ім’я, параметри з типами, а за дужками тип результату. Тип стоїть **після** імені: `km int`. `return` повертає результат.
+
+Вона може повернути кілька значень. Останнє тоді часто `error`, і той, хто викликав, дивиться на нього першим: `nil` означає, що все гаразд."""
+ru = """
+У функции есть имя, параметры с типами, а за скобками тип результата. Тип стоит **после** имени: `km int`. `return` возвращает результат.
+
+Она может вернуть несколько значений. Последнее тогда часто `error`, и тот, кто вызвал, смотрит на него первым: `nil` означает, что всё в порядке."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func double(n int) int {
+	return n * 2
+}
+
+func divide(a, b int) (int, error) {
+	if b == 0 {
+		return 0, errors.New("nothing to divide by")
+	}
+	return a / b, nil
+}
+
+func main() {
+	fmt.Println(double(21))
+
+	if _, err := divide(1, 0); err != nil {
+		fmt.Println("error:", err)
+	}
+}
+'''
+prints = '''
+42
+error: nothing to divide by
+'''
+
+[[lesson.part]]
+en = "Three dots take any number of values: inside, `numbers` is a slice. A slice that is there already is handed over with the dots behind it. The `_` stands for a value one does not need."
+uk = "Три крапки приймають скільки завгодно значень: усередині `numbers` це зріз. Готовий зріз передають із крапками після нього. `_` стоїть замість значення, яке не потрібне."
+ru = "Три точки принимают сколько угодно значений: внутри `numbers` это срез. Готовый срез передают с точками после него. `_` стоит вместо значения, которое не нужно."
+code = '''
+package main
+
+import "fmt"
+
+func sum(numbers ...int) int {
+	total := 0
+	for _, n := range numbers {
+		total += n
+	}
+	return total
+}
+
+func main() {
+	fmt.Println(sum(), sum(1, 2, 3))
+	bills := []int{10, 20}
+	fmt.Println(sum(bills...))
+}
+'''
+prints = '''
+0 6
+30
+'''
+
+[[lesson.part]]
+en = """
+A function is a value too: it can lie in a variable and be handed to another function. One without a name that uses variables from around it keeps them, that is a **closure**.
+
+`defer` puts a call off until the function ends. That is how things are closed and tidied up, whatever happens in between."""
+uk = """
+Функція це теж значення: її можна покласти у змінну й передати іншій функції. Безіменна функція, яка користується змінними довкола, зберігає їх, це **замикання**.
+
+`defer` відкладає виклик до кінця функції. Так закривають і прибирають, хоч би що сталося посередині."""
+ru = """
+Функция это тоже значение: её можно положить в переменную и передать другой функции. Безымянная функция, которая пользуется переменными вокруг, сохраняет их, это **замыкание**.
+
+`defer` откладывает вызов до конца функции. Так закрывают и прибирают, что бы ни случилось посередине."""
+code = '''
+package main
+
+import "fmt"
+
+func counter() func() int {
+	n := 0
+	return func() int {
+		n++
+		return n
+	}
+}
+
+func main() {
+	defer fmt.Println("lights off")
+
+	next := counter()
+	next()
+	next()
+	fmt.Println("guest number", next())
+}
+'''
+prints = '''
+guest number 3
+lights off
+'''
+
+[[lesson]]
+id = "go-slices"
+domain = "basics"
+for = ["go/basics/slices-and-maps"]
+en = "Slices: lists of things"
+uk = "Зрізи: списки речей"
+ru = "Срезы: списки вещей"
+
+[[lesson.part]]
+en = """
+`[]string` is a slice, a list of texts. Counting begins at 0. `append` adds to the end and returns the new slice, so it is written back: `list = append(list, …)`.
+
+`range` gives the number and the value of each element. Asking for an element that is not there stops the program."""
+uk = """
+`[]string` це зріз, список текстів. Рахують від 0. `append` додає в кінець і повертає новий зріз, тому його записують назад: `list = append(list, …)`.
+
+`range` дає номер і значення кожного елемента. Звернення до елемента, якого немає, зупиняє програму."""
+ru = """
+`[]string` это срез, список текстов. Считают от 0. `append` добавляет в конец и возвращает новый срез, поэтому его записывают обратно: `list = append(list, …)`.
+
+`range` даёт номер и значение каждого элемента. Обращение к элементу, которого нет, останавливает программу."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	menu := []string{"soup", "bread"}
+	menu = append(menu, "tea")
+
+	fmt.Println(len(menu), menu[0], menu[len(menu)-1])
+	for i, dish := range menu {
+		fmt.Println(i, dish)
+	}
+}
+'''
+prints = '''
+3 soup tea
+0 soup
+1 bread
+2 tea
+'''
+
+[[lesson.part]]
+en = """
+`menu[1:3]` cuts out a part: from number 1 up to, but **not including**, number 3. `[:2]` is from the beginning, `[2:]` up to the end.
+
+The part is not a copy. It looks at the same values, and whoever changes one changes the other."""
+uk = """
+`menu[1:3]` вирізає частину: від номера 1 до номера 3, **не враховуючи** його. `[:2]` це від початку, `[2:]` до кінця.
+
+Частина це не копія. Вона дивиться на ті самі значення, і хто змінює одне, змінює й друге."""
+ru = """
+`menu[1:3]` вырезает часть: от номера 1 до номера 3, **не включая** его. `[:2]` это от начала, `[2:]` до конца.
+
+Часть это не копия. Она смотрит на те же значения, и кто меняет одно, меняет и другое."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	seats := []string{"Ann", "Bob", "Cid", "Dan"}
+	front := seats[:2]
+	fmt.Println(front, seats[1:3], seats[3:])
+
+	front[0] = "Zoe"
+	fmt.Println(seats)
+}
+'''
+prints = '''
+[Ann Bob] [Bob Cid] [Dan]
+[Zoe Bob Cid Dan]
+'''
+
+[[lesson.part]]
+en = "To be on the safe side make a real copy with `slices.Clone`. The package `slices` also sorts, searches and finds the smallest. `slices.Sort` changes the slice it is given. `min` and `max` are built in and keep a number within its bounds."
+uk = "Щоб убезпечитися, зробіть справжню копію: `slices.Clone`. Пакет `slices` також сортує, шукає і знаходить найменше. `slices.Sort` змінює той зріз, який йому дали. `min` і `max` вбудовані й тримають число в межах."
+ru = "Чтобы обезопасить себя, сделайте настоящую копию: `slices.Clone`. Пакет `slices` ещё сортирует, ищет и находит наименьшее. `slices.Sort` меняет тот срез, который ему дали. `min` и `max` встроены и держат число в границах."
+code = '''
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	heights := []int{181, 164, 172}
+	sorted := slices.Clone(heights)
+	slices.Sort(sorted)
+
+	fmt.Println(heights, sorted)
+	fmt.Println(slices.Contains(heights, 172), slices.Min(heights))
+	fmt.Println(min(10, len(heights)), max(-4, 0))
+}
+'''
+prints = '''
+[181 164 172] [164 172 181]
+true 164
+3 0
+'''
+
+[[lesson]]
+id = "go-maps"
+domain = "basics"
+for = ["go/basics/slices-and-maps"]
+en = "Maps: from a key to a value"
+uk = "Мапи: від ключа до значення"
+ru = "Отображения: от ключа к значению"
+
+[[lesson.part]]
+en = """
+`map[string]int` keeps a number for each text. A key that is not there gives the zero value, so counting works at once.
+
+Whether a key is there says the second value: `price, ok := prices["tea"]`."""
+uk = """
+`map[string]int` тримає число для кожного тексту. Ключ, якого немає, дає нульове значення, тож рахувати можна одразу.
+
+Чи є ключ, каже друге значення: `price, ok := prices["tea"]`."""
+ru = """
+`map[string]int` хранит число для каждого текста. Ключ, которого нет, даёт нулевое значение, поэтому считать можно сразу.
+
+Есть ли ключ, говорит второе значение: `price, ok := prices["tea"]`."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	prices := map[string]int{"tea": 20, "cake": 45}
+	prices["soup"] = 60
+	delete(prices, "cake")
+
+	if price, ok := prices["cake"]; ok {
+		fmt.Println("cake:", price)
+	} else {
+		fmt.Println("no cake today")
+	}
+
+	votes := map[string]int{}
+	for _, name := range []string{"Ada", "Bob", "Ada"} {
+		votes[name]++
+	}
+	fmt.Println(len(prices), votes)
+}
+'''
+prints = '''
+no cake today
+2 map[Ada:2 Bob:1]
+'''
+
+[[lesson.part]]
+en = "`range` goes through a map in a **different order every time**. If the order matters, sort the keys. A map declared with only `var` is `nil`: reading works, writing stops the program. Make it with `map[string]int{}` or `make`."
+uk = "`range` іде мапою **щоразу в іншому порядку**. Якщо порядок важливий, відсортуйте ключі. Мапа, оголошена лише через `var`, це `nil`: читати можна, а запис зупиняє програму. Створюйте її через `map[string]int{}` або `make`."
+ru = "`range` идёт по отображению **каждый раз в другом порядке**. Если порядок важен, отсортируйте ключи. Отображение, объявленное только через `var`, это `nil`: читать можно, а запись останавливает программу. Создавайте его через `map[string]int{}` или `make`."
+code = '''
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	ages := map[string]int{"Cid": 40, "Ann": 31, "Bob": 25}
+	for _, name := range slices.Sorted(maps.Keys(ages)) {
+		fmt.Println(name, ages[name])
+	}
+}
+'''
+prints = '''
+Ann 31
+Bob 25
+Cid 40
+'''
+
+[[lesson]]
+id = "go-strings"
+domain = "basics"
+for = ["go/basics/strings"]
+en = "Texts, bytes and letters"
+uk = "Тексти, байти й літери"
+ru = "Тексты, байты и буквы"
+
+[[lesson.part]]
+en = """
+A `string` is a row of **bytes**. An English letter takes one, a Cyrillic letter two, an emoji four. So `len` tells the bytes, not the letters.
+
+A letter is called `rune`. `range` goes letter by letter, and `[]rune(s)` makes a slice in which every letter is one element."""
+uk = """
+`string` це ряд **байтів**. Англійська літера займає один, кирилична два, емодзі чотири. Тому `len` каже кількість байтів, а не літер.
+
+Літера зветься `rune`. `range` іде літера за літерою, а `[]rune(s)` робить зріз, у якому кожна літера це один елемент."""
+ru = """
+`string` это ряд **байтов**. Английская буква занимает один, кириллическая два, эмодзи четыре. Поэтому `len` говорит число байтов, а не букв.
+
+Буква называется `rune`. `range` идёт буква за буквой, а `[]rune(s)` делает срез, в котором каждая буква это один элемент."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	word := "Київ"
+	letters := []rune(word)
+	fmt.Println(len(word), len(letters))
+
+	fmt.Println(string(letters[0]), string(letters[2:]))
+	for _, letter := range word {
+		fmt.Printf("%c.", letter)
+	}
+	fmt.Println()
+}
+'''
+prints = '''
+8 4
+К їв
+К.и.ї.в.
+'''
+
+[[lesson.part]]
+en = "The package `strings` does the everyday work: search, split, join, replace, trim. A text itself never changes, every function returns a new one. Texts in backticks go over several lines, and `\\` means nothing special in them."
+uk = "Пакет `strings` робить щоденну роботу: шукає, ділить, з’єднує, замінює, обрізає. Сам текст ніколи не змінюється, кожна функція повертає новий. Тексти у зворотних лапках займають кілька рядків, і `\\` там не має особливого значення."
+ru = "Пакет `strings` делает повседневную работу: ищет, делит, соединяет, заменяет, обрезает. Сам текст никогда не меняется, каждая функция возвращает новый. Тексты в обратных кавычках занимают несколько строк, и `\\` там не имеет особого значения."
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	line := "  tea, coffee,milk "
+	parts := strings.Split(strings.TrimSpace(line), ",")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	fmt.Printf("%q\n", parts)
+	fmt.Println(strings.Join(parts, " + "), strings.Contains(line, "milk"))
+
+	name, domain, found := strings.Cut("ada@example.com", "@")
+	fmt.Println(name, domain, found)
+}
+'''
+prints = '''
+["tea" "coffee" "milk"]
+tea + coffee + milk true
+ada example.com true
+'''
+
+[[lesson.part]]
+en = "To put a long text together piece by piece, use a `strings.Builder`. With `+=` in a loop the whole text is copied each time."
+uk = "Щоб складати довгий текст частинами, візьміть `strings.Builder`. З `+=` у циклі щоразу копіюється весь текст."
+ru = "Чтобы складывать длинный текст по частям, возьмите `strings.Builder`. С `+=` в цикле каждый раз копируется весь текст."
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	var out strings.Builder
+	for i := range 4 {
+		fmt.Fprintf(&out, "[%d]", i)
+	}
+	fmt.Println(out.String(), out.Len())
+}
+'''
+prints = "[0][1][2][3] 12"
+
+[[lesson]]
+id = "go-packages"
+domain = "basics"
+for = ["go-door-with-a-small-letter"]
+en = "Several files and packages"
+uk = "Кілька файлів і пакетів"
+ru = "Несколько файлов и пакетов"
+
+[[lesson.part]]
+en = "All files of one folder belong to one package and see each other. Another folder is another package. From there only names with a **capital letter** can be seen: `Greet` can, `polite` cannot."
+uk = "Усі файли однієї теки належать до одного пакета й бачать одне одного. Інша тека це інший пакет. Звідти видно лише імена з **великої літери**: `Greet` видно, `polite` ні."
+ru = "Все файлы одной папки принадлежат одному пакету и видят друг друга. Другая папка это другой пакет. Оттуда видны только имена с **большой буквы**: `Greet` видно, `polite` нет."
+file = "greet/greet.go"
+code = '''
+package greet
+
+func Greet(name string) string { return polite() + name }
+
+func polite() string { return "Good evening, " }
+'''
+
+[[lesson.part]]
+en = "It is imported by the name of the module and the folder: `example.com/try` from the `go.mod`, then `/greet`. Foreign modules are fetched by `go get`, and `go mod tidy` puts the `go.mod` in order."
+uk = "Його імпортують за іменем модуля й теки: `example.com/try` із `go.mod`, далі `/greet`. Чужі модулі завантажує `go get`, а `go mod tidy` дає лад файлу `go.mod`."
+ru = "Его импортируют по имени модуля и папки: `example.com/try` из `go.mod`, дальше `/greet`. Чужие модули скачивает `go get`, а `go mod tidy` приводит `go.mod` в порядок."
+code = '''
+package main
+
+import (
+	"fmt"
+
+	"example.com/try/greet"
+)
+
+func main() {
+	fmt.Println(greet.Greet("Ada"))
+}
+'''
+prints = "Good evening, Ada"

@@ -22,6 +22,17 @@ words! {
     new_rank: "New rank", "Нове звання", "Новое звание";
     to_next_rank: "To the next rank:", "До нового звання:", "До нового звания:";
     checked: "checked", "перевірено:", "проверено:";
+    lessons: "Lessons", "Уроки", "Уроки";
+    lesson: "Lesson", "Урок", "Урок";
+    lessons_why: "From the first line of code on. Every example is a whole program: type it, change it, see what it prints.", "Від першого рядка коду. Кожен приклад це ціла програма: наберіть її, змініть і подивіться, що вона друкує.", "С первой строки кода. Каждый пример это целая программа: наберите её, измените и посмотрите, что она печатает.";
+    lesson_new: "How is this written?", "Як це пишуть?", "Как это пишут?";
+    lesson_look: "The syntax this task needs, on another example:", "Синтаксис для цього завдання, на іншому прикладі:", "Синтаксис для этого задания, на другом примере:";
+    lesson_prints: "prints", "друкує", "печатает";
+    lesson_run: "Put it into the terminal with the file and all, Enter starts it", "Вставити в термінал разом із файлом, Enter запустить", "Вставить в терминал вместе с файлом, Enter запустит";
+    lesson_got: "Got it, next", "Зрозуміло, далі", "Понятно, дальше";
+    lesson_last: "Got it", "Зрозуміло", "Понятно";
+    lesson_to_task: "Got it, to the task", "Зрозуміло, до завдання", "Понятно, к заданию";
+    lesson_now: "Now try it yourself", "Тепер спробуйте самі", "Теперь попробуйте сами";
     videos: "Videos", "Відео", "Видео";
     videos_why: "Free lessons on YouTube, picked by hand. They play right here, large or in a corner beside your task. Watch a part, then try the same here with your own hands.", "Безкоштовні уроки на YouTube, відібрані вручну. Ідуть просто тут: великі або в кутку, поруч із завданням. Подивіться частину, а потім спробуйте те саме тут власноруч.", "Бесплатные уроки на YouTube, отобранные вручную. Идут прямо здесь: крупно или в углу, рядом с заданием. Посмотрите часть, а потом попробуйте то же самое здесь своими руками.";
     hands_on: "Practice", "Практика", "Практика";

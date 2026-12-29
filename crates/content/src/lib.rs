@@ -6,12 +6,14 @@
 
 mod curriculum;
 pub mod drill;
+pub mod lesson;
 mod library;
 mod params;
 mod task;
 
 pub use curriculum::{Competency, Curriculum, Domain, Exam, ExamKind, Place, Subject, Video};
 pub use drill::{Drill, Slip};
+pub use lesson::Lesson;
 pub use library::{Library, Problem};
 pub use params::{Param, Seed, Values, fill};
 pub use task::{

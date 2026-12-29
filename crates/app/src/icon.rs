@@ -41,6 +41,7 @@ pub enum Icon {
     Terminal,
     Close,
     Book,
+    List,
     Find,
     Widen,
     Narrow,
@@ -77,6 +78,7 @@ impl Icon {
             Self::Terminal => include_bytes!("../assets/icons/terminal.svg"),
             Self::Close => include_bytes!("../assets/icons/x.svg"),
             Self::Book => include_bytes!("../assets/icons/book-open.svg"),
+            Self::List => include_bytes!("../assets/icons/list-checks.svg"),
             Self::Find => include_bytes!("../assets/icons/search.svg"),
             Self::Widen => include_bytes!("../assets/icons/maximize-2.svg"),
             Self::Calendar => include_bytes!("../assets/icons/calendar-days.svg"),
@@ -131,6 +133,7 @@ impl Icon {
             Self::Wrong => (0.0, (swing(2.5) * 0.18, 0.0), 1.0),
             Self::Hint => (swing(1.5) * 0.03, (0.0, 0.0), 1.0 + away * 0.25),
             Self::Book
+            | Self::List
             | Self::Find
             | Self::Right
             | Self::Check
