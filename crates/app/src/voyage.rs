@@ -1,18 +1,19 @@
-//! The voyage: a solved task brings miles, miles bring a rank, and what was done well gets the
-//! stamp of a port in the logbook.
+//! The way: a solved task brings kilometres, kilometres bring a rank, and for what was done well
+//! there is a ticket to collect.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke};
+use iced::widget::canvas::{self, Frame, Geometry, Path};
+use iced::widget::text::Wrapping;
 use iced::widget::{canvas as drawn, column, container, row, tooltip};
 use iced::{Center, Event, Fill, Length, Point, Rectangle, Renderer, Theme, Vector, mouse};
-use kubatlas_content::{Kind, Land, Language, Level, Task as Exercise};
+use kubatlas_content::{Kind, Language, Level, Task as Exercise};
 
 use crate::app::{App, Message, Page};
-use crate::chart::line;
+use crate::network::line;
 use crate::smooth::{self, Glide, frame, meter};
-use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SMALL, TIGHT, field, mix};
+use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SIGN, SMALL, TIGHT, field};
 use crate::view::{View, explained, loud, press, small, strong, text};
 use crate::words;
 
@@ -21,7 +22,7 @@ const RANKS: [u32; 8] = [0, 15, 50, 110, 220, 380, 580, 800];
 /// What a practice exam brings when it is passed for the first time.
 const EXAM: u32 = 60;
 
-/// What a stamp is given for.
+/// What a ticket is given for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seal {
     First,
@@ -31,11 +32,11 @@ pub enum Seal {
     Mended,
     Days,
     Week,
-    Harbour,
+    Topic,
     Half,
-    Coasts,
-    Port,
-    Flagship,
+    Everywhere,
+    Passed,
+    Honours,
 }
 
 impl Seal {
@@ -47,11 +48,11 @@ impl Seal {
         Self::Mended,
         Self::Days,
         Self::Week,
-        Self::Harbour,
+        Self::Topic,
         Self::Half,
-        Self::Coasts,
-        Self::Port,
-        Self::Flagship,
+        Self::Everywhere,
+        Self::Passed,
+        Self::Honours,
     ];
 
     /// By this name it is kept in the file.
@@ -64,11 +65,11 @@ impl Seal {
             Self::Mended => "mended",
             Self::Days => "days",
             Self::Week => "week",
-            Self::Harbour => "harbour",
+            Self::Topic => "harbour",
             Self::Half => "half",
-            Self::Coasts => "coasts",
-            Self::Port => "port",
-            Self::Flagship => "flagship",
+            Self::Everywhere => "coasts",
+            Self::Passed => "port",
+            Self::Honours => "flagship",
         }
     }
 
@@ -76,78 +77,50 @@ impl Seal {
     /// four, `O` a circle with its middle and radius, `Z` closes.
     fn picture(self) -> &'static str {
         match self {
-            // An anchor.
+            // A ticket, torn off at the side.
             Self::First => {
-                "O 12 5 2 M 12 7 L 12 21 M 8 10 L 16 10 M 4 14 Q 5 21 12 21 Q 19 21 20 14 M 2.5 16 L 4 14 L 6 15.5 M 21.5 16 L 20 14 L 18 15.5"
+                "M 3 8 L 21 8 L 21 16 L 3 16 Z M 15.5 8 L 15.5 9.5 M 15.5 11.2 L 15.5 12.8 M 15.5 14.5 L 15.5 16"
             }
-            // The needle of a compass.
-            Self::Clean => "O 12 12 9 M 15.5 8.5 L 13.5 13.5 L 8.5 15.5 L 10.5 10.5 Z",
-            // A boat under sail.
-            Self::Swift => {
-                "M 11 3 L 11 16 M 11 4 Q 18 8 18.5 16 L 11 16 M 9 7 L 4.5 16 L 9 16 Z M 3 18.5 L 21 18.5 Q 19 22 16 22 L 7.5 22 Q 4.5 22 3 18.5"
-            }
-            // Waves.
-            Self::Storm => {
-                "M 2 8 Q 5 3 8 8 Q 11 13 14 8 Q 17 3 20 8 Q 21 9.5 22 9.5 M 2 14 Q 5 9 8 14 Q 11 19 14 14 Q 17 9 20 14 Q 21 15.5 22 15.5 M 2 20 Q 5 15 8 20 Q 11 25 14 20 Q 17 15 20 20 Q 21 21.5 22 21.5"
-            }
-            // A course that turns round.
+            // Somebody, alone.
+            Self::Clean => "O 12 8 4 M 4.5 20.5 Q 5 14.5 12 14.5 Q 19 14.5 19.5 20.5",
+            // A clock.
+            Self::Swift => "O 12 12 9 M 12 6.5 L 12 12 L 16 14.5",
+            // A mountain with a line through it.
+            Self::Storm => "M 2 19 L 9.5 5 L 14 13 L 16.5 9.5 L 22 19 Z M 7 9.8 L 12 9.8",
+            // A line that turns round.
             Self::Mended => {
                 "M 5 21 L 5 11 Q 5 4 12 4 Q 19 4 19 11 L 19 19 M 15 15.5 L 19 20 L 23 15.5"
             }
-            // A ship's bell.
+            // Three days of a calendar.
             Self::Days => {
-                "M 12 2.5 L 12 5 M 5 18 Q 7 16 7 11 Q 7 5 12 5 Q 17 5 17 11 Q 17 16 19 18 Z M 10 18 Q 10 21 12 21 Q 14 21 14 18"
+                "M 4 6 L 20 6 L 20 20 L 4 20 Z M 4 10.5 L 20 10.5 M 8 3.5 L 8 7 M 16 3.5 L 16 7 O 8 15.2 1 O 12 15.2 1 O 16 15.2 1"
             }
-            // The sun over the sea.
+            // The sun, seven times.
             Self::Week => {
-                "M 6 15 Q 6 9 12 9 Q 18 9 18 15 M 12 3 L 12 6 M 4.5 6.5 L 6.5 8.5 M 19.5 6.5 L 17.5 8.5 M 1.5 15 L 22.5 15 M 5 19 L 19 19"
+                "O 12 12 4.2 M 12 2.5 L 12 5 M 12 19 L 12 21.5 M 2.5 12 L 5 12 M 19 12 L 21.5 12 M 5.3 5.3 L 7 7 M 17 17 L 18.7 18.7 M 5.3 18.7 L 7 17 M 17 7 L 18.7 5.3"
             }
-            // A lighthouse.
-            Self::Harbour => {
-                "M 9 9 L 7.5 21 L 16.5 21 L 15 9 Z M 8 9 L 16 9 M 9.5 9 L 9.5 5 L 14.5 5 L 14.5 9 M 9 5 L 12 2.5 L 15 5 Z M 8.3 15 L 15.7 15 M 2 5 L 6.5 6.5 M 22 5 L 17.5 6.5"
+            // A line with all its stations.
+            Self::Topic => {
+                "O 4 12 2.2 O 12 12 2.2 O 20 12 2.2 M 6.2 12 L 9.8 12 M 14.2 12 L 17.8 12"
             }
-            // A course with half of it sailed.
+            // Half of the way.
             Self::Half => {
                 "O 4 18 2 O 20 6 2 M 6 17 Q 10 16 12 12 M 13 10 L 13.8 8.8 M 15.5 7.4 L 17 6.7 M 9 9 L 15 15"
             }
-            // Five islands.
-            Self::Coasts => {
+            // A ring line.
+            Self::Everywhere => {
                 "O 12 4.5 2.3 O 19.5 10 2.3 O 16.7 19 2.3 O 7.3 19 2.3 O 4.5 10 2.3 M 14 6 L 17.6 8.6 M 18.8 12.3 L 17.4 16.8 M 14.4 19 L 9.6 19 M 6.6 16.8 L 5.2 12.3 M 6.4 8.6 L 10 6"
             }
-            // A ship at the quay.
-            Self::Port => {
-                "M 3 14 L 21 14 L 18 20 L 6 20 Z M 7 14 L 7 9 L 15 9 L 15 14 M 10 9 L 10 4 L 13.5 4 L 13.5 9 M 2 23 L 22 23"
-            }
-            // A flag on its mast.
-            Self::Flagship => {
-                "M 6 2.5 L 6 22 M 6 4 Q 10 1.5 13 4 Q 16 6.5 20 4 L 20 13 Q 16 15.5 13 13 Q 10 10.5 6 13 M 3.5 22 L 8.5 22"
+            // A paper that says so.
+            Self::Passed => "M 5 3 L 19 3 L 19 21 L 5 21 Z M 8.3 12 L 11 14.8 L 15.8 9",
+            // A star.
+            Self::Honours => {
+                "M 12 2.8 L 14.8 9 L 21.4 9.7 L 16.5 14.2 L 17.9 20.8 L 12 17.4 L 6.1 20.8 L 7.5 14.2 L 2.6 9.7 L 9.2 9 Z"
             }
         }
     }
 
-    pub fn name(self, language: Language, land: Land) -> &'static str {
-        if land != Land::Sea {
-            return self.plain_name(language);
-        }
-        let [en, uk, ru] = match self {
-            Self::First => ["Casting off", "Відчалили", "Отчалили"],
-            Self::Clean => ["No pilot", "Без лоцмана", "Без лоцмана"],
-            Self::Swift => ["Fair wind", "Попутний вітер", "Попутный ветер"],
-            Self::Storm => ["Rough sea", "Шторм", "Шторм"],
-            Self::Mended => ["Back on course", "Знову на курсі", "Снова на курсе"],
-            Self::Days => ["Three watches", "Три вахти", "Три вахты"],
-            Self::Week => ["A week at sea", "Тиждень у морі", "Неделя в море"],
-            Self::Harbour => ["First harbour", "Перша гавань", "Первая гавань"],
-            Self::Half => ["Halfway", "Пів шляху", "Полпути"],
-            Self::Coasts => ["All coasts", "Усі береги", "Все берега"],
-            Self::Port => ["In port", "У порту", "В порту"],
-            Self::Flagship => ["Flagship", "Флагман", "Флагман"],
-        };
-        pick(language, en, uk, ru)
-    }
-
-    /// What it is called where there is no sea.
-    fn plain_name(self, language: Language) -> &'static str {
+    pub fn name(self, language: Language) -> &'static str {
         let [en, uk, ru] = match self {
             Self::First => ["First step", "Перший крок", "Первый шаг"],
             Self::Clean => ["On your own", "Самотужки", "Без помощи"],
@@ -156,11 +129,11 @@ impl Seal {
             Self::Mended => ["Second try", "Друга спроба", "Вторая попытка"],
             Self::Days => ["Three days", "Три дні", "Три дня"],
             Self::Week => ["A whole week", "Цілий тиждень", "Целая неделя"],
-            Self::Harbour => ["A whole topic", "Ціла тема", "Целая тема"],
+            Self::Topic => ["A whole topic", "Ціла тема", "Целая тема"],
             Self::Half => ["Halfway", "Пів шляху", "Полпути"],
-            Self::Coasts => ["Everywhere", "Усюди", "Везде"],
-            Self::Port => ["Exam passed", "Іспит складено", "Экзамен сдан"],
-            Self::Flagship => ["With honours", "З відзнакою", "С отличием"],
+            Self::Everywhere => ["Everywhere", "Усюди", "Везде"],
+            Self::Passed => ["Exam passed", "Іспит складено", "Экзамен сдан"],
+            Self::Honours => ["With honours", "З відзнакою", "С отличием"],
         };
         pick(language, en, uk, ru)
     }
@@ -202,7 +175,7 @@ impl Seal {
                 "Займайтеся сім днів поспіль.",
                 "Занимайтесь семь дней подряд.",
             ],
-            Self::Harbour => [
+            Self::Topic => [
                 "Solve everything in one topic of an exam.",
                 "Розв’яжіть усе в одній темі іспиту.",
                 "Решите всё в одной теме экзамена.",
@@ -212,17 +185,17 @@ impl Seal {
                 "Розв’яжіть половину завдань одного іспиту.",
                 "Решите половину заданий одного экзамена.",
             ],
-            Self::Coasts => [
+            Self::Everywhere => [
                 "Solve something in every exam.",
                 "Розв’яжіть хоч щось у кожному іспиті.",
                 "Решите хоть что-нибудь в каждом экзамене.",
             ],
-            Self::Port => [
+            Self::Passed => [
                 "Pass a practice exam.",
                 "Складіть пробний іспит.",
                 "Сдайте пробный экзамен.",
             ],
-            Self::Flagship => [
+            Self::Honours => [
                 "Pass a practice exam with 90% or more.",
                 "Складіть пробний іспит на 90% або краще.",
                 "Сдайте пробный экзамен на 90% или лучше.",
@@ -245,105 +218,39 @@ pub fn rank(miles: u32) -> usize {
     RANKS.iter().rposition(|m| *m <= miles).unwrap_or(0)
 }
 
-pub fn rank_name(land: Land, language: Language, rank: usize) -> &'static str {
-    let [en, uk, ru]: [[&str; 8]; 3] = match land {
-        Land::Sea => [
-            [
-                "Deckhand",
-                "Sailor",
-                "Helmsman",
-                "Boatswain",
-                "Navigator",
-                "First mate",
-                "Captain",
-                "Admiral",
-            ],
-            [
-                "Юнга",
-                "Матрос",
-                "Стерновий",
-                "Боцман",
-                "Штурман",
-                "Старпом",
-                "Капітан",
-                "Адмірал",
-            ],
-            [
-                "Юнга",
-                "Матрос",
-                "Рулевой",
-                "Боцман",
-                "Штурман",
-                "Старпом",
-                "Капитан",
-                "Адмирал",
-            ],
+pub fn rank_name(language: Language, rank: usize) -> &'static str {
+    let [en, uk, ru]: [[&str; 8]; 3] = [
+        [
+            "Passenger",
+            "Trainee",
+            "Conductor",
+            "Signaller",
+            "Driver",
+            "Dispatcher",
+            "Station master",
+            "Head of the line",
         ],
-        Land::Port => [
-            [
-                "Dockhand",
-                "Loader",
-                "Crane hand",
-                "Tally clerk",
-                "Foreman",
-                "Dispatcher",
-                "Pilot",
-                "Harbour master",
-            ],
-            [
-                "Вантажник",
-                "Стропальник",
-                "Кранівник",
-                "Обліковець",
-                "Бригадир",
-                "Диспетчер",
-                "Лоцман",
-                "Начальник порту",
-            ],
-            [
-                "Грузчик",
-                "Стропальщик",
-                "Крановщик",
-                "Учётчик",
-                "Бригадир",
-                "Диспетчер",
-                "Лоцман",
-                "Начальник порта",
-            ],
+        [
+            "Пасажир",
+            "Стажер",
+            "Провідник",
+            "Стрілочник",
+            "Машиніст",
+            "Диспетчер",
+            "Начальник станції",
+            "Начальник лінії",
         ],
-        Land::Trail => [
-            [
-                "Newcomer",
-                "Walker",
-                "Hiker",
-                "Climber",
-                "Pathfinder",
-                "Rope leader",
-                "Guide",
-                "Summiteer",
-            ],
-            [
-                "Новачок",
-                "Мандрівник",
-                "Турист",
-                "Скелелаз",
-                "Слідопит",
-                "Ведучий зв’язки",
-                "Провідник",
-                "Підкорювач вершин",
-            ],
-            [
-                "Новичок",
-                "Путник",
-                "Турист",
-                "Скалолаз",
-                "Следопыт",
-                "Ведущий связки",
-                "Проводник",
-                "Покоритель вершин",
-            ],
+        [
+            "Пассажир",
+            "Стажёр",
+            "Проводник",
+            "Стрелочник",
+            "Машинист",
+            "Диспетчер",
+            "Начальник станции",
+            "Начальник линии",
         ],
-    };
+    ];
     let of = |all: [&'static str; 8]| all[rank.min(7)];
     pick(language, of(en), of(uk), of(ru))
 }
@@ -364,17 +271,12 @@ pub struct How {
 }
 
 impl App {
-    /// A minute of work is a mile.
+    /// A minute of work is a kilometre.
     fn miles_of(task: &Exercise) -> u32 {
         task.minutes.max(1)
     }
 
-    /// What the charts of this subject show.
-    pub fn land(&self) -> Land {
-        self.subject().map_or(Land::Sea, |s| s.chart)
-    }
-
-    /// Each subject is a voyage of its own.
+    /// Each subject is a way of its own.
     pub fn miles(&self) -> u32 {
         let ours = |exam: &str| self.exams().any(|e| e.id == exam);
         let here = |t: &&Exercise| {
@@ -417,7 +319,7 @@ impl App {
         };
     }
 
-    /// Stamps what has been earned and has no stamp yet. A stamp stays, whatever comes later.
+    /// Stamps what has been earned and has no ticket yet. A ticket stays, whatever comes later.
     pub fn stamp(&mut self, now: u64) -> Vec<Seal> {
         let mut new = Vec::new();
         for seal in Seal::ALL {
@@ -430,7 +332,7 @@ impl App {
         new
     }
 
-    /// How much of what a stamp takes is done, and how much it takes.
+    /// How much of what a ticket takes is done, and how much it takes.
     fn toward(&self, seal: Seal) -> (usize, usize) {
         let p = &self.progress;
         let solved = |t: &&Exercise| p.solved(&t.id);
@@ -447,7 +349,7 @@ impl App {
             Seal::Mended => (records().filter(|t| t.mended).count(), 3),
             Seal::Days => (p.longest_row(), 3),
             Seal::Week => (p.longest_row(), 7),
-            Seal::Harbour => {
+            Seal::Topic => {
                 let exams = self.curriculum.exams.iter();
                 let full = exams.flat_map(|e| e.domains.iter().map(move |d| (e, d)));
                 let full = full.filter(|(e, d)| {
@@ -463,13 +365,13 @@ impl App {
                 far.max_by_key(|(have, need)| have * 1000 / need)
                     .unwrap_or((0, 1))
             }
-            Seal::Coasts => {
+            Seal::Everywhere => {
                 let exams = self.curriculum.exams.iter();
                 let begun = exams.filter(|e| self.standing(&e.id).1 > 0).count();
                 (begun, self.curriculum.exams.len().max(1))
             }
-            Seal::Port => (usize::from(p.exams.iter().any(|e| e.passed)), 1),
-            Seal::Flagship => {
+            Seal::Passed => (usize::from(p.exams.iter().any(|e| e.passed)), 1),
+            Seal::Honours => {
                 let best = p.exams.iter().any(|e| e.passed && e.percent >= 90);
                 (usize::from(best), 1)
             }
@@ -495,8 +397,8 @@ impl App {
         let Some(left) = left else {
             return self.words().at_the_top.into();
         };
-        let next = rank_name(self.land(), self.language, here + 1);
-        let miles = words::miles(self.language, left as usize);
+        let next = rank_name(self.language, here + 1);
+        let miles = words::miles(self.language);
         match self.language {
             Language::English => format!("{left} {miles} to the next rank: {next}"),
             Language::Ukrainian => format!("{left} {miles} до звання «{next}»"),
@@ -504,65 +406,49 @@ impl App {
         }
     }
 
-    /// The rank at the foot of the pages: a press shows the logbook.
-    pub fn rank_chip(&self, slim: bool) -> View<'_> {
-        let c = self.colors();
+    /// The rank in the sign over the pages: a press shows the journal.
+    pub fn rank_chip(&self, named: bool) -> View<'_> {
+        let c = SIGN;
         let (here, share, _) = self.rank_line();
-        let sleeve = drawn(Sleeve {
+        let badge = drawn(Badge {
             rank: here,
+            share,
             c,
-            text: false,
         });
-        let name = rank_name(self.land(), self.language, here);
-        let go = Message::Go(Page::Progress);
-        let button: View<'_> = if slim {
-            let sleeve = sleeve.width(26).height(26);
-            smooth::press(c, Look::Quiet, container(sleeve).center_x(Fill))
-                .padding([8, 0])
-                .width(Fill)
-                .on_press(go)
-                .into()
-        } else {
-            let miles = self.miles();
-            let count = format!("{miles} {}", words::miles(self.language, miles as usize));
-            let names =
-                column![strong(name, crate::theme::LABEL), small(count, c.soft)].width(Fill);
-            let head = row![sleeve.width(26).height(30), names]
-                .spacing(10)
-                .align_y(Center);
-            let bar = meter(share, c.line, c.signs[1].bar, 3.0);
-            smooth::press(c, Look::Quiet, column![head, bar].spacing(NEAR))
-                .padding([8, 9])
-                .width(Fill)
-                .on_press(go)
-                .into()
-        };
-        explained(c, button, self.way_on(), tooltip::Position::Right)
+        let miles = self.miles();
+        let count = format!("{miles} {}", words::miles(self.language));
+        let name = rank_name(self.language, here);
+        let about = format!("{name}. {}", self.way_on());
+        let words = named.then(|| strong(count, SMALL).color(c.soft).wrapping(Wrapping::None));
+        let line = row![badge.width(28).height(28)]
+            .push(words)
+            .spacing(NEAR)
+            .align_y(Center);
+        let button = smooth::press(c, Look::Quiet, line)
+            .padding([4, 6])
+            .on_press(Message::Go(Page::Progress));
+        explained(self.colors(), button, about, tooltip::Position::Bottom)
     }
 
-    /// The rank and all stamps, given or not.
+    /// The rank and all tickets, given or not.
     pub fn logbook(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let (here, share, _) = self.rank_line();
         let miles = (self.miles() as f32 * self.counted()).round();
-        let sleeve = drawn(Sleeve {
+        let badge = drawn(Badge {
             rank: here,
+            share,
             c,
-            text: true,
         });
-        let count = format!("{miles} {}", words::miles(self.language, miles as usize));
+        let count = format!("{miles} {}", words::miles(self.language));
         let row_of_days = self.progress.row_of_days(self.now);
         let names = column![
             row![
-                loud(
-                    rank_name(self.land(), self.language, here),
-                    crate::theme::TITLE
-                )
-                .width(Fill),
+                loud(rank_name(self.language, here), crate::theme::TITLE).width(Fill),
                 strong(count, BODY)
             ]
             .align_y(Center),
-            meter(share, c.line, c.signs[1].bar, 4.0),
+            meter(share, c.line, c.track(here), 4.0),
             row![
                 small(self.way_on(), c.soft).width(Fill),
                 small(format!("{}: {row_of_days}", w.days_in_row), c.soft)
@@ -570,7 +456,7 @@ impl App {
         ]
         .spacing(NEAR)
         .width(Fill);
-        let head = row![sleeve.width(60).height(72), names]
+        let head = row![badge.width(72).height(72), names]
             .spacing(ROOM + NEAR)
             .align_y(Center);
         let mut seals = column![].spacing(ROOM);
@@ -590,7 +476,7 @@ impl App {
         let (have, need) = self.toward(seal);
         let ink = if given { c.text } else { c.faint };
         let mut words = column![
-            strong(seal.name(self.language, self.land()), SMALL)
+            strong(seal.name(self.language), SMALL)
                 .color(ink)
                 .align_x(Center)
         ]
@@ -598,13 +484,13 @@ impl App {
         if !given && need > 1 {
             words = words.push(small(format!("{} / {need}", have.min(need)), c.faint));
         }
-        let stamp = drawn(Stamp {
+        let ticket = drawn(Ticket {
             seal,
             given,
             c,
             fresh: false,
         });
-        let whole = column![stamp.width(74).height(74), words]
+        let whole = column![ticket.width(84).height(56), words]
             .spacing(TIGHT)
             .align_x(Center)
             .width(Fill);
@@ -620,33 +506,33 @@ impl App {
             return None;
         }
         let (here, share, _) = self.rank_line();
-        let name = rank_name(self.land(), self.language, here);
+        let name = rank_name(self.language, here);
         let title = if gain.rank {
             format!("{}: {name}", w.new_rank)
         } else if gain.miles > 0 {
-            let count = words::miles(self.language, gain.miles as usize);
+            let count = words::miles(self.language);
             format!("+{} {count}", gain.miles)
         } else {
             w.new_seal.into()
         };
-        let sleeve = drawn(Sleeve {
+        let badge = drawn(Badge {
             rank: here,
+            share,
             c,
-            text: true,
         });
         let words = column![
             strong(title, crate::theme::LARGE),
-            meter(share, c.line, c.signs[1].bar, 4.0),
+            meter(share, c.line, c.track(here), 4.0),
             small(self.way_on(), c.soft)
         ]
         .spacing(NEAR)
         .width(Fill);
-        let head = row![sleeve.width(40).height(48), words]
+        let head = row![badge.width(48).height(48), words]
             .spacing(ROOM)
             .align_y(Center);
         let mut all = column![head].spacing(GAP);
         for seal in &gain.seals {
-            let stamp = drawn(Stamp {
+            let ticket = drawn(Ticket {
                 seal: *seal,
                 given: true,
                 c,
@@ -654,12 +540,12 @@ impl App {
             });
             let words = column![
                 small(w.new_seal, c.soft),
-                strong(seal.name(self.language, self.land()), BODY),
+                strong(seal.name(self.language), BODY),
                 text(seal.why(self.language)).size(SMALL).color(c.soft),
             ]
             .width(Fill);
             all = all.push(
-                row![stamp.width(74).height(74), words]
+                row![ticket.width(84).height(56), words]
                     .spacing(ROOM)
                     .align_y(Center),
             );
@@ -667,7 +553,7 @@ impl App {
         let card = container(all)
             .padding(ROOM)
             .width(Fill)
-            .style(field(c.signs[1].wash, CARD));
+            .style(field(c.side, CARD));
         Some(smooth::rise(c.ground, 3, card).at_once().into())
     }
 
@@ -675,17 +561,17 @@ impl App {
     pub fn cheer_card(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let (here, share, _) = self.rank_line();
-        let sleeve = drawn(Sleeve {
+        let badge = drawn(Badge {
             rank: here,
+            share,
             c,
-            text: true,
         });
-        let name = rank_name(self.land(), self.language, here);
+        let name = rank_name(self.language, here);
         let words = column![
             small(w.new_rank, c.soft),
-            sleeve.width(110).height(132),
+            badge.width(132).height(132),
             loud(name, crate::theme::HUGE),
-            container(meter(share, c.line, c.signs[1].bar, 4.0)).width(260),
+            container(meter(share, c.line, c.track(here), 4.0)).width(260),
             small(self.way_on(), c.soft),
             press(c, Look::Primary, w.cheer, Some(Message::Cheered)),
         ]
@@ -706,15 +592,15 @@ impl App {
     }
 }
 
-/// The stripes on the sleeve of a uniform: the higher the rank, the more of them.
-struct Sleeve {
+/// The sign of a rank: the number of a line in its colour, and a ring that fills up on the way to
+/// the next one.
+struct Badge {
     rank: usize,
+    share: f32,
     c: Colors,
-    /// Large, with a star for the highest.
-    text: bool,
 }
 
-impl<Message> canvas::Program<Message> for Sleeve {
+impl<Message> canvas::Program<Message> for Badge {
     type State = ();
 
     fn draw(
@@ -726,76 +612,64 @@ impl<Message> canvas::Program<Message> for Sleeve {
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let (w, h) = (bounds.width, bounds.height);
-        let cloth = self.c.hue.fill;
-        let gold = mix(self.c.signs[1].bar, self.c.on_accent, 0.35);
-        let back = Path::rounded_rectangle(Point::ORIGIN, bounds.size(), (w * 0.14).into());
-        frame.fill(&back, cloth);
-        let thin = h * 0.045;
-        // From the fourth rank on the lowest stripe is a wide one and counts for three.
-        let wide = self.rank >= 4;
-        let stripes = if wide { self.rank - 3 } else { self.rank };
-        let mut y = h * 0.86;
-        for i in 0..stripes {
-            let high = if wide && i == 0 { thin * 3.0 } else { thin };
-            y -= high;
-            frame.fill_rectangle(Point::new(0.0, y), iced::Size::new(w, high), gold);
-            y -= thin * 1.5;
+        let size = bounds.width.min(bounds.height);
+        let middle = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let tone = self.c.track(self.rank);
+        let thick = size * 0.075;
+        let ring = (size - thick) / 2.0;
+        frame.stroke(&Path::circle(middle, ring), line(self.c.line, thick));
+        if self.share > 0.0 {
+            let up = -std::f32::consts::FRAC_PI_2;
+            let way = Path::new(|p| {
+                p.arc(canvas::path::Arc {
+                    center: middle,
+                    radius: ring,
+                    start_angle: iced::Radians(up),
+                    end_angle: iced::Radians(up + std::f32::consts::TAU * self.share.min(1.0)),
+                });
+            });
+            frame.stroke(&way, line(tone, thick));
         }
-        // Above them the loop, or for who has just come aboard only a button.
-        let middle = Point::new(w / 2.0, (y - h * 0.13).max(h * 0.2));
-        if self.rank == 0 {
-            frame.fill(&Path::circle(Point::new(w / 2.0, h / 2.0), w * 0.11), gold);
-        } else if self.rank == 7 && self.text {
-            frame.fill(&star(middle, w * 0.17), gold);
-        } else {
-            frame.stroke(&Path::circle(middle, w * 0.13), line(gold, thin));
-        }
+        frame.fill(&Path::circle(middle, size * 0.36), tone);
+        frame.fill_text(canvas::Text {
+            content: (self.rank + 1).to_string(),
+            position: middle,
+            color: self.c.on_line,
+            size: (size * 0.42).into(),
+            font: crate::theme::LOUD,
+            align_x: iced::advanced::text::Alignment::Center,
+            align_y: iced::alignment::Vertical::Center,
+            ..canvas::Text::default()
+        });
         vec![frame.into_geometry()]
     }
 }
 
-fn star(middle: Point, size: f32) -> Path {
-    Path::new(|p| {
-        for i in 0..10 {
-            let far = if i % 2 == 0 { size } else { size * 0.42 };
-            let turn = i as f32 * std::f32::consts::PI / 5.0;
-            let at = middle + Vector::new(turn.sin() * far, -turn.cos() * far);
-            if i == 0 {
-                p.move_to(at);
-            } else {
-                p.line_to(at);
-            }
-        }
-        p.close();
-    })
-}
-
-/// The stamp of a port: two rings of ink with a picture, set down by hand and so a little askew.
-struct Stamp {
+/// A ticket for something done well: punched at both sides, with a picture.
+struct Ticket {
     seal: Seal,
     given: bool,
     c: Colors,
-    /// It comes down on the paper now.
+    /// It is handed over now.
     fresh: bool,
 }
 
 #[derive(Default)]
-struct StampState {
+struct TicketState {
     since: Option<Instant>,
     down: Glide<f32>,
 }
 
-/// How long the hand waits, and how long the stamp comes down.
+/// How long it waits, and how long it takes to come.
 const HAND: Duration = Duration::from_millis(350);
 const DOWN: Duration = Duration::from_millis(260);
 
-impl<Message> canvas::Program<Message> for Stamp {
-    type State = StampState;
+impl<Message> canvas::Program<Message> for Ticket {
+    type State = TicketState;
 
     fn update(
         &self,
-        state: &mut StampState,
+        state: &mut TicketState,
         event: &Event,
         _: Rectangle,
         _: mouse::Cursor,
@@ -810,7 +684,7 @@ impl<Message> canvas::Program<Message> for Stamp {
 
     fn draw(
         &self,
-        state: &StampState,
+        state: &TicketState,
         renderer: &Renderer,
         _: &Theme,
         bounds: Rectangle,
@@ -821,48 +695,49 @@ impl<Message> canvas::Program<Message> for Stamp {
             return Vec::new();
         }
         let mut frame = Frame::new(renderer, bounds.size());
-        let tone = if self.given {
-            self.c.chart.course.scale_alpha(down)
-        } else {
-            self.c.mark.scale_alpha(0.75)
-        };
         let nth = Seal::ALL.iter().position(|s| *s == self.seal).unwrap_or(0);
-        let askew = if self.given {
-            [-0.16, 0.11, -0.07, 0.15, -0.12, 0.06][nth % 6]
+        let (w, h) = (bounds.width - 2.0, bounds.height - 2.0);
+        // It slides out of the machine from below.
+        frame.translate(Vector::new(
+            bounds.width / 2.0,
+            bounds.height / 2.0 + h * 0.5 * (1.0 - down),
+        ));
+        let ticket = ticket(w, h);
+        let ink = if self.given {
+            frame.fill(&ticket, self.c.track(nth).scale_alpha(down));
+            self.c.on_line.scale_alpha(down)
         } else {
-            0.0
+            frame.stroke(&ticket, line(self.c.mark.scale_alpha(0.7), 1.2));
+            self.c.mark
         };
-        // It comes from above, so it is larger at first. There is room for that within the field.
-        let size = bounds.width.min(bounds.height) / 2.0;
-        frame.translate(Vector::new(bounds.width / 2.0, bounds.height / 2.0));
-        frame.rotate(askew);
-        frame.scale(1.0 + 0.16 * (1.0 - down));
-        let ring = size * 0.84;
-        if self.given {
-            frame.stroke(&Path::circle(Point::ORIGIN, ring), line(tone, 2.0));
-            frame.stroke(&Path::circle(Point::ORIGIN, ring * 0.72), line(tone, 0.9));
-            for i in 0..24 {
-                let turn = i as f32 * std::f32::consts::TAU / 24.0;
-                let way = Vector::new(turn.cos(), turn.sin());
-                let (from, to) = (ring * 0.80, ring * if i % 2 == 0 { 0.92 } else { 0.86 });
-                let mark = Path::line(Point::ORIGIN + way * from, Point::ORIGIN + way * to);
-                frame.stroke(&mark, line(tone, 1.1));
-            }
-        } else {
-            let dashes = Stroke {
-                line_dash: LineDash {
-                    segments: &[3.0, 4.0],
-                    offset: 0,
-                },
-                ..line(tone, 1.2)
-            };
-            frame.stroke(&Path::circle(Point::ORIGIN, ring), dashes);
-        }
-        let scale = ring * 0.92 / 24.0;
-        let stroke = line(tone, if self.given { 1.6 } else { 1.2 });
+        let scale = h * 0.56 / 24.0;
+        let stroke = line(ink, if self.given { 2.0 } else { 1.4 });
         frame.stroke(&path(self.seal.picture(), scale), stroke);
         vec![frame.into_geometry()]
     }
+}
+
+/// The outline of a ticket around the origin, with a half circle taken out at both sides.
+fn ticket(w: f32, h: f32) -> Path {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let (x, y, hole) = (w / 2.0, h / 2.0, h * 0.13);
+    Path::new(|p| {
+        p.move_to(Point::new(-x, -y));
+        p.line_to(Point::new(x, -y));
+        p.line_to(Point::new(x, -hole));
+        for i in 1..=10 {
+            let turn = -FRAC_PI_2 - PI * i as f32 / 10.0;
+            p.line_to(Point::new(x + turn.cos() * hole, turn.sin() * hole));
+        }
+        p.line_to(Point::new(x, y));
+        p.line_to(Point::new(-x, y));
+        p.line_to(Point::new(-x, hole));
+        for i in 1..=10 {
+            let turn = FRAC_PI_2 - PI * i as f32 / 10.0;
+            p.line_to(Point::new(-x + turn.cos() * hole, turn.sin() * hole));
+        }
+        p.close();
+    })
 }
 
 /// Reads a picture. Its middle comes to where the origin is.
@@ -932,7 +807,7 @@ mod tests {
         assert!(app.miles() > 0);
         crate::pictures::with_a_language(&mut app);
         app.exam = "rust-basics".into();
-        assert_eq!((app.miles(), app.land()), (0, Land::Trail));
+        assert_eq!(app.miles(), 0);
     }
 
     #[test]
@@ -946,10 +821,10 @@ mod tests {
         assert_eq!(app.gain.seals, [Seal::First]);
         app.take_down(&done("cka-quiet-storefront", 100), 3);
         assert_eq!(app.gain.miles, 0);
-        assert!(app.gain.seals.is_empty(), "a stamp is given once");
+        assert!(app.gain.seals.is_empty(), "a ticket is given once");
     }
 
-    /// Who has solved everything is at the top, and nearly every stamp can be had by then.
+    /// Who has solved everything is at the top, and nearly every ticket can be had by then.
     #[test]
     fn the_highest_rank_can_be_reached() {
         let mut app = app();

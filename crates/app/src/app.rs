@@ -448,6 +448,8 @@ pub struct App {
     pub lab_card: bool,
     /// The list of languages is open.
     pub languages: bool,
+    /// The list of everything that can be learned is open.
+    pub courses: bool,
     /// The piece of code that has just been copied, and when.
     pub copied: Option<(String, u64)>,
     /// Multipass is being installed; as soon as it is there the lab is made.
@@ -601,6 +603,8 @@ pub enum Message {
     LabLook,
     /// Opens or closes the card about the lab.
     LabCard,
+    /// Opens or closes the list of everything that can be learned.
+    Courses,
     /// Opens or closes the list of languages.
     Languages,
     Terminal(shell::Message),
@@ -830,6 +834,7 @@ impl App {
             then: None,
             lab_card: false,
             languages: false,
+            courses: false,
             copied: None,
             installing: false,
             arrival: Animation::new(false)
@@ -1035,6 +1040,7 @@ impl App {
             || self.calendar.is_some()
             || self.lab_card
             || self.languages
+            || self.courses
     }
 
     /// The window goes, now or when the cluster is off.
@@ -1133,6 +1139,7 @@ impl App {
                 self.go(page);
             }
             Message::Exam(id) => {
+                self.courses = false;
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
                 self.exam = id;
@@ -1145,6 +1152,7 @@ impl App {
                 self.go(Page::Practice);
             }
             Message::ExamFor(id) => {
+                self.courses = false;
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);
                 let way = sideways(place(&id).cmp(&place(&self.exam)));
                 self.arrive_within(way);
@@ -1385,10 +1393,17 @@ impl App {
             Message::LabCard => {
                 self.lab_card = !self.lab_card;
                 self.languages = false;
+                self.courses = false;
             }
             Message::Languages => {
                 self.languages = !self.languages;
                 self.lab_card = false;
+                self.courses = false;
+            }
+            Message::Courses => {
+                self.courses = !self.courses;
+                self.lab_card = false;
+                self.languages = false;
             }
             Message::Copy(code) => {
                 self.copied = Some((code.clone(), seconds()));

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/charts/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
+  <img src="docs/lines/practice.png" width="940" alt="The map of the CKA: a line for each topic, a station for each task, and the list below">
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@ Virtualization must be switched on in the firmware, as it is on nearly every com
 | Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
 <p align="center">
-  <img src="docs/charts/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/lines/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
 </p>
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
@@ -94,8 +94,8 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/charts/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
-<td width="50%"><img src="docs/charts/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
+<td width="50%"><img src="docs/lines/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
+<td width="50%"><img src="docs/lines/commands.png" alt="A round of short commands: what was typed and what was missing"></td>
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
@@ -103,18 +103,18 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 </tr>
 </table>
 
-## A voyage, not a list
+## A map, not a list
 
-An atlas is a book of charts, and here each exam has one, with a coast of its own. The numbered harbours are the topics, as far apart as their share of the points. Press one to see only its tasks. The solid line is what you have already sailed, and **Continue** takes you on from there.
+An atlas is a book of maps, and here each exam has one. A topic is a line, a task is a station. Where you have solved something the line is built, elsewhere it is only marked out, so one look tells you where you stand. Point at a station to read its name, press it to open the task. Press the number of a line to see that topic alone. **Continue** takes you to the next stop.
 
-Every solved task brings miles, a mile for each minute it is worth. Miles carry you from deckhand to admiral. What you do especially well earns a stamp in your logbook: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
+Every solved task brings kilometres, one for each minute it is worth, and they carry you from passenger to head of the line. What you do especially well earns a ticket: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/charts/solved.png" width="940" alt="A solved task: a new rank and a new stamp in the logbook">
+  <img src="docs/lines/solved.png" width="940" alt="A solved task: a new rank and a new ticket">
 </p>
 
 <p align="center">
-  <img src="docs/charts/progress.png" width="940" alt="The logbook with rank, miles and stamps, and the charts of all exams">
+  <img src="docs/lines/progress.png" width="940" alt="The journal with rank, kilometres and tickets, and how all exams stand">
 </p>
 
 ## The practice exam is an exam
@@ -123,8 +123,8 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 <table>
 <tr>
-<td width="50%"><img src="docs/charts/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
-<td width="50%"><img src="docs/charts/score.png" alt="The score of a practice exam"></td>
+<td width="50%"><img src="docs/lines/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
+<td width="50%"><img src="docs/lines/score.png" alt="The score of a practice exam"></td>
 </tr>
 <tr>
 <td valign="top"><b>During the exam</b><br>Time, numbers, a flag for later. Nothing else.</td>
@@ -136,8 +136,8 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 <table>
 <tr>
-<td width="50%"><img src="docs/charts/solution.png" alt="A solution in steps, with coloured code"></td>
-<td width="50%"><img src="docs/charts/question.png" alt="A question with its explanation"></td>
+<td width="50%"><img src="docs/lines/solution.png" alt="A solution in steps, with coloured code"></td>
+<td width="50%"><img src="docs/lines/question.png" alt="A question with its explanation"></td>
 </tr>
 <tr>
 <td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal.</td>
@@ -150,10 +150,10 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 ## Docker as well
 
 <p align="center">
-  <img src="docs/charts/docker.png" width="940" alt="The Docker course: the plan of a port, its six topics and the questions">
+  <img src="docs/lines/docker.png" width="940" alt="The Docker course: its six lines and the questions">
 </p>
 
-A course of its own, with the plan of a port instead of a sea chart: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, and a test at the end. It needs no cluster and no Docker.
+A course of its own with its own map: images, containers, networking, storage, Compose and security. 36 questions out of everyday work, each with an explanation, and a test at the end. It needs no cluster and no Docker.
 
 ## What is in it
 
@@ -171,12 +171,12 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 
 <table>
 <tr>
-<td width="50%"><img src="docs/charts/cluster.png" alt="The cluster is being created"></td>
-<td width="50%"><img src="docs/charts/languages.png" alt="A task in Ukrainian"></td>
+<td width="50%"><img src="docs/lines/cluster.png" alt="The cluster is being created"></td>
+<td width="50%"><img src="docs/lines/languages.png" alt="A task in Ukrainian"></td>
 </tr>
 <tr>
 <td valign="top"><b>Made while you watch</b><br>A few minutes, once.</td>
-<td valign="top"><b>In your language</b><br>Switch it at the lower left at any time, and light or dark beside it.</td>
+<td valign="top"><b>In your language</b><br>Switch it at the upper right at any time, and light or dark beside it.</td>
 </tr>
 </table>
 
@@ -248,7 +248,7 @@ name = "Rust"
 lab = "nothing"      # or "cluster"
 ```
 
-Its courses then stand in the column at the left beside the others, each with a chart, topics, questions, a timed exam and repetition. What is good to know before the exam goes into [content/tips](content/tips), in three languages. Nothing in the program has to change for that as long as the subject has questions, or tasks that run in the cluster. Tasks in another kind of workshop, a compiler for example, need that workshop written first.
+Its courses then stand in the list at the upper left beside the others, each with a map, topics, questions, a timed exam and repetition. What is good to know before the exam goes into [content/tips](content/tips), in three languages. Nothing in the program has to change for that as long as the subject has questions, or tasks that run in the cluster. Tasks in another kind of workshop, a compiler for example, need that workshop written first.
 
 ## Thanks
 

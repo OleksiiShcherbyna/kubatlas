@@ -25,7 +25,7 @@ impl App {
         };
         let mut dots = row![].spacing(NEAR).align_y(Center);
         for i in 0..Self::PAGES {
-            let tone = if i == at { c.chart.course } else { c.mark };
+            let tone = if i == at { c.hue.bar } else { c.mark };
             dots = dots.push(dot(tone, if i == at { 9.0 } else { 7.0 }));
         }
         let last = at + 1 == Self::PAGES;
@@ -39,12 +39,12 @@ impl App {
         }
         let next = Message::Welcome((!last).then_some(at + 1));
         foot = foot.push(press(c, Look::Primary, name, Some(next)));
-        let chart = self.current_exam().map(|e| {
+        let map = self.current_exam().map(|e| {
             let low = size.height < 700.0;
-            container(self.sea(e)).height(if low { 130 } else { 190 })
+            container(self.outline(e)).height(if low { 130 } else { 190 })
         });
         let whole = column![]
-            .push(chart)
+            .push(map)
             .push(self.soft(c.ground, content))
             .push(foot)
             .spacing(MARGIN)

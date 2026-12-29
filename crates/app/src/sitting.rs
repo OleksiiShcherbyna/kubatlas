@@ -13,8 +13,8 @@ use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, WIDE};
 use crate::view::{
-    MARGIN, View, dot, explained, loud, page, press, press_with, ring, rule, scrolling, section,
-    small, strong, text,
+    MARGIN, View, bullet, dot, explained, loud, page, press, press_with, ring, rule, scrolling,
+    section, small, strong, text,
 };
 use crate::words;
 
@@ -89,7 +89,7 @@ impl App {
         }
         let head = row![
             container(words).width(Length::FillPortion(5)),
-            container(self.sea(exam))
+            container(self.outline(exam))
                 .height(230)
                 .width(Length::FillPortion(6)),
         ]
@@ -107,20 +107,19 @@ impl App {
     /// The parts of an exam as one bar, each as wide as its share of the points.
     fn weights<'a>(&'a self, exam: &'a Exam) -> View<'a> {
         let c = self.colors();
-        let shade = |i: usize| theme::with_alpha(c.hue.bar, 1.0 - 0.16 * i.min(5) as f32);
         let mut bar = row![].spacing(2).height(10);
         let mut names = column![].spacing(GAP);
-        let mut domains: Vec<_> = exam.domains.iter().collect();
-        domains.sort_by_key(|d| std::cmp::Reverse(d.weight));
-        for (i, domain) in domains.into_iter().enumerate() {
+        let mut domains: Vec<_> = exam.domains.iter().enumerate().collect();
+        domains.sort_by_key(|(_, d)| std::cmp::Reverse(d.weight));
+        for (i, domain) in domains {
             let piece = container(space())
                 .height(Fill)
                 .width(Length::FillPortion(domain.weight as u16))
-                .style(theme::field(shade(i), 1.0));
+                .style(theme::plain(c.track(i)));
             bar = bar.push(piece);
             names = names.push(
                 row![
-                    dot(shade(i), 10.0),
+                    bullet(c, i, 22.0),
                     text(domain.title(self.language)).size(BODY).width(Fill),
                     strong(format!("{}%", domain.weight), BODY),
                 ]
@@ -180,7 +179,7 @@ impl App {
         .push(finish)
         .spacing(ROOM)
         .align_y(Center);
-        let bar = container(bar).padding(padding::horizontal(WIDE).bottom(GAP));
+        let bar = container(bar).padding(padding::horizontal(WIDE).top(GAP).bottom(GAP));
 
         let flagged = sitting.flags.contains(&sitting.at);
         let turn = |which, to: Option<usize>| {
@@ -327,7 +326,7 @@ impl App {
             .width(300);
         let mut card = column![].spacing(WIDE);
         if let Some(exam) = exam {
-            card = card.push(container(self.sea(exam)).height(220));
+            card = card.push(container(self.outline(exam)).height(220));
         }
         card = card.push(row![left, right].spacing(MARGIN));
         if hands_on {
@@ -489,14 +488,17 @@ impl App {
         let known = self.curriculum.exam(exam);
         // What still needs work is seen at once.
         let mark = known.map_or(66, |e| e.passing);
-        for domain in known.iter().flat_map(|e| &e.domains) {
+        for (i, domain) in known.iter().flat_map(|e| &e.domains).enumerate() {
             if let Some(percent) = percents.get(&domain.id) {
                 let share = *percent as f32 / 100.0 * self.arrived();
                 let hue = c.signs[usize::from(*percent < mark)];
                 let name = row![
+                    bullet(c, i, 20.0),
                     text(domain.title(self.language)).size(BODY).width(Fill),
                     strong(format!("{percent}%"), BODY).color(hue.ink)
-                ];
+                ]
+                .spacing(10)
+                .align_y(Center);
                 list = list.push(column![name, meter(share, c.line, hue.bar, 3.0)].spacing(6));
             }
         }

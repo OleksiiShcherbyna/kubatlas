@@ -10,7 +10,7 @@ mod library;
 mod params;
 mod task;
 
-pub use curriculum::{Competency, Curriculum, Domain, Exam, ExamKind, Land, Place, Subject};
+pub use curriculum::{Competency, Curriculum, Domain, Exam, ExamKind, Place, Subject};
 pub use drill::{Drill, Slip};
 pub use library::{Library, Problem};
 pub use params::{Param, Seed, Values, fill};

@@ -249,7 +249,7 @@ impl App {
             .style(theme::framed(theme::TERMINAL, edge));
         let mut content = column![
             head,
-            meter(share, c.line, c.chart.course, 3.0),
+            meter(share, c.line, c.hue.bar, 3.0),
             container(self.prose(&run.reading)).padding([ROOM, 0.0]),
             entry,
         ]

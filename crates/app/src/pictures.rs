@@ -389,10 +389,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("subjects"));
         app.exam = "rust-basics".into();
         page(&mut app, &name("language"));
-        if let Some(subject) = app.curriculum.subjects.last_mut() {
-            subject.chart = kubatlas_content::Land::Port;
-        }
-        page(&mut app, &name("port"));
+        drop(app.update(Message::Courses));
+        page(&mut app, &name("courses"));
+        drop(app.update(Message::Courses));
         app.curriculum = kubatlas_content::Curriculum::official();
         app.exam = "kcna".into();
         drop(app.update(Message::Open("kcna-memory-of-the-cluster".into())));
@@ -552,12 +551,11 @@ fn topics_levels_and_the_search_narrow_the_list() {
 
 /// Something else to learn, only for the tests.
 pub fn with_a_language(app: &mut App) {
-    use kubatlas_content::{Land, Place, Subject};
+    use kubatlas_content::{Place, Subject};
     app.curriculum.subjects.push(Subject {
         id: "rust".into(),
         name: "Rust".into(),
         lab: Place::Nothing,
-        chart: Land::Trail,
     });
     let mut exam = app.curriculum.exam("kcna").expect("an exam").clone();
     exam.id = "rust-basics".into();
@@ -572,6 +570,7 @@ pub fn with_a_language(app: &mut App) {
 #[test]
 fn another_subject_has_its_own_exams() {
     let mut app = fresh();
+    drop(app.update(Message::Courses));
     assert!(!found(&app, "Rust"));
     with_a_language(&mut app);
     assert!(found(&app, "Rust") && found(&app, "Cluster"));
@@ -580,6 +579,7 @@ fn another_subject_has_its_own_exams() {
     assert_eq!(app.exam, "rust-basics");
     assert!(!found(&app, "Cluster"), "it needs none");
     drop(app.update(Message::Go(Page::ExamIntro)));
+    drop(app.update(Message::Courses));
     let back = click(&app, "CKS");
     drop(app.update(back));
     assert_eq!((app.page, app.exam.as_str()), (Page::ExamIntro, "cks"));
@@ -687,19 +687,23 @@ fn a_page_at_rest_draws_nothing() {
     assert!(restless.is_empty(), "{restless:?}");
 }
 
-/// A harbour on the chart shows its topic alone, and pressed once more all of them.
+/// A station on the map opens its task. The sign of a line shows its topic alone, and pressed
+/// once more all of them.
 #[test]
-fn a_harbour_on_the_chart_can_be_pressed() {
+fn the_map_can_be_pressed() {
     let press = |app: &App| {
         let size = Size::new(1400.0, 880.0);
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        for y in (50..270).step_by(12) {
-            for x in (600..1360).step_by(12) {
+        for y in (54..296).step_by(6) {
+            for x in (366..1390).step_by(8) {
                 ui.point_at(iced::Point::new(x as f32, y as f32));
                 let _ = ui.simulate(iced_test::simulator::click());
             }
         }
-        let parts = ui.into_messages().filter_map(|m| match m {
+        let all: Vec<_> = ui.into_messages().collect();
+        let open = |m: &Message| matches!(m, Message::Open(_));
+        assert!(all.iter().filter(|m| open(m)).count() > 20, "stations open");
+        let parts = all.into_iter().filter_map(|m| match m {
             Message::Part(part) => Some(part),
             _ => None,
         });
@@ -848,6 +852,12 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
             ],
         ),
         ("tasks", on, vec![]),
+        ("courses", on, vec![Message::Courses]),
+        (
+            "exam courses",
+            on,
+            vec![Message::Go(Page::ExamIntro), Message::Courses],
+        ),
         ("card", on, vec![Message::LabCard]),
         ("card off", LabState::Stopped, vec![Message::LabCard]),
         ("card none", LabState::Absent, vec![Message::LabCard]),
@@ -953,6 +963,11 @@ fn every_button_can_be_pressed() {
                 let _ = ui.simulate(iced_test::simulator::click());
             }
         }
+        // The line beside the terminal is thin.
+        for x in (8..1400).step_by(5) {
+            ui.point_at(iced::Point::new(x as f32, 700.0));
+            let _ = ui.simulate(iced_test::simulator::click());
+        }
         for message in ui.into_messages() {
             let name = format!("{message:?}");
             let kind = name.split(['(', ' ']).next().unwrap_or(&name).to_owned();
@@ -980,7 +995,9 @@ fn every_button_can_be_pressed() {
     });
     for wanted in [
         "tasks: Go",
-        "tasks: Exam",
+        "tasks: Courses",
+        "courses: Exam",
+        "courses: Courses",
         "tasks: Part",
         "tasks: Filter",
         "tasks: Open",
@@ -1012,7 +1029,7 @@ fn every_button_can_be_pressed() {
         "picked: Answer",
         "answered: Next",
         "exam: Begin",
-        "exam: ExamFor",
+        "exam courses: ExamFor",
         "exam off: Begin",
         "ready: Clock",
         "ready: CallOff",

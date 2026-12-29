@@ -16,8 +16,8 @@ use crate::icon::{Icon, icon, popping};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
 use crate::view::{
-    View, disc, dot, effort, exam_of, explained, link, loud, press, press_with, ring, round, rule,
-    scrolling, small, strong, tabs, text, working,
+    View, bullet, disc, dot, effort, exam_of, explained, link, loud, press, press_with, ring,
+    round, rule, scrolling, small, strong, tabs, text, working,
 };
 use crate::words;
 
@@ -32,30 +32,35 @@ impl App {
             .spacing(GAP)
             .align_y(Center);
         facts = facts.push(small(format!("{} {}", task.minutes, w.minutes), c.soft));
-        if let Some((exam, domain, _)) = task.topics.first().and_then(|t| self.curriculum.find(t)) {
-            let place = format!("{}, {}", exam.short, domain.title(self.language));
+        let track = self.track_of(task);
+        if let Some((_, domain)) = track {
+            let place = domain.title(self.language);
             facts = facts.push(small(place, c.soft).wrapping(fragment::Wrapping::None));
         }
-        let title = loud(&work.reading.title, theme::HEAD);
-        let mut head = row![
-            round(
-                c,
-                Look::Quiet,
-                Icon::Back,
-                Some(Message::Go(Page::Practice))
-            ),
+        let title = loud(&work.reading.title, theme::HEAD).line_height(1.2);
+        // The colour of the line one is on.
+        let sign = track.map(|(nth, _)| bullet(c, nth, 30.0));
+        let tone = track.map_or(c.text, |(nth, _)| c.track(nth));
+        let mut head = row![round(
+            c,
+            Look::Quiet,
+            Icon::Back,
+            Some(Message::Go(Page::Practice))
+        )]
+        .push(sign)
+        .push(
             container(column![title, facts].spacing(TIGHT))
                 .width(Fill)
                 .clip(true),
-        ]
-        .spacing(ROOM)
+        )
+        .spacing(GAP)
         .align_y(Center);
         if task.kind() == Kind::Question {
             // How far one is with all the questions of this exam.
             let (all, solved) = self.standing(exam_of(task));
             let share = solved as f32 / all.max(1) as f32;
             head = head
-                .push(container(meter(share, c.line, c.chart.course, 3.0)).width(120))
+                .push(container(meter(share, c.line, tone, 4.0)).width(120))
                 .push(small(format!("{solved} / {all}"), c.soft));
             let card = container(
                 column![self.question(work)]
@@ -66,7 +71,7 @@ impl App {
             let head = head.padding(padding::right(ROOM));
             let page = column![head, card].spacing(WIDE).max_width(800);
             return container(page)
-                .padding(padding::horizontal(WIDE).bottom(WIDE))
+                .padding(padding::horizontal(WIDE).top(WIDE).bottom(WIDE))
                 .center_x(Fill)
                 .into();
         }
@@ -97,7 +102,7 @@ impl App {
             self.actions(work)
         ]
         .spacing(ROOM);
-        let head = head.padding(padding::horizontal(ROOM).bottom(GAP));
+        let head = head.padding(padding::horizontal(ROOM).top(GAP).bottom(GAP));
         column![head, rule(c), self.beside_terminal(brief.into(), size)].into()
     }
 
@@ -299,7 +304,7 @@ impl App {
         let all = work.reading.hints.len();
         let mut list = column![].spacing(GAP);
         for (i, hint) in work.reading.hints.iter().take(work.hints).enumerate() {
-            let number = strong((i + 1).to_string(), BODY + 1.0).color(c.chart.course);
+            let number = strong((i + 1).to_string(), BODY + 1.0).color(c.hue.bar);
             let line = row![number.width(14), container(self.prose(hint)).width(Fill)];
             let line = column![line.spacing(GAP), rule(c)].spacing(GAP);
             list = list.push(smooth::rise(c.ground, 1, line).at_once());
@@ -579,7 +584,9 @@ impl App {
                     .into()
             } else {
                 terminal
-                    .view(self.notice.is_none() && !self.lab_card && !self.languages)
+                    .view(
+                        self.notice.is_none() && !self.lab_card && !self.languages && !self.courses,
+                    )
                     .map(Message::Terminal)
             };
             return container(inside)

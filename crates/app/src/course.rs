@@ -203,7 +203,7 @@ impl App {
 
     fn standing_card<'a>(
         &self,
-        sign: View<'a>,
+        sign: Option<View<'a>>,
         title: String,
         words: String,
         tools: iced::widget::Row<'a, Message>,
@@ -211,8 +211,12 @@ impl App {
         let c = self.colors();
         // One line, whatever the topic is called: its full name stands in the list.
         let words = one_line(words, c.soft);
-        let words = column![strong(title, BODY), words].width(Fill);
-        let line = row![sign, words, tools.spacing(TIGHT).align_y(Center)]
+        let title = strong(title, BODY).wrapping(iced::widget::text::Wrapping::None);
+        let words = column![title, words].width(Fill);
+        let line = row![]
+            .push(sign)
+            .push(words)
+            .push(tools.spacing(TIGHT).align_y(Center))
             .spacing(GAP)
             .align_y(Center);
         container(line)
@@ -230,7 +234,8 @@ impl App {
         let share = percent as f32 / 100.0;
         let tone = c.signs[usize::from(percent < exam.passing)];
         // The number stands beside it.
-        let sign = ring(Some(share), [c.line, tone.bar], 34.0, 5.0, space());
+        // In a narrow window the words need the room.
+        let sign = (!slim).then(|| ring(Some(share), [c.line, tone.bar], 34.0, 5.0, space()));
         let words = match weak {
             Some(d) if slim => d.title(self.language).to_owned(),
             Some(d) => format!("{}: {}", w.most_to_gain, d.title(self.language)),
@@ -287,7 +292,7 @@ impl App {
                 (title(days), w.time_for_exam.into(), row![go])
             }
         };
-        self.standing_card(sign, title, said, tools)
+        self.standing_card(Some(sign), title, said, tools)
     }
 
     /// Says over the list what is shown there.
@@ -306,7 +311,7 @@ impl App {
         let line = row![
             ring(
                 Some(done as f32 / all.max(1) as f32),
-                [c.line, c.chart.course],
+                [c.line, c.hue.bar],
                 20.0,
                 3.0,
                 space()

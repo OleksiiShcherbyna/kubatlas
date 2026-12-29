@@ -27,22 +27,6 @@ pub struct Subject {
     /// Where its hands-on tasks are done.
     #[serde(default)]
     pub lab: Place,
-    /// What its charts show.
-    #[serde(default)]
-    pub chart: Land,
-}
-
-/// An atlas has charts of many kinds, and each subject has its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Land {
-    /// A coast, depths and a course.
-    #[default]
-    Sea,
-    /// Quays, containers and a fairway.
-    Port,
-    /// Mountains with their heights, and a path.
-    Trail,
 }
 
 /// What the hands-on tasks of a subject need.

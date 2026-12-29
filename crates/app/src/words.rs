@@ -18,10 +18,9 @@ words! {
     practice: "Tasks", "Завдання", "Задания";
 
     progress: "Progress", "Прогрес", "Прогресс";
-    logbook: "Logbook", "Судновий журнал", "Судовой журнал";
     days_in_row: "Days in a row", "Днів поспіль", "Дней подряд";
     new_rank: "New rank", "Нове звання", "Новое звание";
-    new_seal: "New stamp in the logbook", "Нова печатка в журналі", "Новая печать в журнале";
+    new_seal: "New ticket", "Новий квиток", "Новый билет";
     at_the_top: "The highest rank there is.", "Вище звання немає.", "Выше звания нет.";
     readiness: "Ready", "Готовність", "Готовность";
     readiness_why: "What is solved, with each topic counting as much as in the exam. Your last practice exam makes up half.", "Розв’язані завдання з урахуванням ваги кожної теми на іспиті. Половину дає останній пробний іспит.", "Решённые задания с учётом веса каждой темы на экзамене. Половину даёт последний пробный экзамен.";
@@ -31,7 +30,7 @@ words! {
     training: "Training", "Тренування", "Тренировка";
     plan_today: "Today", "Сьогодні", "Сегодня";
     leg_why: "Your weakest topics, one task after another.", "Найслабші теми, завдання за завданням.", "Самые слабые темы, задание за заданием.";
-    leg_done: "All done. Well sailed!", "Усе зроблено. Чудова робота!", "Всё сделано. Отличная работа!";
+    leg_done: "All done. Well done!", "Усе зроблено. Чудова робота!", "Всё сделано. Отличная работа!";
     today: "Today", "Сьогодні", "Сегодня";
     today_done: "Done for today", "На сьогодні все", "На сегодня всё";
     for_today: "Begin", "Почати", "Начать";
@@ -85,6 +84,7 @@ words! {
     up_next: "Next", "Далі", "Дальше";
     widen: "Terminal only", "Лише термінал", "Только терминал";
     narrow: "Show the task again", "Знову показати завдання", "Снова показать задание";
+    courses: "All courses", "Усі курси", "Все курсы";
     program: "Program", "Програма", "Программа";
     key_names: "Keys", "Клавіші", "Клавиши";
     key_check: "Start or check", "Почати або перевірити", "Начать или проверить";
@@ -351,13 +351,11 @@ pub fn minutes(language: Language, n: usize) -> &'static str {
     }
 }
 
-/// `30 miles`; only the word.
-pub fn miles(language: Language, n: usize) -> &'static str {
+/// `30 km`; only the word.
+pub fn miles(language: Language) -> &'static str {
     match language {
-        Language::English if n == 1 => "mile",
-        Language::English => "miles",
-        Language::Ukrainian => ["миля", "милі", "миль"][form(n)],
-        Language::Russian => ["миля", "мили", "миль"][form(n)],
+        Language::English => "km",
+        Language::Ukrainian | Language::Russian => "км",
     }
 }
 

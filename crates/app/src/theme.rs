@@ -3,7 +3,6 @@
 use iced::font::Weight;
 use iced::widget::{checkbox, container, scrollable, text_input, toggler};
 use iced::{Color, Font, Shadow, Theme, Vector, border};
-use kubatlas_content::Land;
 
 const fn hex(v: u32) -> Color {
     Color::from_rgb(
@@ -81,147 +80,119 @@ pub struct Colors {
     pub bad: Color,
     /// The same in all strengths: good, warn and bad.
     pub signs: [Hue; 3],
-    pub chart: Sheet,
+    /// The lines of the map: each topic has the colour of its line everywhere.
+    pub lines: [Color; 7],
+    /// The number on such a colour.
+    pub on_line: Color,
     pub code: Code,
 }
 
-/// The colours of a printed sea chart.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Sheet {
-    pub paper: Color,
-    pub land: Color,
-    pub shallow: Color,
-    pub water: Color,
-    pub deep: Color,
-    /// The coast, the frame and the numbers of the depths.
-    pub coast: Color,
-    /// What is drawn into a chart by hand: the course, and where one is on it.
-    pub course: Color,
-}
-
+/// Ink on white, as on the signs of a station, and the colours belong to the lines.
 pub const DARK: Colors = Colors {
-    ground: hex(0x0f1c28),
-    side: hex(0x0a1319),
-    raised: hex(0x1d3140),
-    hover: hex(0x162734),
-    line: hex(0x263a49),
-    mark: hex(0x6a7f8e),
-    text: hex(0xeef3f6),
-    soft: hex(0xb7c6d0),
-    faint: hex(0xa6b8c4),
-    shadow: veil(0x000000, 0.5),
-    on_accent: hex(0xffffff),
-    hue: hue(0x173850, 0x1f72a4, 0x47a4d8, 0x8ccdf2),
-    accent: hex(0x8ccdf2),
-    good: hex(0x8ed6a4),
-    warn: hex(0xefc476),
-    bad: hex(0xffa99c),
+    ground: hex(0x17181a),
+    side: hex(0x1e2023),
+    raised: hex(0x2b2e32),
+    hover: hex(0x232529),
+    line: hex(0x34373c),
+    mark: hex(0x7e848c),
+    text: hex(0xf5f5f3),
+    soft: hex(0xc3c7cc),
+    faint: hex(0xaeb3b9),
+    shadow: veil(0x000000, 0.55),
+    on_accent: hex(0x121314),
+    hue: hue(0x1d3350, 0xf5f5f3, 0x5aa2ff, 0x9cc8ff),
+    accent: hex(0x9cc8ff),
+    good: hex(0x7edc9f),
+    warn: hex(0xf7c65c),
+    bad: hex(0xffa79b),
     signs: [
-        hue(0x1c3527, 0x26794a, 0x4bb474, 0x8ed6a4),
-        hue(0x2a2b28, 0x8a5c0c, 0xd9a03f, 0xefc476),
-        hue(0x43262a, 0xb83e35, 0xe87366, 0xffa99c),
+        hue(0x1b3826, 0x5fcb86, 0x48bd74, 0x7edc9f),
+        hue(0x3a2f16, 0xf0b93f, 0xe2a92e, 0xf7c65c),
+        hue(0x47262a, 0xff8f82, 0xf4705f, 0xffa79b),
     ],
-    chart: Sheet {
-        paper: hex(0x0f1c28),
-        land: hex(0x4b442f),
-        shallow: hex(0x245a78),
-        water: hex(0x1a4058),
-        deep: hex(0x112d40),
-        coast: hex(0xa9c0cd),
-        course: hex(0xff6fae),
-    },
+    lines: [
+        hex(0x4b97ff),
+        hex(0xff8040),
+        hex(0x2fc07a),
+        hex(0xf26bb5),
+        hex(0xf5c02c),
+        hex(0xa48bff),
+        hex(0x2cc3d3),
+    ],
+    on_line: hex(0x121314),
     code: Code {
-        back: hex(0x0a1319),
-        plain: hex(0xe3eaec),
-        command: hex(0x8ccdf2),
-        word: hex(0xd0b0f5),
-        flag: hex(0xefc476),
-        text: hex(0x9edcac),
-        value: hex(0xffa494),
-        note: hex(0x98a6ad),
-        sign: hex(0xa0adb4),
+        back: hex(0x101113),
+        plain: hex(0xe8e9ea),
+        command: hex(0x8fc4ff),
+        word: hex(0xd2b4ff),
+        flag: hex(0xf7c65c),
+        text: hex(0x93dfae),
+        value: hex(0xffa593),
+        note: hex(0x9da3aa),
+        sign: hex(0xa7adb3),
     },
 };
 
 pub const LIGHT: Colors = Colors {
     ground: hex(0xffffff),
-    side: hex(0xeef2f5),
-    raised: hex(0xe3eaef),
-    hover: hex(0xf2f6f9),
-    line: hex(0xd5dee4),
-    mark: hex(0x7f909c),
-    text: hex(0x10202c),
-    soft: hex(0x3f515e),
-    faint: hex(0x4b5c69),
-    shadow: veil(0x17232a, 0.18),
+    side: hex(0xf4f4f1),
+    raised: hex(0xe8e8e4),
+    hover: hex(0xf3f3f0),
+    line: hex(0xdcdcd7),
+    mark: hex(0x868880),
+    text: hex(0x121314),
+    soft: hex(0x46494d),
+    faint: hex(0x54575b),
+    shadow: veil(0x121314, 0.22),
     on_accent: hex(0xffffff),
-    hue: hue(0xdaecf8, 0x0f5a8a, 0x1f83bd, 0x0d4f79),
-    accent: hex(0x0d4f79),
-    good: hex(0x1d6138),
-    warn: hex(0x774a00),
-    bad: hex(0x9f2a20),
+    hue: hue(0xe1edfd, 0x121314, 0x1464d2, 0x0c4ca6),
+    accent: hex(0x0c4ca6),
+    good: hex(0x11623a),
+    warn: hex(0x744800),
+    bad: hex(0xa52318),
     signs: [
-        hue(0xdff0e4, 0x237245, 0x2f9058, 0x1d6138),
-        hue(0xfdf2d6, 0x875600, 0xb87a10, 0x774a00),
-        hue(0xf9e4e0, 0xb23a2e, 0xd4574a, 0x9f2a20),
+        hue(0xdcf2e4, 0x14733f, 0x189150, 0x11623a),
+        hue(0xfcefc9, 0x875500, 0xc08300, 0x744800),
+        hue(0xfbe3df, 0xc02b1d, 0xd93a2b, 0xa52318),
     ],
-    chart: Sheet {
-        paper: hex(0xffffff),
-        land: hex(0xf5e0a6),
-        shallow: hex(0x9acdea),
-        water: hex(0xc6e4f4),
-        deep: hex(0xeaf6fc),
-        coast: hex(0x2b4152),
-        course: hex(0xc2126b),
-    },
+    lines: [
+        hex(0x1464d2),
+        hex(0xe4570f),
+        hex(0x0b8a4b),
+        hex(0xc92a82),
+        hex(0xc08300),
+        hex(0x6a48cf),
+        hex(0x078a99),
+    ],
+    on_line: hex(0xffffff),
     code: Code {
-        back: hex(0xf2f6f9),
-        plain: hex(0x1c2930),
-        command: hex(0x174f8e),
-        word: hex(0x74309c),
-        flag: hex(0x8f4a00),
-        text: hex(0x17663d),
+        back: hex(0xf4f4f1),
+        plain: hex(0x1d1f21),
+        command: hex(0x0c4ca6),
+        word: hex(0x7030a4),
+        flag: hex(0x8a4600),
+        text: hex(0x11623a),
         value: hex(0xa82c3a),
-        note: hex(0x596770),
-        sign: hex(0x57656d),
+        note: hex(0x5b5f64),
+        sign: hex(0x585c61),
     },
 };
 
-/// The inks of a chart for what it shows. The pages around it stay the same for every subject.
-pub const fn sheet_of(land: Land, dark: bool) -> Sheet {
-    match (land, dark) {
-        (Land::Sea, true) => DARK.chart,
-        (Land::Sea, false) => LIGHT.chart,
-        (Land::Port, true) => Sheet {
-            land: hex(0x2b3338),
-            shallow: hex(0x3a7391),
-            water: hex(0x17313e),
-            deep: hex(0x132833),
-            ..DARK.chart
-        },
-        (Land::Port, false) => Sheet {
-            land: hex(0xe6e5de),
-            shallow: hex(0x7db0c9),
-            water: hex(0xc9dfe9),
-            deep: hex(0xdcebf2),
-            ..LIGHT.chart
-        },
-        (Land::Trail, true) => Sheet {
-            land: hex(0x4a4030),
-            shallow: hex(0x343723),
-            water: hex(0x22331f),
-            deep: hex(0x17261c),
-            coast: hex(0xb4bba3),
-            ..DARK.chart
-        },
-        (Land::Trail, false) => Sheet {
-            land: hex(0xdcc39c),
-            shallow: hex(0xe9dfbd),
-            water: hex(0xd5e5c6),
-            deep: hex(0xeaf2e2),
-            coast: hex(0x4b4536),
-            ..LIGHT.chart
-        },
+/// The sign over all pages. It is black by day too, as the signs of a station are.
+pub const SIGN: Colors = Colors {
+    ground: hex(0x0c0d0e),
+    side: hex(0x0c0d0e),
+    raised: hex(0x292b2e),
+    hover: hex(0x212326),
+    // What is open here is grey: the colours belong to the lines.
+    hue: hue(0x292b2e, 0xf5f5f3, 0x7e848c, 0x9cc8ff),
+    ..DARK
+};
+
+impl Colors {
+    /// The colour of a topic, by its place in the exam.
+    pub fn track(&self, nth: usize) -> Color {
+        self.lines[nth % self.lines.len()]
     }
 }
 
@@ -252,11 +223,11 @@ pub const BODY: f32 = 16.5;
 pub const LARGE: f32 = 19.0;
 pub const HEAD: f32 = 23.0;
 pub const TITLE: f32 = 29.0;
-pub const HUGE: f32 = 36.0;
+pub const HUGE: f32 = 40.0;
 
 /// The corners of a button and of a card.
-pub const RADIUS: f32 = 6.0;
-pub const CARD: f32 = 8.0;
+pub const RADIUS: f32 = 4.0;
+pub const CARD: f32 = 6.0;
 
 /// Every distance is one of these.
 pub const TIGHT: f32 = 4.0;
@@ -266,8 +237,8 @@ pub const ROOM: f32 = 16.0;
 pub const WIDE: f32 = 24.0;
 
 /// The ground of the terminal, dark on light pages too, and what is selected in it.
-pub const TERMINAL: Color = hex(0x0d1820);
-pub const SELECTED: Color = hex(0x2c4a53);
+pub const TERMINAL: Color = hex(0x101113);
+pub const SELECTED: Color = hex(0x2f4562);
 
 pub const fn colors(dark: bool) -> Colors {
     if dark { DARK } else { LIGHT }
@@ -294,7 +265,7 @@ impl Toward for Color {
     }
 }
 
-impl Toward for [Hue; 3] {
+impl<T: Toward, const N: usize> Toward for [T; N] {
     fn toward(self, to: Self, t: f32) -> Self {
         std::array::from_fn(|i| self[i].toward(to[i], t))
     }
@@ -312,12 +283,7 @@ macro_rules! toward {
 
 toward!(Hue: wash fill bar ink);
 toward!(Code: back plain command word flag text value note sign);
-toward!(Sheet: paper land shallow water deep coast course);
-toward!(Colors: ground side raised hover line mark text soft faint shadow on_accent hue accent good warn bad signs chart code);
-
-pub fn with_alpha(c: Color, a: f32) -> Color {
-    Color { a, ..c }
-}
+toward!(Colors: ground side raised hover line mark text soft faint shadow on_accent hue accent good warn bad signs lines on_line code);
 
 pub fn theme(dark: bool) -> Theme {
     let c = colors(dark);
@@ -346,20 +312,6 @@ pub fn plain(back: Color) -> impl Fn(&Theme) -> container::Style {
 pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         border: border::rounded(CARD).width(1).color(c.line),
-        ..container::Style::default()
-    }
-}
-
-/// The sheet the pages lie on.
-pub fn sheet(c: Colors) -> impl Fn(&Theme) -> container::Style {
-    move |_| container::Style {
-        background: Some(c.ground.into()),
-        border: border::rounded(CARD).width(1).color(c.line),
-        shadow: Shadow {
-            color: c.shadow.scale_alpha(0.35),
-            offset: Vector::new(0.0, 1.0),
-            blur_radius: 6.0,
-        },
         ..container::Style::default()
     }
 }
@@ -492,6 +444,8 @@ pub enum Look {
     Plain,
     /// Nothing but its text until the pointer is on it.
     Quiet,
+    /// The line of a list where it goes on.
+    Here,
     /// The chosen one of several, in a [`crate::smooth::choice`].
     Chosen,
     /// Only words: one of several that are not chosen.
@@ -524,7 +478,7 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
     let near = over || down;
     let (back, text, edge) = match look {
         Look::Primary if !on => (c.raised, c.faint, none),
-        Look::Primary if near => (mix(c.hue.fill, Color::BLACK, 0.14), c.on_accent, none),
+        Look::Primary if near => (mix(c.hue.fill, c.ground, 0.2), c.on_accent, none),
         Look::Primary => (c.hue.fill, c.on_accent, none),
         Look::Right => (good.wash, c.text, good.bar),
         Look::Wrong => (bad.wash, c.text, bad.bar),
@@ -544,6 +498,8 @@ pub fn paint(c: Colors, look: Look, on: bool, over: bool, down: bool) -> Paint {
         Look::Danger => (bad.wash, bad.ink, none),
         Look::Link if over => (none, c.text, none),
         Look::Link => (none, c.accent, none),
+        Look::Here if near => (c.raised, c.text, none),
+        Look::Here => (mix(c.hover, c.raised, 0.5), c.text, none),
         Look::Quiet if !on => (none, c.faint, none),
         Look::Quiet if near => (c.hover, c.text, none),
         Look::Quiet => (none, c.soft, none),
@@ -586,7 +542,7 @@ mod tests {
 
     #[test]
     fn every_text_can_be_read() {
-        for c in [DARK, LIGHT] {
+        for c in [DARK, LIGHT, SIGN] {
             let words = [c.text, c.soft, c.faint, c.accent];
             let grounds = [c.ground, c.side, c.raised, c.hover];
             let all = c.signs.into_iter().chain([c.hue]);
@@ -603,7 +559,11 @@ mod tests {
             }
         }
         for c in [DARK, LIGHT] {
-            assert!(contrast(c.chart.course, c.chart.paper) >= 4.5);
+            for line in c.lines {
+                assert!(contrast(line, c.ground) >= 3.0, "{line:?}");
+                // Large and bold, on a sign.
+                assert!(contrast(c.on_line, line) >= 3.0, "{line:?}");
+            }
         }
         assert!(contrast(DARK.text, TERMINAL) >= 9.0);
         for k in [DARK.code, LIGHT.code] {

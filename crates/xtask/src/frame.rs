@@ -1,5 +1,5 @@
-//! Pictures of the pages for the README: a window with round corners and a soft shadow on the
-//! chart of a sea at night. The picture itself has round corners too.
+//! Pictures of the pages for the README: a window with round corners and a soft shadow, and behind
+//! it the lines of a map. The picture itself has round corners too.
 
 use std::path::Path;
 
@@ -23,81 +23,72 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// The sea at night as a chart prints it: a line for each depth, a grid, the border with its black
-/// and white parts, a compass rose and a course. `place` says which part of the sea is seen.
-fn ground(width: u32, height: u32, place: f32) -> RgbaImage {
-    const DEEP: Rgb = [12.0, 38.0, 54.0];
-    const SHALLOW: Rgb = [30.0, 88.0, 114.0];
-    const INK: Rgb = [176.0, 214.0, 230.0];
-    const COURSE: Rgb = [240.0, 106.0, 168.0];
-    let depth = |x: f32, y: f32| {
-        let (x, y) = (x + place * 730.0, y + place * 410.0);
-        (x * 0.0031 + 1.3).sin()
-            + (y * 0.0043 + x * 0.0012).cos() * 0.8
-            + ((x + y) * 0.0071).sin() * 0.28
-            + ((x - y * 1.7) * 0.0127 + 0.6).sin() * 0.12
+/// How far a point is from the way through these corners.
+fn away(x: f32, y: f32, corners: &[[f32; 2]]) -> f32 {
+    let far = |pair: &[[f32; 2]]| {
+        let ([ax, ay], [bx, by]) = (pair[0], pair[1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let t = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-5);
+        let t = t.clamp(0.0, 1.0);
+        (x - ax - t * dx).hypot(y - ay - t * dy)
     };
+    corners.windows(2).map(far).fold(f32::MAX, f32::min)
+}
+
+/// Four lines side by side that go behind the window and come out elsewhere. `place` says where.
+fn ground(width: u32, height: u32, place: f32) -> RgbaImage {
+    const BACK: Rgb = [38.0, 41.0, 46.0];
+    const LINES: [Rgb; 4] = [
+        [75.0, 151.0, 255.0],
+        [255.0, 128.0, 64.0],
+        [47.0, 192.0, 122.0],
+        [245.0, 192.0, 44.0],
+    ];
+    const GAP: f32 = 30.0;
     let (w, h) = (width as f32, height as f32);
-    // A line of this width at this distance, with soft edges.
-    let stroke = |away: f32, wide: f32| (wide / 2.0 + 0.5 - away.abs()).clamp(0.0, 1.0);
-    // It lies half behind the lower right corner of the window.
-    let (rose_x, rose_y) = (w - ROOM as f32, h - ROOM as f32);
-    let course = |x: f32| h * 0.5 + (x * 0.0042 + place * 2.0).sin() * h * 0.16;
+    let share = |n: f32| (place * n).fract();
+    let (from, to) = (h * (0.2 + 0.25 * share(1.0)), h * (0.5 + 0.25 * share(3.7)));
+    let turn = w * (0.3 + 0.3 * share(2.3));
+    let ways: Vec<Vec<[f32; 2]>> = (0..LINES.len())
+        .map(|i| {
+            let by = i as f32 * GAP;
+            // One of them leaves the others and goes up along the window.
+            if i == 0 {
+                let x = w - 45.0;
+                return vec![
+                    [-20.0, from],
+                    [x - 60.0, from],
+                    [x, from - 60.0],
+                    [x, -20.0],
+                ];
+            }
+            let x = turn - by * 0.42;
+            let down = to - from;
+            vec![
+                [-20.0, from + by],
+                [x, from + by],
+                [x + down, to + by],
+                [w + 20.0, to + by],
+            ]
+        })
+        .collect();
+    let stops = [
+        [45.0, from],
+        [45.0, from + 2.0 * GAP],
+        [w - 45.0, to + GAP],
+        [w - 45.0, to + 3.0 * GAP],
+    ];
     RgbaImage::from_fn(width, height, |x, y| {
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        let here = depth(px, py);
-        // How much it changes from one point to the next: with it the lines are equally wide.
-        let steep = (depth(px + 1.0, py) - here).hypot(depth(px, py + 1.0) - here);
-        let steep = steep.max(1e-5);
-        let step = 0.2;
-        let band = (here / step).floor();
-        let mut color = mix(DEEP, SHALLOW, (band * step + 2.0) / 4.2);
-        let nearest = (here / step).round();
-        let away = (here - nearest * step) / steep;
-        let main = nearest.rem_euclid(4.0) < 0.5;
-        let (wide, strong) = if main { (1.6, 0.42) } else { (1.0, 0.17) };
-        color = mix(color, INK, stroke(away, wide) * strong);
-        for at in [px, py] {
-            let away = (at + 112.5).rem_euclid(225.0) - 112.5;
-            color = mix(color, INK, stroke(away, 1.0) * 0.1);
+        let mut color = BACK;
+        for (way, line) in ways.iter().zip(LINES) {
+            color = mix(color, line, 6.5 - away(px, py, way));
         }
-
-        let from = (px - rose_x).hypot(py - rose_y);
-        if from < 180.0 {
-            for (radius, wide) in [(72.0, 1.2), (68.0, 0.8), (50.0, 0.8)] {
-                color = mix(color, INK, stroke(from - radius, wide) * 0.75);
-            }
-            let turn = (py - rose_y).atan2(px - rose_x).to_degrees();
-            for (every, inner) in [(5.0, 62.0), (30.0, 54.0)] {
-                let off = (turn + every / 2.0).rem_euclid(every) - every / 2.0;
-                let side = off.to_radians() * from;
-                if (inner..68.0).contains(&from) {
-                    color = mix(color, INK, stroke(side, 1.1) * 0.75);
-                }
-            }
+        for [sx, sy] in stops {
+            let off = (px - sx).hypot(py - sy);
+            color = mix(color, BACK, 12.5 - off);
+            color = mix(color, [255.0; 3], 9.5 - off);
         }
-
-        let bend = (course(px + 1.0) - course(px)).hypot(1.0);
-        let away = (py - course(px)) / bend;
-        if px.rem_euclid(26.0) < 16.0 {
-            color = mix(color, COURSE, stroke(away, 3.2));
-        }
-
-        // The border: two thin lines, and between them every second part is filled.
-        let (left, top) = (px.min(w - px), py.min(h - py));
-        let rim = {
-            let round = OUTER - 20.0;
-            let dx = (px - w / 2.0).abs() - (w / 2.0 - 20.0 - round);
-            let dy = (py - h / 2.0).abs() - (h / 2.0 - 20.0 - round);
-            round - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0)
-        };
-        color = mix(color, INK, stroke(rim, 1.4) * 0.8);
-        color = mix(color, INK, stroke(rim - 9.0, 1.0) * 0.6);
-        let along = if top < left { px } else { py };
-        if (1.5..7.5).contains(&rim) && along.rem_euclid(120.0) < 60.0 {
-            color = mix(color, INK, 0.62);
-        }
-
         let [r, g, b] = color.map(|v| v.round() as u8);
         let shape = inside(px, py, w, h, OUTER);
         Rgba([r, g, b, (shape * 255.0).round() as u8])
@@ -148,7 +139,7 @@ pub fn make(from: &Path, to: &Path) -> Outcome {
     let (w, h) = (width as f32, height as f32);
     let shape = |x: u32, y: u32| inside(x as f32 + 0.5, y as f32 + 0.5, w, h, ROUND);
     for (x, y, point) in page.enumerate_pixels_mut() {
-        // A hair of light around it, so that a dark window stands out from the dark sea.
+        // A hair of light around it, so that a dark window stands out from the dark ground.
         let near = inside(
             x as f32 + 0.5 - 1.5,
             y as f32 + 0.5 - 1.5,
@@ -163,7 +154,7 @@ pub fn make(from: &Path, to: &Path) -> Outcome {
         }
         point.0[3] = (shape(x, y) * 255.0) as u8;
     }
-    // Every picture shows another part of the sea.
+    // Every picture shows another part of the map.
     let name = to.file_stem().unwrap_or_default().to_string_lossy();
     let place = name.bytes().map(u32::from).sum::<u32>() as f32 % 97.0 / 9.7;
     let mut picture = ground(WIDTH, height + 2 * ROOM, place);
@@ -173,7 +164,7 @@ pub fn make(from: &Path, to: &Path) -> Outcome {
     for (x, y, point) in shadow.enumerate_pixels_mut() {
         let at = |v: u32| (v * 4) as f32 - ROOM as f32;
         let share = inside(at(x), at(y) - 16.0, w, h, ROUND);
-        *point = Rgba([8, 20, 32, (share * strength) as u8]);
+        *point = Rgba([8, 9, 10, (share * strength) as u8]);
     }
     let shadow = imageops::blur(&shadow, 8.0);
     let (full, tall) = picture.dimensions();

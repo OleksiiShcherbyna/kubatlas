@@ -5,7 +5,6 @@
 
 mod app;
 mod bench;
-mod chart;
 mod code;
 mod course;
 mod date;
@@ -15,6 +14,7 @@ mod icon;
 #[cfg(test)]
 mod live;
 mod logo;
+mod network;
 #[cfg(test)]
 mod pictures;
 mod practice;

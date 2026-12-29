@@ -586,8 +586,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Choice<'_, Message> {
                 Mark::Field => (place, c.raised, theme::RADIUS),
                 Mark::Line => {
                     let line = Rectangle {
-                        y: place.y + place.height - 2.0,
-                        height: 2.0,
+                        y: place.y + place.height - 3.0,
+                        height: 3.0,
                         ..place
                     };
                     (line, c.text, 0.0)

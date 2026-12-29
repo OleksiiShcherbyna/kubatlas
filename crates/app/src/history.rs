@@ -10,9 +10,8 @@ use crate::app::{App, Message};
 use crate::date;
 use crate::sitting::NUMBER;
 use crate::smooth::{self, Columns, meter};
-use crate::theme::{BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, TITLE, WIDE};
-use crate::view::{MARGIN, View, loud, page, section, small, strong, tabs, tag, text};
-use kubatlas_content::Land;
+use crate::theme::{BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, TITLE, WIDE, mix};
+use crate::view::{MARGIN, View, bullet, loud, page, section, small, strong, tabs, tag, text};
 use kubatlas_store::ExamRecord;
 
 impl App {
@@ -35,7 +34,7 @@ impl App {
         ]
         .spacing(ROOM);
 
-        // Every exam with its chart, three in a row.
+        // Every exam with its lines, three in a row.
         let mut exams = column![].spacing(ROOM);
         let all: Vec<_> = self.exams().collect();
         for part in all.chunks(3) {
@@ -47,12 +46,15 @@ impl App {
                     small(format!("{done} / {all}"), c.soft),
                 ]
                 .align_y(Center);
-                let chart = container(self.chart(exam, 0.0)).height(128);
                 line = line.push(
-                    smooth::press(c, Look::Quiet, column![chart, name].spacing(NEAR))
-                        .padding(NEAR)
-                        .width(Length::FillPortion(1))
-                        .on_press(Message::Exam(exam.id.clone())),
+                    smooth::press(
+                        c,
+                        Look::Plain,
+                        column![name, self.stripes(exam)].spacing(NEAR),
+                    )
+                    .padding(GAP)
+                    .width(Length::FillPortion(1))
+                    .on_press(Message::Exam(exam.id.clone())),
                 );
             }
             for _ in part.len()..3 {
@@ -62,15 +64,7 @@ impl App {
         }
         let content = column![
             loud(w.progress, TITLE),
-            section(
-                c,
-                if self.land() == Land::Sea {
-                    w.logbook
-                } else {
-                    w.journal
-                },
-                self.logbook()
-            ),
+            section(c, w.journal, self.logbook()),
             numbers,
             section(c, w.history, self.past_exams()),
             section(c, w.tasks_solved, exams),
@@ -86,17 +80,23 @@ impl App {
             return column![].into();
         };
         let mut list = column![strong(&exam.short, BODY)].spacing(GAP);
-        for domain in &exam.domains {
+        for (i, domain) in exam.domains.iter().enumerate() {
             let tasks = self.tasks_of(exam, domain);
             let done = tasks.iter().filter(|t| self.progress.solved(&t.id)).count();
             let share = done as f32 / tasks.len().max(1) as f32;
             list = list.push(
                 row![
+                    bullet(c, i, 22.0),
                     text(domain.title(self.language))
                         .size(BODY)
                         .width(Length::FillPortion(3)),
-                    container(meter(share, c.line, c.chart.course, 3.0))
-                        .width(Length::FillPortion(2)),
+                    container(meter(
+                        share,
+                        mix(c.track(i), c.ground, 0.78),
+                        c.track(i),
+                        4.0
+                    ))
+                    .width(Length::FillPortion(2)),
                     small(format!("{done} / {}", tasks.len()), c.soft)
                         .width(56)
                         .align_x(iced::alignment::Horizontal::Right),
