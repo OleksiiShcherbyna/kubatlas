@@ -5,7 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod curriculum;
-mod drill;
+pub mod drill;
 mod library;
 mod params;
 mod task;

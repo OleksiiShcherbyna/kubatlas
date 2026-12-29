@@ -1,13 +1,37 @@
 //! Short commands typed from memory.
 //!
-//! No cluster is needed: a command is read the way kubectl reads it, and what counts is what it
-//! does. The order of the flags, short forms and quotes make no difference.
+//! Nothing has to run for that: a command is read the way its program reads it, and what counts
+//! is what it does. The order of the flags, short forms and quotes make no difference.
+
+mod tools;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
 use crate::Language;
+
+/// What several commands are about.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Topic {
+    /// Unique within its subject.
+    pub id: String,
+    en: String,
+    uk: String,
+    ru: String,
+}
+
+impl Topic {
+    /// Its name.
+    #[must_use]
+    pub fn name(&self, language: Language) -> &str {
+        match language {
+            Language::English => &self.en,
+            Language::Ukrainian => &self.uk,
+            Language::Russian => &self.ru,
+        }
+    }
+}
 
 /// A command to be typed.
 #[derive(Debug, Clone, Deserialize)]
@@ -17,6 +41,8 @@ pub struct Drill {
     /// The subject it belongs to.
     #[serde(default)]
     pub subject: String,
+    /// The topic it belongs to.
+    pub topic: String,
     /// Commands that do it. The first one is shown.
     pub answers: Vec<String>,
     en: String,
@@ -27,7 +53,20 @@ pub struct Drill {
 #[derive(Deserialize)]
 struct Sheet {
     subject: String,
+    topic: Vec<Topic>,
     drill: Vec<Drill>,
+}
+
+fn sheets() -> Vec<Sheet> {
+    // Read by a test on every build.
+    crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/drills"))).unwrap_or_default()
+}
+
+/// The topics of the commands of each subject, in their order.
+#[must_use]
+pub fn topics() -> BTreeMap<String, Vec<Topic>> {
+    let sheets = sheets().into_iter();
+    sheets.map(|s| (s.subject, s.topic)).collect()
 }
 
 /// What a typed command lacks, or has too much of.
@@ -43,10 +82,6 @@ impl Drill {
     /// Those that come with the program.
     #[must_use]
     pub fn built_in() -> Vec<Self> {
-        // Read by a test on every build.
-        let sheets: Vec<Sheet> =
-            crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/drills")))
-                .unwrap_or_default();
         let named = |sheet: Sheet| {
             let subject = sheet.subject;
             sheet.drill.into_iter().map(move |d| Self {
@@ -54,7 +89,35 @@ impl Drill {
                 ..d
             })
         };
-        sheets.into_iter().flat_map(named).collect()
+        sheets().into_iter().flat_map(named).collect()
+    }
+
+    /// The command in a few words, for a key: `get pods`, `compose up`. What is known shows its
+    /// flags too, `get pods -A`; before that they would give the answer away.
+    #[must_use]
+    pub fn key(&self, known: bool) -> String {
+        const TWO: [&str; 14] = [
+            "get", "describe", "compose", "network", "volume", "mod", "tool", "create", "rollout",
+            "auth", "set", "config", "top", "label",
+        ];
+        let words = split(self.answers.first().map_or("", String::as_str));
+        let plain: Vec<&String> = words.iter().take_while(|w| !w.starts_with('-')).collect();
+        let long = plain.get(1).is_some_and(|w| TWO.contains(&w.as_str()));
+        let mut key: Vec<&str> = match plain.as_slice() {
+            [program] => vec![program],
+            [_, rest @ ..] => rest
+                .iter()
+                .take(1 + usize::from(long))
+                .map(|w| w.as_str())
+                .collect(),
+            [] => Vec::new(),
+        };
+        if known {
+            let flags = words.iter().take_while(|w| *w != "--");
+            let flags = flags.filter(|w| w.starts_with('-'));
+            key.extend(flags.filter_map(|w| w.split('=').next()).take(2));
+        }
+        key.join(" ")
     }
 
     /// What is to be done, as Markdown.
@@ -64,6 +127,21 @@ impl Drill {
             Language::English => &self.en,
             Language::Ukrainian => &self.uk,
             Language::Russian => &self.ru,
+        }
+    }
+
+    /// The question whether the program knows this answer with all its flags. It changes nothing.
+    /// Go has no such question.
+    #[must_use]
+    pub fn question(&self, answer: &str) -> Option<String> {
+        match self.subject.as_str() {
+            "docker" => Some(tools::ask_docker(answer)),
+            "go" => None,
+            // What follows a lone `--` is meant for the program in the container.
+            _ => Some(match answer.split_once(" -- ") {
+                Some((own, _)) => format!("{own} --help"),
+                None => format!("{answer} --help"),
+            }),
         }
     }
 
@@ -85,6 +163,8 @@ struct Line {
     flags: BTreeMap<String, BTreeSet<String>>,
     /// What follows `--`: the command for the container.
     after: Vec<String>,
+    /// What this program writes before the name of a flag.
+    dashes: &'static str,
 }
 
 /// The names a kind goes by, the usual one first.
@@ -205,11 +285,19 @@ fn long(short: char, verb: &str) -> Option<&'static str> {
 
 impl Line {
     fn read(line: &str) -> Self {
+        // The first word that sets no variable is the program.
+        let program = split(line).into_iter().find(|w| !w.contains('='));
+        match program.as_deref() {
+            Some("docker" | "docker-compose") => return tools::docker(line).0,
+            Some("go" | "gofmt") => return tools::go(line),
+            _ => {}
+        }
         let mut all = split(line).into_iter();
         let mut whole = Self {
             words: Vec::new(),
             flags: BTreeMap::new(),
             after: Vec::new(),
+            dashes: "--",
         };
         let mut verb = String::new();
         while let Some(word) = all.next() {
@@ -322,9 +410,12 @@ impl Line {
     /// Everything in it, one after the other, as it would be written.
     fn parts(&self) -> Vec<String> {
         let flags = self.flags.iter().flat_map(|(name, values)| {
+            // `GOOS=linux` is no flag but a variable.
+            let variable = name.starts_with(|c: char| c.is_ascii_uppercase());
+            let dashes = if variable { "" } else { self.dashes };
             values.iter().map(move |value| match value.as_str() {
-                "true" => format!("--{name}"),
-                _ => format!("--{name}={value}"),
+                "true" => format!("{dashes}{name}"),
+                _ => format!("{dashes}{name}={value}"),
             })
         });
         flags.collect()
@@ -453,19 +544,40 @@ mod tests {
     fn the_drills_are_whole() {
         let all = Drill::built_in();
         assert!(all.len() >= 50, "{}", all.len());
+        let topics = topics();
+        for drill in &all {
+            let known = &topics[&drill.subject];
+            assert!(known.iter().any(|t| t.id == drill.topic), "{}", drill.id);
+            assert!(!drill.key(false).is_empty(), "{}", drill.id);
+        }
+        for (subject, topics) in &topics {
+            let used = |t: &Topic| all.iter().any(|d| &d.subject == subject && d.topic == t.id);
+            assert!(topics.iter().all(used), "{subject}");
+        }
         let ids: BTreeSet<_> = all.iter().map(|d| &d.id).collect();
         assert_eq!(ids.len(), all.len());
         for drill in &all {
-            assert_eq!(drill.subject, "kubernetes");
+            let programs: &[&str] = match drill.subject.as_str() {
+                "kubernetes" => &["kubectl "],
+                "docker" => &["docker "],
+                "go" => &["go ", "gofmt "],
+                other => panic!("{other}"),
+            };
             for language in Language::ALL {
                 let words = drill.words(language);
                 assert!(!words.is_empty() && words.matches('`').count() % 2 == 0);
             }
             for answer in &drill.answers {
                 assert!(drill.slips(answer).is_empty(), "{answer}");
-                assert!(answer.starts_with("kubectl "), "{answer}");
+                let own = split(answer).into_iter().find(|w| !w.contains('='));
+                let own = format!("{} ", own.unwrap());
+                assert!(programs.contains(&own.as_str()), "{answer}");
             }
-            assert!(!drill.slips("kubectl get").is_empty(), "{}", drill.id);
+            assert!(
+                !drill.slips(&format!("{}help", programs[0])).is_empty(),
+                "{}",
+                drill.id
+            );
         }
     }
 }

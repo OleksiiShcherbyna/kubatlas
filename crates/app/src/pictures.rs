@@ -405,7 +405,27 @@ fn pictures(code: &str, language: Language, dark: bool) {
         for id in ["scale", "pods-everywhere", "rollout-undo", "taint"] {
             app.progress.drills.insert(id.into(), 1);
         }
+        for id in [
+            "scale",
+            "pods-everywhere",
+            "taint",
+            "show-labels",
+            "logs-previous",
+        ] {
+            app.progress.drills.insert(id.into(), 2);
+        }
+        app.run = None;
+        drop(app.update(Message::Go(Page::Drill)));
         page(&mut app, &name("drill"));
+        sizes(&mut app, &name("drill"));
+        drop(app.update(Message::Drill(Event::Book(true))));
+        page(&mut app, &name("drill-book"));
+        drop(app.update(Message::Drill(Event::Book(false))));
+        drop(app.update(Message::Exam("docker".into())));
+        drop(app.update(Message::Go(Page::Drill)));
+        page(&mut app, &name("drill-docker"));
+        drop(app.update(Message::Exam("cka".into())));
+        drop(app.update(Message::Go(Page::Drill)));
         drop(app.update(Message::Drill(Event::Start)));
         drop(app.update(Message::Drill(Event::Type("k get po".into()))));
         page(&mut app, &name("drill-run"));

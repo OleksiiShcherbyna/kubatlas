@@ -486,6 +486,10 @@ pub struct App {
     pub calendar: Option<(i32, u32)>,
     /// Every short command, and the round that is on.
     pub drill_book: Vec<kubatlas_content::Drill>,
+    /// The topics of the commands, by subject.
+    pub drill_topics: BTreeMap<String, Vec<kubatlas_content::drill::Topic>>,
+    /// The page of the commands shows all answers instead of the keys.
+    pub drill_answers: bool,
     pub run: Option<crate::drill::Run>,
     /// Which of the first pages is seen.
     pub welcome: Option<usize>,
@@ -897,6 +901,8 @@ impl App {
             course: None,
             calendar: None,
             drill_book: kubatlas_content::Drill::built_in(),
+            drill_topics: kubatlas_content::drill::topics(),
+            drill_answers: false,
             run: None,
             welcome: None,
             gain: crate::voyage::Gain::default(),
@@ -1194,6 +1200,9 @@ impl App {
                     self.read_tips();
                 }
                 self.go(page);
+                if page == Page::Drill {
+                    return self.open_drills();
+                }
             }
             Message::Exam(id) => {
                 self.courses = false;
