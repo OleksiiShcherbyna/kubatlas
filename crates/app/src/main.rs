@@ -14,12 +14,14 @@ mod icon;
 #[cfg(test)]
 mod live;
 mod logo;
-mod network;
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(test)]
 mod pictures;
 mod player;
 mod practice;
 mod rank;
+mod scene;
 mod settings;
 mod shell;
 mod sitting;

@@ -240,6 +240,8 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.page = Page::Practice;
         for (exam, part) in [
             ("cks", None),
+            ("ckad", None),
+            ("ckne", None),
             ("kcna", None),
             ("docker", None),
             ("kcsa", Some("kubernetes-threat-model")),
@@ -704,7 +706,7 @@ fn a_page_at_rest_draws_nothing() {
     assert!(restless.is_empty(), "{restless:?}");
 }
 
-/// A station on the map opens its task. The sign of a line shows its topic alone, and pressed
+/// A piece of the picture opens its task. The number of a topic shows its topic alone, and pressed
 /// once more all of them.
 #[test]
 fn the_map_can_be_pressed() {
@@ -719,7 +721,7 @@ fn the_map_can_be_pressed() {
         }
         let all: Vec<_> = ui.into_messages().collect();
         let open = |m: &Message| matches!(m, Message::Open(_));
-        assert!(all.iter().filter(|m| open(m)).count() > 20, "stations open");
+        assert!(all.iter().filter(|m| open(m)).count() > 20, "pieces open");
         let parts = all.into_iter().filter_map(|m| match m {
             Message::Part(part) => Some(part),
             _ => None,

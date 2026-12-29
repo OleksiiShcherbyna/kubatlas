@@ -240,6 +240,9 @@ impl App {
             for doc in &work.task.docs {
                 docs = docs.push(link(c, &doc.label, Message::Link(doc.url.clone())));
             }
+            if let Some(exam) = self.current_exam() {
+                docs = docs.push(small(self.freshness(exam), c.faint));
+            }
             content = content.push(docs);
         }
         scrolling(c, content)

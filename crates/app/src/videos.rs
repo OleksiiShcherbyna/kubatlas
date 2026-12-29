@@ -2,16 +2,17 @@
 
 use iced::widget::{column, container, row, space, tooltip};
 use iced::{Center, Color, Fill, Task, padding};
-use kubatlas_content::{Language, Video};
+use kubatlas_content::{Exam, Language, Video};
 use kubatlas_store::Lesson;
 
 use crate::app::{App, Message};
+use crate::date::month;
 use crate::icon::{Icon, icon};
 use crate::player::{Float, HEAD, RIM, film, screen};
 use crate::smooth;
 use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, TITLE};
 use crate::view::{
-    MARGIN, View, explained, loud, name_of, page, round, rule, section, small, strong, text,
+    MARGIN, View, explained, loud, name_of, page, round, rule, section, small, strong, tag, text,
 };
 use crate::words;
 
@@ -43,18 +44,45 @@ impl App {
         page(c, 820.0, content)
     }
 
+    /// Which version a course speaks of, and when it was last held against the sources.
+    pub fn freshness(&self, exam: &Exam) -> String {
+        let subject = self.subject().map_or("", |s| s.name.as_str());
+        let mut said = String::new();
+        if let Some(version) = &exam.version {
+            said = format!("{subject} {version}, ");
+        }
+        let mut parts = exam.checked.split('-').map(str::parse);
+        if let (Some(Ok(year)), Some(Ok(at))) = (parts.next(), parts.next()) {
+            let (year, at): (u32, u32) = (year, at);
+            let checked = self.words().checked;
+            let at = month(self.language, at);
+            // English writes its months large within a sentence too.
+            let at = match self.language {
+                Language::English => at.to_owned(),
+                _ => at.to_lowercase(),
+            };
+            said += &format!("{checked} {at} {year}");
+        }
+        said
+    }
+
     fn video<'a>(&self, video: &'a Video) -> View<'a> {
         let c = self.colors();
-        let by = match video.year {
-            Some(year) => format!("{}, {year}", video.by),
-            None => video.by.clone(),
+        // Whoever watches wants to know how fresh it is.
+        let when = match video.since {
+            Some(since) => format!("{since}-{}", video.year),
+            None => video.year.to_string(),
         };
+        let checked = self.current_exam().map_or("", |e| e.checked.as_str());
+        let checked = checked.split('-').next().and_then(|y| y.parse().ok());
+        let fresh = checked.is_none_or(|y: u16| video.year + 1 >= y);
+        let when = tag(if fresh { c.signs[0] } else { c.plain_hue() }, when);
         let long = if video.lessons > 0 {
             words::lessons(self.language, video.lessons as usize)
         } else {
             words::hours(self.language, video.minutes)
         };
-        let names = column![strong(&video.title, BODY), small(by, c.soft)].width(Fill);
+        let names = column![strong(&video.title, BODY), small(&video.by, c.soft)].width(Fill);
         let kept = self.progress.lessons.get(&video.url);
         let (sign, ink) = match kept {
             Some(l) if l.done => (Icon::Right, c.signs[0].ink),
@@ -68,7 +96,8 @@ impl App {
         let line = row![
             icon(sign, ink, 24.0),
             names,
-            small(long, c.soft),
+            when,
+            container(small(long, c.soft)).align_right(150),
             out,
             space(),
         ]

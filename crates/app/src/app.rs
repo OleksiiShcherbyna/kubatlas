@@ -548,6 +548,8 @@ pub enum Message {
     FilmOutside,
     /// It is written down how far it is.
     FilmKeep,
+    /// The window is there, or has another size.
+    Resized,
     /// The window is to follow the pointer.
     Drag,
     /// The line between the words and the terminal is taken, or let go.
@@ -1040,6 +1042,10 @@ impl App {
             Page::Task => self.work.as_ref(),
             _ => None,
         };
+        if cfg!(target_os = "macos") {
+            all.push(iced::window::resize_events().map(|_| Message::Resized));
+            all.push(iced::window::open_events().map(|_| Message::Resized));
+        }
         all.push(iced::window::close_requests().map(|_| Message::Close));
         if self.page == Page::Practice && !self.covered() {
             all.push(iced::keyboard::listen().filter_map(list_key));
@@ -1309,6 +1315,12 @@ impl App {
             | Message::FilmLarge(_)
             | Message::FilmOutside
             | Message::FilmKeep => return self.update_film(message),
+            Message::Resized => {
+                #[cfg(target_os = "macos")]
+                return iced::window::oldest()
+                    .and_then(|id| iced::window::run(id, |_| crate::mac::center_buttons()))
+                    .discard();
+            }
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);

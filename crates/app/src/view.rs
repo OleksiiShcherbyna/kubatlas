@@ -12,7 +12,7 @@ use crate::app::{App, LabState, Leave, Message, Page, Phase, Stage, Work};
 use crate::code::Step;
 use crate::icon::{Icon, icon};
 use crate::logo::Logo;
-use crate::network::{Network, Picks, Stop, Track};
+use crate::scene::{Picks, Scene, Stop, Track};
 use crate::smooth::{self, Mark, Ring, arrive, choice, rise};
 use crate::theme::{
     self, BODY, CARD, Colors, GAP, Hue, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, Toward, WIDE,
@@ -20,10 +20,16 @@ use crate::theme::{
 
 /// The sign at the top: where one is, where one can go, and what the window is moved by. The
 /// buttons of the window lie on it.
-pub const TOP: f32 = 44.0;
+///
+/// On macOS as high as the bar of the system, whose buttons stand in the middle of it.
+pub const TOP: f32 = if cfg!(target_os = "macos") {
+    52.0
+} else {
+    44.0
+};
 /// What those buttons take at the left.
 const BUTTONS: f32 = if cfg!(target_os = "macos") {
-    80.0
+    92.0
 } else {
     14.0
 };
@@ -475,9 +481,9 @@ impl App {
         Some((nth, domain))
     }
 
-    /// The map of an exam with all its tasks. A press on a station opens the task, a press on the
+    /// The picture of an exam with all its tasks. A press on a piece opens the task, a press on the
     /// head of a line shows the topic alone.
-    pub fn network<'a>(&self, exam: &Exam) -> View<'a> {
+    pub fn scene<'a>(&self, exam: &Exam) -> View<'a> {
         let c = self.colors();
         let next = self.ahead().map(|t| t.id.as_str());
         let mut here = None;
@@ -499,6 +505,7 @@ impl App {
             tracks.push(Track {
                 name: domain.title(self.language).into(),
                 color: c.track(i),
+                area: c.area(i),
                 stops: tasks.iter().map(stop).collect(),
             });
             let open = tasks.iter().map(|t| Message::Open(t.id.clone()));
@@ -509,7 +516,7 @@ impl App {
                 .push(Message::Part((!alone).then(|| domain.id.clone())));
         }
         let chosen = |d: &Domain| self.part.as_ref() == Some(&d.id);
-        canvas(Network {
+        canvas(Scene {
             name: exam.id.clone(),
             tracks,
             picks: Some(picks),
@@ -525,7 +532,7 @@ impl App {
     }
 
     /// The same before the way: an exam knows nothing of what was practised. Each topic has as
-    /// many stations as it has tasks in the exam.
+    /// many pieces as it has tasks in the exam.
     pub fn outline<'a>(&self, exam: &Exam) -> View<'a> {
         let c = self.colors();
         let tracks = exam.domains.iter().enumerate().map(|(i, domain)| {
@@ -538,10 +545,11 @@ impl App {
             Track {
                 name: name.into(),
                 color: c.track(i),
+                area: c.area(i),
                 stops: vec![stop; count.max(1)],
             }
         });
-        canvas(Network::<Message> {
+        canvas(Scene::<Message> {
             name: exam.id.clone(),
             tracks: tracks.collect(),
             picks: None,

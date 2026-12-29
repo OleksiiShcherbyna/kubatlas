@@ -1,5 +1,5 @@
-//! The sign of Kubatlas: a cube drawn as the map of a metro. Three lines run along its edges and
-//! meet at one station in the middle. Drawn, not stored, so it is sharp at every size; the icon of
+//! The sign of Kubatlas: a cube with three ways. They run along its edges and
+//! meet in the middle. Drawn, not stored, so it is sharp at every size; the icon of
 //! the program is made from the same lines.
 
 use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Stroke};

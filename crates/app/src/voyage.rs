@@ -1,4 +1,4 @@
-//! The way: a solved task brings kilometres, kilometres bring a rank, and for what was done well
+//! The way: a solved task brings points, points bring a rank, and for what was done well
 //! there is a ticket to collect.
 
 use std::collections::BTreeSet;
@@ -11,8 +11,8 @@ use iced::{Center, Event, Fill, Length, Point, Rectangle, Renderer, Theme, Vecto
 use kubatlas_content::{Kind, Language, Level, Task as Exercise};
 
 use crate::app::{App, Message, Page};
-use crate::network::line;
 use crate::rank::{Badge, Ladder, RUNGS, Standing, ladder, path};
+use crate::scene::line;
 use crate::smooth::{self, Glide, frame, meter};
 use crate::theme::{BODY, CARD, Colors, GAP, Look, NEAR, ROOM, SMALL, TIGHT, field};
 use crate::view::{View, explained, loud, press, small, strong, text};
@@ -228,7 +228,7 @@ pub struct How {
 }
 
 impl App {
-    /// A minute of work is a kilometre.
+    /// A minute of work is a point.
     fn miles_of(task: &Exercise) -> u32 {
         task.minutes.max(1)
     }
@@ -361,7 +361,7 @@ impl App {
             return self.words().at_the_top.into();
         };
         let next = self.ladder().name(self.language, here + 1);
-        let miles = words::miles(self.language);
+        let miles = words::POINTS;
         match self.language {
             Language::English => format!("{left} {miles} to the next rank: {next}"),
             Language::Ukrainian => format!("{left} {miles} до звання «{next}»"),
@@ -385,7 +385,7 @@ impl App {
     pub fn rank_card(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let (here, _, left) = self.rank_line();
-        let miles = words::miles(self.language);
+        let miles = words::POINTS;
         let ahead = left.map_or(w.at_the_top.into(), |left| {
             format!("{} {left} {miles}", w.to_next_rank)
         });
@@ -453,7 +453,7 @@ impl App {
                 .width(Fill)
                 .align_x(Center);
             let whole = column![sign, name].spacing(NEAR).align_x(Center);
-            let needs = format!("{} {}", ladder.steps[rank], words::miles(self.language));
+            let needs = format!("{} {}", ladder.steps[rank], words::POINTS);
             let whole = container(whole).width(Length::FillPortion(1));
             line = line.push(explained(c, whole, needs, tooltip::Position::Top));
         }
@@ -466,7 +466,7 @@ impl App {
         let (here, _, _) = self.rank_line();
         let badge = self.badge(c, false);
         let miles = self.miles();
-        let count = format!("{miles} {}", words::miles(self.language));
+        let count = format!("{miles} {}", words::POINTS);
         let name = self.ladder().name(self.language, here);
         let about = format!("{name}. {}", self.way_on());
         let words = named.then(|| strong(count, SMALL).color(c.soft).wrapping(Wrapping::None));
@@ -486,7 +486,7 @@ impl App {
         let (here, share, _) = self.rank_line();
         let miles = (self.miles() as f32 * self.counted()).round();
         let badge = self.badge(c, false);
-        let count = format!("{miles} {}", words::miles(self.language));
+        let count = format!("{miles} {}", words::POINTS);
         let row_of_days = self.progress.row_of_days(self.now);
         let names = column![
             row![
@@ -558,7 +558,7 @@ impl App {
         let title = if gain.rank {
             format!("{}: {name}", w.new_rank)
         } else if gain.miles > 0 {
-            let count = words::miles(self.language);
+            let count = words::POINTS;
             format!("+{} {count}", gain.miles)
         } else {
             w.new_seal.into()

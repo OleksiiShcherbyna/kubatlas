@@ -21,13 +21,14 @@ words! {
     days_in_row: "Days in a row", "Днів поспіль", "Дней подряд";
     new_rank: "New rank", "Нове звання", "Новое звание";
     to_next_rank: "To the next rank:", "До нового звання:", "До нового звания:";
+    checked: "checked", "перевірено:", "проверено:";
     videos: "Videos", "Відео", "Видео";
     videos_why: "Free lessons on YouTube, picked by hand. They play right here, large or in a corner beside your task. Watch a part, then try the same here with your own hands.", "Безкоштовні уроки на YouTube, відібрані вручну. Ідуть просто тут: великі або в кутку, поруч із завданням. Подивіться частину, а потім спробуйте те саме тут власноруч.", "Бесплатные уроки на YouTube, отобранные вручную. Идут прямо здесь: крупно или в углу, рядом с заданием. Посмотрите часть, а потом попробуйте то же самое здесь своими руками.";
     hands_on: "Practice", "Практика", "Практика";
     questions: "Questions", "Питання", "Вопросы";
     weak_short: "Weakest topic: no.", "Слабка тема: №", "Слабая тема: №";
     day_open: "The day is open", "День не обрано", "День не выбран";
-    new_seal: "New ticket", "Новий квиток", "Новый билет";
+    new_seal: "New award", "Нова нагорода", "Новая награда";
     at_the_top: "The highest rank there is.", "Вище звання немає.", "Выше звания нет.";
     readiness: "Ready", "Готовність", "Готовность";
     readiness_why: "What is solved, with each topic counting as much as in the exam. Your last practice exam makes up half.", "Розв’язані завдання з урахуванням ваги кожної теми на іспиті. Половину дає останній пробний іспит.", "Решённые задания с учётом веса каждой темы на экзамене. Половину даёт последний пробный экзамен.";
@@ -391,13 +392,8 @@ pub fn minutes(language: Language, n: usize) -> &'static str {
     }
 }
 
-/// `30 km`; only the word.
-pub fn miles(language: Language) -> &'static str {
-    match language {
-        Language::English => "km",
-        Language::Ukrainian | Language::Russian => "км",
-    }
-}
+/// What a solved task brings: `30 XP`, the same in every language.
+pub const POINTS: &str = "XP";
 
 /// `21 days to the exam`.
 pub fn days_left(language: Language, n: usize) -> String {

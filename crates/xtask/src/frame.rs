@@ -23,72 +23,29 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// How far a point is from the way through these corners.
-fn away(x: f32, y: f32, corners: &[[f32; 2]]) -> f32 {
-    let far = |pair: &[[f32; 2]]| {
-        let ([ax, ay], [bx, by]) = (pair[0], pair[1]);
-        let (dx, dy) = (bx - ax, by - ay);
-        let t = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-5);
-        let t = t.clamp(0.0, 1.0);
-        (x - ax - t * dx).hypot(y - ay - t * dy)
-    };
-    corners.windows(2).map(far).fold(f32::MAX, f32::min)
-}
-
-/// Four lines side by side that go behind the window and come out elsewhere. `place` says where.
+/// A quiet comb behind the window. `place` moves it a little, so that no two pictures are alike.
 fn ground(width: u32, height: u32, place: f32) -> RgbaImage {
     const BACK: Rgb = [205.0, 217.0, 226.0];
-    const LINES: [Rgb; 4] = [
-        [124.0, 163.0, 203.0],
-        [226.0, 158.0, 124.0],
-        [126.0, 184.0, 151.0],
-        [222.0, 186.0, 110.0],
-    ];
-    const GAP: f32 = 30.0;
+    const EDGE: Rgb = [226.0, 234.0, 239.0];
+    const CELL: f32 = 104.0;
     let (w, h) = (width as f32, height as f32);
-    let share = |n: f32| (place * n).fract();
-    let (from, to) = (h * (0.2 + 0.25 * share(1.0)), h * (0.5 + 0.25 * share(3.7)));
-    let turn = w * (0.3 + 0.3 * share(2.3));
-    let ways: Vec<Vec<[f32; 2]>> = (0..LINES.len())
-        .map(|i| {
-            let by = i as f32 * GAP;
-            // One of them leaves the others and goes up along the window.
-            if i == 0 {
-                let x = w - 45.0;
-                return vec![
-                    [-20.0, from],
-                    [x - 60.0, from],
-                    [x, from - 60.0],
-                    [x, -20.0],
-                ];
-            }
-            let x = turn - by * 0.42;
-            let down = to - from;
-            vec![
-                [-20.0, from + by],
-                [x, from + by],
-                [x + down, to + by],
-                [w + 20.0, to + by],
-            ]
-        })
-        .collect();
-    let stops = [
-        [45.0, from],
-        [45.0, from + 2.0 * GAP],
-        [w - 45.0, to + GAP],
-        [w - 45.0, to + 3.0 * GAP],
-    ];
+    let (wide, tall) = (1.0_f32, 3.0_f32.sqrt());
     RgbaImage::from_fn(width, height, |x, y| {
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        let mut color = BACK;
-        for (way, line) in ways.iter().zip(LINES) {
-            color = mix(color, line, 6.5 - away(px, py, way));
-        }
-        for [sx, sy] in stops {
-            let off = (px - sx).hypot(py - sy);
-            color = mix(color, BACK, 12.5 - off);
-            color = mix(color, [255.0; 3], 9.5 - off);
-        }
+        // In cells: the middle of the nearest one, out of two grids that lie in each other.
+        let (u, v) = (px / CELL + place * 3.0, py / CELL + place * 5.0);
+        let off = |su: f32, sv: f32| {
+            let part = |a: f32, step: f32| a.rem_euclid(step) - step / 2.0;
+            (part(u - su, wide).abs(), part(v - sv, tall).abs())
+        };
+        let (a, b) = (off(0.0, 0.0), off(wide / 2.0, tall / 2.0));
+        let (dx, dy) = if a.0.hypot(a.1) < b.0.hypot(b.1) {
+            a
+        } else {
+            b
+        };
+        let edge = (0.5 - dx.max(dx * 0.5 + dy * tall / 2.0)) * CELL;
+        let color = mix(BACK, EDGE, 3.0 - edge);
         let [r, g, b] = color.map(|v| v.round() as u8);
         let shape = inside(px, py, w, h, OUTER);
         Rgba([r, g, b, (shape * 255.0).round() as u8])

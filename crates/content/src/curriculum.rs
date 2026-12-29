@@ -38,9 +38,11 @@ pub struct Video {
     /// How long it is, when it is a single one.
     #[serde(default)]
     pub minutes: u32,
-    /// When it came out, where it is a recent one.
+    /// When it came out. A list that grew over the years: when its last lesson did.
+    pub year: u16,
+    /// When such a list began.
     #[serde(default)]
-    pub year: Option<u16>,
+    pub since: Option<u16>,
 }
 
 /// Something to learn: Kubernetes, or a programming language.
@@ -98,6 +100,8 @@ pub struct Exam {
     /// A course of our own: nobody holds an exam in it, and the weights are ours.
     #[serde(default)]
     pub own: bool,
+    /// The year and the month when the material was last checked: `2026-12`.
+    pub checked: String,
     /// The version the exam runs, where it has one.
     #[serde(default)]
     pub version: Option<String>,

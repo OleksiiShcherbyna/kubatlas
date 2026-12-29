@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/pastel/practice.png" width="940" alt="The map of the CKA: a line for each topic, a station for each task, and the list below">
+  <img src="docs/pastel/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
 </p>
 
 <p align="center">
@@ -100,18 +100,18 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 </tr>
 </table>
 
-## A map, not a list
+## A picture, not a list
 
-An atlas is a book of maps, and here each exam has one. A topic is a line, a task is a station. Where you have solved something the line is built, elsewhere it is only marked out, so one look tells you where you stand. Point at a station to read its name, press it to open the task. Press the number of a line to see that topic alone. **Continue** takes you to the next stop.
+Every course has a picture of what it is about, and every task is a piece of it. The CKA is a row of racks with servers, the CKAD a comb of pods, the CKS a wall with its towers, the CKNE a network, the KCNA clouds, the KCSA shields, and Docker a ship with containers. What you have solved gets its colour, so one look tells you where you stand. Point at a piece to read its name, press it to open the task. Press the number of a topic to see it alone. **Continue** takes you to the next task.
 
-Every solved task brings kilometres, one for each minute it is worth, and they carry you from passenger to head of the line. Docker has ranks of its own, from loader to head of the port. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns a ticket: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
+Every solved task brings points, one for each minute it is worth, and they carry you from newcomer to helmsman, which is what the Greek word Kubernetes means. Docker has ranks of its own, from loader to head of the port. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns an award: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/pastel/solved.png" width="940" alt="A solved task: a new rank and a new ticket">
+  <img src="docs/pastel/solved.png" width="940" alt="A solved task: a new rank and a new award">
 </p>
 
 <p align="center">
-  <img src="docs/pastel/progress.png" width="940" alt="The journal with rank, kilometres and tickets, and how all exams stand">
+  <img src="docs/pastel/progress.png" width="940" alt="The journal with rank, points and awards, and how all exams stand">
 </p>
 
 ## The practice exam is an exam
@@ -165,7 +165,7 @@ A course of its own with its own map: images, containers, networking, storage, C
 
 Many tasks count for more than one exam: there are 141 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 141 on a live cluster: the checks must fail before the solution and pass after it.
 
-**Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
+**Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 
 The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in the lab only as kinds of objects: you write what they need, and that is what is checked. Everything else in it really runs, down to the packet.
 

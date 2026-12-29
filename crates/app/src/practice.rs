@@ -34,7 +34,7 @@ impl App {
             h if h > 900.0 => 300.0,
             _ => 236.0,
         };
-        let map = container(self.network(exam))
+        let map = container(self.scene(exam))
             .height(high)
             .padding(padding::top(GAP).right(GAP));
         // In a low window they scroll with the list.
@@ -113,10 +113,7 @@ impl App {
         } else {
             &exam.name
         };
-        let version = exam.version.as_ref().map(|version| {
-            let subject = self.subject().map_or("", |s| s.name.as_str());
-            small(format!("{subject} {version}"), c.faint)
-        });
+        let version = small(self.freshness(exam), c.faint);
         let count = strong(format!("{solved} / {all}"), theme::LARGE);
         let title = row![
             loud(&exam.short, theme::HUGE).line_height(1.0),
@@ -126,11 +123,11 @@ impl App {
         .align_y(iced::Bottom);
         let share = solved as f32 / all.max(1) as f32;
         let head = column![title]
-            .push((!full.is_empty() || version.is_some()).then(|| {
+            .push(
                 column![]
                     .push((!full.is_empty()).then(|| small(full, c.soft)))
-                    .push(version)
-            }))
+                    .push(version),
+            )
             .push(container(meter(share, c.line, c.text, 4.0)).padding(padding::top(TIGHT)))
             .spacing(NEAR);
         let (next, buttons) = self.onward(exam, true);
@@ -459,18 +456,18 @@ impl App {
             .tasks
             .get(&task.id)
             .is_some_and(|r| r.tries > 0);
-        // A station: filled when it is solved, half when it was tried.
+        // A bead: filled when it is solved, half when it was tried.
         let stop: View<'a> = if next {
-            station(c.text, tone, 19.0, 9.0)
+            bead(c.text, tone, 19.0, 9.0)
         } else if done {
-            station(tone, c.ground, 17.0, 6.0)
+            bead(tone, c.ground, 17.0, 6.0)
         } else if begun {
-            station(tone, c.signs[1].wash, 15.0, 10.0)
+            bead(tone, c.signs[1].wash, 15.0, 10.0)
         } else {
-            station(tone, c.ground, 13.0, 8.0)
+            bead(tone, c.ground, 13.0, 8.0)
         };
         let thick = if done { THICK } else { THIN };
-        // At the last station the line ends.
+        // At the last bead the string ends.
         let below = if last { ROW / 2.0 } else { 0.0 };
         let sign = stack![
             container(rail(tone, thick)).padding(padding::bottom(below)),
@@ -535,8 +532,8 @@ fn rail<'a>(tone: iced::Color, wide: f32) -> View<'a> {
         .into()
 }
 
-/// A station on it.
-fn station<'a>(edge: iced::Color, inside: iced::Color, size: f32, hole: f32) -> View<'a> {
+/// A bead on it.
+fn bead<'a>(edge: iced::Color, inside: iced::Color, size: f32, hole: f32) -> View<'a> {
     container(dot(inside, hole))
         .center(size)
         .style(theme::field(edge, size / 2.0))

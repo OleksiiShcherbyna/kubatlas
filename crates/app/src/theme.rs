@@ -214,6 +214,16 @@ impl Colors {
         SIGN_DARK.toward(SIGN_LIGHT, self.day())
     }
 
+    /// For a tag that only says something.
+    pub fn plain_hue(&self) -> Hue {
+        Hue {
+            wash: self.raised,
+            fill: self.raised,
+            bar: self.mark,
+            ink: self.soft,
+        }
+    }
+
     /// How much it is day, from 0 to 1.
     fn day(&self) -> f32 {
         let way = LIGHT.ground.r - DARK.ground.r;

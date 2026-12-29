@@ -6,7 +6,7 @@ use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path};
 use iced::{Color, Event, Point, Rectangle, Renderer, Theme, Vector, mouse};
 use kubatlas_content::Language;
 
-use crate::network::line;
+use crate::scene::line;
 use crate::smooth::{self, Glide, frame};
 use crate::theme::{Colors, mix};
 
@@ -19,21 +19,21 @@ struct Rung([&'static str; 3], &'static str);
 
 /// The ranks of a subject.
 pub struct Ladder {
-    /// How many kilometres each rank takes. The first is there from the beginning.
+    /// How many points each rank takes. The first is there from the beginning.
     pub steps: [u32; RUNGS],
     rungs: [Rung; RUNGS],
     /// How square the sign is: 2 is a circle, and more comes ever closer to a square.
     square: f32,
 }
 
-/// Those who run a metro.
-static METRO: Ladder = Ladder {
+/// Those who run a cluster.
+static CLUSTER: Ladder = Ladder {
     steps: [0, 15, 50, 110, 220, 380, 580, 800],
     square: 2.0,
     rungs: [
         // A suitcase.
         Rung(
-            ["Passenger", "Пасажир", "Пассажир"],
+            ["Newcomer", "Новачок", "Новичок"],
             "M 4 8 L 20 8 L 20 19 L 4 19 Z M 9 8 L 9 5 L 15 5 L 15 8 M 4 13 L 20 13",
         ),
         // The cap of a scholar.
@@ -41,35 +41,35 @@ static METRO: Ladder = Ladder {
             ["Trainee", "Стажер", "Стажёр"],
             "M 2 9.5 L 12 5 L 22 9.5 L 12 14 Z M 6.5 11.8 L 6.5 16.5 Q 12 20 17.5 16.5 L 17.5 11.8",
         ),
-        // The cap of a uniform.
+        // A terminal.
         Rung(
-            ["Conductor", "Провідник", "Проводник"],
-            "M 4 11 Q 4 5 12 5 Q 20 5 20 11 Z M 5.5 11 L 5.5 15 L 18.5 15 L 18.5 11 M 3.5 18.5 Q 12 14.5 20.5 18.5",
+            ["Operator", "Оператор", "Оператор"],
+            "M 3 5 L 21 5 L 21 19 L 3 19 Z M 6.5 9 L 9.5 12 L 6.5 15 M 12 15 L 17 15",
         ),
-        // A way that parts.
+        // Two servers.
         Rung(
-            ["Signaller", "Стрілочник", "Стрелочник"],
-            "M 5 9.5 L 5 4.5 L 10 4.5 M 14 4.5 L 19 4.5 L 19 9.5 M 5 4.5 L 12 12 L 19 4.5 M 12 12 L 12 20.5",
+            ["Administrator", "Адміністратор", "Администратор"],
+            "M 4 4 L 20 4 L 20 11 L 4 11 Z M 4 13 L 20 13 L 20 20 L 4 20 Z O 7.7 7.5 0.9 O 7.7 16.5 0.9 M 12 7.5 L 17 7.5 M 12 16.5 L 17 16.5",
         ),
-        // A train from the front.
+        // A gear.
         Rung(
-            ["Driver", "Машиніст", "Машинист"],
-            "M 7 3.5 L 17 3.5 Q 19.5 3.5 19.5 6 L 19.5 15 Q 19.5 17.5 17 17.5 L 7 17.5 Q 4.5 17.5 4.5 15 L 4.5 6 Q 4.5 3.5 7 3.5 M 4.5 10.5 L 19.5 10.5 O 8.3 14 0.8 O 15.7 14 0.8 M 8 17.5 L 6 21 M 16 17.5 L 18 21",
+            ["Engineer", "Інженер", "Инженер"],
+            "O 12 12 2.6 O 12 12 6.2 M 12 2.8 L 12 5.8 M 12 18.2 L 12 21.2 M 2.8 12 L 5.8 12 M 18.2 12 L 21.2 12 M 5.5 5.5 L 7.6 7.6 M 16.4 16.4 L 18.5 18.5 M 18.5 5.5 L 16.4 7.6 M 5.5 18.5 L 7.6 16.4",
         ),
         // A voice that reaches everyone.
         Rung(
-            ["Dispatcher", "Диспетчер", "Диспетчер"],
+            ["Lead engineer", "Провідний інженер", "Ведущий инженер"],
             "O 12 12 2.2 M 8 8 Q 4.8 12 8 16 M 16 8 Q 19.2 12 16 16 M 5 5 Q 0 12 5 19 M 19 5 Q 24 12 19 19",
         ),
-        // A station with its clock.
+        // A pair of compasses.
         Rung(
-            ["Station master", "Начальник станції", "Начальник станции"],
-            "M 3 10.5 L 12 4 L 21 10.5 M 5 9.2 L 5 20 L 19 20 L 19 9.2 O 12 11.3 2 M 10 20 L 10 16 L 14 16 L 14 20",
+            ["Architect", "Архітектор", "Архитектор"],
+            "O 12 5 1.8 M 11.2 6.7 L 5.5 20.5 M 12.8 6.7 L 18.5 20.5 M 7.5 15.6 Q 12 18.2 16.5 15.6",
         ),
-        // A crown.
+        // The wheel of a ship: that is what the Greek word Kubernetes speaks of.
         Rung(
-            ["Head of the line", "Начальник лінії", "Начальник линии"],
-            "M 4.5 18.5 L 3 7.5 L 8 11.5 L 12 5 L 16 11.5 L 21 7.5 L 19.5 18.5 Z M 5 15.3 L 19 15.3",
+            ["Helmsman", "Стерновий", "Рулевой"],
+            "O 12 12 2.2 O 12 12 6.6 M 12 1.8 L 12 9.8 M 12 14.2 L 12 22.2 M 1.8 12 L 9.8 12 M 14.2 12 L 22.2 12 M 4.8 4.8 L 10.4 10.4 M 13.6 13.6 L 19.2 19.2 M 19.2 4.8 L 13.6 10.4 M 10.4 13.6 L 4.8 19.2",
         ),
     ],
 };
@@ -126,12 +126,12 @@ static PORT: Ladder = Ladder {
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
         "docker" => &PORT,
-        _ => &METRO,
+        _ => &CLUSTER,
     }
 }
 
 impl Ladder {
-    /// The rank for so many kilometres, from 0.
+    /// The rank for so many points, from 0.
     pub fn rank(&self, miles: u32) -> usize {
         self.steps.iter().rposition(|m| *m <= miles).unwrap_or(0)
     }
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
-        for ladder in [&METRO, &PORT] {
+        for ladder in [&CLUSTER, &PORT] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));
             for rung in &ladder.rungs {
