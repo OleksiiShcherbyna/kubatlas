@@ -12,17 +12,29 @@ docs = [
 
 [[lesson.part]]
 en = """
-In Go an error is an ordinary value. A function returns it last, and the caller asks `if err != nil`.
+In Go an error is not an explosion but an ordinary value. The function gives it back as its last result, and whoever called it asks: `if err != nil`.
 
-An error that callers have to recognise gets a name: `var ErrEmpty = errors.New(…)`. On the way up everyone adds what they were doing with `fmt.Errorf` and `%w`. The original stays inside, and `errors.Is` finds it."""
+Three things are shown here:
+
+- `var ErrEmpty = errors.New(…)`: an error with a name, so that others can recognise it.
+- `fmt.Errorf("driving to %s: %w", city, err)`: on the way up everybody adds what they were doing. `%w` keeps the first error inside, like a letter in an envelope.
+- `errors.Is(err, ErrEmpty)`: looks through all envelopes. A plain `==` sees only the outermost one, so it says `false`."""
 uk = """
-У Go помилка - це звичайне значення. Функція повертає її останньою, а той, хто викликав, питає `if err != nil`.
+У Go помилка - це не вибух, а звичайне значення. Функція повертає її останнім результатом, а той, хто викликав, питає: `if err != nil`.
 
-Помилка, яку мають упізнавати, отримує ім’я: `var ErrEmpty = errors.New(…)`. Дорогою нагору кожен додає, що саме робив, через `fmt.Errorf` і `%w`. Початкова помилка лишається всередині, і `errors.Is` її знаходить."""
+Тут показано три речі:
+
+- `var ErrEmpty = errors.New(…)`: помилка з іменем, щоб інші могли її впізнати.
+- `fmt.Errorf("driving to %s: %w", city, err)`: дорогою нагору кожен додає, що саме він робив. `%w` зберігає першу помилку всередині, як лист у конверті.
+- `errors.Is(err, ErrEmpty)`: зазирає в усі конверти. Просте `==` бачить лише зовнішній, тому каже `false`."""
 ru = """
-В Go ошибка - это обычное значение. Функция возвращает её последней, а тот, кто вызвал, спрашивает `if err != nil`.
+В Go ошибка - это не взрыв, а обычное значение. Функция возвращает её последним результатом, а тот, кто вызвал, спрашивает: `if err != nil`.
 
-Ошибка, которую должны узнавать, получает имя: `var ErrEmpty = errors.New(…)`. По дороге наверх каждый добавляет, что именно он делал, через `fmt.Errorf` и `%w`. Исходная ошибка остаётся внутри, и `errors.Is` её находит."""
+Здесь показаны три вещи:
+
+- `var ErrEmpty = errors.New(…)`: ошибка с именем, чтобы другие могли её узнать.
+- `fmt.Errorf("driving to %s: %w", city, err)`: по дороге наверх каждый добавляет, что именно он делал. `%w` сохраняет первую ошибку внутри, как письмо в конверте.
+- `errors.Is(err, ErrEmpty)`: заглядывает во все конверты. Простое `==` видит только внешний, поэтому говорит `false`."""
 code = '''
 package main
 
@@ -55,17 +67,23 @@ false true
 
 [[lesson.part]]
 en = """
-When an error has to carry data, it is a type of its own with the method `Error() string`. `errors.As` looks for this type in the chain and puts it into your variable. Note the `&`: it needs the address.
+Sometimes a sentence is not enough: the camera should also say **how** fast somebody drove. Then make a type of your own for the error. It needs only one method, `Error() string`.
 
-With `%v` instead of `%w` only the text would be left, and nothing could be found any more."""
+`errors.As(err, &tooFast)` looks for this type in all the envelopes. When it finds it, it puts it into your variable, and you can work with the numbers. Mind the `&`: it needs the address of the variable to fill it.
+
+If you wrap with `%v` instead of `%w`, only the text is left, and nothing can be found any more."""
 uk = """
-Коли помилка має нести дані, це власний тип із методом `Error() string`. `errors.As` шукає цей тип у ланцюжку й кладе його у вашу змінну. Зверніть увагу на `&`: потрібна адреса.
+Іноді самого речення мало: камера має ще й сказати, **як** швидко хтось їхав. Тоді зробіть для помилки власний тип. Йому потрібен лише один метод, `Error() string`.
 
-Із `%v` замість `%w` лишився б тільки текст, і знайти вже нічого не вдалося б."""
+`errors.As(err, &tooFast)` шукає цей тип у всіх конвертах. Знайшовши, кладе у вашу змінну, і ви можете працювати з числами. Зверніть увагу на `&`: щоб заповнити змінну, потрібна її адреса.
+
+Якщо загорнути через `%v` замість `%w`, лишиться тільки текст, і знайти вже нічого не вийде."""
 ru = """
-Когда ошибка должна нести данные, это свой тип с методом `Error() string`. `errors.As` ищет этот тип в цепочке и кладёт его в вашу переменную. Обратите внимание на `&`: нужен адрес.
+Иногда одного предложения мало: камера должна ещё и сказать, **как** быстро кто-то ехал. Тогда сделайте для ошибки свой тип. Ему нужен только один метод, `Error() string`.
 
-С `%v` вместо `%w` остался бы только текст, и найти уже ничего не получилось бы."""
+`errors.As(err, &tooFast)` ищет этот тип во всех конвертах. Найдя, кладёт в вашу переменную, и вы можете работать с числами. Обратите внимание на `&`: чтобы заполнить переменную, нужен её адрес.
+
+Если завернуть через `%v` вместо `%w`, останется только текст, и найти уже ничего не выйдет."""
 code = '''
 package main
 
@@ -101,6 +119,79 @@ prints = '''
 over by 14
 camera 7: 64 km/h where 50 are allowed
 <nil>
+'''
+
+[[lesson.try]]
+en = """
+Write `age(text string) (int, error)`: it reads a number and wraps the error of `Atoi` with the words `reading the age`."""
+uk = """
+Напишіть `age(text string) (int, error)`: вона читає число й загортає помилку `Atoi` словами `reading the age`."""
+ru = """
+Напишите `age(text string) (int, error)`: она читает число и заворачивает ошибку `Atoi` словами `reading the age`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func age(text string) (int, error) {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, fmt.Errorf("reading the age: %w", err)
+	}
+	return n, nil
+}
+
+func main() {
+	fmt.Println(age("41"))
+	_, err := age("old")
+	fmt.Println(err)
+}
+'''
+prints = '''
+41 <nil>
+reading the age: strconv.Atoi: parsing "old": invalid syntax
+'''
+
+[[lesson.try]]
+en = """
+Make an error `ErrClosed` and a function `enter(hour int) error` for a shop that is open from 9 to 18. Recognise the error with `errors.Is`."""
+uk = """
+Зробіть помилку `ErrClosed` і функцію `enter(hour int) error` для крамниці, відчиненої з 9 до 18. Упізнайте помилку через `errors.Is`."""
+ru = """
+Сделайте ошибку `ErrClosed` и функцию `enter(hour int) error` для магазина, открытого с 9 до 18. Узнайте ошибку через `errors.Is`."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrClosed = errors.New("the shop is closed")
+
+func enter(hour int) error {
+	if hour < 9 || hour >= 18 {
+		return ErrClosed
+	}
+	return nil
+}
+
+func main() {
+	for _, hour := range []int{10, 21} {
+		if errors.Is(enter(hour), ErrClosed) {
+			fmt.Println(hour, "come back tomorrow")
+			continue
+		}
+		fmt.Println(hour, "welcome")
+	}
+}
+'''
+prints = '''
+10 welcome
+21 come back tomorrow
 '''
 
 [[lesson]]
@@ -177,17 +268,17 @@ true
 
 [[lesson.part]]
 en = """
-Sometimes several things go wrong at once, for example in a form. Do not stop at the first, collect them: `errors.Join` makes one error out of many and returns `nil` if there was none. `errors.Is` finds each of them in it.
+Somebody fills in a form and makes three mistakes. It would be rude to name only the first. So collect them: `errors.Join` makes one error out of many, and `nil` when there were none. `errors.Is` finds each of them.
 
-A mistake while closing counts too when something was written: only then is the file complete. For that the result gets a name, and the `defer` can still add to it."""
+The second function is about files. When you **write**, closing can go wrong too: the disk is full, and the last piece is missing. That is why the result has a name here, `(err error)`, and the function behind `defer` can still add the error of `Close` to it."""
 uk = """
-Іноді не так іде кілька речей одразу, наприклад у формі. Не зупиняйтеся на першій, збирайте: `errors.Join` робить із багатьох помилок одну і повертає `nil`, якщо не було жодної. `errors.Is` знаходить у ній кожну.
+Хтось заповнює анкету й робить три помилки. Назвати лише першу було б нечемно. Тож збирайте: `errors.Join` робить з багатьох помилок одну, а якщо їх не було, повертає `nil`. `errors.Is` знаходить кожну.
 
-Помилка під час закриття теж важить, якщо щось записували: лише тоді файл повний. Для цього результат отримує ім’я, і `defer` ще може до нього додати."""
+Друга функція про файли. Коли ви **пишете**, закриття теж може не вдатися: диск повний, і останнього шматка бракує. Тому результат тут має ім’я, `(err error)`, і функція після `defer` ще може додати до нього помилку від `Close`."""
 ru = """
-Иногда не так идёт сразу несколько вещей, например в форме. Не останавливайтесь на первой, собирайте: `errors.Join` делает из многих ошибок одну и возвращает `nil`, если не было ни одной. `errors.Is` находит в ней каждую.
+Кто-то заполняет анкету и делает три ошибки. Назвать только первую было бы невежливо. Поэтому собирайте: `errors.Join` делает из многих ошибок одну, а если их не было, возвращает `nil`. `errors.Is` находит каждую.
 
-Ошибка при закрытии тоже важна, если что-то записывали: только тогда файл полный. Для этого результат получает имя, и `defer` ещё может к нему добавить."""
+Вторая функция про файлы. Когда вы **пишете**, закрытие тоже может не удаться: диск полон, и последнего куска не хватает. Поэтому результат здесь имеет имя, `(err error)`, и функция после `defer` ещё может добавить к нему ошибку от `Close`."""
 code = '''
 package main
 
@@ -237,6 +328,77 @@ true
 <nil>
 '''
 
+[[lesson.try]]
+en = """
+Check a password: at least 8 characters, and a digit in it. Report both mistakes at once."""
+uk = """
+Перевірте пароль: щонайменше 8 символів і хоч одна цифра. Повідомте про обидві помилки одразу."""
+ru = """
+Проверьте пароль: не меньше 8 символов и хотя бы одна цифра. Сообщите об обеих ошибках сразу."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+func check(password string) error {
+	var all []error
+	if len(password) < 8 {
+		all = append(all, errors.New("too short"))
+	}
+	if !strings.ContainsAny(password, "0123456789") {
+		all = append(all, errors.New("no digit"))
+	}
+	return errors.Join(all...)
+}
+
+func main() {
+	fmt.Println(check("cat"))
+	fmt.Println(check("longenough1"))
+}
+'''
+prints = '''
+too short
+no digit
+<nil>
+'''
+
+[[lesson.try]]
+en = """
+Read the file `settings.txt`. If it does not exist, that is no error: take the usual value `quiet`."""
+uk = """
+Прочитайте файл `settings.txt`. Якщо його немає, це не помилка: візьміть звичне значення `quiet`."""
+ru = """
+Прочитайте файл `settings.txt`. Если его нет, это не ошибка: возьмите обычное значение `quiet`."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+)
+
+func setting() (string, error) {
+	data, err := os.ReadFile("settings.txt")
+	if errors.Is(err, fs.ErrNotExist) {
+		return "quiet", nil
+	}
+	return string(data), err
+}
+
+func main() {
+	fmt.Println(setting())
+}
+'''
+prints = '''
+quiet <nil>
+'''
+
 [[lesson]]
 id = "go-panics"
 domain = "errors"
@@ -250,17 +412,23 @@ docs = [
 
 [[lesson.part]]
 en = """
-A **panic** stops the program: an index out of range, writing into a `nil` map, a method on a `nil` pointer. On the way out every `defer` is still run.
+An error is something one expects. A **panic** is a mistake in the program itself: you ask for the third element, and there is only one. Go then stops the program and prints where it happened. On the way out all `defer` calls are still carried out.
 
-`recover` inside a deferred function catches it, and the function can return an error instead. The result needs a name for that: `(err error)`."""
+With `recover` one can catch a panic, but only inside a function behind `defer`. Here `third` turns the crash into an ordinary error.
+
+One rarely needs that. A web server does it, so that one bad request does not throw out all the others."""
 uk = """
-**Паніка** зупиняє програму: номер поза межами, запис у мапу `nil`, метод на вказівнику `nil`. Дорогою назовні всі `defer` ще виконуються.
+Помилка - це те, на що чекають. **Паніка** - це хиба в самій програмі: ви просите третій елемент, а є лише один. Тоді Go зупиняє програму й друкує, де це сталося. Дорогою назовні всі `defer` ще виконуються.
 
-`recover` у відкладеній функції ловить її, і функція може натомість повернути помилку. Для цього результат має ім’я: `(err error)`."""
+Паніку можна впіймати через `recover`, але лише у функції після `defer`. Тут `third` перетворює аварію на звичайну помилку.
+
+Таке потрібне рідко. Так робить вебсервер, щоб один поганий запит не поклав усі інші."""
 ru = """
-**Паника** останавливает программу: номер вне границ, запись в отображение `nil`, метод на указателе `nil`. По дороге наружу все `defer` ещё выполняются.
+Ошибка - это то, чего ждут. **Паника** - это промах в самой программе: вы просите третий элемент, а есть только один. Тогда Go останавливает программу и печатает, где это случилось. По дороге наружу все `defer` ещё выполняются.
 
-`recover` в отложенной функции ловит её, и функция может вместо этого вернуть ошибку. Для этого результат имеет имя: `(err error)`."""
+Панику можно поймать через `recover`, но только в функции после `defer`. Здесь `third` превращает аварию в обычную ошибку.
+
+Такое нужно редко. Так делает веб-сервер, чтобы один плохой запрос не уронил все остальные."""
 code = '''
 package main
 
@@ -287,9 +455,12 @@ caught: runtime error: index out of range [2] with length 1
 '''
 
 [[lesson.part]]
-en = "`defer` calls run in reverse order, the last one first. Their arguments are fixed at the line of the `defer`. For what can be expected, a missing file or a wrong input, return an `error`. A panic is for mistakes in the program itself."
-uk = "Виклики `defer` виконуються у зворотному порядку, останній першим. Їхні аргументи фіксуються в рядку самого `defer`. Для очікуваного, відсутнього файлу чи хибного вводу, повертайте `error`. Паніка для помилок у самій програмі."
-ru = "Вызовы `defer` выполняются в обратном порядке, последний первым. Их аргументы фиксируются в строке самого `defer`. Для ожидаемого, отсутствующего файла или неверного ввода, возвращайте `error`. Паника для ошибок в самой программе."
+en = """
+`defer` calls run in reverse order, the last one first. Their arguments are fixed at the line of the `defer`. For what can be expected, a missing file or a wrong input, return an `error`. A panic is for mistakes in the program itself."""
+uk = """
+Виклики `defer` виконуються у зворотному порядку, останній першим. Їхні аргументи фіксуються в рядку самого `defer`. Для очікуваного, відсутнього файлу чи хибного вводу, повертайте `error`. Паніка для помилок у самій програмі."""
+ru = """
+Вызовы `defer` выполняются в обратном порядке, последний первым. Их аргументы фиксируются в строке самого `defer`. Для ожидаемого, отсутствующего файла или неверного ввода, возвращайте `error`. Паника для ошибок в самой программе."""
 code = '''
 package main
 
@@ -309,6 +480,61 @@ deferred at step 2
 deferred at step 1
 '''
 
+[[lesson.try]]
+en = """
+Repair `last(list []int) int` without `recover`: an empty slice must not stop the program."""
+uk = """
+Виправте `last(list []int) int` без `recover`: порожній зріз не має зупиняти програму."""
+ru = """
+Исправьте `last(list []int) int` без `recover`: пустой срез не должен останавливать программу."""
+code = '''
+package main
+
+import "fmt"
+
+func last(list []int) (int, bool) {
+	if len(list) == 0 {
+		return 0, false
+	}
+	return list[len(list)-1], true
+}
+
+func main() {
+	fmt.Println(last([]int{4, 9}))
+	fmt.Println(last(nil))
+}
+'''
+prints = '''
+9 true
+0 false
+'''
+
+[[lesson.try]]
+en = """
+What does this print: a loop from 0 to 2 with `defer fmt.Println(i)` in it? Think first, then try."""
+uk = """
+Що надрукує цикл від 0 до 2, у якому стоїть `defer fmt.Println(i)`? Спершу подумайте, потім спробуйте."""
+ru = """
+Что напечатает цикл от 0 до 2, в котором стоит `defer fmt.Println(i)`? Сначала подумайте, потом попробуйте."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	for i := range 3 {
+		defer fmt.Println(i)
+	}
+	fmt.Println("end")
+}
+'''
+prints = '''
+end
+2
+1
+0
+'''
+
 [[lesson]]
 id = "go-tests"
 domain = "errors"
@@ -322,9 +548,18 @@ docs = [
 ]
 
 [[lesson.part]]
-en = "This is the code to be tested. It lies in a package of its own, without a `main`."
-uk = "Ось код, який перевіряємо. Він лежить у власному пакеті, без `main`."
-ru = "Вот код, который проверяем. Он лежит в своём пакете, без `main`."
+en = """
+A test is a program that checks another program. You write it once, and it checks everything again after every change, in a second.
+
+First the code we want to check. It says whether an exam was passed: 60 points or more. It lies in a package of its own, without `main`."""
+uk = """
+Тест - це програма, яка перевіряє іншу програму. Ви пишете його раз, а він за секунду перевіряє все знову після кожної зміни.
+
+Спершу код, який хочемо перевірити. Він каже, чи складено іспит: 60 балів або більше. Він лежить у власному пакеті, без `main`."""
+ru = """
+Тест - это программа, которая проверяет другую программу. Вы пишете его раз, а он за секунду проверяет всё снова после каждого изменения.
+
+Сначала код, который хотим проверить. Он говорит, сдан ли экзамен: 60 баллов или больше. Он лежит в своём пакете, без `main`."""
 file = "grade.go"
 code = '''
 package grade
@@ -346,17 +581,32 @@ func Of(points int) (string, error) {
 
 [[lesson.part]]
 en = """
-A test lies beside it in a file that ends in `_test.go`. Its function begins with `Test` and takes `t *testing.T`. There is no "assert": compare yourself, and report with `t.Errorf` what came and what was wanted. `t.Fatalf` also stops this test.
+The test lies beside it, in a file whose name ends with `_test.go`. Its function begins with `Test` and gets `t`, with which it reports.
 
-`go test` runs them all, `-v` shows each by name."""
+A test is always built the same way: call the function, compare what came out with what should have come out, and complain if it is not the same.
+
+- `t.Errorf`: complain and go on,
+- `t.Fatalf`: complain and stop this test, because the rest would make no sense.
+
+`go test` finds and runs all tests, `go test -v` shows each by name."""
 uk = """
-Тест лежить поруч у файлі із закінченням `_test.go`. Його функція починається з `Test` і приймає `t *testing.T`. Окремого «assert» немає: порівняйте самі й через `t.Errorf` повідомте, що вийшло і чого чекали. `t.Fatalf` ще й зупиняє цей тест.
+Тест лежить поруч, у файлі, ім’я якого закінчується на `_test.go`. Його функція починається з `Test` і отримує `t`, через яке повідомляє про невдачі.
 
-`go test` запускає всі, `-v` показує кожен за іменем."""
+Тест завжди побудовано однаково: викликати функцію, порівняти те, що вийшло, з тим, що мало вийти, і поскаржитися, якщо це не те саме.
+
+- `t.Errorf`: поскаржитися й іти далі,
+- `t.Fatalf`: поскаржитися й зупинити цей тест, бо решта не мала б сенсу.
+
+`go test` знаходить і запускає всі тести, `go test -v` показує кожен за іменем."""
 ru = """
-Тест лежит рядом в файле с окончанием `_test.go`. Его функция начинается с `Test` и принимает `t *testing.T`. Отдельного «assert» нет: сравните сами и через `t.Errorf` сообщите, что вышло и чего ждали. `t.Fatalf` ещё и останавливает этот тест.
+Тест лежит рядом, в файле, имя которого заканчивается на `_test.go`. Его функция начинается с `Test` и получает `t`, через которое сообщает о неудачах.
 
-`go test` запускает все, `-v` показывает каждый по имени."""
+Тест всегда построен одинаково: вызвать функцию, сравнить то, что вышло, с тем, что должно было выйти, и пожаловаться, если это не одно и то же.
+
+- `t.Errorf`: пожаловаться и идти дальше,
+- `t.Fatalf`: пожаловаться и остановить этот тест, потому что остальное не имело бы смысла.
+
+`go test` находит и запускает все тесты, `go test -v` показывает каждый по имени."""
 file = "grade_test.go"
 code = '''
 package grade
@@ -373,7 +623,9 @@ func TestOf(t *testing.T) {
 	}
 }
 '''
-run = "go test"
+run = '''
+go test
+'''
 prints = '''
 PASS
 ok  	example.com/try	0.2s
@@ -425,7 +677,9 @@ func TestOf(t *testing.T) {
 	}
 }
 '''
-run = "go test -v"
+run = '''
+go test -v
+'''
 prints = '''
 === RUN   TestOf
 === RUN   TestOf/just_failed
@@ -437,6 +691,57 @@ prints = '''
     --- PASS: TestOf/too_few (0.00s)
 PASS
 ok  	example.com/try	0.2s
+'''
+
+[[lesson.try]]
+en = """
+Write a test for the upper border: 100 points are passed, 101 are an error."""
+uk = """
+Напишіть тест для верхньої межі: 100 балів - складено, 101 - помилка."""
+ru = """
+Напишите тест для верхней границы: 100 баллов - сдано, 101 - ошибка."""
+file = "top_test.go"
+code = '''
+package grade
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestTop(t *testing.T) {
+	if got, err := Of(100); got != "passed" || err != nil {
+		t.Errorf("Of(100) = %q, %v", got, err)
+	}
+	if _, err := Of(101); !errors.Is(err, ErrPoints) {
+		t.Errorf("Of(101): error %v, want %v", err, ErrPoints)
+	}
+}
+'''
+run = '''
+go test -run Top -v
+'''
+prints = '''
+=== RUN TestTop
+--- PASS: TestTop …
+PASS
+…
+'''
+
+[[lesson.try]]
+en = """
+How much of the code do the tests go through?"""
+uk = """
+Яку частину коду проходять тести?"""
+ru = """
+Какую часть кода проходят тесты?"""
+run = '''
+go test -cover
+'''
+prints = '''
+PASS
+coverage: 100.0% of statements
+…
 '''
 
 [[lesson]]
@@ -453,29 +758,26 @@ docs = [
 
 [[lesson.part]]
 en = """
-Good tests are quick, do not disturb each other and say clearly what is wrong. The tools for that:
+Tests often need something around them: a file, a folder, a variable. Go has helpers for that, and they all clean up by themselves:
 
-- `t.TempDir()` gives a folder that goes away by itself.
-- `t.Cleanup(…)` tidies up at the end, whatever happened.
-- `t.Helper()` in a function of your own: a failure is then reported at the line that called it.
-- `t.Setenv` sets a variable for this one test.
-- `t.Context()` is a context that ends with the test."""
+- `t.TempDir()`: an empty folder that is gone after the test.
+- `t.Cleanup(…)`: what is to be done at the end, whatever happens.
+- `t.Setenv`: a variable that counts only in this test.
+- `t.Helper()`: write it into your own helping function. A failure is then reported where the function was **called**, and you find it at once."""
 uk = """
-Добрі тести швидкі, не заважають один одному і ясно кажуть, що не так. Інструменти для цього:
+Тестам часто потрібне щось довкола: файл, тека, змінна. Для цього Go має помічників, і всі вони прибирають за собою самі:
 
-- `t.TempDir()` дає теку, що зникає сама.
-- `t.Cleanup(…)` прибирає наприкінці, хоч би що сталося.
-- `t.Helper()` у вашій власній функції: тоді про невдачу кажуть у рядку, який її викликав.
-- `t.Setenv` задає змінну для цього одного тесту.
-- `t.Context()` - це контекст, що закінчується разом із тестом."""
+- `t.TempDir()`: порожня тека, яка зникає після тесту.
+- `t.Cleanup(…)`: що зробити в кінці, хай що станеться.
+- `t.Setenv`: змінна, яка діє лише в цьому тесті.
+- `t.Helper()`: напишіть це у власній допоміжній функції. Тоді про невдачу повідомлять там, де функцію **викликали**, і ви одразу її знайдете."""
 ru = """
-Хорошие тесты быстрые, не мешают друг другу и ясно говорят, что не так. Инструменты для этого:
+Тестам часто нужно что-то вокруг: файл, папка, переменная. Для этого в Go есть помощники, и все они убирают за собой сами:
 
-- `t.TempDir()` даёт папку, которая исчезает сама.
-- `t.Cleanup(…)` убирает в конце, что бы ни случилось.
-- `t.Helper()` в вашей собственной функции: тогда о неудаче говорят в строке, которая её вызвала.
-- `t.Setenv` задаёт переменную для этого одного теста.
-- `t.Context()` - это контекст, который заканчивается вместе с тестом."""
+- `t.TempDir()`: пустая папка, которая исчезает после теста.
+- `t.Cleanup(…)`: что сделать в конце, что бы ни случилось.
+- `t.Setenv`: переменная, которая действует только в этом тесте.
+- `t.Helper()`: напишите это в своей вспомогательной функции. Тогда о неудаче сообщат там, где функцию **вызвали**, и вы сразу её найдёте."""
 file = "note_test.go"
 code = '''
 package note
@@ -502,8 +804,12 @@ func TestNote(t *testing.T) {
 	}
 }
 '''
-run = "[ -f go.mod ] || go mod init example.com/try; go test -run Note . | cut -c1-2"
-prints = "ok"
+run = '''
+[ -f go.mod ] || go mod init example.com/try; go test -run Note . | cut -c1-2
+'''
+prints = '''
+ok
+'''
 
 [[lesson.part]]
 en = """
@@ -555,17 +861,17 @@ FuzzTurn
 
 [[lesson.part]]
 en = """
-Code that waits makes tests slow and shaky. `testing/synctest` gives them a clock of their own: inside the bubble an hour passes in no time as soon as everybody is waiting. So one can test time limits exactly, to the second.
+How do you test something that waits for an hour? Not by waiting an hour. `testing/synctest` gives the test a clock of its own: as soon as everybody inside only waits, the clock jumps forward. The hour is over at once, and still exactly an hour has passed.
 
-`go test -cover` tells how much of the code was run. Use it to find forgotten corners, not as a goal: 100% can still miss every mistake."""
+And how much is tested at all? `go test -cover` says what part of the code was run. Use it to find forgotten corners. But 100% does not mean there are no mistakes: it only means that each line was run once."""
 uk = """
-Код, що чекає, робить тести повільними й хиткими. `testing/synctest` дає їм власний годинник: усередині бульбашки година минає вмить, щойно всі чекають. Так обмеження часу можна перевірити точно, до секунди.
+Як перевірити те, що чекає годину? Не чекаючи години. `testing/synctest` дає тесту власний годинник: щойно всі всередині лише чекають, стрілка стрибає вперед. Година минає миттєво, і все одно минула рівно година.
 
-`go test -cover` каже, скільки коду виконано. Шукайте цим забуті кутки, а не робіть метою: і зі 100% можна проґавити кожну помилку."""
+А скільки взагалі перевірено? `go test -cover` каже, яку частину коду виконано. Шукайте цим забуті кутки. Але 100% не означають, що помилок немає: лише те, що кожен рядок раз виконано."""
 ru = """
-Код, который ждёт, делает тесты медленными и шаткими. `testing/synctest` даёт им собственные часы: внутри пузыря час проходит мгновенно, как только все ждут. Так ограничения времени можно проверить точно, до секунды.
+Как проверить то, что ждёт час? Не дожидаясь часа. `testing/synctest` даёт тесту собственные часы: как только все внутри только ждут, стрелка прыгает вперёд. Час проходит мгновенно, и всё равно прошёл ровно час.
 
-`go test -cover` говорит, сколько кода выполнено. Ищите этим забытые углы, а не делайте целью: и со 100% можно пропустить каждую ошибку."""
+А сколько вообще проверено? `go test -cover` говорит, какая часть кода выполнена. Ищите этим забытые углы. Но 100% не значат, что ошибок нет: только то, что каждая строка раз выполнена."""
 file = "hour_test.go"
 code = '''
 package note
@@ -591,8 +897,47 @@ func TestHour(t *testing.T) {
 	})
 }
 '''
-run = "go test -v -run Hour . | grep -o -- '--- PASS: TestHour'"
-prints = "--- PASS: TestHour"
+run = '''
+go test -v -run Hour . | grep -o -- '--- PASS: TestHour'
+'''
+prints = '''
+--- PASS: TestHour
+'''
+
+[[lesson.try]]
+en = """
+Repair `turn` so that it turns letters round and not bytes, and prove it with a test for `Київ`."""
+uk = """
+Виправте `turn`, щоб вона перевертала літери, а не байти, і доведіть це тестом для `Київ`."""
+ru = """
+Исправьте `turn`, чтобы она переворачивала буквы, а не байты, и докажите это тестом для `Київ`."""
+file = "letters_test.go"
+code = '''
+package note
+
+import (
+	"slices"
+	"testing"
+)
+
+func turnLetters(s string) string {
+	letters := []rune(s)
+	slices.Reverse(letters)
+	return string(letters)
+}
+
+func TestLetters(t *testing.T) {
+	if got := turnLetters("Київ"); got != "вїиК" {
+		t.Errorf("got %q", got)
+	}
+}
+'''
+run = '''
+go test -v -run Letters . | grep -o -- '--- PASS: TestLetters'
+'''
+prints = '''
+--- PASS: TestLetters
+'''
 
 [[lesson]]
 id = "go-logging"
@@ -608,23 +953,38 @@ docs = [
 
 [[lesson.part]]
 en = """
-On a server nobody sits in front of the screen. What happened is told by the log, so it should be readable for machines too. `log/slog` writes a short sentence and beside it pairs of name and value. Later one can ask: all errors of the user 42.
+On a server nobody sits in front of the screen. When something goes wrong at night, only the **log** tells what happened. So it has to be readable for people and for programs that search through it.
 
-- Never put values into the sentence, always beside it.
-- `Debug` for looking for mistakes, `Info` for what normally happens, `Warn` for what is strange, `Error` when somebody has to do something.
-- Never write passwords and tokens into it."""
+`log/slog` writes a short sentence and beside it pairs of name and value: `"user": 42, "sum": 250`. Later you can ask: show all errors of user 42.
+
+- Keep the values out of the sentence, put them beside it.
+- `Debug` for finding mistakes, `Info` for the usual, `Warn` for the strange, `Error` when somebody has to act.
+- `log.With("user", 42)`: everything written with it carries this value.
+- Never write passwords into it.
+
+The long part `ReplaceAttr` only takes the time away, so that the example prints the same every time. In a real program you leave it out."""
 uk = """
-На сервері ніхто не сидить перед екраном. Про те, що сталося, розповідає журнал, тож він має бути читабельним і для машин. `log/slog` пише коротке речення, а поруч пари з імені та значення. Потім можна спитати: усі помилки користувача 42.
+На сервері ніхто не сидить перед екраном. Коли вночі щось ламається, лише **журнал** розповідає, що сталося. Тож він має бути зрозумілим і людям, і програмам, які в ньому шукають.
 
-- Ніколи не вписуйте значень у речення, завжди поруч.
-- `Debug` для пошуку помилок, `Info` для звичайного, `Warn` для дивного, `Error`, коли хтось має щось зробити.
-- Ніколи не пишіть туди паролів і токенів."""
+`log/slog` пише коротке речення, а поруч пари з імені та значення: `"user": 42, "sum": 250`. Потім можна спитати: покажи всі помилки користувача 42.
+
+- Не вписуйте значень у речення, ставте їх поруч.
+- `Debug` для пошуку помилок, `Info` для звичного, `Warn` для дивного, `Error`, коли хтось має діяти.
+- `log.With("user", 42)`: усе, що пишуть через нього, несе це значення.
+- Ніколи не пишіть туди паролів.
+
+Довга частина `ReplaceAttr` лише прибирає час, щоб приклад щоразу друкував те саме. У справжній програмі її немає."""
 ru = """
-На сервере никто не сидит перед экраном. О том, что случилось, рассказывает журнал, поэтому он должен быть читаемым и для машин. `log/slog` пишет короткое предложение, а рядом пары из имени и значения. Потом можно спросить: все ошибки пользователя 42.
+На сервере никто не сидит перед экраном. Когда ночью что-то ломается, только **журнал** рассказывает, что случилось. Поэтому он должен быть понятен и людям, и программам, которые в нём ищут.
 
-- Никогда не вписывайте значения в предложение, всегда рядом.
-- `Debug` для поиска ошибок, `Info` для обычного, `Warn` для странного, `Error`, когда кто-то должен что-то сделать.
-- Никогда не пишите туда пароли и токены."""
+`log/slog` пишет короткое предложение, а рядом пары из имени и значения: `"user": 42, "sum": 250`. Потом можно спросить: покажи все ошибки пользователя 42.
+
+- Не вписывайте значения в предложение, ставьте их рядом.
+- `Debug` для поиска ошибок, `Info` для обычного, `Warn` для странного, `Error`, когда кто-то должен действовать.
+- `log.With("user", 42)`: всё, что пишут через него, несёт это значение.
+- Никогда не пишите туда паролей.
+
+Длинная часть `ReplaceAttr` только убирает время, чтобы пример каждый раз печатал одно и то же. В настоящей программе её нет."""
 code = '''
 package main
 
@@ -655,4 +1015,53 @@ func main() {
 prints = '''
 {"level":"INFO","msg":"order placed","service":"shop","user":42,"sum":250}
 {"level":"ERROR","msg":"payment refused","service":"shop","user":42,"err":"card expired"}
+'''
+
+[[lesson.try]]
+en = """
+Write one message `door opened` with the pair `room` and 12, as plain text instead of JSON."""
+uk = """
+Напишіть одне повідомлення `door opened` з парою `room` і 12, звичайним текстом замість JSON."""
+ru = """
+Напишите одно сообщение `door opened` с парой `room` и 12, обычным текстом вместо JSON."""
+code = '''
+package main
+
+import (
+	"log/slog"
+	"os"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	log.Info("door opened", "room", 12)
+}
+'''
+prints = '''
+time=… level=INFO msg="door opened" room=12
+'''
+
+[[lesson.try]]
+en = """
+Make the `Debug` messages visible."""
+uk = """
+Зробіть видимими повідомлення `Debug`."""
+ru = """
+Сделайте видимыми сообщения `Debug`."""
+code = '''
+package main
+
+import (
+	"log/slog"
+	"os"
+)
+
+func main() {
+	options := &slog.HandlerOptions{Level: slog.LevelDebug}
+	log := slog.New(slog.NewTextHandler(os.Stdout, options))
+	log.Debug("looking for the key")
+}
+'''
+prints = '''
+time=… level=DEBUG msg="looking for the key"
 '''

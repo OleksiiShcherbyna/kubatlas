@@ -256,7 +256,15 @@ fn timeless(said: &str) -> String {
         let w = w.trim();
         (w.len() == 12 || w.len() > 16) && w.bytes().all(|b| b.is_ascii_hexdigit())
     };
-    let kept = words.filter(|w| !time(w) && !id(w));
+    // The end of the line stays, or two lines would become one.
+    let end = |w: &str| if w.ends_with('\n') { "\n" } else { "" }.to_owned();
+    let kept = words.map(|w| {
+        if time(w) || id(w) {
+            end(w)
+        } else {
+            w.to_owned()
+        }
+    });
     kept.collect::<String>().trim().to_owned()
 }
 
@@ -284,15 +292,31 @@ fn fits(wanted: &str, said: &str) -> bool {
         }
         rest.ends_with(last)
     }
-    fn all(wanted: &[String], said: &[String]) -> bool {
-        match (wanted, said) {
-            ([], []) => true,
-            ([w, more @ ..], _) if w == "…" => (0..=said.len()).any(|n| all(more, &said[n..])),
-            ([w, more @ ..], [s, rest @ ..]) => line(w, s) && all(more, rest),
-            _ => false,
+    let (wanted, said) = (lines(wanted), lines(said));
+    let (mut w, mut s) = (0, 0);
+    // Where to go on when the lines after the last `…` turn out to be others.
+    let mut again = None;
+    while s < said.len() {
+        match wanted.get(w) {
+            Some(l) if l == "…" => {
+                w += 1;
+                again = Some((w, s));
+            }
+            Some(l) if line(l, &said[s]) => {
+                w += 1;
+                s += 1;
+            }
+            _ => {
+                let Some((after, from)) = again else {
+                    return false;
+                };
+                w = after;
+                s = from + 1;
+                again = Some((after, s));
+            }
         }
     }
-    all(&lines(wanted), &lines(said))
+    wanted[w..].iter().all(|l| l == "…")
 }
 
 /// Prepares a whole practice exam in one cluster, as the window does, and looks at it before

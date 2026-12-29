@@ -12,17 +12,29 @@ docs = [
 
 [[lesson.part]]
 en = """
-A `struct` puts several values together under one name. The values are its fields, and one gets at them with a dot.
+A room in a hotel has a number, some beds, and perhaps a view of the sea. Three values that belong together. A `struct` puts them under one name.
 
-Give the fields by name. What is left out has its zero value. A name with a capital letter can be seen from other packages, one with a small letter cannot."""
+- `type Room struct { … }`: the plan. Here the **fields** are listed, each with its type.
+- `Room{Number: 12, Beds: 2}`: one real room after that plan. What you leave out gets its zero value: `Sea` is `false`.
+- `room.Sea`: a field is reached with a dot.
+
+A name with a capital letter can be seen from other packages. `%+v` prints the values together with the names of the fields."""
 uk = """
-`struct` збирає кілька значень під одним іменем. Ці значення - це поля, до них звертаються через крапку.
+Кімната в готелі має номер, кілька ліжок і, можливо, вид на море. Три значення, що належать разом. `struct` збирає їх під одним іменем.
 
-Указуйте поля за іменем. Пропущене має нульове значення. Ім’я з великої літери видно з інших пакетів, з малої ні."""
+- `type Room struct { … }`: план. Тут перелічено **поля**, кожне зі своїм типом.
+- `Room{Number: 12, Beds: 2}`: одна справжня кімната за цим планом. Пропущене отримує нульове значення: `Sea` дорівнює `false`.
+- `room.Sea`: до поля звертаються через крапку.
+
+Ім’я з великої літери видно з інших пакетів. `%+v` друкує значення разом з іменами полів."""
 ru = """
-`struct` собирает несколько значений под одним именем. Эти значения - это поля, к ним обращаются через точку.
+У комнаты в гостинице есть номер, несколько кроватей и, возможно, вид на море. Три значения, которые относятся друг к другу. `struct` собирает их под одним именем.
 
-Указывайте поля по имени. Пропущенное имеет нулевое значение. Имя с большой буквы видно из других пакетов, с маленькой нет."""
+- `type Room struct { … }`: план. Здесь перечислены **поля**, каждое со своим типом.
+- `Room{Number: 12, Beds: 2}`: одна настоящая комната по этому плану. Пропущенное получает нулевое значение: `Sea` равно `false`.
+- `room.Sea`: к полю обращаются через точку.
+
+Имя с большой буквы видно из других пакетов. `%+v` печатает значения вместе с именами полей."""
 code = '''
 package main
 
@@ -48,17 +60,32 @@ prints = '''
 
 [[lesson.part]]
 en = """
-A **method** is a function that belongs to a type. Before its name stands who it belongs to: `(a Account)`.
+A **method** is a function that belongs to a type. Before its name stands whom it belongs to: `func (a Account) Rich()`. One calls it with a dot: `account.Rich()`.
 
-With `(a Account)` the method gets a copy, and what it changes is lost. With a star, `(a *Account)`, it gets the address and changes the original. `&` makes such an address, a **pointer**."""
+And what is the star for?
+
+- `(a Account)`: the method gets a **copy**. Good for looking. Whatever it changes is lost.
+- `(a *Account)`: the method gets the **address** and changes the real account. `Deposit` needs that, or else the money would vanish.
+
+`&Account{…}` makes an account and gives its address."""
 uk = """
-**Метод** - це функція, що належить типу. Перед її іменем стоїть, кому вона належить: `(a Account)`.
+**Метод** - це функція, що належить типу. Перед її іменем стоїть, кому вона належить: `func (a Account) Rich()`. Викликають через крапку: `account.Rich()`.
 
-З `(a Account)` метод отримує копію, і його зміни зникають. Із зірочкою, `(a *Account)`, він отримує адресу і змінює оригінал. Таку адресу, **вказівник**, робить `&`."""
+А навіщо зірочка?
+
+- `(a Account)`: метод отримує **копію**. Добре, щоб подивитися. Усе, що він змінить, пропаде.
+- `(a *Account)`: метод отримує **адресу** й змінює справжній рахунок. Для `Deposit` це потрібно, інакше гроші зникли б.
+
+`&Account{…}` створює рахунок і дає його адресу."""
 ru = """
-**Метод** - это функция, которая принадлежит типу. Перед её именем стоит, кому она принадлежит: `(a Account)`.
+**Метод** - это функция, которая принадлежит типу. Перед её именем стоит, кому она принадлежит: `func (a Account) Rich()`. Вызывают через точку: `account.Rich()`.
 
-С `(a Account)` метод получает копию, и его изменения пропадают. Со звёздочкой, `(a *Account)`, он получает адрес и меняет оригинал. Такой адрес, **указатель**, делает `&`."""
+А зачем звёздочка?
+
+- `(a Account)`: метод получает **копию**. Хорошо, чтобы посмотреть. Всё, что он изменит, пропадёт.
+- `(a *Account)`: метод получает **адрес** и меняет настоящий счёт. Для `Deposit` это нужно, иначе деньги исчезли бы.
+
+`&Account{…}` создаёт счёт и даёт его адрес."""
 code = '''
 package main
 
@@ -84,12 +111,17 @@ func main() {
 	fmt.Println(account.Balance, account.Rich())
 }
 '''
-prints = "1100 true"
+prints = '''
+1100 true
+'''
 
 [[lesson.part]]
-en = "One struct can stand inside another without a name of its own. Its fields and methods can then be used as if they belonged to the outer one. Go has no inheritance, things are put together like this."
-uk = "Одна структура може стояти в іншій без власного імені. Тоді її полями й методами користуються так, ніби вони належать зовнішній. Успадкування в Go немає, речі складають саме так."
-ru = "Одна структура может стоять в другой без своего имени. Тогда её полями и методами пользуются так, будто они принадлежат внешней. Наследования в Go нет, вещи складывают именно так."
+en = """
+One struct can stand inside another without a name of its own. Its fields and methods can then be used as if they belonged to the outer one. Go has no inheritance, things are put together like this."""
+uk = """
+Одна структура може стояти в іншій без власного імені. Тоді її полями й методами користуються так, ніби вони належать зовнішній. Успадкування в Go немає, речі складають саме так."""
+ru = """
+Одна структура может стоять в другой без своего имени. Тогда её полями и методами пользуются так, будто они принадлежат внешней. Наследования в Go нет, вещи складывают именно так."""
 code = '''
 package main
 
@@ -115,6 +147,67 @@ Seagull 90
 engine with 90 hp
 '''
 
+[[lesson.try]]
+en = """
+Make a type `Rectangle` with `Width` and `Height` and a method `Area`. What is the area of 3 by 4?"""
+uk = """
+Зробіть тип `Rectangle` з полями `Width` і `Height` та методом `Area`. Яка площа 3 на 4?"""
+ru = """
+Сделайте тип `Rectangle` с полями `Width` и `Height` и методом `Area`. Какая площадь 3 на 4?"""
+code = '''
+package main
+
+import "fmt"
+
+type Rectangle struct{ Width, Height int }
+
+func (r Rectangle) Area() int { return r.Width * r.Height }
+
+func main() {
+	r := Rectangle{Width: 3, Height: 4}
+	fmt.Println(r.Area())
+}
+'''
+prints = '''
+12
+'''
+
+[[lesson.try]]
+en = """
+Give `Account` a method `Withdraw`, which returns an error when there is too little money."""
+uk = """
+Додайте до `Account` метод `Withdraw`, який повертає помилку, коли грошей замало."""
+ru = """
+Добавьте к `Account` метод `Withdraw`, который возвращает ошибку, когда денег мало."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Account struct{ Balance int }
+
+func (a *Account) Withdraw(sum int) error {
+	if sum > a.Balance {
+		return errors.New("not enough money")
+	}
+	a.Balance -= sum
+	return nil
+}
+
+func main() {
+	account := &Account{Balance: 100}
+	fmt.Println(account.Withdraw(70), account.Balance)
+	fmt.Println(account.Withdraw(70), account.Balance)
+}
+'''
+prints = '''
+<nil> 30
+not enough money 30
+'''
+
 [[lesson]]
 id = "go-interfaces"
 domain = "types"
@@ -129,17 +222,23 @@ docs = [
 
 [[lesson.part]]
 en = """
-An `interface` lists methods. Every type that has these methods fits, and nowhere does it have to say so.
+A socket does not ask what is plugged in: a lamp or a kettle. Only the plug has to fit. An `interface` is such a socket: it says which methods something must have, and nothing else.
 
-So one function can work with things that have nothing else in common."""
+`Speaker` demands one method, `Speak() string`. `Dog` has it, `Radio` has it, so both fit. Nowhere do you write "Dog is a Speaker": Go sees it by itself.
+
+So one loop can work with things that have nothing else in common."""
 uk = """
-`interface` перелічує методи. Підходить кожен тип, який має ці методи, і ніде не треба про це писати.
+Розетка не питає, що в неї вмикають: лампу чи чайник. Має лише підійти штекер. `interface` - це така розетка: він каже, які методи щось повинне мати, і більше нічого.
 
-Тож одна функція може працювати з речами, в яких більше нічого спільного."""
+`Speaker` вимагає одного методу, `Speak() string`. `Dog` його має, `Radio` його має, тож обидва підходять. Ніде не треба писати «Dog - це Speaker»: Go бачить це сам.
+
+Тому один цикл може працювати з речами, які більше нічого спільного не мають."""
 ru = """
-`interface` перечисляет методы. Подходит каждый тип, у которого есть эти методы, и нигде не нужно об этом писать.
+Розетка не спрашивает, что в неё включают: лампу или чайник. Должна только подойти вилка. `interface` - это такая розетка: он говорит, какие методы что-то должно иметь, и больше ничего.
 
-Поэтому одна функция может работать с вещами, у которых больше ничего общего."""
+`Speaker` требует одного метода, `Speak() string`. У `Dog` он есть, у `Radio` он есть, значит, подходят оба. Нигде не надо писать «Dog - это Speaker»: Go видит это сам.
+
+Поэтому один цикл может работать с вещами, у которых больше ничего общего нет."""
 code = '''
 package main
 
@@ -169,9 +268,12 @@ the radio plays
 '''
 
 [[lesson.part]]
-en = "The package `fmt` looks for one method by itself: whoever has `String() string` says how it is printed. `Sprintf` works like `Printf`, but returns the text instead of printing it."
-uk = "Пакет `fmt` сам шукає один метод: хто має `String() string`, той вирішує, як його друкувати. `Sprintf` працює як `Printf`, але повертає текст, а не друкує."
-ru = "Пакет `fmt` сам ищет один метод: у кого есть `String() string`, тот решает, как его печатать. `Sprintf` работает как `Printf`, но возвращает текст, а не печатает."
+en = """
+The package `fmt` looks for one method by itself: whoever has `String() string` says how it is printed. `Sprintf` works like `Printf`, but returns the text instead of printing it."""
+uk = """
+Пакет `fmt` сам шукає один метод: хто має `String() string`, той вирішує, як його друкувати. `Sprintf` працює як `Printf`, але повертає текст, а не друкує."""
+ru = """
+Пакет `fmt` сам ищет один метод: у кого есть `String() string`, тот решает, как его печатать. `Sprintf` работает как `Printf`, но возвращает текст, а не печатает."""
 code = '''
 package main
 
@@ -187,12 +289,17 @@ func main() {
 	fmt.Println("the train leaves at", Time{7, 5})
 }
 '''
-prints = "the train leaves at 07:05"
+prints = '''
+the train leaves at 07:05
+'''
 
 [[lesson.part]]
-en = "`any` is the interface without methods, so everything fits in. What is really inside asks a `switch` on the type: `v.(type)`. For a single type there is `text, ok := v.(string)`. Without `ok` a wrong guess stops the program."
-uk = "`any` - це інтерфейс без методів, тож підходить усе. Що насправді всередині, з’ясовує `switch` за типом: `v.(type)`. Для одного типу є `text, ok := v.(string)`. Без `ok` хибна здогадка зупиняє програму."
-ru = "`any` - это интерфейс без методов, поэтому подходит всё. Что на самом деле внутри, выясняет `switch` по типу: `v.(type)`. Для одного типа есть `text, ok := v.(string)`. Без `ok` неверная догадка останавливает программу."
+en = """
+`any` is the interface without methods, so everything fits in. What is really inside asks a `switch` on the type: `v.(type)`. For a single type there is `text, ok := v.(string)`. Without `ok` a wrong guess stops the program."""
+uk = """
+`any` - це інтерфейс без методів, тож підходить усе. Що насправді всередині, з’ясовує `switch` за типом: `v.(type)`. Для одного типу є `text, ok := v.(string)`. Без `ok` хибна здогадка зупиняє програму."""
+ru = """
+`any` - это интерфейс без методов, поэтому подходит всё. Что на самом деле внутри, выясняет `switch` по типу: `v.(type)`. Для одного типа есть `text, ok := v.(string)`. Без `ok` неверная догадка останавливает программу."""
 code = '''
 package main
 
@@ -223,6 +330,74 @@ a text with 3 bytes
 something of type float64
 '''
 
+[[lesson.try]]
+en = """
+Make an interface `Shape` with `Area() float64`, a square and a circle, and add up their areas. Take `math.Pi`."""
+uk = """
+Зробіть інтерфейс `Shape` з `Area() float64`, квадрат і коло, та складіть їхні площі. Візьміть `math.Pi`."""
+ru = """
+Сделайте интерфейс `Shape` с `Area() float64`, квадрат и круг, и сложите их площади. Возьмите `math.Pi`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Shape interface{ Area() float64 }
+
+type Square struct{ Side float64 }
+
+func (s Square) Area() float64 { return s.Side * s.Side }
+
+type Circle struct{ Radius float64 }
+
+func (c Circle) Area() float64 { return math.Pi * c.Radius * c.Radius }
+
+func main() {
+	sum := 0.0
+	for _, s := range []Shape{Square{2}, Circle{1}} {
+		sum += s.Area()
+	}
+	fmt.Printf("%.2f\n", sum)
+}
+'''
+prints = '''
+7.14
+'''
+
+[[lesson.try]]
+en = """
+Write `double(v any) any`: a number is doubled, a text is written twice, everything else stays as it was."""
+uk = """
+Напишіть `double(v any) any`: число подвоюється, текст пишеться двічі, усе інше лишається."""
+ru = """
+Напишите `double(v any) any`: число удваивается, текст пишется дважды, всё остальное остаётся."""
+code = '''
+package main
+
+import "fmt"
+
+func double(v any) any {
+	switch v := v.(type) {
+	case int:
+		return v * 2
+	case string:
+		return v + v
+	default:
+		return v
+	}
+}
+
+func main() {
+	fmt.Println(double(4), double("ha"), double(true))
+}
+'''
+prints = '''
+8 haha true
+'''
+
 [[lesson]]
 id = "go-readers"
 domain = "types"
@@ -236,17 +411,23 @@ docs = [
 
 [[lesson.part]]
 en = """
-Two tiny interfaces hold the whole library together. `io.Reader` is all one can read from, `io.Writer` all one can write to. A file, a request from the net, a text, a packed archive: they all fit.
+A file, an answer from the net, a text in memory: from all of them one can **read**. To a file, a screen, a network connection one can **write**. Go has one tiny interface for each: `io.Reader` and `io.Writer`.
 
-So never ask for a file name when you only want to read. A function with an `io.Reader` works with everything, and in a test a `strings.NewReader` is enough."""
+`count` counts lines. It asks only for something to read from, and does not care what it is. So it works with a text (`strings.NewReader`), with a box in memory (`bytes.Buffer`) and just as well with a file of any size.
+
+A good rule: whoever only wants to read should ask for an `io.Reader`, not for the name of a file."""
 uk = """
-Два крихітні інтерфейси тримають усю бібліотеку разом. `io.Reader` - це все, з чого можна читати, `io.Writer` усе, куди можна писати. Файл, запит із мережі, текст, запакований архів: підходять усі.
+Файл, відповідь із мережі, текст у пам’яті: з усього цього можна **читати**. У файл, на екран, у мережеве з’єднання можна **писати**. Для кожного Go має один крихітний інтерфейс: `io.Reader` та `io.Writer`.
 
-Тож не просіть імені файлу, якщо хочете лише читати. Функція з `io.Reader` працює з усім, а в тесті вистачить `strings.NewReader`."""
+`count` рахує рядки. Їй треба лише те, з чого читати, і байдуже, що це. Тому вона працює з текстом (`strings.NewReader`), зі скринькою в пам’яті (`bytes.Buffer`) і так само з файлом будь-якого розміру.
+
+Добре правило: хто хоче лише читати, хай просить `io.Reader`, а не ім’я файлу."""
 ru = """
-Два крошечных интерфейса держат всю библиотеку вместе. `io.Reader` - это всё, из чего можно читать, `io.Writer` всё, куда можно писать. Файл, запрос из сети, текст, упакованный архив: подходят все.
+Файл, ответ из сети, текст в памяти: из всего этого можно **читать**. В файл, на экран, в сетевое соединение можно **писать**. Для каждого в Go есть один крошечный интерфейс: `io.Reader` и `io.Writer`.
 
-Поэтому не просите имя файла, если хотите только читать. Функция с `io.Reader` работает со всем, а в тесте хватит `strings.NewReader`."""
+`count` считает строки. Ей нужно только то, из чего читать, и всё равно, что это. Поэтому она работает с текстом (`strings.NewReader`), с ящиком в памяти (`bytes.Buffer`) и так же с файлом любого размера.
+
+Хорошее правило: кто хочет только читать, пусть просит `io.Reader`, а не имя файла."""
 code = '''
 package main
 
@@ -282,29 +463,35 @@ prints = '''
 
 [[lesson.part]]
 en = """
-Pipes can be put into each other. Here a text runs through a packer and through a fingerprint at the same time, and nothing lies in memory as a whole. A film of ten gigabytes would go through in the same way.
+Readers and writers can be put together like water pipes. Here a long text flows into two pipes at once: one packs it (gzip), the other makes a fingerprint of it (SHA-256).
 
-- `io.Copy(to, from)` lets it flow,
-- `io.MultiWriter` writes into several at once,
-- `io.LimitReader` stops after so many bytes. Put it in front of everything strangers send.
+- `io.Copy(to, from)` opens the tap,
+- `io.MultiWriter(a, b)` splits the stream into two,
+- `zip.Close()` finishes the package. Forget it, and the end is missing.
 
-A writer that packs has to be closed, or the end is missing."""
+The text never lies in memory as a whole. A film of ten gigabytes would go through the same way.
+
+One more useful thing: `io.LimitReader` closes the tap after so many bytes. Put it before everything that strangers send you."""
 uk = """
-Труби можна вставляти одну в одну. Тут текст одночасно йде через пакувальник і через відбиток, а цілим у пам’яті не лежить ніщо. Фільм на десять гігабайтів пройшов би так само.
+Читачі й писачі з’єднуються, як водопровідні труби. Тут довгий текст тече одразу у дві: одна пакує його (gzip), друга робить відбиток (SHA-256).
 
-- `io.Copy(to, from)` пускає потік,
-- `io.MultiWriter` пише в кілька відразу,
-- `io.LimitReader` зупиняється після стількох байтів. Ставте його перед усім, що надсилають чужі.
+- `io.Copy(to, from)` відкриває кран,
+- `io.MultiWriter(a, b)` ділить потік на два,
+- `zip.Close()` завершує пакунок. Забудете, і бракуватиме кінця.
 
-Writer, що пакує, треба закрити, інакше бракуватиме кінця."""
+Текст ніколи не лежить у пам’яті цілком. Фільм на десять гігабайтів пройшов би так само.
+
+Ще одна корисна річ: `io.LimitReader` закриває кран після стількох-то байтів. Ставте його перед усім, що надсилають чужі."""
 ru = """
-Трубы можно вставлять одну в другую. Здесь текст одновременно идёт через упаковщик и через отпечаток, а целиком в памяти не лежит ничего. Фильм на десять гигабайт прошёл бы так же.
+Читатели и писатели соединяются, как водопроводные трубы. Здесь длинный текст течёт сразу в две: одна упаковывает его (gzip), вторая делает отпечаток (SHA-256).
 
-- `io.Copy(to, from)` пускает поток,
-- `io.MultiWriter` пишет в несколько сразу,
-- `io.LimitReader` останавливается после стольких байт. Ставьте его перед всем, что присылают чужие.
+- `io.Copy(to, from)` открывает кран,
+- `io.MultiWriter(a, b)` делит поток на два,
+- `zip.Close()` завершает упаковку. Забудете, и не будет хватать конца.
 
-Writer, который упаковывает, надо закрыть, иначе не будет хватать конца."""
+Текст никогда не лежит в памяти целиком. Фильм на десять гигабайт прошёл бы так же.
+
+Ещё одна полезная вещь: `io.LimitReader` закрывает кран после стольких-то байтов. Ставьте его перед всем, что присылают чужие."""
 code = '''
 package main
 
@@ -334,6 +521,65 @@ prints = '''
 8152
 '''
 
+[[lesson.try]]
+en = """
+Read only the first 5 bytes of `hello world` and print them on the screen, with `io.Copy`."""
+uk = """
+Прочитайте лише перші 5 байтів `hello world` і виведіть їх на екран через `io.Copy`."""
+ru = """
+Прочитайте только первые 5 байтов `hello world` и выведите их на экран через `io.Copy`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	first := io.LimitReader(strings.NewReader("hello world"), 5)
+	if _, err := io.Copy(os.Stdout, first); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println()
+}
+'''
+prints = '''
+hello
+'''
+
+[[lesson.try]]
+en = """
+Write a `Writer` of your own that only counts how many bytes go through it."""
+uk = """
+Напишіть власний `Writer`, який лише рахує, скільки байтів крізь нього пройшло."""
+ru = """
+Напишите свой `Writer`, который только считает, сколько байтов через него прошло."""
+code = '''
+package main
+
+import "fmt"
+
+type Counter int
+
+func (c *Counter) Write(data []byte) (int, error) {
+	*c += Counter(len(data))
+	return len(data), nil
+}
+
+func main() {
+	var c Counter
+	fmt.Fprint(&c, "hello")
+	fmt.Fprint(&c, " you")
+	fmt.Println(c)
+}
+'''
+prints = '''
+9
+'''
+
 [[lesson]]
 id = "go-generics"
 domain = "types"
@@ -348,17 +594,35 @@ docs = [
 
 [[lesson.part]]
 en = """
-In square brackets stands a placeholder for a type: `[T any]`. Whoever calls the function does not have to name the type, Go sees it.
+You need the largest of some numbers, and tomorrow the last of some words by the alphabet. The same code twice, only with another type? No: put a place for the type into square brackets.
 
-`any` allows everything, but then `T` can only be passed on. With `comparable` it can be compared by `==`, with `cmp.Ordered` also by `<`."""
+`func Largest[T cmp.Ordered](first T, rest ...T) T`: `T` stands for "some type". When you write `Largest(3, 9, 4)`, Go sees by itself that `T` is `int`.
+
+What stands behind `T` says what the type must be able to do:
+
+- `any`: nothing special,
+- `comparable`: compare with `==`,
+- `cmp.Ordered`: compare with `<` and `>` too."""
 uk = """
-У квадратних дужках стоїть місце для типу: `[T any]`. Той, хто викликає функцію, тип не називає, Go бачить його сам.
+Потрібне найбільше з кількох чисел, а завтра останнє з кількох слів за абеткою. Той самий код двічі, лише з іншим типом? Ні: поставте місце для типу у квадратних дужках.
 
-`any` дозволяє все, але тоді `T` можна лише передавати далі. З `comparable` його порівнюють через `==`, з `cmp.Ordered` ще й через `<`."""
+`func Largest[T cmp.Ordered](first T, rest ...T) T`: `T` означає «якийсь тип». Коли ви пишете `Largest(3, 9, 4)`, Go сам бачить, що `T` - це `int`.
+
+Те, що стоїть після `T`, каже, що цей тип повинен уміти:
+
+- `any`: нічого особливого,
+- `comparable`: порівнюватися через `==`,
+- `cmp.Ordered`: порівнюватися ще й через `<` та `>`."""
 ru = """
-В квадратных скобках стоит место для типа: `[T any]`. Тот, кто вызывает функцию, тип не называет, Go видит его сам.
+Нужно наибольшее из нескольких чисел, а завтра последнее из нескольких слов по алфавиту. Тот же код дважды, только с другим типом? Нет: поставьте место для типа в квадратных скобках.
 
-`any` разрешает всё, но тогда `T` можно только передавать дальше. С `comparable` его сравнивают через `==`, с `cmp.Ordered` ещё и через `<`."""
+`func Largest[T cmp.Ordered](first T, rest ...T) T`: `T` значит «какой-то тип». Когда вы пишете `Largest(3, 9, 4)`, Go сам видит, что `T` - это `int`.
+
+То, что стоит после `T`, говорит, что этот тип должен уметь:
+
+- `any`: ничего особенного,
+- `comparable`: сравниваться через `==`,
+- `cmp.Ordered`: сравниваться ещё и через `<` и `>`."""
 code = '''
 package main
 
@@ -388,9 +652,18 @@ pear
 '''
 
 [[lesson.part]]
-en = "Two placeholders and a function as a parameter: `Map` turns every element into something else, whatever it is."
-uk = "Два місця для типів і функція як параметр: `Map` перетворює кожен елемент на щось інше, хоч би що це було."
-ru = "Два места для типов и функция как параметр: `Map` превращает каждый элемент во что-то другое, что бы это ни было."
+en = """
+`Map` takes a list and a function, and does something to every element. What goes in is `A`, what comes out is `B`, and they may differ: from names it can make names in capitals, or numbers.
+
+Read it slowly: `change func(A) B` is a parameter that is itself a function. `make([]B, 0, len(list))` makes an empty slice with room for all of them."""
+uk = """
+`Map` бере список і функцію та щось робить із кожним елементом. Що заходить, це `A`, що виходить, це `B`, і вони можуть бути різними: з імен можна зробити імена великими літерами або числа.
+
+Читайте повільно: `change func(A) B` - це параметр, який сам є функцією. `make([]B, 0, len(list))` робить порожній зріз, у якому є місце для всіх."""
+ru = """
+`Map` берёт список и функцию и что-то делает с каждым элементом. Что заходит, это `A`, что выходит, это `B`, и они могут быть разными: из имён можно сделать имена большими буквами или числа.
+
+Читайте медленно: `change func(A) B` - это параметр, который сам является функцией. `make([]B, 0, len(list))` делает пустой срез, в котором есть место для всех."""
 code = '''
 package main
 
@@ -419,9 +692,12 @@ prints = '''
 '''
 
 [[lesson.part]]
-en = "A type can have a placeholder too. This is a stack for anything. `var zero T` is the zero value of a type one does not know yet."
-uk = "Тип теж може мати місце для типу. Це стопка для чого завгодно. `var zero T` - це нульове значення типу, якого ще не знаємо."
-ru = "У типа тоже может быть место для типа. Это стопка для чего угодно. `var zero T` - это нулевое значение типа, которого мы ещё не знаем."
+en = """
+A type can have a placeholder too. This is a stack for anything. `var zero T` is the zero value of a type one does not know yet."""
+uk = """
+Тип теж може мати місце для типу. Це стопка для чого завгодно. `var zero T` - це нульове значення типу, якого ще не знаємо."""
+ru = """
+У типа тоже может быть место для типа. Это стопка для чего угодно. `var zero T` - это нулевое значение типа, которого мы ещё не знаем."""
 code = '''
 package main
 
@@ -456,6 +732,69 @@ blue true
  false
 '''
 
+[[lesson.try]]
+en = """
+Write `Filter`: it takes a slice of any type and a function, and keeps only what the function says yes to."""
+uk = """
+Напишіть `Filter`: вона бере зріз будь-якого типу й функцію та лишає тільки те, на що функція каже «так»."""
+ru = """
+Напишите `Filter`: она берёт срез любого типа и функцию и оставляет только то, на что функция говорит «да»."""
+code = '''
+package main
+
+import "fmt"
+
+func Filter[T any](list []T, keep func(T) bool) []T {
+	var out []T
+	for _, v := range list {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func main() {
+	even := Filter([]int{1, 2, 3, 4}, func(n int) bool { return n%2 == 0 })
+	fmt.Println(even)
+}
+'''
+prints = '''
+[2 4]
+'''
+
+[[lesson.try]]
+en = """
+Write `Count`, which says how often a value is in a slice. It has to work for numbers and texts."""
+uk = """
+Напишіть `Count`, яка каже, скільки разів значення є у зрізі. Має працювати для чисел і текстів."""
+ru = """
+Напишите `Count`, которая говорит, сколько раз значение есть в срезе. Должна работать для чисел и текстов."""
+code = '''
+package main
+
+import "fmt"
+
+func Count[T comparable](list []T, wanted T) int {
+	n := 0
+	for _, v := range list {
+		if v == wanted {
+			n++
+		}
+	}
+	return n
+}
+
+func main() {
+	fmt.Println(Count([]int{7, 3, 7}, 7))
+	fmt.Println(Count([]string{"tea", "milk"}, "cake"))
+}
+'''
+prints = '''
+2
+0
+'''
+
 [[lesson]]
 id = "go-iterators"
 domain = "types"
@@ -470,17 +809,23 @@ docs = [
 
 [[lesson.part]]
 en = """
-`range` works not only with slices and maps but also with **functions**. An iterator is a function that hands out one value after the other to `yield`. If `yield` returns `false`, the loop outside has been left, and the iterator stops too.
+`range` can go through a slice and a map. It can also go through **your own function**. Such a function is called an iterator.
 
-`iter.Seq[int]` is the type "row of `int`". Nothing is calculated in advance: this row has no end, and only as much is made as the loop wants."""
+How does it work? Your function gets another function, `yield`. Every call `yield(n)` hands one value to the loop outside. The loop does its round, then your function goes on. When the loop is left with `break`, `yield` answers `false`, and then you have to stop.
+
+The nice thing: nothing is worked out in advance. `doubling` has no end at all, but only as much is done as the loop asks for."""
 uk = """
-`range` працює не лише зі зрізами й мапами, а й із **функціями**. Ітератор - це функція, що віддає в `yield` одне значення за одним. Якщо `yield` повертає `false`, цикл зовні вже покинули, і ітератор теж зупиняється.
+`range` може йти зрізом і відображенням. А ще він може йти **вашою власною функцією**. Така функція зветься ітератором.
 
-`iter.Seq[int]` - це тип «ряд `int`». Наперед нічого не обчислюється: цей ряд не має кінця, і робиться лише стільки, скільки хоче цикл."""
+Як це працює? Ваша функція отримує іншу функцію, `yield`. Кожен виклик `yield(n)` віддає одне значення циклу назовні. Цикл робить своє коло, потім ваша функція йде далі. Коли з циклу вийшли через `break`, `yield` відповідає `false`, і тоді треба зупинитися.
+
+Чим це гарно: нічого не обчислюється заздалегідь. `doubling` узагалі не має кінця, але робиться лише стільки, скільки просить цикл."""
 ru = """
-`range` работает не только со срезами и словарями, но и с **функциями**. Итератор - это функция, которая отдаёт в `yield` одно значение за другим. Если `yield` возвращает `false`, цикл снаружи уже покинули, и итератор тоже останавливается.
+`range` может идти по срезу и отображению. А ещё он может идти по **вашей собственной функции**. Такая функция называется итератором.
 
-`iter.Seq[int]` - это тип «ряд `int`». Заранее ничего не вычисляется: у этого ряда нет конца, и делается лишь столько, сколько хочет цикл."""
+Как это работает? Ваша функция получает другую функцию, `yield`. Каждый вызов `yield(n)` отдаёт одно значение циклу снаружи. Цикл делает свой круг, потом ваша функция идёт дальше. Когда из цикла вышли через `break`, `yield` отвечает `false`, и тогда надо остановиться.
+
+Чем это хорошо: ничего не вычисляется заранее. У `doubling` вообще нет конца, но делается лишь столько, сколько просит цикл."""
 code = '''
 package main
 
@@ -509,7 +854,9 @@ func main() {
 	fmt.Println()
 }
 '''
-prints = "1 2 4 8 16"
+prints = '''
+1 2 4 8 16
+'''
 
 [[lesson.part]]
 en = """
@@ -553,7 +900,75 @@ func main() {
 	fmt.Println(slices.Collect(open(slices.Values(bills))))
 }
 '''
-prints = "[250 90]"
+prints = '''
+[250 90]
+'''
+
+[[lesson.try]]
+en = """
+Write an iterator `countdown(from int)` that gives 3, 2, 1."""
+uk = """
+Напишіть ітератор `countdown(from int)`, який дає 3, 2, 1."""
+ru = """
+Напишите итератор `countdown(from int)`, который даёт 3, 2, 1."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"iter"
+)
+
+func countdown(from int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for n := from; n > 0; n-- {
+			if !yield(n) {
+				return
+			}
+		}
+	}
+}
+
+func main() {
+	for n := range countdown(3) {
+		fmt.Println(n)
+	}
+	fmt.Println("go!")
+}
+'''
+prints = '''
+3
+2
+1
+go!
+'''
+
+[[lesson.try]]
+en = """
+Go through the words of `tea,milk,cake` without making a slice of them."""
+uk = """
+Пройдіть словами `tea,milk,cake`, не роблячи з них зрізу."""
+ru = """
+Пройдите по словам `tea,milk,cake`, не делая из них среза."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	for word := range strings.SplitSeq("tea,milk,cake", ",") {
+		fmt.Println(word)
+	}
+}
+'''
+prints = '''
+tea
+milk
+cake
+'''
 
 [[lesson]]
 id = "go-design"
@@ -569,17 +984,38 @@ docs = [
 
 [[lesson.part]]
 en = """
-How do you test code that sends mails, without sending any? You make it depend not on the postman but on **what a postman can do**. The interface stands with the one who needs it and has only the methods that are needed.
+A club sends a letter to everybody who joins. How do you test that without sending real letters?
 
-In the program a real postman is handed over, in the test one that only writes down. This is called dependency injection, and in Go no library is needed for it, a parameter is enough."""
+The trick: the club does not know the post office. It knows only **what it needs from it**, a method `Send`. That is the interface `Sender`.
+
+- In the real program you hand over the real post.
+- In the test you hand over a `notebook`, which only writes down what was sent.
+
+The club notices no difference. This is called **dependency injection**: a long name for a parameter.
+
+A rule for it: the interface stands with the one who **needs** it, and has only the methods that are needed."""
 uk = """
-Як перевірити код, що надсилає листи, не надсилаючи жодного? Нехай він залежить не від листоноші, а від **того, що листоноша вміє**. Інтерфейс стоїть у того, кому він потрібен, і має лише потрібні методи.
+Клуб надсилає листа кожному, хто вступає. Як це перевірити, не надсилаючи справжніх листів?
 
-У програмі передають справжнього листоношу, у тесті такого, що лише записує. Це зветься впровадженням залежностей, і в Go для нього не треба бібліотеки, досить параметра."""
+Прийом такий: клуб не знає пошти. Він знає лише, **що йому від неї треба**: метод `Send`. Це інтерфейс `Sender`.
+
+- У справжній програмі передають справжню пошту.
+- У тесті передають `notebook`, який лише записує, що було надіслано.
+
+Клуб різниці не помічає. Це зветься **впровадженням залежностей**: довга назва для параметра.
+
+Правило до цього: інтерфейс стоїть у того, кому він **потрібен**, і має лише потрібні методи."""
 ru = """
-Как проверить код, который отправляет письма, не отправляя ни одного? Пусть он зависит не от почтальона, а от **того, что почтальон умеет**. Интерфейс стоит у того, кому он нужен, и имеет только нужные методы.
+Клуб отправляет письмо каждому, кто вступает. Как это проверить, не отправляя настоящих писем?
 
-В программе передают настоящего почтальона, в тесте такого, который только записывает. Это называется внедрением зависимостей, и в Go для него не нужна библиотека, хватит параметра."""
+Приём такой: клуб не знает почты. Он знает только, **что ему от неё нужно**: метод `Send`. Это интерфейс `Sender`.
+
+- В настоящей программе передают настоящую почту.
+- В тесте передают `notebook`, который только записывает, что было отправлено.
+
+Клуб разницы не замечает. Это называется **внедрением зависимостей**: длинное название для параметра.
+
+Правило к этому: интерфейс стоит у того, кому он **нужен**, и имеет только нужные методы."""
 code = '''
 package main
 
@@ -616,21 +1052,41 @@ func main() {
 	fmt.Println(book.lines)
 }
 '''
-prints = "[to ann@example.com: welcome, Ann]"
+prints = '''
+[to ann@example.com: welcome, Ann]
+'''
 
 [[lesson.part]]
 en = """
-Things that belong around every action, such as a log, a time limit or a second attempt, go into a **wrapper**: a type that has the same method, does its bit and passes the call on. Wrappers can be stacked, and nobody inside notices.
+The line is sometimes busy, so one should try again. Where does that code belong? Not into the post and not into the club. Put a **wrapper** around the post.
 
-Three proverbs worth remembering: "accept interfaces, return structs", "the bigger the interface, the weaker the abstraction", and "a little copying is better than a little dependency". Do not write an interface before there are two that fit."""
+`Stubborn` has a method `Send` itself, so it is a `Sender` too. Inside it calls the real one, up to three times. The club gets `Stubborn` and knows nothing about it. In the same way one adds a log or a time limit, one wrapper around the other.
+
+Three sayings of Go programmers:
+
+- Take interfaces, return structs.
+- The bigger the interface, the less it is worth.
+- Do not write an interface before there are two things that fit it."""
 uk = """
-Те, що потрібне довкола кожної дії, скажімо журнал, обмеження часу чи друга спроба, кладуть в **обгортку**: тип, який має той самий метод, робить своє і передає виклик далі. Обгортки можна складати одну на одну, і всередині ніхто цього не помічає.
+Лінія часом зайнята, тож треба спробувати ще раз. Куди покласти цей код? Не в пошту й не в клуб. Поставте довкола пошти **обгортку**.
 
-Три прислів’я, які варто запам’ятати: «приймай інтерфейси, повертай структури», «що більший інтерфейс, то слабша абстракція» і «трохи копіювання краще за трохи залежності». Не пишіть інтерфейсу, доки немає двох, хто підходить."""
+`Stubborn` сам має метод `Send`, отже, теж є `Sender`. Усередині він викликає справжнього, до трьох разів. Клуб отримує `Stubborn` і нічого про це не знає. Так само додають журнал чи обмеження часу, одну обгортку довкола іншої.
+
+Три приказки програмістів на Go:
+
+- Приймай інтерфейси, повертай структури.
+- Що більший інтерфейс, то менше він вартий.
+- Не пиши інтерфейс, доки немає двох речей, які йому підходять."""
 ru = """
-То, что нужно вокруг каждого действия, скажем журнал, ограничение времени или вторая попытка, кладут в **обёртку**: тип, у которого есть тот же метод, который делает своё и передаёт вызов дальше. Обёртки можно складывать одну на другую, и внутри никто этого не замечает.
+Линия иногда занята, поэтому надо попробовать ещё раз. Куда положить этот код? Не в почту и не в клуб. Поставьте вокруг почты **обёртку**.
 
-Три пословицы, которые стоит запомнить: «принимай интерфейсы, возвращай структуры», «чем больше интерфейс, тем слабее абстракция» и «немного копирования лучше, чем немного зависимости». Не пишите интерфейс, пока нет двух, кто подходит."""
+У `Stubborn` самого есть метод `Send`, значит, он тоже `Sender`. Внутри он вызывает настоящего, до трёх раз. Клуб получает `Stubborn` и ничего об этом не знает. Так же добавляют журнал или ограничение времени, одну обёртку вокруг другой.
+
+Три поговорки программистов на Go:
+
+- Принимай интерфейсы, возвращай структуры.
+- Чем больше интерфейс, тем меньше он стоит.
+- Не пиши интерфейс, пока нет двух вещей, которые ему подходят."""
 code = '''
 package main
 
@@ -676,4 +1132,76 @@ prints = '''
 attempt 1
 attempt 2
 delivered <nil>
+'''
+
+[[lesson.try]]
+en = """
+Write a wrapper `Loud` around `Sender`: it makes capitals of every text and hands it on."""
+uk = """
+Напишіть обгортку `Loud` довкола `Sender`: вона робить кожен текст великими літерами й передає далі."""
+ru = """
+Напишите обёртку `Loud` вокруг `Sender`: она делает каждый текст большими буквами и передаёт дальше."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Sender interface{ Send(text string) error }
+
+type Screen struct{}
+
+func (Screen) Send(text string) error {
+	_, err := fmt.Println(text)
+	return err
+}
+
+type Loud struct{ Sender }
+
+func (l Loud) Send(text string) error {
+	return l.Sender.Send(strings.ToUpper(text))
+}
+
+func main() {
+	post := Loud{Screen{}}
+	if err := post.Send("dinner is ready"); err != nil {
+		fmt.Println(err)
+	}
+}
+'''
+prints = '''
+DINNER IS READY
+'''
+
+[[lesson.try]]
+en = """
+The function `greeting()` calls `time.Now()` inside, so its result cannot be tested. Hand the clock over as a function."""
+uk = """
+Функція `greeting()` усередині викликає `time.Now()`, тож її результат не перевірити. Передайте годинник як функцію."""
+ru = """
+Функция `greeting()` внутри вызывает `time.Now()`, поэтому её результат не проверить. Передайте часы как функцию."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func greeting(now func() time.Time) string {
+	if now().Hour() < 12 {
+		return "good morning"
+	}
+	return "good day"
+}
+
+func main() {
+	morning := func() time.Time { return time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC) }
+	fmt.Println(greeting(morning))
+}
+'''
+prints = '''
+good morning
 '''

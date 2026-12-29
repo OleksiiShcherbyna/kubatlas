@@ -835,29 +835,32 @@ docs = [
 
 [[lesson.part]]
 en = """
-Do not guess, ask in this order. Each question takes seconds:
+Something does not work. Do not guess and do not change ten things at once. Go like a doctor, from question to question, always in the same order:
 
-1. `docker ps -a`: does it run, has it ended, does it start over and over?
-2. `docker logs --tail 50 NAME`: what does the program say itself? In most cases the answer is here.
-3. `docker inspect NAME`: exit code, `OOMKilled`, variables, mounts, networks.
-4. `docker run --rm -it --entrypoint sh IMAGE`: look around in the image, without the program.
-5. `docker events`: what is Docker doing at the moment?"""
+1. **Is it alive?** `docker ps -a`. Look at `STATUS`. `Up` means it runs. `Exited (1)` means it ended with an error. `Restarting` means it falls over again and again.
+2. **What does it say itself?** `docker logs --tail 50 NAME`. In nine cases of ten the answer stands here, usually in the last lines.
+3. **How was it started?** `docker inspect NAME` shows everything: the variables, the volumes, the networks, and whether it ran out of memory (`OOMKilled`).
+4. **What does it look like inside?** `docker exec -it NAME sh`. If it does not even start: `docker run --rm -it --entrypoint sh IMAGE`, then you get a terminal in place of the program.
+
+Let us do it once. We start a container that is ill. `docker ps -a` says `Exited (1)`. So it did start, but gave up. Why? `docker logs` says it: it looks for the file `/config.txt`, and there is none. Now you know what to do: bring the file in with `-v` or with `COPY`."""
 uk = """
-Не вгадуйте, питайте в такому порядку. Кожне запитання забирає секунди:
+Щось не працює. Не вгадуйте й не змінюйте десять речей одразу. Ідіть, як лікар, від запитання до запитання, завжди в тому самому порядку:
 
-1. `docker ps -a`: чи працює, чи завершився, чи запускається знову й знову?
-2. `docker logs --tail 50 NAME`: що каже сама програма? Здебільшого відповідь тут.
-3. `docker inspect NAME`: код завершення, `OOMKilled`, змінні, підключення, мережі.
-4. `docker run --rm -it --entrypoint sh IMAGE`: роззирнутися в образі, без програми.
-5. `docker events`: що Docker робить саме зараз?"""
+1. **Чи він живий?** `docker ps -a`. Дивіться на `STATUS`. `Up` означає, що працює. `Exited (1)` - завершився з помилкою. `Restarting` - падає знову й знову.
+2. **Що він каже сам?** `docker logs --tail 50 NAME`. У дев’яти випадках із десяти відповідь тут, зазвичай в останніх рядках.
+3. **Як його запустили?** `docker inspect NAME` показує все: змінні, томи, мережі й те, чи не забракло пам’яті (`OOMKilled`).
+4. **Як він виглядає всередині?** `docker exec -it NAME sh`. Якщо він навіть не стартує: `docker run --rm -it --entrypoint sh IMAGE`, тоді замість програми ви отримаєте термінал.
+
+Зробімо це разом. Запускаємо хворий контейнер. `docker ps -a` каже `Exited (1)`. Отже, він стартував, але здався. Чому? Каже `docker logs`: він шукає файл `/config.txt`, а такого немає. Тепер ясно, що робити: принести файл через `-v` або `COPY`."""
 ru = """
-Не гадайте, спрашивайте в таком порядке. Каждый вопрос занимает секунды:
+Что-то не работает. Не гадайте и не меняйте десять вещей сразу. Идите, как врач, от вопроса к вопросу, всегда в одном и том же порядке:
 
-1. `docker ps -a`: работает, завершился или запускается снова и снова?
-2. `docker logs --tail 50 NAME`: что говорит сама программа? Чаще всего ответ здесь.
-3. `docker inspect NAME`: код выхода, `OOMKilled`, переменные, подключения, сети.
-4. `docker run --rm -it --entrypoint sh IMAGE`: осмотреться в образе, без программы.
-5. `docker events`: что Docker делает прямо сейчас?"""
+1. **Жив ли он?** `docker ps -a`. Смотрите на `STATUS`. `Up` значит, что работает. `Exited (1)` - завершился с ошибкой. `Restarting` - падает снова и снова.
+2. **Что он говорит сам?** `docker logs --tail 50 NAME`. В девяти случаях из десяти ответ здесь, обычно в последних строках.
+3. **Как его запустили?** `docker inspect NAME` показывает всё: переменные, тома, сети и то, не кончилась ли память (`OOMKilled`).
+4. **Как он выглядит внутри?** `docker exec -it NAME sh`. Если он даже не стартует: `docker run --rm -it --entrypoint sh IMAGE`, тогда вместо программы вы получите терминал.
+
+Сделаем это вместе. Запускаем больной контейнер. `docker ps -a` говорит `Exited (1)`. Значит, он стартовал, но сдался. Почему? Говорит `docker logs`: он ищет файл `/config.txt`, а такого нет. Теперь ясно, что делать: принести файл через `-v` или `COPY`."""
 run = '''
 docker run -d --name sick busybox:1.37 cat /config.txt
 sleep 1
@@ -875,35 +878,35 @@ sick
 
 [[lesson.part]]
 en = """
-What the usual messages mean:
+Docker complains in English, and the sentences are always the same ones. Here is what they mean and what helps:
 
-- `port is already allocated`: somebody else has this port. `docker ps` or `ss -ltnp` tells who.
-- `name is already in use`: an old container has the name. `docker rm` it.
-- `exec format error`: the image is for another processor, or the script lacks its first line `#!/bin/sh`.
-- `no such file or directory` at the start, though the file is there: line ends from Windows, or a library is missing in a tiny image.
-- `no space left on device`: `docker system df`, then tidy up.
-- `pull access denied`: a mistake in the name, or you are not signed in.
-- It ends at once with code `0`: the program had nothing to do. The first process has to stay in the foreground."""
+- `port is already allocated`. The door is taken: another container already uses this port. Find it with `docker ps`, or take another number: `-p 8081:80`.
+- `The container name "/web" is already in use`. An old container still has this name. `docker rm -f web`, and it is free.
+- `pull access denied` or `manifest unknown`. There is no such image. Nearly always a slip in the name or the version. If the image is private: `docker login`.
+- `exec format error`. The image was made for another processor, for example on a Mac for ARM, and the server has Intel. Build with `--platform linux/amd64`.
+- `no such file or directory` at the start, although the script is there. It was saved on Windows and has other line endings. In the editor set `LF` instead of `CRLF`.
+- `no space left on device`. The disk is full. Look with `docker system df`, clean up with `docker system prune`.
+- It ends at once with code `0` and says nothing. That is no error: the program had nothing to do. A container lives only as long as its program."""
 uk = """
-Що означають звичні повідомлення:
+Docker скаржиться англійською, і речення завжди ті самі. Ось що вони означають і що допомагає:
 
-- `port is already allocated`: цей порт має хтось інший. Хто, скаже `docker ps` або `ss -ltnp`.
-- `name is already in use`: ім’я має старий контейнер. Приберіть його через `docker rm`.
-- `exec format error`: образ для іншого процесора, або скрипту бракує першого рядка `#!/bin/sh`.
-- `no such file or directory` на старті, хоч файл є: кінці рядків із Windows або в крихітному образі бракує бібліотеки.
-- `no space left on device`: `docker system df`, потім прибирання.
-- `pull access denied`: помилка в імені, або ви не ввійшли.
-- Одразу закінчується з кодом `0`: програмі не було що робити. Перший процес має лишатися на передньому плані."""
+- `port is already allocated`. Двері зайняті: цим портом уже користується інший контейнер. Знайдіть його через `docker ps` або візьміть інше число: `-p 8081:80`.
+- `The container name "/web" is already in use`. Це ім’я досі має старий контейнер. `docker rm -f web`, і воно вільне.
+- `pull access denied` або `manifest unknown`. Такого образу немає. Майже завжди це описка в імені чи версії. Якщо образ приватний: `docker login`.
+- `exec format error`. Образ зроблено для іншого процесора, наприклад на Mac для ARM, а сервер має Intel. Збирайте з `--platform linux/amd64`.
+- `no such file or directory` на старті, хоча скрипт є. Його зберегли у Windows, і в нього інші кінці рядків. В редакторі поставте `LF` замість `CRLF`.
+- `no space left on device`. Диск повний. Подивіться через `docker system df`, приберіть через `docker system prune`.
+- Одразу закінчується з кодом `0` і мовчить. Це не помилка: програмі не було чого робити. Контейнер живе лише стільки, скільки його програма."""
 ru = """
-Что значат обычные сообщения:
+Docker жалуется по-английски, и предложения всегда одни и те же. Вот что они значат и что помогает:
 
-- `port is already allocated`: этот порт занят кем-то другим. Кем, скажет `docker ps` или `ss -ltnp`.
-- `name is already in use`: имя у старого контейнера. Уберите его через `docker rm`.
-- `exec format error`: образ для другого процессора, или скрипту не хватает первой строки `#!/bin/sh`.
-- `no such file or directory` на старте, хотя файл есть: концы строк из Windows или в крошечном образе не хватает библиотеки.
-- `no space left on device`: `docker system df`, потом уборка.
-- `pull access denied`: ошибка в имени, или вы не вошли.
-- Сразу заканчивается с кодом `0`: программе нечего было делать. Первый процесс должен оставаться на переднем плане."""
+- `port is already allocated`. Дверь занята: этим портом уже пользуется другой контейнер. Найдите его через `docker ps` или возьмите другое число: `-p 8081:80`.
+- `The container name "/web" is already in use`. Это имя всё ещё у старого контейнера. `docker rm -f web`, и оно свободно.
+- `pull access denied` или `manifest unknown`. Такого образа нет. Почти всегда это описка в имени или версии. Если образ приватный: `docker login`.
+- `exec format error`. Образ сделан для другого процессора, например на Mac для ARM, а у сервера Intel. Собирайте с `--platform linux/amd64`.
+- `no such file or directory` на старте, хотя скрипт есть. Его сохранили в Windows, и у него другие концы строк. В редакторе поставьте `LF` вместо `CRLF`.
+- `no space left on device`. Диск полон. Посмотрите через `docker system df`, уберите через `docker system prune`.
+- Сразу заканчивается с кодом `0` и молчит. Это не ошибка: программе нечего было делать. Контейнер живёт лишь столько, сколько его программа."""
 
 [[lesson.try]]
 en = """

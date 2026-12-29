@@ -334,35 +334,35 @@ docs = [
 
 [[lesson.part]]
 en = """
-"It does not answer" has only a handful of causes. Ask from the inside out, then you find it in a minute:
+The page does not open. The way from the browser to the program has several doors, and one of them is shut. We start **inside**, at the program, and go outwards door by door:
 
-1. Does the program run at all? `docker ps -a`, `docker logs`.
-2. Does it listen, and on which address? `netstat -tln` inside. `127.0.0.1` means: only for itself. It has to be `0.0.0.0` or `:::`.
-3. Do the neighbours find it by name? Both have to be in the same network of your own.
-4. Is the port published, and the right way round? `docker port NAME`; it is `-p outside:inside`.
-5. Does the firewall of the machine or of the cloud let it through?
+1. **Is the program running?** `docker ps`.
+2. **Does it listen, and to whom?** Inside: `netstat -tln`. This is the most common trap. `127.0.0.1:80` means: "I talk only to myself", and nobody outside is heard. It has to be `0.0.0.0:80`: "I talk to everybody".
+3. **Do the containers know each other?** Both have to be in the same network that you made yourself. Then names work.
+4. **Is the door to the outside open?** `docker port NAME` shows it. Remember: `-p outside:inside`.
+5. **Does the firewall let it through?** That one belongs to the machine or the cloud.
 
-Here step 2 is the culprit."""
+Now an example. The server `shy` runs, the network is right, but the answer is `Connection refused`. Look at the output of `netstat`: `127.0.0.1:80`. It is door 2: the server listens only to itself. The cure: start it so that it listens on `0.0.0.0`."""
 uk = """
-«Не відповідає» має лише кілька причин. Питайте зсередини назовні, тоді знайдете за хвилину:
+Сторінка не відкривається. На шляху від браузера до програми кілька дверей, і одні з них зачинені. Починаємо **зсередини**, від програми, і йдемо назовні двері за дверима:
 
-1. Чи програма взагалі працює? `docker ps -a`, `docker logs`.
-2. Чи вона слухає і на якій адресі? `netstat -tln` усередині. `127.0.0.1` означає: лише для себе. Має бути `0.0.0.0` або `:::`.
-3. Чи сусіди знаходять її за іменем? Обидва мають бути в одній вашій власній мережі.
-4. Чи порт опубліковано і чи правильним боком? `docker port NAME`; пишуть `-p outside:inside`.
-5. Чи пропускає брандмауер машини або хмари?
+1. **Чи працює програма?** `docker ps`.
+2. **Чи слухає вона і кого?** Усередині: `netstat -tln`. Це найпоширеніша пастка. `127.0.0.1:80` означає: «я говорю лише сама з собою», і нікого ззовні не чути. Має бути `0.0.0.0:80`: «я говорю з усіма».
+3. **Чи знають контейнери одне одного?** Обидва мають бути в одній мережі, яку створили ви самі. Тоді працюють імена.
+4. **Чи відчинені двері назовні?** Це показує `docker port NAME`. Пам’ятайте: `-p зовні:усередині`.
+5. **Чи пропускає брандмауер?** Він належить машині або хмарі.
 
-Тут винен крок 2."""
+Тепер приклад. Сервер `shy` працює, мережа правильна, але відповідь `Connection refused`. Погляньте на вивід `netstat`: `127.0.0.1:80`. Це двері 2: сервер слухає лише себе. Ліки: запустити його так, щоб слухав на `0.0.0.0`."""
 ru = """
-У «не отвечает» всего несколько причин. Спрашивайте изнутри наружу, тогда найдёте за минуту:
+Страница не открывается. На пути от браузера до программы несколько дверей, и одна из них закрыта. Начинаем **изнутри**, от программы, и идём наружу дверь за дверью:
 
-1. Работает ли программа вообще? `docker ps -a`, `docker logs`.
-2. Слушает ли она и на каком адресе? `netstat -tln` внутри. `127.0.0.1` значит: только для себя. Должно быть `0.0.0.0` или `:::`.
-3. Находят ли её соседи по имени? Оба должны быть в одной вашей собственной сети.
-4. Опубликован ли порт и той ли стороной? `docker port NAME`; пишут `-p outside:inside`.
-5. Пропускает ли брандмауэр машины или облака?
+1. **Работает ли программа?** `docker ps`.
+2. **Слушает ли она и кого?** Внутри: `netstat -tln`. Это самая частая ловушка. `127.0.0.1:80` значит: «я говорю только сама с собой», и никого снаружи не слышно. Должно быть `0.0.0.0:80`: «я говорю со всеми».
+3. **Знают ли контейнеры друг друга?** Оба должны быть в одной сети, которую создали вы сами. Тогда работают имена.
+4. **Открыта ли дверь наружу?** Это показывает `docker port NAME`. Помните: `-p снаружи:внутри`.
+5. **Пропускает ли брандмауэр?** Он принадлежит машине или облаку.
 
-Здесь виноват шаг 2."""
+Теперь пример. Сервер `shy` работает, сеть правильная, но ответ `Connection refused`. Посмотрите на вывод `netstat`: `127.0.0.1:80`. Это дверь 2: сервер слушает только себя. Лекарство: запустить его так, чтобы слушал на `0.0.0.0`."""
 run = '''
 docker network create quay
 docker run -d --name shy --network quay busybox:1.37 httpd -f -p 127.0.0.1:80
@@ -385,26 +385,26 @@ quay
 
 [[lesson.part]]
 en = """
-The message itself says a lot:
+The message itself already tells you which door is shut:
 
-- `bad address` or `could not resolve host`: the name is not known. Wrong network or a typing mistake.
-- `Connection refused`: the machine is found, but nobody listens on this port.
-- `timed out`: something swallows the parcels, a firewall or a wrong address.
-- `Empty reply` or `connection reset`: the port leads into the container, but there nobody is at it."""
+- `bad address` or `could not resolve host`: "I do not know this name". The two are not in the same network, or the name is misspelt. That is door 3.
+- `Connection refused`: "I found the house, but nobody opens". The program does not run, or listens on another port or only to itself. Doors 1 and 2.
+- `timed out`: "I knock and hear nothing at all". Something swallows the packets, usually a firewall. Door 5.
+- `Empty reply` or `connection reset`: "the door opened and was slammed at once". The port leads into the container, but the wrong number stands on the right side of `-p`. Door 4."""
 uk = """
-Саме повідомлення каже багато:
+Саме повідомлення вже каже, які двері зачинені:
 
-- `bad address` або `could not resolve host`: ім’я невідоме. Не та мережа або помилка в написанні.
-- `Connection refused`: машину знайдено, але на цьому порту ніхто не слухає.
-- `timed out`: щось ковтає пакунки, брандмауер або хибна адреса.
-- `Empty reply` або `connection reset`: порт веде в контейнер, але там за ним нікого."""
+- `bad address` або `could not resolve host`: «я не знаю такого імені». Ці двоє не в одній мережі, або в імені описка. Це двері 3.
+- `Connection refused`: «дім знайшов, але ніхто не відчиняє». Програма не працює або слухає інший порт чи лише себе. Двері 1 і 2.
+- `timed out`: «стукаю й зовсім нічого не чую». Щось ковтає пакети, зазвичай брандмауер. Двері 5.
+- `Empty reply` або `connection reset`: «двері відчинилися й одразу грюкнули». Порт веде в контейнер, але праворуч у `-p` стоїть не те число. Двері 4."""
 ru = """
-Само сообщение говорит о многом:
+Само сообщение уже говорит, какая дверь закрыта:
 
-- `bad address` или `could not resolve host`: имя неизвестно. Не та сеть или ошибка в написании.
-- `Connection refused`: машина найдена, но на этом порту никто не слушает.
-- `timed out`: что-то глотает пакеты, брандмауэр или неверный адрес.
-- `Empty reply` или `connection reset`: порт ведёт в контейнер, но там за ним никого."""
+- `bad address` или `could not resolve host`: «я не знаю такого имени». Эти двое не в одной сети, или в имени описка. Это дверь 3.
+- `Connection refused`: «дом нашёл, но никто не открывает». Программа не работает или слушает другой порт либо только себя. Двери 1 и 2.
+- `timed out`: «стучу и совсем ничего не слышу». Что-то глотает пакеты, обычно брандмауэр. Дверь 5.
+- `Empty reply` или `connection reset`: «дверь открылась и сразу захлопнулась». Порт ведёт в контейнер, но справа в `-p` стоит не то число. Дверь 4."""
 
 [[lesson.try]]
 en = """

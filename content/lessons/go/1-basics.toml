@@ -15,29 +15,29 @@ docs = [
 
 [[lesson.part]]
 en = """
-Go was made at Google for programs that run on servers: many requests at once, large teams, quick builds. Docker, Kubernetes and Terraform are written in it. Three things set it apart:
+Go was made at Google for programs that work on servers. Docker, Kubernetes and Terraform are written in it. People like it for three things:
 
-- **It is small.** 25 keywords. After a few weeks you can read any Go code in the world.
-- **It is one file.** The finished program needs no Go, no libraries and no virtual machine on the server.
-- **Doing many things at once is built in.** Put `go` in front of a call, and it runs beside the rest.
+- **It is small.** Only 25 words to learn. After a few weeks you can read any program in Go.
+- **The result is one file.** Copy it to a server and it runs. Nothing else has to be installed there.
+- **It does many things at once.** One word, `go`, and a function works beside the others.
 
-What you pay for it: a little more to write, above all with errors. Nothing happens behind your back in Go, and that is on purpose."""
+The price: you write a little more, above all about mistakes. But nothing happens behind your back."""
 uk = """
-Go створили в Google для програм, що працюють на серверах: багато запитів одночасно, великі команди, швидка збірка. На ньому написано Docker, Kubernetes і Terraform. Його вирізняють три речі:
+Go створили в Google для програм, що працюють на серверах. Ним написано Docker, Kubernetes і Terraform. Його люблять за три речі:
 
-- **Він малий.** 25 ключових слів. За кілька тижнів ви прочитаєте будь-який код на Go.
-- **Це один файл.** Готовій програмі на сервері не потрібні ні Go, ні бібліотеки, ні віртуальна машина.
-- **Багато справ одночасно вбудовано.** Поставте `go` перед викликом, і він працює поруч із рештою.
+- **Він малий.** Лише 25 слів, які треба вивчити. За кілька тижнів ви прочитаєте будь-яку програму на Go.
+- **Результат - один файл.** Скопіюйте його на сервер, і він працює. Нічого більше там встановлювати не треба.
+- **Він робить багато справ одночасно.** Одне слово `go`, і функція працює поруч з іншими.
 
-Чим ви платите: писати трохи більше, насамперед із помилками. У Go нічого не відбувається за вашою спиною, і це навмисно."""
+Ціна: писати доводиться трохи більше, насамперед про помилки. Зате нічого не відбувається за вашою спиною."""
 ru = """
-Go создали в Google для программ, которые работают на серверах: много запросов сразу, большие команды, быстрая сборка. На нём написаны Docker, Kubernetes и Terraform. Его отличают три вещи:
+Go создали в Google для программ, которые работают на серверах. На нём написаны Docker, Kubernetes и Terraform. Его любят за три вещи:
 
-- **Он маленький.** 25 ключевых слов. Через несколько недель вы прочтёте любой код на Go.
-- **Это один файл.** Готовой программе на сервере не нужны ни Go, ни библиотеки, ни виртуальная машина.
-- **Много дел одновременно встроено.** Поставьте `go` перед вызовом, и он работает рядом с остальным.
+- **Он маленький.** Всего 25 слов, которые надо выучить. Через несколько недель вы прочтёте любую программу на Go.
+- **Результат - один файл.** Скопируйте его на сервер, и он работает. Ничего больше там устанавливать не нужно.
+- **Он делает много дел одновременно.** Одно слово `go`, и функция работает рядом с другими.
 
-Чем вы платите: писать чуть больше, прежде всего с ошибками. В Go ничего не происходит у вас за спиной, и это нарочно."""
+Цена: писать приходится чуть больше, прежде всего про ошибки. Зато ничего не происходит у вас за спиной."""
 
 [[lesson.part]]
 en = """
@@ -70,8 +70,12 @@ ru = """
 - `go test ./...` выполняет все тесты,
 - `gofmt -w .` приводит код в порядок,
 - `go doc strings.Fields` объясняет функцию прямо в терминале."""
-run = "go doc strings.Fields | grep '^func'"
-prints = "func Fields(s string) []string"
+run = '''
+go doc strings.Fields | grep '^func'
+'''
+prints = '''
+func Fields(s string) []string
+'''
 
 [[lesson.part]]
 en = """
@@ -96,8 +100,50 @@ func main() {
 	fmt.Println("good morning")
 }
 '''
-run = "go build . 2>&1 | tail -1"
-prints = "./main.go:6:2: declared and not used: cups"
+run = '''
+go build . 2>&1 | tail -1
+'''
+prints = '''
+./main.go:6:2: declared and not used: cups
+'''
+
+[[lesson.try]]
+en = """
+Repair the program from the last part: print how many cups there are."""
+uk = """
+Виправте програму з останньої частини: надрукуйте, скільки є чашок."""
+ru = """
+Исправьте программу из последней части: напечатайте, сколько есть чашек."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	cups := 3
+	fmt.Println("good morning, cups:", cups)
+}
+'''
+prints = '''
+good morning, cups: 3
+'''
+
+[[lesson.try]]
+en = """
+Ask the terminal what `strings.ToUpper` does, without opening a browser."""
+uk = """
+Запитайте в терміналі, що робить `strings.ToUpper`, не відкриваючи браузер."""
+ru = """
+Спросите в терминале, что делает `strings.ToUpper`, не открывая браузер."""
+run = '''
+go doc strings.ToUpper
+'''
+prints = '''
+package strings // import "strings"
+…
+func ToUpper(s string) string
+…
+'''
 
 [[lesson]]
 id = "go-first-program"
@@ -112,9 +158,12 @@ docs = [
 ]
 
 [[lesson.part]]
-en = "Go code lives in a **module**: a folder with a file `go.mod`. It is made once, by `go mod init` and a name. Then write the code into a file that ends in `.go`. In the terminal the editor `nano` does it: `Ctrl+O` and Enter save, `Ctrl+X` leaves."
-uk = "Код на Go живе в **модулі**: це тека з файлом `go.mod`. Його створюють один раз командою `go mod init` з іменем. Далі пишіть код у файл ііз закінченням `.go`. У терміналі для цього є редактор `nano`: `Ctrl+O` та Enter зберігають, `Ctrl+X` виходить."
-ru = "Код на Go живёт в **модуле**: это папка с файлом `go.mod`. Его создают один раз командой `go mod init` с именем. Дальше пишите код в файл с окончанием `.go`. В терминале для этого есть редактор `nano`: `Ctrl+O` и Enter сохраняют, `Ctrl+X` выходит."
+en = """
+Go code lives in a **module**: a folder with a file `go.mod`. It is made once, by `go mod init` and a name. Then write the code into a file that ends in `.go`. In the terminal the editor `nano` does it: `Ctrl+O` and Enter save, `Ctrl+X` leaves."""
+uk = """
+Код на Go живе в **модулі**: це тека з файлом `go.mod`. Його створюють один раз командою `go mod init` з іменем. Далі пишіть код у файл ііз закінченням `.go`. У терміналі для цього є редактор `nano`: `Ctrl+O` та Enter зберігають, `Ctrl+X` виходить."""
+ru = """
+Код на Go живёт в **модуле**: это папка с файлом `go.mod`. Его создают один раз командой `go mod init` с именем. Дальше пишите код в файл с окончанием `.go`. В терминале для этого есть редактор `nano`: `Ctrl+O` и Enter сохраняют, `Ctrl+X` выходит."""
 run = '''
 mkdir -p ~/coffee && cd ~/coffee
 go mod init example.com/coffee
@@ -155,7 +204,9 @@ func main() {
 	fmt.Println("The coffee is ready.")
 }
 '''
-prints = "The coffee is ready."
+prints = '''
+The coffee is ready.
+'''
 
 [[lesson.part]]
 en = """
@@ -183,16 +234,21 @@ func main() {
 	fmt.Printf("a cup of %s, please\n", os.Args[1])
 }
 '''
-run = "go run . espresso"
+run = '''
+go run . espresso
+'''
 prints = '''
 words: 1
 a cup of espresso, please
 '''
 
 [[lesson.part]]
-en = "`go run` keeps nothing. `go build` leaves a finished file, and `-o` gives it a name. It starts without Go."
-uk = "`go run` нічого не лишає. `go build` дає готовий файл, а `-o` називає його. Він запускається без Go."
-ru = "`go run` ничего не оставляет. `go build` даёт готовый файл, а `-o` называет его. Он запускается без Go."
+en = """
+`go run` keeps nothing. `go build` leaves a finished file, and `-o` gives it a name. It starts without Go."""
+uk = """
+`go run` нічого не лишає. `go build` дає готовий файл, а `-o` називає його. Він запускається без Go."""
+ru = """
+`go run` ничего не оставляет. `go build` даёт готовый файл, а `-o` называет его. Он запускается без Go."""
 run = '''
 go build -o coffee .
 ./coffee latte
@@ -200,6 +256,54 @@ go build -o coffee .
 prints = '''
 words: 1
 a cup of latte, please
+'''
+
+[[lesson.try]]
+en = """
+Write a program that prints your name on the first line and your city on the second."""
+uk = """
+Напишіть програму, яка друкує в першому рядку ваше ім’я, а в другому місто."""
+ru = """
+Напишите программу, которая печатает в первой строке ваше имя, а во второй город."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Olena")
+	fmt.Println("Odesa")
+}
+'''
+prints = '''
+Olena
+Odesa
+'''
+
+[[lesson.try]]
+en = """
+Make the program take a name and a drink: `go run . Ada tea` prints `Ada would like tea`."""
+uk = """
+Нехай програма бере ім’я та напій: `go run . Ada tea` друкує `Ada would like tea`."""
+ru = """
+Пусть программа берёт имя и напиток: `go run . Ada tea` печатает `Ada would like tea`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Printf("%s would like %s\n", os.Args[1], os.Args[2])
+}
+'''
+run = '''
+go run . Ada tea
+'''
+prints = '''
+Ada would like tea
 '''
 
 [[lesson]]
@@ -222,7 +326,9 @@ en = """
 - `int` is a whole number, `float64` one with a fraction.
 - `bool` is `true` or `false`.
 
-A variable that nobody uses is an error, and the program is not built."""
+A variable that nobody uses is an error, and the program is not built.
+
+In short: with `:=` a name appears for the first time, with `=` it gets a new value. `guests++` is the short way to say `guests = guests + 1`."""
 uk = """
 `:=` створює нову змінну, і Go сам бачить тип за значенням. Далі `=` дає їй інше значення того самого типу.
 
@@ -230,7 +336,9 @@ uk = """
 - `int` - це ціле число, `float64` число з дробом.
 - `bool` - це `true` або `false`.
 
-Змінна, якою ніхто не користується, це помилка, і програма не збереться."""
+Змінна, якою ніхто не користується, це помилка, і програма не збереться.
+
+Коротко: через `:=` ім’я з’являється вперше, через `=` отримує нове значення. `guests++` - це коротке `guests = guests + 1`."""
 ru = """
 `:=` создаёт новую переменную, и Go сам видит тип по значению. Дальше `=` даёт ей другое значение того же типа.
 
@@ -238,7 +346,9 @@ ru = """
 - `int` - это целое число, `float64` число с дробью.
 - `bool` - это `true` или `false`.
 
-Переменная, которой никто не пользуется, это ошибка, и программа не соберётся."""
+Переменная, которой никто не пользуется, это ошибка, и программа не соберётся.
+
+Коротко: через `:=` имя появляется впервые, через `=` получает новое значение. `guests++` - это короткое `guests = guests + 1`."""
 code = '''
 package main
 
@@ -255,7 +365,9 @@ func main() {
 	fmt.Println(city, guests, price, open)
 }
 '''
-prints = "Lviv 5 12.5 true"
+prints = '''
+Lviv 5 12.5 true
+'''
 
 [[lesson.part]]
 en = """
@@ -292,9 +404,33 @@ prints = '''
 '''
 
 [[lesson.part]]
-en = "What a user types is always a text. `strconv.Atoi` makes a number of it and also says whether that worked. `%v` prints any value, `%q` a text in quotes, `%.2f` a number with two places, `%T` the type."
-uk = "Те, що вводить користувач, завжди текст. `strconv.Atoi` робить із нього число й заразом каже, чи вийшло. `%v` друкує будь-яке значення, `%q` текст у лапках, `%.2f` число з двома знаками, `%T` тип."
-ru = "То, что вводит пользователь, всегда текст. `strconv.Atoi` делает из него число и заодно говорит, получилось ли. `%v` печатает любое значение, `%q` текст в кавычках, `%.2f` число с двумя знаками, `%T` тип."
+en = """
+What a user types is always text, even if it looks like a number. `strconv.Atoi("42")` makes the number 42 out of it. It gives back **two** things: the number and an error. `nil` in place of the error means that all went well.
+
+`Printf` prints by a pattern. Each sign with `%` is a place for one value:
+
+- `%v`: any value,
+- `%q`: text in quotes,
+- `%.2f`: a number with two digits after the point,
+- `%T`: the type of the value."""
+uk = """
+Те, що вводить користувач, - завжди текст, навіть якщо схоже на число. `strconv.Atoi("42")` робить із нього число 42. Функція повертає **дві** речі: число й помилку. `nil` на місці помилки означає, що все вийшло.
+
+`Printf` друкує за зразком. Кожен знак із `%` - це місце для одного значення:
+
+- `%v`: будь-яке значення,
+- `%q`: текст у лапках,
+- `%.2f`: число з двома знаками після коми,
+- `%T`: тип значення."""
+ru = """
+То, что вводит пользователь, - всегда текст, даже если похоже на число. `strconv.Atoi("42")` делает из него число 42. Функция возвращает **две** вещи: число и ошибку. `nil` на месте ошибки значит, что всё получилось.
+
+`Printf` печатает по образцу. Каждый знак с `%` - это место для одного значения:
+
+- `%v`: любое значение,
+- `%q`: текст в кавычках,
+- `%.2f`: число с двумя знаками после запятой,
+- `%T`: тип значения."""
 code = '''
 package main
 
@@ -313,6 +449,49 @@ func main() {
 prints = '''
 43 <nil>
 42 "tea" 3.14 int
+'''
+
+[[lesson.try]]
+en = """
+A ticket costs 180, there are 4 people. Print the sum as `4 tickets: 720`."""
+uk = """
+Квиток коштує 180, людей четверо. Надрукуйте суму так: `4 tickets: 720`."""
+ru = """
+Билет стоит 180, людей четверо. Напечатайте сумму так: `4 tickets: 720`."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	price := 180
+	people := 4
+	fmt.Printf("%d tickets: %d\n", people, price*people)
+}
+'''
+prints = '''
+4 tickets: 720
+'''
+
+[[lesson.try]]
+en = """
+Work out how many degrees Fahrenheit 21.5 degrees Celsius are: times 1.8, plus 32. Print one digit after the point."""
+uk = """
+Порахуйте, скільки буде 21.5 градуса Цельсія за Фаренгейтом: помножити на 1.8 і додати 32. Один знак після коми."""
+ru = """
+Посчитайте, сколько будет 21.5 градуса Цельсия по Фаренгейту: умножить на 1.8 и прибавить 32. Один знак после запятой."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	celsius := 21.5
+	fmt.Printf("%.1f\n", celsius*1.8+32)
+}
+'''
+prints = '''
+70.7
 '''
 
 [[lesson]]
@@ -374,21 +553,27 @@ Go has one word for every loop: `for`.
 - `for i := range 3` counts 0, 1, 2.
 - `for i := 1; i <= 10; i *= 2` has a start, a condition and a step.
 - `for n > 0` runs as long as the condition is true.
-- `for { }` never ends by itself. `break` leaves a loop, `continue` goes on to the next round."""
+- `for { }` never ends by itself. `break` leaves a loop, `continue` goes on to the next round.
+
+The third loop is worth reading slowly. `n%2` is the rest after dividing by 2, so `n%2 == 1` means "odd". Odd numbers are skipped with `continue`, and after 6 `break` ends it all."""
 uk = """
 У Go одне слово для всіх циклів: `for`.
 
 - `for i := range 3` рахує 0, 1, 2.
 - `for i := 1; i <= 10; i *= 2` має початок, умову й крок.
 - `for n > 0` працює, поки умова правдива.
-- `for { }` сам не закінчується. `break` виходить із циклу, `continue` переходить до наступного кола."""
+- `for { }` сам не закінчується. `break` виходить із циклу, `continue` переходить до наступного кола.
+
+Третій цикл прочитайте повільно. `n%2` - це остача від ділення на 2, тож `n%2 == 1` означає «непарне». Непарні числа пропускає `continue`, а після 6 усе закінчує `break`."""
 ru = """
 В Go одно слово для всех циклов: `for`.
 
 - `for i := range 3` считает 0, 1, 2.
 - `for i := 1; i <= 10; i *= 2` имеет начало, условие и шаг.
 - `for n > 0` работает, пока условие верно.
-- `for { }` сам не заканчивается. `break` выходит из цикла, `continue` переходит к следующему кругу."""
+- `for { }` сам не заканчивается. `break` выходит из цикла, `continue` переходит к следующему кругу.
+
+Третий цикл прочитайте медленно. `n%2` - это остаток от деления на 2, поэтому `n%2 == 1` значит «нечётное». Нечётные числа пропускает `continue`, а после 6 всё заканчивает `break`."""
 code = '''
 package main
 
@@ -415,12 +600,17 @@ func main() {
 	fmt.Println()
 }
 '''
-prints = "0 1 2 1 2 4 8 even:2 even:4 even:6 "
+prints = '''
+0 1 2 1 2 4 8 even:2 even:4 even:6 
+'''
 
 [[lesson.part]]
-en = "`switch` replaces a long chain of `if`. Only the first case that fits is done, and no `break` is needed. Without a value after `switch` every `case` is a condition."
-uk = "`switch` замінює довгий ланцюжок `if`. Виконується лише перший відповідний випадок, і `break` не потрібен. Якщо після `switch` немає значення, кожен `case` - це умова."
-ru = "`switch` заменяет длинную цепочку `if`. Выполняется только первый подходящий случай, и `break` не нужен. Если после `switch` нет значения, каждый `case` - это условие."
+en = """
+`switch` replaces a long chain of `if`. Only the first case that fits is done, and no `break` is needed. Without a value after `switch` every `case` is a condition."""
+uk = """
+`switch` замінює довгий ланцюжок `if`. Виконується лише перший відповідний випадок, і `break` не потрібен. Якщо після `switch` немає значення, кожен `case` - це умова."""
+ru = """
+`switch` заменяет длинную цепочку `if`. Выполняется только первый подходящий случай, и `break` не нужен. Если после `switch` нет значения, каждый `case` - это условие."""
 code = '''
 package main
 
@@ -451,6 +641,62 @@ closed
 half
 '''
 
+[[lesson.try]]
+en = """
+Add up all numbers from 1 to 100."""
+uk = """
+Складіть усі числа від 1 до 100."""
+ru = """
+Сложите все числа от 1 до 100."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	sum := 0
+	for i := 1; i <= 100; i++ {
+		sum += i
+	}
+	fmt.Println(sum)
+}
+'''
+prints = '''
+5050
+'''
+
+[[lesson.try]]
+en = """
+The famous one: count from 1 to 15, but print `Fizz` for numbers that divide by 3, `Buzz` for 5 and `FizzBuzz` for both."""
+uk = """
+Славетна задача: рахуйте від 1 до 15, але для чисел, що діляться на 3, друкуйте `Fizz`, на 5 - `Buzz`, на обидва - `FizzBuzz`."""
+ru = """
+Знаменитая задача: считайте от 1 до 15, но для чисел, которые делятся на 3, печатайте `Fizz`, на 5 - `Buzz`, на оба - `FizzBuzz`."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	for i := 1; i <= 15; i++ {
+		switch {
+		case i%15 == 0:
+			fmt.Print("FizzBuzz ")
+		case i%3 == 0:
+			fmt.Print("Fizz ")
+		case i%5 == 0:
+			fmt.Print("Buzz ")
+		default:
+			fmt.Print(i, " ")
+		}
+	}
+	fmt.Println()
+}
+'''
+prints = '''
+1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz
+'''
+
 [[lesson]]
 id = "go-functions"
 domain = "basics"
@@ -465,17 +711,35 @@ docs = [
 
 [[lesson.part]]
 en = """
-A function has a name, parameters with their types, and behind the brackets the type of its result. The type stands **after** the name: `km int`. `return` gives the result back.
+A function is a small machine: something goes in, something comes out. Read the first line like this:
 
-It can give back several values. The last one is then often an `error`, and the caller looks at it first: `nil` means that nothing went wrong."""
+`func double(n int) int`: the function is called `double`, takes a whole number `n` and gives back a whole number. The type stands **after** the name.
+
+`return` hands over the result and ends the function.
+
+A function can give back several values at once. `divide` returns the result **and** an error. Whoever calls it looks at the error first: `nil` means that all is well. You will see `if err != nil` on every page of Go code.
+
+`_` means: there is a value here, but I do not need it."""
 uk = """
-Функція має ім’я, параметри з типами, а за дужками тип результату. Тип стоїть **після** імені: `km int`. `return` повертає результат.
+Функція - це малий пристрій: щось заходить, щось виходить. Перший рядок читайте так:
 
-Вона може повернути кілька значень. Останнє тоді часто `error`, і той, хто викликав, дивиться на нього першим: `nil` означає, що все гаразд."""
+`func double(n int) int`: функція зветься `double`, бере ціле число `n` і повертає ціле число. Тип стоїть **після** імені.
+
+`return` віддає результат і закінчує функцію.
+
+Функція може повернути одразу кілька значень. `divide` повертає результат **і** помилку. Той, хто викликав, спершу дивиться на помилку: `nil` означає, що все гаразд. `if err != nil` ви побачите на кожній сторінці коду на Go.
+
+`_` означає: тут є значення, але воно мені не потрібне."""
 ru = """
-У функции есть имя, параметры с типами, а за скобками тип результата. Тип стоит **после** имени: `km int`. `return` возвращает результат.
+Функция - это маленькое устройство: что-то заходит, что-то выходит. Первую строку читайте так:
 
-Она может вернуть несколько значений. Последнее тогда часто `error`, и тот, кто вызвал, смотрит на него первым: `nil` означает, что всё в порядке."""
+`func double(n int) int`: функция называется `double`, берёт целое число `n` и возвращает целое число. Тип стоит **после** имени.
+
+`return` отдаёт результат и заканчивает функцию.
+
+Функция может вернуть сразу несколько значений. `divide` возвращает результат **и** ошибку. Тот, кто вызвал, сначала смотрит на ошибку: `nil` значит, что всё в порядке. `if err != nil` вы увидите на каждой странице кода на Go.
+
+`_` значит: здесь есть значение, но оно мне не нужно."""
 code = '''
 package main
 
@@ -509,9 +773,12 @@ error: nothing to divide by
 '''
 
 [[lesson.part]]
-en = "Three dots take any number of values: inside, `numbers` is a slice. A slice that is there already is handed over with the dots behind it. The `_` stands for a value one does not need."
-uk = "Три крапки приймають скільки завгодно значень: усередині `numbers` - це зріз. Готовий зріз передають із крапками після нього. `_` стоїть замість значення, яке не потрібне."
-ru = "Три точки принимают сколько угодно значений: внутри `numbers` - это срез. Готовый срез передают с точками после него. `_` стоит вместо значения, которое не нужно."
+en = """
+Three dots take any number of values: inside, `numbers` is a slice. A slice that is there already is handed over with the dots behind it. The `_` stands for a value one does not need."""
+uk = """
+Три крапки приймають скільки завгодно значень: усередині `numbers` - це зріз. Готовий зріз передають із крапками після нього. `_` стоїть замість значення, яке не потрібне."""
+ru = """
+Три точки принимают сколько угодно значений: внутри `numbers` - это срез. Готовый срез передают с точками после него. `_` стоит вместо значения, которое не нужно."""
 code = '''
 package main
 
@@ -538,17 +805,17 @@ prints = '''
 
 [[lesson.part]]
 en = """
-A function is a value too: it can lie in a variable and be handed to another function. One without a name that uses variables from around it keeps them, that is a **closure**.
+A function can remember things. `counter` makes a variable `n` and gives back a new function that uses it. Each call of `next()` adds one to the **same** `n`. A function that remembers the variables around it is called a **closure**.
 
-`defer` puts a call off until the function ends. That is how things are closed and tidied up, whatever happens in between."""
+`defer` means: do this at the very end, whatever happens in between. It is used to close files and connections. That is why `lights off` is printed last, although it stands first."""
 uk = """
-Функція - це теж значення: її можна покласти у змінну й передати іншій функції. Безіменна функція, яка користується змінними довкола, зберігає їх, це **замикання**.
+Функція може щось пам’ятати. `counter` створює змінну `n` і повертає нову функцію, яка нею користується. Кожен виклик `next()` додає одиницю до **тієї самої** `n`. Функція, яка пам’ятає змінні довкола, зветься **замиканням**.
 
-`defer` відкладає виклик до кінця функції. Так закривають і прибирають, хоч би що сталося посередині."""
+`defer` означає: зроби це в самому кінці, хай що станеться посередині. Так закривають файли та з’єднання. Тому `lights off` друкується останнім, хоча стоїть першим."""
 ru = """
-Функция - это тоже значение: её можно положить в переменную и передать другой функции. Безымянная функция, которая пользуется переменными вокруг, сохраняет их, это **замыкание**.
+Функция может что-то помнить. `counter` создаёт переменную `n` и возвращает новую функцию, которая ей пользуется. Каждый вызов `next()` прибавляет единицу к **той же** `n`. Функция, которая помнит переменные вокруг, называется **замыканием**.
 
-`defer` откладывает вызов до конца функции. Так закрывают и прибирают, что бы ни случилось посередине."""
+`defer` значит: сделай это в самом конце, что бы ни случилось посередине. Так закрывают файлы и соединения. Поэтому `lights off` печатается последним, хотя стоит первым."""
 code = '''
 package main
 
@@ -576,6 +843,71 @@ guest number 3
 lights off
 '''
 
+[[lesson.try]]
+en = """
+Write `bigger(a, b int) int`, which gives back the bigger of two numbers."""
+uk = """
+Напишіть `bigger(a, b int) int`, яка повертає більше з двох чисел."""
+ru = """
+Напишите `bigger(a, b int) int`, которая возвращает большее из двух чисел."""
+code = '''
+package main
+
+import "fmt"
+
+func bigger(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func main() {
+	fmt.Println(bigger(3, 8), bigger(5, 1))
+}
+'''
+prints = '''
+8 5
+'''
+
+[[lesson.try]]
+en = """
+Write `half(n int) (int, error)`: an even number is halved, an odd one is an error."""
+uk = """
+Напишіть `half(n int) (int, error)`: парне число ділиться навпіл, непарне - це помилка."""
+ru = """
+Напишите `half(n int) (int, error)`: чётное число делится пополам, нечётное - это ошибка."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func half(n int) (int, error) {
+	if n%2 != 0 {
+		return 0, errors.New("this number is odd")
+	}
+	return n / 2, nil
+}
+
+func main() {
+	for _, n := range []int{10, 7} {
+		result, err := half(n)
+		if err != nil {
+			fmt.Println("error:", err)
+			continue
+		}
+		fmt.Println(result)
+	}
+}
+'''
+prints = '''
+5
+error: this number is odd
+'''
+
 [[lesson]]
 id = "go-consts"
 domain = "basics"
@@ -590,17 +922,23 @@ docs = [
 
 [[lesson.part]]
 en = """
-A type of your own keeps apart what must not be mixed. `Celsius` and `Meter` are both numbers, but nobody can add them by mistake any more, the compiler refuses.
+20 degrees and 20 metres are both the number 20, but adding them up makes no sense. Give each its own type, and Go will not let you.
 
-`type Celsius float64` makes a new type out of an old one. To convert, write it like a function: `Celsius(20)`. A type of your own can also have methods."""
+- `type Celsius float64`: a new type, made of a number with a fraction.
+- `Celsius(20)`: the number 20 as degrees.
+- `func (c Celsius) Fahrenheit() float64`: a function that belongs to the type. It is called a **method**, and one calls it with a dot: `room.Fahrenheit()`. Inside, `c` is the value before the dot."""
 uk = """
-Власний тип розділяє те, що не можна змішувати. `Celsius` і `Meter` - обидва числа, але помилково додати їх уже не вийде, компілятор відмовить.
+20 градусів і 20 метрів - це те саме число 20, але додавати їх безглуздо. Дайте кожному власний тип, і Go вам не дозволить.
 
-`type Celsius float64` робить новий тип зі старого. Перетворюють його, як функцією: `Celsius(20)`. Власний тип може мати й методи."""
+- `type Celsius float64`: новий тип, зроблений із дробового числа.
+- `Celsius(20)`: число 20 як градуси.
+- `func (c Celsius) Fahrenheit() float64`: функція, що належить типу. Вона зветься **методом**, і її викликають через крапку: `room.Fahrenheit()`. Усередині `c` - це значення перед крапкою."""
 ru = """
-Собственный тип разделяет то, что нельзя смешивать. `Celsius` и `Meter` - оба числа, но по ошибке сложить их уже не выйдет, компилятор откажет.
+20 градусов и 20 метров - это то же число 20, но складывать их бессмысленно. Дайте каждому свой тип, и Go вам не позволит.
 
-`type Celsius float64` делает новый тип из старого. Преобразуют его, как функцией: `Celsius(20)`. У собственного типа могут быть и методы."""
+- `type Celsius float64`: новый тип, сделанный из дробного числа.
+- `Celsius(20)`: число 20 как градусы.
+- `func (c Celsius) Fahrenheit() float64`: функция, которая принадлежит типу. Она называется **методом**, и её вызывают через точку: `room.Fahrenheit()`. Внутри `c` - это значение перед точкой."""
 code = '''
 package main
 
@@ -615,21 +953,29 @@ func main() {
 	fmt.Printf("%.0f°C is %.0f°F\n", room, room.Fahrenheit())
 }
 '''
-prints = "20°C is 68°F"
+prints = '''
+20°C is 68°F
+'''
 
 [[lesson.part]]
 en = """
-When a value may only be one of a few, give each a name with `const` and `iota`. `iota` counts the lines of the block, from 0. Begin with `iota + 1`: then the zero value is none of them, and a forgotten one is noticed.
+A traffic light is red, yellow or green, and nothing else. For such things one makes a type and gives every value a name.
 
-With a method `String` they also print as words."""
+`iota` is a counter: in the first line of the block it is 0, in the next 1, then 2. We write `iota + 1`, so that `Red` is 1. Then 0 means "nobody has set it", and one notices.
+
+The method `String` says how the value looks when it is printed. `Println` finds it by itself."""
 uk = """
-Коли значення може бути лише одним із кількох, дайте кожному ім’я через `const` та `iota`. `iota` рахує рядки блоку, від 0. Починайте з `iota + 1`: тоді нульове значення не є жодним із них, і забуте помітно.
+Світлофор буває червоний, жовтий або зелений, і більше ніякий. Для такого створюють тип і дають кожному значенню ім’я.
 
-З методом `String` вони ще й друкуються словами."""
+`iota` - це лічильник: у першому рядку блоку він дорівнює 0, у наступному 1, далі 2. Ми пишемо `iota + 1`, щоб `Red` був 1. Тоді 0 означає «ніхто не задав», і це помітно.
+
+Метод `String` каже, як значення виглядає, коли його друкують. `Println` знаходить його сам."""
 ru = """
-Когда значение может быть только одним из нескольких, дайте каждому имя через `const` и `iota`. `iota` считает строки блока, с 0. Начинайте с `iota + 1`: тогда нулевое значение не является ни одним из них, и забытое заметно.
+Светофор бывает красный, жёлтый или зелёный, и больше никакой. Для такого создают тип и дают каждому значению имя.
 
-С методом `String` они ещё и печатаются словами."""
+`iota` - это счётчик: в первой строке блока он равен 0, в следующей 1, дальше 2. Мы пишем `iota + 1`, чтобы `Red` был 1. Тогда 0 значит «никто не задал», и это заметно.
+
+Метод `String` говорит, как значение выглядит, когда его печатают. `Println` находит его сам."""
 code = '''
 package main
 
@@ -701,6 +1047,55 @@ prints = '''
 -128
 false
 3 1 3.5
+'''
+
+[[lesson.try]]
+en = """
+Make a type `Money` that counts in kopecks and prints itself with two digits: 1250 becomes `12.50`."""
+uk = """
+Зробіть тип `Money`, що рахує в копійках і друкує себе з двома знаками: 1250 стає `12.50`."""
+ru = """
+Сделайте тип `Money`, который считает в копейках и печатает себя с двумя знаками: 1250 становится `12.50`."""
+code = '''
+package main
+
+import "fmt"
+
+type Money int
+
+func (m Money) String() string {
+	return fmt.Sprintf("%d.%02d", int(m)/100, int(m)%100)
+}
+
+func main() {
+	coffee := Money(4550)
+	cake := Money(1205)
+	fmt.Println(coffee + cake)
+}
+'''
+prints = '''
+57.55
+'''
+
+[[lesson.try]]
+en = """
+200 minutes: how many hours and minutes is that? Use `/` and `%`."""
+uk = """
+200 хвилин: скільки це годин і хвилин? Скористайтеся `/` і `%`."""
+ru = """
+200 минут: сколько это часов и минут? Воспользуйтесь `/` и `%`."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	minutes := 200
+	fmt.Println(minutes/60, "h", minutes%60, "min")
+}
+'''
+prints = '''
+3 h 20 min
 '''
 
 [[lesson]]
@@ -783,9 +1178,12 @@ prints = '''
 '''
 
 [[lesson.part]]
-en = "To be on the safe side make a real copy with `slices.Clone`. The package `slices` also sorts, searches and finds the smallest. `slices.Sort` changes the slice it is given. `min` and `max` are built in and keep a number within its bounds."
-uk = "Щоб убезпечитися, зробіть справжню копію: `slices.Clone`. Пакет `slices` також сортує, шукає і знаходить найменше. `slices.Sort` змінює той зріз, який йому дали. `min` і `max` вбудовані й тримають число в межах."
-ru = "Чтобы обезопасить себя, сделайте настоящую копию: `slices.Clone`. Пакет `slices` ещё сортирует, ищет и находит наименьшее. `slices.Sort` меняет тот срез, который ему дали. `min` и `max` встроены и держат число в границах."
+en = """
+To be on the safe side make a real copy with `slices.Clone`. The package `slices` also sorts, searches and finds the smallest. `slices.Sort` changes the slice it is given. `min` and `max` are built in and keep a number within its bounds."""
+uk = """
+Щоб убезпечитися, зробіть справжню копію: `slices.Clone`. Пакет `slices` також сортує, шукає і знаходить найменше. `slices.Sort` змінює той зріз, який йому дали. `min` і `max` вбудовані й тримають число в межах."""
+ru = """
+Чтобы обезопасить себя, сделайте настоящую копию: `slices.Clone`. Пакет `slices` ещё сортирует, ищет и находит наименьшее. `slices.Sort` меняет тот срез, который ему дали. `min` и `max` встроены и держат число в границах."""
 code = '''
 package main
 
@@ -810,6 +1208,58 @@ true 164
 3 0
 '''
 
+[[lesson.try]]
+en = """
+Find the average of the marks 10, 8, 12 and 11 with one digit after the point."""
+uk = """
+Знайдіть середнє для оцінок 10, 8, 12 і 11 з одним знаком після коми."""
+ru = """
+Найдите среднее для оценок 10, 8, 12 и 11 с одним знаком после запятой."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	marks := []int{10, 8, 12, 11}
+	sum := 0
+	for _, mark := range marks {
+		sum += mark
+	}
+	fmt.Printf("%.1f\n", float64(sum)/float64(len(marks)))
+}
+'''
+prints = '''
+10.2
+'''
+
+[[lesson.try]]
+en = """
+From the numbers 5, 12, 7, 20, 3 take only those above 6 into a new slice."""
+uk = """
+Із чисел 5, 12, 7, 20, 3 зберіть у новий зріз лише ті, що більші за 6."""
+ru = """
+Из чисел 5, 12, 7, 20, 3 соберите в новый срез только те, что больше 6."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	numbers := []int{5, 12, 7, 20, 3}
+	var big []int
+	for _, n := range numbers {
+		if n > 6 {
+			big = append(big, n)
+		}
+	}
+	fmt.Println(big)
+}
+'''
+prints = '''
+[12 7 20]
+'''
+
 [[lesson]]
 id = "go-maps"
 domain = "basics"
@@ -826,15 +1276,21 @@ docs = [
 en = """
 `map[string]int` keeps a number for each text. A key that is not there gives the zero value, so counting works at once.
 
-Whether a key is there says the second value: `price, ok := prices["tea"]`."""
+Whether a key is there says the second value: `price, ok := prices["tea"]`.
+
+Think of a phone book: you look for a name and find a number. The name is the **key**, the number is the **value**. `votes[name]++` finds the counter of this name and adds one."""
 uk = """
 `map[string]int` тримає число для кожного тексту. Ключ, якого немає, дає нульове значення, тож рахувати можна одразу.
 
-Чи є ключ, каже друге значення: `price, ok := prices["tea"]`."""
+Чи є ключ, каже друге значення: `price, ok := prices["tea"]`.
+
+Уявіть телефонну книжку: шукаєте ім’я, знаходите номер. Ім’я - це **ключ**, номер - це **значення**. `votes[name]++` знаходить лічильник цього імені й додає одиницю."""
 ru = """
 `map[string]int` хранит число для каждого текста. Ключ, которого нет, даёт нулевое значение, поэтому считать можно сразу.
 
-Есть ли ключ, говорит второе значение: `price, ok := prices["tea"]`."""
+Есть ли ключ, говорит второе значение: `price, ok := prices["tea"]`.
+
+Представьте телефонную книжку: ищете имя, находите номер. Имя - это **ключ**, номер - это **значение**. `votes[name]++` находит счётчик этого имени и прибавляет единицу."""
 code = '''
 package main
 
@@ -864,9 +1320,12 @@ no cake today
 '''
 
 [[lesson.part]]
-en = "`range` goes through a map in a **different order every time**. If the order matters, sort the keys. A map declared with only `var` is `nil`: reading works, writing stops the program. Make it with `map[string]int{}` or `make`."
-uk = "`range` іде мапою **щоразу в іншому порядку**. Якщо порядок важливий, відсортуйте ключі. Мапа, оголошена лише через `var`, це `nil`: читати можна, а запис зупиняє програму. Створюйте її через `map[string]int{}` або `make`."
-ru = "`range` идёт по отображению **каждый раз в другом порядке**. Если порядок важен, отсортируйте ключи. Отображение, объявленное только через `var`, это `nil`: читать можно, а запись останавливает программу. Создавайте его через `map[string]int{}` или `make`."
+en = """
+`range` goes through a map in a **different order every time**. If the order matters, sort the keys. A map declared with only `var` is `nil`: reading works, writing stops the program. Make it with `map[string]int{}` or `make`."""
+uk = """
+`range` іде мапою **щоразу в іншому порядку**. Якщо порядок важливий, відсортуйте ключі. Мапа, оголошена лише через `var`, це `nil`: читати можна, а запис зупиняє програму. Створюйте її через `map[string]int{}` або `make`."""
+ru = """
+`range` идёт по отображению **каждый раз в другом порядке**. Если порядок важен, отсортируйте ключи. Отображение, объявленное только через `var`, это `nil`: читать можно, а запись останавливает программу. Создавайте его через `map[string]int{}` или `make`."""
 code = '''
 package main
 
@@ -891,17 +1350,29 @@ Cid 40
 
 [[lesson.part]]
 en = """
-To sort by something else than the value itself, there is `slices.SortFunc`. It is given a function that compares two of them: a negative number means `a` comes first, a positive one `b`, and 0 that both are equal.
+`slices.Sort` sorts by the alphabet or by size. For a rule of your own there is `slices.SortFunc`: you give it a small function that compares two elements `a` and `b`. It answers with a number:
 
-`cmp.Compare` returns such a number, `cmp.Or` takes the first that is not 0. So a second rule is there for those that are equal by the first."""
+- less than 0: `a` comes first,
+- more than 0: `b` comes first,
+- 0: it does not matter.
+
+Here short words come first: `len(a)-len(b)`. And if they are equally long? Then `cmp.Or` takes the second rule, the alphabet."""
 uk = """
-Щоб сортувати не за самим значенням, є `slices.SortFunc`. Їй дають функцію, яка порівнює два елементи: від’ємне число означає, що першим іде `a`, додатне, що `b`, а 0, що вони рівні.
+`slices.Sort` сортує за абеткою або за величиною. Для власного правила є `slices.SortFunc`: їй дають малу функцію, яка порівнює два елементи, `a` і `b`. Вона відповідає числом:
 
-Таке число повертає `cmp.Compare`, а `cmp.Or` бере перше, що не 0. Так для рівних за першим правилом є друге."""
+- менше 0: першим іде `a`,
+- більше 0: першим іде `b`,
+- 0: байдуже.
+
+Тут короткі слова йдуть першими: `len(a)-len(b)`. А якщо вони однакової довжини? Тоді `cmp.Or` бере друге правило, абетку."""
 ru = """
-Чтобы сортировать не по самому значению, есть `slices.SortFunc`. Ей дают функцию, которая сравнивает два элемента: отрицательное число значит, что первым идёт `a`, положительное, что `b`, а 0, что они равны.
+`slices.Sort` сортирует по алфавиту или по величине. Для своего правила есть `slices.SortFunc`: ей дают маленькую функцию, которая сравнивает два элемента, `a` и `b`. Она отвечает числом:
 
-Такое число возвращает `cmp.Compare`, а `cmp.Or` берёт первое, которое не 0. Так для равных по первому правилу есть второе."""
+- меньше 0: первым идёт `a`,
+- больше 0: первым идёт `b`,
+- 0: всё равно.
+
+Здесь короткие слова идут первыми: `len(a)-len(b)`. А если они одинаковой длины? Тогда `cmp.Or` берёт второе правило, алфавит."""
 code = '''
 package main
 
@@ -919,7 +1390,67 @@ func main() {
 	fmt.Println(words)
 }
 '''
-prints = "[fig kiwi plum banana]"
+prints = '''
+[fig kiwi plum banana]
+'''
+
+[[lesson.try]]
+en = """
+Count how often each word occurs in `the cat and the dog and the bird`."""
+uk = """
+Порахуйте, скільки разів трапляється кожне слово в `the cat and the dog and the bird`."""
+ru = """
+Посчитайте, сколько раз встречается каждое слово в `the cat and the dog and the bird`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	count := map[string]int{}
+	for _, word := range strings.Fields("the cat and the dog and the bird") {
+		count[word]++
+	}
+	fmt.Println(count)
+}
+'''
+prints = '''
+map[and:2 bird:1 cat:1 dog:1 the:3]
+'''
+
+[[lesson.try]]
+en = """
+A shop has prices. The basket is `tea`, `cake`, `milk`. Add up what has a price and name what is missing."""
+uk = """
+У крамниці є ціни. У кошику `tea`, `cake`, `milk`. Складіть те, що має ціну, і назвіть те, чого немає."""
+ru = """
+В магазине есть цены. В корзине `tea`, `cake`, `milk`. Сложите то, у чего есть цена, и назовите то, чего нет."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	prices := map[string]int{"tea": 20, "milk": 35}
+	sum := 0
+	for _, name := range []string{"tea", "cake", "milk"} {
+		price, ok := prices[name]
+		if !ok {
+			fmt.Println("no price for", name)
+			continue
+		}
+		sum += price
+	}
+	fmt.Println("sum:", sum)
+}
+'''
+prints = '''
+no price for cake
+sum: 55
+'''
 
 [[lesson]]
 id = "go-strings"
@@ -970,9 +1501,12 @@ prints = '''
 '''
 
 [[lesson.part]]
-en = "The package `strings` does the everyday work: search, split, join, replace, trim. A text itself never changes, every function returns a new one. Texts in backticks go over several lines, and `\\` means nothing special in them."
-uk = "Пакет `strings` робить щоденну роботу: шукає, ділить, з’єднує, замінює, обрізає. Сам текст ніколи не змінюється, кожна функція повертає новий. Тексти у зворотних лапках займають кілька рядків, і `\\` там не має особливого значення."
-ru = "Пакет `strings` делает повседневную работу: ищет, делит, соединяет, заменяет, обрезает. Сам текст никогда не меняется, каждая функция возвращает новый. Тексты в обратных кавычках занимают несколько строк, и `\\` там не имеет особого значения."
+en = """
+The package `strings` does the everyday work: search, split, join, replace, trim. A text itself never changes, every function returns a new one. Texts in backticks go over several lines, and `\\` means nothing special in them."""
+uk = """
+Пакет `strings` робить щоденну роботу: шукає, ділить, з’єднує, замінює, обрізає. Сам текст ніколи не змінюється, кожна функція повертає новий. Тексти у зворотних лапках займають кілька рядків, і `\\` там не має особливого значення."""
+ru = """
+Пакет `strings` делает повседневную работу: ищет, делит, соединяет, заменяет, обрезает. Сам текст никогда не меняется, каждая функция возвращает новый. Тексты в обратных кавычках занимают несколько строк, и `\\` там не имеет особого значения."""
 code = '''
 package main
 
@@ -1001,9 +1535,12 @@ ada example.com true
 '''
 
 [[lesson.part]]
-en = "To put a long text together piece by piece, use a `strings.Builder`. With `+=` in a loop the whole text is copied each time."
-uk = "Щоб складати довгий текст частинами, візьміть `strings.Builder`. З `+=` у циклі щоразу копіюється весь текст."
-ru = "Чтобы складывать длинный текст по частям, возьмите `strings.Builder`. С `+=` в цикле каждый раз копируется весь текст."
+en = """
+To put a long text together piece by piece, use a `strings.Builder`. With `+=` in a loop the whole text is copied each time."""
+uk = """
+Щоб складати довгий текст частинами, візьміть `strings.Builder`. З `+=` у циклі щоразу копіюється весь текст."""
+ru = """
+Чтобы складывать длинный текст по частям, возьмите `strings.Builder`. С `+=` в цикле каждый раз копируется весь текст."""
 code = '''
 package main
 
@@ -1020,7 +1557,65 @@ func main() {
 	fmt.Println(out.String(), out.Len())
 }
 '''
-prints = "[0][1][2][3] 12"
+prints = '''
+[0][1][2][3] 12
+'''
+
+[[lesson.try]]
+en = """
+Turn the word `Львів` round, letter by letter."""
+uk = """
+Переверніть слово `Львів` літера за літерою."""
+ru = """
+Переверните слово `Львів` буква за буквой."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	letters := []rune("Львів")
+	slices.Reverse(letters)
+	fmt.Println(string(letters))
+}
+'''
+prints = '''
+вівьЛ
+'''
+
+[[lesson.try]]
+en = """
+Is it a palindrome? Check whether a word reads the same from both sides, whatever the capitals."""
+uk = """
+Чи це паліндром? Перевірте, чи слово читається однаково з обох боків, незалежно від великих літер."""
+ru = """
+Это палиндром? Проверьте, читается ли слово одинаково с обеих сторон, без разницы, большие ли буквы."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+func same(word string) bool {
+	letters := []rune(strings.ToLower(word))
+	back := slices.Clone(letters)
+	slices.Reverse(back)
+	return slices.Equal(letters, back)
+}
+
+func main() {
+	fmt.Println(same("Level"), same("Docker"))
+}
+'''
+prints = '''
+true false
+'''
 
 [[lesson]]
 id = "go-pointers"
@@ -1170,6 +1765,63 @@ prints = '''
 [9 2 3]
 '''
 
+[[lesson.try]]
+en = """
+Write `swap(a, b *int)`, which exchanges two numbers."""
+uk = """
+Напишіть `swap(a, b *int)`, яка міняє два числа місцями."""
+ru = """
+Напишите `swap(a, b *int)`, которая меняет два числа местами."""
+code = '''
+package main
+
+import "fmt"
+
+func swap(a, b *int) {
+	*a, *b = *b, *a
+}
+
+func main() {
+	x, y := 1, 2
+	swap(&x, &y)
+	fmt.Println(x, y)
+}
+'''
+prints = '''
+2 1
+'''
+
+[[lesson.try]]
+en = """
+This function falls over when it gets `nil`: `func show(n *int) { fmt.Println(*n) }`. Make it safe."""
+uk = """
+Ця функція падає, коли отримує `nil`: `func show(n *int) { fmt.Println(*n) }`. Зробіть її безпечною."""
+ru = """
+Эта функция падает, когда получает `nil`: `func show(n *int) { fmt.Println(*n) }`. Сделайте её безопасной."""
+code = '''
+package main
+
+import "fmt"
+
+func show(n *int) {
+	if n == nil {
+		fmt.Println("nothing here")
+		return
+	}
+	fmt.Println(*n)
+}
+
+func main() {
+	seven := 7
+	show(&seven)
+	show(nil)
+}
+'''
+prints = '''
+7
+nothing here
+'''
+
 [[lesson]]
 id = "go-input"
 domain = "basics"
@@ -1184,17 +1836,26 @@ docs = [
 
 [[lesson.part]]
 en = """
-A tool for the terminal is told what to do in its command line. The package `flag` reads the switches: name, usual value, explanation. It also makes the help for `-h` by itself.
+Commands in a terminal have switches: `docker run -d`, `ls -l`. The package `flag` gives them to your program too.
 
-`flag.Int` returns a **pointer**: only after `flag.Parse()` does the value lie there. What comes after the switches is in `flag.Args()`."""
+- `flag.Int("times", 1, "how often to say it")`: the switch is called `-times`, without it the value is 1, and the text is shown for `-h`.
+- `flag.Parse()` reads the command line. Only after that the values are there.
+- `*times`: `flag.Int` gives an address, so a star is needed to get at the number.
+- `flag.Args()`: the words that are left over."""
 uk = """
-Інструменту для термінала кажуть, що робити, в командному рядку. Перемикачі читає пакет `flag`: ім’я, звичне значення, пояснення. Довідку для `-h` він робить сам.
+Команди в терміналі мають перемикачі: `docker run -d`, `ls -l`. Пакет `flag` дає їх і вашій програмі.
 
-`flag.Int` повертає **вказівник**: значення лежить там лише після `flag.Parse()`. Те, що йде після перемикачів, є в `flag.Args()`."""
+- `flag.Int("times", 1, "how often to say it")`: перемикач зветься `-times`, без нього значення 1, а текст показується для `-h`.
+- `flag.Parse()` читає командний рядок. Лише після цього значення на місці.
+- `*times`: `flag.Int` дає адресу, тож потрібна зірочка, щоб дістатися числа.
+- `flag.Args()`: слова, що лишилися."""
 ru = """
-Инструменту для терминала говорят, что делать, в командной строке. Переключатели читает пакет `flag`: имя, обычное значение, объяснение. Справку для `-h` он делает сам.
+У команд в терминале есть переключатели: `docker run -d`, `ls -l`. Пакет `flag` даёт их и вашей программе.
 
-`flag.Int` возвращает **указатель**: значение лежит там только после `flag.Parse()`. То, что идёт после переключателей, есть в `flag.Args()`."""
+- `flag.Int("times", 1, "how often to say it")`: переключатель называется `-times`, без него значение 1, а текст показывается для `-h`.
+- `flag.Parse()` читает командную строку. Только после этого значения на месте.
+- `*times`: `flag.Int` даёт адрес, поэтому нужна звёздочка, чтобы добраться до числа.
+- `flag.Args()`: слова, которые остались."""
 code = '''
 package main
 
@@ -1218,7 +1879,9 @@ func main() {
 	}
 }
 '''
-run = "go run . -times 2 -loud hello"
+run = '''
+go run . -times 2 -loud hello
+'''
 prints = '''
 HELLO
 HELLO
@@ -1226,17 +1889,29 @@ HELLO
 
 [[lesson.part]]
 en = """
-Good tools can be joined with `|`: they read from `os.Stdin` and write to `os.Stdout`. A `bufio.Scanner` gives line after line.
+Good tools can be joined with `|`: one writes, the next one reads. Our `sum` reads numbers line by line and adds them up.
 
-Three habits make a program a good neighbour: results go to `os.Stdout`, complaints to `os.Stderr`, and after a failure it ends with `os.Exit(1)`. Then a script can see that something went wrong. `os.Exit` stops at once, no `defer` runs any more. So let `main` do hardly anything and the work a function `run` that returns an error."""
+- `os.Stdin` is what comes in, `os.Stdout` is where the result goes, `os.Stderr` is for complaints.
+- `bufio.NewScanner(in)` hands out one line after the other: `Scan()` goes on to the next line, `Text()` gives its text.
+- `os.Exit(1)` ends the program and says "it did not work". A script can see that number. For success it is 0.
+
+Why the function `run`? `os.Exit` stops at once, and nothing after `defer` is done any more. So `run` does the work and returns an error, and `main` only decides how to end."""
 uk = """
-Добрі інструменти з’єднують через `|`: вони читають із `os.Stdin` і пишуть в `os.Stdout`. `bufio.Scanner` дає рядок за рядком.
+Добрі інструменти з’єднують через `|`: один пише, наступний читає. Наш `sum` читає числа рядок за рядком і складає їх.
 
-Три звички роблять програму добрим сусідом: результат іде в `os.Stdout`, скарги в `os.Stderr`, а після невдачі вона закінчується через `os.Exit(1)`. Тоді скрипт бачить, що щось не вийшло. `os.Exit` зупиняє одразу, жоден `defer` уже не виконається. Тому нехай `main` не робить майже нічого, а працює функція `run`, що повертає помилку."""
+- `os.Stdin` - це те, що приходить, `os.Stdout` - куди йде результат, `os.Stderr` - для скарг.
+- `bufio.NewScanner(in)` видає рядок за рядком: `Scan()` переходить до наступного, `Text()` дає його текст.
+- `os.Exit(1)` закінчує програму й каже «не вийшло». Це число бачить скрипт. Для успіху воно 0.
+
+Навіщо функція `run`? `os.Exit` зупиняє одразу, і те, що відкладено через `defer`, уже не виконається. Тож роботу робить `run` і повертає помилку, а `main` лише вирішує, як закінчити."""
 ru = """
-Хорошие инструменты соединяют через `|`: они читают из `os.Stdin` и пишут в `os.Stdout`. `bufio.Scanner` даёт строку за строкой.
+Хорошие инструменты соединяют через `|`: один пишет, следующий читает. Наш `sum` читает числа строка за строкой и складывает их.
 
-Три привычки делают программу хорошим соседом: результат идёт в `os.Stdout`, жалобы в `os.Stderr`, а после неудачи она заканчивается через `os.Exit(1)`. Тогда скрипт видит, что что-то не вышло. `os.Exit` останавливает сразу, ни один `defer` уже не выполнится. Поэтому пусть `main` не делает почти ничего, а работает функция `run`, которая возвращает ошибку."""
+- `os.Stdin` - это то, что приходит, `os.Stdout` - куда идёт результат, `os.Stderr` - для жалоб.
+- `bufio.NewScanner(in)` выдаёт строку за строкой: `Scan()` переходит к следующей, `Text()` даёт её текст.
+- `os.Exit(1)` заканчивает программу и говорит «не вышло». Это число видит скрипт. Для успеха оно 0.
+
+Зачем функция `run`? `os.Exit` останавливает сразу, и то, что отложено через `defer`, уже не выполнится. Поэтому работу делает `run` и возвращает ошибку, а `main` только решает, как закончить."""
 code = '''
 package main
 
@@ -1278,6 +1953,82 @@ prints = '''
 it says no: 1
 '''
 
+[[lesson.try]]
+en = """
+Write a tool `upper`: it reads lines and prints them in capitals."""
+uk = """
+Напишіть інструмент `upper`: він читає рядки й друкує їх великими літерами."""
+ru = """
+Напишите инструмент `upper`: он читает строки и печатает их большими буквами."""
+code = '''
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	lines := bufio.NewScanner(os.Stdin)
+	for lines.Scan() {
+		fmt.Println(strings.ToUpper(lines.Text()))
+	}
+}
+'''
+run = '''
+printf 'tea\nmilk\n' | go run .
+'''
+prints = '''
+TEA
+MILK
+'''
+
+[[lesson.try]]
+en = """
+Guess the number: the secret comes with `-secret 7`, the guess is the first word. Answer `too small`, `too big` or `right`."""
+uk = """
+Вгадай число: секрет приходить через `-secret 7`, спроба - перше слово. Відповідайте `too small`, `too big` або `right`."""
+ru = """
+Угадай число: секрет приходит через `-secret 7`, попытка - первое слово. Отвечайте `too small`, `too big` или `right`."""
+code = '''
+package main
+
+import (
+	"flag"
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	secret := flag.Int("secret", 0, "the number to guess")
+	flag.Parse()
+
+	guess, err := strconv.Atoi(flag.Arg(0))
+	if err != nil {
+		fmt.Println("a number, please")
+		return
+	}
+	switch {
+	case guess < *secret:
+		fmt.Println("too small")
+	case guess > *secret:
+		fmt.Println("too big")
+	default:
+		fmt.Println("right")
+	}
+}
+'''
+run = '''
+go run . -secret 7 5
+go run . -secret 7 7
+'''
+prints = '''
+too small
+right
+'''
+
 [[lesson]]
 id = "go-time"
 domain = "basics"
@@ -1291,17 +2042,32 @@ docs = [
 
 [[lesson.part]]
 en = """
-There are two things: a **point in time**, `time.Time`, and a **length of time**, `time.Duration`. A length has its unit with it: `90 * time.Minute`. If you add a length to a point, you get a point; two points subtracted give a length.
+Go knows two things about time:
 
-Go writes dates by example, always with the same one: the 2nd of January 2006, 15:04:05. `"02.01.2006"` therefore means day, month, year."""
+- a **moment**, `time.Time`: 1 December 2026, 20:15;
+- a **length**, `time.Duration`: 90 minutes, written `90 * time.Minute`.
+
+Moment plus length is a moment: when does the film end? Moment minus moment is a length: how long until the feast?
+
+Dates are written by a sample, and the sample is always the same day: 2 January 2006, 15:04:05. So `"02.01.2006"` means day, month, year, and `"15:04"` means hours and minutes. It looks odd, but one gets used to it."""
 uk = """
-Є дві речі: **момент часу**, `time.Time`, і **тривалість**, `time.Duration`. Тривалість має з собою одиницю: `90 * time.Minute`. Якщо до моменту додати тривалість, вийде момент; різниця двох моментів - це тривалість.
+Go знає про час дві речі:
 
-Дати Go пише за зразком, завжди тим самим: 2 січня 2006 року, 15:04:05. Тож `"02.01.2006"` означає день, місяць, рік."""
+- **момент**, `time.Time`: 1 грудня 2026 року, 20:15;
+- **тривалість**, `time.Duration`: 90 хвилин, пишеться `90 * time.Minute`.
+
+Момент плюс тривалість - це момент: коли закінчиться фільм? Момент мінус момент - це тривалість: скільки до свята?
+
+Дати пишуть за зразком, і зразок завжди той самий день: 2 січня 2006 року, 15:04:05. Тож `"02.01.2006"` означає день, місяць, рік, а `"15:04"` - години й хвилини. Виглядає дивно, але до цього звикаєш."""
 ru = """
-Есть две вещи: **момент времени**, `time.Time`, и **длительность**, `time.Duration`. У длительности с собой единица: `90 * time.Minute`. Если к моменту прибавить длительность, получится момент; разность двух моментов - это длительность.
+Go знает о времени две вещи:
 
-Даты Go пишет по образцу, всегда одному и тому же: 2 января 2006 года, 15:04:05. Поэтому `"02.01.2006"` значит день, месяц, год."""
+- **момент**, `time.Time`: 1 декабря 2026 года, 20:15;
+- **длительность**, `time.Duration`: 90 минут, пишется `90 * time.Minute`.
+
+Момент плюс длительность - это момент: когда закончится фильм? Момент минус момент - это длительность: сколько до праздника?
+
+Даты пишут по образцу, и образец всегда один и тот же день: 2 января 2006 года, 15:04:05. Поэтому `"02.01.2006"` значит день, месяц, год, а `"15:04"` - часы и минуты. Выглядит странно, но к этому привыкаешь."""
 code = '''
 package main
 
@@ -1382,6 +2148,59 @@ good evening
 false true
 '''
 
+[[lesson.try]]
+en = """
+What day of the week was 24 August 1991? Print it."""
+uk = """
+Який день тижня був 24 серпня 1991 року? Надрукуйте."""
+ru = """
+Какой день недели был 24 августа 1991 года? Напечатайте."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	day := time.Date(1991, time.August, 24, 0, 0, 0, 0, time.UTC)
+	fmt.Println(day.Weekday())
+}
+'''
+prints = '''
+Saturday
+'''
+
+[[lesson.try]]
+en = """
+The train leaves at `21:50` and travels 11 hours 25 minutes. When does it arrive?"""
+uk = """
+Потяг рушає о `21:50` і їде 11 годин 25 хвилин. Коли він прибуде?"""
+ru = """
+Поезд отправляется в `21:50` и едет 11 часов 25 минут. Когда он прибудет?"""
+code = '''
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	start, err := time.Parse("15:04", "21:50")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	end := start.Add(11*time.Hour + 25*time.Minute)
+	fmt.Println(end.Format("15:04"))
+}
+'''
+prints = '''
+09:15
+'''
+
 [[lesson]]
 id = "go-packages"
 domain = "basics"
@@ -1395,9 +2214,27 @@ docs = [
 ]
 
 [[lesson.part]]
-en = "All files of one folder belong to one package and see each other. Another folder is another package. From there only names with a **capital letter** can be seen: `Greet` can, `polite` cannot."
-uk = "Усі файли однієї теки належать до одного пакета й бачать одне одного. Інша тека - це інший пакет. Звідти видно лише імена з **великої літери**: `Greet` видно, `polite` ні."
-ru = "Все файлы одной папки принадлежат одному пакету и видят друг друга. Другая папка - это другой пакет. Оттуда видны только имена с **большой буквы**: `Greet` видно, `polite` нет."
+en = """
+When a program grows, one splits it into files and folders:
+
+- all files in one folder are one **package**. They see each other without any `import`;
+- another folder is another package. From there only names with a **capital letter** can be seen.
+
+So the first letter decides: `Greet` is for everybody, `polite` stays at home. There is no word such as `public` or `private` in Go."""
+uk = """
+Коли програма росте, її ділять на файли й теки:
+
+- усі файли в одній теці - це один **пакет**. Вони бачать одне одного без жодного `import`;
+- інша тека - це інший пакет. Звідти видно лише імена з **великої літери**.
+
+Отже, вирішує перша літера: `Greet` для всіх, `polite` лишається вдома. Слів `public` чи `private` у Go немає."""
+ru = """
+Когда программа растёт, её делят на файлы и папки:
+
+- все файлы в одной папке - это один **пакет**. Они видят друг друга без всякого `import`;
+- другая папка - это другой пакет. Оттуда видны только имена с **большой буквы**.
+
+Значит, решает первая буква: `Greet` для всех, `polite` остаётся дома. Слов `public` или `private` в Go нет."""
 file = "greet/greet.go"
 code = '''
 package greet
@@ -1408,9 +2245,12 @@ func polite() string { return "Good evening, " }
 '''
 
 [[lesson.part]]
-en = "It is imported by the name of the module and the folder: `example.com/try` from the `go.mod`, then `/greet`. Foreign modules are fetched by `go get`, and `go mod tidy` puts the `go.mod` in order."
-uk = "Його імпортують за іменем модуля й теки: `example.com/try` із `go.mod`, далі `/greet`. Чужі модулі завантажує `go get`, а `go mod tidy` дає лад файлу `go.mod`."
-ru = "Его импортируют по имени модуля и папки: `example.com/try` из `go.mod`, дальше `/greet`. Чужие модули скачивает `go get`, а `go mod tidy` приводит `go.mod` в порядок."
+en = """
+It is imported by the name of the module and the folder: `example.com/try` from the `go.mod`, then `/greet`. Foreign modules are fetched by `go get`, and `go mod tidy` puts the `go.mod` in order."""
+uk = """
+Його імпортують за іменем модуля й теки: `example.com/try` із `go.mod`, далі `/greet`. Чужі модулі завантажує `go get`, а `go mod tidy` дає лад файлу `go.mod`."""
+ru = """
+Его импортируют по имени модуля и папки: `example.com/try` из `go.mod`, дальше `/greet`. Чужие модули скачивает `go get`, а `go mod tidy` приводит `go.mod` в порядок."""
 code = '''
 package main
 
@@ -1424,4 +2264,67 @@ func main() {
 	fmt.Println(greet.Greet("Ada"))
 }
 '''
-prints = "Good evening, Ada"
+prints = '''
+Good evening, Ada
+'''
+
+[[lesson.try]]
+en = """
+Add to the folder `greet` a second file `bye.go` with the function `Bye`, and use both."""
+uk = """
+Додайте в теку `greet` другий файл `bye.go` з функцією `Bye` і скористайтеся обома."""
+ru = """
+Добавьте в папку `greet` второй файл `bye.go` с функцией `Bye` и воспользуйтесь обеими."""
+code = '''
+package main
+
+import (
+	"fmt"
+
+	"example.com/try/greet"
+)
+
+func main() {
+	fmt.Println(greet.Greet("Ada"))
+	fmt.Println(greet.Bye("Ada"))
+}
+'''
+run = '''
+cat > greet/bye.go <<'END'
+package greet
+
+func Bye(name string) string { return "See you, " + name }
+END
+go run .
+'''
+prints = '''
+Good evening, Ada
+See you, Ada
+'''
+
+[[lesson.try]]
+en = """
+What does Go say if you call `greet.polite()` from `main`?"""
+uk = """
+Що скаже Go, якщо викликати `greet.polite()` з `main`?"""
+ru = """
+Что скажет Go, если вызвать `greet.polite()` из `main`?"""
+code = '''
+package main
+
+import (
+	"fmt"
+
+	"example.com/try/greet"
+)
+
+func main() {
+	fmt.Println(greet.polite())
+}
+'''
+run = '''
+go build . 2>&1 | tail -1
+'''
+prints = '''
+…polite not exported by package greet…
+'''
