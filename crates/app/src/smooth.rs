@@ -23,14 +23,24 @@ pub const QUICK: Duration = Duration::from_millis(170);
 const CALM: Duration = Duration::from_millis(550);
 
 /// Whether nothing is to move: some people get dizzy.
+#[cfg(not(test))]
 static STILL: AtomicBool = AtomicBool::new(false);
+// Tests run side by side, and each has its own.
+#[cfg(test)]
+thread_local!(static STILL: AtomicBool = const { AtomicBool::new(false) });
 
 pub fn keep_still(still: bool) {
+    #[cfg(not(test))]
     STILL.store(still, Ordering::Relaxed);
+    #[cfg(test)]
+    STILL.with(|s| s.store(still, Ordering::Relaxed));
 }
 
 pub fn still() -> bool {
-    STILL.load(Ordering::Relaxed)
+    #[cfg(not(test))]
+    return STILL.load(Ordering::Relaxed);
+    #[cfg(test)]
+    STILL.with(|s| s.load(Ordering::Relaxed))
 }
 
 /// Fast at first and soft at the end.

@@ -238,7 +238,8 @@ impl App {
             .spacing(NEAR)
             .align_y(Center);
             let why = column![verdict, self.prose(&work.reading.explanation)].spacing(NEAR);
-            list = list.push(space().height(NEAR)).push(why);
+            let gain = right.then(|| self.gain_card()).flatten();
+            list = list.push(space().height(NEAR)).push(gain).push(why);
         }
         list.into()
     }
@@ -344,7 +345,10 @@ impl App {
             meter(share, c.line, tone.bar, 4.0),
         ]
         .spacing(GAP);
-        let mut list = column![head].spacing(ROOM);
+        let gain = (!checking && report.passed())
+            .then(|| self.gain_card())
+            .flatten();
+        let mut list = column![head].push(gain).spacing(ROOM);
         let rows = report.outcomes.iter().zip(&work.reading.checks);
         for (nth, (outcome, (name, why))) in rows.enumerate() {
             let quiet = outcome.verdict != Verdict::Passed && (untouched || checking);

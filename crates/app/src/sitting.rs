@@ -77,7 +77,7 @@ impl App {
         }
         let head = row![
             container(words).width(Length::FillPortion(5)),
-            container(self.chart(exam))
+            container(self.sea(exam))
                 .height(230)
                 .width(Length::FillPortion(6)),
         ]
@@ -126,6 +126,7 @@ impl App {
         };
         match &sitting.phase {
             Phase::Preparing => return self.exam_wait(sitting, w.exam_preparing),
+            Phase::Ready => return self.exam_ready(sitting),
             Phase::Grading => return self.exam_wait(sitting, w.exam_grading),
             Phase::Done(score) => return self.exam_result(sitting, score, size),
             Phase::Running | Phase::Asking => {}
@@ -196,7 +197,14 @@ impl App {
                 scrolling(c, line.spacing(GAP).align_y(Center))
             }
         };
-        let title = loud(format!("{}. {}", sitting.at + 1, work.reading.title), 21.0);
+        // As on the day itself: a number and no name that would remind of something practised.
+        let what = match work.task.kind() {
+            Kind::Task => w.exam_task,
+            Kind::Question => w.exam_question,
+        };
+        let title = loud(format!("{what} {}", sitting.at + 1), 21.0);
+        let of = small(format!("/ {}", sitting.works.len()), c.soft);
+        let title = row![title, of].spacing(NEAR).align_y(iced::Bottom);
         let words = column![title, content].spacing(ROOM);
         let words = container(self.soft(c.ground, words)).height(Fill);
         let side = column![words, foot].spacing(ROOM);
@@ -254,6 +262,46 @@ impl App {
         .into()
     }
 
+    /// The first task is there. How much time there is, and the button that starts the clock.
+    fn exam_ready<'a>(&'a self, sitting: &'a Sitting) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        let whole = Duration::from_secs(sitting.clock.seconds);
+        let count = sitting.works.len();
+        let there = sitting.works.iter().filter(|w| w.ready != Ready::Not);
+        let there = there.count();
+        let answers = row![
+            press_with(
+                c,
+                Look::Primary,
+                Icon::Start,
+                w.exam_clock,
+                Some(Message::Clock)
+            ),
+            press(c, Look::Quiet, w.exam_call_off, Some(Message::CallOff)),
+        ]
+        .spacing(NEAR);
+        let mut card = column![
+            loud(w.exam_ready, 28.0),
+            strong(clock_face(whole), 56.0).font(theme::CODE),
+            text(w.exam_ready_why)
+                .size(BODY)
+                .color(c.soft)
+                .align_x(Center),
+            answers,
+        ]
+        .spacing(20)
+        .align_x(Center);
+        if sitting.works.iter().any(|w| w.task.kind() == Kind::Task) {
+            let share = there as f32 / count.max(1) as f32;
+            let words = small(format!("{}: {there} / {count}", w.exam_prepared), c.soft);
+            let bar = container(meter(share, c.line, c.hue.bar, 3.0)).width(220);
+            card = card.push(column![words, bar].spacing(NEAR).align_x(Center));
+        }
+        container(container(card).padding(40).max_width(460))
+            .center(Fill)
+            .into()
+    }
+
     /// While the first tasks are prepared, or all of them are looked at.
     fn exam_wait<'a>(&'a self, sitting: &'a Sitting, words: &'a str) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
@@ -268,6 +316,8 @@ impl App {
                     .color(c.soft)
                     .align_x(Center),
             );
+            let away = Some(Message::CallOff);
+            card = card.push(press(c, Look::Quiet, w.exam_call_off, away));
         }
         let card = container(card).padding(40).max_width(460);
         container(card).center(Fill).into()
@@ -311,7 +361,8 @@ impl App {
             tasks = tasks.push(self.exam_task(work));
         }
         let tasks = section(c, w.by_task, tasks);
-        page(c, 940.0, column![head, tasks].spacing(MARGIN))
+        let all = column![head].push(self.gain_card()).push(tasks);
+        page(c, 940.0, all.spacing(MARGIN))
     }
 
     /// How one task of the exam went.
@@ -335,7 +386,10 @@ impl App {
         } else {
             (Icon::Close, bad.ink)
         };
-        let mut name = column![strong(&work.reading.title, BODY)].width(Fill);
+        let number = |w: &Sitting| w.works.iter().position(|o| o.task.id == work.task.id);
+        let number = self.sitting.as_ref().and_then(number).unwrap_or(0) + 1;
+        let title = format!("{number}. {}", work.reading.title);
+        let mut name = column![strong(title, BODY)].width(Fill);
         if left_out {
             name = name.push(small(w.exam_left_out, c.soft));
         } else if untouched {

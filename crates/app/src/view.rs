@@ -332,9 +332,20 @@ impl App {
     /// The chart of an exam, with as much of the course sailed as there is solved.
     pub fn chart<'a>(&self, exam: &Exam) -> View<'a> {
         let (all, solved) = self.standing(&exam.id);
+        self.draw_chart(exam, solved as f32 / all.max(1) as f32)
+    }
+
+    /// The same chart before the voyage: an exam knows nothing of what was practised.
+    pub fn sea<'a>(&self, exam: &Exam) -> View<'a> {
+        self.draw_chart(exam, 0.0)
+    }
+
+    fn draw_chart<'a>(&self, exam: &Exam, share: f32) -> View<'a> {
         let stops = exam.domains.iter().map(|d| {
             let tasks = self.tasks_of(exam, d);
-            let done = !tasks.is_empty() && tasks.iter().all(|t| self.progress.solved(&t.id));
+            let done = share > 0.0
+                && !tasks.is_empty()
+                && tasks.iter().all(|t| self.progress.solved(&t.id));
             (d.weight, done)
         });
         let names = exam.domains.iter().map(|d| d.title(self.language).into());
@@ -350,7 +361,7 @@ impl App {
             name: exam.id.clone(),
             ink: self.colors().chart,
             stops: stops.collect(),
-            share: solved as f32 / all.max(1) as f32,
+            share,
             names: names.collect(),
             pick: if tasks { pick.collect() } else { Vec::new() },
             chosen: exam.domains.iter().position(here).filter(|_| tasks),
@@ -486,12 +497,17 @@ impl App {
         }
         side = side.push(space::vertical());
         side = side.push(if slim {
-            column![self.lab_chip(true), self.tongue(), self.sky()]
-                .spacing(2)
-                .align_x(Center)
-                .width(Fill)
+            column![
+                self.rank_chip(true),
+                self.lab_chip(true),
+                self.tongue(),
+                self.sky()
+            ]
+            .spacing(2)
+            .align_x(Center)
+            .width(Fill)
         } else {
-            let mut foot = column![rule(c)].spacing(NEAR);
+            let mut foot = column![self.rank_chip(false), rule(c)].spacing(NEAR);
             if self.needs_cluster() {
                 foot = foot.push(self.lab_chip(false));
             }

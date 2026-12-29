@@ -307,6 +307,8 @@ impl Work {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Phase {
     Preparing,
+    /// The first task is there. The clock stands still until somebody starts it.
+    Ready,
     Running,
     /// Asked whether to finish.
     Asking,
@@ -376,6 +378,8 @@ pub struct App {
     pub way: Vector,
     /// Not the page comes, only a part of it.
     pub within: bool,
+    /// What the last success has brought.
+    pub gain: crate::voyage::Gain,
     /// Since when the numbers of a page count up.
     counting: Instant,
     /// When day turned into night, or the other way.
@@ -486,6 +490,10 @@ pub enum Message {
     // An exam
     Begin,
     ExamReady(Result<(), String>),
+    /// The clock of the exam is to run.
+    Clock,
+    /// The exam is called off before it has begun.
+    CallOff,
     /// This task of the exam is prepared, or cannot be.
     Set(String, usize, Option<Report>),
     Turn(usize),
@@ -590,6 +598,9 @@ impl App {
                     .unwrap_or_else(words::system);
                 crate::smooth::keep_still(progress.settings.calm);
                 app.progress = progress;
+                // What was done before there was a logbook counts too.
+                app.progress.tidy_days();
+                app.stamp(seconds());
                 app.store = store;
             }
             // Not written to either: what is in the damaged file may still be saved.
@@ -647,6 +658,7 @@ impl App {
                 .go(true, now),
             way: BELOW,
             within: false,
+            gain: crate::voyage::Gain::default(),
             counting: now,
             turned: None,
             filter: Filter::All,
@@ -1005,6 +1017,8 @@ impl App {
             | Message::LabLook => return self.update_lab(message),
             Message::Begin
             | Message::ExamReady(_)
+            | Message::Clock
+            | Message::CallOff
             | Message::Set(..)
             | Message::Turn(_)
             | Message::Flag
@@ -1435,8 +1449,10 @@ impl App {
                 let untouched = work.untouched();
                 // A cluster that did not answer is no attempt of the learner, and neither is a
                 // look at one in which nothing was done.
+                let how = Self::how(work);
+                self.gain = crate::voyage::Gain::default();
                 if !unsure && !untouched {
-                    self.progress.checked(&id, percent(points), seconds());
+                    self.take_down(&[(id, percent(points), how)], seconds());
                     self.save();
                 }
                 self.arrive(BELOW);
@@ -1449,7 +1465,8 @@ impl App {
                 let points = work.points();
                 work.answered = Some(points.earned == points.total);
                 let id = work.task.id.clone();
-                self.progress.checked(&id, percent(points), seconds());
+                let how = Self::how(work);
+                self.take_down(&[(id, percent(points), how)], seconds());
                 self.save();
                 self.arrive(BELOW);
             }
@@ -1523,15 +1540,14 @@ impl App {
                     Ready::Failed
                 };
                 work.before = before;
-                let ready = |w: &Work| w.ready == Ready::Yes;
+                let whole = |w: &Work| w.ready != Ready::Failed;
                 let none = sitting.works.iter().all(|w| w.ready == Ready::Failed);
                 if sitting.phase == Phase::Preparing {
-                    if let Some(first) = sitting.works.iter().position(ready) {
-                        // One can begin; the others come while one works.
+                    // An exam begins with its first task, also when another one is there earlier.
+                    let first = sitting.works.iter().position(whole);
+                    if let Some(first) = first.filter(|i| sitting.works[*i].ready == Ready::Yes) {
                         sitting.at = first;
-                        sitting.phase = Phase::Running;
-                        self.now = seconds();
-                        sitting.clock.started = self.now;
+                        sitting.phase = Phase::Ready;
                         self.arrive(BELOW);
                     } else if none {
                         self.sitting = None;
@@ -1540,14 +1556,29 @@ impl App {
                     }
                 }
             }
+            Message::Clock if sitting.phase == Phase::Ready => {
+                sitting.phase = Phase::Running;
+                self.now = seconds();
+                sitting.clock.started = self.now;
+                let hands_on = sitting.works.iter().any(|w| w.task.kind() == Kind::Task);
+                // What was typed before the exam does not belong to it.
+                if hands_on {
+                    self.open_terminal();
+                }
+                self.arrive(AHEAD);
+            }
+            Message::CallOff if matches!(sitting.phase, Phase::Preparing | Phase::Ready) => {
+                sitting.stop.store(true, Order::Relaxed);
+                self.sitting = None;
+                self.go(Page::ExamIntro);
+            }
             Message::ExamReady(done) => match done {
                 Ok(()) => {
                     for work in &mut sitting.works {
                         work.ready = Ready::Yes;
                     }
-                    sitting.phase = Phase::Running;
-                    self.now = seconds();
-                    sitting.clock.started = self.now;
+                    sitting.phase = Phase::Ready;
+                    self.arrive(BELOW);
                 }
                 Err(e) => {
                     self.sitting = None;
@@ -1619,6 +1650,7 @@ impl App {
     }
 
     fn close_exam(&mut self) {
+        let before = self.miles();
         let Some(sitting) = &mut self.sitting else {
             return;
         };
@@ -1634,14 +1666,6 @@ impl App {
             .collect();
         let result = score(exam, &results);
         let now = seconds();
-        for work in &sitting.works {
-            // Only what was worked on counts as tried.
-            let worked = work.report.is_some() && !work.untouched();
-            if worked || !work.picked.is_empty() {
-                self.progress
-                    .checked(&work.task.id, percent(work.points()), now);
-            }
-        }
         self.progress.exams.push(ExamRecord {
             exam: sitting.exam.clone(),
             seed: sitting.seed.0.clone(),
@@ -1654,6 +1678,9 @@ impl App {
             domains: result.domains.clone(),
         });
         sitting.phase = Phase::Done(result);
+        // The tasks of an exam do not count as practised, neither solved nor to be repeated.
+        self.progress.seen_on(now);
+        self.gained(before, now);
         self.save();
         self.arrive(BELOW);
     }
@@ -1863,6 +1890,9 @@ mod tests {
         send(&mut app, Message::Begin);
         assert!(app.sitting_now());
         send(&mut app, Message::ExamReady(Ok(())));
+        // The clock waits for the one who sits the exam.
+        assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Ready);
+        send(&mut app, Message::Clock);
         assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Running);
         send(&mut app, Message::Peek);
         send(&mut app, Message::Hint);
@@ -1989,10 +2019,14 @@ mod tests {
         assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Preparing);
         send(&mut app, Message::Set(seed.clone(), 0, None));
         assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Preparing);
-        for (i, start) in starts.iter().enumerate().skip(1) {
-            send(&mut app, Message::Set(seed.clone(), i, Some(start.clone())));
-            assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Running);
+        // The third is there before the second: the exam waits all the same.
+        for i in (2..count).chain([1]) {
+            assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Preparing);
+            let start = Some(starts[i].clone());
+            send(&mut app, Message::Set(seed.clone(), i, start));
         }
+        assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Ready);
+        send(&mut app, Message::Clock);
         assert_eq!(app.sitting.as_ref().unwrap().at, 1, "one that is ready");
         // Only the second one is worked on, and it is solved.
         let mut ends: Vec<_> = starts.into_iter().map(Some).collect();
@@ -2001,9 +2035,47 @@ mod tests {
         let solved = app.sitting.as_ref().unwrap().works[1].task.id.clone();
         send(&mut app, Message::Grade);
         send(&mut app, Message::Graded(Ok(ends)));
-        assert_eq!(app.progress.tasks.keys().collect::<Vec<_>>(), [&solved]);
+        // An exam is an exam: it changes nothing about what was practised.
+        assert!(app.progress.tasks.is_empty(), "{solved}");
         let percent = app.progress.exams[0].percent;
         assert!(percent > 0 && percent <= 200 / count as u32, "{percent}");
+    }
+
+    #[test]
+    fn every_exam_is_another_one() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        let mut sit = || {
+            send(&mut app, Message::Begin);
+            send(&mut app, Message::ExamReady(Ok(())));
+            send(&mut app, Message::Clock);
+            let works = &app.sitting.as_ref().unwrap().works;
+            let tasks: BTreeSet<String> = works.iter().map(|w| w.task.id.clone()).collect();
+            let count = tasks.len();
+            send(&mut app, Message::Grade);
+            send(&mut app, Message::Graded(Ok(vec![None; count])));
+            tasks
+        };
+        assert_ne!(sit(), sit(), "drawn at random every time");
+    }
+
+    #[test]
+    fn an_exam_can_be_called_off_before_the_clock_runs() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::Begin);
+        send(&mut app, Message::ExamReady(Ok(())));
+        send(&mut app, Message::CallOff);
+        assert!(!app.sitting_now() && app.page == Page::ExamIntro);
+        assert!(app.progress.exams.is_empty());
+        send(&mut app, Message::Begin);
+        send(&mut app, Message::ExamReady(Ok(())));
+        send(&mut app, Message::Clock);
+        send(&mut app, Message::CallOff);
+        assert!(
+            app.sitting_now(),
+            "a running exam is finished, not forgotten"
+        );
     }
 
     #[test]

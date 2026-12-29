@@ -17,7 +17,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/pictures/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/pictures/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
+</p>
+
+<p align="center">
+  <b>88 practical tasks</b> on a live cluster · <b>143 questions</b> · <b>practice exams</b> against the clock<br>
+  English, Ukrainian and Russian · light and dark · works without internet
 </p>
 
 ## Install
@@ -51,89 +56,78 @@ It fetches the program and everything its cluster needs, about 1 GB. After that 
 
 **Your computer** needs 3 GB of free memory and up to 15 GB of disk space. On Windows Home, Multipass also needs [VirtualBox](https://www.virtualbox.org), because that edition has no Hyper-V.
 
-## How it works
+## Three steps
 
 | 1. Start | 2. Solve | 3. Check |
 |---|---|---|
-| Pick a task and press **Start**. The cluster is created or switched on, the task is prepared in it, and your time begins. | Work in the terminal beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
+| Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
-It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look. Until you press **Check**, nobody looks over your shoulder.
+<p align="center">
+  <img src="docs/pictures/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+</p>
+
+It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
 
 Names and numbers change with every attempt, so you learn the idea and not the answer.
 
-## A chart for every exam
+## A voyage, not a list
+
+An atlas is a book of charts, and here each exam has one, with a coast of its own. The numbered harbours are the topics, as far apart as their share of the points. Press one to see only its tasks. The solid line is what you have already sailed, and **Continue** takes you on from there.
+
+Every solved task brings miles, a mile for each minute it is worth. Miles carry you from deckhand to admiral. What you do especially well earns a stamp in your logbook: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/pictures/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
-</p>
-
-An atlas is a book of charts, and here each exam has one, with a coast of its own. The numbers are the topics, as far apart as their share of the points. The line is what you have already sailed. The dot shows where you are, and **Continue** takes you on from there.
-
-| | |
-|---|---|
-| **88 practical tasks** | 51 count for CKA, 48 for CKAD and 40 for CKS. Every build solves all of them on a live cluster: the checks must fail before the solution and pass after it. |
-| **143 questions** | 74 for KCNA and 69 for KCSA. Some also help with CKA, CKAD and CKS. |
-| **The whole curriculum** | Every line of the official curriculum has at least one task or question, and every topic shows its share of the points. |
-
-## A solution you can follow
-
-First a hint, then a better one. The solution comes in steps with the reason below them, and one press puts a step into the clipboard or straight into the terminal.
-
-<p align="center">
-  <img src="docs/pictures/solution.png" width="940" alt="A solution in steps, with coloured code">
-</p>
-
-## A practice exam
-
-Tasks are drawn by the official weights. The clock runs, and there are no hints. The first task is ready soon, and the others are prepared while you work.
-
-<p align="center">
-  <img src="docs/pictures/exam.png" width="940" alt="What to know before a practice exam">
+  <img src="docs/pictures/solved.png" width="940" alt="A solved task: a new rank and a new stamp in the logbook">
 </p>
 
 <p align="center">
-  <img src="docs/pictures/sitting.png" width="940" alt="During the exam: the time that is left, the numbers of the tasks, a task and the terminal">
+  <img src="docs/pictures/progress.png" width="940" alt="The logbook with rank, miles and stamps, and the charts of all exams">
 </p>
 
-Afterwards you see your score by topic, and for every task what was missing. Tasks you did not get right come back later.
+## The practice exam is an exam
 
-<p align="center">
-  <img src="docs/pictures/score.png" width="940" alt="The score of a practice exam">
-</p>
+Tasks are drawn at random every time, by the official weights. They are prepared in a clean cluster, and **you** start the clock, on a fresh terminal. No hints, no solutions, no names that remind you of something practised, only numbers. What you do there stays apart from your practice.
 
-## Questions that explain
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"><br><b>During the exam</b><br>Time, numbers, a flag for later. Nothing else.</td>
+<td width="50%"><img src="docs/pictures/score.png" alt="The score of a practice exam"><br><b>Afterwards</b><br>By topic and by task, with what was missing.</td>
+</tr>
+</table>
 
-Right or wrong, you learn why, and a link leads to the documentation. The answers stand in another order every time. Questions need no cluster at all.
+## When you are stuck
 
-<p align="center">
-  <img src="docs/pictures/question.png" width="940" alt="A question with its explanation">
-</p>
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/solution.png" alt="A solution in steps, with coloured code"><br><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps. One press puts a step into the clipboard or into the terminal.</td>
+<td width="50%"><img src="docs/pictures/question.png" alt="A question with its explanation"><br><b>Questions that explain</b><br>Right or wrong, you learn why, and a link leads to the documentation. No cluster needed.</td>
+</tr>
+</table>
 
-## What went wrong comes back
+**What went wrong comes back.** A task that did not work out waits for you on the first page. Once you get it right it returns after a day, and once more after a week. Then it has stuck.
 
-A task that did not work out waits for you on the first page. Once you get it right it returns after a day, and once more after a week. Then it has stuck.
+## What is in it
 
-## See how far you are
+| | CKA | CKAD | CKS | KCNA | KCSA |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 51 | 48 | 40 | | |
+| Questions | some | some | some | 74 | 69 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-<p align="center">
-  <img src="docs/pictures/progress.png" width="940" alt="Solved tasks, topics and past exams">
-</p>
+Many tasks count for more than one exam: there are 88 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 88 on a live cluster: the checks must fail before the solution and pass after it.
 
 ## The cluster looks after itself
 
 A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing outside it changes, and Kubatlas never touches a cluster it did not make. It turns on when you start a task. Turn it off when you are done for today, and the memory is free again. Deleted, it leaves nothing behind, and the next task makes a new one.
 
-<p align="center">
-  <img src="docs/pictures/cluster.png" width="940" alt="The cluster is being created">
-</p>
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/cluster.png" alt="The cluster is being created"><br><b>Made while you watch</b><br>A few minutes, once.</td>
+<td width="50%"><img src="docs/pictures/languages.png" alt="A task in Ukrainian"><br><b>In your language</b><br>Switch it at the lower left at any time, and light or dark beside it.</td>
+</tr>
+</table>
 
-## Yours
-
-English, Ukrainian and Russian. Light and dark. Both are one click away, at the lower left. Larger text, or less motion. Your progress stays on your computer. Kubatlas is written in Rust with no browser inside, and it draws only while something moves.
-
-<p align="center">
-  <img src="docs/pictures/languages.png" width="940" alt="A task in Ukrainian">
-</p>
+Your progress stays on your computer. Kubatlas is written in Rust with no browser inside, and it draws only while something moves. Too much motion? One switch in the settings stops it.
 
 ## Build it yourself
 

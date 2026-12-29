@@ -55,8 +55,9 @@ fn sizes(app: &mut App, name: &str) {
 }
 
 fn with_terminal(app: &mut App) {
-    app.lab_state = LabState::Running;
-    let script = r##"
+    terminal_with(
+        app,
+        r##"
 p() { printf '\033[32mubuntu@controlplane\033[0m:\033[34m~\033[0m$ %s\n' "$1"; }
 p 'k -n bazaar get pods --show-labels'
 printf 'NAME                       READY   STATUS    RESTARTS   AGE   LABELS\n'
@@ -70,7 +71,18 @@ printf 'Selector:          app=counter,tier=\033[31mfrontend\033[0m\n'
 p 'k -n bazaar edit service counter'
 printf 'service/counter edited\n'
 printf '\033[32mubuntu@controlplane\033[0m:\033[34m~\033[0m$ '
-sleep 30"##;
+sleep 30"##,
+    );
+}
+
+/// As an exam opens it: nothing has been typed.
+fn with_a_fresh_terminal(app: &mut App) {
+    let script = r"printf '\033[32mubuntu@controlplane\033[0m:\033[34m~\033[0m$ '; sleep 30";
+    terminal_with(app, script);
+}
+
+fn terminal_with(app: &mut App, script: &str) {
+    app.lab_state = LabState::Running;
     let shell = Shell {
         program: "sh".into(),
         args: vec!["-c".into(), script.into()],
@@ -177,6 +189,26 @@ fn pictures(code: &str, language: Language, dark: bool) {
         work.before.clone_from(&work.report);
         page(&mut app, &name("untouched"));
         let work = app.work.as_mut().expect("just opened");
+        // Solved: what it has brought.
+        for outcome in &mut work.report.as_mut().expect("just set").outcomes {
+            outcome.verdict = Verdict::Passed;
+        }
+        let how = crate::voyage::How {
+            clean: true,
+            swift: true,
+        };
+        let done = |id: &str| (id.to_owned(), 100, how);
+        let kept = app.progress.clone();
+        let (now, day) = (app.now, 24 * 60 * 60);
+        for d in 0..2 {
+            app.take_down(&[done("cka-crowded-team")], d * day);
+        }
+        app.take_down(&[done(&storefront.id)], 2 * day);
+        page(&mut app, &name("solved"));
+        app.progress = kept;
+        app.now = now;
+        app.gain = crate::voyage::Gain::default();
+        let work = app.work.as_mut().expect("just opened");
         work.report = None;
         work.tab = Tab::Solution;
         work.solution_shown = true;
@@ -221,6 +253,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.lab_state = LabState::Running;
         drop(app.update(Message::Begin));
         drop(app.update(Message::ExamReady(Ok(()))));
+        page(&mut app, &name("ready"));
+        drop(app.update(Message::Clock));
+        with_a_fresh_terminal(&mut app);
         page(&mut app, &name("sitting"));
         sizes(&mut app, &name("sitting"));
         drop(app.update(Message::Finish(true)));
@@ -249,6 +284,16 @@ fn pictures(code: &str, language: Language, dark: bool) {
         drop(app.update(Message::Graded(Ok(reports))));
         page(&mut app, &name("score"));
         sizes(&mut app, &name("score"));
+        // Someone who has been at it for two weeks.
+        let ids: Vec<String> = app.library.tasks.iter().map(|t| t.id.clone()).collect();
+        for (nth, id) in ids.iter().enumerate().filter(|(i, _)| i % 5 < 2) {
+            let how = crate::voyage::How {
+                clean: nth % 3 == 0,
+                swift: nth % 4 == 0,
+            };
+            let day = app.now.saturating_sub((nth as u64 % 4) * 24 * 60 * 60);
+            app.take_down(&[(id.clone(), 100, how)], day);
+        }
         app.page = Page::Progress;
         page(&mut app, &name("progress"));
         app.exam = "ckad".into();
@@ -693,7 +738,7 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
     let mut peeked = tab(Tab::Solution);
     peeked.push(Message::Peek);
     let question = || Message::Open("kcna-memory-of-the-cluster".into());
-    let exam = || vec![Message::Begin, Message::ExamReady(Ok(()))];
+    let exam = || vec![Message::Begin, Message::ExamReady(Ok(())), Message::Clock];
     let mut asking = exam();
     asking.push(Message::Finish(true));
     let go = |page| vec![Message::Go(page)];
@@ -745,6 +790,11 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
         ),
         ("exam", on, go(Page::ExamIntro)),
         ("exam off", LabState::Stopped, go(Page::ExamIntro)),
+        (
+            "ready",
+            on,
+            vec![Message::Begin, Message::ExamReady(Ok(()))],
+        ),
         ("sitting", on, exam()),
         ("asking", on, asking),
         ("progress", on, go(Page::Progress)),
@@ -851,6 +901,8 @@ fn every_button_can_be_pressed() {
         "exam: Begin",
         "exam: ExamFor",
         "exam off: Begin",
+        "ready: Clock",
+        "ready: CallOff",
         "sitting: Turn",
         "sitting: Flag",
         "sitting: Finish",

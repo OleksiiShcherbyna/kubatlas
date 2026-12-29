@@ -1,7 +1,7 @@
 //! Progress and history, in one file that can be read and copied.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -34,10 +34,19 @@ pub struct TaskRecord {
     pub due: u64,
     /// How often it has gone well since it went wrong.
     pub steady: u8,
+    /// Solved without hints and without the solution.
+    pub clean: bool,
+    /// Solved within its time.
+    pub swift: bool,
+    /// It went wrong at first and was solved later.
+    pub mended: bool,
 }
 
+/// A day in seconds.
+const DAY: u64 = 24 * 60 * 60;
+
 /// What went wrong comes again a day after it went well, and once more a week after that.
-const PAUSES: [u64; 2] = [24 * 60 * 60, 7 * 24 * 60 * 60];
+const PAUSES: [u64; 2] = [DAY, 7 * DAY];
 
 impl TaskRecord {
     /// Whether it is time to do it once more.
@@ -92,6 +101,10 @@ pub struct Progress {
     pub tasks: BTreeMap<String, TaskRecord>,
     /// Oldest first.
     pub exams: Vec<ExamRecord>,
+    /// The days on which something was done, counted since 1970.
+    pub days: BTreeSet<u64>,
+    /// The stamps in the logbook, and when they were given.
+    pub seals: BTreeMap<String, u64>,
     /// How the window is set up.
     pub settings: Settings,
 }
@@ -132,9 +145,59 @@ impl Progress {
     pub fn checked(&mut self, task: &str, percent: u32, now: u64) {
         let record = self.tasks.entry(task.to_owned()).or_default();
         record.plan(percent, now);
+        record.mended |= percent >= 100 && record.tries > 0 && record.best < 100;
         record.tries += 1;
         record.best = record.best.max(percent);
         record.last = now;
+    }
+
+    /// Takes down how a task was solved. What it was once it stays.
+    pub fn solved_so(&mut self, task: &str, clean: bool, swift: bool) {
+        let record = self.tasks.entry(task.to_owned()).or_default();
+        // Who has seen the solution before did not find it alone.
+        record.clean |= clean && !record.peeked;
+        record.swift |= swift;
+    }
+
+    /// Takes down that something was done on this day.
+    pub fn seen_on(&mut self, now: u64) {
+        self.days.insert(now / DAY);
+    }
+
+    /// Earlier versions did not write the days down. What is known of them is filled in.
+    pub fn tidy_days(&mut self) {
+        let tasks = self.tasks.values().filter(|t| t.tries > 0).map(|t| t.last);
+        let exams = self.exams.iter().map(|e| e.finished);
+        let days: Vec<u64> = tasks.chain(exams).map(|at| at / DAY).collect();
+        self.days.extend(days);
+    }
+
+    /// How many days in a row something was done, up to today or yesterday.
+    #[must_use]
+    pub fn row_of_days(&self, now: u64) -> usize {
+        let today = now / DAY;
+        let last = if self.days.contains(&today) {
+            today
+        } else {
+            today.saturating_sub(1)
+        };
+        (0..=last)
+            .rev()
+            .take_while(|d| self.days.contains(d))
+            .count()
+    }
+
+    /// The most days in a row there ever were.
+    #[must_use]
+    pub fn longest_row(&self) -> usize {
+        let (mut most, mut row, mut before) = (0, 0, None);
+        for day in &self.days {
+            let follows = before.is_some_and(|b| b + 1 == *day);
+            row = if follows { row + 1 } else { 1 };
+            most = most.max(row);
+            before = Some(*day);
+        }
+        most
     }
 
     /// Takes down that the solution was shown. After it was solved that is no peeking.
@@ -232,7 +295,6 @@ mod tests {
 
     #[test]
     fn what_went_wrong_comes_again_until_it_sticks() {
-        const DAY: u64 = 24 * 60 * 60;
         let mut p = Progress::default();
         p.checked("at once", 100, 10);
         assert!(!p.to_repeat("at once", 1000 * DAY));
@@ -254,6 +316,31 @@ mod tests {
         assert!(!p.to_repeat("b", 10));
         p.checked("b", 100, 10);
         assert!(p.to_repeat("b", 10 + DAY));
+    }
+
+    #[test]
+    fn days_in_a_row_are_counted() {
+        let mut p = Progress::default();
+        assert_eq!((p.row_of_days(9 * DAY), p.longest_row()), (0, 0));
+        for day in [1, 2, 3, 4, 7, 8] {
+            p.seen_on(day * DAY + 5);
+        }
+        assert_eq!(p.longest_row(), 4);
+        // Today is not over yet.
+        assert_eq!([8, 9, 10].map(|d| p.row_of_days(d * DAY)), [2, 2, 0]);
+    }
+
+    #[test]
+    fn who_saw_the_solution_did_not_find_it_alone() {
+        let mut p = Progress::default();
+        p.peeked("a");
+        for task in ["a", "b"] {
+            p.checked(task, 30, 1);
+            p.checked(task, 100, 2);
+            p.solved_so(task, true, false);
+        }
+        assert!(!p.tasks["a"].clean && p.tasks["b"].clean);
+        assert!(p.tasks["b"].mended && !p.tasks["b"].swift);
     }
 
     #[test]

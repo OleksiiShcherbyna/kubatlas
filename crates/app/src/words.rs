@@ -18,6 +18,11 @@ words! {
     practice: "Tasks", "Завдання", "Задания";
 
     progress: "Progress", "Прогрес", "Прогресс";
+    logbook: "Logbook", "Судновий журнал", "Судовой журнал";
+    days_in_row: "Days in a row", "Днів поспіль", "Дней подряд";
+    new_rank: "New rank", "Нове звання", "Новое звание";
+    new_seal: "New stamp in the logbook", "Нова печатка в журналі", "Новая печать в журнале";
+    at_the_top: "The highest rank. The sea is yours.", "Найвище звання. Море ваше.", "Высшее звание. Море ваше.";
     day: "Light", "Світла", "Светлая";
     night: "Dark", "Темна", "Тёмная";
     minutes: "min", "хв", "мин";
@@ -181,7 +186,14 @@ words! {
     exam_left_out: "This task could not be prepared. It does not count, so nothing is lost.", "Це завдання не вдалося підготувати. Воно не рахується, тож ви нічого не втрачаєте.", "Это задание не удалось подготовить. Оно не считается, так что вы ничего не теряете.";
     exam_broken: "The tasks could not be prepared. Delete the cluster in the settings and begin again: a new one is created by itself.", "Завдання не вдалося підготувати. Видаліть кластер у налаштуваннях і почніть знову: новий створиться сам.", "Задания не удалось подготовить. Удалите кластер в настройках и начните снова: новый создастся сам.";
     exam_preparing: "Preparing the first tasks…", "Готуємо перші завдання…", "Готовим первые задания…";
-    exam_preparing_why: "The clock starts as soon as you can begin. The other tasks are prepared while you work.", "Годинник піде, щойно можна буде почати. Решта завдань готується, поки ви працюєте.", "Часы пойдут, как только можно будет начать. Остальные задания готовятся, пока вы работаете.";
+    exam_task: "Task", "Завдання", "Задание";
+    exam_question: "Question", "Питання", "Вопрос";
+    exam_ready: "Everything is ready", "Усе готово", "Всё готово";
+    exam_ready_why: "The clock is standing still. It starts when you press the button.", "Годинник ще стоїть. Він піде, коли ви натиснете кнопку.", "Часы ещё стоят. Они пойдут, когда вы нажмёте кнопку.";
+    exam_clock: "Start the clock", "Запустити годинник", "Запустить часы";
+    exam_call_off: "Not now", "Не зараз", "Не сейчас";
+    exam_prepared: "Tasks prepared", "Завдань підготовлено", "Заданий подготовлено";
+    exam_preparing_why: "Next you decide when the clock starts. The other tasks are prepared meanwhile.", "Далі ви самі вирішите, коли запустити годинник. Решта завдань готується тим часом.", "Дальше вы сами решите, когда запустить часы. Остальные задания готовятся тем временем.";
     weights: "What the points are given for", "За що дають бали", "За что дают баллы";
     by_topic: "By topic", "За темами", "По темам";
     by_task: "By task", "За завданнями", "По заданиям";
@@ -237,6 +249,16 @@ pub fn minutes(language: Language, n: usize) -> &'static str {
         Language::English => "minutes",
         Language::Ukrainian => ["хвилина", "хвилини", "хвилин"][form(n)],
         Language::Russian => ["минута", "минуты", "минут"][form(n)],
+    }
+}
+
+/// `30 miles`; only the word.
+pub fn miles(language: Language, n: usize) -> &'static str {
+    match language {
+        Language::English if n == 1 => "mile",
+        Language::English => "miles",
+        Language::Ukrainian => ["миля", "милі", "миль"][form(n)],
+        Language::Russian => ["миля", "мили", "миль"][form(n)],
     }
 }
 

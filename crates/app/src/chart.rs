@@ -365,7 +365,7 @@ fn filled(color: Color) -> canvas::Fill {
     }
 }
 
-fn line(color: Color, width: f32) -> Stroke<'static> {
+pub fn line(color: Color, width: f32) -> Stroke<'static> {
     Stroke::default().with_color(color).with_width(width)
 }
 

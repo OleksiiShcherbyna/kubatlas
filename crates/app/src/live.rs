@@ -60,8 +60,10 @@ fn a_whole_exam() {
     assert_eq!(app.page, Page::ExamIntro);
     press(&mut app, "Begin");
     until(&mut app, &told, "the first task", 10, |app| {
-        app.sitting.as_ref().unwrap().phase == Phase::Running
+        app.sitting.as_ref().unwrap().phase == Phase::Ready
     });
+    press(&mut app, "Start the clock");
+    assert_eq!(app.sitting.as_ref().unwrap().phase, Phase::Running);
     let sitting = app.sitting.as_ref().unwrap();
     assert_eq!(sitting.works[sitting.at].ready, Ready::Yes);
     let count = sitting.works.len();
@@ -105,7 +107,10 @@ fn a_whole_exam() {
         let (id, points) = (&work.task.id, work.points());
         let tried = app.progress.tasks.contains_key(id);
         println!("window: {id} {} of {}", points.earned, points.total);
-        if left(i) && (points.earned > 0 || tried) {
+        if tried {
+            wrong.push(format!("{id}: an exam counts as practice"));
+        }
+        if left(i) && points.earned > 0 {
             wrong.push(format!("{id}: untouched, and yet it counts"));
         }
         if !left(i) && points.earned < points.total {

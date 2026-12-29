@@ -59,6 +59,7 @@ impl App {
         }
         let content = column![
             loud(w.progress, TITLE),
+            section(c, w.logbook, self.logbook()),
             numbers,
             section(c, w.tasks_solved, exams),
             section(c, w.topics, self.topic_table()),

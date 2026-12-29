@@ -21,6 +21,7 @@ mod sitting;
 mod smooth;
 mod theme;
 mod view;
+mod voyage;
 mod words;
 
 use app::App;
