@@ -1,0 +1,67 @@
+name: Install
+# The lines of the README, as they stand there, on systems that have never seen Kubatlas. After
+# each release and once a week, because the world around it changes too.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  line:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, system: macOS }
+          - { os: windows-latest, system: Windows }
+          - { os: ubuntu-22.04, system: Linux }
+          - { os: ubuntu-24.04, system: Linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { KUBATLAS_OPEN: "0" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The first line of code after the name of the system.
+      - name: Take the line out of the README
+        shell: bash
+        run: |
+          awk -v s='**${{ matrix.system }}**' 'index($0, s) == 1 { on = 1 } on && /^```/ { if (code) exit; code = 1; next } code' README.md > line.txt
+          cat line.txt; [ "$(wc -l < line.txt)" -eq 1 ]
+      - name: Install with it
+        if: runner.os != 'Windows'
+        run: bash -e line.txt
+      - name: Install with it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Invoke-Expression (Get-Content -Raw line.txt)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Twice: the same line brings it up to date.
+      - name: And once more, as an update
+        if: runner.os != 'Windows'
+        run: bash -e line.txt
+      - name: It is the latest version, whole, and it opens
+        shell: bash
+        run: |
+          case $RUNNER_OS in
+            Linux) app="$HOME/.local/share/Kubatlas/kubatlas"; data="$HOME/.local/share/kubatlas"
+                   sudo apt-get update -qq; sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 >/dev/null; front='xvfb-run -a';;
+            macOS) app="/Applications/Kubatlas.app/Contents/MacOS/kubatlas"; data="$HOME/Library/Application Support/kubatlas"; front=
+                   codesign --verify --deep --strict /Applications/Kubatlas.app;;
+            Windows) app="$(cygpath "$LOCALAPPDATA")/Programs/Kubatlas/kubatlas.exe"; data="$(cygpath "$APPDATA")/kubatlas"; front=;;
+          esac
+          ls -la "$(dirname "$app")"
+          [ -e "$app" ]
+          # Ubuntu, Kubernetes and the images came along.
+          find "$HOME" "$data" -path '*kubatlas/lab/*' -size +1M 2>/dev/null | sort -u | tee lab.txt; [ "$(wc -l < lab.txt)" -ge 3 ]
+          $front "$app" > window.log 2>&1 &
+          for i in $(seq 60); do [ -e "$data/start" ] && break; sleep 1; done
+          [ -e "$data/start" ] || { echo "::error title=window::never began $(head -c 1500 window.log | tr '\n' ' ')"; exit 1; }
+          for i in $(seq 60); do [ -e "$data/start" ] || break; sleep 1; done
+          [ ! -e "$data/start" ] && [ ! -e "$data/trouble.txt" ] && kill -0 $! || { echo "::error title=window::$(head -c 1500 window.log | tr '\n' ' ')"; exit 1; }
+          kill $! || true
+          echo "::notice title=${{ matrix.os }}::installed and opened"

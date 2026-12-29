@@ -1,0 +1,60 @@
+name: Fresh
+# Once a week: what has grown old? Small new versions go to `dev` by themselves and are tested
+# there. When all of it is green a week later at the latest, `main` follows. What a person has to
+# read (a page that is gone, a new curriculum) is kept in one issue.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+  checks: read
+
+concurrency: { group: fresh, cancel-in-progress: false }
+
+jobs:
+  fresh:
+    if: github.repository == 'Pitchfork-us/kubatlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "Fresh versions"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { ref: dev, fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # Only commits of this workflow go on by themselves. Work of people is merged by people.
+      - name: main follows what was tested
+        run: |
+          git merge-base --is-ancestor origin/main dev || { echo "main has gone its own way"; exit 0; }
+          [ -n "$(git log --format=%s origin/main..dev)" ] || exit 0
+          git log --format=%s origin/main..dev | grep -qvx "$TITLE" && { echo "there is other work on dev"; exit 0; }
+          said=$(gh run list --workflow ci.yml --commit "$(git rev-parse dev)" --limit 1 --json conclusion --jq '.[0].conclusion')
+          echo "CI of dev: $said"
+          [ "$said" != success ] || git push origin dev:main
+      - name: Look at everything, renew what is small
+        run: |
+          cargo xtask fresh fix > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          cargo update
+      - name: Renewed versions go to dev
+        run: |
+          git diff --quiet -- crates Cargo.lock && exit 0
+          git -c user.name=Quix -c user.email=quix.git@gmail.com commit -qm "$TITLE" -- crates Cargo.lock
+          git push origin dev
+          # What a workflow pushes starts no other one by itself.
+          gh workflow run ci.yml --ref dev
+      - name: What needs a look stands in one issue
+        run: |
+          name="What has grown old"
+          number=$(gh issue list --state open --search "in:title \"$name\"" --json number --jq '.[0].number // empty')
+          if grep -q '^### Needs a look' report.md; then
+            if [ -n "$number" ]; then gh issue edit "$number" --body-file report.md
+            else gh issue create --title "$name" --body-file report.md; fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "Nothing is left of it."
+          fi

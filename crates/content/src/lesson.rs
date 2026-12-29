@@ -26,6 +26,10 @@ pub struct Lesson {
     /// What is said and shown, in this order.
     #[serde(rename = "part")]
     pub parts: Vec<Part>,
+    /// Small things to do at the end. The code and the command are the answer, which is hidden
+    /// until somebody asks for it.
+    #[serde(rename = "try", default)]
+    pub tries: Vec<Part>,
 }
 
 /// Some words, and mostly the code they are about.
@@ -86,6 +90,11 @@ impl Lesson {
             .unwrap_or_default()
     }
 
+    /// Everything that is said and done, the small things at the end included.
+    pub fn pieces(&self) -> impl Iterator<Item = &Part> {
+        self.parts.iter().chain(&self.tries)
+    }
+
     /// Its name.
     #[must_use]
     pub fn title(&self, language: Language) -> &str {
@@ -103,13 +112,13 @@ impl Lesson {
     /// their own, and run it. The shell stays where it is.
     #[must_use]
     pub fn script(&self, at: usize) -> String {
-        let upto = self.parts.get(..=at).unwrap_or_default();
+        let upto: Vec<&Part> = self.pieces().take(at + 1).collect();
         let mut files: Vec<(&str, &str)> = Vec::new();
-        for part in upto.iter().filter(|p| !p.code.is_empty()) {
+        for part in upto.iter().copied().filter(|p| !p.code.is_empty()) {
             files.retain(|(file, _)| *file != part.file);
             files.push((&part.file, part.code.trim()));
         }
-        let command = upto.last().map_or("", Part::command);
+        let command = upto.last().map_or("", |p| p.command());
         let mut out = format!("(mkdir -p ~/lessons/{0}; cd ~/lessons/{0}\n", self.id);
         if self.exam == "go" {
             out += "[ -f go.mod ] || go mod init example.com/try 2>/dev/null\n";
@@ -152,7 +161,7 @@ mod tests {
                 !lesson.docs.is_empty() && lesson.docs.iter().all(known),
                 "{id}"
             );
-            for part in &lesson.parts {
+            for part in lesson.pieces() {
                 let words = Language::ALL.map(|l| part.words(l));
                 assert!(
                     words.iter().all(|w| !w.contains('—') && !w.contains('–')),
@@ -167,6 +176,9 @@ mod tests {
                 );
                 assert!(part.prints.is_none() || !part.command().is_empty(), "{id}");
             }
+            // Whoever is asked to do something can look how it is done.
+            let answered = |p: &Part| !p.code.is_empty() || !p.command().is_empty();
+            assert!(lesson.tries.iter().all(answered), "{id}");
             for of in &lesson.serves {
                 let used = library.tasks.iter().any(|t| lesson.prepares(t));
                 assert!(used, "{id}: {of}");

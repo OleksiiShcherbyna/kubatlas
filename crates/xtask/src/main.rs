@@ -2,6 +2,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod frame;
+mod fresh;
 mod icons;
 mod key;
 mod lab;
@@ -21,6 +22,7 @@ fn main() -> Outcome {
     match std::env::args().nth(1).as_deref() {
         Some("icons") => icons::make(&root().join("assets")),
         Some("lab") => lab::make(&root().join("dist/lab"), std::env::args().nth(2).as_deref()),
+        Some("fresh") => fresh::look(&root(), std::env::args().nth(2).as_deref() == Some("fix")),
         Some("frame") => match (std::env::args().nth(2), std::env::args().nth(3)) {
             (Some(from), Some(to)) => frame::make(Path::new(&from), Path::new(&to)),
             _ => Err("cargo xtask frame <picture> <finished picture>".into()),
@@ -40,6 +42,8 @@ fn main() -> Outcome {
                   cargo xtask describe: latest.json for the files in dist;\n\
                   \x20                with `signed` it fails without the key\n\
                   cargo xtask key: the pair of keys that releases are signed with, once and for all\n\
+                  cargo xtask fresh: versions, links, videos and curricula that have grown old;\n\
+                  \x20                with `fix` small new versions are taken over\n\
                   cargo xtask frame: a picture of a page as it is in the README"
             .into()),
     }

@@ -15,69 +15,104 @@ docs = [
 
 [[lesson.part]]
 en = """
-There is no such thing as a container in Linux. There is only an ordinary process, around which the kernel puts walls. The walls are called **namespaces**, and each hides one thing:
+Here is a secret: in Linux there is no such thing as a container. There is only an ordinary program, and the kernel hides some things from it. These blinkers are called **namespaces**:
 
-- `pid`: the other processes. Inside, the count begins with 1.
-- `net`: network cards, addresses, ports.
-- `mnt`: the disk. The program sees the files of the image as its root.
-- `uts`: the name of the machine. `ipc`: shared memory. `user`: the numbers of the users.
+- `pid`: it does not see the other programs. For itself it is number 1;
+- `net`: it sees only its own network;
+- `mnt`: it sees only its own files;
+- `uts`: it has its own name of the machine.
 
-From outside there is no wall: the machine sees the process like any other, only with a different number."""
+Look at it from both sides. In the container there is one `sleep`, number 1. On the machine it is the same `sleep`, only with another number, one of hundreds of programs."""
 uk = """
-У Linux немає такої речі, як контейнер. Є лише звичайний процес, довкола якого ядро ставить стіни. Стіни звуться **namespaces**, і кожна ховає щось одне:
+Ось вам секрет: у Linux немає такої речі, як контейнер. Є звичайна програма, від якої ядро дещо ховає. Ці «шори» звуться **namespaces**:
 
-- `pid`: інші процеси. Усередині лік починається з 1.
-- `net`: мережеві карти, адреси, порти.
-- `mnt`: диск. Програма бачить файли образу як свій корінь.
-- `uts`: ім’я машини. `ipc`: спільна пам’ять. `user`: числа користувачів.
+- `pid`: програма не бачить інших програм. Для себе вона має номер 1;
+- `net`: бачить лише свою мережу;
+- `mnt`: бачить лише свої файли;
+- `uts`: має своє ім’я машини.
 
-Ззовні стіни немає: машина бачить процес, як будь-який інший, лише під іншим номером."""
+Погляньте з обох боків. У контейнері є один `sleep`, номер 1. На машині це той самий `sleep`, лише з іншим номером, одна із сотень програм."""
 ru = """
-В Linux нет такой вещи, как контейнер. Есть только обычный процесс, вокруг которого ядро ставит стены. Стены называются **namespaces**, и каждая прячет что-то одно:
+Вот вам секрет: в Linux нет такой вещи, как контейнер. Есть обычная программа, от которой ядро кое-что прячет. Эти «шоры» называются **namespaces**:
 
-- `pid`: другие процессы. Внутри счёт начинается с 1.
-- `net`: сетевые карты, адреса, порты.
-- `mnt`: диск. Программа видит файлы образа как свой корень.
-- `uts`: имя машины. `ipc`: общая память. `user`: числа пользователей.
+- `pid`: программа не видит других программ. Для себя она имеет номер 1;
+- `net`: видит только свою сеть;
+- `mnt`: видит только свои файлы;
+- `uts`: имеет своё имя машины.
 
-Снаружи стены нет: машина видит процесс, как любой другой, только под другим номером."""
+Посмотрите с обеих сторон. В контейнере есть один `sleep`, номер 1. На машине это тот же `sleep`, только с другим номером, одна из сотен программ."""
 run = '''
-docker run -d --name cell busybox:1.37 sleep 654 > /dev/null
-pid=$(docker inspect -f '{{.State.Pid}}' cell)
-tr '\0' ' ' < /proc/$pid/cmdline; echo
-docker exec cell sh -c 'echo "inside it is number $(pidof sleep)"'
-[ $pid -gt 1 ] && echo 'outside it has another one'
+docker run -d --name cell busybox:1.37 sleep 654
+docker exec cell ps
+ps aux | grep 'sleep 65[4]'
 '''
 prints = '''
-sleep 654 
-inside it is number 1
-outside it has another one
+4c8a1f0e92b7d6530b1c
+PID   USER     TIME  COMMAND
+    1 root      0:00 sleep 654
+…
+root …sleep 654
 '''
 
 [[lesson.part]]
 en = """
-The walls can be seen under `/proc/PID/ns`: two processes with the same number there stand in the same room. That is exactly what `--network container:cell` does, it puts the second one into the room of the first. A pod in Kubernetes is nothing else: several containers in one network room.
+Two containers can also share one room. `--network container:cell` puts the second one into the network of the first. Now they have the same address, and `localhost` is the same for both.
 
-`nsenter` goes the other way: a program of the machine steps into one of the rooms. So you can look into the network of a container that has no tools of its own."""
+You will meet this again: a **Pod** in Kubernetes is exactly that, a few containers in one network room.
+
+It also helps when something is broken. The container has no tools? Start a second one, with tools, in its network."""
 uk = """
-Стіни видно в `/proc/PID/ns`: два процеси з однаковим числом там стоять в одній кімнаті. Саме це робить `--network container:cell`, він ставить другий у кімнату першого. Под у Kubernetes це те саме: кілька контейнерів в одній мережевій кімнаті.
+Два контейнери можуть жити і в одній кімнаті. `--network container:cell` кладе другий у мережу першого. Тепер у них одна адреса, і `localhost` для обох той самий.
 
-`nsenter` іде навпаки: програма машини входить в одну з кімнат. Так можна зазирнути в мережу контейнера, який не має власних інструментів."""
+Ви ще зустрінете це: **Pod** у Kubernetes - саме воно, кілька контейнерів в одній мережевій кімнаті.
+
+Це допомагає і тоді, коли щось зламалося. У контейнері немає інструментів? Запустіть другий, з інструментами, у його мережі."""
 ru = """
-Стены видно в `/proc/PID/ns`: два процесса с одинаковым числом там стоят в одной комнате. Именно это делает `--network container:cell`, он ставит второй в комнату первого. Под в Kubernetes это то же самое: несколько контейнеров в одной сетевой комнате.
+Два контейнера могут жить и в одной комнате. `--network container:cell` кладёт второй в сеть первого. Теперь у них один адрес, и `localhost` для обоих тот же.
 
-`nsenter` идёт наоборот: программа машины входит в одну из комнат. Так можно заглянуть в сеть контейнера, у которого нет своих инструментов."""
+Вы ещё встретите это: **Pod** в Kubernetes - именно оно, несколько контейнеров в одной сетевой комнате.
+
+Это помогает и тогда, когда что-то сломалось. В контейнере нет инструментов? Запустите второй, с инструментами, в его сети."""
 run = '''
-room() { docker run --rm $1 busybox:1.37 readlink /proc/self/ns/net; }
-cell=$(docker exec cell readlink /proc/self/ns/net)
-[ "$(room '--network container:cell')" = "$cell" ] && echo 'the same room'
-[ "$(room)" != "$cell" ] && echo 'another room'
+docker exec cell hostname -i
+docker run --rm --network container:cell busybox:1.37 hostname -i
 docker rm -f cell
 '''
 prints = '''
-the same room
-another room
+172.…
+172.…
 cell
+'''
+
+[[lesson.try]]
+en = """
+Show that a container has its own name of the machine: set it at the start and compare it with yours."""
+uk = """
+Покажіть, що контейнер має власне ім’я машини: задайте його при запуску й порівняйте зі своїм."""
+ru = """
+Покажите, что у контейнера своё имя машины: задайте его при запуске и сравните со своим."""
+run = '''
+docker run --rm --hostname inside busybox:1.37 hostname
+[ "$(hostname)" = inside ] || echo mine is another
+'''
+prints = '''
+inside
+mine is another
+'''
+
+[[lesson.try]]
+en = """
+Take one wall away: start a container that sees all the programs of the machine."""
+uk = """
+Приберіть одну стіну: запустіть контейнер, який бачить усі програми машини."""
+ru = """
+Уберите одну стену: запустите контейнер, который видит все программы машины."""
+run = '''
+docker run --rm --pid host busybox:1.37 ps | head -2
+'''
+prints = '''
+PID …
+1 root …
 '''
 
 [[lesson]]
@@ -94,18 +129,20 @@ docs = [
 
 [[lesson.part]]
 en = """
-Walls hide, but they do not limit. That is what **cgroups** are for: the kernel counts how much memory and processor a group of processes uses, and says stop at the limit.
+Namespaces hide. But they do not limit: a program can still eat all the memory. For that the kernel has a second thing, **cgroups**. It counts how much a group of programs takes, and at the limit it says stop.
 
-`--memory 64m` is in the end nothing but a number in a file. Inside one can read it, under `/sys/fs/cgroup`. `memory.max` is the limit in bytes, `cpu.max` says how many microseconds of each 100 000 may be used."""
+`--memory 64m` is in the end only a number in a file. You can read it from inside: `memory.max` is the limit in bytes. In `cpu.max` stand two numbers: of every 100 000 microseconds the program may take 50 000, that is half a processor."""
 uk = """
-Стіни ховають, але не обмежують. Для цього є **cgroups**: ядро рахує, скільки пам’яті й процесора бере група процесів, і на межі каже стоп.
+Namespaces ховають, але не обмежують: програма все одно може з’їсти всю пам’ять. Для цього в ядрі є друга річ, **cgroups**. Вона рахує, скільки бере група програм, і на межі каже «стоп».
 
-`--memory 64m` зрештою лише число у файлі. Усередині його можна прочитати в `/sys/fs/cgroup`. `memory.max` це межа в байтах, `cpu.max` каже, скільки мікросекунд із кожних 100 000 можна взяти."""
+`--memory 64m` - це зрештою лише число у файлі. Його можна прочитати зсередини: `memory.max` - межа в байтах. У `cpu.max` два числа: із кожних 100 000 мікросекунд програма може взяти 50 000, тобто половину процесора."""
 ru = """
-Стены прячут, но не ограничивают. Для этого есть **cgroups**: ядро считает, сколько памяти и процессора берёт группа процессов, и на пределе говорит стоп.
+Namespaces прячут, но не ограничивают: программа всё равно может съесть всю память. Для этого в ядре есть вторая вещь, **cgroups**. Она считает, сколько берёт группа программ, и на пределе говорит «стоп».
 
-`--memory 64m` в конце концов лишь число в файле. Внутри его можно прочитать в `/sys/fs/cgroup`. `memory.max` это предел в байтах, `cpu.max` говорит, сколько микросекунд из каждых 100 000 можно взять."""
-run = "docker run --rm --memory 64m --cpus 0.5 busybox:1.37 sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max'"
+`--memory 64m` - это в конце концов только число в файле. Его можно прочитать изнутри: `memory.max` - предел в байтах. В `cpu.max` два числа: из каждых 100 000 микросекунд программа может взять 50 000, то есть половину процессора."""
+run = '''
+docker run --rm --memory 64m --cpus 0.5 busybox:1.37 sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max'
+'''
 prints = '''
 67108864
 50000 100000
@@ -113,25 +150,72 @@ prints = '''
 
 [[lesson.part]]
 en = """
-The two limits behave differently. Too much **processor**: the program is slowed down, and nothing is said. Too much **memory**: the kernel kills it at once, code `137`, and `OOMKilled` is `true`.
+What happens at the limit? With the processor and with memory it is different:
 
-`docker stats` shows the use at present. Give every program on a server a limit, a little above what it really needs. `--pids-limit` protects against one that starts itself over and over."""
+- too much **processor**: the program becomes slower, and nobody tells you;
+- too much **memory**: the kernel kills the program at once. The code is `137`, and `OOMKilled` is `true`. OOM means "out of memory".
+
+Here a program reads zeros without end and keeps them all in memory. After a moment it is over.
+
+On a server give every program a limit, a little higher than what it really needs. `docker stats` shows how much that is."""
 uk = """
-Дві межі поводяться по-різному. Забагато **процесора**: програму сповільнюють і нічого не кажуть. Забагато **пам’яті**: ядро вбиває її одразу, код `137`, а `OOMKilled` дорівнює `true`.
+Що буває на межі? Із процесором і з пам’яттю по-різному:
 
-`docker stats` показує використання зараз. Дайте кожній програмі на сервері межу, трохи вищу за те, що їй справді треба. `--pids-limit` захищає від тієї, що запускає себе знову й знову."""
+- забагато **процесора**: програма працює повільніше, і ніхто про це не каже;
+- забагато **пам’яті**: ядро одразу вбиває програму. Код `137`, а `OOMKilled` дорівнює `true`. OOM означає «пам’ять скінчилася».
+
+Тут програма безкінечно читає нулі й усі тримає в пам’яті. За мить усе скінчено.
+
+На сервері дайте кожній програмі межу, трохи вищу за те, що їй справді треба. Скільки це, показує `docker stats`."""
 ru = """
-Два предела ведут себя по-разному. Слишком много **процессора**: программу замедляют и ничего не говорят. Слишком много **памяти**: ядро убивает её сразу, код `137`, а `OOMKilled` равно `true`.
+Что бывает на пределе? С процессором и с памятью по-разному:
 
-`docker stats` показывает использование сейчас. Дайте каждой программе на сервере предел, чуть выше того, что ей действительно нужно. `--pids-limit` защищает от той, что запускает себя снова и снова."""
+- слишком много **процессора**: программа работает медленнее, и никто об этом не говорит;
+- слишком много **памяти**: ядро сразу убивает программу. Код `137`, а `OOMKilled` равно `true`. OOM означает «память кончилась».
+
+Здесь программа бесконечно читает нули и все держит в памяти. Через мгновение всё кончено.
+
+На сервере дайте каждой программе предел, чуть выше того, что ей действительно нужно. Сколько это, показывает `docker stats`."""
 run = '''
-docker run --name glutton --memory 16m --memory-swap 16m busybox:1.37 sh -c 'x=a; while :; do x=$x$x; done' 2> /dev/null
-docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' glutton
+docker run --name glutton --memory 16m busybox:1.37 tail /dev/zero
+docker inspect glutton | grep OOMKilled
+docker ps -a
 docker rm glutton
 '''
 prints = '''
-137 true
+…
+"OOMKilled": true,
+CONTAINER ID   IMAGE          …   STATUS         …   NAMES
+4c8a1f0e92b7   busybox:1.37   …   Exited (137)   …   glutton
 glutton
+'''
+
+[[lesson.try]]
+en = """
+Allow a container at most 20 processes and read the limit from inside."""
+uk = """
+Дозвольте контейнеру щонайбільше 20 процесів і прочитайте межу зсередини."""
+ru = """
+Разрешите контейнеру не больше 20 процессов и прочитайте предел изнутри."""
+run = '''
+docker run --rm --pids-limit 20 busybox:1.37 cat /sys/fs/cgroup/pids.max
+'''
+prints = '''
+20
+'''
+
+[[lesson.try]]
+en = """
+What stands in `memory.max` when you set no limit?"""
+uk = """
+Що стоїть у `memory.max`, якщо межі не задано?"""
+ru = """
+Что стоит в `memory.max`, если предел не задан?"""
+run = '''
+docker run --rm busybox:1.37 cat /sys/fs/cgroup/memory.max
+'''
+prints = '''
+max
 '''
 
 [[lesson]]
@@ -148,33 +232,50 @@ docs = [
 
 [[lesson.part]]
 en = """
-How can a hundred containers share one image and still each write? Think of transparent sheets on a table. The layers of the image lie below, nobody may write on them. On top every container gets an empty sheet of its own.
+A hundred containers from one image, and each of them can write. How, if the image never changes?
 
-Looking down from above, one sees everything as one picture. Whoever changes a file from below gets a copy of it on the own sheet first: **copy on write**. Whoever deletes one sticks a note over it. In Linux the part that does this is called `overlayfs`.
+Imagine sheets of clear plastic on a table. The layers of the image lie at the bottom, nobody writes on them. On top each container gets a clean sheet of its own. Looking from above you see all of it as one picture.
 
-This is how it is built by hand, without any Docker."""
+- You write a new file: it stands on your sheet.
+- You change a file of the image: first a copy is put on your sheet, then the copy is changed. This is called **copy on write**.
+- You delete a file: a piece of paper is stuck over it. Below it is still there.
+
+Here are two containers from one image. The cup stands only on the left one's sheet."""
 uk = """
-Як сотня контейнерів може ділити один образ і все одно кожен писати? Уявіть прозорі аркуші на столі. Шари образу лежать унизу, на них ніхто не пише. Згори кожен контейнер отримує власний чистий аркуш.
+Сто контейнерів з одного образу, і кожен може писати. Як це, якщо образ ніколи не змінюється?
 
-Якщо дивитися згори, видно все як одну картинку. Хто змінює файл знизу, спершу отримує його копію на своєму аркуші: **copy on write**. Хто видаляє, наклеює зверху папірець. У Linux це робить частина, що зветься `overlayfs`.
+Уявіть прозорі плівки на столі. Шари образу лежать унизу, на них ніхто не пише. Згори кожен контейнер отримує власну чисту плівку. Дивишся згори, і видно одну картинку.
 
-Ось як це складають руками, без жодного Docker."""
+- Ви пишете новий файл: він на вашій плівці.
+- Ви змінюєте файл з образу: спершу на вашу плівку кладуть копію, а потім змінюють копію. Це зветься **copy on write**.
+- Ви видаляєте файл: поверх нього наклеюють папірець. Унизу файл досі є.
+
+Ось два контейнери з одного образу. Чашка стоїть лише на плівці лівого."""
 ru = """
-Как сотня контейнеров может делить один образ и всё равно каждый писать? Представьте прозрачные листы на столе. Слои образа лежат внизу, на них никто не пишет. Сверху каждый контейнер получает собственный чистый лист.
+Сто контейнеров из одного образа, и каждый может писать. Как это, если образ никогда не меняется?
 
-Если смотреть сверху, видно всё как одну картинку. Кто меняет файл снизу, сначала получает его копию на своём листе: **copy on write**. Кто удаляет, наклеивает сверху бумажку. В Linux это делает часть, которая называется `overlayfs`.
+Представьте прозрачные плёнки на столе. Слои образа лежат внизу, на них никто не пишет. Сверху каждый контейнер получает свою чистую плёнку. Смотришь сверху, и видна одна картинка.
 
-Вот как это складывают руками, без всякого Docker."""
+- Вы пишете новый файл: он на вашей плёнке.
+- Вы меняете файл из образа: сначала на вашу плёнку кладут копию, а потом меняют копию. Это называется **copy on write**.
+- Вы удаляете файл: поверх него наклеивают бумажку. Внизу файл всё ещё есть.
+
+Вот два контейнера из одного образа. Чашка стоит только на плёнке левого."""
 run = '''
-docker run --rm --privileged --tmpfs /t busybox:1.37 sh -c '
-  cd /t; mkdir image mine work seen; echo old > image/a; echo gone > image/b
-  mount -t overlay overlay -o lowerdir=image,upperdir=mine,workdir=work seen
-  echo new > seen/a; rm seen/b
-  echo "seen: $(ls seen) $(cat seen/a)"; echo "image: $(ls image | tr "\n" " ")$(cat image/a)"'
+docker run -d --name left busybox:1.37 sleep 600
+docker run -d --name right busybox:1.37 sleep 600
+docker exec left touch /cup
+docker exec right ls /cup
+docker diff left
+docker rm -f left right
 '''
 prints = '''
-seen: a new
-image: a b old
+4c8a1f0e92b7d6530b1c
+4c8a1f0e92b7d6530b1c
+ls: /cup: No such file or directory
+A /cup
+left
+right
 '''
 
 [[lesson.part]]
@@ -199,6 +300,46 @@ ru = """
 - `rm` в более поздней строке `Dockerfile` ничего не уменьшает: файл по-прежнему лежит под бумажкой.
 - База данных на листе медленная, потому что большие файлы сначала копируются. Тома лежат сбоку, поэтому данным место там.
 - Вместе с контейнером выбрасывают и лист, а с ним всё, что на нём написано."""
+
+[[lesson.try]]
+en = """
+Make and delete files in a container, then look at `docker diff`. What do the letters `A`, `C` and `D` mean?"""
+uk = """
+Створіть і видаліть файли в контейнері, а потім погляньте на `docker diff`. Що означають літери `A`, `C` і `D`?"""
+ru = """
+Создайте и удалите файлы в контейнере, а потом посмотрите на `docker diff`. Что означают буквы `A`, `C` и `D`?"""
+run = '''
+# A was added, C was changed, D was deleted
+docker run --name mess busybox:1.37 sh -c 'echo x > /new; rm /etc/passwd'
+docker diff mess | sort
+docker rm mess
+'''
+prints = '''
+A /new
+C /etc
+D /etc/passwd
+mess
+'''
+
+[[lesson.try]]
+en = """
+How big is the sheet of a container that wrote 10 megabytes? `docker ps` can show sizes."""
+uk = """
+Яка завбільшки плівка контейнера, що записав 10 мегабайтів? `docker ps` уміє показувати розміри."""
+ru = """
+Какого размера плёнка контейнера, который записал 10 мегабайт? `docker ps` умеет показывать размеры."""
+run = '''
+docker run -d --name writer busybox:1.37 sh -c 'dd if=/dev/zero of=/ten bs=1M count=10; sleep 600'
+sleep 2
+docker ps --size
+docker rm -f writer
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+CONTAINER ID …
+…writer…10.5MB (virtual …
+writer
+'''
 
 [[lesson]]
 id = "docker-runtime"
@@ -240,8 +381,12 @@ ru = """
 4. `runc` ставит namespaces и cgroups, запускает процесс и уходит.
 
 Форматы записаны в стандарте **OCI**: образ из Docker так же работает с Podman и в Kubernetes. Kubernetes говорит с `containerd` напрямую и Docker для этого не требует. В вашей лаборатории есть оба рядом."""
-run = "docker info --format '{{.DefaultRuntime}}'"
-prints = "runc"
+run = '''
+docker info | grep 'Default Runtime'
+'''
+prints = '''
+Default Runtime: runc
+'''
 
 [[lesson.part]]
 en = """
@@ -252,16 +397,45 @@ ru = """
 А образ? Ничего тайного: архив со списком, настройками и слоями, каждый из которых `tar`. `docker save` его упаковывает, и внутрь можно заглянуть обычными инструментами. `docker export` вместо этого упаковывает файлы одного контейнера, без слоёв и без настроек."""
 run = '''
 docker save busybox:1.37 -o box.tar
-tar tf box.tar | grep -E '^(manifest.json|index.json)$' | sort
-tar xOf box.tar manifest.json | grep -o 'busybox:1.37'
-docker create --name shell busybox:1.37 > /dev/null; docker export shell | tar t | grep -c '^bin/sh$'; docker rm shell
+tar tf box.tar
 '''
 prints = '''
+…
 index.json
-manifest.json
-busybox:1.37
-1
-shell
+…
+'''
+
+[[lesson.try]]
+en = """
+Which versions of `containerd` and `runc` does your Docker use?"""
+uk = """
+Які версії `containerd` і `runc` використовує ваш Docker?"""
+ru = """
+Какие версии `containerd` и `runc` использует ваш Docker?"""
+run = '''
+docker version
+'''
+prints = '''
+…
+containerd:
+…
+runc:
+…
+'''
+
+[[lesson.try]]
+en = """
+Is `containerd` really a program of its own? Find it among the processes of the machine."""
+uk = """
+Чи справді `containerd` - окрема програма? Знайдіть її серед процесів машини."""
+ru = """
+Правда ли `containerd` - отдельная программа? Найдите её среди процессов машины."""
+run = '''
+ps -e | grep containerd
+'''
+prints = '''
+…containerd
+…
 '''
 
 [[lesson]]
@@ -351,13 +525,40 @@ CMD ["sh", "/double.sh", "5"]
 '''
 run = '''
 echo 'echo $(( $1 * 2 ))' > double.sh
-docker build -q --target test . > /dev/null 2>&1 && echo 'tests passed'
+docker build --target test .
 echo 'echo $(( $1 + 2 ))' > double.sh
-docker build -q --target test . > /dev/null 2>&1 || echo 'tests failed, nothing is delivered'
+docker build --target test .
 '''
 prints = '''
-tests passed
-tests failed, nothing is delivered
+…
+ERROR: failed to …
+…
+'''
+
+[[lesson.try]]
+en = """
+Repair `double.sh` so that the test stage goes through again."""
+uk = """
+Виправте `double.sh`, щоб етап із тестами знову пройшов."""
+ru = """
+Исправьте `double.sh`, чтобы этап с тестами снова прошёл."""
+run = '''
+echo 'echo $(( $1 * 2 ))' > double.sh
+docker build -q --target test .
+'''
+prints = '''
+sha256:…
+'''
+
+[[lesson.try]]
+en = """
+In CI one names an image after the commit it was made from. Take the short name of the commit from Git and build `app` with it."""
+uk = """
+У CI образ називають за комітом, з якого його зібрано. Візьміть коротке ім’я коміту з Git і зберіть із ним `app`."""
+ru = """
+В CI образ называют по коммиту, из которого он собран. Возьмите короткое имя коммита из Git и соберите с ним `app`."""
+run = '''
+docker build -t app:"$(git rev-parse --short HEAD)" .
 '''
 
 [[lesson]]
@@ -398,7 +599,7 @@ uk = """
 7. Опубліковано лише ті порти, що мають бути доступні всім, решта на `127.0.0.1`.
 8. На `SIGTERM` вона закінчується як слід.
 
-У Compose весь список це кілька рядків."""
+У Compose весь список - це кілька рядків."""
 ru = """
 Между «работает» и «работает без меня» лежит этот список. Пройдите его, прежде чем кто-то положится на ваш контейнер:
 
@@ -411,7 +612,7 @@ ru = """
 7. Опубликованы только те порты, которые должны быть доступны всем, остальные на `127.0.0.1`.
 8. На `SIGTERM` она заканчивается как следует.
 
-В Compose весь список это несколько строк."""
+В Compose весь список - это несколько строк."""
 file = "compose.yaml"
 code = '''
 name: steady
@@ -442,14 +643,19 @@ volumes:
   pages:
 '''
 run = '''
-docker compose up -d --quiet-pull --wait 2> /dev/null && docker compose ps --format '{{.Service}} {{.Health}}'
-docker compose exec -T web sh -c 'id -u; touch /x 2>&1 | grep -o Read-only'
-docker compose down -v -t 2 2> /dev/null
+docker compose up -d --wait
+docker compose ps
+docker compose exec web id -u
+docker compose exec web touch /x
+docker compose down -v
 '''
 prints = '''
-web healthy
+…
+NAME …
+…(healthy)…
 1000
-Read-only
+touch: /x: Read-only file system
+…
 '''
 
 [[lesson.part]]
@@ -460,17 +666,51 @@ Going back is as easy as going forward if the versions are fixed: write the old 
 
 To see how things are: `docker stats` now, `docker events` what is happening, and for a longer time cAdvisor with Prometheus and Grafana."""
 uk = """
-Оновлення це дві команди: `docker compose pull`, потім `docker compose up -d`. Наново створюється лише змінене. На мить між ними ніхто не відповідає. Якщо так не можна, попереду має бути проксі, а за ним дві копії, або беріть Swarm чи Kubernetes, їх саме для цього й зробили.
+Оновлення - це дві команди: `docker compose pull`, потім `docker compose up -d`. Наново створюється лише змінене. На мить між ними ніхто не відповідає. Якщо так не можна, попереду має бути проксі, а за ним дві копії, або беріть Swarm чи Kubernetes, їх саме для цього й зробили.
 
 Повернутися так само легко, як піти вперед, якщо версії сталі: напишіть старе число, `up -d`. Тому тримайте кілька останніх образів.
 
 Щоб бачити, як справи: `docker stats` зараз, `docker events` що відбувається, а на довший час cAdvisor із Prometheus і Grafana."""
 ru = """
-Обновление это две команды: `docker compose pull`, потом `docker compose up -d`. Заново создаётся только изменённое. На мгновение между ними никто не отвечает. Если так нельзя, впереди должен быть прокси, а за ним две копии, или берите Swarm либо Kubernetes, их именно для этого и сделали.
+Обновление - это две команды: `docker compose pull`, потом `docker compose up -d`. Заново создаётся только изменённое. На мгновение между ними никто не отвечает. Если так нельзя, впереди должен быть прокси, а за ним две копии, или берите Swarm либо Kubernetes, их именно для этого и сделали.
 
 Вернуться так же легко, как пойти вперёд, если версии постоянные: напишите старое число, `up -d`. Поэтому держите несколько последних образов.
 
 Чтобы видеть, как дела: `docker stats` сейчас, `docker events` что происходит, а на более долгое время cAdvisor с Prometheus и Grafana."""
+
+[[lesson.try]]
+en = """
+Is the log of your running containers limited? Ask what the daemon does by default."""
+uk = """
+Чи обмежено журнали ваших контейнерів? Запитайте, що демон робить за замовчуванням."""
+ru = """
+Ограничены ли журналы ваших контейнеров? Спросите, что демон делает по умолчанию."""
+run = '''
+docker info | grep 'Logging Driver'
+'''
+prints = '''
+Logging Driver: …
+'''
+
+[[lesson.try]]
+en = """
+Start nginx so that it comes back by itself after a restart of the machine, with 128 megabytes at most and logs of 30 megabytes at most."""
+uk = """
+Запустіть nginx так, щоб він сам повертався після перезавантаження машини, з пам’яттю до 128 мегабайтів і журналами до 30 мегабайтів."""
+ru = """
+Запустите nginx так, чтобы он сам возвращался после перезагрузки машины, с памятью до 128 мегабайт и журналами до 30 мегабайт."""
+run = '''
+docker run -d --name solid --restart unless-stopped --memory 128m \
+  --log-opt max-size=10m --log-opt max-file=3 nginx:alpine
+docker inspect solid | grep max-
+docker rm -f solid
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+"max-file": "3",
+"max-size": "10m"
+solid
+'''
 
 [[lesson]]
 id = "docker-swarm"
@@ -496,30 +736,34 @@ One machine is enough to try it out. `docker swarm join` with a token brings in 
 uk = """
 **Swarm** вбудовано в Docker: кілька машин діють як одна. Ви більше не кажете «запусти цей контейнер», а «їх має бути три», і Swarm про це дбає, навіть коли один гине.
 
-- **Вузол** це машина. Менеджери вирішують, робітники працюють. Три менеджери переживають втрату одного.
-- **Сервіс** це бажання: який образ, скільки копій.
-- **Завдання** це одна його копія на одному вузлі.
+- **Вузол** - це машина. Менеджери вирішують, робітники працюють. Три менеджери переживають втрату одного.
+- **Сервіс** - це бажання: який образ, скільки копій.
+- **Завдання** - це одна його копія на одному вузлі.
 
 Щоб спробувати, вистачить однієї машини. Інших приводить `docker swarm join` із токеном."""
 ru = """
 **Swarm** встроен в Docker: несколько машин действуют как одна. Вы больше не говорите «запусти этот контейнер», а «их должно быть три», и Swarm об этом заботится, даже когда один погибает.
 
-- **Узел** это машина. Менеджеры решают, рабочие работают. Три менеджера переживают потерю одного.
-- **Сервис** это желание: какой образ, сколько копий.
-- **Задача** это одна его копия на одном узле.
+- **Узел** - это машина. Менеджеры решают, рабочие работают. Три менеджера переживают потерю одного.
+- **Сервис** - это желание: какой образ, сколько копий.
+- **Задача** - это одна его копия на одном узле.
 
 Чтобы попробовать, хватит одной машины. Других приводит `docker swarm join` с токеном."""
 run = '''
-docker swarm init --advertise-addr 127.0.0.1 > /dev/null
-docker service create -d --name bees --replicas 3 busybox:1.37 sleep 600 > /dev/null 2>&1
-up() { for i in $(seq 40); do [ "$(docker service ls --filter name=bees --format '{{.Replicas}}')" = 3/3 ] && break; sleep 0.5; done
-  docker service ls --filter name=bees --format '{{.Name}} {{.Replicas}}'; }
-up
-docker rm -f $(docker ps -q --filter name=bees | head -1) > /dev/null; sleep 2; up
+docker swarm init --advertise-addr 127.0.0.1
+docker service create --init --name bees --replicas 3 busybox:1.37 sleep 600
+docker service ls
+docker service scale bees=5
+docker service ls
 '''
 prints = '''
-bees 3/3
-bees 3/3
+Swarm initialized: …
+…
+ID …   NAME   MODE   REPLICAS …
+…   bees   replicated   3/3 …
+…
+ID …   NAME   MODE   REPLICAS …
+…   bees   replicated   5/5 …
 '''
 
 [[lesson.part]]
@@ -542,14 +786,39 @@ ru = """
 
 А Kubernetes? Он умеет больше и требует больше. Для нескольких машин Swarm часто хватает. Идеи те же, и в курсах рядом вы встретите их снова как Deployment, Pod и Service."""
 run = '''
-docker service update -d --env-add HIVE=2 --update-order start-first bees > /dev/null
-docker service inspect -f '{{.Spec.TaskTemplate.ContainerSpec.Env}} {{.Spec.UpdateConfig.Order}}' bees
-docker service rm bees; docker swarm leave --force > /dev/null && echo 'the swarm is gone'
+docker service update --env-add HIVE=2 bees
+docker service inspect --pretty bees | grep Env
+docker service rm bees
+docker swarm leave --force
 '''
 prints = '''
-[HIVE=2] start-first
+…
+Env: HIVE=2
 bees
-the swarm is gone
+Node left the swarm.
+'''
+
+[[lesson.try]]
+en = """
+Make a swarm of one machine, start two copies of nginx on port 8090 and open the page. Then take everything away."""
+uk = """
+Зробіть рій з однієї машини, запустіть дві копії nginx на порту 8090 і відкрийте сторінку. Потім приберіть усе."""
+ru = """
+Сделайте рой из одной машины, запустите две копии nginx на порту 8090 и откройте страницу. Потом уберите всё."""
+run = '''
+docker swarm init --advertise-addr 127.0.0.1
+docker service create --name pages --replicas 2 -p 8090:80 nginx:alpine
+sleep 3
+curl http://localhost:8090
+docker service rm pages
+docker swarm leave --force
+'''
+prints = '''
+…
+<title>Welcome to nginx!</title>
+…
+pages
+Node left the swarm.
 '''
 
 [[lesson]]
@@ -578,7 +847,7 @@ uk = """
 
 1. `docker ps -a`: чи працює, чи завершився, чи запускається знову й знову?
 2. `docker logs --tail 50 NAME`: що каже сама програма? Здебільшого відповідь тут.
-3. `docker inspect NAME`: код виходу, `OOMKilled`, змінні, підключення, мережі.
+3. `docker inspect NAME`: код завершення, `OOMKilled`, змінні, підключення, мережі.
 4. `docker run --rm -it --entrypoint sh IMAGE`: роззирнутися в образі, без програми.
 5. `docker events`: що Docker робить саме зараз?"""
 ru = """
@@ -590,16 +859,17 @@ ru = """
 4. `docker run --rm -it --entrypoint sh IMAGE`: осмотреться в образе, без программы.
 5. `docker events`: что Docker делает прямо сейчас?"""
 run = '''
-docker run -d --name sick -e PORT=80a busybox:1.37 sh -c '[ "$PORT" -gt 0 ] || { echo "PORT is no number: $PORT"; exit 2; }' > /dev/null; sleep 1
-docker ps -a --filter name=sick --format '{{.State}}'
-docker logs sick 2>/dev/null
-docker inspect -f 'code {{.State.ExitCode}}, killed for memory: {{.State.OOMKilled}}' sick
+docker run -d --name sick busybox:1.37 cat /config.txt
+sleep 1
+docker ps -a
+docker logs sick
 docker rm sick
 '''
 prints = '''
-exited
-PORT is no number: 80a
-code 2, killed for memory: false
+4c8a1f0e92b7d6530b1c
+CONTAINER ID   IMAGE          …   STATUS       …   NAMES
+4c8a1f0e92b7   busybox:1.37   …   Exited (1)   …   sick
+cat: can't open '/config.txt': No such file or directory
 sick
 '''
 
@@ -634,6 +904,46 @@ ru = """
 - `no space left on device`: `docker system df`, потом уборка.
 - `pull access denied`: ошибка в имени, или вы не вошли.
 - Сразу заканчивается с кодом `0`: программе нечего было делать. Первый процесс должен оставаться на переднем плане."""
+
+[[lesson.try]]
+en = """
+This one does not start: `docker run --rm nginx:alpin`. Read the message, find the mistake and repair it."""
+uk = """
+Ця команда не запускається: `docker run --rm nginx:alpin`. Прочитайте повідомлення, знайдіть помилку й виправте."""
+ru = """
+Эта команда не запускается: `docker run --rm nginx:alpin`. Прочитайте сообщение, найдите ошибку и исправьте."""
+run = '''
+# There is no such version: one letter is missing
+docker run --rm nginx:alpine nginx -v
+'''
+prints = '''
+…
+nginx version: …
+'''
+
+[[lesson.try]]
+en = """
+Two containers want the same port 8091. Look at what Docker says to the second one, and give it another port."""
+uk = """
+Два контейнери хочуть той самий порт 8091. Подивіться, що Docker каже другому, і дайте йому інший порт."""
+ru = """
+Два контейнера хотят один и тот же порт 8091. Посмотрите, что Docker говорит второму, и дайте ему другой порт."""
+run = '''
+docker run -d --name first -p 8091:80 nginx:alpine
+docker run -d --name second -p 8091:80 nginx:alpine
+docker rm -f second
+docker run -d --name second -p 8092:80 nginx:alpine
+docker rm -f first second
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+…port is already allocated…
+…
+second
+4c8a1f0e92b7d6530b1c
+first
+second
+'''
 
 [[lesson]]
 id = "docker-project"
@@ -693,8 +1003,16 @@ RUN echo Test > /tmp/title && QUERY_STRING=hello+there TITLE_FILE=/tmp/title /ww
 
 FROM app
 '''
-run = "docker build -q --target test . > /dev/null && docker build -q -t guestbook:1.0 . > /dev/null && docker image inspect -f 'runs as {{.Config.User}}' guestbook:1.0"
-prints = "runs as 1000"
+run = '''
+docker build --target test .
+docker build -t guestbook:1.0 .
+docker image inspect guestbook:1.0 | grep '"User"'
+'''
+prints = '''
+…
+"User": "1000",
+…
+'''
 
 [[lesson.part]]
 en = """
@@ -738,12 +1056,16 @@ secrets:
 '''
 run = '''
 echo 'The Blue Door' > title.txt
-docker compose up -d --wait 2> /dev/null
-curl -s 'http://127.0.0.1:8086/cgi-bin/book?lovely+evening' > /dev/null
-docker compose up -d --wait --force-recreate 2> /dev/null
-curl -s http://127.0.0.1:8086/cgi-bin/book
+docker compose up -d --wait
+curl 'http://127.0.0.1:8086/cgi-bin/book?lovely+evening'
+docker compose up -d --wait --force-recreate
+curl http://127.0.0.1:8086/cgi-bin/book
 '''
 prints = '''
+…
+The Blue Door
+lovely evening
+…
 The Blue Door
 lovely evening
 '''
@@ -776,5 +1098,9 @@ ru = """
 4. Поставьте предел `6m` и выясните снаружи, почему она падает.
 
 Если это вам удаётся, вы знаете Docker. Дальше практические задания, а после них Kubernetes."""
-run = "docker compose down -v -t 1 2> /dev/null; docker volume ls -q --filter name=guestbook | wc -l"
-prints = "0"
+run = '''
+docker compose down -v
+'''
+prints = '''
+…
+'''

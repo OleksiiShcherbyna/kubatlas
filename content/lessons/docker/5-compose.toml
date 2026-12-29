@@ -15,61 +15,184 @@ docs = [
 
 [[lesson.part]]
 en = """
-Instead of long commands one writes down what is to run, in `compose.yaml`. It is **YAML**: what is further in belongs to what stands above it. Two spaces for each step, never a tab. A dash begins an entry of a list.
+A real program is seldom alone: a site, a database, a cache. With `docker run` that would be a long command for each of them. **Compose** puts all of it into one file and starts it with one command.
 
-Every service becomes a container, and they find each other by the name of the service. `image`, `ports`, `environment`, `volumes` and `command` mean the same as with `docker run`."""
+We build a counter of visits. The program is written in Python, the number is kept by **Redis**, a small fast database. Look at `host="redis"`: that is not an address but the name of the neighbour. Compose makes sure that they find each other by name."""
 uk = """
-Замість довгих команд записують, що має працювати, у `compose.yaml`. Це **YAML**: те, що зсунуто далі, належить до того, що стоїть вище. Два пробіли на крок, ніколи не табуляція. Риска починає елемент списку.
+Справжня програма рідко буває сама: сайт, база даних, кеш. Через `docker run` це була б довга команда для кожного. **Compose** записує все в один файл і запускає однією командою.
 
-Кожен сервіс стає контейнером, і вони знаходять одне одного за іменем сервісу. `image`, `ports`, `environment`, `volumes` і `command` означають те саме, що в `docker run`."""
+Зробимо лічильник відвідувань. Програма на Python, а число береже **Redis**, мала швидка база. Погляньте на `host="redis"`: це не адреса, а ім’я сусіда. Compose дбає, щоб вони знаходили одне одного за іменем."""
 ru = """
-Вместо длинных команд записывают, что должно работать, в `compose.yaml`. Это **YAML**: то, что сдвинуто дальше, принадлежит тому, что стоит выше. Два пробела на шаг, никогда не табуляция. Чёрточка начинает элемент списка.
+Настоящая программа редко бывает одна: сайт, база данных, кеш. Через `docker run` это была бы длинная команда для каждого. **Compose** записывает всё в один файл и запускает одной командой.
 
-Каждый сервис становится контейнером, и они находят друг друга по имени сервиса. `image`, `ports`, `environment`, `volumes` и `command` означают то же, что в `docker run`."""
-file = "compose.yaml"
+Сделаем счётчик посещений. Программа на Python, а число хранит **Redis**, маленькая быстрая база. Посмотрите на `host="redis"`: это не адрес, а имя соседа. Compose заботится, чтобы они находили друг друга по имени."""
+file = "app.py"
 code = '''
-name: aquarium
-services:
-  tank:
-    image: busybox:1.37
-    init: true
-    environment:
-      FISH: ${FISH:-carp}
-    ports:
-      - "127.0.0.1:8098:7070"
-    volumes:
-      - water:/data
-    command: sh -c 'mkdir -p /www; echo "one $$FISH" > /www/index.html; exec httpd -f -p 7070 -h /www'
-volumes:
-  water:
+from flask import Flask
+from redis import Redis
+
+app = Flask(__name__)
+redis = Redis(host="redis")
+
+@app.get("/")
+def hello():
+    return f"Visit number {redis.incr('visits')}\n"
 '''
 
 [[lesson.part]]
 en = """
-`docker compose up -d` starts all of it, `ps` shows it, `logs` tells what was printed, `down` removes it, with `-v` the volumes too.
-
-`${FISH:-carp}` is filled in by Compose: from the file `.env` beside it, or else `carp`. To pass a `$` on to the container, write `$$`. `docker compose config` shows the file with everything filled in."""
+Its image is made as you know it: base, folder, libraries, code, command."""
 uk = """
-`docker compose up -d` запускає все, `ps` показує, `logs` каже, що надруковано, `down` прибирає, з `-v` разом із томами.
-
-`${FISH:-carp}` заповнює сам Compose: з файлу `.env` поруч, а як ні, то `carp`. Щоб передати `$` у контейнер, пишіть `$$`. `docker compose config` показує файл із усіма значеннями."""
+Її образ робимо так, як ви вже вмієте: основа, тека, бібліотеки, код, команда."""
 ru = """
-`docker compose up -d` запускает всё, `ps` показывает, `logs` говорит, что напечатано, `down` убирает, с `-v` вместе с томами.
+Её образ делаем так, как вы уже умеете: основа, папка, библиотеки, код, команда."""
+file = "Dockerfile"
+code = '''
+FROM python:3.14-alpine
+WORKDIR /app
+RUN pip install --no-cache-dir flask redis
+COPY app.py .
+CMD ["flask", "run", "--host", "0.0.0.0", "--port", "8000"]
+'''
 
-`${FISH:-carp}` заполняет сам Compose: из файла `.env` рядом, а если нет, то `carp`. Чтобы передать `$` в контейнер, пишите `$$`. `docker compose config` показывает файл со всеми значениями."""
+[[lesson.part]]
+en = """
+And here is `compose.yaml`. It is written in **YAML**: what stands further to the right belongs to what stands above it. Two spaces for each step, never a tab.
+
+- `services`: the containers. Here there are two, `web` and `redis`.
+- `build: .`: make the image from the `Dockerfile` in this folder.
+- `image`: take a finished image.
+- `ports`: the same as `-p`. First outside, then inside.
+- `volumes`: the same as `-v`. At the very end the volume is named once more, so that Compose creates it."""
+uk = """
+А ось `compose.yaml`. Його пишуть мовою **YAML**: те, що стоїть правіше, належить до того, що вище. Два пробіли на кожен крок, ніколи не табуляція.
+
+- `services`: контейнери. Тут їх два, `web` і `redis`.
+- `build: .`: зробити образ із `Dockerfile` у цій теці.
+- `image`: взяти готовий образ.
+- `ports`: те саме, що `-p`. Спершу зовні, потім усередині.
+- `volumes`: те саме, що `-v`. У самому кінці том названо ще раз, щоб Compose його створив."""
+ru = """
+А вот `compose.yaml`. Его пишут на языке **YAML**: то, что стоит правее, относится к тому, что выше. Два пробела на каждый шаг, никогда не табуляция.
+
+- `services`: контейнеры. Здесь их два, `web` и `redis`.
+- `build: .`: сделать образ из `Dockerfile` в этой папке.
+- `image`: взять готовый образ.
+- `ports`: то же, что `-p`. Сначала снаружи, потом внутри.
+- `volumes`: то же, что `-v`. В самом конце том назван ещё раз, чтобы Compose его создал."""
+file = "compose.yaml"
+code = '''
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+  redis:
+    image: redis:8-alpine
+    volumes:
+      - visits:/data
+
+volumes:
+  visits:
+'''
 run = '''
-echo 'FISH=pike' > .env
-docker compose config | grep FISH:
-docker compose up -d --quiet-pull
-sleep 1
-curl -s http://127.0.0.1:8098
-docker compose ps --format '{{.Service}} {{.State}}'
+docker compose up -d --build
+sleep 4
+curl http://localhost:8000
+curl http://localhost:8000
+docker compose ps
 docker compose down -v
 '''
 prints = '''
-      FISH: pike
-one pike
-tank running
+…
+Visit number 1
+Visit number 2
+NAME …
+…redis…
+…web…
+…
+'''
+
+[[lesson.part]]
+en = """
+These commands are enough for nearly everything:
+
+- `docker compose up -d`: start everything in the background,
+- `docker compose ps`: what is running,
+- `docker compose logs web`: what a service has printed,
+- `docker compose down`: stop and remove everything, the volumes stay,
+- `docker compose down -v`: the volumes too. The data is gone then."""
+uk = """
+Цих команд досить майже для всього:
+
+- `docker compose up -d`: запустити все у фоні,
+- `docker compose ps`: що працює,
+- `docker compose logs web`: що надрукував сервіс,
+- `docker compose down`: зупинити й видалити все, томи лишаться,
+- `docker compose down -v`: і томи теж. Дані тоді зникнуть."""
+ru = """
+Этих команд хватает почти для всего:
+
+- `docker compose up -d`: запустить всё в фоне,
+- `docker compose ps`: что работает,
+- `docker compose logs web`: что напечатал сервис,
+- `docker compose down`: остановить и удалить всё, тома останутся,
+- `docker compose down -v`: и тома тоже. Данные тогда пропадут."""
+
+[[lesson.try]]
+en = """
+Write a Compose file with one service: nginx on port 8089. Start it, open it, remove it."""
+uk = """
+Напишіть файл Compose з одним сервісом: nginx на порту 8089. Запустіть, відкрийте, видаліть."""
+ru = """
+Напишите файл Compose с одним сервисом: nginx на порту 8089. Запустите, откройте, удалите."""
+file = "first.yaml"
+code = '''
+services:
+  page:
+    image: nginx:alpine
+    ports:
+      - "8089:80"
+'''
+run = '''
+docker compose -f first.yaml up -d
+sleep 2
+curl http://localhost:8089
+docker compose -f first.yaml down
+'''
+prints = '''
+…
+<title>Welcome to nginx!</title>
+…
+'''
+
+[[lesson.try]]
+en = """
+Start the counter, open it twice, then `down` and `up` again. Does it go on from three? And what if you say `down -v`?"""
+uk = """
+Запустіть лічильник, відкрийте двічі, потім `down` і знову `up`. Чи продовжить він із трьох? А якщо `down -v`?"""
+ru = """
+Запустите счётчик, откройте дважды, потом `down` и снова `up`. Продолжит ли он с трёх? А если `down -v`?"""
+run = '''
+# The number lies in the volume. Only down -v deletes it
+docker compose up -d
+sleep 4
+curl http://localhost:8000
+curl http://localhost:8000
+docker compose stop redis
+docker compose down
+docker compose up -d
+sleep 4
+curl http://localhost:8000
+docker compose down -v
+'''
+prints = '''
+…
+Visit number 1
+Visit number 2
+…
+Visit number 3
+…
 '''
 
 [[lesson]]
@@ -124,15 +247,18 @@ services:
     ports: ["${PORT:-8080}:80"]
 '''
 run = '''
-docker compose config 2>&1 | grep -o 'say the key'
-KEY=abc docker compose config | grep -E 'published|MODE' | tr -d ' "'
-KEY=abc PORT=9000 docker compose config | grep published | tr -d ' "'
+docker compose config
+KEY=abc docker compose config
+KEY=abc PORT=9000 docker compose config | grep published
 '''
 prints = '''
-say the key
-MODE:quiet
-published:8080
-published:9000
+…say the key…
+…
+MODE: quiet
+…
+published: "8080"
+…
+published: "9000"
 '''
 
 [[lesson.part]]
@@ -163,16 +289,62 @@ services:
     command: wget -q -O- http://web
 '''
 run = '''
-export KEY=abc
-docker compose -f compose.yaml -f prod.yaml config --services | sort
+echo KEY=abc > .env
+docker compose -f compose.yaml -f prod.yaml config | grep MODE
+docker compose -f compose.yaml -f prod.yaml config --services
 docker compose -f compose.yaml -f prod.yaml --profile tools config --services | sort
-docker compose -f compose.yaml -f prod.yaml config | grep MODE | tr -d ' '
 '''
 prints = '''
+MODE: loud
 web
 tester
 web
-MODE:loud
+'''
+
+[[lesson.try]]
+en = """
+Write a file in which the version of nginx comes from the variable `TAG`, and is `alpine` when nobody says anything."""
+uk = """
+Напишіть файл, у якому версія nginx береться зі змінної `TAG`, а якщо нічого не сказано, то `alpine`."""
+ru = """
+Напишите файл, в котором версия nginx берётся из переменной `TAG`, а если ничего не сказано, то `alpine`."""
+file = "tag.yaml"
+code = '''
+services:
+  web:
+    image: nginx:${TAG:-alpine}
+'''
+run = '''
+docker compose -f tag.yaml config | grep image
+TAG=stable docker compose -f tag.yaml config | grep image
+'''
+prints = '''
+image: nginx:alpine
+image: nginx:stable
+'''
+
+[[lesson.try]]
+en = """
+Give a service its variables from the file `app.env`."""
+uk = """
+Передайте сервісу змінні з файлу `app.env`."""
+ru = """
+Передайте сервису переменные из файла `app.env`."""
+file = "env.yaml"
+code = '''
+services:
+  app:
+    image: busybox:1.37
+    env_file: app.env
+    command: printenv COLOR
+'''
+run = '''
+echo COLOR=blue > app.env
+docker compose -f env.yaml run --rm app
+'''
+prints = '''
+…
+blue
 '''
 
 [[lesson]]
@@ -188,57 +360,136 @@ docs = [
 
 [[lesson.part]]
 en = """
-`depends_on` alone waits only until the other one is **started**, not until it is ready. A `healthcheck` tells the difference: Docker runs the command in `test` every `interval`, and exit code 0 means healthy.
+A database needs a few seconds until it answers. A program that starts at the same moment finds nobody and falls over. So the program should wait. Two things are needed for that:
 
-With `condition: service_healthy` the second service begins only then. Other conditions are `service_started` and `service_completed_successfully`."""
+- `healthcheck` at the database: a question that Docker asks every two seconds. `pg_isready` is part of PostgreSQL and says whether it takes visitors;
+- `depends_on` with `condition: service_healthy` at the program: start only when the answer was good.
+
+`depends_on` alone is not enough. It waits until the other container has **started**, not until it is **ready**."""
 uk = """
-Сам `depends_on` чекає, лише поки інший **запуститься**, а не поки буде готовий. Різницю бачить `healthcheck`: Docker виконує команду з `test` кожен `interval`, і код виходу 0 означає, що все здорове.
+Базі даних треба кілька секунд, перш ніж вона почне відповідати. Програма, що стартує тієї самої миті, нікого не знаходить і падає. Тож програма має зачекати. Для цього потрібні дві речі:
 
-З `condition: service_healthy` другий сервіс починає лише тоді. Інші умови це `service_started` і `service_completed_successfully`."""
+- `healthcheck` у бази: запитання, яке Docker ставить кожні дві секунди. `pg_isready` входить до PostgreSQL і каже, чи приймає вона відвідувачів;
+- `depends_on` з `condition: service_healthy` у програми: запускати лише тоді, коли відповідь добра.
+
+Самого `depends_on` замало. Він чекає, поки інший контейнер **запуститься**, а не поки буде **готовий**."""
 ru = """
-Сам `depends_on` ждёт, только пока другой **запустится**, а не пока будет готов. Разницу видит `healthcheck`: Docker выполняет команду из `test` каждый `interval`, и код выхода 0 означает, что всё здорово.
+Базе данных нужно несколько секунд, прежде чем она начнёт отвечать. Программа, которая стартует в тот же миг, никого не находит и падает. Значит, программа должна подождать. Для этого нужны две вещи:
 
-С `condition: service_healthy` второй сервис начинает только тогда. Другие условия это `service_started` и `service_completed_successfully`."""
+- `healthcheck` у базы: вопрос, который Docker задаёт каждые две секунды. `pg_isready` входит в PostgreSQL и говорит, принимает ли она посетителей;
+- `depends_on` с `condition: service_healthy` у программы: запускать только тогда, когда ответ хороший.
+
+Одного `depends_on` мало. Он ждёт, пока другой контейнер **запустится**, а не пока будет **готов**."""
 file = "compose.yaml"
 code = '''
-name: breakfast
 services:
-  kettle:
-    image: busybox:1.37
-    init: true
-    command: sh -c 'sleep 2; touch /tmp/boiled; exec sleep 600'
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: secret
     healthcheck:
-      test: ["CMD", "test", "-e", "/tmp/boiled"]
-      interval: 1s
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
       retries: 20
-  tea:
-    image: busybox:1.37
-    init: true
+
+  app:
+    image: postgres:18-alpine
+    environment:
+      PGPASSWORD: secret
     depends_on:
-      kettle:
+      db:
         condition: service_healthy
-    command: sh -c 'echo the tea is poured; exec sleep 600'
+    command: psql -h db -U postgres -c "select 'the database answers' as message"
 '''
 run = '''
-docker compose up -d --quiet-pull && sleep 1
-docker compose logs --no-log-prefix tea
-docker compose ps --format '{{.Service}} {{.Health}}' kettle
+docker compose up -d
+sleep 2
+docker compose logs app
+docker compose ps db
 '''
 prints = '''
-the tea is poured
-kettle healthy
+…
+app-1  |        message
+…
+app-1  |  the database answers
+…
+NAME …
+…(healthy)…
 '''
 
 [[lesson.part]]
-en = "After a change in the file `up -d` makes only those containers anew that changed. `restart` starts the old ones again and does not look at the file. `stop` halts them, `down` removes them."
-uk = "Після зміни у файлі `up -d` створює заново лише ті контейнери, що змінилися. `restart` запускає старі ще раз і на файл не дивиться. `stop` зупиняє, `down` видаляє."
-ru = "После изменения в файле `up -d` создаёт заново только те контейнеры, что изменились. `restart` запускает старые ещё раз и на файл не смотрит. `stop` останавливает, `down` удаляет."
+en = """
+After a change in the file `up -d` makes only those containers anew that changed. `restart` starts the old ones again and does not look at the file. `stop` halts them, `down` removes them."""
+uk = """
+Після зміни у файлі `up -d` створює заново лише ті контейнери, що змінилися. `restart` запускає старі ще раз і на файл не дивиться. `stop` зупиняє, `down` видаляє."""
+ru = """
+После изменения в файле `up -d` создаёт заново только те контейнеры, что изменились. `restart` запускает старые ещё раз и на файл не смотрит. `stop` останавливает, `down` удаляет."""
 run = '''
-docker compose stop -t 1 tea
-docker compose ps -a --format '{{.Service}} {{.State}}' tea
-docker compose down -t 1
+docker compose stop db
+docker compose ps -a
+docker compose down
 '''
-prints = "tea exited"
+prints = '''
+…
+NAME …
+…app…Exited (0)…
+…db…Exited (0)…
+…
+'''
+
+[[lesson.try]]
+en = """
+Let a task run first and the program only after it has **finished**: `fill` writes a file, `show` prints it."""
+uk = """
+Нехай спершу виконається завдання, а програма лише після того, як воно **закінчиться**: `fill` пише файл, `show` його друкує."""
+ru = """
+Пусть сначала выполнится задание, а программа только после того, как оно **закончится**: `fill` пишет файл, `show` его печатает."""
+file = "fill.yaml"
+code = '''
+services:
+  fill:
+    image: busybox:1.37
+    command: sh -c 'sleep 1; echo ready > /data/state'
+    volumes: [data:/data]
+  show:
+    image: busybox:1.37
+    command: cat /data/state
+    volumes: [data:/data]
+    depends_on:
+      fill:
+        condition: service_completed_successfully
+volumes:
+  data:
+'''
+run = '''
+docker compose -f fill.yaml up -d
+sleep 2
+docker compose -f fill.yaml logs show
+docker compose -f fill.yaml down -v
+'''
+prints = '''
+…
+show-1 | ready
+…
+'''
+
+[[lesson.try]]
+en = """
+You do not want to guess how many seconds a start takes. Which option of `up` waits until everything is healthy?"""
+uk = """
+Не хочеться вгадувати, скільки секунд триває запуск. Який параметр `up` чекає, поки все стане здоровим?"""
+ru = """
+Не хочется угадывать, сколько секунд длится запуск. Какой параметр `up` ждёт, пока всё станет здоровым?"""
+run = '''
+docker compose up -d --wait db
+docker compose exec db pg_isready -h 127.0.0.1
+docker compose down
+'''
+prints = '''
+…
+127.0.0.1:5432 - accepting connections
+…
+'''
 
 [[lesson]]
 id = "docker-compose-parts"
@@ -303,16 +554,52 @@ secrets:
 '''
 run = '''
 echo 4711 > pin.txt
-docker compose up -d --quiet-pull 2> /dev/null; sleep 1
-docker compose exec -T app sh -c 'wget -q -O- http://vault; cat /run/secrets/pin'
-docker compose exec -T gate wget -q -T 2 -O- http://vault 2>&1 | grep -o 'bad address'
-docker compose down -v -t 1 2> /dev/null; docker volume ls -q --filter name=treasure | wc -l
+docker compose up -d
+sleep 2
+docker compose exec app wget -q -O- http://vault
+docker compose exec app cat /run/secrets/pin
+docker compose exec gate wget -q -O- http://vault
+docker compose down -v
 '''
 prints = '''
+…
 gold
 4711
-bad address
-0
+wget: bad address 'vault'
+…
+'''
+
+[[lesson.try]]
+en = """
+Write a file with nginx, Redis and two networks: `web` stands in both, `cache` only in the inner one."""
+uk = """
+Напишіть файл із nginx, Redis і двома мережами: `web` стоїть в обох, `cache` лише у внутрішній."""
+ru = """
+Напишите файл с nginx, Redis и двумя сетями: `web` стоит в обеих, `cache` только во внутренней."""
+file = "two.yaml"
+code = '''
+services:
+  web:
+    image: nginx:alpine
+    networks: [front, back]
+  cache:
+    image: redis:8-alpine
+    networks: [back]
+
+networks:
+  front:
+  back:
+    internal: true
+'''
+run = '''
+docker compose -f two.yaml config --services | sort
+docker compose -f two.yaml config --networks | sort
+'''
+prints = '''
+cache
+web
+back
+front
 '''
 
 [[lesson]]
@@ -371,14 +658,21 @@ services:
     profiles: [tools]
 '''
 run = '''
-docker compose up -d --quiet-pull --scale web=3 2> /dev/null; sleep 1
-docker compose ps --format '{{.Service}}' | wc -l
-docker compose run --rm -T probe nslookup -type=a web 2>/dev/null | grep -c '^Address.*172\|^Address.*192\|^Address.*10\.'
-docker compose down -t 1 2> /dev/null
+docker compose up -d --scale web=3
+docker compose ps
+docker compose run --rm probe nslookup web
+docker compose down
 '''
 prints = '''
-3
-3
+…
+NAME …
+choir-web-1 …
+choir-web-2 …
+choir-web-3 …
+…
+Name: web
+Address: 1…
+…
 '''
 
 [[lesson.part]]
@@ -407,4 +701,50 @@ services:
           target: /app/src
         - action: rebuild
           path: ./requirements.txt
+'''
+
+[[lesson.try]]
+en = """
+Show only the last line of the logs of one service."""
+uk = """
+Покажіть лише останній рядок журналу одного сервісу."""
+ru = """
+Покажите только последнюю строку журнала одного сервиса."""
+file = "talk.yaml"
+code = '''
+services:
+  talk:
+    image: busybox:1.37
+    command: seq 1 9
+'''
+run = '''
+docker compose -f talk.yaml up -d
+sleep 2
+docker compose -f talk.yaml logs --tail 1 talk
+docker compose -f talk.yaml down
+'''
+prints = '''
+…
+talk-1 | 9
+…
+'''
+
+[[lesson.try]]
+en = """
+Copy a file out of a service, without knowing the full name of its container."""
+uk = """
+Скопіюйте файл із сервісу, не знаючи повного імені його контейнера."""
+ru = """
+Скопируйте файл из сервиса, не зная полного имени его контейнера."""
+run = '''
+docker compose -f talk.yaml up -d
+sleep 2
+docker compose -f talk.yaml cp talk:/etc/passwd people.txt
+grep root people.txt
+docker compose -f talk.yaml down
+'''
+prints = '''
+…
+root:x:0:0:…
+…
 '''

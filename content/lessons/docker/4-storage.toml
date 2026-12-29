@@ -30,7 +30,54 @@ run = '''
 docker run --rm -v notes:/data busybox:1.37 sh -c 'echo "buy tea" > /data/note.txt'
 docker run --rm -v notes:/data busybox:1.37 cat /data/note.txt
 '''
-prints = "buy tea"
+prints = '''
+buy tea
+'''
+
+[[lesson.part]]
+en = """
+Now for real: a database. PostgreSQL keeps its files in `/var/lib/postgresql`, so that is where the volume goes.
+
+We write one line into a table, remove the container completely and start a new one with the same volume. The line is still there. That is how a database gets a new version without losing anything.
+
+`-e POSTGRES_PASSWORD=…` sets the password at the first start. `psql` is the client of PostgreSQL, `-c` gives it one command."""
+uk = """
+Тепер по-справжньому: база даних. PostgreSQL тримає файли в `/var/lib/postgresql`, тож том кладемо саме туди.
+
+Запишемо в таблицю один рядок, повністю видалимо контейнер і запустимо новий із тим самим томом. Рядок на місці. Так базу оновлюють до нової версії, нічого не втрачаючи.
+
+`-e POSTGRES_PASSWORD=…` задає пароль під час першого запуску. `psql` - це клієнт PostgreSQL, `-c` передає йому одну команду."""
+ru = """
+Теперь по-настоящему: база данных. PostgreSQL держит файлы в `/var/lib/postgresql`, поэтому том кладём именно туда.
+
+Запишем в таблицу одну строку, полностью удалим контейнер и запустим новый с тем же томом. Строка на месте. Так базу обновляют до новой версии, ничего не теряя.
+
+`-e POSTGRES_PASSWORD=…` задаёт пароль при первом запуске. `psql` - это клиент PostgreSQL, `-c` передаёт ему одну команду."""
+run = '''
+docker run -d --name db -e POSTGRES_PASSWORD=secret -v shopdata:/var/lib/postgresql postgres:18-alpine
+sleep 12
+docker exec db psql -U postgres -c "create table goods (name text)"
+docker exec db psql -U postgres -c "insert into goods values ('lamp')"
+docker rm -f db
+docker run -d --name db -e POSTGRES_PASSWORD=secret -v shopdata:/var/lib/postgresql postgres:18-alpine
+sleep 6
+docker exec db psql -U postgres -c "select name from goods"
+docker rm -f db
+docker volume rm shopdata
+'''
+prints = '''
+…
+CREATE TABLE
+INSERT 0 1
+db
+4c8a1f0e92b7d6530b1c
+name
+------
+lamp
+(1 row)
+db
+shopdata
+'''
 
 [[lesson.part]]
 en = """
@@ -38,27 +85,30 @@ With a path instead of a name it is a folder of the machine, a **bind mount**: `
 
 One container can hold both, and so files get out of a volume and into it."""
 uk = """
-Якщо замість імені стоїть шлях, це тека машини, **bind mount**: `-v "$PWD":/here`. `$PWD` це тека, у якій ви зараз. `:ro` у кінці дозволяє лише читати.
+Якщо замість імені стоїть шлях, це тека машини, **bind mount**: `-v "$PWD":/here`. `$PWD` - це тека, у якій ви зараз. `:ro` у кінці дозволяє лише читати.
 
 Один контейнер може тримати обидва, і так файли потрапляють із тому й у том."""
 ru = """
-Если вместо имени стоит путь, это папка машины, **bind mount**: `-v "$PWD":/here`. `$PWD` это папка, в которой вы сейчас. `:ro` в конце разрешает только читать.
+Если вместо имени стоит путь, это папка машины, **bind mount**: `-v "$PWD":/here`. `$PWD` - это папка, в которой вы сейчас. `:ro` в конце разрешает только читать.
 
 Один контейнер может держать оба, и так файлы попадают из тома и в том."""
 run = '''
 docker run --rm -v notes:/from:ro -v "$PWD":/here busybox:1.37 cp /from/note.txt /here/copy.txt
 cat copy.txt
-docker run --rm -v notes:/data:ro busybox:1.37 sh -c 'echo x > /data/y' 2>&1 | grep -o 'Read-only.*'
+docker run --rm -v notes:/data:ro busybox:1.37 touch /data/new.txt
 '''
 prints = '''
 buy tea
-Read-only file system
+touch: /data/new.txt: Read-only file system
 '''
 
 [[lesson.part]]
-en = "`--mount` says the same in full words: `type`, `src`, `dst`. It is longer, but complains when the folder is missing, where `-v` quietly makes an empty one. `--tmpfs /tmp` lies only in memory and leaves nothing behind."
-uk = "`--mount` каже те саме повними словами: `type`, `src`, `dst`. Довше, зате скаржиться, коли теки немає, а `-v` мовчки створює порожню. `--tmpfs /tmp` лежить лише в пам’яті й нічого не лишає."
-ru = "`--mount` говорит то же самое полными словами: `type`, `src`, `dst`. Длиннее, зато жалуется, когда папки нет, а `-v` молча создаёт пустую. `--tmpfs /tmp` лежит только в памяти и ничего не оставляет."
+en = """
+`--mount` says the same in full words: `type`, `src`, `dst`. It is longer, but complains when the folder is missing, where `-v` quietly makes an empty one. `--tmpfs /tmp` lies only in memory and leaves nothing behind."""
+uk = """
+`--mount` каже те саме повними словами: `type`, `src`, `dst`. Довше, зате скаржиться, коли теки немає, а `-v` мовчки створює порожню. `--tmpfs /tmp` лежить лише в пам’яті й нічого не лишає."""
+ru = """
+`--mount` говорит то же самое полными словами: `type`, `src`, `dst`. Длиннее, зато жалуется, когда папки нет, а `-v` молча создаёт пустую. `--tmpfs /tmp` лежит только в памяти и ничего не оставляет."""
 run = '''
 docker run --rm --mount type=volume,src=notes,dst=/data,readonly --tmpfs /tmp \
   busybox:1.37 sh -c 'cp /data/note.txt /tmp/ && ls /tmp'
@@ -67,6 +117,48 @@ docker volume rm notes
 prints = '''
 note.txt
 notes
+'''
+
+[[lesson.try]]
+en = """
+Let nginx show the folder `site` of your machine. Change the file while the container runs, and the page changes at once."""
+uk = """
+Нехай nginx показує теку `site` вашої машини. Змініть файл, поки контейнер працює, і сторінка одразу зміниться."""
+ru = """
+Пусть nginx показывает папку `site` вашей машины. Измените файл, пока контейнер работает, и страница сразу изменится."""
+run = '''
+mkdir -p site
+echo first > site/index.html
+docker run -d --name live -p 8080:80 -v "$PWD/site":/usr/share/nginx/html:ro nginx:alpine
+sleep 2
+curl http://localhost:8080
+echo second > site/index.html
+curl http://localhost:8080
+docker rm -f live
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+first
+second
+live
+'''
+
+[[lesson.try]]
+en = """
+Create a volume `toys`, look at where it lies on the disk, and remove it."""
+uk = """
+Створіть том `toys`, подивіться, де він лежить на диску, і видаліть."""
+ru = """
+Создайте том `toys`, посмотрите, где он лежит на диске, и удалите."""
+run = '''
+docker volume create toys
+docker volume inspect toys | grep Mountpoint
+docker volume rm toys
+'''
+prints = '''
+toys
+"Mountpoint": "…toys/_data",
+toys
 '''
 
 [[lesson]]
@@ -95,14 +187,18 @@ Linux знает людей не по именам, а только по чис�
 
 Поэтому смотрите на числа: `ls -ln` снаружи, `id` внутри."""
 run = '''
-mkdir -p shared; chmod 755 shared
+mkdir -p shared
 docker run --rm -v "$PWD/shared":/data busybox:1.37 chown 1000:1000 /data
-docker run --rm --user 2000 -v "$PWD/shared":/data busybox:1.37 touch /data/x 2>&1 | grep -o 'Permission denied'
-docker run --rm --user 1000 -v "$PWD/shared":/data busybox:1.37 sh -c 'touch /data/x && echo written'
+ls -ln
+docker run --rm --user 2000 -v "$PWD/shared":/data busybox:1.37 touch /data/x
+docker run --rm --user 1000 -v "$PWD/shared":/data busybox:1.37 touch /data/x
+ls shared
 '''
 prints = '''
-Permission denied
-written
+total …
+drwxr-xr-x 2 1000 1000 … shared
+touch: /data/x: Permission denied
+x
 '''
 
 [[lesson.part]]
@@ -124,16 +220,50 @@ FROM busybox:1.37
 RUN mkdir /data && chown 1000:1000 /data
 USER 1000
 VOLUME /data
-CMD touch /data/ok && echo "kept by $(stat -c %u /data/ok)"
+CMD touch /data/ok && ls /data && id -u
 '''
 run = '''
-docker build -q -t keeper . > /dev/null
+docker build -t keeper .
 docker run --rm -v keepsake:/data keeper
 docker volume rm keepsake
 '''
 prints = '''
-kept by 1000
+…
+ok
+1000
 keepsake
+'''
+
+[[lesson.try]]
+en = """
+Let a container write a file into your folder so that the file belongs to **you** and not to `root`."""
+uk = """
+Нехай контейнер запише файл у вашу теку так, щоб файл належав **вам**, а не `root`."""
+ru = """
+Пусть контейнер запишет файл в вашу папку так, чтобы файл принадлежал **вам**, а не `root`."""
+run = '''
+mkdir -p mine
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/mine":/out busybox:1.37 touch /out/own.txt
+rm mine/own.txt
+echo deleted without sudo
+'''
+prints = '''
+deleted without sudo
+'''
+
+[[lesson.try]]
+en = """
+As whom does `nginx:alpine` start? Ask with `id`."""
+uk = """
+Від кого стартує `nginx:alpine`? Запитайте через `id`."""
+ru = """
+От кого стартует `nginx:alpine`? Спросите через `id`."""
+run = '''
+docker run --rm nginx:alpine id
+'''
+prints = '''
+…
+uid=0(root) …
 '''
 
 [[lesson]]
@@ -161,14 +291,13 @@ ru = """
 
 Сначала остановите программу. База, которая как раз пишет, дала бы копию, наполовину старую, наполовину новую. Ещё лучше, когда копию делает она сама, `pg_dump` для PostgreSQL."""
 run = '''
-docker run --rm -v recipes:/data busybox:1.37 sh -c 'echo borscht > /data/one; echo pie > /data/two'
+docker run --rm -v recipes:/data busybox:1.37 sh -c 'echo borscht > /data/soup.txt'
 docker run --rm -v recipes:/data:ro -v "$PWD":/safe busybox:1.37 tar czf /safe/recipes.tgz -C /data .
-tar tzf recipes.tgz | sort
+tar tzf recipes.tgz
 '''
 prints = '''
 ./
-./one
-./two
+./soup.txt
 '''
 
 [[lesson.part]]
@@ -186,12 +315,52 @@ ru = """
 `docker volume inspect` показывает, где том лежит на машине. Сами туда не пишите, идите через контейнер."""
 run = '''
 docker run --rm -v again:/data -v "$PWD":/safe:ro busybox:1.37 tar xzf /safe/recipes.tgz -C /data
-docker run --rm -v again:/data busybox:1.37 cat /data/one /data/two
+docker run --rm -v again:/data busybox:1.37 cat /data/soup.txt
 docker volume rm recipes again
 '''
 prints = '''
 borscht
-pie
 recipes
 again
+'''
+
+[[lesson.try]]
+en = """
+Make a backup of a PostgreSQL database with its own tool, `pg_dump`. That works even while the database is in use."""
+uk = """
+Зробіть резервну копію бази PostgreSQL її власним інструментом `pg_dump`. Це працює, навіть коли базою користуються."""
+ru = """
+Сделайте резервную копию базы PostgreSQL её собственным инструментом `pg_dump`. Это работает, даже когда базой пользуются."""
+run = '''
+docker run -d --name db -e POSTGRES_PASSWORD=secret postgres:18-alpine
+sleep 12
+docker exec db psql -U postgres -c "create table goods (name text)"
+docker exec db pg_dump -U postgres postgres > shop.sql
+grep 'CREATE TABLE' shop.sql
+docker rm -f db
+'''
+prints = '''
+…
+CREATE TABLE
+CREATE TABLE public.goods (
+db
+'''
+
+[[lesson.try]]
+en = """
+Copy one volume into another one, without a file in between."""
+uk = """
+Скопіюйте один том в інший без проміжного файлу."""
+ru = """
+Скопируйте один том в другой без промежуточного файла."""
+run = '''
+docker run --rm -v old:/a busybox:1.37 touch /a/letter
+docker run --rm -v old:/a:ro -v new:/b busybox:1.37 cp -a /a/. /b/
+docker run --rm -v new:/b busybox:1.37 ls /b
+docker volume rm old new
+'''
+prints = '''
+letter
+old
+new
 '''

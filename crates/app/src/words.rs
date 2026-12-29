@@ -24,7 +24,7 @@ words! {
     checked: "checked", "перевірено:", "проверено:";
     lessons: "Lessons", "Уроки", "Уроки";
     lesson: "Lesson", "Урок", "Урок";
-    lessons_why: "From the first line of code on. Every example is a whole program: type it, change it, see what it prints.", "Від першого рядка коду. Кожен приклад це ціла програма: наберіть її, змініть і подивіться, що вона друкує.", "С первой строки кода. Каждый пример это целая программа: наберите её, измените и посмотрите, что она печатает.";
+    lessons_why: "From the first line of code on. Every example is a whole program: type it, change it, see what it prints.", "Від першого рядка коду. Кожен приклад - це ціла програма: наберіть її, змініть і подивіться, що вона друкує.", "С первой строки кода. Каждый пример - это целая программа: наберите её, измените и посмотрите, что она печатает.";
     lessons_docker: "From the first container to work in production. Type every command yourself, change it, see what happens.", "Від першого контейнера до справжньої роботи. Набирайте кожну команду самі, змінюйте її й дивіться, що станеться.", "От первого контейнера до настоящей работы. Набирайте каждую команду сами, меняйте её и смотрите, что будет.";
     lesson_new: "How is this written?", "Як це пишуть?", "Как это пишут?";
     lesson_look: "The syntax this task needs, on another example:", "Синтаксис для цього завдання, на іншому прикладі:", "Синтаксис для этого задания, на другом примере:";
@@ -33,7 +33,10 @@ words! {
     lesson_got: "Got it, next", "Зрозуміло, далі", "Понятно, дальше";
     lesson_last: "Got it", "Зрозуміло", "Понятно";
     lesson_to_task: "Got it, to the task", "Зрозуміло, до завдання", "Понятно, к заданию";
-    lesson_now: "Now try it yourself", "Тепер спробуйте самі", "Теперь попробуйте сами";
+    lesson_try: "Try it yourself", "Спробуйте самі", "Попробуйте сами";
+    lesson_answer: "Show the answer", "Показати відповідь", "Показать ответ";
+    lesson_hide: "Hide the answer", "Сховати відповідь", "Скрыть ответ";
+    lesson_now: "Practical tasks for this lesson", "Практичні завдання до уроку", "Практические задания к уроку";
     videos: "Videos", "Відео", "Видео";
     videos_why: "Free lessons on YouTube, picked by hand. They play right here, large or in a corner beside your task. Watch a part, then try the same here with your own hands.", "Безкоштовні уроки на YouTube, відібрані вручну. Ідуть просто тут: великі або в кутку, поруч із завданням. Подивіться частину, а потім спробуйте те саме тут власноруч.", "Бесплатные уроки на YouTube, отобранные вручную. Идут прямо здесь: крупно или в углу, рядом с заданием. Посмотрите часть, а потом попробуйте то же самое здесь своими руками.";
     hands_on: "Practice", "Практика", "Практика";

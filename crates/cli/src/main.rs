@@ -182,12 +182,18 @@ fn lessons(exam: &str) -> Outcome {
     // Each lesson has a folder of its own, so several can be tried side by side.
     let one = |lesson: &Lesson| -> std::io::Result<Vec<String>> {
         let mut bad = Vec::new();
-        for (at, part) in lesson.parts.iter().enumerate() {
+        for (at, part) in lesson.pieces().enumerate() {
             let Some(wanted) = &part.prints else { continue };
             // The home of the lessons lies in the folder that goes away.
             let script = lesson
                 .script(at)
                 .replace("~/", &format!("{}/", root.display()));
+            // Whoever tries it with Docker sees the complaints too.
+            let script = if exam == "docker" {
+                format!("exec 2>&1\n{script}")
+            } else {
+                script
+            };
             // An example that waits for something for ever must not hold up all the others.
             let mut bash = if cfg!(target_os = "linux") {
                 let mut limited = std::process::Command::new("timeout");
@@ -206,7 +212,7 @@ fn lessons(exam: &str) -> Outcome {
                 println!("slow  {} {}: {took} s", lesson.id, at + 1);
             }
             let said = String::from_utf8_lossy(&out.stdout);
-            if timeless(&said) != timeless(wanted) {
+            if !fits(&timeless(wanted), &timeless(&said)) {
                 let why = String::from_utf8_lossy(&out.stderr);
                 bad.push(format!("{} {}: {said}{why}", lesson.id, at + 1));
             }
@@ -214,7 +220,9 @@ fn lessons(exam: &str) -> Outcome {
         Ok(bad)
     };
     let bad = std::thread::scope(|scope| {
-        let part = all.len().div_ceil(4).max(1);
+        // What Docker lists would show the containers of the other lessons too.
+        let side = if exam == "docker" { 1 } else { 4 };
+        let part = all.len().div_ceil(side).max(1);
         let workers: Vec<_> = all
             .chunks(part)
             .map(|some| scope.spawn(|| some.iter().map(one).collect::<std::io::Result<Vec<_>>>()))
@@ -226,7 +234,7 @@ fn lessons(exam: &str) -> Outcome {
         }
         Ok::<_, Box<dyn std::error::Error>>(bad)
     })?;
-    let count = all.iter().flat_map(|l| &l.parts);
+    let count = all.iter().flat_map(Lesson::pieces);
     let count = count.filter(|p| p.prints.is_some()).count();
     std::fs::remove_dir_all(&root).ok();
     for line in &bad {
@@ -244,9 +252,47 @@ fn timeless(said: &str) -> String {
         let w = w.trim().trim_matches(['(', ')']).strip_suffix('s');
         w.is_some_and(|n| n.contains('.') && n.parse::<f64>().is_ok())
     };
-    let id = |w: &str| w.len() > 16 && w.trim().bytes().all(|b| b.is_ascii_hexdigit());
+    let id = |w: &str| {
+        let w = w.trim();
+        (w.len() == 12 || w.len() > 16) && w.bytes().all(|b| b.is_ascii_hexdigit())
+    };
     let kept = words.filter(|w| !time(w) && !id(w));
     kept.collect::<String>().trim().to_owned()
+}
+
+/// Whether this was printed. `…` stands for anything in its line, and for any number of lines where
+/// it stands alone. How wide the gaps are does not matter.
+fn fits(wanted: &str, said: &str) -> bool {
+    fn lines(all: &str) -> Vec<String> {
+        let one = |l: &str| l.split_whitespace().collect::<Vec<_>>().join(" ");
+        all.lines().map(one).filter(|l| !l.is_empty()).collect()
+    }
+    fn line(wanted: &str, said: &str) -> bool {
+        let parts: Vec<&str> = wanted.split('…').map(str::trim).collect();
+        let [first, middle @ .., last] = &parts[..] else {
+            return wanted == said;
+        };
+        let Some(rest) = said.strip_prefix(first) else {
+            return false;
+        };
+        let mut rest = rest;
+        for part in middle {
+            let Some(at) = rest.find(part) else {
+                return false;
+            };
+            rest = &rest[at + part.len()..];
+        }
+        rest.ends_with(last)
+    }
+    fn all(wanted: &[String], said: &[String]) -> bool {
+        match (wanted, said) {
+            ([], []) => true,
+            ([w, more @ ..], _) if w == "…" => (0..=said.len()).any(|n| all(more, &said[n..])),
+            ([w, more @ ..], [s, rest @ ..]) => line(w, s) && all(more, rest),
+            _ => false,
+        }
+    }
+    all(&lines(wanted), &lines(said))
 }
 
 /// Prepares a whole practice exam in one cluster, as the window does, and looks at it before
@@ -446,5 +492,24 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dots_stand_for_what_differs_every_time() {
+        let table = "CONTAINER ID   IMAGE     NAMES\n4c8a1f0e92b7   box   Up 2 seconds   clock\n";
+        let fine = |wanted: &str| fits(&timeless(wanted), &timeless(table));
+        assert!(fine(
+            "CONTAINER ID   IMAGE   …\nffffffffffff   box …  clock"
+        ));
+        assert!(fine("…\nffffffffffff   box   …"));
+        assert!(fine("CONTAINER…\n…"));
+        assert!(!fine("CONTAINER…"));
+        assert!(!fine("…\nffffffffffff   box …  watch"));
+        assert!(fits("…\nend", "end") && !fits("a…b", "a"));
     }
 }

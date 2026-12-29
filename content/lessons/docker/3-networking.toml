@@ -15,73 +15,159 @@ docs = [
 
 [[lesson.part]]
 en = """
-In a network of your own containers find each other **by name**. In the usual one, `bridge`, they do not. Make it with `docker network create` and give it to each container with `--network`.
+Two containers know nothing of each other. To let them talk, put them into one **network**.
 
-`wget -qO-` fetches a page and prints it: here `radio` is the name of the other container."""
+1. `docker network create shop` makes a network of your own.
+2. `--network shop` puts a container into it.
+
+Now the best part: in a network of your own containers find each other **by name**. No addresses to write down. Here the second container simply opens `http://site`, and `site` is the name of the first one.
+
+In the network that is there from the start, `bridge`, names do not work. So always make your own."""
 uk = """
-У власній мережі контейнери знаходять одне одного **за іменем**. У звичайній, `bridge`, ні. Створіть її через `docker network create` і вкажіть кожному контейнеру через `--network`.
+Два контейнери нічого не знають одне про одного. Щоб вони могли говорити, покладіть їх в одну **мережу**.
 
-`wget -qO-` завантажує сторінку й друкує її: тут `radio` це ім’я іншого контейнера."""
+1. `docker network create shop` створює вашу власну мережу.
+2. `--network shop` кладе в неї контейнер.
+
+А тепер найкраще: у власній мережі контейнери знаходять одне одного **за іменем**. Жодних адрес записувати не треба. Тут другий контейнер просто відкриває `http://site`, а `site` - це ім’я першого.
+
+У мережі `bridge`, яка є від початку, імена не працюють. Тому завжди створюйте свою."""
 ru = """
-В своей сети контейнеры находят друг друга **по имени**. В обычной, `bridge`, нет. Создайте её через `docker network create` и укажите каждому контейнеру через `--network`.
+Два контейнера ничего не знают друг о друге. Чтобы они могли говорить, положите их в одну **сеть**.
 
-`wget -qO-` скачивает страницу и печатает её: здесь `radio` это имя другого контейнера."""
+1. `docker network create shop` создаёт вашу собственную сеть.
+2. `--network shop` кладёт в неё контейнер.
+
+А теперь лучшее: в своей сети контейнеры находят друг друга **по имени**. Никаких адресов записывать не надо. Здесь второй контейнер просто открывает `http://site`, а `site` - это имя первого.
+
+В сети `bridge`, которая есть с самого начала, имена не работают. Поэтому всегда создавайте свою."""
 run = '''
-docker network create air > /dev/null
-docker run -d --name radio --network air busybox:1.37 \
-  sh -c 'mkdir /www; echo jazz > /www/index.html; exec httpd -f -p 9000 -h /www'
-sleep 1
-docker run --rm --network air busybox:1.37 wget -qO- http://radio:9000
+docker network create shop
+docker run -d --name site --network shop nginx:alpine
+sleep 2
+docker run --rm --network shop busybox:1.37 wget -q -O- http://site
 '''
 prints = '''
 4c8a1f0e92b7d6530b1c
-jazz
+4c8a1f0e92b7d6530b1c
+…
+<title>Welcome to nginx!</title>
+…
 '''
 
 [[lesson.part]]
 en = """
-From outside nobody gets in until a port is published: `-p 8099:9000` leads from port 8099 of the machine to 9000 in the container. First outside, then inside.
+From outside nobody gets into a container until you open a door. That is called **publishing a port**: `-p 8099:80`.
 
-With `127.0.0.1:` in front only the machine itself gets in, not the whole network. `docker port` shows what is open."""
+- `8099` is the port of your machine: there you knock,
+- `80` is the port in the container: there the program listens.
+
+First outside, then inside. Whoever mixes them up sees a page that does not open.
+
+With `127.0.0.1:` in front only the machine itself gets in, and not the whole network. For a database that is exactly right. `docker port site` shows which doors are open."""
 uk = """
-Ззовні ніхто не потрапить, доки порт не опубліковано: `-p 8099:9000` веде з порту 8099 машини на 9000 у контейнері. Спершу зовні, потім усередині.
+Ззовні в контейнер ніхто не потрапить, доки ви не відчините двері. Це зветься **опублікувати порт**: `-p 8099:80`.
 
-З `127.0.0.1:` попереду заходить лише сама машина, а не вся мережа. `docker port` показує, що відкрито."""
+- `8099` - порт вашої машини: сюди стукають,
+- `80` - порт у контейнері: тут слухає програма.
+
+Спершу зовні, потім усередині. Хто переплутає, побачить сторінку, що не відкривається.
+
+З `127.0.0.1:` попереду зайде лише сама машина, а не вся мережа. Для бази даних це саме те, що треба. `docker port site` показує, які двері відчинено."""
 ru = """
-Снаружи никто не попадёт, пока порт не опубликован: `-p 8099:9000` ведёт с порта 8099 машины на 9000 в контейнере. Сначала снаружи, потом внутри.
+Снаружи в контейнер никто не попадёт, пока вы не откроете дверь. Это называется **опубликовать порт**: `-p 8099:80`.
 
-С `127.0.0.1:` впереди заходит только сама машина, а не вся сеть. `docker port` показывает, что открыто."""
+- `8099` - порт вашей машины: сюда стучат,
+- `80` - порт в контейнере: здесь слушает программа.
+
+Сначала снаружи, потом внутри. Кто перепутает, увидит страницу, которая не открывается.
+
+С `127.0.0.1:` впереди зайдёт только сама машина, а не вся сеть. Для базы данных это ровно то, что нужно. `docker port site` показывает, какие двери открыты."""
 run = '''
-docker rm -f radio
-docker run -d --name radio --network air -p 127.0.0.1:8099:9000 busybox:1.37 \
-  sh -c 'mkdir /www; echo news > /www/index.html; exec httpd -f -p 9000 -h /www'
-sleep 1
-curl -s http://127.0.0.1:8099
-docker port radio
+docker rm -f site
+docker run -d --name site --network shop -p 127.0.0.1:8099:80 nginx:alpine
+sleep 2
+curl http://127.0.0.1:8099
+docker port site
 '''
 prints = '''
-radio
+site
 4c8a1f0e92b7d6530b1c
-news
-9000/tcp -> 127.0.0.1:8099
+…
+<title>Welcome to nginx!</title>
+…
+80/tcp -> 127.0.0.1:8099
 '''
 
 [[lesson.part]]
-en = "A running container can join another network and leave it: `docker network connect` and `disconnect`. `--alias` gives it one more name there. A network made with `--internal` has no way to the outside."
-uk = "Контейнер, що працює, може приєднатися до іншої мережі й залишити її: `docker network connect` і `disconnect`. `--alias` дає йому там ще одне ім’я. Мережа, створена з `--internal`, не має виходу назовні."
-ru = "Работающий контейнер может войти в другую сеть и покинуть её: `docker network connect` и `disconnect`. `--alias` даёт ему там ещё одно имя. Сеть, созданная с `--internal`, не имеет выхода наружу."
+en = """
+One container can be in two networks at once. `docker network connect` puts a running container into one more.
+
+Why would you want that? To keep the database away from the world. A network made with `--internal` has no way out to the internet. The database lives only there, and the site stands in both networks: outside it receives visitors, inside it talks to the database."""
+uk = """
+Один контейнер може бути у двох мережах одразу. `docker network connect` додає контейнер, що працює, ще до однієї.
+
+Навіщо це? Щоб сховати базу даних від світу. Мережа, створена з `--internal`, не має виходу в інтернет. База живе лише там, а сайт стоїть в обох мережах: зовні приймає відвідувачів, усередині говорить із базою."""
+ru = """
+Один контейнер может быть в двух сетях сразу. `docker network connect` добавляет работающий контейнер ещё в одну.
+
+Зачем это? Чтобы спрятать базу данных от мира. Сеть, созданная с `--internal`, не имеет выхода в интернет. База живёт только там, а сайт стоит в обеих сетях: снаружи принимает посетителей, внутри говорит с базой."""
 run = '''
-docker network create --internal cellar > /dev/null
-docker network connect --alias music cellar radio
-docker run --rm --network cellar busybox:1.37 wget -qO- http://music:9000
-docker rm -f radio
-docker network rm air cellar
+docker network create --internal cellar
+docker network connect cellar site
+docker run --rm --network cellar busybox:1.37 wget -q -O- http://site
+docker rm -f site
+docker network rm shop cellar
 '''
 prints = '''
-news
-radio
-air
+4c8a1f0e92b7d6530b1c
+…
+<title>Welcome to nginx!</title>
+…
+site
+shop
 cellar
+'''
+
+[[lesson.try]]
+en = """
+Put Redis and a second container into one network. From the second one ask Redis by name: `redis-cli -h store ping`."""
+uk = """
+Покладіть Redis і другий контейнер в одну мережу. З другого зверніться до Redis за іменем: `redis-cli -h store ping`."""
+ru = """
+Положите Redis и второй контейнер в одну сеть. Из второго обратитесь к Redis по имени: `redis-cli -h store ping`."""
+run = '''
+docker network create inner
+docker run -d --name store --network inner redis:8-alpine
+sleep 2
+docker run --rm --network inner redis:8-alpine redis-cli -h store ping
+docker rm -f store
+docker network rm inner
+'''
+prints = '''
+…
+PONG
+store
+inner
+'''
+
+[[lesson.try]]
+en = """
+Is Redis reachable from the machine in that case? Make it so, but only for the machine itself. The port is 6379."""
+uk = """
+Чи доступний тоді Redis із самої машини? Зробіть так, щоб був, але лише для неї. Порт 6379."""
+ru = """
+Доступен ли тогда Redis с самой машины? Сделайте так, чтобы был, но только для неё. Порт 6379."""
+run = '''
+# No, without -p nobody gets in from outside
+docker run -d --name store -p 127.0.0.1:6379:6379 redis:8-alpine
+docker port store
+docker rm -f store
+'''
+prints = '''
+…
+6379/tcp -> 127.0.0.1:6379
+store
 '''
 
 [[lesson]]
@@ -98,26 +184,40 @@ docs = [
 
 [[lesson.part]]
 en = """
-Every container has a network of its own: its own address, its own ports, its own `localhost`. That is why ten of them can all listen on port 80, and why `localhost` in a container never means the machine or a neighbour.
+Every container has a network of its own: its own address, its own ports. Think of flats in one house: each flat has a kitchen, and nobody confuses them.
 
-In between lies a **bridge**, a switch made of software. A cable leads from each container to it, and the way out goes over the address of the machine."""
+Two things follow from that:
+
+- ten containers can all listen on port 80, and they do not disturb each other;
+- `localhost` in a container means **this container**, and never the machine or a neighbour. That is one of the most common mistakes.
+
+Between the flats lies the **bridge**, a network switch made of software. A packet to the outside goes over it and leaves by the address of the machine. Here you see the address of a container and the way out: `default via`."""
 uk = """
-У кожного контейнера своя мережа: своя адреса, свої порти, свій `localhost`. Тому десять із них можуть слухати порт 80, і тому `localhost` у контейнері ніколи не означає машину чи сусіда.
+У кожного контейнера своя мережа: своя адреса, свої порти. Уявіть квартири в одному будинку: у кожній є кухня, і ніхто їх не плутає.
 
-Між ними лежить **міст**, комутатор із програмного коду. До нього від кожного контейнера веде кабель, а шлях назовні йде через адресу машини."""
+Звідси дві речі:
+
+- десять контейнерів можуть слухати порт 80 і не заважати один одному;
+- `localhost` у контейнері означає **цей контейнер**, а не машину й не сусіда. Це одна з найпоширеніших помилок.
+
+Між квартирами лежить **міст** (bridge), мережевий комутатор у вигляді програми. Пакет назовні йде через нього й виходить з адресою машини. Тут видно адресу контейнера й вихід: `default via`."""
 ru = """
-У каждого контейнера своя сеть: свой адрес, свои порты, свой `localhost`. Поэтому десять из них могут слушать порт 80, и поэтому `localhost` в контейнере никогда не означает машину или соседа.
+У каждого контейнера своя сеть: свой адрес, свои порты. Представьте квартиры в одном доме: в каждой есть кухня, и никто их не путает.
 
-Между ними лежит **мост**, коммутатор из программного кода. К нему от каждого контейнера ведёт кабель, а путь наружу идёт через адрес машины."""
+Отсюда две вещи:
+
+- десять контейнеров могут слушать порт 80 и не мешать друг другу;
+- `localhost` в контейнере означает **этот контейнер**, а не машину и не соседа. Это одна из самых частых ошибок.
+
+Между квартирами лежит **мост** (bridge), сетевой коммутатор в виде программы. Пакет наружу идёт через него и выходит с адресом машины. Здесь видно адрес контейнера и выход: `default via`."""
 run = '''
-docker network create --subnet 172.31.77.0/24 pier > /dev/null
-docker run --rm --network pier --ip 172.31.77.9 busybox:1.37 sh -c 'hostname -i; ip route | grep default'
-docker network rm pier
+docker run --rm busybox:1.37 hostname -i
+docker run --rm busybox:1.37 ip route
 '''
 prints = '''
-172.31.77.9
-default via 172.31.77.1 dev eth0 
-pier
+172.…
+default via 172.… dev eth0
+…
 '''
 
 [[lesson.part]]
@@ -146,12 +246,12 @@ ru = """
 - `overlay`: одна сеть на несколько машин, для Swarm.
 - `macvlan`: контейнер получает собственный адрес в сети дома, как ещё одно устройство."""
 run = '''
-docker run --rm --network none busybox:1.37 ip -o -4 addr | awk '{print $2, $4}'
-[ "$(docker run --rm --network host busybox:1.37 hostname)" = "$(hostname)" ] && echo 'the network of the machine'
+docker run --rm --network none busybox:1.37 ip addr
+docker run --rm --network host busybox:1.37 hostname
 '''
 prints = '''
-lo 127.0.0.1/8
-the network of the machine
+1: lo: <LOOPBACK,UP,LOWER_UP> …
+…
 '''
 
 [[lesson.part]]
@@ -168,12 +268,56 @@ ru = """
 
 `--add-host` берёт и любое другое имя и адрес, например для теста."""
 run = '''
-docker run --rm --add-host host.docker.internal:host-gateway --add-host shop.test:10.1.2.3 \
-  busybox:1.37 sh -c 'grep -c host.docker.internal /etc/hosts; grep -o "10.1.2.3.*" /etc/hosts | tr "\t" " "'
+docker run --rm --add-host shop.test:10.1.2.3 busybox:1.37 cat /etc/hosts
 '''
 prints = '''
-1
+127.0.0.1 localhost
+…
 10.1.2.3 shop.test
+…
+'''
+
+[[lesson.try]]
+en = """
+Find the address of a running container from outside, without going into it."""
+uk = """
+Дізнайтеся адресу контейнера ззовні, не заходячи в нього."""
+ru = """
+Узнайте адрес контейнера снаружи, не заходя в него."""
+run = '''
+docker run -d --name host1 busybox:1.37 sleep 600
+docker inspect host1 | grep IPAddress
+docker rm -f host1
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+…"IPAddress": "172.…
+…
+host1
+'''
+
+[[lesson.try]]
+en = """
+Which containers are in a network? Make a network, put a container into it and look."""
+uk = """
+Які контейнери є в мережі? Створіть мережу, покладіть туди контейнер і подивіться."""
+ru = """
+Какие контейнеры есть в сети? Создайте сеть, положите туда контейнер и посмотрите."""
+run = '''
+docker network create street
+docker run -d --name house --network street busybox:1.37 sleep 600
+docker network inspect street | grep Name
+docker rm -f house
+docker network rm street
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+4c8a1f0e92b7d6530b1c
+"Name": "street",
+…
+"Name": "house",
+house
+street
 '''
 
 [[lesson]]
@@ -220,15 +364,21 @@ ru = """
 
 Здесь виноват шаг 2."""
 run = '''
-docker network create quay > /dev/null
-docker run -d --init --name shy --network quay busybox:1.37 httpd -f -p 127.0.0.1:80 > /dev/null; sleep 1
-docker exec shy netstat -tln | grep -o '[0-9.]*:80 '
-docker run --rm --network quay busybox:1.37 wget -q -O- http://shy 2>&1 | grep -o 'Connection refused'
-docker rm -f shy; docker network rm quay
+docker network create quay
+docker run -d --name shy --network quay busybox:1.37 httpd -f -p 127.0.0.1:80
+docker exec shy netstat -tln
+docker run --rm --network quay busybox:1.37 wget -O- http://shy
+docker rm -f shy
+docker network rm quay
 '''
 prints = '''
-127.0.0.1:80 
-Connection refused
+4c8a1f0e92b7d6530b1c
+4c8a1f0e92b7d6530b1c
+Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address …
+…127.0.0.1:80 …
+…
+wget: can't connect to remote host …: Connection refused
 shy
 quay
 '''
@@ -255,3 +405,48 @@ ru = """
 - `Connection refused`: машина найдена, но на этом порту никто не слушает.
 - `timed out`: что-то глотает пакеты, брандмауэр или неверный адрес.
 - `Empty reply` или `connection reset`: порт ведёт в контейнер, но там за ним никого."""
+
+[[lesson.try]]
+en = """
+Repair the server from the lesson: let `httpd` listen to everybody, not only to itself."""
+uk = """
+Полагодьте сервер з уроку: нехай `httpd` слухає всіх, а не лише себе."""
+ru = """
+Почините сервер из урока: пусть `httpd` слушает всех, а не только себя."""
+run = '''
+docker network create quay
+docker run -d --name open --network quay busybox:1.37 sh -c 'echo welcome > index.html; httpd -f -p 80'
+sleep 1
+docker run --rm --network quay busybox:1.37 wget -q -O- http://open/index.html
+docker rm -f open
+docker network rm quay
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+4c8a1f0e92b7d6530b1c
+welcome
+open
+quay
+'''
+
+[[lesson.try]]
+en = """
+Somebody started `docker run -d -p 80:8080 nginx:alpine`, and the page does not open. Find the mistake and use port 8085 outside."""
+uk = """
+Хтось запустив `docker run -d -p 80:8080 nginx:alpine`, і сторінка не відкривається. Знайдіть помилку і візьміть ззовні порт 8085."""
+ru = """
+Кто-то запустил `docker run -d -p 80:8080 nginx:alpine`, и страница не открывается. Найдите ошибку и возьмите снаружи порт 8085."""
+run = '''
+# nginx listens on 80, so 80 has to stand on the right
+docker run -d --name right -p 8085:80 nginx:alpine
+sleep 2
+curl -I http://localhost:8085
+docker rm -f right
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+…
+HTTP/1.1 200 OK
+…
+right
+'''

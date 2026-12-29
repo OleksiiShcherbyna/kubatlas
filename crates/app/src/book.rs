@@ -1,6 +1,8 @@
 //! Lessons to read: the words, the code they are about, and what it prints. They have a page of
 //! their own, and stand beside a task that needs them.
 
+use std::collections::BTreeSet;
+
 use iced::widget::{column, container, markdown, row, scrollable, space, tooltip};
 use iced::{Center, Fill, Size, Task, padding};
 use kubatlas_content::{Kind, Lesson, Task as Exercise};
@@ -23,6 +25,8 @@ pub struct Open {
     /// Its place among all lessons.
     pub which: usize,
     parts: Vec<Part>,
+    /// The answers that were asked for, by their place among the parts.
+    shown: BTreeSet<usize>,
 }
 
 #[derive(Debug)]
@@ -39,6 +43,8 @@ pub enum Event {
     Open(usize),
     /// It was read; the next one follows, or the task it was opened for.
     Read,
+    /// The answer to one of the small things at the end is shown or hidden.
+    Answer(usize),
 }
 
 impl App {
@@ -100,8 +106,14 @@ impl App {
             prints: part.prints.as_deref().unwrap_or("").trim_end().to_owned(),
             script: part.prints.is_some().then(|| lesson.script(at)),
         };
-        let parts = lesson.parts.iter().enumerate().map(part).collect();
-        self.lesson = Some(Open { which, parts });
+        let parts = lesson.pieces().enumerate().map(part).collect();
+        let before = self.lesson.take().filter(|o| o.which == which);
+        let shown = before.map(|o| o.shown).unwrap_or_default();
+        self.lesson = Some(Open {
+            which,
+            parts,
+            shown,
+        });
     }
 
     /// The same lesson in the language of the window.
@@ -113,6 +125,15 @@ impl App {
 
     pub fn update_book(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Answer(which) => {
+                if let Some(open) = &mut self.lesson
+                    && !open.shown.remove(&which)
+                {
+                    open.shown.insert(which);
+                }
+                // The page stays where it is.
+                return Task::none();
+            }
             Event::Open(which) => {
                 self.show_lesson(which);
                 // A question has no room for a lesson beside it.
@@ -383,8 +404,21 @@ impl App {
             return space().into();
         };
         let mut list = column![].spacing(MARGIN);
-        for (part, source) in open.parts.iter().zip(&lesson.parts) {
+        for (at, (part, source)) in open.parts.iter().zip(lesson.pieces()).enumerate() {
             let mut block = column![self.prose(&part.reading)].spacing(GAP);
+            if let Some(nth) = at.checked_sub(lesson.parts.len()) {
+                if nth == 0 {
+                    list = list.push(column![strong(w.lesson_try, LARGE), rule(c)].spacing(NEAR));
+                }
+                let open = open.shown.contains(&at);
+                let name = if open { w.lesson_hide } else { w.lesson_answer };
+                let button = Some(Message::Lesson(Event::Answer(at)));
+                block = block.push(press(c, Look::Plain, name, button));
+                if !open {
+                    list = list.push(block);
+                    continue;
+                }
+            }
             let mut sheet = column![];
             let copied = |code: &str| {
                 let last = self.copied.as_ref();

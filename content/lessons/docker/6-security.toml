@@ -29,27 +29,77 @@ ru = """
 run = '''
 docker run --rm busybox:1.37 id -u
 docker run --rm --user 1000:1000 busybox:1.37 id -u
-docker run --rm --cap-drop ALL busybox:1.37 chown 1000 /etc/hosts 2>&1 | grep -o 'Operation.*'
+docker run --rm --cap-drop ALL busybox:1.37 chown 1000 /etc/passwd
 docker run --rm --security-opt no-new-privileges busybox:1.37 grep NoNewPrivs /proc/self/status
 '''
 prints = '''
 0
 1000
-Operation not permitted
+chown: /etc/passwd: Operation not permitted
 NoNewPrivs:	1
 '''
 
 [[lesson.part]]
-en = "`--read-only` locks the files of the container. What the program has to write gets a `--tmpfs`. Two things give away the whole machine: `--privileged`, and the socket `/var/run/docker.sock` inside a container. Whoever has it can start anything."
-uk = "`--read-only` замикає файли контейнера. Для того, що програма мусить писати, є `--tmpfs`. Дві речі віддають усю машину: `--privileged` і сокет `/var/run/docker.sock` усередині контейнера. Хто його має, може запустити що завгодно."
-ru = "`--read-only` запирает файлы контейнера. Для того, что программа обязана писать, есть `--tmpfs`. Две вещи отдают всю машину: `--privileged` и сокет `/var/run/docker.sock` внутри контейнера. У кого он есть, тот может запустить что угодно."
+en = """
+`--read-only` locks the files of the container. What the program has to write gets a `--tmpfs`. Two things give away the whole machine: `--privileged`, and the socket `/var/run/docker.sock` inside a container. Whoever has it can start anything."""
+uk = """
+`--read-only` замикає файли контейнера. Для того, що програма мусить писати, є `--tmpfs`. Дві речі віддають усю машину: `--privileged` і сокет `/var/run/docker.sock` усередині контейнера. Хто його має, може запустити що завгодно."""
+ru = """
+`--read-only` запирает файлы контейнера. Для того, что программа обязана писать, есть `--tmpfs`. Две вещи отдают всю машину: `--privileged` и сокет `/var/run/docker.sock` внутри контейнера. У кого он есть, тот может запустить что угодно."""
 run = '''
-docker run --rm --read-only --tmpfs /tmp busybox:1.37 \
-  sh -c 'touch /etc/x 2>/dev/null || echo locked; touch /tmp/x && echo "tmp is open"'
+docker run --rm --read-only busybox:1.37 touch /etc/x
+docker run --rm --read-only --tmpfs /tmp busybox:1.37 sh -c 'touch /tmp/x; ls /tmp'
 '''
 prints = '''
-locked
-tmp is open
+touch: /etc/x: Read-only file system
+x
+'''
+
+[[lesson.try]]
+en = """
+Start nginx as safely as you can: files read only, no new rights, only `/tmp`, `/var/cache/nginx` and `/run` may be written."""
+uk = """
+Запустіть nginx якнайбезпечніше: файли лише для читання, без нових прав, писати можна тільки в `/tmp`, `/var/cache/nginx` і `/run`."""
+ru = """
+Запустите nginx как можно безопаснее: файлы только для чтения, без новых прав, писать можно только в `/tmp`, `/var/cache/nginx` и `/run`."""
+run = '''
+docker run -d --name safe -p 8080:80 --read-only --security-opt no-new-privileges \
+  --tmpfs /tmp --tmpfs /var/cache/nginx --tmpfs /run nginx:alpine
+sleep 2
+curl -I http://localhost:8080
+docker exec safe touch /etc/x
+docker rm -f safe
+'''
+prints = '''
+4c8a1f0e92b7d6530b1c
+…
+HTTP/1.1 200 OK
+…
+touch: /etc/x: Read-only file system
+safe
+'''
+
+[[lesson.try]]
+en = """
+Write a `Dockerfile` that makes a user `app` and works as that user."""
+uk = """
+Напишіть `Dockerfile`, який створює користувача `app` і працює від нього."""
+ru = """
+Напишите `Dockerfile`, который создаёт пользователя `app` и работает от него."""
+file = "Dockerfile.user"
+code = '''
+FROM alpine:3.22
+RUN adduser -D app
+USER app
+CMD ["whoami"]
+'''
+run = '''
+docker build -t plain -f Dockerfile.user .
+docker run --rm plain
+'''
+prints = '''
+…
+app
 '''
 
 [[lesson]]
@@ -84,27 +134,77 @@ RUN --mount=type=secret,id=pin wc -c < /run/secrets/pin > /length.txt
 CMD ["cat", "/length.txt"]
 '''
 run = '''
-printf 4711 > pin.txt
+echo 4711 > pin.txt
 docker build --secret id=pin,src=pin.txt -t safe .
 docker run --rm safe
-docker run --rm safe ls -A /run/secrets 2>/dev/null | wc -l
-docker history --no-trunc safe | grep -c 4711
+docker run --rm safe ls /run/secrets
+docker history --no-trunc safe | grep 4711 || echo 'no trace of it'
 '''
 prints = '''
-4
-0
-0
+…
+5
+…
+no trace of it
 '''
 
 [[lesson.part]]
-en = "For running, hand the password over as a file, readable only: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. A variable would stand open in `docker inspect`. Compose has `secrets:` for the same purpose."
-uk = "Для роботи передайте пароль файлом, лише для читання: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. Змінна стояла б відкрито в `docker inspect`. У Compose для цього є `secrets:`."
-ru = "Для работы передайте пароль файлом, только для чтения: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. Переменная стояла бы открыто в `docker inspect`. В Compose для этого есть `secrets:`."
+en = """
+For running, hand the password over as a file, readable only: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. A variable would stand open in `docker inspect`. Compose has `secrets:` for the same purpose."""
+uk = """
+Для роботи передайте пароль файлом, лише для читання: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. Змінна стояла б відкрито в `docker inspect`. У Compose для цього є `secrets:`."""
+ru = """
+Для работы передайте пароль файлом, только для чтения: `--mount type=bind,src=…,dst=/run/secrets/…,readonly`. Переменная стояла бы открыто в `docker inspect`. В Compose для этого есть `secrets:`."""
 run = '''
 docker run --rm --mount type=bind,src="$PWD"/pin.txt,dst=/run/secrets/pin,readonly \
   busybox:1.37 cat /run/secrets/pin
 '''
-prints = "4711"
+prints = '''
+4711
+'''
+
+[[lesson.try]]
+en = """
+Prove that a password given with `ARG` can be read by anybody: build such an image and find it."""
+uk = """
+Доведіть, що пароль, переданий через `ARG`, прочитає будь-хто: зберіть такий образ і знайдіть його."""
+ru = """
+Докажите, что пароль, переданный через `ARG`, прочитает кто угодно: соберите такой образ и найдите его."""
+file = "Dockerfile.leaky"
+code = '''
+FROM busybox:1.37
+ARG PASS
+RUN echo building
+'''
+run = '''
+docker build -q -t leaky --build-arg PASS=hunter2 -f Dockerfile.leaky .
+docker history --no-trunc leaky | grep -o hunter2 | head -1
+'''
+prints = '''
+sha256:…
+hunter2
+'''
+
+[[lesson.try]]
+en = """
+PostgreSQL can read its password from a file. Hand it over with `POSTGRES_PASSWORD_FILE`, so that it does not stand in the variables."""
+uk = """
+PostgreSQL вміє читати пароль із файлу. Передайте його через `POSTGRES_PASSWORD_FILE`, щоб він не стояв у змінних."""
+ru = """
+PostgreSQL умеет читать пароль из файла. Передайте его через `POSTGRES_PASSWORD_FILE`, чтобы он не стоял в переменных."""
+run = '''
+echo secret > db.txt
+docker run -d --name db -e POSTGRES_PASSWORD_FILE=/run/secrets/db -v "$PWD/db.txt":/run/secrets/db:ro postgres:18-alpine
+sleep 12
+docker exec db pg_isready
+docker exec db env | grep PASSWORD
+docker rm -f db
+'''
+prints = '''
+…
+/var/run/postgresql:5432 - accepting connections
+POSTGRES_PASSWORD_FILE=/run/secrets/db
+db
+'''
 
 [[lesson]]
 id = "docker-daemon-safety"
@@ -128,22 +228,26 @@ Whoever may talk to the daemon may do everything on the machine. It is enough to
 uk = """
 Хто може говорити з демоном, той може на машині все. Досить запустити контейнер із підключеним диском машини, і ти там `root`. Тому:
 
-- Група `docker` це те саме, що `root`. Не додавайте туди нікого бездумно.
+- Група `docker` - це те саме, що `root`. Не додавайте туди нікого бездумно.
 - Ніколи не підключайте `/var/run/docker.sock` до контейнера, що дивиться в інтернет. `:ro` не допоможе, накази через нього все одно йдуть.
 - Ніколи не відкривайте порт 2375 у мережу. Для іншої машини беріть `docker context` із `ssh://`."""
 ru = """
 Кто может говорить с демоном, тот может на машине всё. Достаточно запустить контейнер с подключённым диском машины, и ты там `root`. Поэтому:
 
-- Группа `docker` это то же самое, что `root`. Не добавляйте туда никого бездумно.
+- Группа `docker` - это то же самое, что `root`. Не добавляйте туда никого бездумно.
 - Никогда не подключайте `/var/run/docker.sock` к контейнеру, который смотрит в интернет. `:ro` не поможет, приказы через него всё равно идут.
 - Никогда не открывайте порт 2375 в сеть. Для другой машины берите `docker context` с `ssh://`."""
 run = '''
-docker context create far --docker host=ssh://admin@server.example > /dev/null 2>&1
-docker context ls --format '{{.Name}} {{.DockerEndpoint}}' | grep far
+docker context create far --docker host=ssh://admin@server.example
+docker context ls
 docker context rm far
 '''
 prints = '''
-far ssh://admin@server.example
+…
+NAME …
+…
+far…ssh://admin@server.example…
+…
 far
 '''
 
@@ -157,23 +261,55 @@ And above all: no `--privileged`. It switches off nearly all the walls at once. 
 uk = """
 Docker у режимі **rootless** працює від звичайного користувача: `dockerd-rootless-setuptool.sh install`. Якщо хтось вибереться з контейнера, він буде на машині не `root`, а лише цим користувачем. Ціна: порти нижче 1024 і деякі мережі потребують додаткової роботи.
 
-Менший крок це `userns-remap` у `daemon.json`: `root` усередині стає зовні числом без прав.
+Менший крок - це `userns-remap` у `daemon.json`: `root` усередині стає зовні числом без прав.
 
 І головне: жодного `--privileged`. Він вимикає майже всі стіни одразу. Якщо програмі потрібне одне певне право, дайте його через `--cap-add`."""
 ru = """
 Docker в режиме **rootless** работает от обычного пользователя: `dockerd-rootless-setuptool.sh install`. Если кто-то выберется из контейнера, он будет на машине не `root`, а лишь этим пользователем. Цена: порты ниже 1024 и некоторые сети требуют дополнительной работы.
 
-Шаг поменьше это `userns-remap` в `daemon.json`: `root` внутри становится снаружи числом без прав.
+Шаг поменьше - это `userns-remap` в `daemon.json`: `root` внутри становится снаружи числом без прав.
 
 И главное: никакого `--privileged`. Он выключает почти все стены сразу. Если программе нужно одно определённое право, дайте его через `--cap-add`."""
 run = '''
-count() { docker run --rm $1 busybox:1.37 sh -c 'grep CapEff /proc/self/status | cut -f2'; }
-usual=$(count); all=$(count --privileged); none=$(count --cap-drop=ALL)
-[ "$usual" != "$all" ] && echo 'privileged has more rights'; echo "without any: $none"
+docker run --rm busybox:1.37 grep CapEff /proc/self/status
+docker run --rm --cap-drop ALL busybox:1.37 grep CapEff /proc/self/status
+docker run --rm --privileged busybox:1.37 grep CapEff /proc/self/status
 '''
 prints = '''
-privileged has more rights
-without any: 0000000000000000
+CapEff:	00000000a80425fb
+CapEff:	0000000000000000
+CapEff:	000001ffffffffff
+'''
+
+[[lesson.try]]
+en = """
+Who may talk to Docker on a Linux machine? Look at whom its door belongs to."""
+uk = """
+Хто може говорити з Docker на машині з Linux? Подивіться, кому належать його двері."""
+ru = """
+Кто может говорить с Docker на машине с Linux? Посмотрите, кому принадлежит его дверь."""
+run = '''
+ls -l /var/run/docker.sock
+'''
+prints = '''
+srw-rw---- 1 root docker …
+'''
+
+[[lesson.try]]
+en = """
+Which contexts do you have, and which one is in use now?"""
+uk = """
+Які контексти у вас є і який використовується зараз?"""
+ru = """
+Какие контексты у вас есть и какой используется сейчас?"""
+run = '''
+docker context ls
+docker context show
+'''
+prints = '''
+NAME …
+…default…
+…
 '''
 
 [[lesson]]
@@ -196,10 +332,10 @@ Nine tenths of an image were written by others: the base, the libraries. Holes a
 - **Look regularly.** `docker scout cves IMAGE` or `trivy image IMAGE` compare the packages with the lists of known holes. Let the build fail on `CRITICAL`.
 - **Build anew regularly**, with `docker build --pull`. An image that nobody touches gets worse by itself."""
 uk = """
-Дев’ять десятих образу написали інші: основу, бібліотеки. Дірки в них знаходять щотижня. Три звички тримають це під контролем:
+Дев’ять десятих образу написали інші: основу, бібліотеки. Вразливості в них знаходять щотижня. Три звички тримають це під контролем:
 
-- **Мало всередині.** Чого немає, те не має дірок: малі основи, кілька етапів, `scratch` або `distroless` для програм, яким більше нічого не треба.
-- **Дивитися регулярно.** `docker scout cves IMAGE` або `trivy image IMAGE` порівнюють пакети зі списками відомих дірок. Нехай збірка падає на `CRITICAL`.
+- **Мало всередині.** Чого немає, те не має й вразливостей: малі основи, кілька етапів, `scratch` або `distroless` для програм, яким більше нічого не треба.
+- **Дивитися регулярно.** `docker scout cves IMAGE` або `trivy image IMAGE` порівнюють пакети зі списками відомих вразливостей. Нехай збірка падає на `CRITICAL`.
 - **Регулярно збирати наново**, з `docker build --pull`. Образ, якого ніхто не торкається, гіршає сам."""
 ru = """
 Девять десятых образа написали другие: основу, библиотеки. Дыры в них находят каждую неделю. Три привычки держат это под контролем:
@@ -234,4 +370,36 @@ ru = """
 - **provenance**, кто, когда и из чего собирал: `--provenance=true`.
 
 Обе лежат рядом с образом в реестре. `cosign` добавляет подпись, а кластер может отказывать неподписанному. Закрепите основу по дайджесту, тогда её никто не подменит незаметно, а новую пусть приносит Dependabot или Renovate."""
-run = "docker buildx build --sbom=true --provenance=true -t ghcr.io/team/app:1.2 --push ."
+run = '''
+docker buildx build --sbom=true --provenance=true -t ghcr.io/team/app:1.2 --push .
+'''
+
+[[lesson.try]]
+en = """
+How many packages does `alpine:3.22` have, and how many has `python:3.14-alpine`? The less, the fewer holes."""
+uk = """
+Скільки пакетів має `alpine:3.22`, а скільки `python:3.14-alpine`? Що менше, то менше вразливостей."""
+ru = """
+Сколько пакетов в `alpine:3.22`, а сколько в `python:3.14-alpine`? Чем меньше, тем меньше уязвимостей."""
+run = '''
+docker run --rm alpine:3.22 apk info | wc -l
+docker run --rm python:3.14-alpine apk info | wc -l
+'''
+
+[[lesson.try]]
+en = """
+Pin the base of a `Dockerfile` by its digest. Where do you find it?"""
+uk = """
+Закріпіть основу в `Dockerfile` за її дайджестом. Де його взяти?"""
+ru = """
+Закрепите основу в `Dockerfile` по её дайджесту. Где его взять?"""
+run = '''
+# Then write it as FROM nginx:alpine@sha256:...
+docker buildx imagetools inspect nginx:alpine
+'''
+prints = '''
+Name: docker.io/library/nginx:alpine
+…
+Digest: sha256:…
+…
+'''

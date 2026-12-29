@@ -13,12 +13,12 @@ use sha2::{Digest, Sha256};
 
 use crate::Outcome;
 
-const UBUNTU: &str = "https://cloud-images.ubuntu.com/releases/noble/release-20261213";
+pub const UBUNTU: &str = "https://cloud-images.ubuntu.com/releases/noble/release-20261213";
 const REGISTRY: &str = "https://registry-1.docker.io/v2";
 /// What the finished tasks start.
 const IMAGES: [(&str, &str); 1] = [("library/busybox", "1.37")];
 
-fn curl(args: &[&str]) -> Outcome<Vec<u8>> {
+pub fn curl(args: &[&str]) -> Outcome<Vec<u8>> {
     let out = Command::new("curl")
         .args(["-fsSL", "--retry", "5", "--retry-all-errors"])
         .args(args)
@@ -35,7 +35,7 @@ fn curl(args: &[&str]) -> Outcome<Vec<u8>> {
     }
 }
 
-fn read(url: &str) -> Outcome<String> {
+pub fn read(url: &str) -> Outcome<String> {
     Ok(String::from_utf8(curl(&[url])?)?)
 }
 
