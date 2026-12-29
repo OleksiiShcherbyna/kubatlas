@@ -197,9 +197,9 @@ pub const LOUD: Font = Font {
     ..crate::ONEST
 };
 pub const CODE: Font = crate::MONO;
-/// Code within a sentence.
+/// Code within a sentence, a little stronger than the words around it.
 pub const TERM: Font = Font {
-    weight: Weight::Semibold,
+    weight: Weight::Medium,
     ..crate::MONO
 };
 

@@ -285,7 +285,7 @@ pub fn exam_of(task: &Exercise) -> &str {
 }
 
 /// A line of code with its colours. What does not fit goes on in the next line.
-fn code_line<'a>(c: Colors, line: &'a [(crate::code::Kind, String)]) -> View<'a> {
+fn code_line<'a>(c: Colors, line: &[(crate::code::Kind, String)]) -> View<'a> {
     let spans = line.iter().map(|(kind, words)| {
         // A line may end between words, but not within `-l` or a path. The sign that says so is
         // not seen, and what is copied does not have it.
@@ -302,6 +302,62 @@ fn code_line<'a>(c: Colors, line: &'a [(crate::code::Kind, String)]) -> View<'a>
         .wrapping(fragment::Wrapping::WordOrGlyph)
         .width(Fill)
         .into()
+}
+
+/// How a text is drawn: a command that stands in a sentence shows its parts, and one that stands
+/// alone has a field and the colours of a solution.
+struct Prose(Colors);
+
+impl<'a> markdown::Viewer<'a, Message> for Prose {
+    fn on_link_click(url: markdown::Uri) -> Message {
+        Message::Link(url)
+    }
+
+    fn paragraph(&self, settings: markdown::Settings, text: &markdown::Text) -> View<'a> {
+        let mut spans = Vec::new();
+        for span in text.spans(settings.style).iter() {
+            let code = span.font == Some(theme::TERM);
+            if !code || !span.text.trim().contains(' ') {
+                spans.push(span.clone());
+                continue;
+            }
+            for (kind, words) in crate::code::inline(&span.text) {
+                // The gap between two letters of code is wide. That of the text holds a command
+                // together.
+                for part in words.split_inclusive(' ') {
+                    let word = part.trim_end_matches(' ');
+                    if !word.is_empty() {
+                        let word = iced::widget::span(word.to_owned()).font(theme::TERM);
+                        spans.push(word.color(kind.color(self.0)));
+                    }
+                    if word.len() < part.len() {
+                        spans.push(iced::widget::span(" ").font(theme::STRONG));
+                    }
+                }
+            }
+        }
+        iced::widget::rich_text(spans)
+            .size(settings.text_size)
+            .line_height(1.5)
+            .on_link_click(Message::Link)
+            .into()
+    }
+
+    fn code_block(
+        &self,
+        _: markdown::Settings,
+        _: Option<&'a str>,
+        code: &'a str,
+        _: &'a [markdown::Text],
+    ) -> View<'a> {
+        let lines = crate::code::block(code);
+        let lines = column(lines.iter().map(|l| code_line(self.0, l)));
+        container(lines)
+            .padding([NEAR, GAP])
+            .width(Fill)
+            .style(theme::field(self.0.code.back, theme::RADIUS))
+            .into()
+    }
 }
 
 impl App {
@@ -768,7 +824,7 @@ impl App {
             font: theme::TEXT,
             inline_code_font: theme::TERM,
             code_block_font: theme::CODE,
-            // Only the letters and their colour: a field behind them makes a text restless.
+            // Only the letters and their colours: a field behind them makes a text restless.
             inline_code_highlight: markdown::Highlight {
                 background: Color::TRANSPARENT.into(),
                 border: border::rounded(0),
@@ -780,7 +836,7 @@ impl App {
         let mut settings = markdown::Settings::with_text_size(BODY + 1.0, style);
         settings.code_size = 14.5.into();
         settings.spacing = GAP.into();
-        markdown::view(items, settings).map(Message::Link)
+        markdown::view_with(items, settings, &Prose(c))
     }
 
     /// The steps of a solution, each on a card of its own with what can be done with it.

@@ -97,6 +97,26 @@ pub fn steps(solution: &str) -> Vec<Step> {
     all
 }
 
+/// The lines of a block of code within a text.
+pub fn block(code: &str) -> Vec<Vec<(Kind, String)>> {
+    let mut inside = Inside::default();
+    let lines = code.trim_end().lines();
+    lines.flat_map(|l| fold(read(l, &mut inside))).collect()
+}
+
+/// A command within a sentence, told apart. A name alone stays whole.
+pub fn inline(code: &str) -> Vec<(Kind, String)> {
+    let mut out = Vec::new();
+    // `restartPolicy: Always` is no command.
+    let first = code.split_whitespace().next().unwrap_or_default();
+    if first.ends_with(':') {
+        yaml(code, &mut out);
+    } else {
+        shell(code, &mut Inside::default(), &mut out);
+    }
+    out
+}
+
 /// As many letters as a line of a solution has at most, if there is a flag to end it before.
 const WIDE: usize = 58;
 

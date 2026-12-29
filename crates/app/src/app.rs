@@ -152,6 +152,62 @@ fn part_of(since: Instant, now: Instant, whole: Duration) -> f32 {
     (gone / whole.as_secs_f32()).min(1.0)
 }
 
+/// Gives commands lines of their own where a line of text ends with them, as in "Rights: `a`, `b`."
+/// Within a sentence something this long cannot be read.
+fn lifted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fenced = false;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        match commands_at_end(line).filter(|_| !fenced) {
+            Some((words, commands)) => {
+                // What belongs to a point of a list stands as far in as its words.
+                let start = line.trim_start();
+                let sign = start.split_once(' ').map_or("", |(s, _)| s);
+                let number = sign
+                    .strip_suffix('.')
+                    .is_some_and(|n| n.parse::<u8>().is_ok());
+                let point = matches!(sign, "-" | "*") || number;
+                let inner = if point { sign.len() + 1 } else { 0 };
+                let room = " ".repeat(line.len() - start.len() + inner);
+                out.push_str(words);
+                out.push_str(&format!("\n{room}```\n"));
+                for command in commands {
+                    out.push_str(&format!("{room}{command}\n"));
+                }
+                out.push_str(&format!("{room}```\n"));
+            }
+            None => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// The words up to a colon and the commands after it, when nothing else follows and they are long.
+fn commands_at_end(line: &str) -> Option<(&str, Vec<&str>)> {
+    if line.starts_with('|') {
+        return None;
+    }
+    let end = line.trim_end();
+    let mut rest = end.strip_suffix('.').unwrap_or(end);
+    let mut commands = Vec::new();
+    loop {
+        let (before, command) = rest.strip_suffix('`')?.rsplit_once('`')?;
+        commands.insert(0, command);
+        rest = before.trim_end();
+        if rest.ends_with(':') {
+            break;
+        }
+        rest = rest.strip_suffix(',')?;
+    }
+    let long = |c: &&str| c.contains(' ') && c.chars().count() > 24;
+    // An odd number of marks before them means that the colon was within code.
+    let whole = rest.matches('`').count().is_multiple_of(2);
+    (whole && commands.iter().any(long)).then_some((rest, commands))
+}
+
 /// Text in which code and the signs beside it are told apart. A word of Latin letters and signs
 /// alone is drawn in one font, so without this the full stop after code would look like code. The
 /// character between them is not seen and does not let the line break.
@@ -207,7 +263,7 @@ pub struct Reading {
 
 impl Reading {
     fn of(words: &Translation) -> Self {
-        let read = |text: &str| markdown::parse(&apart(text)).collect();
+        let read = |text: &str| markdown::parse(&apart(&lifted(text))).collect();
         Self {
             title: words.title.clone(),
             question: read(&words.question),
@@ -2039,6 +2095,21 @@ mod tests {
         assert!(app.progress.tasks.is_empty(), "{solved}");
         let percent = app.progress.exams[0].percent;
         assert!(percent > 0 && percent <= 200 / count as u32, "{percent}");
+    }
+
+    #[test]
+    fn a_line_that_ends_with_commands_gives_them_room() {
+        assert_eq!(
+            lifted("- Rights: `k create role r --verb=get --resource=pods`, `k get role`.\nMore."),
+            "- Rights:\n  ```\n  k create role r --verb=get --resource=pods\n  k get role\n  ```\nMore."
+        );
+        for as_it_is in [
+            "It says: `short one`.",
+            "`kubectl replace --force -f file.yaml` deletes and creates.",
+            "```\nnote: `kubectl replace --force -f file.yaml`\n```",
+        ] {
+            assert_eq!(lifted(as_it_is), as_it_is);
+        }
     }
 
     #[test]
