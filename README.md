@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/pictures/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
+  <img src="docs/atlas/practice.png" width="940" alt="The chart of the CKA with the course through its topics, and the list of tasks">
 </p>
 
 <p align="center">
@@ -63,7 +63,7 @@ It fetches the program and everything its cluster needs, about 1 GB. After that 
 | Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
 <p align="center">
-  <img src="docs/pictures/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/atlas/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
 </p>
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
@@ -77,11 +77,11 @@ An atlas is a book of charts, and here each exam has one, with a coast of its ow
 Every solved task brings miles, a mile for each minute it is worth. Miles carry you from deckhand to admiral. What you do especially well earns a stamp in your logbook: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/pictures/solved.png" width="940" alt="A solved task: a new rank and a new stamp in the logbook">
+  <img src="docs/atlas/solved.png" width="940" alt="A solved task: a new rank and a new stamp in the logbook">
 </p>
 
 <p align="center">
-  <img src="docs/pictures/progress.png" width="940" alt="The logbook with rank, miles and stamps, and the charts of all exams">
+  <img src="docs/atlas/progress.png" width="940" alt="The logbook with rank, miles and stamps, and the charts of all exams">
 </p>
 
 ## The practice exam is an exam
@@ -90,8 +90,12 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 <table>
 <tr>
-<td width="50%"><img src="docs/pictures/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"><br><b>During the exam</b><br>Time, numbers, a flag for later. Nothing else.</td>
-<td width="50%"><img src="docs/pictures/score.png" alt="The score of a practice exam"><br><b>Afterwards</b><br>By topic and by task, with what was missing.</td>
+<td width="50%"><img src="docs/atlas/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
+<td width="50%"><img src="docs/atlas/score.png" alt="The score of a practice exam"></td>
+</tr>
+<tr>
+<td valign="top"><b>During the exam</b><br>Time, numbers, a flag for later. Nothing else.</td>
+<td valign="top"><b>Afterwards</b><br>By topic and by task, with what was missing.</td>
 </tr>
 </table>
 
@@ -99,8 +103,12 @@ Tasks are drawn at random every time, by the official weights. They are prepared
 
 <table>
 <tr>
-<td width="50%"><img src="docs/pictures/solution.png" alt="A solution in steps, with coloured code"><br><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps. One press puts a step into the clipboard or into the terminal.</td>
-<td width="50%"><img src="docs/pictures/question.png" alt="A question with its explanation"><br><b>Questions that explain</b><br>Right or wrong, you learn why, and a link leads to the documentation. No cluster needed.</td>
+<td width="50%"><img src="docs/atlas/solution.png" alt="A solution in steps, with coloured code"></td>
+<td width="50%"><img src="docs/atlas/question.png" alt="A question with its explanation"></td>
+</tr>
+<tr>
+<td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps. One press puts a step into the clipboard or into the terminal.</td>
+<td valign="top"><b>Questions that explain</b><br>Right or wrong, you learn why, and a link leads to the documentation. No cluster needed.</td>
 </tr>
 </table>
 
@@ -122,8 +130,12 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 
 <table>
 <tr>
-<td width="50%"><img src="docs/pictures/cluster.png" alt="The cluster is being created"><br><b>Made while you watch</b><br>A few minutes, once.</td>
-<td width="50%"><img src="docs/pictures/languages.png" alt="A task in Ukrainian"><br><b>In your language</b><br>Switch it at the lower left at any time, and light or dark beside it.</td>
+<td width="50%"><img src="docs/atlas/cluster.png" alt="The cluster is being created"></td>
+<td width="50%"><img src="docs/atlas/languages.png" alt="A task in Ukrainian"></td>
+</tr>
+<tr>
+<td valign="top"><b>Made while you watch</b><br>A few minutes, once.</td>
+<td valign="top"><b>In your language</b><br>Switch it at the lower left at any time, and light or dark beside it.</td>
 </tr>
 </table>
 
