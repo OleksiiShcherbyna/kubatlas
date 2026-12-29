@@ -12,7 +12,7 @@ use crate::view::{
 };
 
 /// Where the source is.
-const HOME: &str = "https://github.com/OleksiiShcherbyna/kubatlas";
+const HOME: &str = "https://github.com/Pitchfork-us/kubatlas";
 
 impl App {
     pub fn settings(&self) -> View<'_> {

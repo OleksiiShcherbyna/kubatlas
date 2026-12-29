@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OleksiiShcherbyna/kubatlas/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/OleksiiShcherbyna/kubatlas/ci.yml?branch=main&style=flat-square&label=build"></a>
+  <a href="https://github.com/Pitchfork-us/kubatlas/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/Pitchfork-us/kubatlas/ci.yml?branch=main&style=flat-square&label=build"></a>
   <img alt="Kubernetes 1.37" src="https://img.shields.io/badge/Kubernetes-1.37-1b5a7c?style=flat-square&logo=kubernetes&logoColor=white">
   <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-no%20browser%20inside-b51767?style=flat-square&logo=rust&logoColor=white">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-237245?style=flat-square"></a>
@@ -35,19 +35,19 @@ One line. No account and no administrator. The same line brings Kubatlas up to d
 **macOS** (Apple silicon), in the Terminal:
 
 ```sh
-f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/kubatlas/releases/latest/download/kubatlas-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"
+f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/kubatlas/releases/latest/download/kubatlas-get-macos-arm64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-curl.exe -fsSLo "$env:TEMP\kubatlas-get.exe" https://github.com/OleksiiShcherbyna/kubatlas/releases/latest/download/kubatlas-get-windows-x86_64.exe; & "$env:TEMP\kubatlas-get.exe"
+curl.exe -fsSLo "$env:TEMP\kubatlas-get.exe" https://github.com/Pitchfork-us/kubatlas/releases/latest/download/kubatlas-get-windows-x86_64.exe; & "$env:TEMP\kubatlas-get.exe"
 ```
 
 **Linux** (x86_64), in a terminal:
 
 ```sh
-f=$(mktemp) && curl -fsSL https://github.com/OleksiiShcherbyna/kubatlas/releases/latest/download/kubatlas-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
+f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/kubatlas/releases/latest/download/kubatlas-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
 It fetches the program and everything its cluster needs, about 1 GB. After that no internet is needed. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
@@ -134,7 +134,7 @@ Your progress stays on your computer. Kubatlas is written in Rust with no browse
 You need [Rust](https://rustup.rs):
 
 ```sh
-git clone https://github.com/OleksiiShcherbyna/kubatlas
+git clone https://github.com/Pitchfork-us/kubatlas
 cd kubatlas
 cargo xtask lab                # everything for the cluster, once; you may leave it out
 cargo xtask app
@@ -178,7 +178,7 @@ kubatlas remove --yes                # delete the cluster
 | `cli` | all of it from the command line |
 | `xtask` | makes the icons and the files of a release |
 
-The terminal is that of [Tessarum](https://github.com/OleksiiShcherbyna/tessarum).
+The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).
 
 </details>
 

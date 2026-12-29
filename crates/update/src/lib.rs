@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Where the latest release is.
-pub const LATEST: &str = "https://github.com/OleksiiShcherbyna/kubatlas/releases/latest/download";
+pub const LATEST: &str = "https://github.com/Pitchfork-us/kubatlas/releases/latest/download";
 
 /// The public half of the key of the project, in hexadecimal digits. Empty: there is none yet.
 const PUBLIC_KEY: &str = include_str!("../release.pub");
