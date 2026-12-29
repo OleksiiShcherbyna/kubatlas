@@ -38,6 +38,9 @@ pub struct Video {
     /// How long it is, when it is a single one.
     #[serde(default)]
     pub minutes: u32,
+    /// When it came out, where it is a recent one.
+    #[serde(default)]
+    pub year: Option<u16>,
 }
 
 /// Something to learn: Kubernetes, or a programming language.

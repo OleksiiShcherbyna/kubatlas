@@ -41,12 +41,16 @@ impl App {
 
     fn video<'a>(&self, video: &'a Video) -> View<'a> {
         let c = self.colors();
+        let by = match video.year {
+            Some(year) => format!("{}, {year}", video.by),
+            None => video.by.clone(),
+        };
         let long = if video.lessons > 0 {
             words::lessons(self.language, video.lessons as usize)
         } else {
             words::hours(self.language, video.minutes)
         };
-        let names = column![strong(&video.title, BODY), small(&video.by, c.soft)].width(Fill);
+        let names = column![strong(&video.title, BODY), small(by, c.soft)].width(Fill);
         let line = row![
             icon(Icon::Video, c.hue.bar, 24.0),
             names,
