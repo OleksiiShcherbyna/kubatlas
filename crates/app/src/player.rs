@@ -165,6 +165,15 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Float<'_, Message> {
                 width: bounds.width - 2.0 * RIM,
                 height: bounds.height - HEAD - RIM,
             };
+            // Out of sight but for one point in the corner: a view that cannot be seen at all
+            // would stop the film.
+            let all = layout.bounds();
+            let aside = Point::new(all.x + all.width - 1.0, all.y + all.height - 1.0);
+            let picture = if self.free {
+                picture
+            } else {
+                Rectangle::new(aside, picture.size())
+            };
             screen::put(picture * self.scale, self.free);
         }
         if let Event::Mouse(mouse::Event::ButtonPressed(_)) = event {
@@ -405,9 +414,6 @@ pub mod screen {
         window.ipc.postMessage(all.map((n) => Math.max(0, Math.floor(n || 0))).join(' '));
     }, 2000)";
 
-    /// So far to the left it is out of every window. A view that is hidden would stop the film.
-    const AWAY: f32 = 20_000.0;
-
     // Views belong to the thread of the window, and so do these. A view that is still there when
     // the thread ends goes with the program: it cannot be taken down any more by then.
     thread_local! {
@@ -478,8 +484,7 @@ pub mod screen {
                 return;
             }
             LAST.set(Some((at, seen)));
-            let shift = if seen { 0.0 } else { -AWAY };
-            drop(view.set_bounds(area(at + iced::Vector::new(shift, 0.0))));
+            drop(view.set_bounds(area(at)));
             if before.is_none() {
                 drop(view.set_visible(true));
             }
