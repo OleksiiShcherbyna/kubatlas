@@ -65,7 +65,7 @@ No `curl`? A fresh Ubuntu may lack it: `sudo apt install curl`.
 | | Runs on | What may still come up |
 |---|---|---|
 | macOS | Apple silicon. No Intel Macs. | The installer of Multipass asks for your password. |
-| Windows | Windows 10 and 11, 64 bit | Multipass uses Hyper-V, which may have to be switched on, with a restart. Windows Home has no Hyper-V: install [VirtualBox](https://www.virtualbox.org) first. The program is not signed by a paid certificate, so Smart App Control, where it is on, can refuse it. |
+| Windows | Windows 10 and 11, 64 bit | Every edition, Home included. Multipass uses the virtualization built into Windows, which may have to be switched on, with a restart. The program is not signed by a paid certificate, so Smart App Control, where it is on, can refuse it. |
 | Linux | x86_64: Ubuntu 22.04, Debian 12, Fedora and newer | Multipass comes as a snap. Ubuntu has that on board, elsewhere [install snapd](https://snapcraft.io/docs/installing-snapd) first. |
 
 Virtualization must be switched on in the firmware, as it is on nearly every computer. A virtual machine is no good place for the cluster: it would be one inside another.
