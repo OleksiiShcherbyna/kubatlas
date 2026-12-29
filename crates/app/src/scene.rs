@@ -68,6 +68,8 @@ enum Kind {
     Shields,
     /// Containers on a ship.
     Ship,
+    /// The rooms of a gopher under the ground.
+    Burrow,
 }
 
 impl Kind {
@@ -79,6 +81,7 @@ impl Kind {
             "kcna" => Self::Clouds,
             "kcsa" => Self::Shields,
             "docker" => Self::Ship,
+            "go" => Self::Burrow,
             _ => Self::Comb,
         }
     }
@@ -377,6 +380,17 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             let side = (size.width * 0.09).clamp(40.0, 110.0);
             grid(counts, room(side, 8.0, below + 16.0), &g)
         }
+        Kind::Burrow => {
+            let g = Grid {
+                shape: [1.0, 1.35],
+                rows: 5,
+                tallest: 38.0,
+                rim: 11.0,
+                between: 20.0,
+                ..base
+            };
+            grid(counts, room(14.0, 46.0, below), &g)
+        }
         Kind::Net => net(counts, size),
         Kind::Clouds => filled(kind, counts, room(8.0, 8.0, below)),
         Kind::Shields => filled(kind, counts, room(8.0, 6.0, 6.0)),
@@ -480,7 +494,9 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             };
             shape((0..6).map(corner))
         }
-        Kind::Net | Kind::Clouds | Kind::Shields => Path::circle(middle, w.min(h) / 2.0),
+        Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
+            Path::circle(middle, w.min(h) / 2.0)
+        }
     };
     let ground = if kind == Kind::Net { p.ground } else { p.wash };
     frame.fill(&outline, if done { area } else { ground.scale_alpha(seen) });
@@ -673,6 +689,17 @@ impl<Message> Scene<Message> {
                     battlements(frame, wall, 6.0, faint(0.09));
                 }
             }
+            Kind::Burrow => {
+                // The grass, and a way from room to room.
+                let grass = Path::line(Point::new(0.0, 36.0), Point::new(frame.width(), 36.0));
+                frame.stroke(&grass, soft(faint(0.28), 2.0));
+                for pair in zones.windows(2) {
+                    let (a, b) = (pair[0].body, pair[1].body);
+                    let y = a.y + a.height * 0.6;
+                    let way = Path::line(Point::new(a.x + a.width, y), Point::new(b.x, y));
+                    frame.stroke(&way, line(faint(0.09), 12.0));
+                }
+            }
             _ => {}
         }
         for (i, zone) in zones.iter().enumerate() {
@@ -754,6 +781,22 @@ impl<Message> Scene<Message> {
                     frame.fill(&outline, wash);
                     frame.stroke(&outline, soft(edge, if whole { 2.6 } else { 1.4 }));
                 }
+                Kind::Burrow => {
+                    let round = (b.height * 0.32).min(24.0);
+                    let hole = Point::new(b.center_x(), 36.0);
+                    let room = Point::new(b.center_x(), b.y + 4.0);
+                    let tunnel = |wide| line(p.wash.scale_alpha(seen), wide);
+                    frame.stroke(&Path::line(hole, room), tunnel(20.0));
+                    frame.fill(&block(b, round), wash);
+                    // Who has done everything here looks out of the hole.
+                    gopher(
+                        frame,
+                        hole,
+                        edge,
+                        self.ground,
+                        if whole { 1.0 } else { 0.0 },
+                    );
+                }
                 Kind::Comb | Kind::Ship => {}
             }
         }
@@ -833,6 +876,38 @@ impl<Message> Scene<Message> {
             font: theme::STRONG,
             ..words(name.to_owned(), middle, size, self.ground.scale_alpha(t))
         });
+    }
+}
+
+/// The head of a gopher over a hole. `out` says how far it dares: with 0 only its ears are seen.
+fn gopher(frame: &mut Frame, hole: Point, tone: Color, ground: Color, out: f32) {
+    let top = hole.y - 7.0 - 15.0 * out;
+    for side in [-1.0, 1.0] {
+        frame.fill(
+            &Path::circle(Point::new(hole.x + side * 9.0, top + 3.0), 4.0),
+            tone,
+        );
+    }
+    let head = Rectangle::new(
+        Point::new(hole.x - 11.0, top),
+        Size::new(22.0, hole.y - top),
+    );
+    frame.fill(
+        &Path::rounded_rectangle(
+            head.position(),
+            head.size(),
+            iced::border::top(11.0_f32.min(head.height)),
+        ),
+        tone,
+    );
+    if out > 0.5 {
+        for side in [-1.0, 1.0] {
+            let eye = Point::new(hole.x + side * 4.6, top + 8.0);
+            frame.fill(&Path::circle(eye, 3.5), ground);
+            frame.fill(&Path::circle(eye + Vector::new(0.8, 0.4), 1.5), tone);
+        }
+        let teeth = Rectangle::new(Point::new(hole.x - 1.8, top + 14.0), Size::new(3.6, 4.0));
+        frame.fill(&block(teeth, 1.0), ground);
     }
 }
 
@@ -1018,7 +1093,7 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 9] = [
+        let courses: [(&str, &[usize]); 10] = [
             ("cka", &[18, 24, 29, 5, 19]),
             ("ckad", &[19, 8, 14, 20, 14]),
             ("cks", &[15, 18, 12, 22, 13, 20]),
@@ -1027,7 +1102,8 @@ mod tests {
             ("kcsa", &[20, 32, 32, 24, 24, 16]),
             ("docker", &[13, 12, 7, 7, 7, 7]),
             ("docker", &[1, 1]),
-            ("go", &[3]),
+            ("go", &[6, 5, 5, 5, 5, 5]),
+            ("rust", &[3]),
         ];
         for (name, counts) in courses {
             for size in [

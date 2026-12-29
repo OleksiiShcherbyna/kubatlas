@@ -122,10 +122,63 @@ static PORT: Ladder = Ladder {
     ],
 };
 
+/// Those who write programs in Go, in the burrow of the gopher.
+static BURROW: Ladder = Ladder {
+    steps: [0, 5, 16, 32, 52, 74, 96, 118],
+    square: 3.0,
+    rungs: [
+        // An empty sheet.
+        Rung(
+            ["Beginner", "Початківець", "Начинающий"],
+            "M 6 3 L 14.5 3 L 19 7.5 L 19 21 L 6 21 Z M 14.5 3 L 14.5 7.5 L 19 7.5",
+        ),
+        // Two braces.
+        Rung(
+            ["Apprentice", "Учень", "Ученик"],
+            "M 9 4 Q 6 4 6 7 L 6 9.5 Q 6 12 3.5 12 Q 6 12 6 14.5 L 6 17 Q 6 20 9 20 M 15 4 Q 18 4 18 7 L 18 9.5 Q 18 12 20.5 12 Q 18 12 18 14.5 L 18 17 Q 18 20 15 20",
+        ),
+        // A keyboard.
+        Rung(
+            ["Programmer", "Програміст", "Программист"],
+            "M 2.5 7 L 21.5 7 L 21.5 17.5 L 2.5 17.5 Z O 6.5 10.5 0.7 O 10.2 10.5 0.7 O 13.8 10.5 0.7 O 17.5 10.5 0.7 M 8 14.3 L 16 14.3",
+        ),
+        // A tick on a list.
+        Rung(
+            ["Tester of all things", "Випробувач", "Испытатель"],
+            "M 5 4 L 19 4 L 19 21 L 5 21 Z M 9 2.8 L 15 2.8 L 15 5.8 L 9 5.8 Z M 8.3 13.5 L 11 16.3 L 15.8 10.3",
+        ),
+        // Three ways side by side.
+        Rung(
+            ["Master of channels", "Майстер каналів", "Мастер каналов"],
+            "O 4.5 6 1.7 O 4.5 12 1.7 O 4.5 18 1.7 M 6.2 6 Q 13 6 14.5 12 M 6.2 12 L 21 12 M 6.2 18 Q 13 18 14.5 12 M 18 9 L 21 12 L 18 15",
+        ),
+        // Blocks that hold each other.
+        Rung(
+            [
+                "Builder of services",
+                "Будівник сервісів",
+                "Строитель сервисов",
+            ],
+            "M 9 3 L 15 3 L 15 9 L 9 9 Z M 3 15 L 9 15 L 9 21 L 3 21 Z M 15 15 L 21 15 L 21 21 L 15 21 Z M 12 9 L 12 12 M 6 15 L 6 12 L 18 12 L 18 15",
+        ),
+        // A lamp.
+        Rung(
+            ["Mentor", "Наставник", "Наставник"],
+            "M 9 17 Q 9 14.5 7.3 12.8 Q 5.5 11 5.5 8.8 Q 5.5 3 12 3 Q 18.5 3 18.5 8.8 Q 18.5 11 16.7 12.8 Q 15 14.5 15 17 Z M 9.5 20.5 L 14.5 20.5",
+        ),
+        // The gopher itself.
+        Rung(
+            ["Gopher", "Ховрах", "Гофер"],
+            "M 5 21 L 5 11 Q 5 4 12 4 Q 19 4 19 11 L 19 21 M 6 7.5 Q 3 7.5 3.6 5 Q 5 3 7.6 5.3 M 18 7.5 Q 21 7.5 20.4 5 Q 19 3 16.4 5.3 O 9 10 2 O 15 10 2 M 11 13.7 L 13 13.7 M 11.2 13.8 L 11.2 16.6 L 12.8 16.6 L 12.8 13.8",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
         "docker" => &PORT,
+        "go" => &BURROW,
         _ => &CLUSTER,
     }
 }

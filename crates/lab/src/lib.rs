@@ -5,6 +5,7 @@
 mod cluster;
 mod docker;
 mod exam;
+mod go;
 mod host;
 mod local;
 mod multipass;
@@ -28,12 +29,32 @@ pub(crate) const MARK: &str = "/etc/kubatlas/lab";
 /// How often a machine that has just been started is asked before it counts as silent.
 const PATIENCE: u32 = 10;
 
+/// What is not in every lab, and comes when a task asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extra {
+    /// Docker with Compose.
+    Docker,
+    /// The Go toolchain.
+    Go,
+}
+
+impl Extra {
+    /// Its own name, the same in every language.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Docker => "Docker",
+            Self::Go => "Go",
+        }
+    }
+}
+
 /// What can go wrong with the lab.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Docker could not be fetched into the lab.
-    #[error("Docker: {0}")]
-    Docker(String),
+    /// Something a task needs could not be fetched into the lab.
+    #[error("{0}: {1}")]
+    Fetch(&'static str, String),
     /// A program the lab needs is not installed.
     #[error("{0} is not installed")]
     Missing(&'static str),
@@ -265,6 +286,28 @@ impl<H: Host> Lab<H> {
             self.must(setup, Duration::from_secs(300))?;
         }
         Ok(())
+    }
+
+    /// Prepares a task that needs more than the cluster: a clean lab, what it needs, its setup.
+    ///
+    /// # Errors
+    /// The cluster cannot be cleaned, something cannot be fetched, or the setup fails.
+    pub fn prepare_with(&self, extras: &[Extra], setup: &str, cleanup: &str) -> Result<()> {
+        self.reset()?;
+        for extra in extras {
+            let (ready, gone) = match extra {
+                Extra::Docker => (docker::READY, docker::GONE),
+                Extra::Go => (go::READY, ""),
+            };
+            if !gone.is_empty() {
+                self.remember(gone)?;
+            }
+            let out = self.exec(ready, Duration::from_secs(600))?;
+            if out.code != 0 {
+                return Err(Error::Fetch(extra.name(), out.last_words()));
+            }
+        }
+        self.add(setup, cleanup)
     }
 
     /// The program that opens a shell for the learner.

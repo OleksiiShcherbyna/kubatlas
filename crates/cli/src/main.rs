@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kubatlas_content::{Curriculum, Drill, Kind, Library, Need, Seed, Task};
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
-use kubatlas_lab::{Host, Lab, Local, Multipass, Step, Supply};
+use kubatlas_lab::{Extra, Host, Lab, Local, Multipass, Step, Supply};
 
 const HELP: &str = "\
 Kubatlas: practice for the Kubernetes exams
@@ -64,8 +64,13 @@ fn print_report(report: &Report) {
 
 /// Solves a task as its author does. The checks must fail before and pass after.
 fn prepare<H: Host>(lab: &Lab<H>, task: &Task) -> kubatlas_lab::Result<()> {
-    if task.needs.contains(&Need::Docker) {
-        lab.prepare_with_docker(&task.setup, &task.cleanup)
+    let extra = |need: &Need| match need {
+        Need::Docker => Extra::Docker,
+        Need::Go => Extra::Go,
+    };
+    let extras: Vec<Extra> = task.needs.iter().map(extra).collect();
+    if !extras.is_empty() {
+        lab.prepare_with(&extras, &task.setup, &task.cleanup)
     } else {
         lab.prepare(&task.setup, &task.cleanup)
     }

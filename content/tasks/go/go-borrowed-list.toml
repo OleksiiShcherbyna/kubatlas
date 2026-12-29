@@ -1,0 +1,254 @@
+id = "go-borrowed-list"
+title = "The borrowed list"
+topics = ["go/basics/slices-and-maps"]
+level = "medium"
+minutes = 8
+needs = ["go"]
+question = '''
+In `/opt/course/{{dir}}` the function `Cheapest` finds the `n` lowest prices. The numbers are right, but since it is in use the price list of the caller is in disorder, and one evening the program crashed.
+
+Repair `prices.go`:
+
+1. `Cheapest` returns the `n` lowest prices, the lowest first, as before.
+2. The slice of the caller stays exactly as it was, also when somebody later writes into the result.
+3. If fewer than `n` prices are there, all of them come back. With `n` of zero or less the result is empty. Nothing panics.
+
+`go run .` shows what happens now. The signature of the function stays.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/{{dir}}\n\ngo 1.26\n' > go.mod
+cat > prices.go <<'F'
+package main
+
+import "sort"
+
+// Cheapest returns the n lowest prices, the lowest first.
+func Cheapest(prices []int, n int) []int {
+	sort.Ints(prices)
+	return prices[:n]
+}
+F
+cat > main.go <<'F'
+package main
+
+import "fmt"
+
+func main() {
+	prices := []int{ {{a}}, 310, 95, 240, 180}
+	fmt.Println("before:  ", prices)
+	fmt.Println("cheapest:", Cheapest(prices, 2))
+	fmt.Println("after:   ", prices)
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The list of the caller is sorted along with ours.
+go run .
+
+# Work on a copy, and never ask for more than there is.
+cat > prices.go <<'F'
+package main
+
+import "slices"
+
+// Cheapest returns the n lowest prices, the lowest first. The list of the caller stays as it is.
+func Cheapest(prices []int, n int) []int {
+	sorted := slices.Sorted(slices.Values(prices))
+	n = min(max(n, 0), len(sorted))
+	return sorted[:n]
+}
+F
+go run .
+'''
+explanation = '''
+A slice is no list but a small note: where the array begins, how long the slice is, and how much room there is. Whoever passes a slice passes the note, and the array behind it is the same. `sort.Ints` therefore sorts the array of the caller.
+
+`slices.Clone` makes a new array, and so does `slices.Sorted`, which collects a sequence and sorts it.
+
+Even without the sorting `prices[:n]` would be a trap: the result still points into the array of the caller, and `append` to it would overwrite what follows. If you do have to return a part, the full form `s[:n:n]` takes the spare room away, and `append` has to copy.
+
+`prices[:n]` with too large an `n` panics. `min` and `max` have been part of the language since Go 1.21.
+
+**In everyday work:** a function that changes a slice it was given says so in its name or its comment, as `slices.Sort` does. All others work on a copy.
+'''
+hints = [
+  "`sort.Ints` changes the slice it gets. Whose slice is that?",
+  "Make a copy first: `slices.Clone(prices)`.",
+  "Bring `n` between 0 and `len(prices)`: `min(max(n, 0), len(prices))`.",
+]
+
+[params]
+dir = { choice = ["market", "fair", "bazaar"] }
+a = { min = 400, max = 499 }
+
+[[check]]
+name = "The lowest prices come back in order"
+points = 2
+why = "`Cheapest([]int{5, 3, 9, 1}, 2)` has to be `[1 3]`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestOrder(t *testing.T) {
+	if got := Cheapest([]int{5, 3, 9, 1}, 2); !slices.Equal(got, []int{1, 3}) {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The list of the caller stays as it is"
+points = 3
+why = "Sort a copy, not `prices` itself, and do not return a part of the array of the caller."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestUntouched(t *testing.T) {
+	for _, list := range [][]int{ {5, 3, 9, 1}, {1, 2, 3, 4} } {
+		before := slices.Clone(list)
+		got := Cheapest(list, 2)
+		if len(got) != 2 {
+			t.Fatal(got)
+		}
+		got[0] = -7
+		_ = append(got, -8)
+		if !slices.Equal(list, before) {
+			t.Fatal(list, before)
+		}
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "No number of prices makes it panic"
+points = 2
+why = "Try `Cheapest(nil, 3)`, `Cheapest([]int{2}, 5)` and a negative `n`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import "testing"
+
+func TestEdges(t *testing.T) {
+	if len(Cheapest(nil, 3)) != 0 || len(Cheapest([]int{2}, 5)) != 1 {
+		t.Fatal("too many")
+	}
+	if len(Cheapest([]int{2, 1}, 0)) != 0 || len(Cheapest([]int{2, 1}, -1)) != 0 {
+		t.Fatal("not empty")
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Go Slices: usage and internals"
+url = "https://go.dev/blog/slices-intro"
+
+[translation.ru]
+title = "Список, взятый взаймы"
+question = '''
+В `/opt/course/{{dir}}` функция `Cheapest` находит `n` самых низких цен. Числа верные, но с тех пор как её используют, прайс-лист у вызывающего перемешан, а однажды вечером программа упала.
+
+Исправьте `prices.go`:
+
+1. `Cheapest` по-прежнему возвращает `n` самых низких цен, самая низкая первой.
+2. Срез вызывающего остаётся точно таким, каким был, даже если потом кто-то запишет что-то в результат.
+3. Если цен меньше чем `n`, возвращаются все. При `n` ноль или меньше результат пуст. Паники не бывает.
+
+`go run .` покажет, что происходит сейчас. Сигнатура функции остаётся прежней.
+'''
+notes = [
+  "Вместе с нашим списком сортируется и список вызывающего.",
+  "Работаем с копией и никогда не просим больше, чем есть.",
+]
+explanation = '''
+Срез это не список, а маленькая записка: где начинается массив, какова длина среза и сколько ещё места. Передавая срез, передают записку, а массив за ней тот же самый. Поэтому `sort.Ints` сортирует массив вызывающего.
+
+`slices.Clone` создаёт новый массив, и `slices.Sorted` тоже: она собирает последовательность и сортирует её.
+
+Даже без сортировки `prices[:n]` было бы ловушкой: результат по-прежнему смотрит в массив вызывающего, и `append` к нему затёр бы то, что идёт следом. Если часть всё же нужно вернуть, полная форма `s[:n:n]` убирает запас места, и `append` вынужден копировать.
+
+`prices[:n]` со слишком большим `n` вызывает панику. `min` и `max` входят в язык начиная с Go 1.21.
+
+**В работе:** функция, которая меняет полученный срез, говорит об этом в имени или в комментарии, как `slices.Sort`. Все остальные работают с копией.
+'''
+hints = [
+  "`sort.Ints` меняет срез, который получила. Чей это срез?",
+  "Сначала сделайте копию: `slices.Clone(prices)`.",
+  "Приведите `n` к границам от 0 до `len(prices)`: `min(max(n, 0), len(prices))`.",
+]
+checks = [
+  ["Самые низкие цены возвращаются по порядку", "`Cheapest([]int{5, 3, 9, 1}, 2)` должно дать `[1 3]`."],
+  ["Список вызывающего остаётся прежним", "Сортируйте копию, а не сам `prices`, и не возвращайте часть массива вызывающего."],
+  ["Никакое количество цен не вызывает панику", "Попробуйте `Cheapest(nil, 3)`, `Cheapest([]int{2}, 5)` и отрицательное `n`."],
+]
+
+[translation.uk]
+title = "Список, узятий у борг"
+question = '''
+У `/opt/course/{{dir}}` функція `Cheapest` знаходить `n` найнижчих цін. Числа правильні, але відколи її використовують, прайс-лист у того, хто викликає, перемішаний, а одного вечора програма впала.
+
+Виправте `prices.go`:
+
+1. `Cheapest`, як і раніше, повертає `n` найнижчих цін, найнижча перша.
+2. Зріз того, хто викликає, лишається точно таким, яким був, навіть якщо потім хтось запише щось у результат.
+3. Якщо цін менше ніж `n`, повертаються всі. При `n` нуль або менше результат порожній. Паніки не буває.
+
+`go run .` покаже, що відбувається зараз. Сигнатура функції лишається.
+'''
+notes = [
+  "Разом із нашим списком сортується і список того, хто викликає.",
+  "Працюємо з копією і ніколи не просимо більше, ніж є.",
+]
+explanation = '''
+Зріз це не список, а маленька записка: де починається масив, яка довжина зрізу і скільки ще місця. Передаючи зріз, передають записку, а масив за нею той самий. Тому `sort.Ints` сортує масив того, хто викликає.
+
+`slices.Clone` створює новий масив, і `slices.Sorted` теж: вона збирає послідовність і сортує її.
+
+Навіть без сортування `prices[:n]` було б пасткою: результат і далі дивиться в масив того, хто викликає, і `append` до нього затер би те, що йде далі. Якщо частину все ж треба повернути, повна форма `s[:n:n]` забирає запас місця, і `append` мусить копіювати.
+
+`prices[:n]` із завеликим `n` спричиняє паніку. `min` і `max` входять до мови починаючи з Go 1.21.
+
+**У роботі:** функція, яка змінює отриманий зріз, каже про це в імені або в коментарі, як `slices.Sort`. Усі інші працюють із копією.
+'''
+hints = [
+  "`sort.Ints` змінює зріз, який отримала. Чий це зріз?",
+  "Спершу зробіть копію: `slices.Clone(prices)`.",
+  "Приведіть `n` до меж від 0 до `len(prices)`: `min(max(n, 0), len(prices))`.",
+]
+checks = [
+  ["Найнижчі ціни повертаються по порядку", "`Cheapest([]int{5, 3, 9, 1}, 2)` має дати `[1 3]`."],
+  ["Список того, хто викликає, лишається яким був", "Сортуйте копію, а не сам `prices`, і не повертайте частину масиву того, хто викликає."],
+  ["Жодна кількість цін не спричиняє паніку", "Спробуйте `Cheapest(nil, 3)`, `Cheapest([]int{2}, 5)` і від’ємне `n`."],
+]

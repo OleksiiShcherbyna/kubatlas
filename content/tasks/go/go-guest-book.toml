@@ -1,0 +1,368 @@
+id = "go-guest-book"
+title = "The guest book"
+topics = ["go/web/http", "go/web/json", "go/concurrency/locks"]
+level = "hard"
+minutes = 15
+needs = ["go"]
+question = '''
+A small hotel wants a guest book on the web. In `/opt/course/{{dir}}` `main.go` is ready: it serves on the port from `PORT`, or on {{port}}. What is missing is `NewBook()` in `book.go`, which returns an `http.Handler`.
+
+1. `POST /guests` with `{"name":"Ada","nights":2}` answers `201` and gives the entry back as JSON with a number: `{"id":1,"name":"Ada","nights":2}`. Numbers begin at 1.
+2. `GET /guests/{id}` answers `200` with the entry as JSON, and `404` if there is none.
+3. Broken JSON, an empty name or fewer than one night gives `400`, and nothing is entered.
+4. JSON answers carry `Content-Type: application/json`.
+5. Many guests come at the same time: no number twice, no crash.
+
+The standard library is enough. Try it with `go run . &` and `curl`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/guests\n\ngo 1.26\n' > go.mod
+cat > main.go <<'F'
+package main
+
+import (
+	"cmp"
+	"log"
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	server := &http.Server{
+		Addr:              "127.0.0.1:" + cmp.Or(os.Getenv("PORT"), "{{port}}"),
+		Handler:           NewBook(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Println("open on", server.Addr)
+	log.Fatal(server.ListenAndServe())
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+pkill -f '/exe/guests$' || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+
+# The patterns name method and path. Every request runs in its own goroutine, hence the lock.
+cat > book.go <<'F'
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"sync"
+)
+
+type guest struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Nights int    `json:"nights"`
+}
+
+type book struct {
+	mu     sync.Mutex
+	guests []guest
+}
+
+// NewBook returns an empty guest book.
+func NewBook() http.Handler {
+	b := &book{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /guests", b.add)
+	mux.HandleFunc("GET /guests/{id}", b.show)
+	return mux
+}
+
+func (b *book) add(w http.ResponseWriter, r *http.Request) {
+	var g guest
+	body := http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := json.NewDecoder(body).Decode(&g); err != nil {
+		http.Error(w, "this is no guest: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if g.Name == "" || g.Nights < 1 {
+		http.Error(w, "a name and at least one night, please", http.StatusBadRequest)
+		return
+	}
+	b.mu.Lock()
+	g.ID = len(b.guests) + 1
+	b.guests = append(b.guests, g)
+	b.mu.Unlock()
+	answer(w, http.StatusCreated, g)
+}
+
+func (b *book) show(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil || id < 1 || id > len(b.guests) {
+		http.NotFound(w, r)
+		return
+	}
+	answer(w, http.StatusOK, b.guests[id-1])
+}
+
+func answer(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+F
+go vet .
+
+# Built and started, one guest comes in, and the server goes home again.
+go build -o /tmp/{{dir}}-book .
+PORT=18931 /tmp/{{dir}}-book & sleep 1
+curl -si 127.0.0.1:18931/guests -d '{"name":"Ada","nights":2}'
+curl -si 127.0.0.1:18931/guests/2 | head -1
+kill $!; rm /tmp/{{dir}}-book
+'''
+explanation = '''
+Since Go 1.22 the `ServeMux` of the standard library understands methods and placeholders: `GET /guests/{id}`, and `r.PathValue("id")` returns the piece. For a wrong method it answers `405` by itself. Many services need no framework any more.
+
+The order of an answer is fixed: first the headers, then `WriteHeader`, then the body. A header that is set after `WriteHeader` gets lost without a word. And after `http.Error` a `return` has to follow, otherwise the function goes on.
+
+Only fields with a capital letter are visible to `encoding/json`. The tag ``json:"name"`` gives them their name outside.
+
+`net/http` starts a goroutine for every request. Whatever they share needs a lock. `append` to one slice from two goroutines loses entries, two writes to one map end the whole program.
+
+**In everyday work:** an `http.Server` without timeouts keeps a connection open as long as the other side likes. And `httptest.NewRecorder` tests a handler without a port.
+'''
+hints = [
+  "`mux.HandleFunc(\"POST /guests\", …)` and `mux.HandleFunc(\"GET /guests/{id}\", …)`; the number comes from `r.PathValue(\"id\")`.",
+  "Read with `json.NewDecoder(r.Body).Decode(&g)`. Set the header first, then `w.WriteHeader(http.StatusCreated)`, then write the JSON.",
+  "All requests share the list. Take a `sync.Mutex` around giving the number and entering.",
+]
+
+[params]
+dir = { choice = ["hotel", "hostel", "lodge"] }
+port = { choice = ["8090", "8181", "8282"] }
+
+[[check]]
+name = "Guests are entered and found again"
+points = 3
+why = "`201` with the entry and its number, then `200` with the same entry, and `404` for a number nobody has. Both with `Content-Type: application/json`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type entry struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Nights int    `json:"nights"`
+}
+
+func TestGuests(t *testing.T) {
+	b := NewBook()
+	ask := func(method, path, body string, code int, want entry) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if w.Code != code {
+			t.Fatal(method, path, w.Code)
+		}
+		if code >= 400 {
+			return
+		}
+		var got entry
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got != want {
+			t.Fatal(err, got)
+		}
+		if !strings.HasPrefix(w.Result().Header.Get("Content-Type"), "application/json") {
+			t.Fatal("content type")
+		}
+	}
+	ask("POST", "/guests", `{"name":"Grace","nights":3}`, 201, entry{1, "Grace", 3})
+	ask("POST", "/guests", `{"name":"Лина","nights":1}`, 201, entry{2, "Лина", 1})
+	ask("GET", "/guests/1", "", 200, entry{1, "Grace", 3})
+	ask("GET", "/guests/2", "", 200, entry{2, "Лина", 1})
+	ask("GET", "/guests/3", "", 404, entry{})
+	ask("GET", "/guests/0", "", 404, entry{})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Nonsense stays outside"
+points = 2
+why = "Broken JSON, an empty name and zero nights each have to give `400`. Nothing may be entered: the next guest still gets number 1."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestNonsense(t *testing.T) {
+	b := NewBook()
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, httptest.NewRequest("POST", "/guests", strings.NewReader(body)))
+		return w
+	}
+	for _, body := range []string{"{", "", `{"name":"","nights":2}`, `{"name":"Ada","nights":0}`, `{"name":"Ada","nights":-1}`, `{"name":"Ada","nights":"two"}`} {
+		if w := post(body); w.Code != 400 {
+			t.Fatal(body, w.Code)
+		}
+	}
+	if w := post(`{"name":"Ada","nights":2}`); w.Code != 201 || !strings.Contains(strings.ReplaceAll(w.Body.String(), " ", ""), `"id":1,`) {
+		t.Fatal(w.Code, w.Body)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "A whole bus arrives at once"
+points = 3
+why = "Many requests at the same time: every guest has to get a number of their own. Protect the list and the number with one `sync.Mutex`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestBus(t *testing.T) {
+	for range 20 {
+		b := NewBook()
+		var mu sync.Mutex
+		var all sync.WaitGroup
+		seen := map[int]bool{}
+		for range 16 {
+			all.Go(func() {
+				for range 100 {
+					w := httptest.NewRecorder()
+					b.ServeHTTP(w, httptest.NewRequest("POST", "/guests", strings.NewReader(`{"name":"Ada","nights":2}`)))
+					var got struct{ ID int }
+					json.Unmarshal(w.Body.Bytes(), &got)
+					mu.Lock()
+					seen[got.ID] = true
+					mu.Unlock()
+				}
+			})
+		}
+		all.Wait()
+		if len(seen) != 1600 || seen[0] || !seen[1600] {
+			t.Fatal(len(seen))
+		}
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Routing Enhancements for Go 1.22"
+url = "https://go.dev/blog/routing-enhancements"
+
+[translation.ru]
+title = "Гостевая книга"
+question = '''
+Маленькой гостинице нужна гостевая книга в сети. В `/opt/course/{{dir}}` готов `main.go`: он слушает порт из `PORT` или {{port}}. Не хватает функции `NewBook()` в `book.go`, которая возвращает `http.Handler`.
+
+1. `POST /guests` с телом `{"name":"Ada","nights":2}` отвечает `201` и возвращает запись в JSON вместе с номером: `{"id":1,"name":"Ada","nights":2}`. Номера начинаются с 1.
+2. `GET /guests/{id}` отвечает `200` и записью в JSON, а если такой нет, `404`.
+3. Испорченный JSON, пустое имя или меньше одной ночи дают `400`, и ничего не записывается.
+4. У ответов в JSON стоит `Content-Type: application/json`.
+5. Гости приходят толпой: ни одного номера дважды и ни одного падения.
+
+Стандартной библиотеки достаточно. Попробуйте через `go run . &` и `curl`.
+'''
+notes = [
+  "В шаблонах стоят метод и путь. Каждый запрос идёт в своей горутине, отсюда и блокировка.",
+  "Собираем и запускаем, приходит один гость, и сервер идёт домой.",
+]
+explanation = '''
+Начиная с Go 1.22 `ServeMux` из стандартной библиотеки понимает методы и подстановки: `GET /guests/{id}`, а `r.PathValue("id")` возвращает этот кусок. На неверный метод он сам ответит `405`. Многим сервисам фреймворк уже не нужен.
+
+Порядок ответа твёрдый: сначала заголовки, потом `WriteHeader`, потом тело. Заголовок, выставленный после `WriteHeader`, молча пропадёт. А после `http.Error` нужен `return`, иначе функция пойдёт дальше.
+
+`encoding/json` видит только поля с большой буквы. Метка ``json:"name"`` даёт им имя снаружи.
+
+`net/http` запускает горутину на каждый запрос. Всему, что у них общее, нужна блокировка. `append` к одному срезу из двух горутин теряет записи, а одновременная запись в одну map завершает всю программу.
+
+**В работе:** `http.Server` без тайм-аутов держит соединение открытым столько, сколько захочет другая сторона. А `httptest.NewRecorder` проверяет обработчик без всякого порта.
+'''
+hints = [
+  "`mux.HandleFunc(\"POST /guests\", …)` и `mux.HandleFunc(\"GET /guests/{id}\", …)`; номер берут из `r.PathValue(\"id\")`.",
+  "Читайте через `json.NewDecoder(r.Body).Decode(&g)`. Сначала заголовок, потом `w.WriteHeader(http.StatusCreated)`, потом JSON.",
+  "Список у всех запросов общий. Возьмите `sync.Mutex` вокруг выдачи номера и записи.",
+]
+checks = [
+  ["Гостей записывают и находят", "`201` с записью и номером, потом `200` с той же записью и `404` для номера, которого нет. Оба ответа с `Content-Type: application/json`."],
+  ["Ерунда остаётся за дверью", "Испорченный JSON, пустое имя и ноль ночей должны давать `400`. Ничего не записывается: следующий гость всё ещё получает номер 1."],
+  ["Приехал целый автобус", "Много запросов одновременно: у каждого гостя должен быть свой номер. Защитите список и номер одним `sync.Mutex`."],
+]
+
+[translation.uk]
+title = "Гостьова книга"
+question = '''
+Маленькому готелю потрібна гостьова книга в мережі. У `/opt/course/{{dir}}` готовий `main.go`: він слухає порт із `PORT` або {{port}}. Бракує функції `NewBook()` у `book.go`, яка повертає `http.Handler`.
+
+1. `POST /guests` з тілом `{"name":"Ada","nights":2}` відповідає `201` і повертає запис у JSON разом із номером: `{"id":1,"name":"Ada","nights":2}`. Номери починаються з 1.
+2. `GET /guests/{id}` відповідає `200` і записом у JSON, а якщо такого немає, `404`.
+3. Зіпсований JSON, порожнє ім’я або менше однієї ночі дають `400`, і нічого не записується.
+4. Відповіді в JSON мають `Content-Type: application/json`.
+5. Гості приходять юрбою: жодного номера двічі й жодного падіння.
+
+Стандартної бібліотеки досить. Спробуйте через `go run . &` і `curl`.
+'''
+notes = [
+  "У шаблонах стоять метод і шлях. Кожен запит іде у своїй горутині, звідси й блокування.",
+  "Збираємо й запускаємо, приходить один гість, і сервер іде додому.",
+]
+explanation = '''
+Починаючи з Go 1.22 `ServeMux` зі стандартної бібліотеки розуміє методи й підстановки: `GET /guests/{id}`, а `r.PathValue("id")` повертає цей шматок. На неправильний метод він сам відповість `405`. Багатьом сервісам фреймворк уже не потрібен.
+
+Порядок відповіді твердий: спершу заголовки, потім `WriteHeader`, потім тіло. Заголовок, виставлений після `WriteHeader`, мовчки зникне. А після `http.Error` потрібен `return`, інакше функція піде далі.
+
+`encoding/json` бачить лише поля з великої літери. Мітка ``json:"name"`` дає їм ім’я ззовні.
+
+`net/http` запускає горутину на кожен запит. Усьому, що в них спільне, потрібне блокування. `append` до одного зрізу з двох горутин губить записи, а одночасний запис в одну map завершує всю програму.
+
+**У роботі:** `http.Server` без тайм-аутів тримає з’єднання відкритим стільки, скільки захоче інша сторона. А `httptest.NewRecorder` перевіряє обробник без жодного порту.
+'''
+hints = [
+  "`mux.HandleFunc(\"POST /guests\", …)` і `mux.HandleFunc(\"GET /guests/{id}\", …)`; номер беруть із `r.PathValue(\"id\")`.",
+  "Читайте через `json.NewDecoder(r.Body).Decode(&g)`. Спершу заголовок, потім `w.WriteHeader(http.StatusCreated)`, потім JSON.",
+  "Список у всіх запитів спільний. Візьміть `sync.Mutex` навколо видачі номера й запису.",
+]
+checks = [
+  ["Гостей записують і знаходять", "`201` із записом і номером, потім `200` з тим самим записом і `404` для номера, якого немає. Обидві відповіді з `Content-Type: application/json`."],
+  ["Дурниці лишаються за дверима", "Зіпсований JSON, порожнє ім’я і нуль ночей мають давати `400`. Нічого не записується: наступний гість усе ще отримує номер 1."],
+  ["Приїхав цілий автобус", "Багато запитів одночасно: кожен гість має отримати власний номер. Захистіть список і номер одним `sync.Mutex`."],
+]

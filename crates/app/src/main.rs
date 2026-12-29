@@ -26,6 +26,7 @@ mod settings;
 mod shell;
 mod sitting;
 mod smooth;
+mod start;
 mod theme;
 mod videos;
 mod view;
@@ -81,7 +82,24 @@ fn load_font() {
     });
 }
 
-fn main() -> iced::Result {
+fn main() -> std::process::ExitCode {
+    if !start::begin() {
+        return std::process::ExitCode::SUCCESS;
+    }
+    match window() {
+        Ok(()) => {
+            // Closed at once is no failure.
+            start::stands();
+            std::process::ExitCode::SUCCESS
+        }
+        Err(e) => {
+            start::give_up(&e.to_string());
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn window() -> iced::Result {
     // The search through the fonts of the system takes a quarter of a second. Meanwhile the window
     // opens; the first page waits for the fonts.
     std::thread::spawn(load_font);

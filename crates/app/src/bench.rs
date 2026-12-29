@@ -218,9 +218,14 @@ impl App {
     pub fn question<'a>(&'a self, work: &'a Work) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let mut content = column![self.prose(&work.reading.question)].spacing(WIDE);
-        if !work.task.needs.is_empty() && work.stage == Stage::Fresh {
+        if let Some(need) = work.task.needs.first()
+            && work.stage == Stage::Fresh
+        {
+            let words = w
+                .needs_extra
+                .replace("{it}", crate::app::extra(need).name());
             content = content.push(
-                container(text(w.needs_docker).size(BODY))
+                container(text(words).size(BODY))
                     .padding(ROOM)
                     .width(Fill)
                     .style(theme::field(c.signs[1].wash, theme::RADIUS)),
@@ -231,7 +236,8 @@ impl App {
         }
         if !work.task.docs.is_empty() {
             // Only the exams with practical tasks let one read the documentation.
-            let label = if work.task.kind() == Kind::Question {
+            let own = self.current_exam().is_some_and(|e| e.own);
+            let label = if own || work.task.kind() == Kind::Question {
                 w.read_more
             } else {
                 w.docs

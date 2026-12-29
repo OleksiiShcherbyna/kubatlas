@@ -1,0 +1,313 @@
+id = "go-one-cook-is-not-enough"
+title = "One cook is not enough"
+topics = ["go/concurrency/goroutines", "go/concurrency/channels", "go/concurrency/locks"]
+level = "hard"
+minutes = 12
+needs = ["go"]
+question = '''
+In the kitchen of `/opt/course/{{dir}}` one dish is cooked after the other, and the guests wait. `go run .` shows how long.
+
+Rewrite `CookAll` in `kitchen.go` so that several dishes are cooked at once:
+
+1. All dishes are cooked, each exactly once.
+2. The results stand in the **same order** as the orders.
+3. There are only `stoves` stoves: never are more dishes cooked at the same time, but as many as that if there is enough to do.
+4. `CookAll` returns only when everything is done, and leaves no goroutine behind.
+
+The signature stays as it is.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/kitchen\n\ngo 1.26\n' > go.mod
+cat > kitchen.go <<'F'
+package main
+
+// CookAll cooks all orders and returns the dishes in the order of the orders.
+func CookAll(orders []string, stoves int, cook func(string) string) []string {
+	dishes := make([]string, 0, len(orders))
+	for _, order := range orders {
+		dishes = append(dishes, cook(order))
+	}
+	return dishes
+}
+F
+cat > main.go <<'F'
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	orders := []string{"{{dish}}", "borscht", "ramen", "paella", "goulash", "risotto"}
+	start := time.Now()
+	dishes := CookAll(orders, 3, func(order string) string {
+		time.Sleep(300 * time.Millisecond)
+		return "hot " + order
+	})
+	fmt.Println(dishes)
+	fmt.Println("took", time.Since(start).Round(100*time.Millisecond))
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Six dishes of 0.3 seconds each, one after the other.
+go run .
+
+# A channel with room for as many as there are stoves. Whoever finds no room waits.
+cat > kitchen.go <<'F'
+package main
+
+import "sync"
+
+// CookAll cooks all orders and returns the dishes in the order of the orders.
+func CookAll(orders []string, stoves int, cook func(string) string) []string {
+	dishes := make([]string, len(orders))
+	free := make(chan struct{}, stoves)
+	var all sync.WaitGroup
+	for i, order := range orders {
+		free <- struct{}{}
+		all.Go(func() {
+			defer func() { <-free }()
+			dishes[i] = cook(order)
+		})
+	}
+	all.Wait()
+	return dishes
+}
+F
+go run .
+'''
+explanation = '''
+A channel with a buffer works as a row of keys. Sending takes one, receiving gives it back. When all `stoves` keys are gone the next sending waits. This pattern is called a semaphore.
+
+Each goroutine writes only into its own place, `dishes[i]`. That needs no lock and keeps the order. With `append` from several goroutines two of them would write to the same place, and dishes would get lost. That is a data race, and it shows itself only now and then.
+
+`sync.WaitGroup` waits until all are done. `all.Go` has been there since Go 1.25 and spares `Add(1)` and `defer Done()`. Since Go 1.22 every turn of a loop has its own `i` and `order`; older books still copy them by hand.
+
+Just as good: `stoves` goroutines that fetch numbers from one channel until it is closed.
+
+**In everyday work:** `go test -race ./...` finds data races that a normal run hides. It needs a C compiler on Linux. And whoever starts a goroutine must know how it ends.
+'''
+hints = [
+  "Make the result with its full length, `make([]string, len(orders))`. Then every goroutine can write to its own place.",
+  "`sync.WaitGroup` waits for all. A channel with a buffer of `stoves` limits how many work at once.",
+  "Before each start `free <- struct{}{}`, at the end of the goroutine `<-free`.",
+]
+
+[params]
+dir = { choice = ["kitchen", "canteen", "tavern"] }
+dish = { choice = ["varenyky", "lasagne", "tagine"] }
+
+[[check]]
+name = "Every dish comes once and in order"
+points = 3
+why = "The results have to be where their orders are, even if a later dish is ready sooner. No orders give an empty result."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		orders := make([]string, 200)
+		for i := range orders {
+			orders[i] = fmt.Sprint(i)
+		}
+		var cooked atomic.Int64
+		got := CookAll(orders, 7, func(o string) string {
+			n := cooked.Add(1)
+			time.Sleep(time.Duration(200-n) * time.Millisecond)
+			return "hot " + o
+		})
+		if len(got) != 200 || cooked.Load() != 200 {
+			t.Fatal(len(got), cooked.Load())
+		}
+		for i, dish := range got {
+			if dish != "hot "+orders[i] {
+				t.Fatal(i, dish)
+			}
+		}
+		if len(CookAll(nil, 3, func(o string) string { return o })) != 0 {
+			t.Fatal("cooked nothing, got something")
+		}
+	})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "All stoves are used, and no more"
+points = 3
+why = "With 4 stoves 4 dishes have to be on the fire at the same time, never 5. Limit it with a channel that has a buffer of `stoves`, or start just `stoves` goroutines."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestStoves(t *testing.T) {
+	for _, stoves := range []int{1, 4} {
+		synctest.Test(t, func(t *testing.T) {
+			var now, most atomic.Int64
+			start := time.Now()
+			CookAll(make([]string, 20), stoves, func(string) string {
+				n := now.Add(1)
+				for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+				}
+				time.Sleep(time.Second)
+				now.Add(-1)
+				return ""
+			})
+			if most.Load() != int64(stoves) || time.Since(start) != time.Duration(20/stoves)*time.Second {
+				t.Fatal(stoves, most.Load(), time.Since(start))
+			}
+		})
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Nobody stays behind in the kitchen"
+points = 2
+why = "`CookAll` has to be faster than one after the other, and after it returns no goroutine of its own may be left. If workers read from a channel, close it."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"runtime"
+	"testing"
+	"time"
+)
+
+func TestLeft(t *testing.T) {
+	before, start := runtime.NumGoroutine(), time.Now()
+	for range 10 {
+		CookAll(make([]string, 8), 4, func(string) string { time.Sleep(10 * time.Millisecond); return "" })
+	}
+	if took := time.Since(start); took > 600*time.Millisecond {
+		t.Fatal("one after the other", took)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if after := runtime.NumGoroutine(); after > before {
+		t.Fatal(before, after)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Go Concurrency Patterns: Pipelines and cancellation"
+url = "https://go.dev/blog/pipelines"
+
+[translation.ru]
+title = "Одного повара мало"
+question = '''
+На кухне в `/opt/course/{{dir}}` блюда готовят по одному, и гости ждут. `go run .` покажет, как долго.
+
+Перепишите `CookAll` в `kitchen.go` так, чтобы несколько блюд готовились сразу:
+
+1. Готовятся все блюда, каждое ровно один раз.
+2. Результаты стоят в **том же порядке**, что и заказы.
+3. Плит всего `stoves`: больше блюд одновременно не готовят никогда, но ровно столько, если работы хватает.
+4. `CookAll` возвращается, только когда всё готово, и не оставляет после себя ни одной горутины.
+
+Сигнатура остаётся прежней.
+'''
+notes = [
+  "Шесть блюд по 0,3 секунды, одно за другим.",
+  "Канал, в котором мест столько же, сколько плит. Кому места не хватило, тот ждёт.",
+]
+explanation = '''
+Канал с буфером работает как доска с ключами. Отправка забирает ключ, приём возвращает. Когда все `stoves` ключей разобраны, следующая отправка ждёт. Этот приём называется семафором.
+
+Каждая горутина пишет только на своё место, `dishes[i]`. Блокировка тут не нужна, и порядок сохраняется. С `append` из нескольких горутин две из них писали бы в одно место, и блюда терялись бы. Это гонка данных, и проявляется она лишь время от времени.
+
+`sync.WaitGroup` ждёт, пока закончат все. Метод `all.Go` появился в Go 1.25 и избавляет от `Add(1)` и `defer Done()`. Начиная с Go 1.22 у каждого витка цикла свои `i` и `order`; в старых книгах их ещё копируют вручную.
+
+Ничуть не хуже и другой путь: `stoves` горутин, которые берут номера из одного канала, пока его не закроют.
+
+**В работе:** `go test -race ./...` находит гонки, которые обычный запуск скрывает. В Linux ему нужен компилятор C. И кто запускает горутину, должен знать, как она закончится.
+'''
+hints = [
+  "Создайте результат сразу полной длины: `make([]string, len(orders))`. Тогда каждая горутина пишет на своё место.",
+  "`sync.WaitGroup` ждёт всех. Канал с буфером `stoves` ограничивает, сколько работает одновременно.",
+  "Перед каждым запуском `free <- struct{}{}`, в конце горутины `<-free`.",
+]
+checks = [
+  ["Каждое блюдо приходит один раз и по порядку", "Результат должен стоять там же, где его заказ, даже если позднее блюдо готово раньше. Без заказов результат пуст."],
+  ["Заняты все плиты, и не больше", "При 4 плитах на огне одновременно должны быть 4 блюда и никогда 5. Ограничьте каналом с буфером `stoves` или запустите ровно `stoves` горутин."],
+  ["На кухне никого не осталось", "`CookAll` должна быть быстрее, чем по очереди, и после её возврата не должно остаться её горутин. Если работники читают из канала, закройте его."],
+]
+
+[translation.uk]
+title = "Одного кухаря замало"
+question = '''
+На кухні в `/opt/course/{{dir}}` страви готують по одній, і гості чекають. `go run .` покаже, як довго.
+
+Перепишіть `CookAll` у `kitchen.go` так, щоб кілька страв готувалися одразу:
+
+1. Готуються всі страви, кожна рівно один раз.
+2. Результати стоять у **тому самому порядку**, що й замовлення.
+3. Плит лише `stoves`: більше страв одночасно не готують ніколи, але рівно стільки, якщо роботи вистачає.
+4. `CookAll` повертається, лише коли все готово, і не лишає по собі жодної горутини.
+
+Сигнатура лишається тією самою.
+'''
+notes = [
+  "Шість страв по 0,3 секунди, одна за одною.",
+  "Канал, у якому місць стільки, скільки плит. Кому місця забракло, той чекає.",
+]
+explanation = '''
+Канал із буфером працює як дошка з ключами. Надсилання забирає ключ, приймання повертає. Коли всі `stoves` ключів розібрано, наступне надсилання чекає. Цей прийом зветься семафором.
+
+Кожна горутина пише лише на своє місце, `dishes[i]`. Блокування тут не потрібне, і порядок зберігається. З `append` із кількох горутин дві з них писали б в одне місце, і страви губилися б. Це гонка даних, і проявляється вона лише час від часу.
+
+`sync.WaitGroup` чекає, поки закінчать усі. Метод `all.Go` з’явився в Go 1.25 і позбавляє від `Add(1)` і `defer Done()`. Починаючи з Go 1.22 кожен виток циклу має свої `i` та `order`; у старих книжках їх ще копіюють вручну.
+
+Анітрохи не гірший і інший шлях: `stoves` горутин, які беруть номери з одного каналу, поки його не закриють.
+
+**У роботі:** `go test -race ./...` знаходить гонки, які звичайний запуск приховує. У Linux йому потрібен компілятор C. І хто запускає горутину, має знати, як вона закінчиться.
+'''
+hints = [
+  "Створіть результат одразу повної довжини: `make([]string, len(orders))`. Тоді кожна горутина пише на своє місце.",
+  "`sync.WaitGroup` чекає на всіх. Канал із буфером `stoves` обмежує, скільки працює одночасно.",
+  "Перед кожним запуском `free <- struct{}{}`, наприкінці горутини `<-free`.",
+]
+checks = [
+  ["Кожна страва приходить один раз і по порядку", "Результат має стояти там, де його замовлення, навіть якщо пізніша страва готова раніше. Без замовлень результат порожній."],
+  ["Зайняті всі плити, і не більше", "При 4 плитах на вогні одночасно мають бути 4 страви і ніколи 5. Обмежте каналом із буфером `stoves` або запустіть рівно `stoves` горутин."],
+  ["На кухні нікого не лишилося", "`CookAll` має бути швидшою, ніж по черзі, і після її повернення не має лишитися її горутин. Якщо працівники читають із каналу, закрийте його."],
+]

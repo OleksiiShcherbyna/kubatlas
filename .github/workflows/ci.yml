@@ -38,13 +38,32 @@ jobs:
           set -o pipefail
           cargo test --color never --workspace --locked 2>&1 | tee test.log || { echo "::error title=test::$(grep -E -A4 'panicked at|^error' test.log | head -c 1500 | tr '\n' ' ')"; exit 1; }
 
+      # Its machines have no graphics card. The window has to come up and to answer all the same.
+      - name: The window opens
+        shell: bash
+        run: |
+          cargo build --locked -p kubatlas
+          export XDG_DATA_HOME="$RUNNER_TEMP/data"
+          case $RUNNER_OS in
+            Linux) sudo apt-get install -y -qq xvfb libxkbcommon-x11-0; front='xvfb-run -a'; file="$XDG_DATA_HOME/kubatlas/start";;
+            macOS) front=; file="$HOME/Library/Application Support/kubatlas/start";;
+            Windows) front=; file="$(cygpath "$APPDATA")/kubatlas/start";;
+          esac
+          $front target/debug/kubatlas > window.log 2>&1 &
+          for i in $(seq 60); do [ -e "$file" ] && break; sleep 1; done
+          [ -e "$file" ] || { echo "::error title=window::never began $(head -c 1500 window.log | tr '\n' ' ')"; exit 1; }
+          for i in $(seq 60); do [ -e "$file" ] || break; sleep 1; done
+          [ ! -e "$file" ] && [ ! -e "$(dirname "$file")/trouble.txt" ] && kill -0 $! || {
+            echo "::error title=window::$(head -c 1500 window.log | tr '\n' ' ')"; exit 1; }
+          kill $! || true
+
   # A real cluster: every task is solved the way its author solves it. The checks must fail
   # before and pass after. The machine is thrown away afterwards.
   lab:
     strategy:
       fail-fast: false
       matrix:
-        tasks: [cka-, ckad-, cks-, ckne-, docker-]
+        tasks: [cka-, ckad-, cks-, ckne-, docker-, go-]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

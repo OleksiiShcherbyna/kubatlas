@@ -1,0 +1,255 @@
+id = "go-test-that-catches-thieves"
+title = "The test that catches thieves"
+topics = ["go/errors/table-tests", "go/errors/panics"]
+level = "hard"
+minutes = 10
+needs = ["go"]
+question = '''
+`Fare` in `/opt/course/{{dir}}/fare.go` works out the price of a ticket, and it is right. What is missing is a test: whoever changes something there tomorrow notices nothing.
+
+Write `/opt/course/{{dir}}/fare_test.go` with a function `TestFare` and leave `fare.go` as it is. The rules:
+
+- Up to and including {{near}} km a ticket costs 20, beyond that 35.
+- Children under 6 travel free. From 65 on it is half the price, rounded down.
+- A negative distance gives the error `ErrDistance`.
+
+The test has to pass with the code as it is. Then the checks put five wrong versions in its place, and your test has to catch **every one**.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/fare\n\ngo 1.26\n' > go.mod
+cat > fare.go <<'F'
+// Package fare knows what a ticket costs.
+package fare
+
+import "errors"
+
+// ErrDistance says that no train goes backwards.
+var ErrDistance = errors.New("negative distance")
+
+// Fare returns the price for so many kilometres at this age.
+func Fare(km, age int) (int, error) {
+	if km < 0 {
+		return 0, ErrDistance
+	}
+	if age < 6 {
+		return 0, nil
+	}
+	price := 20
+	if km > {{near}} {
+		price = 35
+	}
+	if age >= 65 {
+		price /= 2
+	}
+	return price, nil
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# One row for each side of every border. That is where mistakes live.
+cat > fare_test.go <<'F'
+package fare
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestFare(t *testing.T) {
+	tests := []struct {
+		name    string
+		km, age int
+		want    int
+		err     error
+	}{
+		{"last kilometre of the near zone", {{near}}, 30, 20, nil},
+		{"first kilometre of the far zone", {{near}} + 1, 30, 35, nil},
+		{"not moved at all", 0, 30, 20, nil},
+		{"five is still a child", 10, 5, 0, nil},
+		{"six is not", 10, 6, 20, nil},
+		{"one year too early", 10, 64, 20, nil},
+		{"half from 65 on", 10, 65, 10, nil},
+		{"half is rounded down", {{near}} + 1, 65, 17, nil},
+		{"backwards", -1, 30, 0, ErrDistance},
+		{"backwards with a child", -1, 3, 0, ErrDistance},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Fare(tt.km, tt.age)
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("error %v, want %v", err, tt.err)
+			}
+			if got != tt.want {
+				t.Errorf("Fare(%d, %d) = %d, want %d", tt.km, tt.age, got, tt.want)
+			}
+		})
+	}
+}
+F
+go test -v
+
+# Every line of the code was run. That alone says little, the borders say more.
+go test -cover
+'''
+explanation = '''
+A table test is a slice of cases and one loop. A new case is a new line, and `t.Run` gives each its name: `go test -run 'TestFare/six'` runs just this one.
+
+Mistakes sit at the borders: `<` instead of `<=`, `>` instead of `>=`. That is why every border needs two cases, one on each side. A test with 10 km and 100 km would cover every line and still notice nothing.
+
+`t.Errorf` notes a failure and goes on, `t.Fatalf` ends this one case. After a wrong error the price is of no interest, hence `Fatalf` there. A test that panics takes all those after it along, so look at the length before you reach into a slice.
+
+What the checks do here is called mutation testing: the code is broken on purpose to see whether anybody notices.
+
+**In everyday work:** first write a test that fails because of the bug, then repair the bug. Only then do you know that the test can see it.
+'''
+hints = [
+  "Write a table: `[]struct{ name string; km, age, want int; err error }`, and loop over it with `t.Run`.",
+  "For every border take the value just before and just after it: {{near}} and {{near}} + 1, 5 and 6, 64 and 65.",
+  "Think of the rounding too: 35 halved is 17. And check with `errors.Is` that a negative distance gives `ErrDistance`.",
+]
+
+[params]
+dir = { choice = ["tickets", "railway", "conductor"] }
+near = { choice = ["40", "50", "60"] }
+
+[[check]]
+name = "The test passes with the right code"
+points = 2
+why = "`go test -run TestFare` in the folder has to be green with the original `fare.go`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && [ -f fare_test.go ] && timeout 100 go test -count=1 -v -run '^TestFare$' . 2>/dev/null | grep -c '^--- PASS: TestFare'
+'''
+equals = "1"
+
+[[check]]
+name = "It guards the borders"
+points = 3
+why = "Three of the wrong versions have a border off by one: at {{near}} km, at 6 and at 65 years. Test both sides of each."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; n=0
+timeout 100 go test -run '^TestFare$' . >/dev/null 2>&1 || exit 0
+for change in 's/km > {{near}}/km >= {{near}}/' 's/age < 6/age <= 6/' 's/age >= 65/age > 65/'; do
+  sed "$change" /opt/course/{{dir}}/fare.go > fare.go
+  go build . && { timeout 100 go test -run '^TestFare$' . >/dev/null 2>&1 || n=$((n+1)); }
+done
+cd /; rm -rf $t; echo $n
+'''
+equals = "3"
+
+[[check]]
+name = "It sees rounding and the error"
+points = 2
+why = "One wrong version rounds the half of 35 up, the other returns no error for a negative distance."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; n=0
+timeout 100 go test -run '^TestFare$' . >/dev/null 2>&1 || exit 0
+for change in 's/price \/= 2/price = (price + 1) \/ 2/' 's/return 0, ErrDistance/return 0, nil/'; do
+  sed "$change" /opt/course/{{dir}}/fare.go > fare.go
+  go build . 2>/dev/null && { timeout 100 go test -run '^TestFare$' . >/dev/null 2>&1 || n=$((n+1)); }
+done
+cd /; rm -rf $t; echo $n
+'''
+equals = "2"
+
+[[check]]
+name = "The code itself was left alone"
+points = 1
+why = "`fare.go` was right. Only `fare_test.go` is new."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && [ -f fare_test.go ] && grep -cE 'km < 0|age < 6 |km > {{near}} |age >= 65|price /= 2$|return 0, ErrDistance' fare.go
+'''
+equals = "6"
+
+[[doc]]
+label = "Go Wiki: TableDrivenTests"
+url = "https://go.dev/wiki/TableDrivenTests"
+
+[translation.ru]
+title = "Тест, который ловит воров"
+question = '''
+`Fare` в `/opt/course/{{dir}}/fare.go` считает цену билета, и считает верно. Не хватает теста: кто завтра что-нибудь там изменит, ничего не заметит.
+
+Напишите `/opt/course/{{dir}}/fare_test.go` с функцией `TestFare`, а `fare.go` не меняйте. Правила такие:
+
+- До {{near}} км включительно билет стоит 20, дальше 35.
+- Дети младше 6 лет едут бесплатно. С 65 лет билет стоит половину, с округлением вниз.
+- Отрицательное расстояние даёт ошибку `ErrDistance`.
+
+С нынешним кодом тест должен проходить. Потом проверка подставит вместо него пять неверных вариантов, и ваш тест должен поймать **каждый**.
+'''
+notes = [
+  "По строке на каждую сторону каждой границы. Именно там живут ошибки.",
+  "Выполнена каждая строка кода. Само по себе это мало что значит, границы говорят больше.",
+]
+explanation = '''
+Табличный тест это срез случаев и один цикл. Новый случай это новая строка, а `t.Run` даёт каждому имя: `go test -run 'TestFare/six'` запустит только его.
+
+Ошибки сидят на границах: `<` вместо `<=`, `>` вместо `>=`. Поэтому каждой границе нужны два случая, по одному с каждой стороны. Тест с 10 и 100 км прошёл бы по всем строкам и всё равно ничего не заметил бы.
+
+`t.Errorf` отмечает неудачу и идёт дальше, `t.Fatalf` завершает этот случай. Если ошибка не та, цена уже неинтересна, поэтому там `Fatalf`. Тест, который паникует, уносит с собой и все следующие, так что смотрите на длину, прежде чем лезть в срез.
+
+То, что делает здесь проверка, называется мутационным тестированием: код портят нарочно и смотрят, заметит ли кто-нибудь.
+
+**В работе:** сначала напишите тест, который падает из-за ошибки, потом исправляйте её. Только так вы знаете, что тест её видит.
+'''
+hints = [
+  "Сделайте таблицу: `[]struct{ name string; km, age, want int; err error }`, и пройдите по ней циклом с `t.Run`.",
+  "Для каждой границы возьмите значение прямо перед ней и сразу после: {{near}} и {{near}} + 1, 5 и 6, 64 и 65.",
+  "Не забудьте об округлении: половина от 35 это 17. И проверьте через `errors.Is`, что отрицательное расстояние даёт `ErrDistance`.",
+]
+checks = [
+  ["С верным кодом тест проходит", "`go test -run TestFare` в этой папке должен быть зелёным с исходным `fare.go`."],
+  ["Тест стережёт границы", "В трёх неверных вариантах граница сдвинута на единицу: на {{near}} км, на 6 и на 65 годах. Проверьте обе стороны каждой."],
+  ["Тест видит округление и ошибку", "Один неверный вариант округляет половину от 35 вверх, другой не возвращает ошибку для отрицательного расстояния."],
+  ["Сам код не тронут", "`fare.go` был верным. Новый только `fare_test.go`."],
+]
+
+[translation.uk]
+title = "Тест, що ловить злодіїв"
+question = '''
+`Fare` у `/opt/course/{{dir}}/fare.go` рахує ціну квитка, і рахує правильно. Бракує тесту: хто завтра щось там змінить, нічого не помітить.
+
+Напишіть `/opt/course/{{dir}}/fare_test.go` з функцією `TestFare`, а `fare.go` не змінюйте. Правила такі:
+
+- До {{near}} км включно квиток коштує 20, далі 35.
+- Діти до 6 років їдуть безплатно. З 65 років квиток коштує половину, з округленням униз.
+- Від’ємна відстань дає помилку `ErrDistance`.
+
+З нинішнім кодом тест має проходити. Потім перевірка підставить замість нього п’ять неправильних варіантів, і ваш тест має впіймати **кожен**.
+'''
+notes = [
+  "По рядку на кожен бік кожної межі. Саме там живуть помилки.",
+  "Виконано кожен рядок коду. Саме по собі це мало що значить, межі кажуть більше.",
+]
+explanation = '''
+Табличний тест це зріз випадків і один цикл. Новий випадок це новий рядок, а `t.Run` дає кожному ім’я: `go test -run 'TestFare/six'` запустить лише його.
+
+Помилки сидять на межах: `<` замість `<=`, `>` замість `>=`. Тому кожній межі потрібні два випадки, по одному з кожного боку. Тест із 10 і 100 км пройшов би всіма рядками й однаково нічого не помітив би.
+
+`t.Errorf` відмічає невдачу і йде далі, `t.Fatalf` завершує цей випадок. Якщо помилка не та, ціна вже нецікава, тому там `Fatalf`. Тест, що панікує, забирає з собою і всі наступні, тож дивіться на довжину, перш ніж лізти в зріз.
+
+Те, що робить тут перевірка, зветься мутаційним тестуванням: код псують навмисне і дивляться, чи хтось помітить.
+
+**У роботі:** спершу напишіть тест, який падає через помилку, потім виправляйте її. Лише так ви знаєте, що тест її бачить.
+'''
+hints = [
+  "Зробіть таблицю: `[]struct{ name string; km, age, want int; err error }`, і пройдіть нею циклом із `t.Run`.",
+  "Для кожної межі візьміть значення просто перед нею і відразу після: {{near}} і {{near}} + 1, 5 і 6, 64 і 65.",
+  "Не забудьте про округлення: половина від 35 це 17. І перевірте через `errors.Is`, що від’ємна відстань дає `ErrDistance`.",
+]
+checks = [
+  ["З правильним кодом тест проходить", "`go test -run TestFare` у цій теці має бути зеленим із початковим `fare.go`."],
+  ["Тест стереже межі", "У трьох неправильних варіантах межу зсунуто на одиницю: на {{near}} км, на 6 і на 65 роках. Перевірте обидва боки кожної."],
+  ["Тест бачить округлення і помилку", "Один неправильний варіант округлює половину від 35 угору, інший не повертає помилку для від’ємної відстані."],
+  ["Сам код не чіпали", "`fare.go` був правильним. Новий лише `fare_test.go`."],
+]

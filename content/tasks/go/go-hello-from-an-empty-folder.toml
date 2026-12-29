@@ -1,0 +1,176 @@
+id = "go-hello-from-an-empty-folder"
+title = "Hello from an empty folder"
+topics = ["go/basics/modules-and-packages", "go/tools/builds"]
+level = "easy"
+minutes = 6
+needs = ["go"]
+question = '''
+The folder `/opt/course/{{dir}}` is empty. Make a first program in it.
+
+1. The module is called `example.com/{{app}}`.
+2. The program greets whoever it is given: `go run . Ada` prints `Hello, Ada!`.
+3. Without a name it prints `Hello, {{guest}}!`.
+4. Build it into the file `/opt/course/{{dir}}/{{app}}`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# A module is a folder with a go.mod. It says what the code is called from outside.
+go mod init example.com/{{app}}
+
+# A program is the package main with a function main. Args[0] is the program itself.
+cat > main.go <<'F'
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	name := "{{guest}}"
+	if len(os.Args) > 1 {
+		name = os.Args[1]
+	}
+	fmt.Printf("Hello, %s!\n", name)
+}
+F
+go run . Ada
+
+# One file comes out, and it needs no Go to run.
+go build -o {{app}} .
+./{{app}}
+'''
+explanation = '''
+`go mod init` writes the `go.mod`: the name of the module and the version of Go it is meant for. The name looks like an address, because other modules fetch it from there. For code that nobody fetches any name will do.
+
+`os.Args` is a slice of strings, and its first element is the path of the program. Whoever takes `os.Args[1]` without looking at the length gets a panic: `index out of range`.
+
+`go run` builds into a temporary folder and starts the result. `go build` leaves it to you. The file contains everything, down to the garbage collector, and so it can be copied to another machine as it is.
+
+**In everyday work:** for more than one or two arguments take the package `flag` from the standard library.
+'''
+hints = [
+  "Begin with `go mod init example.com/{{app}}`.",
+  "The arguments are in `os.Args`. Look at `len(os.Args)` first.",
+  "`go build -o {{app}} .` gives the file its name.",
+]
+
+[params]
+dir = { choice = ["first", "morning", "sprout"] }
+app = { choice = ["hello", "greeter", "welcome"] }
+guest = { choice = ["stranger", "neighbour", "traveller"] }
+
+[[check]]
+name = "The module has its name"
+points = 1
+why = "The first line of `go.mod` has to be `module example.com/{{app}}`."
+kind = "script"
+run = "cd /opt/course/{{dir}} && go list -m 2>/dev/null"
+equals = "example.com/{{app}}"
+
+[[check]]
+name = "It greets by name"
+points = 2
+why = "`go run . Grace` has to print exactly `Hello, Grace!`."
+kind = "script"
+run = "cd /opt/course/{{dir}} && timeout 100 go run . Grace 2>/dev/null"
+equals = "Hello, Grace!"
+
+[[check]]
+name = "Without a name it greets all the same"
+points = 2
+why = "Without an argument `os.Args` has only one element. Then the name is `{{guest}}`."
+kind = "script"
+run = "cd /opt/course/{{dir}} && timeout 100 go run . 2>/dev/null"
+equals = "Hello, {{guest}}!"
+
+[[check]]
+name = "The built program is there"
+points = 1
+why = "`go build -o {{app}} .` in the folder of the module. If you changed the code afterwards, build again."
+kind = "script"
+run = "/opt/course/{{dir}}/{{app}} Linus 2>/dev/null"
+equals = "Hello, Linus!"
+
+[[doc]]
+label = "Tutorial: Get started with Go"
+url = "https://go.dev/doc/tutorial/getting-started"
+
+[translation.ru]
+title = "Привет из пустой папки"
+question = '''
+Папка `/opt/course/{{dir}}` пуста. Создайте в ней первую программу.
+
+1. Модуль называется `example.com/{{app}}`.
+2. Программа здоровается с тем, кого ей назвали: `go run . Ada` печатает `Hello, Ada!`.
+3. Без имени она печатает `Hello, {{guest}}!`.
+4. Соберите её в файл `/opt/course/{{dir}}/{{app}}`.
+'''
+notes = [
+  "Модуль это папка с файлом go.mod. В нём написано, как код зовут снаружи.",
+  "Программа это пакет main с функцией main. Args[0] это сама программа.",
+  "Получается один файл, и для запуска Go ему не нужен.",
+]
+explanation = '''
+`go mod init` пишет `go.mod`: имя модуля и версию Go, на которую он рассчитан. Имя похоже на адрес, потому что по нему модуль скачивают другие. Если код никто скачивать не будет, подойдёт любое имя.
+
+`os.Args` это срез строк, и первый его элемент это путь к самой программе. Кто берёт `os.Args[1]`, не посмотрев на длину, получает панику `index out of range`.
+
+`go run` собирает программу во временную папку и сразу запускает. `go build` оставляет результат вам. В файле есть всё, вплоть до сборщика мусора, поэтому его можно просто скопировать на другую машину.
+
+**В работе:** если аргументов больше одного или двух, возьмите пакет `flag` из стандартной библиотеки.
+'''
+hints = [
+  "Начните с `go mod init example.com/{{app}}`.",
+  "Аргументы лежат в `os.Args`. Сначала посмотрите на `len(os.Args)`.",
+  "`go build -o {{app}} .` даёт файлу имя.",
+]
+checks = [
+  ["У модуля правильное имя", "Первая строка `go.mod` должна быть `module example.com/{{app}}`."],
+  ["Программа здоровается по имени", "`go run . Grace` должна напечатать ровно `Hello, Grace!`."],
+  ["Без имени она тоже здоровается", "Без аргумента в `os.Args` только один элемент. Тогда имя это `{{guest}}`."],
+  ["Собранная программа на месте", "Выполните `go build -o {{app}} .` в папке модуля. Если потом меняли код, соберите ещё раз."],
+]
+
+[translation.uk]
+title = "Привіт із порожньої теки"
+question = '''
+Тека `/opt/course/{{dir}}` порожня. Створіть у ній першу програму.
+
+1. Модуль називається `example.com/{{app}}`.
+2. Програма вітається з тим, кого їй назвали: `go run . Ada` друкує `Hello, Ada!`.
+3. Без імені вона друкує `Hello, {{guest}}!`.
+4. Зберіть її у файл `/opt/course/{{dir}}/{{app}}`.
+'''
+notes = [
+  "Модуль це тека з файлом go.mod. У ньому написано, як код звуть ззовні.",
+  "Програма це пакет main із функцією main. Args[0] це сама програма.",
+  "Виходить один файл, і для запуску Go йому не потрібен.",
+]
+explanation = '''
+`go mod init` пише `go.mod`: ім’я модуля і версію Go, на яку він розрахований. Ім’я схоже на адресу, бо за ним модуль завантажують інші. Якщо код ніхто не завантажуватиме, підійде будь-яке ім’я.
+
+`os.Args` це зріз рядків, і перший його елемент це шлях до самої програми. Хто бере `os.Args[1]`, не глянувши на довжину, отримує паніку `index out of range`.
+
+`go run` збирає програму в тимчасову теку і одразу запускає. `go build` лишає результат вам. У файлі є все, аж до збирача сміття, тож його можна просто скопіювати на іншу машину.
+
+**У роботі:** якщо аргументів більше ніж один або два, візьміть пакет `flag` зі стандартної бібліотеки.
+'''
+hints = [
+  "Почніть із `go mod init example.com/{{app}}`.",
+  "Аргументи лежать в `os.Args`. Спершу подивіться на `len(os.Args)`.",
+  "`go build -o {{app}} .` дає файлу ім’я.",
+]
+checks = [
+  ["Модуль має правильне ім’я", "Перший рядок `go.mod` має бути `module example.com/{{app}}`."],
+  ["Програма вітається на ім’я", "`go run . Grace` має надрукувати рівно `Hello, Grace!`."],
+  ["Без імені вона теж вітається", "Без аргументу в `os.Args` лише один елемент. Тоді ім’я це `{{guest}}`."],
+  ["Зібрана програма на місці", "Виконайте `go build -o {{app}} .` у теці модуля. Якщо потім змінювали код, зберіть ще раз."],
+]

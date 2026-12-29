@@ -3,13 +3,9 @@
 //! It comes from the archive of Ubuntu the first time a task asks for it: most people who train
 //! for an exam never need it, and so the lab stays small for them.
 
-use std::time::Duration;
-
-use crate::{Error, Host, Lab, Result};
-
 /// Installs Docker, or starts the one that is there, and leaves only the image of the tasks in it.
 /// The cluster has its own containerd and does not notice.
-const READY: &str = r#"set -e
+pub(crate) const READY: &str = r#"set -e
 exec 9>/run/kubatlas-docker.lock; flock 9
 if ! command -v docker >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
@@ -32,21 +28,5 @@ docker image inspect busybox:1.37 >/dev/null
 "#;
 
 /// With the next reset: nobody pays for a Docker that is not in use.
-const GONE: &str = "docker ps -aq | xargs -r docker rm -f\n\
+pub(crate) const GONE: &str = "docker ps -aq | xargs -r docker rm -f\n\
     systemctl stop docker.socket docker\n";
-
-impl<H: Host> Lab<H> {
-    /// Prepares a task that needs Docker: a clean lab, Docker in it, then its setup.
-    ///
-    /// # Errors
-    /// The cluster cannot be cleaned, Docker cannot be fetched, or the setup fails.
-    pub fn prepare_with_docker(&self, setup: &str, cleanup: &str) -> Result<()> {
-        self.reset()?;
-        self.remember(GONE)?;
-        let out = self.exec(READY, Duration::from_secs(600))?;
-        if out.code != 0 {
-            return Err(Error::Docker(out.last_words()));
-        }
-        self.add(setup, cleanup)
-    }
-}

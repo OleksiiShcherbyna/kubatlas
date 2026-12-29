@@ -1,0 +1,254 @@
+id = "go-boxes-and-barrels"
+title = "Boxes and barrels"
+topics = ["go/types/interfaces", "go/types/structs-and-methods"]
+level = "medium"
+minutes = 9
+needs = ["go"]
+question = '''
+A warehouse wants to know whether everything fits. In `/opt/course/{{dir}}` the test `cargo_test.go` is written, the code is not: `go test` does not even compile.
+
+Write `cargo.go` in the package `cargo`, so that the test passes. Leave `cargo_test.go` as it is.
+
+1. `Box` has the fields `Width`, `Height` and `Depth`, `Barrel` has `Radius` and `Height`, all `float64`.
+2. Both have a method `Volume() float64`.
+3. The interface `Load` holds everything that has a `Volume`.
+4. `Total(loads ...Load) float64` adds them all up.
+5. `fmt.Println(Box{2, 3, 4})` prints `box of {{unit}} 24`: `Box` says itself how it is printed.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/cargo\n\ngo 1.26\n' > go.mod
+cat > cargo_test.go <<'F'
+package cargo
+
+import (
+	"fmt"
+	"math"
+	"testing"
+)
+
+// Something the package cargo has never heard of.
+type parcel float64
+
+func (p parcel) Volume() float64 { return float64(p) }
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func TestVolumes(t *testing.T) {
+	if got := (Box{Width: 2, Height: 3, Depth: 4}).Volume(); !near(got, 24) {
+		t.Errorf("box: %v", got)
+	}
+	if got := (Barrel{Radius: 1, Height: 5}).Volume(); !near(got, 5*math.Pi) {
+		t.Errorf("barrel: %v", got)
+	}
+}
+
+func TestTotal(t *testing.T) {
+	loads := []Load{Box{1, 1, 1}, Barrel{1, 1}, parcel(2.5)}
+	if got := Total(loads...); !near(got, 3.5+math.Pi) {
+		t.Errorf("total: %v", got)
+	}
+	if got := Total(); got != 0 {
+		t.Errorf("nothing weighs %v", got)
+	}
+}
+
+func TestPrinted(t *testing.T) {
+	if got := fmt.Sprint(Box{2, 3, 4}); got != "box of {{unit}} 24" {
+		t.Errorf("printed: %q", got)
+	}
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The compiler lists what is missing.
+go test 2>&1 | head -5 || true
+
+# Nowhere stands that Box is a Load. Having the method is enough.
+cat > cargo.go <<'F'
+// Package cargo knows how much room things take.
+package cargo
+
+import (
+	"fmt"
+	"math"
+)
+
+// Load is everything that takes room.
+type Load interface {
+	Volume() float64
+}
+
+// Box has six flat sides.
+type Box struct {
+	Width, Height, Depth float64
+}
+
+// Volume says how much room the box takes.
+func (b Box) Volume() float64 { return b.Width * b.Height * b.Depth }
+
+// String is what fmt prints.
+func (b Box) String() string { return fmt.Sprintf("box of {{unit}} %v", b.Volume()) }
+
+// Barrel is round.
+type Barrel struct {
+	Radius, Height float64
+}
+
+// Volume says how much room the barrel takes.
+func (b Barrel) Volume() float64 { return math.Pi * b.Radius * b.Radius * b.Height }
+
+// Total adds up the room of all loads.
+func Total(loads ...Load) float64 {
+	sum := 0.0
+	for _, load := range loads {
+		sum += load.Volume()
+	}
+	return sum
+}
+F
+go test -v
+'''
+explanation = '''
+An interface in Go is a list of methods, and a type fulfils it simply by having them. There is no `implements`. That is why the test can bring a type of its own, `parcel`, of which your package knows nothing, and `Total` counts it.
+
+`fmt` looks whether a value has the method `String() string`, that is, whether it is a `fmt.Stringer`. If so, it prints what the method returns.
+
+A trap: with `func (b *Box) String()` the method belongs to the pointer only. `fmt.Println(Box{…})` passes a value and prints `{2 3 4}`. The same goes for the interface: `Box{}` would not be a `Load` if `Volume` had a pointer as its receiver.
+
+`loads ...Load` takes any number of values. Inside it is a slice, without arguments a `nil` one, and the loop simply does not run.
+
+**In everyday work:** keep interfaces small, one or two methods, and declare them where they are used, not where the types are.
+'''
+hints = [
+  "Begin with the types and the method `Volume`; `go test` tells you what is still missing.",
+  "`type Load interface { Volume() float64 }`, and nothing has to say that it fulfils it.",
+  "For the printing write `func (b Box) String() string`, with a value and not a pointer as receiver.",
+]
+
+[params]
+dir = { choice = ["warehouse", "depot", "cellar"] }
+unit = { choice = ["volume", "size", "space"] }
+
+[[check]]
+name = "Boxes and barrels know their volume"
+points = 2
+why = "`go test -run TestVolumes`. A barrel is `math.Pi * r * r * h`."
+kind = "script"
+run = "cd /opt/course/{{dir}} && timeout 100 go test -count=1 -v -run '^TestVolumes$' . 2>/dev/null | grep -c '^--- PASS'"
+equals = "1"
+
+[[check]]
+name = "Total takes everything with a volume"
+points = 3
+why = "`Total` has to accept `Load`, not `Box` or `Barrel`. The test brings a type of its own."
+kind = "script"
+run = "cd /opt/course/{{dir}} && timeout 100 go test -count=1 -v -run '^TestTotal$' . 2>/dev/null | grep -c '^--- PASS'"
+equals = "1"
+
+[[check]]
+name = "A box says how it is printed"
+points = 2
+why = "`fmt` calls the method `String() string`. With a pointer as receiver a plain `Box` does not have it."
+kind = "script"
+run = "cd /opt/course/{{dir}} && timeout 100 go test -count=1 -v -run '^TestPrinted$' . 2>/dev/null | grep -c '^--- PASS'"
+equals = "1"
+
+[[check]]
+name = "The test is still the old one"
+points = 1
+why = "The code has to fit the test, and not the other way round. `TestVolumes`, `TestTotal` and `TestPrinted` with the type `parcel` belong into `cargo_test.go`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && [ -f cargo.go ] && grep -cE '3\.5\+math\.Pi|5\*math\.Pi|"box of {{unit}} 24"|parcel\(2\.5\)\}' cargo_test.go
+'''
+equals = "4"
+
+[[doc]]
+label = "Effective Go: Interfaces"
+url = "https://go.dev/doc/effective_go#interfaces"
+
+[translation.ru]
+title = "Ящики и бочки"
+question = '''
+На складе хотят знать, всё ли поместится. В `/opt/course/{{dir}}` тест `cargo_test.go` уже написан, а кода нет: `go test` даже не компилируется.
+
+Напишите `cargo.go` в пакете `cargo` так, чтобы тест прошёл. `cargo_test.go` не меняйте.
+
+1. У `Box` поля `Width`, `Height` и `Depth`, у `Barrel` поля `Radius` и `Height`, все `float64`.
+2. У обоих есть метод `Volume() float64`.
+3. Интерфейс `Load` подходит всему, у чего есть `Volume`.
+4. `Total(loads ...Load) float64` складывает всё.
+5. `fmt.Println(Box{2, 3, 4})` печатает `box of {{unit}} 24`: `Box` сам говорит, как его печатать.
+'''
+notes = [
+  "Компилятор перечисляет, чего не хватает.",
+  "Нигде не написано, что Box это Load. Достаточно иметь нужный метод.",
+]
+explanation = '''
+Интерфейс в Go это список методов, и тип подходит ему просто потому, что они у него есть. Слова `implements` нет. Поэтому тест может принести собственный тип `parcel`, о котором ваш пакет ничего не знает, и `Total` его посчитает.
+
+`fmt` смотрит, есть ли у значения метод `String() string`, то есть является ли оно `fmt.Stringer`. Если да, печатает то, что вернул метод.
+
+Ловушка: при `func (b *Box) String()` метод есть только у указателя. `fmt.Println(Box{…})` передаёт значение и напечатает `{2 3 4}`. То же и с интерфейсом: `Box{}` не был бы `Load`, если бы получателем `Volume` был указатель.
+
+`loads ...Load` принимает сколько угодно значений. Внутри это срез, без аргументов `nil`, и цикл просто не выполняется.
+
+**В работе:** делайте интерфейсы маленькими, один или два метода, и объявляйте их там, где ими пользуются, а не там, где живут типы.
+'''
+hints = [
+  "Начните с типов и метода `Volume`; `go test` подскажет, чего ещё не хватает.",
+  "`type Load interface { Volume() float64 }`, и нигде не надо писать, что тип ему подходит.",
+  "Для печати напишите `func (b Box) String() string`, получатель значение, а не указатель.",
+]
+checks = [
+  ["Ящики и бочки знают свой объём", "`go test -run TestVolumes`. Бочка это `math.Pi * r * r * h`."],
+  ["Total принимает всё, у чего есть объём", "`Total` должна принимать `Load`, а не `Box` или `Barrel`. Тест приносит собственный тип."],
+  ["Ящик сам говорит, как его печатать", "`fmt` вызывает метод `String() string`. Если получатель указатель, у простого `Box` этого метода нет."],
+  ["Тест остался прежним", "Код подгоняют под тест, а не наоборот. В `cargo_test.go` должны быть `TestVolumes`, `TestTotal` и `TestPrinted` с типом `parcel`."],
+]
+
+[translation.uk]
+title = "Ящики й бочки"
+question = '''
+На складі хочуть знати, чи все вміститься. У `/opt/course/{{dir}}` тест `cargo_test.go` уже написаний, а коду немає: `go test` навіть не компілюється.
+
+Напишіть `cargo.go` у пакеті `cargo` так, щоб тест пройшов. `cargo_test.go` не змінюйте.
+
+1. У `Box` поля `Width`, `Height` і `Depth`, у `Barrel` поля `Radius` і `Height`, усі `float64`.
+2. Обидва мають метод `Volume() float64`.
+3. Інтерфейс `Load` підходить усьому, що має `Volume`.
+4. `Total(loads ...Load) float64` додає все.
+5. `fmt.Println(Box{2, 3, 4})` друкує `box of {{unit}} 24`: `Box` сам каже, як його друкувати.
+'''
+notes = [
+  "Компілятор перелічує, чого бракує.",
+  "Ніде не написано, що Box це Load. Досить мати потрібний метод.",
+]
+explanation = '''
+Інтерфейс у Go це список методів, і тип підходить йому просто тому, що вони в нього є. Слова `implements` немає. Тому тест може принести власний тип `parcel`, про який ваш пакет нічого не знає, і `Total` його порахує.
+
+`fmt` дивиться, чи має значення метод `String() string`, тобто чи є воно `fmt.Stringer`. Якщо так, друкує те, що повернув метод.
+
+Пастка: при `func (b *Box) String()` метод є лише у вказівника. `fmt.Println(Box{…})` передає значення і надрукує `{2 3 4}`. Те саме з інтерфейсом: `Box{}` не був би `Load`, якби отримувачем `Volume` був вказівник.
+
+`loads ...Load` приймає скільки завгодно значень. Усередині це зріз, без аргументів `nil`, і цикл просто не виконується.
+
+**У роботі:** робіть інтерфейси маленькими, один або два методи, і оголошуйте їх там, де ними користуються, а не там, де живуть типи.
+'''
+hints = [
+  "Почніть із типів і методу `Volume`; `go test` підкаже, чого ще бракує.",
+  "`type Load interface { Volume() float64 }`, і ніде не треба писати, що тип йому підходить.",
+  "Для друку напишіть `func (b Box) String() string`, отримувач значення, а не вказівник.",
+]
+checks = [
+  ["Ящики й бочки знають свій об’єм", "`go test -run TestVolumes`. Бочка це `math.Pi * r * r * h`."],
+  ["Total приймає все, що має об’єм", "`Total` має приймати `Load`, а не `Box` чи `Barrel`. Тест приносить власний тип."],
+  ["Ящик сам каже, як його друкувати", "`fmt` викликає метод `String() string`. Якщо отримувач вказівник, у простого `Box` цього методу немає."],
+  ["Тест лишився тим самим", "Код припасовують до тесту, а не навпаки. У `cargo_test.go` мають бути `TestVolumes`, `TestTotal` і `TestPrinted` з типом `parcel`."],
+]

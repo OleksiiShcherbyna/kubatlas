@@ -190,8 +190,8 @@ words! {
     film_outside: "Open on YouTube", "Відкрити на YouTube", "Открыть на YouTube";
     film_from: "on from", "далі з", "дальше с";
     close: "Close", "Закрити", "Закрыть";
-    no_docker: "Docker could not be fetched. Is the internet there? Press Start again.", "Не вдалося завантажити Docker. Чи є інтернет? Натисніть «Почати» ще раз.", "Не удалось скачать Docker. Есть ли интернет? Нажмите «Начать» ещё раз.";
-    needs_docker: "The first task of this kind fetches Docker into the machine of the cluster. That takes a minute or two and needs the internet, once.", "Перше завдання такого виду завантажує Docker у машину кластера. Це займе хвилину чи дві й потребує інтернету, один раз.", "Первое задание такого вида скачивает Docker в машину кластера. Это займёт минуту или две и потребует интернета, один раз.";
+    no_extra: "{it} could not be fetched. Is the internet there? Press Start again.", "Не вдалося завантажити {it}. Чи є інтернет? Натисніть «Почати» ще раз.", "Не удалось скачать {it}. Есть ли интернет? Нажмите «Начать» ещё раз.";
+    needs_extra: "The first task of this kind fetches {it} into the machine of the cluster. That takes a minute or two and needs the internet, once.", "Перше завдання такого виду завантажує {it} у машину кластера. Це займе хвилину чи дві й потребує інтернету, один раз.", "Первое задание такого вида скачивает {it} в машину кластера. Это займёт минуту или две и потребует интернета, один раз.";
     next: "Next question", "Наступне питання", "Следующий вопрос";
     read_more: "Read more", "Докладніше", "Подробнее";
     choose: "Correct answers to find", "Скільки відповідей правильні", "Сколько ответов верны";
@@ -209,6 +209,9 @@ words! {
     other_than: "anything but", "будь-що, крім", "что угодно, кроме";
     containing: "contains", "містить", "содержит";
     lacking: "does not contain", "не містить", "не содержит";
+    no_window: "The window cannot be opened. Update the driver of the graphics card and try again.\n\nThe system says: {why}", "Не вдається відкрити вікно. Оновіть драйвер відеокарти й спробуйте ще раз.\n\nСистема каже: {why}", "Не удаётся открыть окно. Обновите драйвер видеокарты и попробуйте ещё раз.\n\nСистема говорит: {why}";
+    damaged: "The file with your progress was damaged, so a new one was begun. The old one is kept here: {file}", "Файл із вашим прогресом пошкоджено, тож розпочато новий. Старий збережено тут: {file}", "Файл с вашим прогрессом повреждён, поэтому начат новый. Старый сохранён здесь: {file}";
+    no_virtual: "The computer does not let a virtual machine run. Switch on virtualization in the firmware (BIOS or UEFI: Intel VT-x, AMD SVM), on Windows also “Virtual Machine Platform” or Hyper-V under Windows features, and restart. The questions work without it.", "Комп’ютер не дає запустити віртуальну машину. Увімкніть віртуалізацію в BIOS або UEFI (Intel VT-x, AMD SVM), а у Windows ще й «Платформу віртуальної машини» або Hyper-V у компонентах Windows, і перезавантажте. Питання працюють і без цього.", "Компьютер не даёт запустить виртуальную машину. Включите виртуализацию в BIOS или UEFI (Intel VT-x, AMD SVM), а в Windows ещё и «Платформу виртуальной машины» или Hyper-V в компонентах Windows, и перезагрузите. Вопросы работают и без этого.";
     not_installed: "is not installed", "не встановлено", "не установлен";
     too_long: "The cluster took too long to answer. Try again.", "Кластер надто довго не відповідає. Спробуйте ще раз.", "Кластер слишком долго не отвечает. Попробуйте ещё раз.";
     not_ours: "There is already a server named kubatlas that this program did not create, so it was left alone.", "Сервер із назвою kubatlas уже існує, але створила його не ця програма, тому вона його не чіпає.", "Сервер с именем kubatlas уже есть, но создан не этой программой, поэтому она его не трогает.";
@@ -466,11 +469,30 @@ impl Words {
             Error::Missing(program) => format!("{program} {}", self.not_installed),
             Error::Timeout(_) => self.too_long.into(),
             Error::NotOurs => self.not_ours.into(),
-            Error::Docker(why) => format!("{} {why}", self.no_docker),
+            Error::Fetch(it, why) => {
+                format!("{} {why}", self.no_extra.replace("{it}", it))
+            }
+            Error::Failed(why) if without_virtual(why) => format!("{}\n\n{why}", self.no_virtual),
             // The words of another program, which has only its own.
             Error::Failed(_) | Error::Io(_) => error.to_string(),
         }
     }
+}
+
+/// Whether another program complains that no virtual machine can run here.
+fn without_virtual(why: &str) -> bool {
+    let why = why.to_lowercase();
+    let signs = [
+        "virtualization",
+        "virtualisation",
+        "vt-x",
+        "amd-v",
+        "svm",
+        "/dev/kvm",
+        "hyper-v",
+        "hypervisor",
+    ];
+    signs.iter().any(|sign| why.contains(sign))
 }
 
 /// The language of the system, or English.

@@ -1,0 +1,199 @@
+id = "go-parcel-for-another-island"
+title = "A parcel for another island"
+topics = ["go/tools/builds", "go/tools/vet-and-format"]
+level = "medium"
+minutes = 9
+needs = ["go"]
+question = '''
+The program in `/opt/course/{{dir}}` is to travel to three computers, and none of them has Go.
+
+1. `go vet ./...` complains, and it is right: the program prints nonsense. Repair `main.go`. Afterwards `gofmt -l .` has nothing to report either.
+2. Build three files into the folder `out`: `{{app}}-linux-amd64`, `{{app}}-linux-arm64` and `{{app}}-windows-amd64.exe`, each for the system in its name.
+3. The two for Linux need no library of the system: they are built without cgo.
+4. Each knows its version: `version` in the code is `dev`, in the three files it is `{{version}}`. The code stays at `dev`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/{{app}}\n\ngo 1.26\n' > go.mod
+cat > main.go <<'F'
+package main
+
+import (
+	"fmt"
+	"net"
+)
+
+var version = "dev"
+
+func main() {
+  parcels := 3
+	_, err := net.LookupPort("tcp", "http")
+	fmt.Printf("{{app}} %s: %s parcels, network %v\n", version, parcels, err==nil)
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# A number is printed with %d. The compiler lets it through, vet does not.
+go vet ./... || true
+sed -i.old 's/%s parcels/%d parcels/' main.go && rm main.go.old
+gofmt -w .
+go vet ./... && go run .
+
+# Two variables say for whom is built. -X writes a text into a variable of the package.
+for to in linux/amd64 linux/arm64 windows/amd64; do
+  end=""; [ ${to%/*} = windows ] && end=.exe
+  CGO_ENABLED=0 GOOS=${to%/*} GOARCH=${to#*/} \
+    go build -trimpath -ldflags "-s -w -X main.version={{version}}" -o out/{{app}}-${to%/*}-${to#*/}$end .
+done
+ls -l out
+
+# Every file tells how it was built.
+go version -m out/{{app}}-linux-arm64
+'''
+explanation = '''
+The Go compiler carries all systems with it. `GOOS` and `GOARCH` choose one, and nothing else has to be installed. `go tool dist list` shows them all.
+
+With cgo the packages `net` and `os/user` may use the C library of the system. Such a file wants the same libc where it runs, and on Alpine or in an image `FROM scratch` it says `not found` although it is there. `CGO_ENABLED=0` avoids that. If you build for another system, cgo is off anyway.
+
+`-ldflags "-X main.version=…"` sets a variable of type string while linking. `-s -w` leaves out the tables for the debugger, `-trimpath` the folders of your computer.
+
+`go vet` knows mistakes the compiler allows: a wrong verb in `Printf`, a copied lock, a forgotten `cancel`. `gofmt` ends the quarrel about indentation, because there is only one way.
+
+**In everyday work:** `go build` also writes the commit into the file. `go version -m` reads it out, even from a program you find on a foreign server.
+'''
+hints = [
+  "`go vet ./...` names the line and the verb. `gofmt -w .` puts the format right.",
+  "`GOOS=linux GOARCH=arm64 go build -o out/… .`, and `CGO_ENABLED=0` in front.",
+  "The version: `-ldflags \"-X main.version={{version}}\"`.",
+]
+
+[params]
+dir = { choice = ["harbour-office", "ferry", "post"] }
+app = { choice = ["parcel", "courier", "mailbag"] }
+version = { choice = ["1.4.2", "2.0.1", "3.1.0"] }
+
+[[check]]
+name = "Vet and gofmt are content"
+points = 2
+why = "`go vet ./...` and `gofmt -l .` must not say anything, and the program has to print `3 parcels`."
+kind = "script"
+run = "cd /opt/course/{{dir}} && go vet ./... 2>/dev/null && [ -z \"$(gofmt -l .)\" ] && go run . 2>/dev/null"
+equals = "{{app}} dev: 3 parcels, network true"
+
+[[check]]
+name = "Three files for three systems"
+points = 3
+why = "`go version -m` reads out of each file for what it was built. The names have to be right, and so do `GOOS` and `GOARCH`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}/out 2>/dev/null || exit 0
+for f in {{app}}-linux-amd64 {{app}}-linux-arm64 {{app}}-windows-amd64.exe; do
+  go version -m $f 2>/dev/null | awk '$2 ~ /^GOOS=/ {split($2, o, "=")} $2 ~ /^GOARCH=/ {split($2, a, "=")} END {print o[2] "/" a[2]}'
+done | xargs
+'''
+equals = "linux/amd64 linux/arm64 windows/amd64"
+
+[[check]]
+name = "Linux needs nothing else"
+points = 1
+why = "Both files for Linux have to be built with `CGO_ENABLED=0`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}}/out 2>/dev/null && for f in {{app}}-linux-amd64 {{app}}-linux-arm64; do go version -m $f; done 2>/dev/null | grep -c 'CGO_ENABLED=0'
+'''
+equals = "2"
+
+[[check]]
+name = "Each file knows its version"
+points = 2
+why = "`-ldflags \"-X main.version={{version}}\"` for all three. In `main.go` it still says `dev`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && grep -qE 'version += +"dev"' main.go && for f in out/{{app}}-linux-amd64 out/{{app}}-linux-arm64 out/{{app}}-windows-amd64.exe; do grep -aqF '{{version}}' $f 2>/dev/null && echo yes; done | xargs
+'''
+equals = "yes yes yes"
+
+[[doc]]
+label = "Command go: environment variables"
+url = "https://pkg.go.dev/cmd/go#hdr-Environment_variables"
+
+[translation.ru]
+title = "Посылка на другой остров"
+question = '''
+Программа из `/opt/course/{{dir}}` отправляется на три компьютера, и ни на одном нет Go.
+
+1. `go vet ./...` ругается, и он прав: программа печатает ерунду. Исправьте `main.go`. После этого и `gofmt -l .` не должен ничего находить.
+2. Соберите в папку `out` три файла: `{{app}}-linux-amd64`, `{{app}}-linux-arm64` и `{{app}}-windows-amd64.exe`, каждый для системы из своего имени.
+3. Оба файла для Linux обходятся без библиотек системы: их собирают без cgo.
+4. Каждый знает свою версию: в коде `version` равна `dev`, в трёх файлах `{{version}}`. В коде остаётся `dev`.
+'''
+notes = [
+  "Число печатают через %d. Компилятор это пропускает, а vet нет.",
+  "Две переменные говорят, для кого собирать. -X вписывает текст в переменную пакета.",
+  "Каждый файл расскажет, как его собрали.",
+]
+explanation = '''
+Компилятор Go возит с собой все системы. `GOOS` и `GOARCH` выбирают нужную, больше ничего ставить не надо. Полный список показывает `go tool dist list`.
+
+С cgo пакеты `net` и `os/user` могут пользоваться библиотекой C из системы. Такому файлу нужна та же libc и там, где он работает, а в Alpine или в образе `FROM scratch` он скажет `not found`, хотя сам лежит на месте. `CGO_ENABLED=0` от этого избавляет. Если собирать для другой системы, cgo и так выключен.
+
+`-ldflags "-X main.version=…"` задаёт строковую переменную при компоновке. `-s -w` убирает таблицы для отладчика, `-trimpath` убирает папки вашего компьютера.
+
+`go vet` знает ошибки, которые компилятор разрешает: неверный глагол в `Printf`, скопированный мьютекс, забытый `cancel`. А `gofmt` закрывает спор об отступах, потому что вариант только один.
+
+**В работе:** `go build` записывает в файл и коммит. `go version -m` его прочитает, даже у программы, найденной на чужом сервере.
+'''
+hints = [
+  "`go vet ./...` называет строку и глагол. `gofmt -w .` приводит в порядок оформление.",
+  "`GOOS=linux GOARCH=arm64 go build -o out/… .`, а впереди `CGO_ENABLED=0`.",
+  "Версия: `-ldflags \"-X main.version={{version}}\"`.",
+]
+checks = [
+  ["Vet и gofmt довольны", "`go vet ./...` и `gofmt -l .` должны молчать, а программа печатать `3 parcels`."],
+  ["Три файла для трёх систем", "`go version -m` читает из каждого файла, для чего его собрали. Верными должны быть и имена, и `GOOS` с `GOARCH`."],
+  ["Для Linux больше ничего не нужно", "Оба файла для Linux собирают с `CGO_ENABLED=0`."],
+  ["Каждый файл знает свою версию", "`-ldflags \"-X main.version={{version}}\"` для всех трёх. В `main.go` по-прежнему `dev`."],
+]
+
+[translation.uk]
+title = "Посилка на інший острів"
+question = '''
+Програма з `/opt/course/{{dir}}` вирушає на три комп’ютери, і на жодному немає Go.
+
+1. `go vet ./...` лається, і він має рацію: програма друкує дурниці. Виправте `main.go`. Після цього й `gofmt -l .` не має нічого знаходити.
+2. Зберіть у теку `out` три файли: `{{app}}-linux-amd64`, `{{app}}-linux-arm64` і `{{app}}-windows-amd64.exe`, кожен для системи зі свого імені.
+3. Обидва файли для Linux обходяться без бібліотек системи: їх збирають без cgo.
+4. Кожен знає свою версію: у коді `version` дорівнює `dev`, у трьох файлах `{{version}}`. У коді лишається `dev`.
+'''
+notes = [
+  "Число друкують через %d. Компілятор це пропускає, а vet ні.",
+  "Дві змінні кажуть, для кого збирати. -X вписує текст у змінну пакета.",
+  "Кожен файл розкаже, як його зібрали.",
+]
+explanation = '''
+Компілятор Go возить із собою всі системи. `GOOS` і `GOARCH` обирають потрібну, більше нічого встановлювати не треба. Повний список показує `go tool dist list`.
+
+З cgo пакети `net` і `os/user` можуть користуватися бібліотекою C із системи. Такому файлу потрібна та сама libc і там, де він працює, а в Alpine чи в образі `FROM scratch` він скаже `not found`, хоча сам лежить на місці. `CGO_ENABLED=0` від цього позбавляє. Якщо збирати для іншої системи, cgo і так вимкнено.
+
+`-ldflags "-X main.version=…"` задає рядкову змінну під час компонування. `-s -w` прибирає таблиці для налагоджувача, `-trimpath` прибирає теки вашого комп’ютера.
+
+`go vet` знає помилки, які компілятор дозволяє: неправильне дієслово в `Printf`, скопійований м’ютекс, забутий `cancel`. А `gofmt` закриває суперечку про відступи, бо варіант лише один.
+
+**У роботі:** `go build` записує у файл і коміт. `go version -m` його прочитає, навіть у програми, знайденої на чужому сервері.
+'''
+hints = [
+  "`go vet ./...` називає рядок і дієслово. `gofmt -w .` упорядковує оформлення.",
+  "`GOOS=linux GOARCH=arm64 go build -o out/… .`, а попереду `CGO_ENABLED=0`.",
+  "Версія: `-ldflags \"-X main.version={{version}}\"`.",
+]
+checks = [
+  ["Vet і gofmt задоволені", "`go vet ./...` і `gofmt -l .` мають мовчати, а програма друкувати `3 parcels`."],
+  ["Три файли для трьох систем", "`go version -m` читає з кожного файлу, для чого його зібрали. Правильними мають бути й імена, і `GOOS` з `GOARCH`."],
+  ["Для Linux більше нічого не треба", "Обидва файли для Linux збирають із `CGO_ENABLED=0`."],
+  ["Кожен файл знає свою версію", "`-ldflags \"-X main.version={{version}}\"` для всіх трьох. У `main.go`, як і раніше, `dev`."],
+]

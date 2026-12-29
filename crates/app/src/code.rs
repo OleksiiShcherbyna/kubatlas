@@ -55,6 +55,8 @@ pub struct Step {
 struct Inside {
     /// In quotes of this kind.
     quote: Option<char>,
+    /// The text goes into a file of Go.
+    go: bool,
     /// In a text that ends with a line of just this word.
     until: Option<String>,
     /// The last line ended with a backslash, so this one goes on with the same command.
@@ -91,7 +93,8 @@ pub fn steps(solution: &str) -> Vec<Step> {
             continue;
         }
         raw.push(line);
-        lines.extend(fold(read(line, &mut inside)));
+        // How wide a tab is nobody agrees on, so it is shown as four spaces. Copied it stays a tab.
+        lines.extend(fold(read(&line.replace('\t', "    "), &mut inside)));
     }
     close(&mut raw, &mut lines);
     all
@@ -165,6 +168,8 @@ fn read(line: &str, inside: &mut Inside) -> Vec<(Kind, String)> {
         if line.trim() == end {
             push(&mut out, Kind::Sign, line);
             inside.until = None;
+        } else if inside.go {
+            go(line, &mut out);
         } else {
             yaml(line, &mut out);
         }
@@ -330,7 +335,70 @@ fn shell(line: &str, inside: &mut Inside, out: &mut Vec<(Kind, String)>) {
         }
     }
     inside.goes_on = line.ends_with('\\');
+    inside.go = until.is_some() && line.contains(".go");
     inside.until = until;
+}
+
+/// The words Go keeps for itself.
+const GO: [&str; 25] = [
+    "break",
+    "case",
+    "chan",
+    "const",
+    "continue",
+    "default",
+    "defer",
+    "else",
+    "fallthrough",
+    "for",
+    "func",
+    "go",
+    "goto",
+    "if",
+    "import",
+    "interface",
+    "map",
+    "package",
+    "range",
+    "return",
+    "select",
+    "struct",
+    "switch",
+    "type",
+    "var",
+];
+
+fn go(line: &str, out: &mut Vec<(Kind, String)>) {
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        let name = |c: char| c.is_alphanumeric() || c == '_';
+        let (kind, end) = if rest.starts_with("//") {
+            (Kind::Note, rest.len())
+        } else if "\"'`".contains(first) {
+            let quote = if first == '\'' { '"' } else { first };
+            // Within single quotes a backslash counts as it does within double ones.
+            let text = rest[1..].replace('\'', "\"");
+            let end = close_of(if quote == first { &rest[1..] } else { &text }, quote);
+            (Kind::Text, end.map_or(rest.len(), |e| e + 1))
+        } else if first.is_ascii_digit() {
+            let end = rest.find(|c: char| !name(c) && c != '.');
+            (Kind::Number, end.unwrap_or(rest.len()))
+        } else if name(first) {
+            let end = rest.find(|c| !name(c)).unwrap_or(rest.len());
+            let kind = if GO.contains(&&rest[..end]) {
+                Kind::Word
+            } else if rest[end..].starts_with('(') {
+                Kind::Command
+            } else {
+                Kind::Plain
+            };
+            (kind, end)
+        } else {
+            (Kind::Plain, first.len_utf8())
+        };
+        push(out, kind, &rest[..end]);
+        rest = &rest[end..];
+    }
 }
 
 /// Where these quotes end, just behind the closing one.
@@ -406,6 +474,22 @@ mod tests {
     }
 
     #[test]
+    fn go_in_a_command_is_read_as_go() {
+        let all = steps("cat > main.go <<'F'\nfunc f() { // x\n\tr := '\\'' + g(\"é\", 12)\nF");
+        let line = |n: usize| -> Vec<(Kind, &str)> {
+            let line: &Vec<_> = &all[0].lines[n];
+            line.iter().map(|(k, t)| (*k, t.as_str())).collect()
+        };
+        assert_eq!(line(1)[0], (Kind::Word, "func"));
+        assert_eq!(line(1).last(), Some(&(Kind::Note, "// x")));
+        assert!(line(2).contains(&(Kind::Text, "'\\''")));
+        assert!(line(2).contains(&(Kind::Command, "g")));
+        assert!(line(2).contains(&(Kind::Text, "\"é\"")));
+        assert!(line(2).contains(&(Kind::Number, "12")));
+        assert_eq!(line(3), [(Kind::Sign, "F")]);
+    }
+
+    #[test]
     fn a_long_line_goes_on_before_a_flag() {
         let code = "kubectl create clusterrolebinding site-tour --clusterrole=site-tour --serviceaccount=a:b";
         let all = steps(code);
@@ -437,8 +521,8 @@ mod tests {
                     lines.map(str::trim_start).collect::<String>()
                 };
                 let again = whole(&again.join("\n"));
-                assert_eq!(again, whole(&step.code), "{}", task.id);
-                assert!(!step.code.contains("\t"), "{}", task.id);
+                let code = step.code.replace('\t', "    ");
+                assert_eq!(again, whole(&code), "{}", task.id);
             }
         }
     }

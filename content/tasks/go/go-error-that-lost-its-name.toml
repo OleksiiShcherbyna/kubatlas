@@ -1,0 +1,287 @@
+id = "go-error-that-lost-its-name"
+title = "The error that lost its name"
+topics = ["go/errors/wrapping"]
+level = "medium"
+minutes = 8
+needs = ["go"]
+question = '''
+The library in `/opt/course/{{dir}}` lends books. When something goes wrong `Lend` says only `something went wrong`, and whoever calls it cannot tell whether the book is unknown or already lent.
+
+Repair `library.go`. `main.go` shows how it is used, `go run .` tries it.
+
+1. An unknown book gives an error for which `errors.Is(err, ErrUnknown)` is true.
+2. A book that is lent gives an error in which `errors.As` finds a `*LentError`. Its field `Reader` holds the name of whoever has the book.
+3. The text of both errors names the title of the book.
+4. A successful loan still returns `nil`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/{{dir}}\n\ngo 1.26\n' > go.mod
+cat > library.go <<'F'
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrUnknown says that there is no such book.
+var ErrUnknown = errors.New("unknown book")
+
+// LentError says that somebody else has the book.
+type LentError struct {
+	Reader string
+}
+
+func (e *LentError) Error() string { return "lent to " + e.Reader }
+
+// Library knows who has which book. An empty name means that it stands on the shelf.
+type Library map[string]string
+
+func (l Library) find(title string) error {
+	reader, known := l[title]
+	if !known {
+		return ErrUnknown
+	}
+	if reader != "" {
+		return &LentError{Reader: reader}
+	}
+	return nil
+}
+
+// Lend gives the book to the reader.
+func (l Library) Lend(title, reader string) error {
+	if err := l.find(title); err != nil {
+		return fmt.Errorf("something went wrong")
+	}
+	l[title] = reader
+	return nil
+}
+F
+cat > main.go <<'F'
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func main() {
+	l := Library{"{{book}}": "Olena", "Dune": ""}
+	for _, title := range []string{"Dune", "{{book}}", "Nowhere"} {
+		err := l.Lend(title, "Ada")
+		var lent *LentError
+		switch {
+		case err == nil:
+			fmt.Println(title, "is yours")
+		case errors.Is(err, ErrUnknown):
+			fmt.Println("no such book:", err)
+		case errors.As(err, &lent):
+			fmt.Println("ask", lent.Reader+":", err)
+		default:
+			fmt.Println("???", err)
+		}
+	}
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Two different causes, and the caller sees question marks for both.
+go run .
+
+# %w keeps the cause inside the new error. %v would only copy its text.
+sed -i.old 's/return fmt.Errorf("something went wrong")/return fmt.Errorf("lending %q: %w", title, err)/' library.go
+rm library.go.old
+go run .
+'''
+explanation = '''
+In Go an error is an ordinary value that a function returns. Whoever passes it on adds what it was doing: `lending "Dune": lent to Olena`. A row of such words tells the way better than any stack trace.
+
+`%w` in `fmt.Errorf` puts the old error into the new one. `errors.Is` goes through this chain and looks for a certain value, such as `ErrUnknown` or `io.EOF`. `errors.As` looks for a certain type and hands it over, so that you get at its fields. With `%v` only the text is left, and both find nothing.
+
+A comparison `err == ErrUnknown` breaks as soon as somebody wraps the error. That is why `errors.Is` is right even where nothing is wrapped yet.
+
+Since Go 1.26 there is `errors.AsType[*LentError](err)` as well, which needs no variable beforehand.
+
+**In everyday work:** wrap with `%w` what the caller may rely on. If it is a detail of your package that may change, use `%v` on purpose.
+'''
+hints = [
+  "`Lend` has the cause in `err` and throws it away.",
+  "`fmt.Errorf` can take an error with it. The verb for that is not `%v`.",
+  "`return fmt.Errorf(\"lending %q: %w\", title, err)`",
+]
+
+[params]
+dir = { choice = ["library", "readers", "shelf"] }
+book = { choice = ["Solaris", "Emma", "Kobzar"] }
+
+[[check]]
+name = "An unknown book is recognised"
+points = 2
+why = "`errors.Is(err, ErrUnknown)` has to be true. For that the cause has to be wrapped with `%w`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestUnknown(t *testing.T) {
+	err := Library{}.Lend("Ulysses", "Ada")
+	var lent *LentError
+	if !errors.Is(err, ErrUnknown) || errors.As(err, &lent) {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "One learns who has the book"
+points = 3
+why = "`errors.As` has to find a `*LentError`, with the name of the reader in `Reader`. Only `%w` keeps it, or `errors.Join`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestLent(t *testing.T) {
+	l := Library{"Ulysses": "Molly"}
+	err := l.Lend("Ulysses", "Ada")
+	var lent *LentError
+	if !errors.As(err, &lent) || lent.Reader != "Molly" || errors.Is(err, ErrUnknown) || l["Ulysses"] != "Molly" {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The text names the book, and lending works"
+points = 2
+why = "Both texts have to hold the title. Without a problem `Lend` returns `nil` and enters the new reader."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestWords(t *testing.T) {
+	l := Library{"Ulysses": "Molly", "Dune": ""}
+	for _, title := range []string{"Ulysses", "Nowhere"} {
+		if err := l.Lend(title, "Ada"); err == nil || !strings.Contains(err.Error(), title) {
+			t.Fatal(title, err)
+		}
+	}
+	if err := l.Lend("Dune", "Ada"); err != nil || l["Dune"] != "Ada" {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Working with Errors in Go"
+url = "https://go.dev/blog/go1.13-errors"
+
+[translation.ru]
+title = "Ошибка, потерявшая имя"
+question = '''
+Библиотека в `/opt/course/{{dir}}` выдаёт книги. Если что-то не так, `Lend` говорит только `something went wrong`, и вызывающий не может понять, неизвестна книга или уже выдана.
+
+Исправьте `library.go`. В `main.go` видно, как ею пользуются, `go run .` её пробует.
+
+1. Для неизвестной книги возвращается ошибка, у которой `errors.Is(err, ErrUnknown)` истинно.
+2. Для выданной книги возвращается ошибка, в которой `errors.As` находит `*LentError`. В его поле `Reader` имя того, у кого книга.
+3. В тексте обеих ошибок есть название книги.
+4. Успешная выдача по-прежнему возвращает `nil`.
+'''
+notes = [
+  "Причины две разные, а вызывающий на обе видит вопросительные знаки.",
+  "%w сохраняет причину внутри новой ошибки. %v скопировал бы только её текст.",
+]
+explanation = '''
+Ошибка в Go это обычное значение, которое возвращает функция. Кто передаёт её дальше, добавляет, чем он был занят: `lending "Dune": lent to Olena`. Такая цепочка слов рассказывает о пути лучше любой трассировки стека.
+
+`%w` в `fmt.Errorf` кладёт старую ошибку внутрь новой. `errors.Is` проходит по этой цепочке и ищет определённое значение, например `ErrUnknown` или `io.EOF`. `errors.As` ищет определённый тип и отдаёт его вам, так что доступны его поля. С `%v` остаётся только текст, и обе ничего не найдут.
+
+Сравнение `err == ErrUnknown` ломается, как только кто-нибудь обернёт ошибку. Поэтому `errors.Is` уместна и там, где пока ничего не обёрнуто.
+
+Начиная с Go 1.26 есть и `errors.AsType[*LentError](err)`, которой не нужна заранее объявленная переменная.
+
+**В работе:** оборачивайте через `%w` то, на что вызывающий может рассчитывать. Если это внутренняя подробность вашего пакета, которая может измениться, сознательно берите `%v`.
+'''
+hints = [
+  "Причина у `Lend` лежит в `err`, а она её выбрасывает.",
+  "`fmt.Errorf` умеет взять ошибку с собой. Глагол для этого не `%v`.",
+  "`return fmt.Errorf(\"lending %q: %w\", title, err)`",
+]
+checks = [
+  ["Неизвестная книга распознаётся", "`errors.Is(err, ErrUnknown)` должно быть истинно. Для этого причину оборачивают через `%w`."],
+  ["Можно узнать, у кого книга", "`errors.As` должна найти `*LentError` с именем читателя в `Reader`. Его сохраняют только `%w` или `errors.Join`."],
+  ["В тексте есть название, и выдача работает", "Название должно быть в обоих текстах. Если всё в порядке, `Lend` возвращает `nil` и записывает нового читателя."],
+]
+
+[translation.uk]
+title = "Помилка, що загубила ім’я"
+question = '''
+Бібліотека в `/opt/course/{{dir}}` видає книжки. Якщо щось не так, `Lend` каже лише `something went wrong`, і той, хто викликає, не може зрозуміти, невідома книжка чи вже видана.
+
+Виправте `library.go`. У `main.go` видно, як нею користуються, `go run .` її пробує.
+
+1. Для невідомої книжки повертається помилка, у якої `errors.Is(err, ErrUnknown)` істинне.
+2. Для виданої книжки повертається помилка, у якій `errors.As` знаходить `*LentError`. У його полі `Reader` ім’я того, хто має книжку.
+3. У тексті обох помилок є назва книжки.
+4. Успішна видача, як і раніше, повертає `nil`.
+'''
+notes = [
+  "Причини дві різні, а той, хто викликає, на обидві бачить знаки питання.",
+  "%w зберігає причину всередині нової помилки. %v скопіював би лише її текст.",
+]
+explanation = '''
+Помилка в Go це звичайне значення, яке повертає функція. Хто передає її далі, додає, чим він був зайнятий: `lending "Dune": lent to Olena`. Такий ланцюжок слів розповідає про шлях краще за будь-яке трасування стека.
+
+`%w` у `fmt.Errorf` кладе стару помилку всередину нової. `errors.Is` проходить цим ланцюжком і шукає певне значення, наприклад `ErrUnknown` або `io.EOF`. `errors.As` шукає певний тип і віддає його вам, тож доступні його поля. З `%v` лишається тільки текст, і обидві нічого не знайдуть.
+
+Порівняння `err == ErrUnknown` ламається, щойно хтось загорне помилку. Тому `errors.Is` доречна й там, де поки нічого не загорнуто.
+
+Починаючи з Go 1.26 є і `errors.AsType[*LentError](err)`, якій не потрібна заздалегідь оголошена змінна.
+
+**У роботі:** загортайте через `%w` те, на що може розраховувати той, хто викликає. Якщо це внутрішня подробиця вашого пакета, яка може змінитися, свідомо беріть `%v`.
+'''
+hints = [
+  "Причина в `Lend` лежить у `err`, а вона її викидає.",
+  "`fmt.Errorf` уміє взяти помилку з собою. Дієслово для цього не `%v`.",
+  "`return fmt.Errorf(\"lending %q: %w\", title, err)`",
+]
+checks = [
+  ["Невідому книжку розпізнають", "`errors.Is(err, ErrUnknown)` має бути істинним. Для цього причину загортають через `%w`."],
+  ["Можна дізнатися, хто має книжку", "`errors.As` має знайти `*LentError` з ім’ям читача в `Reader`. Його зберігають лише `%w` або `errors.Join`."],
+  ["У тексті є назва, і видача працює", "Назва має бути в обох текстах. Якщо все гаразд, `Lend` повертає `nil` і записує нового читача."],
+]

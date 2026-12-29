@@ -1,0 +1,46 @@
+id = "go-thousand-small-strings"
+title = "A thousand small strings"
+topics = ["go/tools/performance"]
+level = "medium"
+minutes = 1
+question = "A loop puts a text together from 100,000 pieces with `s += piece` and takes seconds. What is the usual cure?"
+explanation = "Strings cannot be changed, so every `+=` copies all that is there so far. A `strings.Builder` writes into one growing piece of memory. If all pieces are in a slice already, `strings.Join` is shorter still. Two or three strings may well be joined with `+`."
+
+[[choice]]
+text = "`strings.Builder` with `WriteString`"
+correct = true
+
+[[choice]]
+text = "`s = fmt.Sprint(s, piece)`"
+
+[[choice]]
+text = "`s = s + string(piece)`"
+
+[[choice]]
+text = "A `sync.Mutex` around `s`"
+
+[[doc]]
+label = "Package strings: Builder"
+url = "https://pkg.go.dev/strings#Builder"
+
+[translation.ru]
+title = "Тысяча маленьких строк"
+question = "Цикл собирает текст из 100 000 кусочков через `s += piece` и тратит на это секунды. Что обычно помогает?"
+explanation = "Строки неизменяемы, поэтому каждое `+=` копирует всё, что уже накопилось. `strings.Builder` пишет в один растущий кусок памяти. Если все кусочки уже лежат в срезе, ещё короче будет `strings.Join`. А две или три строки спокойно складывайте через `+`."
+choices = [
+  "`strings.Builder` и его `WriteString`",
+  "`s = fmt.Sprint(s, piece)`",
+  "`s = s + string(piece)`",
+  "`sync.Mutex` вокруг `s`",
+]
+
+[translation.uk]
+title = "Тисяча маленьких рядків"
+question = "Цикл збирає текст зі 100 000 шматочків через `s += piece` і витрачає на це секунди. Що зазвичай допомагає?"
+explanation = "Рядки незмінні, тому кожне `+=` копіює все, що вже назбиралося. `strings.Builder` пише в один шматок пам’яті, що росте. Якщо всі шматочки вже лежать у зрізі, ще коротшим буде `strings.Join`. А два чи три рядки спокійно складайте через `+`."
+choices = [
+  "`strings.Builder` і його `WriteString`",
+  "`s = fmt.Sprint(s, piece)`",
+  "`s = s + string(piece)`",
+  "`sync.Mutex` навколо `s`",
+]

@@ -244,6 +244,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
             ("ckne", None),
             ("kcna", None),
             ("docker", None),
+            ("go", None),
             ("kcsa", Some("kubernetes-threat-model")),
         ] {
             app.exam = exam.into();
@@ -259,6 +260,16 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("exam-docker"));
         app.page = Page::Progress;
         page(&mut app, &name("progress-docker"));
+        drop(app.update(Message::Exam("go".into())));
+        app.page = Page::Progress;
+        page(&mut app, &name("progress-go"));
+        drop(app.update(Message::Open("go-one-cook-is-not-enough".into())));
+        page(&mut app, &name("task-go"));
+        app.work.as_mut().expect("open").solution_shown = true;
+        drop(app.update(Message::Tab(Tab::Solution)));
+        page(&mut app, &name("solution-go"));
+        drop(app.update(Message::Tab(Tab::Task)));
+        drop(app.update(Message::Exam("docker".into())));
         app.page = Page::Videos;
         page(&mut app, &name("videos"));
         sizes(&mut app, &name("videos"));

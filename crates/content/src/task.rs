@@ -70,6 +70,8 @@ pub struct Task {
 pub enum Need {
     /// Docker with Compose.
     Docker,
+    /// The Go toolchain.
+    Go,
 }
 
 /// How hard a task is.

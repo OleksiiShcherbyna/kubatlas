@@ -70,7 +70,7 @@ fn window(page: &mut RgbaImage) {
     // In points of the window.
     let scale = page.width() as f32 / 1360.0;
     for (i, color) in buttons.into_iter().enumerate() {
-        let (x, y) = ((20.0 + i as f32 * 20.0) * scale, 14.0 * scale);
+        let (x, y) = ((27.0 + i as f32 * 20.0) * scale, 26.0 * scale);
         let reach = 8.0 * scale;
         for at_y in (y - reach) as u32..=(y + reach) as u32 {
             for at_x in (x - reach) as u32..=(x + reach) as u32 {

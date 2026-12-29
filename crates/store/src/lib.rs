@@ -375,6 +375,16 @@ impl Store {
         }
     }
 
+    /// Gives a damaged file another name, so that nothing in it is lost and a new one can begin.
+    ///
+    /// # Errors
+    /// It cannot be renamed.
+    pub fn set_aside(&self, now: u64) -> Result<PathBuf, Error> {
+        let kept = self.path.with_extension(format!("damaged-{now}.json"));
+        std::fs::rename(&self.path, &kept).map_err(|e| Error::Io(self.path.clone(), e))?;
+        Ok(kept)
+    }
+
     /// Writes it: first beside, then in place, so that a crash leaves the old one whole.
     ///
     /// # Errors
@@ -395,6 +405,18 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_file_is_kept_and_a_new_one_begins() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("progress.json"));
+        std::fs::write(dir.path().join("progress.json"), "{ half").unwrap();
+        assert!(matches!(store.read(), Err(Error::Damaged(..))));
+        let kept = store.set_aside(7).unwrap();
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "{ half");
+        assert_eq!(store.read().unwrap(), Progress::default());
+        store.write(&Progress::default()).unwrap();
+    }
 
     #[test]
     fn what_is_written_is_read_again() {

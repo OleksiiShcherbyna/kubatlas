@@ -18,7 +18,7 @@ use kubatlas_grader::{Report, grade, grade_before, grade_telling};
 use kubatlas_lab::Local as Machine;
 #[cfg(not(test))]
 use kubatlas_lab::Multipass as Machine;
-use kubatlas_lab::{Host, Lab, State, Step, Supply};
+use kubatlas_lab::{Extra, Host, Lab, State, Step, Supply};
 use kubatlas_store::{Closing, ExamRecord, Progress, Store};
 use kubatlas_update::Release;
 use tokio::sync::mpsc::Sender;
@@ -413,6 +413,14 @@ impl Drop for Sitting {
     }
 }
 
+/// What the lab calls the thing a task needs.
+pub fn extra(need: &Need) -> Extra {
+    match need {
+        Need::Docker => Extra::Docker,
+        Need::Go => Extra::Go,
+    }
+}
+
 /// Everything the window knows.
 pub struct App {
     pub library: Arc<Library>,
@@ -550,6 +558,8 @@ pub enum Message {
     FilmKeep,
     /// The window is there, or has another size.
     Resized,
+    /// The window has been there for a while and still answers.
+    Stands,
     /// The window is to follow the pointer.
     Drag,
     /// The line between the words and the terminal is taken, or let go.
@@ -789,7 +799,16 @@ impl App {
         };
         let mut app = Self::with(library);
         app.notice = problem;
-        match store.as_ref().map(Store::read) {
+        let mut read = store.as_ref().map(Store::read);
+        // A damaged file is kept beside, and the work goes on with a new one.
+        if let (Some(store), Some(Err(kubatlas_store::Error::Damaged(..)))) = (&store, &read)
+            && let Ok(kept) = store.set_aside(seconds())
+        {
+            let words = words::of(words::system());
+            app.notice = Some(words.damaged.replace("{file}", &kept.display().to_string()));
+            read = Some(Ok(Progress::default()));
+        }
+        match read {
             Some(Ok(mut progress)) => {
                 progress.tidy();
                 app.dark = !progress.settings.light;
@@ -807,7 +826,7 @@ impl App {
                 app.welcome = new.then_some(0);
                 app.store = store;
             }
-            // Not written to either: what is in the damaged file may still be saved.
+            // Not written to either: what is in there may still be saved.
             Some(Err(e)) => app.notice = Some(e.to_string()),
             None => {}
         }
@@ -817,7 +836,11 @@ impl App {
         } else {
             app.update_version(Message::UpdateLook)
         };
-        (app, Task::batch([look_for_lab(), look]))
+        let stands = on_thread(|tell| {
+            std::thread::sleep(Duration::from_secs(3));
+            say(tell, Message::Stands);
+        });
+        (app, Task::batch([look_for_lab(), look, stands]))
     }
 
     /// How large everything is.
@@ -1321,6 +1344,7 @@ impl App {
                     .and_then(|id| iced::window::run(id, |_| crate::mac::center_buttons()))
                     .discard();
             }
+            Message::Stands => crate::start::stands(),
             Message::Drag => return iced::window::oldest().and_then(iced::window::drag),
             Message::Zoom => {
                 return iced::window::oldest().and_then(iced::window::toggle_maximize);
@@ -1882,8 +1906,9 @@ impl App {
                 let task = task.clone();
                 return on_thread(move |tell| {
                     let _alone = alone();
-                    let done = if task.needs.contains(&Need::Docker) {
-                        lab.prepare_with_docker(&task.setup, &task.cleanup)
+                    let done = if !task.needs.is_empty() {
+                        let extras: Vec<Extra> = task.needs.iter().map(extra).collect();
+                        lab.prepare_with(&extras, &task.setup, &task.cleanup)
                     } else {
                         lab.prepare(&task.setup, &task.cleanup)
                     };

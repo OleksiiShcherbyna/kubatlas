@@ -1,0 +1,46 @@
+id = "go-lock-that-was-copied"
+title = "The lock that was copied"
+topics = ["go/concurrency/locks"]
+level = "hard"
+minutes = 1
+question = "`type Counter struct { mu sync.Mutex; n int }` has the method `func (c Counter) Add() { c.mu.Lock(); c.n++; c.mu.Unlock() }`. What is wrong with it?"
+explanation = "The receiver is a value, so every call gets a new counter with a new lock, and both are thrown away afterwards. With `*Counter` it is right. `go vet` finds this: `Add passes lock by value`. A mutex needs no preparation, its zero value is an open lock."
+
+[[choice]]
+text = "Each call locks and counts in a copy of its own"
+correct = true
+
+[[choice]]
+text = "`sync.Mutex` has to be made with `new` first"
+
+[[choice]]
+text = "The lock is taken twice and hangs"
+
+[[choice]]
+text = "`n` has to be an `atomic.Int64`, else it does not compile"
+
+[[doc]]
+label = "Package sync: Mutex"
+url = "https://pkg.go.dev/sync#Mutex"
+
+[translation.ru]
+title = "Скопированный замок"
+question = "У `type Counter struct { mu sync.Mutex; n int }` есть метод `func (c Counter) Add() { c.mu.Lock(); c.n++; c.mu.Unlock() }`. Что с ним не так?"
+explanation = "Получатель здесь значение, поэтому каждый вызов получает новый счётчик с новым замком, и оба потом выбрасываются. С `*Counter` всё верно. Это находит `go vet`: `Add passes lock by value`. Готовить мьютекс не нужно, его нулевое значение это открытый замок."
+choices = [
+  "Каждый вызов запирает и считает в собственной копии",
+  "`sync.Mutex` сначала надо создать через `new`",
+  "Замок берут дважды, и всё зависает",
+  "`n` должен быть `atomic.Int64`, иначе не скомпилируется",
+]
+
+[translation.uk]
+title = "Скопійований замок"
+question = "У `type Counter struct { mu sync.Mutex; n int }` є метод `func (c Counter) Add() { c.mu.Lock(); c.n++; c.mu.Unlock() }`. Що з ним не так?"
+explanation = "Отримувач тут значення, тому кожен виклик отримує новий лічильник із новим замком, і обидва потім викидаються. З `*Counter` усе правильно. Це знаходить `go vet`: `Add passes lock by value`. Готувати м’ютекс не треба, його нульове значення це відкритий замок."
+choices = [
+  "Кожен виклик замикає і рахує у власній копії",
+  "`sync.Mutex` спершу треба створити через `new`",
+  "Замок беруть двічі, і все зависає",
+  "`n` має бути `atomic.Int64`, інакше не скомпілюється",
+]

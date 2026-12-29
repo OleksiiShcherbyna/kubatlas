@@ -1,0 +1,5 @@
+- **A slice is a note, not a list.** It points at an array, and whoever gets the slice can change that array.
+- **Errors are values.** Return them, wrap them with `%w`, and look for them with `errors.Is` and `errors.As`.
+- **Whoever starts a goroutine knows how it ends.** A `context`, a closed channel or a `WaitGroup` says so.
+- **Small interfaces, declared where they are used.** A type fulfils them just by having the methods.
+- **Let the tools look first:** `go vet ./...`, `go test -race ./...`, `gofmt -l .`.

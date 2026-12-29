@@ -1,0 +1,329 @@
+id = "go-guest-who-left"
+title = "The guest who left"
+topics = ["go/concurrency/context", "go/concurrency/channels"]
+level = "hard"
+minutes = 10
+needs = ["go"]
+question = '''
+`WaitReady` in `/opt/course/{{dir}}/wait.go` asks a service every second whether it is ready. If the service never comes, it asks for ever, even when nobody wants the answer any more.
+
+Rewrite `WaitReady`:
+
+1. It asks at once, and then **every second** until `ready` returns `true`. Then it returns `nil`.
+2. When the context ends it stops **at once**, not only after the next second, and returns an error for which `errors.Is(err, ctx.Err())` is true.
+3. If the context is over already when it is called, `ready` is not asked at all.
+
+In `main.go` nothing tells it to stop. See to it that the program gives up after {{seconds}} seconds and prints `gave up: context deadline exceeded`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/wait\n\ngo 1.26\n' > go.mod
+cat > wait.go <<'F'
+package main
+
+import (
+	"context"
+	"time"
+)
+
+// WaitReady returns as soon as ready says true.
+func WaitReady(ctx context.Context, ready func() bool) error {
+	for !ready() {
+		time.Sleep(time.Second)
+	}
+	return nil
+}
+F
+cat > main.go <<'F'
+package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func main() {
+	ctx := context.Background()
+	never := func() bool { fmt.Println("ready?"); return false }
+	if err := WaitReady(ctx, never); err != nil {
+		fmt.Println("gave up:", err)
+	}
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Without help it would never stop.
+timeout 4 go run . || true
+
+# select waits for whatever comes first: the next second or the end.
+cat > wait.go <<'F'
+package main
+
+import (
+	"context"
+	"time"
+)
+
+// WaitReady returns as soon as ready says true, or when the context ends.
+func WaitReady(ctx context.Context, ready func() bool) error {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if ready() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+F
+
+# The patience is set where the work is ordered.
+cat > main.go <<'F'
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), {{seconds}}*time.Second)
+	defer cancel()
+	never := func() bool { fmt.Println("ready?"); return false }
+	if err := WaitReady(ctx, never); err != nil {
+		fmt.Println("gave up:", err)
+	}
+}
+F
+go run .
+'''
+explanation = '''
+A `context.Context` carries the news that nobody waits any more: the user has closed the page, the time is up, the program is being shut down. It is always the first parameter and is passed on from call to call.
+
+`ctx.Done()` is a channel that is closed at the end. That is why it fits into `select`, which goes on with whichever case is ready first. `time.Sleep` cannot be interrupted, and with it the guest would stand at the door for up to a second longer.
+
+If both cases are ready, `select` picks one at random. That is why the loop looks at `ctx.Err()` once more at its start.
+
+`defer cancel()` belongs behind every `WithTimeout` and `WithCancel`. It gives the timer back early; `go vet` finds places where it is missing.
+
+**In everyday work:** `http.NewRequestWithContext`, `exec.CommandContext` and `QueryContext` of a database all know how to stop. In an HTTP handler `r.Context()` ends as soon as the client is gone.
+'''
+hints = [
+  "`time.Sleep` cannot be woken. `select` can wait for a ticker and for `ctx.Done()` at once.",
+  "Look at `ctx.Err()` before `ready` is asked for the first time.",
+  "In `main`: `ctx, cancel := context.WithTimeout(context.Background(), {{seconds}}*time.Second)` and `defer cancel()`.",
+]
+
+[params]
+dir = { choice = ["harbour", "doorbell", "station"] }
+seconds = { choice = ["2", "3"] }
+
+[[check]]
+name = "It asks once a second until all is ready"
+points = 2
+why = "The first question comes at once, and every further one a second later. When `ready` says `true` the function returns `nil`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestAsks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start, asked := time.Now(), 0
+		err := WaitReady(t.Context(), func() bool { asked++; return asked == 4 })
+		if err != nil || asked != 4 || time.Since(start).Round(100*time.Millisecond) != 3*time.Second {
+			t.Fatal(err, asked, time.Since(start))
+		}
+		_ = context.Background
+	})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "It stops at once when nobody waits"
+points = 3
+why = "The context ends in the middle of a second, and the function has to return in the same moment, with `ctx.Err()`. Use `select` with `ctx.Done()`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2300*time.Millisecond)
+		defer cancel()
+		start, asked := time.Now(), 0
+		err := WaitReady(ctx, func() bool {
+			if asked++; asked > 50 {
+				panic("asks for ever")
+			}
+			return false
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 2300*time.Millisecond {
+			t.Fatal(err, time.Since(start))
+		}
+	})
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Too late means not at all"
+points = 1
+why = "If `ctx.Err()` is not `nil` at the beginning, return it without calling `ready`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/* $t 2>/dev/null; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package main
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestLate(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	asked := false
+	err := WaitReady(ctx, func() bool { asked = true; return true })
+	if !errors.Is(err, context.Canceled) || asked {
+		t.Fatal(err, asked)
+	}
+}
+F
+timeout 100 go test . >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The program gives up by itself"
+points = 2
+why = "`main` has to pass a context that ends after {{seconds}} seconds: `context.WithTimeout`."
+kind = "script"
+run = '''
+cd /opt/course/{{dir}} && b=$(mktemp) && go build -o $b . 2>/dev/null && s=$(date +%s) && timeout 9 $b | tail -1 && e=$(( $(date +%s) - s )) && [ $e -ge $(( {{seconds}} - 1 )) ] && [ $e -le $(( {{seconds}} + 2 )) ] && echo in time; rm -f $b
+'''
+equals = "gave up: context deadline exceeded\nin time"
+
+[[doc]]
+label = "Go Concurrency Patterns: Context"
+url = "https://go.dev/blog/context"
+
+[translation.ru]
+title = "Гость, который ушёл"
+question = '''
+`WaitReady` в `/opt/course/{{dir}}/wait.go` каждую секунду спрашивает сервис, готов ли он. Если сервис так и не появится, она спрашивает вечно, даже когда ответ уже никому не нужен.
+
+Перепишите `WaitReady`:
+
+1. Она спрашивает сразу, а потом **каждую секунду**, пока `ready` не вернёт `true`. Тогда она возвращает `nil`.
+2. Когда контекст заканчивается, она останавливается **сразу же**, а не через секунду, и возвращает ошибку, у которой `errors.Is(err, ctx.Err())` истинно.
+3. Если контекст закончился ещё до вызова, `ready` не вызывается вовсе.
+
+В `main.go` ничто не велит ей остановиться. Сделайте так, чтобы программа сдалась через {{seconds}} с и напечатала `gave up: context deadline exceeded`.
+'''
+notes = [
+  "Без посторонней помощи она не остановится никогда.",
+  "select ждёт того, что наступит первым: следующей секунды или конца.",
+  "Сколько терпеть, решают там, где работу заказывают.",
+]
+explanation = '''
+`context.Context` несёт весть о том, что больше никто не ждёт: пользователь закрыл страницу, время вышло, программу останавливают. Он всегда стоит первым параметром, и его передают из вызова в вызов.
+
+`ctx.Done()` это канал, который в конце закрывается. Поэтому он подходит для `select`, а тот продолжает с той ветки, что готова первой. `time.Sleep` прервать нельзя, и с ним гость стоял бы у двери ещё до секунды.
+
+Если готовы обе ветки, `select` выбирает наугад. Поэтому в начале витка цикл ещё раз смотрит на `ctx.Err()`.
+
+`defer cancel()` ставят после каждого `WithTimeout` и `WithCancel`. Он раньше освобождает таймер; места, где его забыли, находит `go vet`.
+
+**В работе:** `http.NewRequestWithContext`, `exec.CommandContext` и `QueryContext` у базы данных умеют останавливаться. В обработчике HTTP `r.Context()` заканчивается, как только клиент ушёл.
+'''
+hints = [
+  "`time.Sleep` не разбудить. `select` умеет ждать тикер и `ctx.Done()` одновременно.",
+  "Посмотрите на `ctx.Err()` до того, как `ready` спросят в первый раз.",
+  "В `main`: `ctx, cancel := context.WithTimeout(context.Background(), {{seconds}}*time.Second)` и `defer cancel()`.",
+]
+checks = [
+  ["Спрашивает раз в секунду, пока всё не готово", "Первый вопрос задаётся сразу, каждый следующий через секунду. Когда `ready` говорит `true`, функция возвращает `nil`."],
+  ["Останавливается сразу, если никто не ждёт", "Контекст заканчивается посреди секунды, и функция должна вернуться в тот же миг с `ctx.Err()`. Возьмите `select` с `ctx.Done()`."],
+  ["Опоздали, значит не спрашиваем", "Если `ctx.Err()` уже в начале не `nil`, верните её, не вызывая `ready`."],
+  ["Программа сдаётся сама", "`main` должна передать контекст, который закончится через {{seconds}} с: `context.WithTimeout`."],
+]
+
+[translation.uk]
+title = "Гість, який пішов"
+question = '''
+`WaitReady` у `/opt/course/{{dir}}/wait.go` щосекунди питає сервіс, чи він готовий. Якщо сервіс так і не з’явиться, вона питає вічно, навіть коли відповідь уже нікому не потрібна.
+
+Перепишіть `WaitReady`:
+
+1. Вона питає одразу, а потім **щосекунди**, поки `ready` не поверне `true`. Тоді вона повертає `nil`.
+2. Коли контекст закінчується, вона зупиняється **одразу ж**, а не за секунду, і повертає помилку, у якої `errors.Is(err, ctx.Err())` істинне.
+3. Якщо контекст закінчився ще до виклику, `ready` не викликається зовсім.
+
+У `main.go` ніщо не велить їй зупинитися. Зробіть так, щоб програма здалася за {{seconds}} с і надрукувала `gave up: context deadline exceeded`.
+'''
+notes = [
+  "Без сторонньої допомоги вона не зупиниться ніколи.",
+  "select чекає на те, що настане першим: наступна секунда чи кінець.",
+  "Скільки терпіти, вирішують там, де роботу замовляють.",
+]
+explanation = '''
+`context.Context` несе звістку про те, що більше ніхто не чекає: користувач закрив сторінку, час вийшов, програму зупиняють. Він завжди стоїть першим параметром, і його передають із виклику у виклик.
+
+`ctx.Done()` це канал, який наприкінці закривається. Тому він пасує до `select`, а той іде далі тією гілкою, що готова першою. `time.Sleep` перервати не можна, і з ним гість стояв би біля дверей ще до секунди.
+
+Якщо готові обидві гілки, `select` обирає навмання. Тому на початку витка цикл іще раз дивиться на `ctx.Err()`.
+
+`defer cancel()` ставлять після кожного `WithTimeout` і `WithCancel`. Він раніше звільняє таймер; місця, де його забули, знаходить `go vet`.
+
+**У роботі:** `http.NewRequestWithContext`, `exec.CommandContext` і `QueryContext` у бази даних уміють зупинятися. В обробнику HTTP `r.Context()` закінчується, щойно клієнт пішов.
+'''
+hints = [
+  "`time.Sleep` не розбудити. `select` уміє чекати на тікер і на `ctx.Done()` одночасно.",
+  "Подивіться на `ctx.Err()` до того, як `ready` запитають уперше.",
+  "У `main`: `ctx, cancel := context.WithTimeout(context.Background(), {{seconds}}*time.Second)` і `defer cancel()`.",
+]
+checks = [
+  ["Питає раз на секунду, поки все не готово", "Перше запитання ставиться одразу, кожне наступне за секунду. Коли `ready` каже `true`, функція повертає `nil`."],
+  ["Зупиняється одразу, якщо ніхто не чекає", "Контекст закінчується посеред секунди, і функція має повернутися тієї ж миті з `ctx.Err()`. Візьміть `select` із `ctx.Done()`."],
+  ["Запізнилися, отже не питаємо", "Якщо `ctx.Err()` уже на початку не `nil`, поверніть її, не викликаючи `ready`."],
+  ["Програма здається сама", "`main` має передати контекст, який закінчиться за {{seconds}} с: `context.WithTimeout`."],
+]

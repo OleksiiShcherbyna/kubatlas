@@ -835,7 +835,7 @@ impl App {
         let card = container(list)
             .padding(NEAR)
             .width(360)
-            .max_height(560)
+            .max_height(760)
             .style(theme::afloat(c));
         self.beside(card, Message::Courses, true)
     }
