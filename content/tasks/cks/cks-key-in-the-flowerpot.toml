@@ -1,0 +1,186 @@
+id = "cks-key-in-the-flowerpot"
+title = "A key in the flowerpot"
+topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets"]
+level = "medium"
+minutes = 8
+question = '''
+In the namespace `{{ns}}` the password of the shop lies in the open: in the ConfigMap `{{app}}`, between the harmless settings. Everybody who may read settings can read it.
+
+1. Put it into a Secret `{{app}}-key` with the key `password`. The value stays the same.
+2. Mount this Secret into the Deployment `{{app}}` as the file `/etc/key/password`, readable for its owner only (`0400`).
+3. Take `password` out of the ConfigMap. The setting `theme` stays, and the Deployment goes on reading it from there.
+4. The password must not stand in any environment variable of the pods any more.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create configmap {{app}} --from-literal=theme=sea --from-literal=password={{pw}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        envFrom:
+        - configMapRef: {name: {{app}}}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+# The value goes from one object into the other without ever standing in the history of the shell.
+kubectl -n {{ns}} create secret generic {{app}}-key \
+  --from-literal=password="$(kubectl -n {{ns}} get configmap {{app}} -o jsonpath='{.data.password}')"
+
+# In JSON there are no octal numbers. In YAML one may write 0400.
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {
+  "volumes": [{"name": "key", "secret": {"secretName": "{{app}}-key", "defaultMode": 256}}],
+  "containers": [{"name": "main", "volumeMounts": [{"name": "key", "mountPath": "/etc/key", "readOnly": true}]}]
+}}}}'
+
+# `null` removes a field. The variables of a running pod stay as they were, so it is started anew.
+kubectl -n {{ns}} patch configmap {{app}} -p '{"data": {"password": null}}'
+kubectl -n {{ns}} rollout restart deployment {{app}}
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'env | grep -ci password; ls -lL /etc/key/password'
+'''
+explanation = '''
+A Secret is not encrypted just because of its name: in the object the value stands in base64, and anyone can turn that back. What makes the difference is that rights can be given separately. Hardly anybody needs to read Secrets, while ConfigMaps are readable for many.
+
+As a file a password is better kept than as a variable. Variables are inherited by every process the program starts, they stand in `/proc`, and they like to end up in crash reports. A mounted file also changes when the Secret changes. A variable stays as it was when the pod started.
+
+**At the exam:** `defaultMode` is octal in YAML (`0400`) and decimal in JSON (`256`). `kubectl edit` shows it as `256`.
+'''
+hints = [
+  "`kubectl create secret generic {{app}}-key --from-literal=password=…`",
+  "`envFrom` takes over everything that stands in the ConfigMap. So `password` has to go from there, and the pods have to be started anew.",
+  "A volume of the kind `secret` has the fields `secretName` and `defaultMode`.",
+]
+
+[params]
+ns = { choice = ["flower-shop", "garden-house", "greenhouse"] }
+app = { choice = ["tulip", "peony", "dahlia"] }
+pw = { choice = ["rain-barrel", "watering-can", "blue-gate"] }
+
+[[check]]
+name = "The Secret holds the password"
+points = 2
+why = "The Secret `{{app}}-key` with the key `password`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get secret {{app}}-key -o jsonpath='{.data.password}' | base64 -d
+'''
+equals = "{{pw}}"
+
+[[check]]
+name = "As a file for its owner only"
+points = 3
+why = "The file `/etc/key/password` with the mode `0400`: `defaultMode` of the volume."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'echo "$(cat /etc/key/password) $(stat -L -c %a /etc/key/password)"'
+'''
+equals = "{{pw}} 400"
+
+[[check]]
+name = "The flowerpot is empty"
+points = 2
+why = "In the ConfigMap `theme` stays and `password` is gone."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get configmap {{app}} -o json | jq -c .data
+'''
+equals = "{\"theme\":\"sea\"}"
+
+[[check]]
+name = "Not in the environment"
+points = 3
+why = "The running pods keep their old variables until they are started anew."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- env | grep -E '^(theme|password)=' | sort | xargs
+'''
+equals = "theme=sea"
+
+[[doc]]
+label = "Secrets"
+url = "https://kubernetes.io/docs/concepts/configuration/secret/"
+
+[[doc]]
+label = "Good practices for Kubernetes Secrets"
+url = "https://kubernetes.io/docs/concepts/security/secrets-good-practices/"
+
+[translation.ru]
+title = "Ключ под цветочным горшком"
+question = '''
+В пространстве имён `{{ns}}` пароль магазина лежит на виду: в ConfigMap `{{app}}`, среди безобидных настроек. Его прочтёт каждый, кому можно читать настройки.
+
+1. Перенесите его в Secret `{{app}}-key` с ключом `password`. Значение остаётся тем же.
+2. Подключите этот Secret к Deployment `{{app}}` файлом `/etc/key/password`, который может читать только владелец (`0400`).
+3. Уберите `password` из ConfigMap. Настройка `theme` остаётся, и Deployment по-прежнему берёт её оттуда.
+4. Пароля больше не должно быть ни в одной переменной окружения подов.
+'''
+notes = [
+  "Значение переходит из одного объекта в другой и не попадает в историю оболочки.",
+  "В JSON нет восьмеричных чисел. В YAML можно написать 0400.",
+  "`null` убирает поле. Переменные работающего пода не меняются, поэтому его запускают заново.",
+]
+explanation = '''
+Secret не зашифрован только потому, что так называется: в объекте значение записано в base64, и его раскодирует любой. Разница в том, что права на него дают отдельно. Читать Secret не нужно почти никому, а ConfigMap открыты многим.
+
+Файлом пароль хранить лучше, чем переменной. Переменные наследует каждый процесс, который запускает программа, они видны в `/proc` и любят попадать в отчёты об ошибках. К тому же файл меняется вместе с Secret, а переменная остаётся такой, какой была при запуске пода.
+
+**На экзамене:** `defaultMode` в YAML восьмеричный (`0400`), а в JSON десятичный (`256`). `kubectl edit` покажет `256`.
+'''
+hints = [
+  "`kubectl create secret generic {{app}}-key --from-literal=password=…`",
+  "`envFrom` забирает всё, что есть в ConfigMap. Значит, `password` нужно убрать оттуда, а поды запустить заново.",
+  "У тома вида `secret` есть поля `secretName` и `defaultMode`.",
+]
+checks = [
+  ["Пароль в Secret", "Secret `{{app}}-key` с ключом `password`."],
+  ["Файл только для владельца", "Файл `/etc/key/password` с правами `0400`: это `defaultMode` тома."],
+  ["Под горшком пусто", "В ConfigMap остаётся `theme`, а `password` больше нет."],
+  ["Не в переменных", "Работающие поды хранят старые переменные, пока их не запустят заново."],
+]
+
+[translation.uk]
+title = "Ключ під квітковим горщиком"
+question = '''
+У просторі імен `{{ns}}` пароль крамниці лежить на видноті: у ConfigMap `{{app}}`, серед безневинних налаштувань. Його прочитає кожен, кому можна читати налаштування.
+
+1. Перенесіть його в Secret `{{app}}-key` з ключем `password`. Значення лишається тим самим.
+2. Підключіть цей Secret до Deployment `{{app}}` файлом `/etc/key/password`, який може читати лише власник (`0400`).
+3. Приберіть `password` із ConfigMap. Налаштування `theme` лишається, і Deployment, як і раніше, бере його звідти.
+4. Пароля більше не має бути в жодній змінній середовища подів.
+'''
+notes = [
+  "Значення переходить з одного об’єкта в інший і не потрапляє до історії оболонки.",
+  "У JSON немає вісімкових чисел. У YAML можна написати 0400.",
+  "`null` прибирає поле. Змінні працюючого пода не міняються, тож його запускають заново.",
+]
+explanation = '''
+Secret не зашифрований лише тому, що так називається: в об’єкті значення записано в base64, і його розкодує будь-хто. Різниця в тому, що права на нього дають окремо. Читати Secret не потрібно майже нікому, а ConfigMap відкриті багатьом.
+
+Файлом пароль зберігати краще, ніж змінною. Змінні успадковує кожен процес, який запускає програма, їх видно в `/proc`, і вони люблять потрапляти до звітів про помилки. До того ж файл змінюється разом із Secret, а змінна лишається такою, якою була під час запуску пода.
+
+**На іспиті:** `defaultMode` у YAML вісімковий (`0400`), а в JSON десятковий (`256`). `kubectl edit` покаже `256`.
+'''
+hints = [
+  "`kubectl create secret generic {{app}}-key --from-literal=password=…`",
+  "`envFrom` забирає все, що є в ConfigMap. Отже, `password` треба прибрати звідти, а поди запустити заново.",
+  "Том виду `secret` має поля `secretName` і `defaultMode`.",
+]
+checks = [
+  ["Пароль у Secret", "Secret `{{app}}-key` з ключем `password`."],
+  ["Файл лише для власника", "Файл `/etc/key/password` з правами `0400`: це `defaultMode` тому."],
+  ["Під горщиком порожньо", "У ConfigMap лишається `theme`, а `password` більше немає."],
+  ["Не в змінних", "Працюючі поди зберігають старі змінні, доки їх не запустять заново."],
+]

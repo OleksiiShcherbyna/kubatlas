@@ -1,0 +1,196 @@
+id = "cks-old-locks"
+title = "Old locks"
+topics = ["cks/cluster-hardening/upgrade-kubernetes-to-avoid-vulnerabilities"]
+level = "medium"
+minutes = 7
+question = '''
+The security team has sent a list of holes and the versions in which they were closed: `/opt/course/{{dir}}/advisories.txt`. The versions of your nodes stand in `/opt/course/{{dir}}/nodes.txt`. The cluster stays on the branch `1.36`.
+
+1. Write into `target.txt` the **lowest** version `1.36.x` in which every hole is closed, for example `1.36.1`.
+2. Write into `behind.txt` the names of the nodes that run an older version than that, one per line.
+3. Finish `upgrade.sh` for the control plane node `cp-1`. The four commands are there, but in the wrong order and with the old version. First comes the new `kubeadm`, then the control plane, then the node is emptied, and last the kubelet.
+
+All files lie in `/opt/course/{{dir}}`. Nothing is to be upgraded really.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > advisories.txt <<'T'
+KA-101  kube-apiserver  fixed in 1.35.4, 1.36.2
+KA-117  kubelet         fixed in 1.35.7, 1.36.{{fix}}
+KA-123  kube-proxy      fixed in 1.34.9, 1.35.5, 1.36.3
+T
+cat > nodes.txt <<'T'
+cp-1      v1.36.2
+worker-1  v1.36.{{fix}}
+worker-2  v1.35.9
+worker-3  v1.36.11
+T
+cat > upgrade.sh <<'T'
+#!/bin/sh
+set -e
+apt-get install -y kubelet='1.36.2-*' kubectl='1.36.2-*' && systemctl restart kubelet
+kubectl drain cp-1 --ignore-daemonsets
+kubeadm upgrade apply v1.36.2 -y
+apt-get install -y kubeadm='1.36.2-*'
+T
+chmod -R 777 /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# The hole that was closed last decides.
+cd /opt/course/{{dir}}
+grep -o '1\.36\.[0-9]*' advisories.txt | sort -V | tail -1 | tee target.txt
+
+# Versions are numbers between dots: 1.36.11 is newer than 1.36.4. sort -V knows that.
+v=$(cat target.txt)
+while read name version; do
+  oldest=$(printf '%s\n%s\n' "${version#v}" "$v" | sort -V | head -1)
+  [ "$oldest" = "$v" ] || echo $name
+done < nodes.txt | tee behind.txt
+
+# New tool, control plane, empty node, kubelet.
+cat > upgrade.sh <<SH
+#!/bin/sh
+set -e
+apt-get install -y kubeadm='$v-*'
+kubeadm upgrade apply v$v -y
+kubectl drain cp-1 --ignore-daemonsets
+apt-get install -y kubelet='$v-*' kubectl='$v-*' && systemctl restart kubelet
+SH
+'''
+explanation = '''
+Most break-ins use holes that have long been closed. So the first question about an advisory is not how bad it is but **in which version it is fixed**, and there is an answer for every branch that is still looked after. Within a branch only the last number changes, and such an upgrade is small.
+
+`kubeadm` upgrades the control plane, but the kubelet is a program of the node and has to be upgraded there. The order is always the same: control plane first, workers after it, one by one. A kubelet may be older than the API server, never newer.
+
+**At the exam:** `kubeadm upgrade plan` shows where one can go. After the upgrade of a node do not forget `kubectl uncordon`.
+'''
+hints = [
+  "Look only at the numbers that begin with `1.36`. The highest of them closes all holes.",
+  "`sort -V` sorts versions. Compared as text, `1.36.11` would be older than `1.36.4`.",
+  "In `upgrade.sh` the version is written as `1.36.x-*` for `apt-get` and as `v1.36.x` for `kubeadm`.",
+]
+
+[params]
+dir = { choice = ["old-locks", "smithy", "key-shop"] }
+fix = { choice = ["4", "5", "6"] }
+
+[[check]]
+name = "The right version"
+points = 3
+why = "The lowest `1.36.x` that is named by no advisory as still open."
+kind = "script"
+run = '''
+tr -d " \n\tv" < /opt/course/{{dir}}/target.txt
+'''
+equals = "1.36.{{fix}}"
+
+[[check]]
+name = "Who is behind"
+points = 3
+why = "Compare numbers, not text: `1.36.11` is newer than `1.36.{{fix}}`."
+kind = "script"
+run = '''
+sort /opt/course/{{dir}}/behind.txt | xargs
+'''
+equals = "cp-1 worker-2"
+
+[[check]]
+name = "The order of the upgrade"
+points = 3
+why = "`kubeadm`, `kubeadm upgrade apply`, `kubectl drain`, `kubelet`, each once."
+kind = "script"
+run = '''
+grep -oE '(install.* kubeadm=)|(kubeadm upgrade apply)|(kubectl drain cp-1)|(install.* kubelet=)' /opt/course/{{dir}}/upgrade.sh | sed -E 's/.*kubeadm=/1/; s/.*apply/2/; s/.*drain.*/3/; s/.*kubelet=/4/' | xargs
+'''
+equals = "1 2 3 4"
+
+[[check]]
+name = "The new version in every command"
+points = 2
+why = "The old version must not be left anywhere."
+kind = "script"
+run = '''
+grep -oE '1\.36\.[0-9]+' /opt/course/{{dir}}/upgrade.sh | sort | uniq -c | xargs
+'''
+equals = "4 1.36.{{fix}}"
+
+[[doc]]
+label = "Upgrading kubeadm clusters"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/"
+
+[[doc]]
+label = "Version Skew Policy"
+url = "https://kubernetes.io/releases/version-skew-policy/"
+
+[translation.ru]
+title = "Старые замки"
+question = '''
+Служба безопасности прислала список дыр и версии, в которых их закрыли: `/opt/course/{{dir}}/advisories.txt`. Версии ваших узлов записаны в `/opt/course/{{dir}}/nodes.txt`. Кластер остаётся на ветке `1.36`.
+
+1. Запишите в `target.txt` **наименьшую** версию `1.36.x`, в которой закрыты все дыры, например `1.36.1`.
+2. Запишите в `behind.txt` имена узлов с более старой версией, по одному в строке.
+3. Допишите `upgrade.sh` для узла control plane `cp-1`. Четыре команды там есть, но порядок неверный, а версия старая. Сначала новый `kubeadm`, потом control plane, потом узел освобождают, и в конце kubelet.
+
+Все файлы лежат в `/opt/course/{{dir}}`. По-настоящему ничего обновлять не нужно.
+'''
+notes = [
+  "Решает та дыра, которую закрыли последней.",
+  "Версия состоит из чисел: 1.36.11 новее, чем 1.36.4. sort -V это знает.",
+  "Новый инструмент, control plane, пустой узел, kubelet.",
+]
+explanation = '''
+Чаще всего взламывают через дыры, которые давно закрыты. Поэтому первый вопрос к такому сообщению не «насколько это страшно», а **«в какой версии исправлено»**, и ответ есть для каждой ветки, которую ещё поддерживают. Внутри ветки меняется только последнее число, и такое обновление небольшое.
+
+`kubeadm` обновляет control plane, а kubelet это программа узла, и обновлять его нужно там. Порядок всегда один: сначала control plane, потом рабочие узлы по одному. Kubelet может быть старше API-сервера, но никогда не новее.
+
+**На экзамене:** `kubeadm upgrade plan` покажет, куда можно перейти. После обновления узла не забудьте `kubectl uncordon`.
+'''
+hints = [
+  "Смотрите только на числа, которые начинаются с `1.36`. Наибольшее из них закрывает все дыры.",
+  "`sort -V` сортирует версии. Если сравнивать как текст, `1.36.11` окажется старше `1.36.4`.",
+  "В `upgrade.sh` версия пишется как `1.36.x-*` для `apt-get` и как `v1.36.x` для `kubeadm`.",
+]
+checks = [
+  ["Верная версия", "Наименьшая `1.36.x`, в которой не осталось ни одной открытой дыры."],
+  ["Кто отстал", "Сравнивайте числа, а не текст: `1.36.11` новее, чем `1.36.{{fix}}`."],
+  ["Порядок обновления", "`kubeadm`, `kubeadm upgrade apply`, `kubectl drain`, `kubelet`, каждый по одному разу."],
+  ["Новая версия в каждой команде", "Старой версии не должно остаться нигде."],
+]
+
+[translation.uk]
+title = "Старі замки"
+question = '''
+Служба безпеки надіслала перелік дірок і версії, в яких їх закрили: `/opt/course/{{dir}}/advisories.txt`. Версії ваших вузлів записано в `/opt/course/{{dir}}/nodes.txt`. Кластер лишається на гілці `1.36`.
+
+1. Запишіть у `target.txt` **найменшу** версію `1.36.x`, у якій закрито всі дірки, наприклад `1.36.1`.
+2. Запишіть у `behind.txt` імена вузлів зі старішою версією, по одному в рядку.
+3. Допишіть `upgrade.sh` для вузла control plane `cp-1`. Чотири команди там є, але порядок хибний, а версія стара. Спершу новий `kubeadm`, потім control plane, далі вузол звільняють, і наприкінці kubelet.
+
+Усі файли лежать у `/opt/course/{{dir}}`. Насправді нічого оновлювати не треба.
+'''
+notes = [
+  "Вирішує та дірка, яку закрили останньою.",
+  "Версія складається з чисел: 1.36.11 новіша за 1.36.4. sort -V це знає.",
+  "Новий інструмент, control plane, порожній вузол, kubelet.",
+]
+explanation = '''
+Найчастіше зламують через дірки, які давно закрито. Тому перше запитання до такого повідомлення не «наскільки це страшно», а **«в якій версії виправлено»**, і відповідь є для кожної гілки, яку ще підтримують. У межах гілки змінюється лише останнє число, і таке оновлення невелике.
+
+`kubeadm` оновлює control plane, а kubelet це програма вузла, і оновлювати його треба там. Порядок завжди один: спершу control plane, потім робочі вузли по одному. Kubelet може бути старішим за API-сервер, але ніколи не новішим.
+
+**На іспиті:** `kubeadm upgrade plan` покаже, куди можна перейти. Після оновлення вузла не забудьте `kubectl uncordon`.
+'''
+hints = [
+  "Дивіться лише на числа, що починаються з `1.36`. Найбільше з них закриває всі дірки.",
+  "`sort -V` впорядковує версії. Якщо порівнювати як текст, `1.36.11` виявиться старішою за `1.36.4`.",
+  "В `upgrade.sh` версію пишуть як `1.36.x-*` для `apt-get` і як `v1.36.x` для `kubeadm`.",
+]
+checks = [
+  ["Правильна версія", "Найменша `1.36.x`, у якій не лишилося жодної відкритої дірки."],
+  ["Хто відстав", "Порівнюйте числа, а не текст: `1.36.11` новіша за `1.36.{{fix}}`."],
+  ["Порядок оновлення", "`kubeadm`, `kubeadm upgrade apply`, `kubectl drain`, `kubelet`, кожен по одному разу."],
+  ["Нова версія в кожній команді", "Старої версії не має лишитися ніде."],
+]

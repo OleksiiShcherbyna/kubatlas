@@ -1,0 +1,205 @@
+id = "cks-thin-walls"
+title = "Thin walls"
+topics = ["cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques", "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access"]
+level = "medium"
+minutes = 9
+question = '''
+Two tenants share one cluster: `{{one}}` and `{{two}}`. At the moment each can walk into the other's flat.
+
+1. In **both** namespaces create a NetworkPolicy `own-flat`: the pods accept connections only from pods of the same namespace.
+2. The caretaker has to get in everywhere. Extend both policies: pods from every namespace with the label `role=caretaker` may come in too. The namespace `{{care}}` is the caretaker's, but it does not have the label yet.
+3. Nobody is to use up the whole house. Give `{{two}}` a ResourceQuota `share`: at most 5 pods and requests of 1 CPU in all.
+'''
+setup = '''
+set -e
+for ns in {{one}} {{two}} {{care}}; do
+  kubectl create namespace $ns
+  kubectl -n $ns apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: flat, labels: {app: flat}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: main
+    image: busybox:1.37
+    command: [sh, -c, "echo at home > /tmp/index.html; exec httpd -f -p 8080 -h /tmp"]
+    resources: {requests: {cpu: 10m}}
+YAML
+  kubectl -n $ns expose pod flat --port=8080
+done
+for ns in {{one}} {{two}} {{care}}; do kubectl -n $ns wait --for=condition=Ready pod/flat --timeout=120s; done
+'''
+solution = '''
+# A policy knows namespaces only by their labels.
+kubectl label namespace {{care}} role=caretaker
+
+# Two entries under `from` mean "or": the own pods, or those of the caretaker.
+for ns in {{one}} {{two}}; do
+kubectl -n $ns apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: own-flat
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {}
+    - namespaceSelector:
+        matchLabels:
+          role: caretaker
+YAML
+done
+
+# The share of the house.
+kubectl -n {{two}} create quota share --hard=pods=5,requests.cpu=1
+
+# The caretaker gets in, the neighbour does not.
+sleep 3
+kubectl -n {{care}} exec flat -- wget -qO- -T 3 http://flat.{{one}}:8080/
+kubectl -n {{two}} exec flat -- wget -qO- -T 3 http://flat.{{one}}:8080/ || echo "the door stays shut"
+'''
+explanation = '''
+A namespace is a name, not a wall. Without a NetworkPolicy every pod may talk to every other one, whatever namespace they live in. A wall needs three things: rights (RBAC), network (NetworkPolicy) and a limit on what one may use up (ResourceQuota).
+
+`podSelector: {}` within `from` means: all pods **of this namespace**, not of the whole cluster. That is why this short line already is the wall. A `namespaceSelector` looks beyond it. Two entries with a dash each mean "or". If both selectors stand in one entry, both have to fit.
+
+**At the exam:** a namespace is found by its label. Every one has `kubernetes.io/metadata.name` by itself, all others must be put there. Whoever may label namespaces can thus open doors.
+'''
+hints = [
+  "`podSelector: {}` under `from` stands for all pods of the same namespace.",
+  "Caretaker and own pods are two entries of the list `from`, each with its own dash.",
+  "`kubectl create quota` has the option `--hard=pods=5,requests.cpu=1`.",
+]
+
+[params]
+one = { choice = ["flat-one", "left-wing"] }
+two = { choice = ["flat-two", "right-wing"] }
+care = { choice = ["basement", "porter-lodge"] }
+
+[[check]]
+name = "The neighbour stays outside"
+points = 3
+why = "Neither tenant may reach the other one."
+kind = "script"
+run = '''
+a=$(kubectl -n {{two}} exec flat -- wget -qO- -T 3 http://flat.{{one}}:8080/ 2>/dev/null || echo shut)
+b=$(kubectl -n {{one}} exec flat -- wget -qO- -T 3 http://flat.{{two}}:8080/ 2>/dev/null || echo shut)
+echo "$a $b"
+'''
+equals = "shut shut"
+
+[[check]]
+name = "At home everything works"
+points = 2
+why = "Within a namespace the pods still reach each other: `podSelector: {}`."
+kind = "script"
+run = '''
+for ns in {{one}} {{two}}; do kubectl -n $ns get networkpolicy own-flat -o json | jq -r '[.spec.ingress[]?.from[]? | select(.podSelector == {} and .namespaceSelector == null)] | length > 0'; done | xargs
+'''
+equals = "true true"
+
+[[check]]
+name = "The caretaker gets in"
+points = 3
+why = "The namespace `{{care}}` needs the label `role=caretaker`, and both policies have to let it in."
+kind = "script"
+run = '''
+a=$(kubectl -n {{care}} exec flat -- wget -qO- -T 3 http://flat.{{one}}:8080/ 2>/dev/null)
+b=$(kubectl -n {{care}} exec flat -- wget -qO- -T 3 http://flat.{{two}}:8080/ 2>/dev/null)
+l=$(kubectl get namespace {{care}} -o jsonpath='{.metadata.labels.role}')
+echo "$a, $b, $l"
+'''
+equals = "at home, at home, caretaker"
+
+[[check]]
+name = "A share of the house"
+points = 2
+why = "The ResourceQuota `share` in `{{two}}`: `pods` and `requests.cpu`."
+kind = "script"
+run = '''
+kubectl -n {{two}} get quota share -o jsonpath='{.spec.hard.pods} {.spec.hard.requests\.cpu}'
+'''
+equals = "5 1"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[[doc]]
+label = "Multi-tenancy"
+url = "https://kubernetes.io/docs/concepts/security/multi-tenancy/"
+
+[[doc]]
+label = "Resource Quotas"
+url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
+
+[translation.ru]
+title = "Тонкие стены"
+question = '''
+Два жильца делят один кластер: `{{one}}` и `{{two}}`. Сейчас каждый может зайти в квартиру к другому.
+
+1. В **обоих** пространствах имён создайте NetworkPolicy `own-flat`: поды принимают соединения только от подов своего пространства имён.
+2. Комендант должен попадать везде. Дополните обе политики: входить могут и поды из любого пространства имён с меткой `role=caretaker`. Коменданту принадлежит `{{care}}`, но метки на нём пока нет.
+3. Никто не должен занять весь дом. Дайте `{{two}}` ResourceQuota `share`: не больше 5 подов и в сумме 1 CPU в запросах.
+'''
+notes = [
+  "Политика узнаёт пространства имён только по меткам.",
+  "Два пункта в `from` означают «или»: свои поды или поды коменданта.",
+  "Доля в доме.",
+  "Комендант входит, сосед нет.",
+]
+explanation = '''
+Пространство имён это имя, а не стена. Без NetworkPolicy любой под может говорить с любым другим, где бы они ни жили. Стене нужны три вещи: права (RBAC), сеть (NetworkPolicy) и предел того, сколько можно занять (ResourceQuota).
+
+`podSelector: {}` внутри `from` означает: все поды **этого пространства имён**, а не всего кластера. Поэтому одна эта короткая строка уже и есть стена. `namespaceSelector` смотрит за её пределы. Два пункта, каждый со своим дефисом, означают «или». Если оба селектора стоят в одном пункте, должны совпасть оба.
+
+**На экзамене:** пространство имён находят по метке. `kubernetes.io/metadata.name` есть у каждого, остальные нужно поставить. Значит, кто может ставить метки на пространства имён, тот может и открывать двери.
+'''
+hints = [
+  "`podSelector: {}` в `from` означает все поды того же пространства имён.",
+  "Комендант и свои поды это два пункта списка `from`, каждый со своим дефисом.",
+  "У `kubectl create quota` есть параметр `--hard=pods=5,requests.cpu=1`.",
+]
+checks = [
+  ["Сосед остаётся снаружи", "Ни один жилец не должен попасть к другому."],
+  ["Дома всё работает", "Внутри пространства имён поды по-прежнему видят друг друга: `podSelector: {}`."],
+  ["Комендант входит", "Пространству имён `{{care}}` нужна метка `role=caretaker`, и обе политики должны его пускать."],
+  ["Доля в доме", "ResourceQuota `share` в `{{two}}`: `pods` и `requests.cpu`."],
+]
+
+[translation.uk]
+title = "Тонкі стіни"
+question = '''
+Двоє мешканців ділять один кластер: `{{one}}` і `{{two}}`. Зараз кожен може зайти до квартири іншого.
+
+1. В **обох** просторах імен створіть NetworkPolicy `own-flat`: поди приймають з’єднання лише від подів свого простору імен.
+2. Комендант має потрапляти всюди. Доповніть обидві політики: входити можуть і поди з будь-якого простору імен з міткою `role=caretaker`. Комендантові належить `{{care}}`, але мітки на ньому поки немає.
+3. Ніхто не має зайняти весь будинок. Дайте `{{two}}` ResourceQuota `share`: щонайбільше 5 подів і разом 1 CPU в запитах.
+'''
+notes = [
+  "Політика впізнає простори імен лише за мітками.",
+  "Два пункти в `from` означають «або»: свої поди або поди коменданта.",
+  "Частка в будинку.",
+  "Комендант входить, сусід ні.",
+]
+explanation = '''
+Простір імен це ім’я, а не стіна. Без NetworkPolicy будь-який под може говорити з будь-яким іншим, хоч би де вони жили. Стіні потрібні три речі: права (RBAC), мережа (NetworkPolicy) і межа того, скільки можна зайняти (ResourceQuota).
+
+`podSelector: {}` усередині `from` означає: усі поди **цього простору імен**, а не всього кластера. Тому один цей короткий рядок уже і є стіною. `namespaceSelector` дивиться за її межі. Два пункти, кожен зі своїм дефісом, означають «або». Якщо обидва селектори стоять в одному пункті, мають збігтися обидва.
+
+**На іспиті:** простір імен знаходять за міткою. `kubernetes.io/metadata.name` має кожен, решту треба поставити. Отже, хто може ставити мітки на простори імен, той може й відчиняти двері.
+'''
+hints = [
+  "`podSelector: {}` у `from` означає всі поди того самого простору імен.",
+  "Комендант і свої поди це два пункти списку `from`, кожен зі своїм дефісом.",
+  "`kubectl create quota` має параметр `--hard=pods=5,requests.cpu=1`.",
+]
+checks = [
+  ["Сусід лишається зовні", "Жоден мешканець не має потрапити до іншого."],
+  ["Удома все працює", "Усередині простору імен поди, як і раніше, бачать одне одного: `podSelector: {}`."],
+  ["Комендант входить", "Простору імен `{{care}}` потрібна мітка `role=caretaker`, і обидві політики мають його пускати."],
+  ["Частка в будинку", "ResourceQuota `share` у `{{two}}`: `pods` і `requests.cpu`."],
+]

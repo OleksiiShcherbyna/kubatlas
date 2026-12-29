@@ -1,0 +1,223 @@
+id = "cks-paint-still-wet"
+title = "Paint that never dries"
+topics = ["cks/monitoring-logging-and-runtime-security/ensure-immutability-of-containers-at-runtime"]
+level = "medium"
+minutes = 7
+question = '''
+In the namespace `{{ns}}` hang three pictures: the Deployments `{{a}}`, `{{b}}` and `{{c}}`. The rule of the gallery says: a container must not be able to change itself while it runs. Its root filesystem is read-only, and it is not privileged.
+
+1. Find out which of the three break the rule, and write their names into `/opt/course/{{ns}}/wet.txt`, one per line.
+2. Set those to `0` replicas. The one that keeps the rule goes on running and stays as it is.
+3. The container of `{{b}}` is to come back later. Prepare it: make its root filesystem read-only and let it write to `/tmp` through an `emptyDir`. It stays at `0` replicas.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{a}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{a}}}}
+  template:
+    metadata: {labels: {app: {{a}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        securityContext: {readOnlyRootFilesystem: true, privileged: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{b}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{b}}}}
+  template:
+    metadata: {labels: {app: {{b}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sh, -c, "date > /tmp/hung; sleep infinity"]
+        securityContext: {allowPrivilegeEscalation: false}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{c}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{c}}}}
+  template:
+    metadata: {labels: {app: {{c}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      volumes: [{name: tmp, emptyDir: {}}]
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sleep, infinity]
+        volumeMounts: [{name: tmp, mountPath: /tmp}]
+        securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false}
+YAML
+for d in {{a}} {{b}} {{c}}; do kubectl -n {{ns}} rollout status deployment $d --timeout=120s; done
+mkdir -p /opt/course/{{ns}}
+chmod -R 777 /opt/course/{{ns}}
+'''
+cleanup = "rm -rf /opt/course/{{ns}}"
+solution = '''
+# One line for each Deployment: read-only, privileged. An empty field is a no.
+kubectl -n {{ns}} get deployments -o custom-columns='NAME:.metadata.name,READONLY:.spec.template.spec.containers[*].securityContext.readOnlyRootFilesystem,PRIVILEGED:.spec.template.spec.containers[*].securityContext.privileged'
+
+# A privileged container can mount everything anew, so read-only does not help it.
+printf '%s\n' {{a}} {{b}} > /opt/course/{{ns}}/wet.txt
+kubectl -n {{ns}} scale deployment {{a}} {{b}} --replicas=0
+
+# What the program writes gets a place of its own.
+kubectl -n {{ns}} patch deployment {{b}} -p '{"spec": {"template": {"spec": {
+  "volumes": [{"name": "tmp", "emptyDir": {}}],
+  "containers": [{"name": "main",
+    "securityContext": {"readOnlyRootFilesystem": true},
+    "volumeMounts": [{"name": "tmp", "mountPath": "/tmp"}]}]
+}}}}'
+kubectl -n {{ns}} get deployments
+'''
+explanation = '''
+Whoever gets into a container first of all fetches their tools: a download, a changed program, a new entry in the crontab. In a container that cannot be written to there is no place for that. And if something has changed after all, one knows that it was not the program.
+
+`readOnlyRootFilesystem: true` alone is not enough. A **privileged** container is as good as root on the node: it mounts the filesystem for writing again and goes on. So both have to be right.
+
+Many programs write something, mostly to `/tmp` or `/var/run`. For that there is `emptyDir`: writable, but empty at every start, and nothing of the image lies in it.
+
+**At the exam:** go through `securityContext` at the container **and** at the pod. A missing field means "writable".
+'''
+hints = [
+  "`kubectl -n {{ns}} get deploy -o yaml | grep -E \"name:|readOnly|privileged\"` shows everything needed.",
+  "Two break the rule: with one the field is missing, the other one has a right that makes it useless.",
+  "`kubectl -n {{ns}} edit deployment {{b}}`: `readOnlyRootFilesystem` at the container, `volumes` at the pod, `volumeMounts` at the container.",
+]
+
+[params]
+ns = { choice = ["gallery", "studio", "exhibition"] }
+a = { choice = ["portrait", "landscape"] }
+b = { choice = ["still-life", "seascape"] }
+c = { choice = ["etching", "engraving"] }
+
+[[check]]
+name = "The wet ones are named"
+points = 3
+why = "One is privileged, with the other `readOnlyRootFilesystem` is missing."
+kind = "script"
+run = '''
+echo "$(grep -cxE "{{a}}|{{b}}" /opt/course/{{ns}}/wet.txt) $(grep -c . /opt/course/{{ns}}/wet.txt)"
+'''
+equals = "2 2"
+
+[[check]]
+name = "Taken off the wall"
+points = 2
+why = "`{{a}}` and `{{b}}` have `0` replicas."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment {{a}} {{b}} -o jsonpath='{.items[*].spec.replicas}'
+'''
+equals = "0 0"
+
+[[check]]
+name = "The dry one hangs as before"
+points = 2
+why = "`{{c}}` keeps the rule and has to go on running unchanged."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment {{c}} -o jsonpath='{.status.readyReplicas} {.metadata.generation}'
+'''
+equals = "1 1"
+
+[[check]]
+name = "Ready to come back"
+points = 3
+why = "In `{{b}}`: `readOnlyRootFilesystem: true` and an `emptyDir` at `/tmp`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment {{b}} -o json | jq -r '.spec.template.spec as $p | $p.containers[0] as $c | ($c.volumeMounts // [] | map(select(.mountPath == "/tmp"))[0].name) as $v | "\($c.securityContext.readOnlyRootFilesystem) \($p.volumes // [] | any(.name == $v and has("emptyDir")))"'
+'''
+equals = "true true"
+
+[[doc]]
+label = "Configure a Security Context for a Pod or Container"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[[doc]]
+label = "Volumes: emptyDir"
+url = "https://kubernetes.io/docs/concepts/storage/volumes/#emptydir"
+
+[translation.ru]
+title = "Краска, которая не сохнет"
+question = '''
+В пространстве имён `{{ns}}` висят три картины: Deployment `{{a}}`, `{{b}}` и `{{c}}`. Правило галереи такое: контейнер не должен менять сам себя, пока работает. Его корневая файловая система только для чтения, и он не привилегированный.
+
+1. Выясните, какие из трёх нарушают правило, и запишите их имена в `/opt/course/{{ns}}/wet.txt`, по одному в строке.
+2. Поставьте им `0` реплик. Тот, что соблюдает правило, работает дальше без изменений.
+3. Контейнер `{{b}}` позже вернётся. Подготовьте его: корневая файловая система только для чтения, а писать он может в `/tmp` через `emptyDir`. Реплик остаётся `0`.
+'''
+notes = [
+  "По строке на каждый Deployment: только чтение, привилегии. Пустое поле значит «нет».",
+  "Привилегированный контейнер может всё перемонтировать, поэтому «только чтение» его не удержит.",
+  "То, что программа пишет, получает своё место.",
+]
+explanation = '''
+Кто попал в контейнер, первым делом приносит инструменты: скачивает файл, подменяет программу, дописывает crontab. В контейнере, куда нельзя писать, для этого нет места. А если что-то всё же изменилось, ясно, что это сделала не программа.
+
+Одного `readOnlyRootFilesystem: true` мало. **Привилегированный** контейнер почти то же, что root на узле: он перемонтирует файловую систему на запись и продолжит. Поэтому верным должно быть и то и другое.
+
+Многие программы что-то пишут, чаще всего в `/tmp` или `/var/run`. Для этого есть `emptyDir`: писать можно, но при каждом запуске он пуст, и ничего из образа в нём нет.
+
+**На экзамене:** проверяйте `securityContext` и у контейнера, **и** у пода. Если поля нет, значит, «писать можно».
+'''
+hints = [
+  "`kubectl -n {{ns}} get deploy -o yaml | grep -E \"name:|readOnly|privileged\"` покажет всё нужное.",
+  "Правило нарушают двое: у одного поля нет, у другого есть право, с которым оно бесполезно.",
+  "`kubectl -n {{ns}} edit deployment {{b}}`: `readOnlyRootFilesystem` у контейнера, `volumes` у пода, `volumeMounts` у контейнера.",
+]
+checks = [
+  ["Мокрые названы", "Один привилегированный, у другого нет `readOnlyRootFilesystem`."],
+  ["Сняты со стены", "У `{{a}}` и `{{b}}` по `0` реплик."],
+  ["Сухая висит как висела", "`{{c}}` соблюдает правило и должен работать без изменений."],
+  ["Готов вернуться", "В `{{b}}`: `readOnlyRootFilesystem: true` и `emptyDir` в `/tmp`."],
+]
+
+[translation.uk]
+title = "Фарба, що не сохне"
+question = '''
+У просторі імен `{{ns}}` висять три картини: Deployment `{{a}}`, `{{b}}` і `{{c}}`. Правило галереї таке: контейнер не має змінювати сам себе, поки працює. Його коренева файлова система лише для читання, і він не привілейований.
+
+1. З’ясуйте, які з трьох порушують правило, і запишіть їхні імена в `/opt/course/{{ns}}/wet.txt`, по одному в рядку.
+2. Поставте їм `0` реплік. Той, що дотримується правила, працює далі без змін.
+3. Контейнер `{{b}}` згодом повернеться. Підготуйте його: коренева файлова система лише для читання, а писати він може в `/tmp` через `emptyDir`. Реплік лишається `0`.
+'''
+notes = [
+  "По рядку на кожен Deployment: лише читання, привілеї. Порожнє поле означає «ні».",
+  "Привілейований контейнер може все перемонтувати, тож «лише читання» його не втримає.",
+  "Те, що програма пише, отримує своє місце.",
+]
+explanation = '''
+Хто потрапив у контейнер, насамперед приносить інструменти: завантажує файл, підміняє програму, дописує crontab. У контейнері, куди не можна писати, для цього немає місця. А якщо щось усе ж змінилося, зрозуміло, що це зробила не програма.
+
+Самого `readOnlyRootFilesystem: true` замало. **Привілейований** контейнер майже те саме, що root на вузлі: він перемонтує файлову систему на запис і піде далі. Тому правильним має бути і те, і те.
+
+Багато програм щось пишуть, найчастіше в `/tmp` або `/var/run`. Для цього є `emptyDir`: писати можна, але за кожного запуску він порожній, і нічого з образу в ньому немає.
+
+**На іспиті:** перевіряйте `securityContext` і в контейнера, **і** в пода. Якщо поля немає, це означає «писати можна».
+'''
+hints = [
+  "`kubectl -n {{ns}} get deploy -o yaml | grep -E \"name:|readOnly|privileged\"` покаже все потрібне.",
+  "Правило порушують двоє: в одного поля немає, інший має право, з яким воно марне.",
+  "`kubectl -n {{ns}} edit deployment {{b}}`: `readOnlyRootFilesystem` у контейнера, `volumes` у пода, `volumeMounts` у контейнера.",
+]
+checks = [
+  ["Мокрі названо", "Один привілейований, в іншого немає `readOnlyRootFilesystem`."],
+  ["Знято зі стіни", "У `{{a}}` і `{{b}}` по `0` реплік."],
+  ["Суха висить як висіла", "`{{c}}` дотримується правила й має працювати без змін."],
+  ["Готовий повернутися", "У `{{b}}`: `readOnlyRootFilesystem: true` та `emptyDir` у `/tmp`."],
+]

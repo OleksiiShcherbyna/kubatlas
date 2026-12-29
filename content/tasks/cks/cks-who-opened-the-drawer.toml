@@ -1,0 +1,207 @@
+id = "cks-who-opened-the-drawer"
+title = "Who opened the drawer"
+topics = ["cks/monitoring-logging-and-runtime-security/use-kubernetes-audit-logs-to-monitor-access", "cks/monitoring-logging-and-runtime-security/investigate-and-identify-phases-of-attack-and-bad-actors-within-the-environment"]
+level = "medium"
+minutes = 8
+question = '''
+Somebody has read the Secret `{{secret}}` in the namespace `{{ns}}` who should not have. The API server wrote everything down: `/opt/course/{{ns}}/audit.log`, one event per line. An attempt that was refused does not count.
+
+1. Write into `who.txt` the full name of the user who really got the Secret.
+2. Write into `from.txt` the address they came from.
+3. Before that the same user made themselves a way in: they **created** something. Write its kind and name into `door.txt`, as `resource/name`, for example `roles/reader`.
+4. Shut the door in the cluster: delete that object from `{{ns}}`. The ServiceAccount itself stays for the inquiry.
+
+The files belong in `/opt/course/{{ns}}`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create secret generic {{secret}} --from-literal=code=1234
+kubectl -n {{ns}} create serviceaccount {{sa}}
+kubectl -n {{ns}} create serviceaccount backup
+kubectl -n {{ns}} create role see-all --verb=get,list --resource=secrets
+kubectl -n {{ns}} create rolebinding backup --role=see-all --serviceaccount={{ns}}:backup
+kubectl -n {{ns}} create rolebinding {{bind}} --role=see-all --serviceaccount={{ns}}:{{sa}}
+mkdir -p /opt/course/{{ns}}
+cd /opt/course/{{ns}}
+event() { # user verb resource name code address
+  printf '{"kind":"Event","stage":"ResponseComplete","verb":"%s","user":{"username":"%s"},"sourceIPs":["%s"],"objectRef":{"resource":"%s","namespace":"{{ns}}","name":"%s"},"responseStatus":{"code":%s}}\n' "$2" "$1" "$6" "$3" "$4" "$5"
+}
+me=system:serviceaccount:{{ns}}:{{sa}}
+{
+  event system:serviceaccount:{{ns}}:backup get secrets nightly 200 10.42.0.12
+  event jane get pods front 200 192.168.7.20
+  event $me list secrets "" 403 10.42.0.31
+  event mallory get secrets {{secret}} 403 203.0.113.9
+  event $me get secrets {{secret}} 403 10.42.0.31
+  event jane create configmaps notes 201 192.168.7.20
+  event $me create rolebindings {{bind}} 201 10.42.0.{{ip}}
+  event system:serviceaccount:{{ns}}:backup get secrets nightly 200 10.42.0.12
+  event $me get secrets {{secret}} 200 10.42.0.{{ip}}
+  event mallory get secrets {{secret}} 403 203.0.113.9
+  event jane get secrets notes-key 200 192.168.7.20
+} > audit.log
+chmod -R 777 /opt/course/{{ns}}
+'''
+cleanup = "rm -rf /opt/course/{{ns}}"
+solution = '''
+# Three things must be true of the line: this Secret, the verb get, and the answer 200.
+cd /opt/course/{{ns}}
+jq -c 'select(.objectRef.resource == "secrets" and .objectRef.name == "{{secret}}" and .verb == "get" and .responseStatus.code == 200)' audit.log | tee hit.json
+jq -r .user.username hit.json > who.txt
+jq -r '.sourceIPs[0]' hit.json > from.txt
+
+# What else has this user done? Creating counts, reading does not.
+jq -r --arg who "$(cat who.txt)" 'select(.user.username == $who and .verb == "create") | "\(.objectRef.resource)/\(.objectRef.name)"' audit.log | tee door.txt
+
+# Without the binding the account can do nothing again.
+kubectl -n {{ns}} delete rolebinding {{bind}}
+kubectl -n {{ns}} auth can-i get secrets --as=$(cat who.txt) || true
+'''
+explanation = '''
+An event of the audit log answers the questions of every inquiry: **who** (`user`), **what** (`verb` and `objectRef`), **from where** (`sourceIPs`) and **with what success** (`responseStatus.code`). The last one is easily forgotten. A `403` is a door handle that was tried, a `200` is a drawer that is open.
+
+Whoever breaks in works in steps: look around, get more rights, take what is there. Therefore the search does not end at the read Secret. Look for `create`, `update` and `patch` by the same user, above all for `rolebindings`, `clusterrolebindings` and `serviceaccounts`.
+
+And the Secret itself? It has been read, so it is burnt. In real life it is replaced by a new one right away.
+
+**At the exam:** `jq` is on the machine. With `grep` alone it goes too, if you look at one event as a whole first.
+'''
+hints = [
+  "Look at one line as a whole: `head -1 audit.log | jq .`",
+  "`jq 'select(.responseStatus.code == 200)' audit.log` leaves only what went through.",
+  "For the third point take the same user and `.verb == \"create\"`.",
+]
+
+[params]
+ns = { choice = ["registry-office", "reading-room", "archive"] }
+secret = { choice = ["safe-code", "vault-code", "seal"] }
+sa = { choice = ["cleaner", "gardener", "courier"] }
+bind = { choice = ["friendly-helper", "temp-access", "just-testing"] }
+ip = { choice = ["57", "66", "83"] }
+
+[[check]]
+name = "Who it was"
+points = 3
+why = "The refused attempts do not count: look for the code `200`."
+kind = "script"
+run = '''
+xargs < /opt/course/{{ns}}/who.txt
+'''
+equals = "system:serviceaccount:{{ns}}:{{sa}}"
+
+[[check]]
+name = "From where"
+points = 2
+why = "It stands in `sourceIPs` of the same event."
+kind = "script"
+run = '''
+xargs < /opt/course/{{ns}}/from.txt
+'''
+equals = "10.42.0.{{ip}}"
+
+[[check]]
+name = "The way in"
+points = 2
+why = "Which object did this user create?"
+kind = "script"
+run = '''
+xargs < /opt/course/{{ns}}/door.txt
+'''
+equals = "rolebindings/{{bind}}"
+
+[[check]]
+name = "The door is shut"
+points = 2
+why = "The binding is gone. The account `backup` still needs its own, and `{{sa}}` stays."
+kind = "script"
+run = '''
+a=$(kubectl -n {{ns}} auth can-i get secrets --as=system:serviceaccount:{{ns}}:{{sa}} 2>/dev/null)
+b=$(kubectl -n {{ns}} auth can-i get secrets --as=system:serviceaccount:{{ns}}:backup 2>/dev/null)
+echo "$a $b $(kubectl -n {{ns}} get serviceaccount {{sa}} -o name)"
+'''
+equals = "no yes serviceaccount/{{sa}}"
+
+[[doc]]
+label = "Auditing"
+url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/"
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[translation.ru]
+title = "Кто открывал ящик"
+question = '''
+Кто-то прочитал Secret `{{secret}}` в пространстве имён `{{ns}}`, хотя не должен был. API-сервер всё записал: `/opt/course/{{ns}}/audit.log`, по событию в строке. Отклонённая попытка не считается.
+
+1. Запишите в `who.txt` полное имя пользователя, который действительно получил Secret.
+2. Запишите в `from.txt` адрес, с которого он пришёл.
+3. До этого тот же пользователь сделал себе лазейку: он кое-что **создал**. Запишите вид и имя в `door.txt` как `resource/name`, например `roles/reader`.
+4. Закройте лазейку в кластере: удалите этот объект из `{{ns}}`. Сам ServiceAccount остаётся для расследования.
+
+Файлы должны лежать в `/opt/course/{{ns}}`.
+'''
+notes = [
+  "В строке должны совпасть три вещи: этот Secret, действие get и ответ 200.",
+  "Что ещё делал этот пользователь? Считается то, что он создал, а не то, что читал.",
+  "Без привязки учётная запись снова ничего не может.",
+]
+explanation = '''
+Событие журнала аудита отвечает на вопросы любого расследования: **кто** (`user`), **что** (`verb` и `objectRef`), **откуда** (`sourceIPs`) и **удалось ли** (`responseStatus.code`). О последнем легко забыть. `403` это дёрнутая ручка, `200` это открытый ящик.
+
+Взломщик действует по шагам: осмотреться, получить больше прав, забрать нужное. Поэтому поиск не кончается на прочитанном Secret. Ищите `create`, `update` и `patch` того же пользователя, прежде всего для `rolebindings`, `clusterrolebindings` и `serviceaccounts`.
+
+А сам Secret? Его прочитали, значит, он больше не секрет. В жизни его сразу заменяют новым.
+
+**На экзамене:** `jq` на машине есть. Справится и один `grep`, если сначала посмотреть на одно событие целиком.
+'''
+hints = [
+  "Посмотрите на одну строку целиком: `head -1 audit.log | jq .`",
+  "`jq 'select(.responseStatus.code == 200)' audit.log` оставит только то, что удалось.",
+  "Для третьего пункта возьмите того же пользователя и `.verb == \"create\"`.",
+]
+checks = [
+  ["Кто это был", "Отклонённые попытки не считаются: ищите код `200`."],
+  ["Откуда", "Это записано в `sourceIPs` того же события."],
+  ["Лазейка", "Какой объект создал этот пользователь?"],
+  ["Лазейка закрыта", "Привязки больше нет. Учётной записи `backup` нужна её собственная, а `{{sa}}` остаётся."],
+]
+
+[translation.uk]
+title = "Хто відчиняв шухляду"
+question = '''
+Хтось прочитав Secret `{{secret}}` у просторі імен `{{ns}}`, хоча не мав права. API-сервер усе записав: `/opt/course/{{ns}}/audit.log`, по події в рядку. Відхилена спроба не рахується.
+
+1. Запишіть у `who.txt` повне ім’я користувача, який справді отримав Secret.
+2. Запишіть у `from.txt` адресу, з якої він прийшов.
+3. Перед тим той самий користувач зробив собі лазівку: він дещо **створив**. Запишіть вид та ім’я в `door.txt` як `resource/name`, наприклад `roles/reader`.
+4. Закрийте лазівку в кластері: видаліть цей об’єкт із `{{ns}}`. Сам ServiceAccount лишається для розслідування.
+
+Файли мають лежати в `/opt/course/{{ns}}`.
+'''
+notes = [
+  "У рядку мають збігтися три речі: цей Secret, дія get і відповідь 200.",
+  "Що ще робив цей користувач? Рахується створене, а не прочитане.",
+  "Без прив’язки обліковий запис знову нічого не може.",
+]
+explanation = '''
+Подія журналу аудиту відповідає на запитання будь-якого розслідування: **хто** (`user`), **що** (`verb` і `objectRef`), **звідки** (`sourceIPs`) і **чи вдалося** (`responseStatus.code`). Про останнє легко забути. `403` це смикнута ручка, `200` це відчинена шухляда.
+
+Зламник діє кроками: роззирнутися, здобути більше прав, забрати потрібне. Тому пошук не закінчується на прочитаному Secret. Шукайте `create`, `update` і `patch` того самого користувача, насамперед для `rolebindings`, `clusterrolebindings` і `serviceaccounts`.
+
+А сам Secret? Його прочитали, отже, він більше не секрет. У житті його одразу замінюють новим.
+
+**На іспиті:** `jq` на машині є. Впорається й один `grep`, якщо спершу подивитися на одну подію цілком.
+'''
+hints = [
+  "Подивіться на один рядок цілком: `head -1 audit.log | jq .`",
+  "`jq 'select(.responseStatus.code == 200)' audit.log` лишить тільки те, що вдалося.",
+  "Для третього пункту візьміть того самого користувача і `.verb == \"create\"`.",
+]
+checks = [
+  ["Хто це був", "Відхилені спроби не рахуються: шукайте код `200`."],
+  ["Звідки", "Це записано в `sourceIPs` тієї самої події."],
+  ["Лазівка", "Який об’єкт створив цей користувач?"],
+  ["Лазівку закрито", "Прив’язки більше немає. Обліковому запису `backup` потрібна його власна, а `{{sa}}` лишається."],
+]

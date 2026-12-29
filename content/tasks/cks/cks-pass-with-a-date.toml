@@ -1,0 +1,171 @@
+id = "cks-pass-with-a-date"
+title = "A pass with a date on it"
+topics = ["cks/cluster-hardening/exercise-caution-in-using-service-accounts-e-g-disable-defaults-minimize-permissions-on-newly-created-ones"]
+level = "medium"
+minutes = 8
+question = '''
+The Deployment `{{app}}` in `{{ns}}` shows its token to another service called `{{aud}}`. So far it uses the ordinary token, with which one could also talk to the API server.
+
+1. The ordinary token must no longer get into the pods of `{{app}}`.
+2. Give the pods a token of their own through a `projected` volume: for the audience `{{aud}}`, valid for `{{ttl}}` seconds, as the file `/var/run/pass/token`.
+3. The Deployment runs under the ServiceAccount `{{sa}}`, which already exists.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount {{sa}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sh -c 'trap exit TERM; sleep infinity & wait'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+# The ordinary token is turned off, and one with an audience and an end takes its place.
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec": {"template": {"spec": {
+  "serviceAccountName": "{{sa}}",
+  "automountServiceAccountToken": false,
+  "volumes": [{"name": "pass", "projected": {"sources": [{"serviceAccountToken":
+    {"path": "token", "audience": "{{aud}}", "expirationSeconds": {{ttl}}}}]}}],
+  "containers": [{"name": "busybox", "volumeMounts":
+    [{"name": "pass", "mountPath": "/var/run/pass", "readOnly": true}]}]
+}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+
+# The middle part of a token can be read by anyone: there stands for whom it is and until when.
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /var/run/pass/token | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
+'''
+explanation = '''
+A token is a pass, and three things should stand on it: **who** it belongs to, **for whom** it is meant and **until when** it is valid. The ordinary one in every pod is meant for the API server. Whoever shows it to a third party hands them a key to the cluster.
+
+With `audience` the token is worthless anywhere else: the API server refuses it, because it is not named in it. With `expirationSeconds` a stolen token soon ends by itself. The kubelet puts a new one into the file in good time, so the program has to read the file again now and then. Less than 600 seconds is not allowed.
+
+`automountServiceAccountToken: false` only turns the ordinary token off. A volume you write yourself is not touched by it.
+
+**At the exam:** `kubectl create token {{sa}} --audience={{aud}} --duration=1h` makes such a token by hand.
+'''
+hints = [
+  "`automountServiceAccountToken: false` belongs under `spec.template.spec`.",
+  "A volume of the kind `projected` has a list `sources`, and one kind of source is `serviceAccountToken`.",
+  "`kubectl explain pod.spec.volumes.projected.sources.serviceAccountToken`: it has the fields `path`, `audience` and `expirationSeconds`.",
+]
+
+[params]
+ns = { choice = ["ferry", "harbour-gate", "customs-yard"] }
+app = { choice = ["ticket-office", "turnstile", "boatman"] }
+sa = { choice = ["collector", "inspector", "conductor"] }
+aud = { choice = ["vault", "payments", "tide-table"] }
+ttl = { choice = ["1200", "1800", "3600"] }
+
+[[check]]
+name = "No ordinary token"
+points = 3
+why = "There must be nothing left under `/var/run/secrets/kubernetes.io/serviceaccount`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'test -e /var/run/secrets/kubernetes.io/serviceaccount/token && echo there || echo gone'
+'''
+equals = "gone"
+
+[[check]]
+name = "Meant for {{aud}} only"
+points = 3
+why = "The field `audience` of the source `serviceAccountToken`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /var/run/pass/token | cut -d. -f2 | tr '_-' '/+' | awk '{while (length($0) % 4) $0 = $0 "="; print}' | base64 -d | jq -r '.aud | join(",")'
+'''
+equals = "{{aud}}"
+
+[[check]]
+name = "Valid for {{ttl}} seconds"
+points = 2
+why = "The field `expirationSeconds`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /var/run/pass/token | cut -d. -f2 | tr '_-' '/+' | awk '{while (length($0) % 4) $0 = $0 "="; print}' | base64 -d | jq -r '.exp - .iat'
+'''
+equals = "{{ttl}}"
+
+[[check]]
+name = "Under the right account"
+points = 1
+why = "`serviceAccountName: {{sa}}` in the pod."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /var/run/pass/token | cut -d. -f2 | tr '_-' '/+' | awk '{while (length($0) % 4) $0 = $0 "="; print}' | base64 -d | jq -r .sub
+'''
+equals = "system:serviceaccount:{{ns}}:{{sa}}"
+
+[[doc]]
+label = "Configure Service Accounts for Pods"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/"
+
+[[doc]]
+label = "Projected Volumes"
+url = "https://kubernetes.io/docs/concepts/storage/projected-volumes/"
+
+[translation.ru]
+title = "Пропуск со сроком"
+question = '''
+Deployment `{{app}}` в `{{ns}}` показывает свой токен другому сервису, его зовут `{{aud}}`. Пока это обычный токен, а с ним можно говорить и с API-сервером.
+
+1. Обычный токен больше не должен попадать в поды `{{app}}`.
+2. Дайте подам отдельный токен через том `projected`: для получателя (audience) `{{aud}}`, на `{{ttl}}` секунд, файлом `/var/run/pass/token`.
+3. Deployment работает от ServiceAccount `{{sa}}`, он уже есть.
+'''
+notes = [
+  "Обычный токен выключен, его место занимает токен с получателем и сроком.",
+  "Среднюю часть токена прочитает любой: там записано, для кого он и до какого времени.",
+]
+explanation = '''
+Токен это пропуск, и на нём должно стоять три вещи: **чей** он, **для кого** и **до какого времени**. Обычный токен в каждом поде предназначен для API-сервера. Кто показывает его постороннему, тот отдаёт ключ от кластера.
+
+С `audience` токен больше нигде не годится: API-сервер его отвергнет, потому что назван там не он. С `expirationSeconds` украденный токен скоро кончится сам. Kubelet заранее кладёт в файл новый, поэтому программа должна время от времени перечитывать файл. Меньше 600 секунд задать нельзя.
+
+`automountServiceAccountToken: false` выключает только обычный токен. Том, который вы описали сами, это не затрагивает.
+
+**На экзамене:** `kubectl create token {{sa}} --audience={{aud}} --duration=1h` создаёт такой токен вручную.
+'''
+hints = [
+  "`automountServiceAccountToken: false` стоит прямо в `spec.template.spec`.",
+  "У тома вида `projected` есть список `sources`, и один из видов источника это `serviceAccountToken`.",
+  "`kubectl explain pod.spec.volumes.projected.sources.serviceAccountToken`: там поля `path`, `audience` и `expirationSeconds`.",
+]
+checks = [
+  ["Обычного токена нет", "В `/var/run/secrets/kubernetes.io/serviceaccount` не должно остаться ничего."],
+  ["Только для {{aud}}", "Поле `audience` источника `serviceAccountToken`."],
+  ["Действует {{ttl}} секунд", "Поле `expirationSeconds`."],
+  ["От нужной учётной записи", "`serviceAccountName: {{sa}}` в поде."],
+]
+
+[translation.uk]
+title = "Перепустка з терміном"
+question = '''
+Deployment `{{app}}` у `{{ns}}` показує свій токен іншому сервісу, його звати `{{aud}}`. Поки що це звичайний токен, а з ним можна говорити й з API-сервером.
+
+1. Звичайний токен більше не має потрапляти в поди `{{app}}`.
+2. Дайте подам окремий токен через том `projected`: для отримувача (audience) `{{aud}}`, на `{{ttl}}` секунд, файлом `/var/run/pass/token`.
+3. Deployment працює від ServiceAccount `{{sa}}`, він уже є.
+'''
+notes = [
+  "Звичайний токен вимкнено, його місце займає токен з отримувачем і терміном.",
+  "Середню частину токена прочитає будь-хто: там записано, для кого він і до якого часу.",
+]
+explanation = '''
+Токен це перепустка, і на ній мають стояти три речі: **чия** вона, **для кого** і **до якого часу**. Звичайний токен у кожному поді призначений для API-сервера. Хто показує його сторонньому, той віддає ключ від кластера.
+
+З `audience` токен більше ніде не придатний: API-сервер його відхилить, бо названо там не його. З `expirationSeconds` вкрадений токен невдовзі скінчиться сам. Kubelet завчасно кладе у файл новий, тож програма має час від часу перечитувати файл. Менше ніж 600 секунд задати не можна.
+
+`automountServiceAccountToken: false` вимикає лише звичайний токен. Тому, який ви описали самі, це не стосується.
+
+**На іспиті:** `kubectl create token {{sa}} --audience={{aud}} --duration=1h` створює такий токен вручну.
+'''
+hints = [
+  "`automountServiceAccountToken: false` стоїть просто в `spec.template.spec`.",
+  "Том виду `projected` має список `sources`, і один із видів джерела це `serviceAccountToken`.",
+  "`kubectl explain pod.spec.volumes.projected.sources.serviceAccountToken`: там поля `path`, `audience` і `expirationSeconds`.",
+]
+checks = [
+  ["Звичайного токена немає", "У `/var/run/secrets/kubernetes.io/serviceaccount` не має лишитися нічого."],
+  ["Лише для {{aud}}", "Поле `audience` джерела `serviceAccountToken`."],
+  ["Діє {{ttl}} секунд", "Поле `expirationSeconds`."],
+  ["Від потрібного облікового запису", "`serviceAccountName: {{sa}}` у поді."],
+]

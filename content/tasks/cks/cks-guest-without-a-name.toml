@@ -1,0 +1,190 @@
+id = "cks-guest-without-a-name"
+title = "A guest without a name"
+topics = ["cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure"]
+level = "medium"
+minutes = 7
+question = '''
+Someone wanted a dashboard to work quickly and gave rights to people who have not even said their name. In the namespace `{{ns}}` a guest without an account may do more than they should, and there is a hole for the whole cluster too.
+
+1. Find the ClusterRoleBinding that gives something to `system:anonymous` or `system:unauthenticated` and was not made by Kubernetes itself. Write its name into `/opt/course/{{ns}}/hole.txt` and delete it.
+2. In `{{ns}}` the RoleBinding `{{bind}}` is right for the group `{{team}}`, but a second subject has crept in. Take only the stranger out; the group keeps its rights.
+3. The dashboard gets a name: create the ServiceAccount `dashboard` in `{{ns}}` and bind the existing Role `{{role}}` to it, with a new RoleBinding `dashboard`.
+
+`system:public-info-viewer` comes from Kubernetes and stays.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create role {{role}} --verb=get,list --resource=pods,services
+kubectl -n {{ns}} create rolebinding {{bind}} --role={{role}} --group={{team}} --group=system:unauthenticated
+kubectl create clusterrole {{hole}} --verb=get,list --resource=nodes,namespaces
+kubectl create clusterrolebinding {{hole}} --clusterrole={{hole}} --user=system:anonymous
+mkdir -p /opt/course/{{ns}}
+chmod -R 777 /opt/course/{{ns}}
+'''
+cleanup = "kubectl delete clusterrolebinding,clusterrole {{hole}} --ignore-not-found; rm -rf /opt/course/{{ns}}"
+solution = '''
+# Everything that has these two names among its subjects.
+kubectl get clusterrolebindings -o json | jq -r '.items[] | select(any(.subjects[]?; .name == "system:anonymous" or .name == "system:unauthenticated")) | .metadata.name'
+
+echo {{hole}} > /opt/course/{{ns}}/hole.txt
+kubectl delete clusterrolebinding {{hole}}
+
+# The list of subjects is written anew, with the group alone.
+kubectl -n {{ns}} patch rolebinding {{bind}} --type=json -p '[{"op": "replace", "path": "/subjects",
+  "value": [{"kind": "Group", "name": "{{team}}", "apiGroup": "rbac.authorization.k8s.io"}]}]'
+
+# Whoever has a name can get rights of their own.
+kubectl -n {{ns}} create serviceaccount dashboard
+kubectl -n {{ns}} create rolebinding dashboard --role={{role}} --serviceaccount={{ns}}:dashboard
+
+# Ask as the guest and as the dashboard.
+kubectl -n {{ns}} auth can-i list pods --as=system:anonymous --as-group=system:unauthenticated || true
+kubectl -n {{ns}} auth can-i list pods --as=system:serviceaccount:{{ns}}:dashboard
+'''
+explanation = '''
+A request without a certificate and without a token is not simply turned away. If the API server has `--anonymous-auth=true`, it gets the name `system:anonymous` and the group `system:unauthenticated`, and then RBAC decides like for everybody else. A binding for these two is thus a binding for the whole world that reaches the port.
+
+Kubernetes itself needs very little of that: `system:public-info-viewer` shows the version and whether the server is healthy. Everything else was added by someone, and mostly "only for a moment".
+
+The other half of the lock is the switch itself. `--anonymous-auth=false` turns it off altogether, but then health checks without a certificate fail as well. Since 1.34 the anonymous access can be limited to single paths in the `AuthenticationConfiguration`.
+
+**At the exam:** `kubectl auth can-i --list --as=system:anonymous --as-group=system:unauthenticated` shows everything a stranger may do.
+'''
+hints = [
+  "`kubectl get clusterrolebindings -o wide` shows users and groups in columns of their own.",
+  "`kubectl -n {{ns}} edit rolebinding {{bind}}`: under `subjects` stand two entries, and one of them has to go.",
+  "`kubectl create rolebinding dashboard --role={{role}} --serviceaccount={{ns}}:dashboard`",
+]
+
+[params]
+ns = { choice = ["front-hall", "lobby", "foyer"] }
+role = { choice = ["look-around", "see-board"] }
+bind = { choice = ["house-staff", "day-shift"] }
+team = { choice = ["stewards", "ushers"] }
+hole = { choice = ["dashboard-quick-fix", "temporary-view", "demo-access"] }
+
+[[check]]
+name = "The hole in the cluster is closed"
+points = 3
+why = "Its name belongs in `hole.txt`, and the ClusterRoleBinding must be gone."
+kind = "script"
+run = '''
+kubectl get clusterrolebinding {{hole}} >/dev/null 2>&1 && gone=open || gone=closed
+echo "$(xargs < /opt/course/{{ns}}/hole.txt) $gone"
+'''
+equals = "{{hole}} closed"
+
+[[check]]
+name = "A stranger may do nothing here"
+points = 3
+why = "`system:unauthenticated` is no longer among the subjects, and `system:anonymous` neither."
+kind = "script"
+run = '''
+kubectl -n {{ns}} auth can-i list pods --as=system:anonymous --as-group=system:unauthenticated 2>/dev/null
+'''
+equals = "no"
+
+[[check]]
+name = "The team keeps its rights"
+points = 2
+why = "The group `{{team}}` stays in the RoleBinding `{{bind}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} auth can-i list pods --as=somebody --as-group={{team}} 2>/dev/null
+'''
+equals = "yes"
+
+[[check]]
+name = "The dashboard has a name"
+points = 2
+why = "ServiceAccount `dashboard`, bound to the Role `{{role}}`."
+kind = "script"
+run = '''
+echo "$(kubectl -n {{ns}} auth can-i list services --as=system:serviceaccount:{{ns}}:dashboard 2>/dev/null) $(kubectl -n {{ns}} auth can-i delete pods --as=system:serviceaccount:{{ns}}:dashboard 2>/dev/null)"
+'''
+equals = "yes no"
+
+[[doc]]
+label = "Authenticating: anonymous requests"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests"
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[translation.ru]
+title = "Гость без имени"
+question = '''
+Кто-то хотел, чтобы панель заработала побыстрее, и дал права тем, кто даже не назвал себя. В пространстве имён `{{ns}}` гость без учётной записи может больше, чем следует, и есть дыра на весь кластер.
+
+1. Найдите ClusterRoleBinding, который даёт что-то `system:anonymous` или `system:unauthenticated` и создан не самим Kubernetes. Запишите его имя в `/opt/course/{{ns}}/hole.txt` и удалите его.
+2. В `{{ns}}` RoleBinding `{{bind}}` верен для группы `{{team}}`, но туда пробрался второй субъект. Уберите только чужого, группа сохраняет права.
+3. Панель получает имя: создайте в `{{ns}}` ServiceAccount `dashboard` и дайте ему имеющуюся Role `{{role}}` новым RoleBinding `dashboard`.
+
+`system:public-info-viewer` пришёл вместе с Kubernetes и остаётся.
+'''
+notes = [
+  "Всё, где среди субъектов есть эти два имени.",
+  "Список субъектов записывают заново, в нём только группа.",
+  "У кого есть имя, тот может получить собственные права.",
+  "Спросите от имени гостя и от имени панели.",
+]
+explanation = '''
+Запрос без сертификата и без токена не отвергают сразу. Если у API-сервера стоит `--anonymous-auth=true`, он получает имя `system:anonymous` и группу `system:unauthenticated`, а дальше решает RBAC, как для всех. Поэтому привязка для этих двоих это привязка для всего мира, который дотянется до порта.
+
+Самому Kubernetes нужно совсем немного: `system:public-info-viewer` показывает версию и здоровье сервера. Всё остальное кто-то добавил, и чаще всего «на минутку».
+
+Вторая половина замка это сам переключатель. `--anonymous-auth=false` отключает такой доступ целиком, но тогда не сработают и проверки здоровья без сертификата. С версии 1.34 анонимный доступ можно ограничить отдельными путями в `AuthenticationConfiguration`.
+
+**На экзамене:** `kubectl auth can-i --list --as=system:anonymous --as-group=system:unauthenticated` покажет всё, что может чужой.
+'''
+hints = [
+  "`kubectl get clusterrolebindings -o wide` показывает пользователей и группы отдельными столбцами.",
+  "`kubectl -n {{ns}} edit rolebinding {{bind}}`: в `subjects` две записи, одну нужно убрать.",
+  "`kubectl create rolebinding dashboard --role={{role}} --serviceaccount={{ns}}:dashboard`",
+]
+checks = [
+  ["Дыра в кластере закрыта", "Имя должно быть в `hole.txt`, а самого ClusterRoleBinding быть не должно."],
+  ["Чужой здесь ничего не может", "Среди субъектов больше нет ни `system:unauthenticated`, ни `system:anonymous`."],
+  ["Команда сохранила права", "Группа `{{team}}` остаётся в RoleBinding `{{bind}}`."],
+  ["У панели есть имя", "ServiceAccount `dashboard` с Role `{{role}}`."],
+]
+
+[translation.uk]
+title = "Гість без імені"
+question = '''
+Хтось хотів, щоб панель запрацювала швидше, і дав права тим, хто навіть не назвався. У просторі імен `{{ns}}` гість без облікового запису може більше, ніж слід, і є дірка на весь кластер.
+
+1. Знайдіть ClusterRoleBinding, який дає щось `system:anonymous` або `system:unauthenticated` і створений не самим Kubernetes. Запишіть його ім’я в `/opt/course/{{ns}}/hole.txt` і видаліть його.
+2. У `{{ns}}` RoleBinding `{{bind}}` правильний для групи `{{team}}`, але туди пробрався другий суб’єкт. Приберіть лише чужого, група зберігає права.
+3. Панель отримує ім’я: створіть у `{{ns}}` ServiceAccount `dashboard` і дайте йому наявну Role `{{role}}` новим RoleBinding `dashboard`.
+
+`system:public-info-viewer` прийшов разом із Kubernetes і лишається.
+'''
+notes = [
+  "Усе, де серед суб’єктів є ці два імені.",
+  "Список суб’єктів записують заново, у ньому лише група.",
+  "Хто має ім’я, той може отримати власні права.",
+  "Спитайте від імені гостя і від імені панелі.",
+]
+explanation = '''
+Запит без сертифіката й без токена не відхиляють одразу. Якщо API-сервер має `--anonymous-auth=true`, він отримує ім’я `system:anonymous` і групу `system:unauthenticated`, а далі вирішує RBAC, як для всіх. Тому прив’язка для цих двох це прив’язка для всього світу, що дістанеться до порту.
+
+Самому Kubernetes потрібно зовсім небагато: `system:public-info-viewer` показує версію і здоров’я сервера. Усе інше хтось додав, і найчастіше «на хвилинку».
+
+Друга половина замка це сам перемикач. `--anonymous-auth=false` вимикає такий доступ цілком, але тоді не спрацюють і перевірки здоров’я без сертифіката. Від версії 1.34 анонімний доступ можна обмежити окремими шляхами в `AuthenticationConfiguration`.
+
+**На іспиті:** `kubectl auth can-i --list --as=system:anonymous --as-group=system:unauthenticated` покаже все, що може чужий.
+'''
+hints = [
+  "`kubectl get clusterrolebindings -o wide` показує користувачів і групи окремими стовпцями.",
+  "`kubectl -n {{ns}} edit rolebinding {{bind}}`: у `subjects` два записи, один треба прибрати.",
+  "`kubectl create rolebinding dashboard --role={{role}} --serviceaccount={{ns}}:dashboard`",
+]
+checks = [
+  ["Дірку в кластері закрито", "Ім’я має бути в `hole.txt`, а самого ClusterRoleBinding бути не має."],
+  ["Чужий тут нічого не може", "Серед суб’єктів більше немає ні `system:unauthenticated`, ні `system:anonymous`."],
+  ["Команда зберегла права", "Група `{{team}}` лишається в RoleBinding `{{bind}}`."],
+  ["Панель має ім’я", "ServiceAccount `dashboard` з Role `{{role}}`."],
+]

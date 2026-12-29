@@ -1,0 +1,264 @@
+id = "cks-suitcase-too-heavy"
+title = "A suitcase much too heavy"
+topics = ["cks/supply-chain-security/minimize-base-image-footprint", "cks/supply-chain-security/perform-static-analysis-of-user-workloads-and-container-images"]
+level = "medium"
+minutes = 9
+question = '''
+The image of `{{app}}` drags a whole workshop along, and somebody even packed a password. In `/opt/course/{{dir}}` lie the `Dockerfile`, the manifest `deploy.yaml` and what the inspection said about them: `report.txt`.
+
+1. Repair the `Dockerfile`. The program is built in the first stage, which stays as it is. The second stage begins `FROM {{base}}`, gets **only** the finished file `/out/{{app}}` from the stage `build`, and runs as the user `65532`.
+2. The password must not appear in the `Dockerfile` any more, neither as `ENV` nor as `ARG`.
+3. Repair `deploy.yaml` until nothing of the report holds any more: a fixed version `{{app}}:1.4.2` instead of `latest`, no root, no way to more rights, a limit for memory of `64Mi`.
+4. Apply `deploy.yaml` with `--dry-run=server` and write what the cluster answers into `answer.txt`. The image does not exist yet, so do not start anything.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > Dockerfile <<'T'
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /out/{{app}} .
+
+FROM ubuntu:latest
+RUN apt-get update && apt-get install -y curl vim gcc
+ENV DB_PASSWORD=summer
+COPY --from=build /src /src
+COPY --from=build /out/{{app}} /{{app}}
+ENTRYPOINT ["/{{app}}"]
+T
+cat > deploy.yaml <<'T'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: {{app}}
+  template:
+    metadata:
+      labels:
+        app: {{app}}
+    spec:
+      containers:
+      - name: {{app}}
+        image: {{app}}:latest
+        securityContext:
+          runAsUser: 0
+T
+cat > report.txt <<'T'
+Dockerfile  base image has 214 packages, the program needs none of them
+Dockerfile  compiler, editor and source code in the final image
+Dockerfile  secret in ENV: DB_PASSWORD
+Dockerfile  no USER, so the program runs as root
+deploy.yaml image uses the tag latest
+deploy.yaml container runs as root (runAsNonRoot is not true)
+deploy.yaml allowPrivilegeEscalation is not false
+deploy.yaml no memory limit
+T
+chmod -R 777 /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+# Only what is copied over comes along. Everything else stays behind in the first stage.
+cd /opt/course/{{dir}}
+cat > Dockerfile <<'F'
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /out/{{app}} .
+
+FROM {{base}}
+COPY --from=build /out/{{app}} /{{app}}
+USER 65532
+ENTRYPOINT ["/{{app}}"]
+F
+
+# The report, line by line.
+cat > deploy.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: {{app}}
+  template:
+    metadata:
+      labels:
+        app: {{app}}
+    spec:
+      containers:
+      - name: {{app}}
+        image: {{app}}:1.4.2
+        securityContext:
+          runAsUser: 65532
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+        resources:
+          limits:
+            memory: 64Mi
+YAML
+
+# The server checks everything as if it were meant, and keeps nothing.
+kubectl apply -f deploy.yaml --dry-run=server | tee answer.txt
+'''
+explanation = '''
+What is not in the image cannot be attacked, need not be updated and does not turn up in any scan. A shell and `curl` are the first tools an intruder looks for. A program that is linked statically needs neither: `scratch` is empty, and `distroless/static` adds only certificates and time zones.
+
+A password in the `Dockerfile` stays readable for ever, even if a later line removes it: `docker history` shows every layer. It comes in when the program starts, from a Secret.
+
+The user is given as a **number**. With `runAsNonRoot` the kubelet has to know before the start whether it is root, and it cannot look up a name in an image that has no `/etc/passwd`.
+
+**At the exam:** often only one or two lines are wrong. Read the task: it says how many, and more must not be changed.
+'''
+hints = [
+  "After the second `FROM` three lines are enough: `COPY`, `USER` and `ENTRYPOINT`.",
+  "`COPY --from=build /src /src` brings the source code along, and it is not needed.",
+  "`runAsNonRoot` and `allowPrivilegeEscalation` stand under `securityContext`, the memory under `resources.limits`.",
+]
+
+[params]
+dir = { choice = ["suitcase", "luggage", "trunk"] }
+app = { choice = ["compass", "sextant", "barometer"] }
+base = { choice = ["scratch", "gcr.io/distroless/static:nonroot"] }
+
+[[check]]
+name = "An empty suitcase"
+points = 3
+why = "The last stage begins with `FROM {{base}}`, copies one file and installs nothing."
+kind = "script"
+run = '''
+f=/opt/course/{{dir}}/Dockerfile
+last=$(awk '/^FROM/ {out = ""} {out = out $0 "\n"} END {printf "%s", out}' $f)
+echo "$(echo "$last" | awk '/^FROM/ {print $2}') $(echo "$last" | grep -cE '^(COPY|ADD)') $(echo "$last" | grep -c '^RUN') $(grep -c '^FROM' $f)"
+'''
+equals = "{{base}} 1 0 2"
+
+[[check]]
+name = "The program is still in it"
+points = 1
+why = "`COPY --from=build /out/{{app}} …` in the second stage."
+kind = "script"
+run = '''
+grep -cE '^COPY +--from=build +/out/{{app}} ' /opt/course/{{dir}}/Dockerfile
+'''
+equals = "1"
+
+[[check]]
+name = "No password, no root"
+points = 3
+why = "No `DB_PASSWORD` anywhere, and `USER 65532`, perhaps with a group."
+kind = "script"
+run = '''
+f=/opt/course/{{dir}}/Dockerfile
+echo "$(grep -ciE 'password|summer' $f) $(grep -E '^USER' $f | tail -1 | grep -oE '[0-9]+' | head -1)"
+'''
+equals = "0 65532"
+
+[[check]]
+name = "The report is dealt with"
+points = 3
+why = "Image, `runAsNonRoot`, `allowPrivilegeEscalation` and the limit for memory."
+kind = "script"
+run = '''
+kubectl create --dry-run=client -o json -f /opt/course/{{dir}}/deploy.yaml | jq -r '.spec.template.spec as $p | $p.containers[0] as $c | "\($c.image) \($c.securityContext.runAsNonRoot // $p.securityContext.runAsNonRoot) \(($c.securityContext.runAsUser // $p.securityContext.runAsUser) != 0) \($c.securityContext.allowPrivilegeEscalation) \($c.resources.limits.memory)"'
+'''
+equals = "{{app}}:1.4.2 true true false 64Mi"
+
+[[check]]
+name = "The cluster has nodded"
+points = 1
+why = "`kubectl apply --dry-run=server`: checked, but not created."
+kind = "script"
+run = '''
+grep -c 'deployment.apps/{{app}} created (server dry run)' /opt/course/{{dir}}/answer.txt
+'''
+equals = "1"
+
+[[doc]]
+label = "Configure a Security Context for a Pod or Container"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[[doc]]
+label = "Images"
+url = "https://kubernetes.io/docs/concepts/containers/images/"
+
+[translation.ru]
+title = "Слишком тяжёлый чемодан"
+question = '''
+Образ `{{app}}` тащит с собой целую мастерскую, а кто-то ещё и пароль туда положил. В `/opt/course/{{dir}}` лежат `Dockerfile`, манифест `deploy.yaml` и то, что о них сказала проверка: `report.txt`.
+
+1. Исправьте `Dockerfile`. Программу собирают на первом этапе, он остаётся как есть. Второй этап начинается с `FROM {{base}}`, получает от этапа `build` **только** готовый файл `/out/{{app}}` и работает от пользователя `65532`.
+2. Пароля в `Dockerfile` больше быть не должно, ни в `ENV`, ни в `ARG`.
+3. Исправьте `deploy.yaml`, чтобы ни одно замечание больше не было верным: постоянная версия `{{app}}:1.4.2` вместо `latest`, без root, без пути к большим правам, лимит памяти `64Mi`.
+4. Примените `deploy.yaml` с `--dry-run=server` и запишите ответ кластера в `answer.txt`. Образа ещё нет, поэтому ничего не запускайте.
+'''
+notes = [
+  "С собой едет только то, что скопировали. Остальное остаётся на первом этапе.",
+  "Замечания, строка за строкой.",
+  "Сервер проверяет всё как всерьёз, но ничего не сохраняет.",
+]
+explanation = '''
+То, чего в образе нет, нельзя атаковать, не нужно обновлять, и сканер об этом не скажет. Оболочку и `curl` взломщик ищет первым делом. Статически собранной программе не нужно ни того ни другого: `scratch` пуст, а `distroless/static` добавляет только сертификаты и часовые пояса.
+
+Пароль из `Dockerfile` можно прочитать всегда, даже если следующая строка его убирает: `docker history` покажет каждый слой. Его дают программе при запуске, из Secret.
+
+Пользователя указывают **числом**. С `runAsNonRoot` kubelet должен ещё до запуска знать, root это или нет, а имя в образе без `/etc/passwd` искать негде.
+
+**На экзамене:** часто неверны всего одна-две строки. Читайте условие: там сказано, сколько их, и больше ничего менять нельзя.
+'''
+hints = [
+  "После второго `FROM` хватит трёх строк: `COPY`, `USER` и `ENTRYPOINT`.",
+  "`COPY --from=build /src /src` тащит с собой исходный код, а он не нужен.",
+  "`runAsNonRoot` и `allowPrivilegeEscalation` стоят в `securityContext`, память в `resources.limits`.",
+]
+checks = [
+  ["Пустой чемодан", "Последний этап начинается с `FROM {{base}}`, копирует один файл и ничего не устанавливает."],
+  ["Программа на месте", "`COPY --from=build /out/{{app}} …` на втором этапе."],
+  ["Ни пароля, ни root", "`DB_PASSWORD` нет нигде, и есть `USER 65532`, можно и с группой."],
+  ["Замечания устранены", "Образ, `runAsNonRoot`, `allowPrivilegeEscalation` и лимит памяти."],
+  ["Кластер согласен", "`kubectl apply --dry-run=server`: проверено, но не создано."],
+]
+
+[translation.uk]
+title = "Заважка валіза"
+question = '''
+Образ `{{app}}` тягне із собою цілу майстерню, а хтось іще й пароль туди поклав. У `/opt/course/{{dir}}` лежать `Dockerfile`, маніфест `deploy.yaml` і те, що про них сказала перевірка: `report.txt`.
+
+1. Виправте `Dockerfile`. Програму збирають на першому етапі, він лишається як є. Другий етап починається з `FROM {{base}}`, отримує від етапу `build` **лише** готовий файл `/out/{{app}}` і працює від користувача `65532`.
+2. Пароля в `Dockerfile` більше не має бути, ні в `ENV`, ні в `ARG`.
+3. Виправте `deploy.yaml`, щоб жодне зауваження більше не було правдою: стала версія `{{app}}:1.4.2` замість `latest`, без root, без шляху до більших прав, ліміт пам’яті `64Mi`.
+4. Застосуйте `deploy.yaml` з `--dry-run=server` і запишіть відповідь кластера в `answer.txt`. Образу ще немає, тож нічого не запускайте.
+'''
+notes = [
+  "Із собою їде лише те, що скопіювали. Решта лишається на першому етапі.",
+  "Зауваження, рядок за рядком.",
+  "Сервер перевіряє все як насправді, але нічого не зберігає.",
+]
+explanation = '''
+Те, чого в образі немає, не можна атакувати, не треба оновлювати, і сканер про це не скаже. Оболонку й `curl` зламник шукає насамперед. Статично зібраній програмі не потрібне ні те, ні інше: `scratch` порожній, а `distroless/static` додає лише сертифікати й часові пояси.
+
+Пароль із `Dockerfile` можна прочитати завжди, навіть якщо наступний рядок його прибирає: `docker history` покаже кожен шар. Його дають програмі під час запуску, із Secret.
+
+Користувача вказують **числом**. З `runAsNonRoot` kubelet має ще до запуску знати, root це чи ні, а ім’я в образі без `/etc/passwd` шукати ніде.
+
+**На іспиті:** часто хибні лише один-два рядки. Читайте умову: там сказано, скільки їх, і більше нічого міняти не можна.
+'''
+hints = [
+  "Після другого `FROM` вистачить трьох рядків: `COPY`, `USER` і `ENTRYPOINT`.",
+  "`COPY --from=build /src /src` тягне із собою вихідний код, а він не потрібен.",
+  "`runAsNonRoot` і `allowPrivilegeEscalation` стоять у `securityContext`, пам’ять у `resources.limits`.",
+]
+checks = [
+  ["Порожня валіза", "Останній етап починається з `FROM {{base}}`, копіює один файл і нічого не встановлює."],
+  ["Програма на місці", "`COPY --from=build /out/{{app}} …` на другому етапі."],
+  ["Ні пароля, ні root", "`DB_PASSWORD` немає ніде, і є `USER 65532`, можна й з групою."],
+  ["Зауваження усунено", "Образ, `runAsNonRoot`, `allowPrivilegeEscalation` і ліміт пам’яті."],
+  ["Кластер згоден", "`kubectl apply --dry-run=server`: перевірено, але не створено."],
+]

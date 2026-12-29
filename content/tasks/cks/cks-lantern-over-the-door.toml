@@ -1,0 +1,211 @@
+id = "cks-lantern-over-the-door"
+title = "A lantern over the door"
+topics = ["cks/cluster-setup/properly-set-up-ingress-objects-with-tls"]
+level = "medium"
+minutes = 8
+question = '''
+The Ingress `{{app}}` in `{{ns}}` serves `{{host}}`, but over HTTPS a certificate comes that knows nothing of this name.
+
+1. Make a private key and a self-signed certificate for `{{host}}`: `/opt/course/{{ns}}/tls.key` and `/opt/course/{{ns}}/tls.crt`. The name must stand in it as a subject alternative name, and it is valid for 90 days.
+2. Create the Secret `{{app}}-tls` in `{{ns}}` from them.
+3. Let the Ingress `{{app}}` use this Secret for `{{host}}`. Its rule for the path `/` stays as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {matchLabels: {app: {{app}}}}
+  template:
+    metadata: {labels: {app: {{app}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: main
+        image: busybox:1.37
+        command: [sh, -c, "echo come in > /tmp/index.html; exec httpd -f -p 8080 -h /tmp"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  selector: {app: {{app}}}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: {{host}}
+    http:
+      paths:
+      - {path: /, pathType: Prefix, backend: {service: {name: {{app}}, port: {number: 80}}}}
+YAML
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+mkdir -p /opt/course/{{ns}}
+chmod -R 777 /opt/course/{{ns}}
+'''
+cleanup = "rm -rf /opt/course/{{ns}}"
+solution = '''
+# Browsers read the name from the SAN and not from the CN, so it needs an option of its own.
+cd /opt/course/{{ns}}
+openssl req -x509 -newkey rsa:2048 -nodes -days 90 -keyout tls.key -out tls.crt \
+  -subj /CN={{host}} -addext subjectAltName=DNS:{{host}}
+openssl x509 -in tls.crt -noout -ext subjectAltName -enddate
+
+# The type `tls` checks that key and certificate belong together.
+kubectl -n {{ns}} create secret tls {{app}}-tls --cert=tls.crt --key=tls.key
+
+# The Ingress has to name the host twice: in the rule and under `tls`.
+kubectl -n {{ns}} patch ingress {{app}} -p '{"spec": {"tls": [{"hosts": ["{{host}}"], "secretName": "{{app}}-tls"}]}}'
+
+# Trust this one certificate and look whether the page comes.
+sleep 4
+curl -s --cacert tls.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/
+'''
+explanation = '''
+A certificate says: this key belongs to this name. The client compares the name it called with the **subject alternative names**. The old field `CN` has not been looked at for years. So a certificate without a SAN is refused, although its name seems right.
+
+The Ingress takes the certificate out of a Secret in **its own** namespace. If the Secret is missing or the host does not fit, there is no error: the controller simply shows its own default certificate. That is why one looks at what is really delivered.
+
+A self-signed certificate encrypts as well as any other. It only lacks somebody who vouches for it, and so every client has to be told to trust it.
+
+**At the exam:** key and certificate are mostly given. `openssl s_client -connect localhost:443 -servername {{host}}` shows which certificate comes.
+'''
+hints = [
+  "`openssl req -x509 -newkey rsa:2048 -nodes -days 90 …` makes key and certificate in one go.",
+  "The name comes in with `-addext subjectAltName=DNS:{{host}}`.",
+  "In the Ingress: `spec.tls` is a list with `hosts` and `secretName`. `kubectl explain ingress.spec.tls` shows it.",
+]
+
+[params]
+ns = { choice = ["night-pharmacy", "inn", "lighthouse"] }
+app = { choice = ["front-door", "counter", "bell"] }
+host = { choice = ["open.example", "light.example", "welcome.example"] }
+
+[[check]]
+name = "The certificate knows the name"
+points = 3
+why = "`{{host}}` as a DNS name in `subjectAltName`."
+kind = "script"
+run = '''
+openssl x509 -in /opt/course/{{ns}}/tls.crt -noout -ext subjectAltName | grep -o 'DNS:[^, ]*' | xargs
+'''
+equals = "DNS:{{host}}"
+
+[[check]]
+name = "Valid for 90 days"
+points = 1
+why = "The option `-days 90`."
+kind = "script"
+run = '''
+s=$(date -d "$(openssl x509 -in /opt/course/{{ns}}/tls.crt -noout -startdate | cut -d= -f2)" +%s)
+e=$(date -d "$(openssl x509 -in /opt/course/{{ns}}/tls.crt -noout -enddate | cut -d= -f2)" +%s)
+echo $(( (e - s) / 86400 ))
+'''
+equals = "90"
+
+[[check]]
+name = "The Secret is of the type tls"
+points = 2
+why = "`kubectl create secret tls {{app}}-tls`, made from these two files."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get secret {{app}}-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | cmp -s - /opt/course/{{ns}}/tls.crt && kubectl -n {{ns}} get secret {{app}}-tls -o jsonpath='{.type}'
+'''
+equals = "kubernetes.io/tls"
+
+[[check]]
+name = "The page comes over HTTPS"
+points = 3
+why = "Under `spec.tls` of the Ingress stand the host and the name of the Secret."
+kind = "script"
+run = '''
+curl -s -m 5 --cacert /opt/course/{{ns}}/tls.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/
+'''
+equals = "come in"
+
+[[doc]]
+label = "Ingress: TLS"
+url = "https://kubernetes.io/docs/concepts/services-networking/ingress/#tls"
+
+[[doc]]
+label = "Generate Certificates Manually"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/certificates/"
+
+[translation.ru]
+title = "Фонарь над дверью"
+question = '''
+Ingress `{{app}}` в `{{ns}}` обслуживает `{{host}}`, но по HTTPS приходит сертификат, который этого имени не знает.
+
+1. Создайте закрытый ключ и самоподписанный сертификат для `{{host}}`: `/opt/course/{{ns}}/tls.key` и `/opt/course/{{ns}}/tls.crt`. Имя должно стоять в нём как subject alternative name, срок действия 90 дней.
+2. Создайте из них Secret `{{app}}-tls` в `{{ns}}`.
+3. Пусть Ingress `{{app}}` использует этот Secret для `{{host}}`. Правило для пути `/` остаётся как есть.
+'''
+notes = [
+  "Браузеры берут имя из SAN, а не из CN, поэтому для него нужен отдельный параметр.",
+  "Тип `tls` проверяет, что ключ и сертификат подходят друг к другу.",
+  "Хост в Ingress называют дважды: в правиле и в `tls`.",
+  "Доверьтесь одному этому сертификату и посмотрите, придёт ли страница.",
+]
+explanation = '''
+Сертификат говорит: этот ключ принадлежит этому имени. Клиент сравнивает имя, к которому обратился, со списком **subject alternative names**. На старое поле `CN` давно никто не смотрит. Поэтому сертификат без SAN отвергнут, хотя имя в нём с виду верное.
+
+Ingress берёт сертификат из Secret в **своём** пространстве имён. Если Secret нет или хост не совпадает, ошибки не будет: контроллер просто покажет свой сертификат по умолчанию. Поэтому нужно смотреть, что приходит на самом деле.
+
+Самоподписанный сертификат шифрует не хуже любого другого. Просто за него никто не поручился, и каждому клиенту нужно сказать, что ему можно верить.
+
+**На экзамене:** ключ и сертификат чаще всего уже даны. `openssl s_client -connect localhost:443 -servername {{host}}` покажет, какой сертификат приходит.
+'''
+hints = [
+  "`openssl req -x509 -newkey rsa:2048 -nodes -days 90 …` создаёт ключ и сертификат сразу.",
+  "Имя добавляет `-addext subjectAltName=DNS:{{host}}`.",
+  "В Ingress `spec.tls` это список с полями `hosts` и `secretName`. Его покажет `kubectl explain ingress.spec.tls`.",
+]
+checks = [
+  ["Сертификат знает имя", "`{{host}}` как DNS-имя в `subjectAltName`."],
+  ["Срок 90 дней", "Параметр `-days 90`."],
+  ["Secret типа tls", "`kubectl create secret tls {{app}}-tls` из этих двух файлов."],
+  ["Страница приходит по HTTPS", "В `spec.tls` у Ingress стоят хост и имя Secret."],
+]
+
+[translation.uk]
+title = "Ліхтар над дверима"
+question = '''
+Ingress `{{app}}` у `{{ns}}` обслуговує `{{host}}`, але через HTTPS приходить сертифікат, який цього імені не знає.
+
+1. Створіть закритий ключ і самопідписаний сертифікат для `{{host}}`: `/opt/course/{{ns}}/tls.key` і `/opt/course/{{ns}}/tls.crt`. Ім’я має стояти в ньому як subject alternative name, термін дії 90 днів.
+2. Створіть із них Secret `{{app}}-tls` у `{{ns}}`.
+3. Нехай Ingress `{{app}}` використовує цей Secret для `{{host}}`. Правило для шляху `/` лишається як є.
+'''
+notes = [
+  "Браузери беруть ім’я з SAN, а не з CN, тож для нього потрібен окремий параметр.",
+  "Тип `tls` перевіряє, що ключ і сертифікат підходять одне до одного.",
+  "Хост в Ingress називають двічі: у правилі й у `tls`.",
+  "Довіртеся самому цьому сертифікату й подивіться, чи прийде сторінка.",
+]
+explanation = '''
+Сертифікат каже: цей ключ належить цьому імені. Клієнт порівнює ім’я, до якого звернувся, зі списком **subject alternative names**. На старе поле `CN` давно ніхто не дивиться. Тому сертифікат без SAN відхилять, хоча ім’я в ньому на вигляд правильне.
+
+Ingress бере сертифікат із Secret у **своєму** просторі імен. Якщо Secret немає або хост не збігається, помилки не буде: контролер просто покаже свій типовий сертифікат. Тому треба дивитися, що приходить насправді.
+
+Самопідписаний сертифікат шифрує не гірше за будь-який інший. Просто за нього ніхто не поручився, і кожному клієнтові треба сказати, що йому можна вірити.
+
+**На іспиті:** ключ і сертифікат найчастіше вже дано. `openssl s_client -connect localhost:443 -servername {{host}}` покаже, який сертифікат приходить.
+'''
+hints = [
+  "`openssl req -x509 -newkey rsa:2048 -nodes -days 90 …` створює ключ і сертифікат одразу.",
+  "Ім’я додає `-addext subjectAltName=DNS:{{host}}`.",
+  "В Ingress `spec.tls` це список із полями `hosts` і `secretName`. Його покаже `kubectl explain ingress.spec.tls`.",
+]
+checks = [
+  ["Сертифікат знає ім’я", "`{{host}}` як DNS-ім’я в `subjectAltName`."],
+  ["Термін 90 днів", "Параметр `-days 90`."],
+  ["Secret типу tls", "`kubectl create secret tls {{app}}-tls` із цих двох файлів."],
+  ["Сторінка приходить через HTTPS", "У `spec.tls` в Ingress стоять хост та ім’я Secret."],
+]

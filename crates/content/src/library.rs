@@ -164,9 +164,25 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
         );
     }
     say(task.minutes == 0, "no time".into());
+    // What is only written into a file is not done.
+    let done = |script: &str| {
+        let mut until: Option<String> = None;
+        let mut out = String::new();
+        for line in script.lines() {
+            if until.as_deref() == Some(line) {
+                until = None;
+            } else if until.is_none() {
+                out.push_str(line);
+                out.push('\n');
+                let end = line.strip_prefix("cat >").and_then(|l| l.split_once("<<"));
+                until = end.map(|(_, end)| end.trim_matches(['\'', '-']).to_owned());
+            }
+        }
+        out
+    };
     let closes = ["kubectl cordon", "kubectl taint", "kubectl drain"];
     say(
-        !task.alone && closes.iter().any(|c| task.setup.contains(c)),
+        !task.alone && closes.iter().any(|c| done(&task.setup).contains(c)),
         "it closes the node, so it needs `alone = true`".into(),
     );
     say(task.question.trim().is_empty(), "no question".into());
