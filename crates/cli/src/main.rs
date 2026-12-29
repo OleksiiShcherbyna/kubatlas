@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use kubatlas_content::{Curriculum, Kind, Library, Seed, Task};
+use kubatlas_content::{Curriculum, Drill, Kind, Library, Seed, Task};
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
 use kubatlas_lab::{Host, Lab, Local, Multipass, Step, Supply};
 
@@ -24,6 +24,7 @@ Kubatlas: practice for the Kubernetes exams
 For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
+  drills                      see that kubectl knows every answer of the short commands
   installer                   fetch the installer of Multipass and say where it lies
   state                       whether Multipass answers, and whether there is a lab
   exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster
@@ -131,6 +132,32 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
         "\n{good} work, {} do not, {skipped} cannot be tried yet",
         bad.len()
     );
+    Ok(bad.is_empty())
+}
+
+/// Asks the real `kubectl` for the help of every answer: a flag it does not know is an error even
+/// then, and nothing is changed.
+fn drills<H: Host>(lab: &Lab<H>) -> Outcome {
+    let drills = Drill::built_in();
+    let mut bad = Vec::new();
+    for drill in &drills {
+        for answer in &drill.answers {
+            // What follows a lone `--` is meant for the program in the container.
+            let asked = match answer.split_once(" -- ") {
+                Some((own, _)) => format!("{own} --help"),
+                None => format!("{answer} --help"),
+            };
+            let out = lab.exec(&asked, Duration::from_secs(20))?;
+            if out.code != 0 {
+                bad.push(format!("{}: {answer}: {}", drill.id, out.last_words()));
+            }
+        }
+    }
+    for line in &bad {
+        println!("FAIL  {line}");
+    }
+    tell_github("commands that kubectl does not know", &bad);
+    println!("{} commands, {} problems", drills.len(), bad.len());
     Ok(bad.is_empty())
 }
 
@@ -252,6 +279,7 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
             let seed = Seed(two.cloned().unwrap_or_else(|| "practice".into()));
             return exam(&lab, one.map_or("", String::as_str), &seed);
         }
+        "drills" => return drills(&lab),
         "verify" => return verify(&lab, one.map_or("", String::as_str)),
         "down" => lab.host().stop()?,
         "remove" if one.is_some_and(|a| a == "--yes") => lab.delete()?,
