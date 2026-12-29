@@ -5,11 +5,13 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod curriculum;
+mod drill;
 mod library;
 mod params;
 mod task;
 
 pub use curriculum::{Competency, Curriculum, Domain, Exam, ExamKind, Land, Place, Subject};
+pub use drill::{Drill, Slip};
 pub use library::{Library, Problem};
 pub use params::{Param, Seed, Values, fill};
 pub use task::{

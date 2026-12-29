@@ -11,6 +11,7 @@ use kubatlas_grader::{Outcome, Report, Said, Verdict};
 use kubatlas_lab::Shell;
 
 use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
+use crate::drill::Event;
 use crate::shell::Terminal;
 
 fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, path: &Path) {
@@ -283,7 +284,12 @@ fn pictures(code: &str, language: Language, dark: bool) {
         });
         let reports = reports.collect();
         drop(app.update(Message::Graded(Ok(reports))));
+        app.cheer = false;
         page(&mut app, &name("score"));
+        if let Some(work) = app.sitting.as_mut().and_then(|s| s.works.first_mut()) {
+            (work.spent, work.unfolded) = (250, true);
+        }
+        page(&mut app, &name("review"));
         sizes(&mut app, &name("score"));
         // Someone who has been at it for two weeks.
         let ids: Vec<String> = app.library.tasks.iter().map(|t| t.id.clone()).collect();
@@ -311,7 +317,38 @@ fn pictures(code: &str, language: Language, dark: bool) {
 
         app.page = Page::Practice;
         app.exam = "cka".into();
+        let today = app.now / (24 * 60 * 60);
+        app.progress.settings.days.insert("cka".into(), today + 21);
         page(&mut app, &name("underway"));
+        sizes(&mut app, &name("underway"));
+        app.calendar = Some(app.first_month());
+        page(&mut app, &name("calendar"));
+        app.calendar = None;
+        drop(app.set_out(crate::course::Leg::Weak));
+        app.work = None;
+        app.page = Page::Practice;
+        page(&mut app, &name("training"));
+        app.course = None;
+        app.filter = crate::app::Filter::All;
+        for at in 0..App::PAGES {
+            app.welcome = Some(at);
+            page(&mut app, &name(&format!("welcome-{at}")));
+            sizes(&mut app, &name(&format!("welcome-{at}")));
+        }
+        app.welcome = None;
+        app.page = Page::Drill;
+        for id in ["scale", "pods-everywhere", "rollout-undo", "taint"] {
+            app.progress.drills.insert(id.into(), 1);
+        }
+        page(&mut app, &name("drill"));
+        drop(app.update(Message::Drill(Event::Start)));
+        drop(app.update(Message::Drill(Event::Type("k get po".into()))));
+        page(&mut app, &name("drill-run"));
+        drop(app.update(Message::Drill(Event::Enter)));
+        page(&mut app, &name("drill-wrong"));
+        sizes(&mut app, &name("drill-wrong"));
+        app.run = None;
+        app.page = Page::Practice;
         with_a_language(&mut app);
         page(&mut app, &name("subjects"));
         app.exam = "rust-basics".into();
@@ -757,6 +794,23 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
     wide.push(Message::Widen);
     vec![
         ("wide", on, wide),
+        ("calendar", on, vec![Message::Calendar(true)]),
+        ("welcome", on, vec![Message::Welcome(Some(0))]),
+        ("welcome exam", on, vec![Message::Welcome(Some(1))]),
+        ("drill", on, go(Page::Drill)),
+        (
+            "drilling",
+            on,
+            vec![Message::Go(Page::Drill), Message::Drill(Event::Start)],
+        ),
+        (
+            "training",
+            on,
+            vec![
+                Message::SetOut(crate::course::Leg::Weak),
+                Message::Go(Page::Practice),
+            ],
+        ),
         ("tasks", on, vec![]),
         ("card", on, vec![Message::LabCard]),
         ("card off", LabState::Stopped, vec![Message::LabCard]),
@@ -937,6 +991,18 @@ fn every_button_can_be_pressed() {
         "lab: LabStop",
         "working: Grab",
         "wide: Widen",
+        "tasks: SetOut",
+        "tasks: Calendar",
+        "calendar: ExamDay",
+        "calendar: Month",
+        "calendar: Calendar",
+        "welcome: Welcome",
+        "welcome: Language",
+        "welcome exam: ExamFor",
+        "welcome exam: Calendar",
+        "drill: Drill",
+        "drilling: Drill",
+        "training: Filter",
         "sure: Do",
         "sure: Ask",
         "trouble: Dismiss",

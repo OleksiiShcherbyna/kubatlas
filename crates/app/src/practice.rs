@@ -24,7 +24,7 @@ impl App {
         // In a low window the chart leaves more room for the list.
         let low = size.height < 700.0;
         let slim = size.width < NARROW;
-        let list = self.list(exam, slim);
+        let list = self.list(exam, slim, low);
         let below: View<'_> = if slim {
             list
         } else {
@@ -33,8 +33,12 @@ impl App {
                 .into()
         };
         let margin = if slim { WIDE } else { MARGIN };
-        column![self.head(exam, low, slim), below]
-            .spacing(if low { ROOM } else { WIDE })
+        let cards = self.standing_cards(exam, slim).filter(|_| !low);
+        let cards = cards.map(|c| container(c).padding(padding::right(GAP)));
+        column![self.head(exam, low, slim)]
+            .push(cards)
+            .push(below)
+            .spacing(ROOM)
             .padding(padding::left(margin).right(margin - GAP).top(NEAR))
             .into()
     }
@@ -160,7 +164,7 @@ impl App {
             .into()
     }
 
-    fn list<'a>(&'a self, exam: &'a Exam, slim: bool) -> View<'a> {
+    fn list<'a>(&'a self, exam: &'a Exam, slim: bool, low: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let mut groups = column![].spacing(WIDE);
         let mut any = false;
@@ -176,7 +180,12 @@ impl App {
             groups = groups.push(container(none).center_x(Fill).padding(WIDE * 2.0));
         }
         // It scrolls with the list, so that in a low window it takes nothing away from it.
-        let groups = column![].push(self.repeat_card()).push(groups).spacing(GAP);
+        let groups = column![]
+            .push(self.standing_cards(exam, slim).filter(|_| low))
+            .push(self.course_card())
+            .push(self.repeat_card())
+            .push(groups)
+            .spacing(GAP);
         let groups = scrollable(container(groups).padding(padding::right(GAP).bottom(WIDE)))
             .direction(scrollable::Direction::Vertical(
                 scrollable::Scrollbar::new().width(8).scroller_width(6),
@@ -285,6 +294,9 @@ impl App {
                 return Some(next);
             }
         }
+        if let Some(next) = self.next_of_course() {
+            return Some(next);
+        }
         let begun = |t: &&&Exercise| self.progress.tasks.contains_key(&t.id);
         open.iter().find(begun).or(open.first()).copied()
     }
@@ -306,6 +318,7 @@ impl App {
             Filter::All => true,
             Filter::ToDo => !self.progress.solved(&t.id),
             Filter::Again => self.progress.to_repeat(&t.id, self.now),
+            Filter::Course => self.course().is_some_and(|c| c.ids.contains(&t.id)),
             Filter::Only(level) => t.level == level,
         });
         tasks.retain(|t| self.title(t).to_lowercase().contains(&wanted));

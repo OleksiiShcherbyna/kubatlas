@@ -23,6 +23,7 @@ use kubatlas_store::{ExamRecord, Progress, Store};
 use kubatlas_update::Release;
 use tokio::sync::mpsc::Sender;
 
+use crate::course::{Course, Leg};
 use crate::shell::{self, Terminal};
 use crate::words::{self, Words};
 
@@ -39,6 +40,8 @@ pub enum Page {
     Task,
     ExamIntro,
     Exam,
+    /// Short commands from memory.
+    Drill,
     Progress,
     Settings,
 }
@@ -51,8 +54,9 @@ impl Page {
             Self::Task => 1,
             Self::ExamIntro => 2,
             Self::Exam => 3,
-            Self::Progress => 4,
-            Self::Settings => 5,
+            Self::Drill => 4,
+            Self::Progress => 5,
+            Self::Settings => 6,
         }
     }
 }
@@ -211,7 +215,7 @@ fn commands_at_end(line: &str) -> Option<(&str, Vec<&str>)> {
 /// Text in which code and the signs beside it are told apart. A word of Latin letters and signs
 /// alone is drawn in one font, so without this the full stop after code would look like code. The
 /// character between them is not seen and does not let the line break.
-fn apart(text: &str) -> String {
+pub fn apart(text: &str) -> String {
     const JOIN: char = '\u{2060}';
     let mut out = String::with_capacity(text.len());
     let mut fenced = false;
@@ -293,6 +297,9 @@ pub struct Work {
     pub took: Option<u64>,
     pub picked: BTreeSet<usize>,
     pub answered: Option<bool>,
+    /// In an exam: how many seconds it was on screen, and whether its solution is shown afterwards.
+    pub spent: u64,
+    pub unfolded: bool,
 }
 
 impl Work {
@@ -316,6 +323,8 @@ impl Work {
             took: None,
             picked: BTreeSet::new(),
             answered: None,
+            spent: 0,
+            unfolded: false,
             task,
         }
     }
@@ -441,6 +450,15 @@ pub struct App {
     /// There is a new rank that has not been looked at.
     pub cheer: bool,
     pub settings_tab: usize,
+    /// Tasks that were put together.
+    pub course: Option<Course>,
+    /// The month that is looked at, while the day of the exam is picked.
+    pub calendar: Option<(i32, u32)>,
+    /// Every short command, and the round that is on.
+    pub drill_book: Vec<kubatlas_content::Drill>,
+    pub run: Option<crate::drill::Run>,
+    /// Which of the first pages is seen.
+    pub welcome: Option<usize>,
     /// What the last success has brought.
     pub gain: crate::voyage::Gain,
     /// Since when the numbers of a page count up.
@@ -463,6 +481,8 @@ pub enum Filter {
     ToDo,
     /// What went wrong and is to be done once more.
     Again,
+    /// Those that were put together.
+    Course,
     Only(Level),
 }
 
@@ -484,6 +504,17 @@ pub enum Message {
     Split(f32),
     /// The terminal alone, or with the words again.
     Widen,
+    /// Tasks are to be put together, and the first of them opened.
+    SetOut(Leg),
+    /// The calendar is opened or closed, turned, and a day in it chosen.
+    Calendar(bool),
+    Month(i32),
+    ExamDay(Option<u64>),
+    Drill(crate::drill::Event),
+    /// This one of the first pages, or none any more.
+    Welcome(Option<usize>),
+    /// The solution of a task of a finished exam is shown or hidden.
+    Unfold(usize),
     /// A new rank has been seen.
     Cheered,
     /// Another page of the settings.
@@ -665,7 +696,7 @@ fn shortcut(event: &iced::Event) -> Option<Message> {
     (*modifiers == wanted && "kine".contains(letter)).then_some(Message::Shortcut(letter))
 }
 
-fn seconds() -> u64 {
+pub fn seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -698,6 +729,9 @@ impl App {
                 // What was done before there was a logbook counts too.
                 app.progress.tidy_days();
                 app.stamp(seconds());
+                // Who has worked with it before knows it.
+                let new = !app.progress.settings.welcomed && app.progress.tasks.is_empty();
+                app.welcome = new.then_some(0);
                 app.store = store;
             }
             // Not written to either: what is in the damaged file may still be saved.
@@ -759,6 +793,11 @@ impl App {
             wide: false,
             cheer: false,
             settings_tab: 0,
+            course: None,
+            calendar: None,
+            drill_book: kubatlas_content::Drill::built_in(),
+            run: None,
+            welcome: None,
             gain: crate::voyage::Gain::default(),
             counting: now,
             turned: None,
@@ -832,7 +871,7 @@ impl App {
         Some((count, minutes_for(exam, count)))
     }
 
-    fn save(&mut self) {
+    pub fn save(&mut self) {
         if let Some(store) = &self.store
             && let Err(e) = store.write(&self.progress)
         {
@@ -910,7 +949,7 @@ impl App {
                 .work
                 .as_ref()
                 .is_some_and(|w| w.began.is_some() && w.took.is_none());
-        if matches!(self.lab_state, LabState::Busy(_)) || working {
+        if matches!(self.lab_state, LabState::Busy(_)) || working || self.drilling() {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
         if self.installing {
@@ -1003,6 +1042,53 @@ impl App {
             }
             Message::Widen => self.wide = !self.wide,
             Message::Cheered => self.cheer = false,
+            Message::SetOut(leg) => return self.set_out(leg),
+            Message::Calendar(open) => self.calendar = open.then(|| self.first_month()),
+            Message::Month(by) => {
+                if let Some((year, month)) = self.calendar {
+                    let first = crate::date::day_of(year, month, 1) + i64::from(by) * 28;
+                    // Four weeks on from the first is the same month in most cases.
+                    let first = if by > 0 { first + 4 } else { first + 27 };
+                    let (year, month, _) = crate::date::date_of(first);
+                    self.calendar = Some((year, month));
+                }
+            }
+            Message::ExamDay(day) => {
+                let days = &mut self.progress.settings.days;
+                match day {
+                    Some(day) => drop(days.insert(self.exam.clone(), day)),
+                    None => drop(days.remove(&self.exam)),
+                }
+                self.calendar = None;
+                self.save();
+            }
+            Message::Drill(event) => {
+                let begins = matches!(
+                    event,
+                    crate::drill::Event::Start | crate::drill::Event::Stop
+                );
+                let done = self.update_drill(event);
+                if begins {
+                    self.arrive(BELOW);
+                }
+                return done;
+            }
+            Message::Welcome(page) => {
+                let way = sideways(page.unwrap_or(Self::PAGES).cmp(&self.welcome.unwrap_or(0)));
+                self.welcome = page;
+                if page.is_some() {
+                    self.arrive_within(way);
+                } else {
+                    self.progress.settings.welcomed = true;
+                    self.save();
+                    self.arrive(way);
+                }
+            }
+            Message::Unfold(i) => {
+                if let Some(work) = self.sitting.as_mut().and_then(|s| s.works.get_mut(i)) {
+                    work.unfolded = !work.unfolded;
+                }
+            }
             Message::SettingsTab(tab) => {
                 let way = sideways(tab.cmp(&self.settings_tab));
                 self.settings_tab = tab;
@@ -1052,6 +1138,7 @@ impl App {
                 self.language = language;
                 self.languages = false;
                 self.read_tips();
+                self.read_drill();
                 let sitting = self.sitting.iter_mut().flat_map(|s| &mut s.works);
                 for work in self.work.iter_mut().chain(sitting) {
                     work.reading = Reading::of(&work.task.words(language));
@@ -1096,7 +1183,13 @@ impl App {
             Message::Trouble(what) => self.notice = Some(what),
             Message::Frame(at) => self.frame = at,
             Message::Tick => {
-                self.now = seconds();
+                let before = std::mem::replace(&mut self.now, seconds());
+                if let Some(sitting) = &mut self.sitting
+                    && matches!(sitting.phase, Phase::Running | Phase::Asking)
+                    && let Some(work) = sitting.works.get_mut(sitting.at)
+                {
+                    work.spent += self.now.saturating_sub(before);
+                }
                 if self
                     .sitting
                     .as_ref()
@@ -1208,7 +1301,7 @@ impl App {
 
     /// Another question of the same exam, drawn at random.
     pub fn another(&self, work: &Work) -> Option<String> {
-        if self.filter == Filter::Again
+        if matches!(self.filter, Filter::Again | Filter::Course)
             && let Some(next) = self.ahead().filter(|t| t.kind() == Kind::Question)
         {
             return Some(next.id.clone());
@@ -1261,6 +1354,11 @@ impl App {
                 self.sure = None;
                 self.progress.tasks.clear();
                 self.progress.exams.clear();
+                self.progress.days.clear();
+                self.progress.seals.clear();
+                self.progress.drills.clear();
+                self.progress.best_round.clear();
+                self.course = None;
                 self.asked.clear();
             }
             Message::Do(Sure::DeleteLab) => {

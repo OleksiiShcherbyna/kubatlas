@@ -414,6 +414,27 @@ pub fn entry(c: Colors) -> impl Fn(&Theme, text_input::Status) -> text_input::St
     }
 }
 
+/// A line in the terminal: only the letters.
+pub fn bare(_: &Theme, _: text_input::Status) -> text_input::Style {
+    text_input::Style {
+        background: Color::TRANSPARENT.into(),
+        border: border::rounded(0),
+        icon: DARK.faint,
+        placeholder: DARK.faint,
+        value: DARK.text,
+        selection: SELECTED,
+    }
+}
+
+/// A field with an edge.
+pub fn framed(back: Color, edge: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(back.into()),
+        border: border::rounded(RADIUS).width(1).color(edge),
+        ..container::Style::default()
+    }
+}
+
 pub fn toggle(c: Colors) -> impl Fn(&Theme, toggler::Status) -> toggler::Style {
     move |theme, status| {
         let on = match status {

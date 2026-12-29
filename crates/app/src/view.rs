@@ -286,7 +286,7 @@ pub fn exam_of(task: &Exercise) -> &str {
 }
 
 /// A line of code with its colours. What does not fit goes on in the next line.
-fn code_line<'a>(c: Colors, line: &[(crate::code::Kind, String)]) -> View<'a> {
+pub fn code_line<'a>(c: Colors, line: &[(crate::code::Kind, String)]) -> View<'a> {
     let spans = line.iter().map(|(kind, words)| {
         // A line may end between words, but not within `-l` or a path. The sign that says so is
         // not seen, and what is copied does not have it.
@@ -459,6 +459,7 @@ impl App {
             Page::Task => self.bench(inside),
             Page::ExamIntro => self.exam_intro(inside),
             Page::Exam => self.sitting(inside),
+            Page::Drill => self.drill_page(),
             Page::Progress => self.history(),
             Page::Settings => self.settings(),
         };
@@ -489,9 +490,14 @@ impl App {
             .style(theme::sheet(c));
         let left = if side > 0.0 { 0.0 } else { RIM };
         let sheet = container(sheet).padding(padding::all(RIM).left(left));
+        if let Some(at) = self.welcome {
+            let page = container(self.welcome(at, size)).style(theme::plain(c.ground));
+            let above = self.calendar.map(|month| self.calendar_card(month));
+            return stack![page].push(above).into();
+        }
         let mut all = row![];
         if side > 0.0 {
-            all = all.push(self.side(side));
+            all = all.push(self.side(side, size.height < 700.0));
         }
         let window = container(all.push(sheet)).style(theme::plain(c.side));
         let asking = matches!(self.sitting.as_ref().map(|s| &s.phase), Some(Phase::Asking));
@@ -499,6 +505,8 @@ impl App {
             Some(self.finish_question())
         } else if self.cheer && !self.sitting_now() {
             Some(self.cheer_card())
+        } else if let Some(month) = self.calendar {
+            Some(self.calendar_card(month))
         } else if self.lab_card {
             Some(self.lab_card())
         } else if self.languages {
@@ -511,7 +519,7 @@ impl App {
     }
 
     /// The pages, and below them everything that can be learned.
-    fn side(&self, wide: f32) -> View<'_> {
+    fn side(&self, wide: f32, low: bool) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let slim = wide <= SLIM;
         let logo = canvas(Logo { tile: false }).width(24).height(24);
@@ -523,18 +531,22 @@ impl App {
                 .align_y(Center);
             container(name).padding(padding::left(NEAR)).into()
         };
-        let pages = [
+        let mut pages = vec![
             (Icon::Book, w.practice, Page::Practice),
             (Icon::Exam, w.exam, Page::ExamIntro),
-            (Icon::Progress, w.progress, Page::Progress),
-            (Icon::Settings, w.settings, Page::Settings),
         ];
-        let here = match self.page {
-            Page::Practice | Page::Task => 0,
-            Page::ExamIntro | Page::Exam => 1,
-            Page::Progress => 2,
-            Page::Settings => 3,
+        if self.drills().next().is_some() {
+            pages.push((Icon::Terminal, w.drill, Page::Drill));
+        }
+        pages.push((Icon::Progress, w.progress, Page::Progress));
+        pages.push((Icon::Settings, w.settings, Page::Settings));
+        let shown = match self.page {
+            Page::Task => Page::Practice,
+            Page::Exam => Page::ExamIntro,
+            page => page,
         };
+        let here = pages.iter().position(|(_, _, page)| *page == shown);
+        let here = here.unwrap_or(0);
         let mut list = column![].spacing(2);
         for (i, (which, name, page)) in pages.into_iter().enumerate() {
             let look = if i == here { Look::Chosen } else { Look::Word };
@@ -550,7 +562,7 @@ impl App {
                 let words = strong(name, 14.0).wrapping(fragment::Wrapping::None);
                 let line = row![sign, words].spacing(10).align_y(Center);
                 smooth::press(c, look, line)
-                    .padding([7, 9])
+                    .padding([if low { 5 } else { 7 }, 9])
                     .width(Fill)
                     .on_press(Message::Go(page))
                     .into()
@@ -559,7 +571,7 @@ impl App {
         let list = choice(c, Some(here), Mark::Field, list);
         let mut side = column![grip(space().width(Fill).height(TOP - 10.0)), head, list];
         if !slim {
-            side = side.push(self.subjects());
+            side = side.push(self.subjects(low));
         }
         side = side.push(space::vertical());
         side = side.push(if slim {
@@ -579,7 +591,7 @@ impl App {
             }
             foot.push(row![self.tongue(), self.sky()].spacing(2))
         });
-        container(side.spacing(ROOM))
+        container(side.spacing(if low { GAP } else { ROOM }))
             .padding(padding::all(10).top(0))
             .width(wide)
             .height(Fill)
@@ -588,7 +600,7 @@ impl App {
     }
 
     /// Each subject with its exams, and how many of the tasks are solved.
-    fn subjects(&self) -> View<'_> {
+    fn subjects(&self, low: bool) -> View<'_> {
         let c = self.colors();
         let mut list = column![].spacing(ROOM);
         for subject in &self.curriculum.subjects {
@@ -623,7 +635,7 @@ impl App {
                 };
                 exams = exams.push(
                     smooth::press(c, look, line)
-                        .padding([6, 9])
+                        .padding([if low { 4 } else { 6 }, 9])
                         .width(Fill)
                         .on_press(go),
                 );

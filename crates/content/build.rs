@@ -40,6 +40,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     put("tasks", serde_json::to_vec(&tasks)?)?;
+    let mut sheets = Vec::new();
+    collect(&content.join("drills"), &mut sheets)?;
+    let sheets = sheets
+        .iter()
+        .map(|file| read(file))
+        .collect::<Result<Vec<_>, _>>()?;
+    put("drills", serde_json::to_vec(&sheets)?)?;
     let mut curriculum = read(&content.join("curriculum.toml"))?;
     let tips = content.join("tips");
     println!("cargo::rerun-if-changed={}", tips.display());

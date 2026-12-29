@@ -1,0 +1,387 @@
+# Short commands to be typed from memory. Any order of the flags and every short form counts, so an
+# answer is written once. A second one is for another command that does the same.
+
+subject = "kubernetes"
+
+# Looking around
+
+[[drill]]
+id = "pods-everywhere"
+answers = ["kubectl get pods -A"]
+en = "List the pods of all namespaces."
+uk = "Покажіть поди всіх просторів імен."
+ru = "Покажите поды всех пространств имён."
+
+[[drill]]
+id = "pods-with-nodes"
+answers = ["kubectl get pods -n shop -o wide"]
+en = "List the pods in the namespace `shop` together with their nodes and addresses."
+uk = "Покажіть поди в просторі імен `shop` разом з їхніми вузлами й адресами."
+ru = "Покажите поды в пространстве имён `shop` вместе с их узлами и адресами."
+
+[[drill]]
+id = "pods-by-label"
+answers = ["kubectl get pods -l app=web,tier=front"]
+en = "List the pods that have both labels: `app=web` and `tier=front`."
+uk = "Покажіть поди, які мають обидві мітки: `app=web` і `tier=front`."
+ru = "Покажите поды, у которых есть обе метки: `app=web` и `tier=front`."
+
+[[drill]]
+id = "show-labels"
+answers = ["kubectl get nodes --show-labels"]
+en = "List the nodes together with all their labels."
+uk = "Покажіть вузли разом з усіма їхніми мітками."
+ru = "Покажите узлы вместе со всеми их метками."
+
+[[drill]]
+id = "deployment-as-yaml"
+answers = ["kubectl get deployment web -o yaml"]
+en = "Print the Deployment `web` as YAML."
+uk = "Виведіть Deployment `web` у форматі YAML."
+ru = "Выведите Deployment `web` в формате YAML."
+
+[[drill]]
+id = "describe-pod"
+answers = ["kubectl describe pod web-0 -n shop"]
+en = "Something is wrong with the pod `web-0` in `shop`. Show its details together with its events."
+uk = "З подом `web-0` у `shop` щось не так. Покажіть його подробиці разом із подіями."
+ru = "С подом `web-0` в `shop` что-то не так. Покажите его подробности вместе с событиями."
+
+[[drill]]
+id = "events-by-time"
+answers = ["kubectl get events -A --sort-by=.metadata.creationTimestamp", "kubectl get events -A --sort-by=.lastTimestamp", "kubectl get events -A --sort-by='{.metadata.creationTimestamp}'"]
+en = "List the events of all namespaces, sorted by `.metadata.creationTimestamp`."
+uk = "Покажіть події всіх просторів імен, упорядковані за `.metadata.creationTimestamp`."
+ru = "Покажите события всех пространств имён, упорядоченные по `.metadata.creationTimestamp`."
+
+[[drill]]
+id = "top-pods"
+answers = ["kubectl top pods -A --sort-by=cpu"]
+en = "Which pods use the most CPU? Show the usage in all namespaces, sorted by CPU."
+uk = "Які поди споживають найбільше процесора? Покажіть споживання в усіх просторах імен, упорядковане за CPU."
+ru = "Какие поды больше всего нагружают процессор? Покажите потребление во всех пространствах имён, упорядоченное по CPU."
+
+[[drill]]
+id = "explain-field"
+answers = ["kubectl explain pod.spec.containers.resources"]
+en = "Without a browser: what may stand under `spec.containers.resources` of a pod?"
+uk = "Без браузера: що може стояти в поді під `spec.containers.resources`?"
+ru = "Без браузера: что может стоять в поде под `spec.containers.resources`?"
+
+[[drill]]
+id = "api-namespaced"
+answers = ["kubectl api-resources --namespaced=false"]
+en = "Which kinds of resources do not belong to any namespace? List only those."
+uk = "Які види ресурсів не належать до жодного простору імен? Покажіть лише їх."
+ru = "Какие виды ресурсов не принадлежат ни одному пространству имён? Покажите только их."
+
+# Creating
+
+[[drill]]
+id = "create-namespace"
+answers = ["kubectl create namespace shop"]
+en = "Create the namespace `shop`."
+uk = "Створіть простір імен `shop`."
+ru = "Создайте пространство имён `shop`."
+
+[[drill]]
+id = "run-pod"
+answers = ["kubectl run web --image=nginx:1.29"]
+en = "Start a single pod `web` from the image `nginx:1.29`."
+uk = "Запустіть один под `web` з образу `nginx:1.29`."
+ru = "Запустите один под `web` из образа `nginx:1.29`."
+
+[[drill]]
+id = "run-pod-labels"
+answers = ["kubectl run web --image=nginx:1.29 --labels=app=web,tier=front"]
+en = "Start a single pod `web` from `nginx:1.29` with the labels `app=web` and `tier=front`."
+uk = "Запустіть один под `web` з `nginx:1.29` з мітками `app=web` і `tier=front`."
+ru = "Запустите один под `web` из `nginx:1.29` с метками `app=web` и `tier=front`."
+
+[[drill]]
+id = "pod-manifest"
+answers = ["kubectl run web --image=nginx:1.29 --dry-run=client -o yaml"]
+en = "Do not start anything: print the YAML of a pod `web` from `nginx:1.29`, to edit it later."
+uk = "Нічого не запускайте: виведіть YAML пода `web` з `nginx:1.29`, щоб потім його відредагувати."
+ru = "Ничего не запускайте: выведите YAML пода `web` из `nginx:1.29`, чтобы потом его отредактировать."
+
+[[drill]]
+id = "create-deployment"
+answers = ["kubectl create deployment web --image=nginx:1.29 --replicas=3 -n shop"]
+en = "Create the Deployment `web` in `shop`: image `nginx:1.29`, three replicas."
+uk = "Створіть Deployment `web` у `shop`: образ `nginx:1.29`, три репліки."
+ru = "Создайте Deployment `web` в `shop`: образ `nginx:1.29`, три реплики."
+
+[[drill]]
+id = "expose-deployment"
+answers = ["kubectl expose deployment web --port=80 --target-port=8080"]
+en = "Put a Service in front of the Deployment `web`: it listens on 80, the containers on 8080."
+uk = "Поставте Service перед Deployment `web`: він слухає порт 80, контейнери слухають 8080."
+ru = "Поставьте Service перед Deployment `web`: он слушает порт 80, контейнеры слушают 8080."
+
+[[drill]]
+id = "expose-nodeport"
+answers = ["kubectl expose deployment web --port=80 --type=NodePort"]
+en = "Make the Deployment `web` reachable on port 80 through a Service of the type `NodePort`."
+uk = "Відкрийте Deployment `web` на порту 80 через Service типу `NodePort`."
+ru = "Откройте Deployment `web` на порту 80 через Service типа `NodePort`."
+
+[[drill]]
+id = "configmap-literal"
+answers = ["kubectl create configmap settings --from-literal=mode=dark --from-literal=lang=en"]
+en = "Create the ConfigMap `settings` with two values: `mode=dark` and `lang=en`."
+uk = "Створіть ConfigMap `settings` з двома значеннями: `mode=dark` і `lang=en`."
+ru = "Создайте ConfigMap `settings` с двумя значениями: `mode=dark` и `lang=en`."
+
+[[drill]]
+id = "configmap-file"
+answers = ["kubectl create configmap site --from-file=index.html"]
+en = "Create the ConfigMap `site` from the file `index.html`."
+uk = "Створіть ConfigMap `site` з файлу `index.html`."
+ru = "Создайте ConfigMap `site` из файла `index.html`."
+
+[[drill]]
+id = "secret-literal"
+answers = ["kubectl create secret generic db --from-literal=password=tide"]
+en = "Create the Secret `db` with the key `password` and the value `tide`."
+uk = "Створіть Secret `db` з ключем `password` і значенням `tide`."
+ru = "Создайте Secret `db` с ключом `password` и значением `tide`."
+
+[[drill]]
+id = "secret-tls"
+answers = ["kubectl create secret tls site --cert=site.crt --key=site.key"]
+en = "Create the TLS Secret `site` from the files `site.crt` and `site.key`."
+uk = "Створіть TLS Secret `site` з файлів `site.crt` і `site.key`."
+ru = "Создайте TLS Secret `site` из файлов `site.crt` и `site.key`."
+
+[[drill]]
+id = "create-job"
+answers = ["kubectl create job hello --image=busybox:1.37 -- echo hello"]
+en = "Create the Job `hello` from `busybox:1.37` that runs `echo hello`."
+uk = "Створіть Job `hello` з `busybox:1.37`, який виконує `echo hello`."
+ru = "Создайте Job `hello` из `busybox:1.37`, который выполняет `echo hello`."
+
+[[drill]]
+id = "create-cronjob"
+answers = ["kubectl create cronjob tidy --image=busybox:1.37 --schedule='*/5 * * * *' -- date"]
+en = "Create the CronJob `tidy` from `busybox:1.37` that runs `date` every five minutes."
+uk = "Створіть CronJob `tidy` з `busybox:1.37`, який кожні п’ять хвилин виконує `date`."
+ru = "Создайте CronJob `tidy` из `busybox:1.37`, который каждые пять минут выполняет `date`."
+
+[[drill]]
+id = "job-from-cronjob"
+answers = ["kubectl create job now --from=cronjob/tidy"]
+en = "Do not wait for the schedule: start the CronJob `tidy` once, as the Job `now`."
+uk = "Не чекайте на розклад: запустіть CronJob `tidy` один раз, як Job `now`."
+ru = "Не ждите расписания: запустите CronJob `tidy` один раз, как Job `now`."
+
+[[drill]]
+id = "create-ingress"
+answers = ["kubectl create ingress site --rule='shop.local/*=web:80'"]
+en = "Create the Ingress `site`: everything under `shop.local/*` goes to the Service `web`, port 80."
+uk = "Створіть Ingress `site`: усе під `shop.local/*` йде до Service `web`, порт 80."
+ru = "Создайте Ingress `site`: всё под `shop.local/*` идёт к Service `web`, порт 80."
+
+[[drill]]
+id = "create-quota"
+answers = ["kubectl create quota team --hard=pods=10,cpu=4 -n shop"]
+en = "Limit `shop` with the ResourceQuota `team`: at most 10 pods and 4 CPU."
+uk = "Обмежте `shop` через ResourceQuota `team`: щонайбільше 10 подів і 4 CPU."
+ru = "Ограничьте `shop` через ResourceQuota `team`: не больше 10 подов и 4 CPU."
+
+# Changing
+
+[[drill]]
+id = "scale"
+answers = ["kubectl scale deployment web --replicas=5"]
+en = "Set the Deployment `web` to five replicas."
+uk = "Встановіть для Deployment `web` п’ять реплік."
+ru = "Задайте Deployment `web` пять реплик."
+
+[[drill]]
+id = "autoscale"
+answers = ["kubectl autoscale deployment web --min=2 --max=8 --cpu=70%", "kubectl autoscale deployment web --min=2 --max=8 --cpu-percent=70"]
+en = "Let the Deployment `web` grow by itself from 2 to 8 replicas, aiming at 70% CPU."
+uk = "Нехай Deployment `web` сам росте від 2 до 8 реплік, тримаючи CPU близько 70%."
+ru = "Пусть Deployment `web` сам растёт от 2 до 8 реплик, держа CPU около 70%."
+
+[[drill]]
+id = "set-image"
+answers = ["kubectl set image deployment/web nginx=nginx:1.30"]
+en = "In the Deployment `web`, give the container `nginx` the image `nginx:1.30`."
+uk = "У Deployment `web` дайте контейнеру `nginx` образ `nginx:1.30`."
+ru = "В Deployment `web` дайте контейнеру `nginx` образ `nginx:1.30`."
+
+[[drill]]
+id = "set-env"
+answers = ["kubectl set env deployment/web MODE=dark"]
+en = "Give the containers of the Deployment `web` the variable `MODE=dark`."
+uk = "Дайте контейнерам Deployment `web` змінну `MODE=dark`."
+ru = "Дайте контейнерам Deployment `web` переменную `MODE=dark`."
+
+[[drill]]
+id = "rollout-status"
+answers = ["kubectl rollout status deployment/web"]
+en = "Wait until the update of the Deployment `web` is through."
+uk = "Дочекайтеся, доки оновлення Deployment `web` завершиться."
+ru = "Дождитесь, пока обновление Deployment `web` завершится."
+
+[[drill]]
+id = "rollout-undo"
+answers = ["kubectl rollout undo deployment/web"]
+en = "The new version is broken. Take the Deployment `web` back to the one before."
+uk = "Нова версія зламана. Поверніть Deployment `web` до попередньої."
+ru = "Новая версия сломана. Верните Deployment `web` к предыдущей."
+
+[[drill]]
+id = "rollout-restart"
+answers = ["kubectl rollout restart deployment/web"]
+en = "Start all pods of the Deployment `web` anew, one after another, without changing it."
+uk = "Перезапустіть усі поди Deployment `web` один за одним, нічого в ньому не змінюючи."
+ru = "Перезапустите все поды Deployment `web` один за другим, ничего в нём не меняя."
+
+[[drill]]
+id = "label-node"
+answers = ["kubectl label node worker-1 disk=ssd"]
+en = "Put the label `disk=ssd` on the node `worker-1`."
+uk = "Додайте вузлу `worker-1` мітку `disk=ssd`."
+ru = "Добавьте узлу `worker-1` метку `disk=ssd`."
+
+[[drill]]
+id = "unlabel-node"
+answers = ["kubectl label node worker-1 disk-"]
+en = "Take the label `disk` off the node `worker-1`."
+uk = "Зніміть з вузла `worker-1` мітку `disk`."
+ru = "Снимите с узла `worker-1` метку `disk`."
+
+[[drill]]
+id = "replace-force"
+answers = ["kubectl replace -f pod.yaml --force", "kubectl replace -f pod.yaml --force --grace-period=0"]
+en = "A field of the pod cannot be changed while it lives. Delete it and create it again from `pod.yaml` with one command."
+uk = "Поле пода не можна змінити, поки він живе. Однією командою видаліть його і створіть знову з `pod.yaml`."
+ru = "Поле пода нельзя изменить, пока он живёт. Одной командой удалите его и создайте снова из `pod.yaml`."
+
+# Inside a pod
+
+[[drill]]
+id = "logs-previous"
+answers = ["kubectl logs web-0 --previous"]
+en = "The container in the pod `web-0` keeps restarting. What did it say before it died last time?"
+uk = "Контейнер у поді `web-0` весь час перезапускається. Що він написав перед останньою загибеллю?"
+ru = "Контейнер в поде `web-0` всё время перезапускается. Что он написал перед последней гибелью?"
+
+[[drill]]
+id = "logs-container"
+answers = ["kubectl logs web-0 -c proxy --tail=20"]
+en = "Show the last 20 lines of the container `proxy` in the pod `web-0`."
+uk = "Покажіть останні 20 рядків контейнера `proxy` в поді `web-0`."
+ru = "Покажите последние 20 строк контейнера `proxy` в поде `web-0`."
+
+[[drill]]
+id = "exec-shell"
+answers = ["kubectl exec -it web-0 -- sh"]
+en = "Open an interactive shell `sh` in the pod `web-0`."
+uk = "Відкрийте інтерактивну оболонку `sh` у поді `web-0`."
+ru = "Откройте интерактивную оболочку `sh` в поде `web-0`."
+
+[[drill]]
+id = "copy-from-pod"
+answers = ["kubectl cp shop/web-0:/etc/hosts hosts", "kubectl cp web-0:/etc/hosts hosts -n shop", "kubectl cp shop/web-0:/etc/hosts ./hosts", "kubectl cp web-0:/etc/hosts ./hosts -n shop"]
+en = "Copy `/etc/hosts` from the pod `web-0` in `shop` into the file `hosts` here."
+uk = "Скопіюйте `/etc/hosts` з пода `web-0` у `shop` до файлу `hosts` тут."
+ru = "Скопируйте `/etc/hosts` из пода `web-0` в `shop` в файл `hosts` здесь."
+
+[[drill]]
+id = "port-forward"
+answers = ["kubectl port-forward service/web 8080:80"]
+en = "Make port 80 of the Service `web` reachable on this machine as 8080."
+uk = "Зробіть порт 80 Service `web` доступним на цій машині як 8080."
+ru = "Сделайте порт 80 Service `web` доступным на этой машине как 8080."
+
+[[drill]]
+id = "delete-now"
+answers = ["kubectl delete pod web-0 --force --grace-period=0", "kubectl delete pod web-0 --now"]
+en = "Delete the pod `web-0` at once, without the 30 seconds of waiting."
+uk = "Видаліть под `web-0` негайно, без 30 секунд очікування."
+ru = "Удалите под `web-0` сразу, без 30 секунд ожидания."
+
+# Access
+
+[[drill]]
+id = "create-sa"
+answers = ["kubectl create serviceaccount robot -n shop"]
+en = "Create the ServiceAccount `robot` in `shop`."
+uk = "Створіть ServiceAccount `robot` у `shop`."
+ru = "Создайте ServiceAccount `robot` в `shop`."
+
+[[drill]]
+id = "create-role"
+answers = ["kubectl create role reader --verb=get,list --resource=pods -n shop"]
+en = "Create the Role `reader` in `shop`: it may `get` and `list` pods."
+uk = "Створіть Role `reader` у `shop`: їй дозволено `get` і `list` для подів."
+ru = "Создайте Role `reader` в `shop`: ей разрешены `get` и `list` для подов."
+
+[[drill]]
+id = "bind-role"
+answers = ["kubectl create rolebinding reader --role=reader --serviceaccount=shop:robot -n shop"]
+en = "In `shop`, give the ServiceAccount `robot` the Role `reader`. Name the RoleBinding `reader` too."
+uk = "У `shop` дайте ServiceAccount `robot` роль `reader`. RoleBinding назвіть теж `reader`."
+ru = "В `shop` дайте ServiceAccount `robot` роль `reader`. RoleBinding назовите тоже `reader`."
+
+[[drill]]
+id = "can-i"
+answers = ["kubectl auth can-i delete pods --as=system:serviceaccount:shop:robot -n shop"]
+en = "May the ServiceAccount `robot` from `shop` `delete` pods there? Ask the cluster."
+uk = "Чи може ServiceAccount `robot` із `shop` виконати там `delete` для подів? Спитайте кластер."
+ru = "Может ли ServiceAccount `robot` из `shop` выполнить там `delete` для подов? Спросите кластер."
+
+[[drill]]
+id = "use-namespace"
+answers = ["kubectl config set-context --current --namespace=shop"]
+en = "Make `shop` the namespace of the current context, so that you need not write `-n` any more."
+uk = "Зробіть `shop` простором імен поточного контексту, щоб більше не писати `-n`."
+ru = "Сделайте `shop` пространством имён текущего контекста, чтобы больше не писать `-n`."
+
+[[drill]]
+id = "use-context"
+answers = ["kubectl config use-context east"]
+en = "Switch to the context `east`."
+uk = "Перейдіть до контексту `east`."
+ru = "Перейдите в контекст `east`."
+
+# Nodes
+
+[[drill]]
+id = "cordon"
+answers = ["kubectl cordon worker-1"]
+en = "Let no new pods come to the node `worker-1`; those already there stay."
+uk = "Не пускайте нові поди на вузол `worker-1`; ті, що вже там, лишаються."
+ru = "Не пускайте новые поды на узел `worker-1`; те, что уже там, остаются."
+
+[[drill]]
+id = "drain"
+answers = ["kubectl drain worker-1 --ignore-daemonsets"]
+en = "Empty the node `worker-1` before an upgrade. DaemonSets run on it."
+uk = "Звільніть вузол `worker-1` перед оновленням. На ньому працюють DaemonSet."
+ru = "Освободите узел `worker-1` перед обновлением. На нём работают DaemonSet."
+
+[[drill]]
+id = "uncordon"
+answers = ["kubectl uncordon worker-1"]
+en = "The upgrade of `worker-1` is done. Let pods come to it again."
+uk = "Оновлення `worker-1` завершено. Знову пустіть на нього поди."
+ru = "Обновление `worker-1` закончено. Снова пустите на него поды."
+
+[[drill]]
+id = "taint"
+answers = ["kubectl taint node worker-1 gpu=yes:NoSchedule"]
+en = "Give the node `worker-1` the taint `gpu=yes` with the effect `NoSchedule`."
+uk = "Дайте вузлу `worker-1` taint `gpu=yes` з ефектом `NoSchedule`."
+ru = "Дайте узлу `worker-1` taint `gpu=yes` с эффектом `NoSchedule`."
+
+[[drill]]
+id = "untaint"
+answers = ["kubectl taint node worker-1 gpu=yes:NoSchedule-", "kubectl taint node worker-1 gpu:NoSchedule-", "kubectl taint node worker-1 gpu-"]
+en = "Take the taint `gpu=yes:NoSchedule` off the node `worker-1`."
+uk = "Зніміть з вузла `worker-1` taint `gpu=yes:NoSchedule`."
+ru = "Снимите с узла `worker-1` taint `gpu=yes:NoSchedule`."

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use iced::widget::{column, container, row, space, text as fragment};
+use iced::widget::{column, container, row, space, text as fragment, tooltip};
 use iced::{Center, Color, Fill, Length, Size, padding};
 use kubatlas_content::{Exam, ExamKind, Kind};
 use kubatlas_exam::{Score, clock_face};
@@ -13,8 +13,8 @@ use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, WIDE};
 use crate::view::{
-    MARGIN, View, dot, loud, page, press, press_with, ring, rule, scrolling, section, small,
-    strong, text,
+    MARGIN, View, dot, explained, loud, page, press, press_with, ring, rule, scrolling, section,
+    small, strong, text,
 };
 use crate::words;
 
@@ -421,13 +421,24 @@ impl App {
             name = name.push(small(w.untouched, c.soft));
         }
         let open = Some(Message::Open(work.task.id.clone()));
-        let line = row![
-            icon(mark, ink, 18.0),
-            name,
-            press(c, Look::Quiet, w.open, open),
-        ]
-        .spacing(GAP)
-        .align_y(Center);
+        let limit = u64::from(work.task.minutes) * 60;
+        let over = work.spent > limit;
+        let time = clock_face(Duration::from_secs(work.spent));
+        let time = small(
+            format!("{time} / {} {}", work.task.minutes, w.minutes),
+            if over { warn.ink } else { c.soft },
+        );
+        let time = (hands_on && work.spent > 0)
+            .then(|| explained(c, time, w.own_time, tooltip::Position::Top));
+        let fold = if work.unfolded { w.fold } else { w.solution };
+        let fold = (hands_on && !work.solution.is_empty())
+            .then(|| press(c, Look::Quiet, fold, Some(Message::Unfold(number - 1))));
+        let line = row![icon(mark, ink, 18.0), name,]
+            .push(time)
+            .push(fold)
+            .push(press(c, Look::Quiet, w.open, open))
+            .spacing(GAP)
+            .align_y(Center);
         let mut entry = column![line].spacing(GAP);
         let under = padding::left(18.0 + GAP);
         if let Some(report) = work.report.as_ref().filter(|r| !r.passed() && !untouched) {
@@ -445,6 +456,15 @@ impl App {
             }
             right = right.push(self.prose(&work.reading.explanation));
             entry = entry.push(container(right).padding(under));
+        }
+        if work.unfolded {
+            let all = column![
+                self.steps(&work.solution),
+                self.prose(&work.reading.explanation)
+            ]
+            .spacing(ROOM);
+            let all = smooth::rise(c.ground, 0, all).at_once();
+            entry = entry.push(container(all).padding(under));
         }
         entry.into()
     }

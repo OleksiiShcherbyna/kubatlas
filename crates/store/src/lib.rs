@@ -40,6 +40,8 @@ pub struct TaskRecord {
     pub swift: bool,
     /// It went wrong at first and was solved later.
     pub mended: bool,
+    /// Seconds since 1970 of the first time it went well. Zero: earlier versions did not know.
+    pub solved: u64,
 }
 
 /// A day in seconds.
@@ -105,6 +107,10 @@ pub struct Progress {
     pub days: BTreeSet<u64>,
     /// The stamps in the logbook, and when they were given.
     pub seals: BTreeMap<String, u64>,
+    /// How often in a row each of the short commands was typed right at once.
+    pub drills: BTreeMap<String, u32>,
+    /// The seconds of the fastest round of commands without a mistake, by subject.
+    pub best_round: BTreeMap<String, u64>,
     /// How the window is set up.
     pub settings: Settings,
 }
@@ -127,6 +133,10 @@ pub struct Settings {
     pub calm: bool,
     /// Does not look for a new version at the start.
     pub quiet: bool,
+    /// The day of each exam, counted since 1970.
+    pub days: BTreeMap<String, u64>,
+    /// The first pages were seen.
+    pub welcomed: bool,
 }
 
 impl Default for Settings {
@@ -139,6 +149,8 @@ impl Default for Settings {
             split: 44,
             calm: false,
             quiet: false,
+            days: BTreeMap::new(),
+            welcomed: false,
         }
     }
 }
@@ -149,6 +161,9 @@ impl Progress {
         let record = self.tasks.entry(task.to_owned()).or_default();
         record.plan(percent, now);
         record.mended |= percent >= 100 && record.tries > 0 && record.best < 100;
+        if percent >= 100 && record.best < 100 {
+            record.solved = now;
+        }
         record.tries += 1;
         record.best = record.best.max(percent);
         record.last = now;

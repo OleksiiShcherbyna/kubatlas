@@ -7,6 +7,9 @@ mod app;
 mod bench;
 mod chart;
 mod code;
+mod course;
+mod date;
+mod drill;
 mod history;
 mod icon;
 #[cfg(test)]
@@ -22,6 +25,7 @@ mod smooth;
 mod theme;
 mod view;
 mod voyage;
+mod welcome;
 mod words;
 
 use app::App;

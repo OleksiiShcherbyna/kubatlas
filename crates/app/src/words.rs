@@ -23,6 +23,63 @@ words! {
     new_rank: "New rank", "Нове звання", "Новое звание";
     new_seal: "New stamp in the logbook", "Нова печатка в журналі", "Новая печать в журнале";
     at_the_top: "The highest rank there is.", "Вище звання немає.", "Выше звания нет.";
+    readiness: "Ready", "Готовність", "Готовность";
+    readiness_why: "What is solved, with each topic counting as much as in the exam. Your last practice exam makes up half.", "Розв’язані завдання з урахуванням ваги кожної теми на іспиті. Половину дає останній пробний іспит.", "Решённые задания с учётом веса каждой темы на экзамене. Половину даёт последний пробный экзамен.";
+    most_to_gain: "Weakest topic", "Слабка тема", "Слабая тема";
+    all_topics_done: "Every topic is done", "Усі теми пройдено", "Все темы пройдены";
+    train: "Train", "Тренувати", "Тренировать";
+    training: "Training", "Тренування", "Тренировка";
+    plan_today: "Today", "Сьогодні", "Сегодня";
+    leg_why: "Your weakest topics, one task after another.", "Найслабші теми, завдання за завданням.", "Самые слабые темы, задание за заданием.";
+    leg_done: "All done. Well sailed!", "Усе зроблено. Чудова робота!", "Всё сделано. Отличная работа!";
+    today: "Today", "Сьогодні", "Сегодня";
+    today_done: "Done for today", "На сьогодні все", "На сегодня всё";
+    for_today: "Begin", "Почати", "Начать";
+    left_over: "to go", "лишилося", "осталось";
+    when_exam: "When is your exam?", "Коли іспит?", "Когда экзамен?";
+    when_exam_why: "Name the day, and the tasks are spread up to it.", "Оберіть день, і завдання розкладуться до нього.", "Выберите день, и задания разложатся до него.";
+    pick_day: "Pick the day", "Обрати день", "Выбрать день";
+    no_day: "No day", "Без дати", "Без даты";
+    day_later: "Can be done later as well.", "Можна й пізніше.", "Можно и позже.";
+    exam_today: "The exam is today", "Іспит сьогодні", "Экзамен сегодня";
+    exam_today_why: "Read slowly, check twice. Good luck!", "Читайте не поспішаючи, перевіряйте двічі. Успіху!", "Читайте не спеша, проверяйте дважды. Удачи!";
+    time_for_exam: "Time for a practice exam", "Час для пробного іспиту", "Самое время для пробного экзамена";
+    drill: "Commands", "Команди", "Команды";
+    drill_why: "Ten short tasks, one command each, against the clock. No cluster is needed: any order of flags and every short form counts.", "Десять коротких завдань, кожне на одну команду, на час. Кластер не потрібен: порядок прапорців і скорочення значення не мають.", "Десять коротких заданий, каждое на одну команду, на время. Кластер не нужен: порядок флагов и сокращения значения не имеют.";
+    drill_known: "known", "засвоєно", "освоено";
+    drill_best: "best round", "найкращий раунд", "лучший раунд";
+    drill_yours: "You know these", "Це ви вже знаєте", "Это вы уже знаете";
+    drill_stop: "Stop", "Зупинити", "Остановить";
+    drill_check: "Check", "Перевірити", "Проверить";
+    drill_show: "Show me", "Показати", "Показать";
+    drill_note: "Return checks. Type k instead of kubectl.", "Enter перевіряє. Замість kubectl досить k.", "Enter проверяет. Вместо kubectl достаточно k.";
+    drill_answer: "This does it", "Правильна команда", "Правильная команда";
+    drill_next: "Next command", "Наступна команда", "Следующая команда";
+    drill_again: "Once more", "Ще раз", "Ещё раз";
+    drill_at_once: "right at once", "з першого разу", "с первого раза";
+    drill_time: "time", "час", "время";
+    drill_round: "This round", "Цей раунд", "Этот раунд";
+    slip_missing: "Missing", "Бракує", "Не хватает";
+    slip_extra: "Not needed", "Зайве", "Лишнее";
+    seconds: "s", "с", "с";
+    welcome: "Welcome aboard", "Вітаємо", "Добро пожаловать";
+    welcome_why: "Kubatlas prepares you for the Kubernetes exams: with practice in a real cluster on your computer.", "Kubatlas готує до іспитів з Kubernetes: практикою у справжньому кластері на вашому комп’ютері.", "Kubatlas готовит к экзаменам по Kubernetes: практикой в настоящем кластере на вашем компьютере.";
+    welcome_exam: "What are you heading for?", "До чого готуєтеся?", "К чему готовитесь?";
+    welcome_way: "How it goes", "Як це працює", "Как это устроено";
+    welcome_next: "Next", "Далі", "Дальше";
+    welcome_back: "Back", "Назад", "Назад";
+    welcome_go: "Let’s go", "Почати", "Начать";
+    by_hand: "Practice in a terminal", "Практика в терміналі", "Практика в терминале";
+    by_questions: "Questions with answers", "Питання з відповідями", "Вопросы с ответами";
+    way_prepare: "The first time a cluster is created by itself. After that a task is ready within seconds.", "Першого разу кластер створиться сам. Далі завдання готове за лічені секунди.", "В первый раз кластер создастся сам. Дальше задание готово за считаные секунды.";
+    way_solve: "Work in the terminal beside the task, as in the exam. There are hints when you are stuck.", "Працюйте в терміналі поруч із завданням, як на іспиті. Якщо застрягли, є підказки.", "Работайте в терминале рядом с заданием, как на экзамене. Если застряли, есть подсказки.";
+    way_check: "Kubatlas looks at the cluster and says what is right and what is still missing.", "Kubatlas перевірить кластер і скаже, що правильно, а чого ще бракує.", "Kubatlas проверит кластер и скажет, что верно, а чего ещё не хватает.";
+    way_read: "Read", "Прочитайте", "Прочитайте";
+    way_read_why: "A short situation and a question, as in the exam.", "Коротка ситуація й питання, як на іспиті.", "Короткая ситуация и вопрос, как на экзамене.";
+    way_answer: "Answer", "Дайте відповідь", "Ответьте";
+    way_answer_why: "You see at once what is right, and why.", "Ви одразу побачите, що правильно і чому.", "Вы сразу увидите, что верно и почему.";
+    own_time: "your time", "ваш час", "ваше время";
+    fold: "Hide", "Сховати", "Скрыть";
     cheer: "Onward", "Далі", "Вперёд";
     journal: "Journal", "Журнал", "Журнал";
     up_next: "Next", "Далі", "Дальше";
@@ -271,6 +328,20 @@ pub fn miles(language: Language, n: usize) -> &'static str {
         Language::English => "miles",
         Language::Ukrainian => ["миля", "милі", "миль"][form(n)],
         Language::Russian => ["миля", "мили", "миль"][form(n)],
+    }
+}
+
+/// `21 days to the exam`.
+pub fn days_left(language: Language, n: usize) -> String {
+    match language {
+        Language::English if n == 1 => "1 day to the exam".into(),
+        Language::English => format!("{n} days to the exam"),
+        Language::Ukrainian => {
+            format!("До іспиту {n} {}", ["день", "дні", "днів"][form(n)])
+        }
+        Language::Russian => {
+            format!("До экзамена {n} {}", ["день", "дня", "дней"][form(n)])
+        }
     }
 }
 
