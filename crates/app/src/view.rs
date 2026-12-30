@@ -11,6 +11,7 @@ use kubatlas_store::Closing;
 use crate::app::{App, LabState, Leave, Message, Page, Phase, Stage, Work};
 use crate::code::Step;
 use crate::icon::{Icon, icon};
+use crate::layers::layers;
 use crate::logo::Logo;
 use crate::scene::{Picks, Scene, Stop, Track};
 use crate::smooth::{self, Mark, Ring, arrive, choice, rise};
@@ -542,18 +543,19 @@ impl App {
                 .push(Message::Part((!alone).then(|| domain.id.clone())));
         }
         let chosen = |d: &Domain| self.part.as_ref() == Some(&d.id);
-        canvas(Scene {
-            name: exam.id.clone(),
-            tracks,
-            picks: Some(picks),
-            chosen: exam.domains.iter().position(chosen),
-            next: here,
-            ground: c.ground,
-            ink: c.text,
-            on_line: c.on_line,
-        })
-        .width(Fill)
-        .height(Fill)
+        layers(
+            Scene {
+                name: exam.id.clone(),
+                tracks,
+                picks: Some(picks),
+                chosen: exam.domains.iter().position(chosen),
+                next: here,
+                ground: c.ground,
+                ink: c.text,
+                on_line: c.on_line,
+            },
+            Fill,
+        )
         .into()
     }
 
@@ -575,18 +577,19 @@ impl App {
                 stops: vec![stop; count.max(1)],
             }
         });
-        canvas(Scene::<Message> {
-            name: exam.id.clone(),
-            tracks: tracks.collect(),
-            picks: None,
-            chosen: None,
-            next: None,
-            ground: c.ground,
-            ink: c.text,
-            on_line: c.on_line,
-        })
-        .width(Fill)
-        .height(Fill)
+        layers(
+            Scene::<Message> {
+                name: exam.id.clone(),
+                tracks: tracks.collect(),
+                picks: None,
+                chosen: None,
+                next: None,
+                ground: c.ground,
+                ink: c.text,
+                on_line: c.on_line,
+            },
+            Fill,
+        )
         .into()
     }
 

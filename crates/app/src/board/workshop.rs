@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::{Page, Sitting, Work};
 use crate::book::{Event as Reading, Open};
+use crate::layers::layers;
 use crate::view::{dot, explained, round};
 use iced::Length::FillPortion;
 use iced::widget::column;
@@ -483,9 +484,7 @@ impl App {
                 done: board.done,
                 sky: garden::Tones::of(c).sky,
             };
-            stack![drawn(chart).width(Fill).height(Fill)]
-                .push(card)
-                .into()
+            stack![layers(chart, Fill)].push(card).into()
         });
         let picture = container(picture)
             .width(FillPortion(9))
@@ -576,7 +575,7 @@ impl App {
                 done: false,
                 sky: c.hue.wash,
             };
-            drawn(chart).width(Fill).height(Fill).into()
+            layers(chart, Fill).into()
         });
         let hide = beside.then(|| {
             smooth::press(c, Look::Quiet, small(w.tree_hide, c.soft))

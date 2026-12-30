@@ -1782,6 +1782,8 @@ impl<Message: Clone> canvas::Program<Message> for Scene<Message> {
             .still
             .draw(renderer, size, |frame| self.picture(frame, zones, &now));
         let mut frame = Frame::new(renderer, size);
+        // The name of what the pointer is on lies above the pieces and their numbers.
+        let mut name = Frame::new(renderer, size);
         let kind = Kind::of(&self.name);
         let swell = state.swell.get(0.0);
         let grown = |at: Rectangle| at.expand(2.5 * swell);
@@ -1820,7 +1822,7 @@ impl<Message: Clone> canvas::Program<Message> for Scene<Message> {
                     } else {
                         piece(&mut frame, kind, at, self.paint(i, &now), stop.done, 1.0);
                     }
-                    self.label(&mut frame, &stop.name, at, swell);
+                    self.label(&mut name, &stop.name, at, swell);
                 }
             }
             Some(Over::Track(i)) => {
@@ -1828,13 +1830,13 @@ impl<Message: Clone> canvas::Program<Message> for Scene<Message> {
                     let ring = Path::circle(zone.head, SIGN + 3.0 * swell);
                     frame.stroke(&ring, line(track.color.scale_alpha(swell), 1.8));
                     let head = around(zone.head, 2.0 * SIGN, 2.0 * SIGN);
-                    self.label(&mut frame, &track.name, head, swell);
+                    self.label(&mut name, &track.name, head, swell);
                 }
             }
             None => {}
         }
         *state.drawn.borrow_mut() = Some(now);
-        vec![picture, frame.into_geometry()]
+        vec![picture, frame.into_geometry(), name.into_geometry()]
     }
 }
 

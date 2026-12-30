@@ -220,6 +220,121 @@ fn one_lesson() {
     );
 }
 
+/// What a hand sees on a tree: `OVER=x,y;x,y` rests the pointer there one after the other, `DRAG=x,y,x,y`
+/// carries something, and nobody lets go. `LESSON`, `TREE`, `LIGHT` as above, `PAGE=tasks` or `lab`
+/// shows the picture of the course instead. Each time a frame on the way and one at rest.
+#[test]
+#[ignore = "writes files; run by hand"]
+fn frames_of_a_hand() {
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, Point, mouse, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    crate::load_font();
+    crate::smooth::keep_still(false);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let mut app = fresh();
+    app.dark = std::env::var_os("LIGHT").is_none();
+    app.exam = "git".into();
+    if let Ok(id) = std::env::var("LESSON") {
+        let tree = |event| Message::Lesson(crate::book::Event::Board(event));
+        let at = app.lessons.iter().position(|l| l.id == id);
+        drop(app.update(at.map_or(Message::Open(id), |at| {
+            Message::Lesson(crate::book::Event::Open(at))
+        })));
+        let steps = std::env::var("TREE").map_or(0, |n| n.parse().expect("a number"));
+        for _ in 0..steps {
+            for event in [
+                crate::board::Event::Next,
+                crate::board::Event::Show,
+                crate::board::Event::Enter,
+            ] {
+                drop(app.update(tree(event)));
+            }
+        }
+    }
+    let numbers = |name: &str| -> Vec<Vec<f32>> {
+        let all = std::env::var(name).unwrap_or_default();
+        let one = |part: &str| {
+            part.split(',')
+                .map(|n| n.parse().expect("a number"))
+                .collect()
+        };
+        all.split(';').filter(|p| !p.is_empty()).map(one).collect()
+    };
+    let move_to = |x: f32, y: f32| {
+        let position = Point::new(x, y);
+        (
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            position,
+        )
+    };
+    let mut acts: Vec<(String, Vec<(Event, Point)>)> = Vec::new();
+    for (nth, at) in numbers("OVER").iter().enumerate() {
+        acts.push((format!("over{nth}"), vec![move_to(at[0], at[1])]));
+    }
+    for (nth, at) in numbers("DRAG").iter().enumerate() {
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let from = Point::new(at[0], at[1]);
+        let all = vec![move_to(at[0], at[1]), (press, from), move_to(at[2], at[3])];
+        acts.push((format!("drag{nth}"), all));
+    }
+    // Everything has arrived.
+    app.frame = Instant::now() + Duration::from_secs(5);
+    let size = Size::new(1400.0, 880.0);
+    let mut cache = Cache::default();
+    let mut now = Instant::now();
+    let mut pointer = mouse::Cursor::Unavailable;
+    let mut step = |ms: u64, events: &[(Event, Point)], shot: Option<String>| {
+        now += Duration::from_millis(ms);
+        let kept = std::mem::take(&mut cache);
+        let mut ui = UserInterface::build(app.view(), size, kept, &mut renderer);
+        let frame = Event::Window(window::Event::RedrawRequested(now));
+        let mut none = Vec::new();
+        for (event, at) in events {
+            pointer = mouse::Cursor::Available(*at);
+            let event = [event.clone()];
+            let _ = ui.update(
+                &event,
+                pointer,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut none,
+            );
+        }
+        let _ = ui.update(
+            &[frame],
+            pointer,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut none,
+        );
+        let text_color = app.colors().text;
+        let style = iced::advanced::renderer::Style { text_color };
+        ui.draw(
+            &mut renderer,
+            &crate::theme::theme(app.dark),
+            &style,
+            pointer,
+        );
+        cache = ui.into_cache();
+        if let Some(name) = shot {
+            let picture = renderer.screenshot(iced::Size::new(1400, 880), 1.0, app.colors().ground);
+            std::fs::write(format!("{out}/{name}.rgba"), &picture).expect("write");
+        }
+    };
+    for _ in 0..4 {
+        step(1000, &[], None);
+    }
+    for (name, events) in &acts {
+        step(16, events, None);
+        step(60, &[], Some(format!("{name}-way")));
+        step(500, &[], None);
+        step(16, &[], Some(format!("{name}-rest")));
+    }
+}
+
 /// One test for each language, so that they are drawn side by side.
 #[test]
 #[ignore = "writes files; run by hand"]
@@ -1089,16 +1204,6 @@ fn frames_of_what_moves() {
             board("git rebase main"),
             None,
         ),
-        // A sign is on its way to another one, and the hand has not let go.
-        (
-            "carry",
-            vec![
-                Message::Go(Page::Book),
-                Message::Lesson(crate::book::Event::Open(tidy)),
-            ],
-            Message::Peek,
-            None,
-        ),
         (
             "steps",
             vec![shop, ready, Message::Peek],
@@ -1125,33 +1230,6 @@ fn frames_of_what_moves() {
                 .map(|position| Event::Mouse(mouse::Event::CursorMoved { position }));
             let frame = Event::Window(window::Event::RedrawRequested(now));
             let events: Vec<Event> = moved.into_iter().chain([frame]).collect();
-            if name == "carry" && shot.is_some() {
-                let place = |x, y| mouse::Cursor::Available(iced::Point::new(x, y));
-                let hand: Vec<f32> = std::env::var("HAND")
-                    .map(|h| h.split(',').map(|n| n.parse().expect("a number")).collect())
-                    .unwrap_or_else(|_| vec![0.0; 4]);
-                let (from, to) = (place(hand[0], hand[1]), place(hand[2], hand[3]));
-                let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-                let moved = Event::Mouse(mouse::Event::CursorMoved {
-                    position: to.position().expect("a place"),
-                });
-                for (event, cursor) in [(press, from), (moved, to)] {
-                    let mut none = Vec::new();
-                    let _ = ui.update(
-                        &[event],
-                        cursor,
-                        &mut renderer,
-                        &mut clipboard::Null,
-                        &mut none,
-                    );
-                }
-                let text_color = app.colors().text;
-                let style = iced::advanced::renderer::Style { text_color };
-                ui.draw(&mut renderer, &crate::theme::theme(app.dark), &style, to);
-                let picture =
-                    renderer.screenshot(iced::Size::new(1400, 880), 1.0, app.colors().ground);
-                std::fs::write(format!("{out}/carry.rgba"), &picture).expect("write");
-            }
             let _ = ui.update(
                 &events,
                 cursor,

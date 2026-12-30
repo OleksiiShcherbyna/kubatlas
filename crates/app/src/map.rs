@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use iced::widget::canvas::{self, Cache, Frame, Geometry, LineDash, Path, Text};
-use iced::widget::{canvas as drawn, column, container, responsive, row, scrollable, space};
+use iced::widget::{column, container, responsive, row, scrollable, space};
 use iced::{
     Center, Color, Event, Fill, Length, Point, Rectangle, Renderer, Size, Theme, Vector, mouse,
 };
@@ -993,7 +993,7 @@ impl App {
                     // On the right there is room for the scrollbar.
                     let plan = Plan::of(sight, room.width - 6.0, told, language).centred(room);
                     let tall = plan.tall.max(room.height);
-                    let chart = drawn(Chart { plan, c }).width(Fill).height(tall);
+                    let chart = crate::layers::layers(Chart { plan, c }, tall);
                     scrollable(chart)
                         .direction(narrow())
                         .style(theme::scroll(c))

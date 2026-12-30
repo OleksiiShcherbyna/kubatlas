@@ -964,6 +964,8 @@ struct Moving {
     x: Glide<f32>,
     y: Glide<f32>,
     grown: Glide<f32>,
+    /// How far it has come forward, because the pointer is on it.
+    lift: Glide<f32>,
     edge: Glide<Color>,
     area: Glide<Color>,
     leaves: bool,
@@ -978,6 +980,7 @@ impl Moving {
             x: Glide::at(from.x),
             y: Glide::at(from.y),
             grown: Glide::at(grown),
+            lift: Glide::at(0.0),
             edge: Glide::at(thing.edge),
             area: Glide::at(thing.area),
             leaves: false,
@@ -1009,9 +1012,17 @@ impl Moving {
         self.at() - Vector::new(0.0, 4.0 * gone * (1.0 - gone) * high)
     }
 
-    fn step(&mut self, now: Instant) -> bool {
+    /// Whether it needs a sheet of its own, above everything that stands still.
+    fn apart(&self) -> bool {
+        let still = self.gone() >= 1.0 && self.grown.get(1.0) >= 1.0;
+        self.leaves || !still || self.lift.get(0.0) > 0.0
+    }
+
+    fn step(&mut self, now: Instant, over: bool) -> bool {
         let there = if self.leaves { 0.0 } else { 1.0 };
+        let up = if over { 1.0 } else { 0.0 };
         let moves = [
+            self.lift.step(up, now, smooth::QUICK),
             self.x.step(self.thing.at.x, now, GOING),
             self.y.step(self.thing.at.y, now, GOING),
             self.grown.step(there, now, GOING),
@@ -1078,8 +1089,8 @@ struct State {
     going: bool,
     /// The bird looks to where the pointer is.
     left: bool,
-    /// How far what the pointer is on has come forward.
-    lift: Glide<f32>,
+    /// What is drawn on a sheet of its own.
+    apart: Vec<String>,
     was_done: bool,
     /// When the last leaves began to fall, and the time of this frame.
     shower: Option<Instant>,
@@ -1111,7 +1122,7 @@ fn middle(content: &str, at: Point, bold: bool, color: Color) -> Text {
 }
 
 /// The words of a sign on an area of its own, as wide as they need. It hangs on two strings, and
-/// `swing` is how far it is turned.
+/// `swing` is how far it is aside.
 fn sign(
     frame: &mut Frame,
     at: Point,
@@ -1119,18 +1130,14 @@ fn sign(
     bold: bool,
     paint: [Color; 3],
     dashed: bool,
-    swing: f32,
+    [swing, lift]: [f32; 2],
 ) {
     let [edge, area, ink] = paint;
     let font = if bold { theme::STRONG } else { theme::TEXT };
     let wide = (width_in(words, SMALL, font) + 14.0).max(30.0);
     let nail = at - Vector::new(0.0, SIGN / 2.0 + 8.0);
     frame.with_save(|frame| {
-        if swing != 0.0 {
-            frame.translate(Vector::new(nail.x, nail.y));
-            frame.rotate(swing);
-            frame.translate(Vector::new(-nail.x, -nail.y));
-        }
+        let at = at + Vector::new(swing * 14.0, 0.0);
         let corner = Point::new(at.x - wide / 2.0, at.y - SIGN / 2.0);
         let strings = Path::new(|p| {
             for side in [-1.0, 1.0] {
@@ -1142,7 +1149,13 @@ fn sign(
             }
         });
         frame.stroke(&strings, line(edge, 1.3));
-        let body = Path::rounded_rectangle(corner, Size::new(wide, SIGN), theme::RADIUS.into());
+        // It gets larger, its words stay as they are.
+        let more = 3.0 * lift;
+        let body = Path::rounded_rectangle(
+            corner - Vector::new(more, more),
+            Size::new(wide + 2.0 * more, SIGN + 2.0 * more),
+            theme::RADIUS.into(),
+        );
         frame.fill(&body, area);
         let mut stroke = line(edge, 1.6);
         if dashed {
@@ -1165,6 +1178,7 @@ impl Chart<'_> {
         let (edge, area) = (one.edge.get(one.thing.edge), one.area.get(one.thing.area));
         let (edge, area) = (fade(edge), fade(area));
         let at = one.seen();
+        let lift = one.lift.get(0.0);
         let gone = one.gone();
         // What arrives swings a little and comes to rest.
         let swing = if gone < 1.0 {
@@ -1179,7 +1193,7 @@ impl Chart<'_> {
                 lost,
                 mark,
             } => {
-                let round = ROUND * garden::pop(share).max(0.05);
+                let round = (ROUND * garden::pop(share)).max(1.0) + 3.5 * lift;
                 garden::apple(frame, at, round, [edge, area], *lost, &t);
                 // Two boughs come together in it.
                 if *sort == Sort::Merge {
@@ -1194,7 +1208,7 @@ impl Chart<'_> {
                 // Not by the colour alone.
                 if let Some(mark) = mark {
                     let words = if *mark == Mark::Good { "✓" } else { "×" };
-                    let at = at + Vector::new(ROUND - 2.0, -ROUND + 2.0);
+                    let at = at + Vector::new(round - 2.0, -round + 2.0);
                     frame.fill(&Path::circle(at, 8.0), edge);
                     frame.fill_text(middle(words, at, true, fade(c.on_accent)));
                 }
@@ -1220,7 +1234,8 @@ impl Chart<'_> {
                 } else {
                     left
                 };
-                garden::bird(frame, at, left, flap, c, &t);
+                // Under the pointer it hops.
+                garden::bird(frame, at - Vector::new(0.0, 4.0 * lift), left, flap, c, &t);
             }
             Shape::Branch { name, here } => {
                 let ink = if *here { c.on_accent } else { c.text };
@@ -1231,7 +1246,7 @@ impl Chart<'_> {
                     *here,
                     [edge, area, fade(ink)],
                     false,
-                    swing,
+                    [swing, lift],
                 );
             }
             Shape::Remote(name) => sign(
@@ -1241,7 +1256,7 @@ impl Chart<'_> {
                 false,
                 [edge, area, fade(c.text)],
                 true,
-                swing,
+                [swing, lift],
             ),
             Shape::Tag(name) => sign(
                 frame,
@@ -1250,13 +1265,16 @@ impl Chart<'_> {
                 false,
                 [edge, area, fade(c.text)],
                 false,
-                swing,
+                [swing, lift],
             ),
             Shape::Paper { name, text, wide } => {
-                let corner = at - Vector::new(wide / 2.0, PAPER / 2.0);
+                let words_at = at - Vector::new(wide / 2.0 - 10.0, PAPER / 2.0 - 16.0);
+                // The sheet gets larger, what is written on it stays where it is.
+                let more = 3.0 * lift;
+                let corner = at - Vector::new(wide / 2.0 + more, PAPER / 2.0 + more);
                 // A corner is folded, as of a sheet.
                 let fold = 10.0;
-                let (right, low) = (corner.x + wide, corner.y + PAPER);
+                let (right, low) = (corner.x + wide + 2.0 * more, corner.y + PAPER + 2.0 * more);
                 let body = Path::new(|p| {
                     p.move_to(corner);
                     p.line_to(Point::new(right - fold, corner.y));
@@ -1273,7 +1291,7 @@ impl Chart<'_> {
                     p.line_to(Point::new(right, corner.y + fold));
                 });
                 frame.stroke(&turned, line(edge, 1.4));
-                let at = corner + Vector::new(10.0, 16.0);
+                let at = words_at;
                 frame.fill_text(said(name.clone(), at, SMALL, true, fade(c.on_accent)));
                 // A long line gets smaller instead of running over the edge.
                 let needs = width_in(text, SMALL - 1.0, theme::CODE);
@@ -1444,6 +1462,9 @@ impl Chart<'_> {
         let mut order: Vec<&Moving> = all.into_values().collect();
         order.sort_by_key(|one| (one.thing.layer(), !one.leaves));
         for one in order {
+            if state.apart.contains(&one.thing.key) {
+                continue;
+            }
             self.draw_thing(frame, one, state.left);
         }
         for thing in &self.scene.things {
@@ -1534,6 +1555,10 @@ impl Chart<'_> {
             (self.c.text, self.c.ground)
         };
         frame.fill(&body, back);
+        if shell {
+            // By night it would melt into the sky.
+            frame.stroke(&body, line(self.c.mark, 1.0));
+        }
         frame.fill_text(Text {
             size: size.into(),
             font,
@@ -1584,7 +1609,8 @@ impl Chart<'_> {
         ]
         .contains(&true);
         for one in state.moving.values_mut() {
-            moves |= one.step(now);
+            let over = state.over.as_ref() == Some(&one.thing.key) && state.held.is_none();
+            moves |= one.step(now, over);
         }
         state
             .moving
@@ -1601,9 +1627,21 @@ impl Chart<'_> {
         state.shower = state
             .shower
             .filter(|at| now.saturating_duration_since(*at) < SHOWER);
-        let up = if state.over.is_some() { 1.0 } else { 0.0 };
-        let lifts = state.lift.step(up, now, smooth::QUICK);
-        moves || lifts || state.shower.is_some()
+        let carried = state.held.as_ref().filter(|h| h.carried);
+        let carried = carried.map(|h| h.thing.key.as_str());
+        let mut apart: Vec<&Moving> = state
+            .moving
+            .values()
+            .filter(|one| one.apart() || Some(one.thing.key.as_str()) == carried)
+            .collect();
+        // What leaves lies under what comes.
+        apart.sort_by_key(|one| (one.thing.layer(), !one.leaves));
+        let apart: Vec<String> = apart.into_iter().map(|o| o.thing.key.clone()).collect();
+        if apart != state.apart {
+            state.apart = apart;
+            state.picture.clear();
+        }
+        moves || state.shower.is_some()
     }
 }
 
@@ -1664,7 +1702,6 @@ impl canvas::Program<Message> for Chart<'_> {
                 }
                 if over != state.over {
                     state.over = over;
-                    state.lift = Glide::at(0.0);
                     return Some(canvas::Action::request_redraw());
                 }
                 turned.then(canvas::Action::request_redraw)
@@ -1701,20 +1738,40 @@ impl canvas::Program<Message> for Chart<'_> {
             lie.on(frame);
             self.picture(frame, state);
         });
+        // Each on a sheet of its own: what is covered must not shine through.
+        let mut all = vec![picture];
+        let mut sheet = |draw: &dyn Fn(&mut Frame)| {
+            let mut frame = Frame::new(renderer, bounds.size());
+            draw(&mut frame);
+            all.push(frame.into_geometry());
+        };
+        let held = state.held.as_ref().filter(|h| h.carried);
+        for key in &state.apart {
+            let Some(one) = state.moving.get(key) else {
+                continue;
+            };
+            sheet(&|frame| {
+                lie.on(frame);
+                if held.is_some_and(|h| h.thing.key == *key) {
+                    // It is in the hand, only its place is left.
+                    self.ring(frame, &one.thing, self.c.mark, 0.0, true);
+                } else {
+                    self.draw_thing(frame, one, state.left);
+                }
+            });
+        }
         let Some(repo) = self.live else {
-            return vec![picture];
+            return all;
         };
         let c = self.c;
-        let mut above = Frame::new(renderer, bounds.size());
-        let things = self.scene.things.iter();
+        let things = &self.scene.things;
         let at = cursor.position_in(bounds).map(|at| lie.back(at));
-        let held = state.held.as_ref().filter(|h| h.carried);
         if let (Some(held), Some(at)) = (held, at) {
             let falls = self.falls(&held.thing, at);
-            above.with_save(|frame| {
+            sheet(&|frame| {
                 lie.on(frame);
                 // Where it may go is shown before it is there.
-                for other in things.filter(|t| t.key != held.thing.key) {
+                for other in things.iter().filter(|t| t.key != held.thing.key) {
                     if repo.carried(&held.thing.who, &other.who).is_some() {
                         self.ring(frame, other, c.mark, 5.0, true);
                     }
@@ -1734,41 +1791,37 @@ impl canvas::Program<Message> for Chart<'_> {
                 }
                 let mut ghost = held.thing.clone();
                 ghost.at = at;
-                self.draw_thing(frame, &Moving::new(&ghost, None, 1.0), state.left);
+                let mut ghost = Moving::new(&ghost, None, 1.0);
+                ghost.lift = Glide::at(1.0);
+                self.draw_thing(frame, &ghost, state.left);
             });
-            if let Some((line, _)) = falls {
-                self.plate(&mut above, lie, at, &format!("$ {line}"), true);
+            if let Some((line, _)) = &falls {
+                sheet(&|frame| self.plate(frame, lie, at, &format!("$ {line}"), true));
             }
-            return vec![picture, above.into_geometry()];
+            return all;
         }
-        let over = state.over.as_ref();
-        let over = over.and_then(|key| things.clone().find(|t| t.key == *key));
-        above.with_save(|frame| {
-            lie.on(frame);
-            // What the pointer is on comes forward.
-            if let Some(one) = over.and_then(|t| state.moving.get(&t.key)) {
-                let more = 1.0 + 0.12 * state.lift.get(0.0);
-                let at = one.seen();
-                frame.with_save(|frame| {
-                    frame.translate(Vector::new(at.x, at.y));
-                    frame.scale(more);
-                    frame.translate(Vector::new(-at.x, -at.y));
-                    self.draw_thing(frame, one, state.left);
-                });
-            }
-            let picked = self.picked.as_ref();
-            for thing in things.filter(|t| Some(&t.who) == picked) {
-                self.ring(frame, thing, c.hue.bar, 5.0, false);
-            }
-        });
-        if let Some(over) = over.filter(|t| !t.note.is_empty() && self.picked.is_none()) {
-            self.plate(&mut above, lie, over.at, &over.note, false);
+        if self.picked.is_some() {
+            sheet(&|frame| {
+                lie.on(frame);
+                for thing in things
+                    .iter()
+                    .filter(|t| Some(&t.who) == self.picked.as_ref())
+                {
+                    self.ring(frame, thing, c.hue.bar, 5.0, false);
+                }
+            });
+        }
+        let over = state.over.as_ref().filter(|_| self.picked.is_none());
+        let over = over.and_then(|key| things.iter().find(|t| t.key == *key));
+        if let Some(over) = over.filter(|t| !t.note.is_empty()) {
+            sheet(&|frame| self.plate(frame, lie, over.at, &over.note, false));
         }
         if let (Some(began), Some(now)) = (state.shower, state.now) {
             let time = now.saturating_duration_since(began).as_secs_f32() / SHOWER.as_secs_f32();
-            garden::shower(&mut above, bounds.size(), time, c, &garden::Tones::of(c));
+            let tones = garden::Tones::of(c);
+            sheet(&|frame| garden::shower(frame, bounds.size(), time, c, &tones));
         }
-        vec![picture, above.into_geometry()]
+        all
     }
 
     fn mouse_interaction(

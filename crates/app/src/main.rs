@@ -13,6 +13,7 @@ mod date;
 mod drill;
 mod history;
 mod icon;
+mod layers;
 #[cfg(test)]
 mod live;
 mod logo;
