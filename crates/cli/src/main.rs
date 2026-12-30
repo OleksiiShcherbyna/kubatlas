@@ -358,7 +358,9 @@ fn timeless(said: &str) -> String {
 fn fits(wanted: &str, said: &str) -> bool {
     fn lines(all: &str) -> Vec<String> {
         let one = |l: &str| l.split_whitespace().collect::<Vec<_>>().join(" ");
-        all.lines().map(one).filter(|l| !l.is_empty()).collect()
+        // `ssh` says this only when nobody sits at a terminal, as here.
+        let ours = |l: &String| !l.is_empty() && !l.starts_with("Pseudo-terminal will not be");
+        all.lines().map(one).filter(ours).collect()
     }
     fn line(wanted: &str, said: &str) -> bool {
         let parts: Vec<&str> = wanted.split('…').map(str::trim).collect();
@@ -653,5 +655,7 @@ mod tests {
         assert!(!fine("CONTAINER…"));
         assert!(!fine("…\nffffffffffff   box …  watch"));
         assert!(fits("…\nend", "end") && !fits("a…b", "a"));
+        let ssh = "Pseudo-terminal will not be allocated because stdin is not a terminal.\nport 22";
+        assert!(fits("port 22", ssh));
     }
 }
