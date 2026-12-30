@@ -237,10 +237,17 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
         }
         out
     };
-    let closes = ["kubectl cordon", "kubectl taint", "kubectl drain"];
+    // Without that setting no Service answers a pod of the same node.
+    let closes = [
+        "kubectl cordon",
+        "kubectl taint",
+        "kubectl drain",
+        "bridge-nf-call-iptables=0",
+        "ip_forward=0",
+    ];
     say(
         !task.alone && closes.iter().any(|c| done(&task.setup).contains(c)),
-        "it closes the node, so it needs `alone = true`".into(),
+        "it closes the node for the others, so it needs `alone = true`".into(),
     );
     for language in Language::ALL {
         // People write such texts without them, and so do we.
