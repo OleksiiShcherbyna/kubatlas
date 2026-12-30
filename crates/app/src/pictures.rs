@@ -279,17 +279,18 @@ fn pictures(code: &str, language: Language, dark: bool) {
         });
         work.changes = vec![
             kubatlas_lab::Change {
-                object: object("Role", "reader"),
+                object: object("ConfigMap", "notes"),
                 what: kubatlas_lab::What::Made,
             },
             kubatlas_lab::Change {
                 object: object("Service", "counter"),
                 what: kubatlas_lab::What::Changed(vec![
-                    line("spec.ports[0].targetPort", "80", "http"),
+                    line("spec.ports[0].targetPort", "80", "8080"),
                     line("spec.selector.tier", "frontend", "web"),
                 ]),
             },
         ];
+        app.sight = Some(sight("web", "8080", false));
         page(&mut app, &name("changes"));
         let work = app.work.as_mut().expect("open");
         work.changes.clear();

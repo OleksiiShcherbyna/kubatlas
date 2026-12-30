@@ -405,11 +405,14 @@ mod tests {
                 }
             }
             println!("{}: {hard:?}, {} different", exam.id, seen.len());
-            let mut levels = library.of(&exam.id).map(|t| t.level);
-            let first = levels.next();
-            // Where all tasks are equally hard there is nothing to choose.
-            let alike = levels.all(|l| Some(l) == first);
-            assert!(alike || hard[1] > hard[0], "{}", exam.id);
+            // Where nearly all are drawn every time there is nothing to choose.
+            let wanted = match exam.kind {
+                ExamKind::Tasks => Kind::Task,
+                ExamKind::Questions => Kind::Question,
+            };
+            let all = library.of(&exam.id).filter(|t| t.kind() == wanted);
+            let few = all.count() < 2 * exam.length;
+            assert!(few || hard[1] > hard[0], "{}", exam.id);
             assert!(seen.len() > exam.length, "{}", exam.id);
         }
     }

@@ -7,7 +7,12 @@
 <p align="center">
   <b>Learn Kubernetes, Docker and Go by doing, on a real Linux machine inside your computer.</b><br>
   Exams: CKA · CKAD · CKS · CKNE · KCNA · KCSA<br>
-  Courses from the first line on: Docker · Go
+  Courses from the first line on: Docker · Go<br>
+  And for work: On call (incidents) · Tools (Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana)
+</p>
+
+<p align="center">
+  <b><a href="https://pitchfork-us.github.io/kubatlas/en/index.html">Try it in the browser</a></b>: the questions and the lessons, without installing anything
 </p>
 
 <p align="center">
@@ -22,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>175 practical tasks</b> on a live machine · <b>358 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>218 practical tasks</b> on a live machine · <b>370 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -53,6 +58,8 @@ It fetches the program and everything its cluster needs, about 1 GB. After that 
 No `curl`? A fresh Ubuntu may lack it: `sudo apt install curl`.
 
 **Nothing else to prepare.** The cluster runs in [Multipass](https://canonical.com/multipass), a free program from Canonical. If you do not have it, Kubatlas downloads its installer, checks it and opens it when you start your first task. Your system asks for the password once, and the rest happens by itself.
+
+**You have Docker already?** Then the cluster can be a container instead: choose Docker under Settings, Cluster. Two practices, about AppArmor and Cilium, need a kernel of their own and stay with Multipass; all others work in both.
 
 **Your computer** needs 3 GB of free memory and up to 15 GB of disk space. The questions work without any of that.
 
@@ -97,6 +104,12 @@ After a check that failed, Kubatlas draws the place where the way ends and says 
 One key hides the map. In the practice exam it is not there, just as at the real one.
 
 Names and numbers change with every attempt, so you learn the idea and not the answer.
+
+**What have I changed?** One page lists every object that is new, different or gone since the task began, field by field. **Save point:** keep the cluster as it is, try something bold, and go back to it with one press.
+
+<p align="center">
+  <img src="docs/pages/changes.png" width="940" alt="What has changed since the beginning: a Service with its old and its new selector">
+</p>
 
 Drag the line between task and terminal, or give the terminal the whole window. Everything goes from the keyboard too: with `Cmd` on a Mac and `Ctrl+Shift` elsewhere, `K` starts and checks, `I` gives a hint, `N` opens the next task, `E` widens the terminal and `G` shows or hides the map. In the list the arrow keys choose a task and Enter opens it.
 
@@ -175,6 +188,26 @@ The questions are worded as dryly as there: what is wrong, in which namespace, w
 
 **What went wrong comes back.** A task that did not work out waits for you on the first page. Once you get it right it returns after a day, and once more after a week. Then it has stuck.
 
+After an exam **Mistakes again** puts together what did not work, with other names and numbers.
+
+## On call
+
+<p align="center">
+  <img src="docs/pages/oncall.png" width="940" alt="The course On call: houses at night, one window for each incident">
+</p>
+
+The exam says what to do. At work the phone rings, and somebody says "it does not work". 20 incidents begin like that: a shop that sells nothing, a release that hangs since midnight, a backup that never was, a namespace that will not go away, every third answer wrong. Several things are broken at once, and one hides the other. Afterwards you read what the customers saw, what was broken, why it took long, and how it does not happen again.
+
+And there is the **surprise**: one of twelve faults is drawn, another one each time, and nobody tells you which.
+
+## Tools
+
+<p align="center">
+  <img src="docs/pages/tools.png" width="940" alt="The course Tools: chests with a drawer for each task">
+</p>
+
+The real programs, not only their objects: canary releases and mutual TLS with **Istio**, rules for single pages with **Cilium**, policies with **Kyverno**, certificates with **cert-manager**, alarms with **Falco**, numbers and bells with **Prometheus** and **Grafana**. Each is fetched in a fixed version, checked against its checksum, and put into the cluster when a task needs it. 6 GB for the cluster are good here; you choose that in the settings.
+
 ## First shown, then asked
 
 <table>
@@ -206,20 +239,20 @@ From the first `go mod init` to a service you could run at work: basics, types a
 
 ## What is in it
 
-| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 75 | 58 | 54 | 32 | | | 15 | 30 |
-| Questions | some | some | some | | 148 | 143 | 43 | 24 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test |
-| Lessons with code | | | | | | | 43 | 54 |
-| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 |
-| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go | On call | Tools |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 75 | 68 | 54 | 32 | | | 15 | 30 | 21 | 12 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 43 | 24 | | 12 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test |
+| Lessons with code | 13 | | | | | | 43 | 54 | 13 | |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 | | |
+| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 175 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 175 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 218 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 218 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 
-The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in the lab only as kinds of objects: you write what they need, and that is what is checked. Everything else in it really runs, down to the packet.
+The CKNE, for network engineers, is the newest of them. Cilium, Istio, Multus and the like are in its tasks only as kinds of objects: you write what they need, and that is what is checked. The course Tools has the real ones. Everything else really runs, down to the packet.
 
 ## The cluster looks after itself
 
@@ -235,6 +268,12 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 <td valign="top"><b>In your language</b><br>Switch it at the upper right at any time, and light or dark beside it.</td>
 </tr>
 </table>
+
+<p align="center">
+  <img src="docs/pages/lab.png" width="940" alt="The settings of the cluster: Multipass or Docker, a look at everything it needs, and its memory">
+</p>
+
+Something is odd? **Check the environment** looks at the clock, the disk, the memory, Kubernetes, the names and the image, and mends what it can. In the same place you choose how much memory the cluster gets.
 
 Your progress stays on your computer. To take it to another one, save it to a file in the settings and open it there: it is added to what is there already. Kubatlas is written in Rust with no browser inside, and it draws only while something moves. Too much motion? One switch in the settings stops it.
 
@@ -285,13 +324,15 @@ kubatlas remove --yes                # delete the cluster
 | `update` | finds a new version, checks it and puts it in place |
 | `get` | the installer behind the one line above |
 | `cli` | all of it from the command line |
-| `xtask` | makes the icons and the files of a release |
+| `xtask` | makes the icons, the files of a release and the pages to try it in a browser |
 
 The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).
 
 </details>
 
 ## Add a task, or a whole subject
+
+**Only for yourself or your team?** Under Settings, Program, Own tasks you open a file with a question or a practice, and it stands in the list like the others. A sample to start from is written with one press. Your own tasks never come up in a practice exam.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) tells in a few minutes how to correct a text, add a question or a practice, and try it.
 
