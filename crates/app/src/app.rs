@@ -1,5 +1,6 @@
 //! What the window knows and what happens in it.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -734,6 +735,8 @@ pub enum Message {
     TerminalSize(u16),
     Calm(bool),
     Harder(bool),
+    /// The final test on a real machine, or without one.
+    Real(bool),
     Quiet(bool),
     /// Asks whether that is meant, or takes the question back.
     Ask(Option<Sure>),
@@ -1150,9 +1153,52 @@ impl App {
 
     /// The tasks an exam would have now, and its minutes.
     pub fn exam_plan(&self) -> Option<(usize, u32)> {
-        let exam = self.current_exam()?;
-        let count = draw(&self.library, exam, &Seed("plan".into()), Measure::Usual).len();
-        Some((count, minutes_for(exam, count)))
+        let exam = self.exam_to_sit()?;
+        let library = self.library_to_sit();
+        let count = draw(&library, &exam, &Seed("plan".into()), Measure::Usual).len();
+        Some((count, minutes_for(&exam, count)))
+    }
+
+    /// Whether the exam that is chosen would be sat in the program itself, without a machine.
+    pub fn on_station(&self) -> bool {
+        let there = self.current_exam().is_some_and(|e| e.station.is_some());
+        // What went wrong is tried again where it went wrong.
+        let again = self.again.first();
+        there
+            && again.map_or(!self.progress.settings.real, |id| {
+                self.trials.contains_key(id)
+            })
+    }
+
+    /// Whether only what went wrong is tried once more.
+    pub fn tries_again(&self) -> bool {
+        !self.again.is_empty()
+    }
+
+    /// The exam that is chosen, as it is sat now: on a machine or on a station.
+    pub fn exam_to_sit(&self) -> Option<Exam> {
+        let mut exam = self.current_exam()?.clone();
+        if let Some(station) = exam.station.filter(|_| self.on_station()) {
+            exam.kind = ExamKind::Questions;
+            exam.minutes = station.minutes;
+            exam.length = station.length;
+        }
+        Some(exam)
+    }
+
+    /// What an exam is drawn from.
+    fn library_to_sit(&self) -> Cow<'_, Library> {
+        if self.on_station() {
+            let tasks = self.library.tasks.iter();
+            let boards = tasks.filter(|t| self.trials.contains_key(&t.id));
+            Cow::Owned(Library {
+                tasks: boards.cloned().collect(),
+            })
+        } else if self.progress.settings.docker {
+            Cow::Owned(self.library.for_container())
+        } else {
+            Cow::Borrowed(&self.library)
+        }
     }
 
     pub fn save(&mut self) {
@@ -1759,6 +1805,7 @@ impl App {
             | Message::TerminalSize(_)
             | Message::Calm(_)
             | Message::Harder(_)
+            | Message::Real(_)
             | Message::Quiet(_)
             | Message::Ask(_)
             | Message::Do(_) => return self.update_settings(message),
@@ -1981,6 +2028,7 @@ impl App {
             Message::Scale(percent) => settings.scale = percent,
             Message::Quiet(quiet) => settings.quiet = quiet,
             Message::Harder(harder) => settings.harder = harder,
+            Message::Real(real) => settings.real = real,
             Message::Calm(calm) => {
                 settings.calm = calm;
                 crate::smooth::keep_still(calm);
@@ -2749,15 +2797,13 @@ impl App {
 
     fn begin(&mut self) -> Task<Message> {
         let w = self.words();
-        let hands_on = self
-            .current_exam()
-            .is_some_and(|e| e.kind == ExamKind::Tasks);
+        let Some(exam) = self.exam_to_sit() else {
+            return Task::none();
+        };
+        let hands_on = exam.kind == ExamKind::Tasks;
         if hands_on && let Some(first) = self.lab_first(Then::Exam) {
             return first;
         }
-        let Some(exam) = self.current_exam() else {
-            return Task::none();
-        };
         let seed = Seed::fresh();
         let measure = if self.progress.settings.harder {
             Measure::Harder
@@ -2765,11 +2811,7 @@ impl App {
             Measure::Usual
         };
         let drawn = if self.again.is_empty() {
-            if self.progress.settings.docker {
-                sit(&self.library.for_container(), exam, &seed, measure)
-            } else {
-                sit(&self.library, exam, &seed, measure)
-            }
+            sit(&self.library_to_sit(), &exam, &seed, measure)
         } else {
             kubatlas_exam::sit_again(&self.library, &self.again, &seed)
         };
@@ -2789,7 +2831,7 @@ impl App {
             exam: exam.id.clone(),
             clock: Clock {
                 started: seconds(),
-                seconds: u64::from(minutes_for(exam, works.len())) * 60,
+                seconds: u64::from(minutes_for(&exam, works.len())) * 60,
             },
             seed,
             works,
@@ -3433,6 +3475,28 @@ mod tests {
         let sitting = app.sitting.as_ref().unwrap();
         assert_eq!(sitting.works[0].points().share(), 1.0);
         assert_eq!(sitting.works[1].points().share(), 0.0);
+    }
+
+    #[test]
+    fn the_final_test_of_linux_needs_no_machine() {
+        let mut app = app();
+        app.exam = "linux".into();
+        app.lab_state = LabState::Missing;
+        assert_eq!(app.exam_plan(), Some((8, 25)));
+        send(&mut app, Message::Begin);
+        send(&mut app, Message::ExamReady(Ok(())));
+        send(&mut app, Message::Clock);
+        let sitting = app.sitting.as_ref().unwrap();
+        assert_eq!(sitting.works.len(), 8);
+        assert!(sitting.works.iter().all(|w| w.trial.is_some()));
+        play(&mut app);
+        let sitting = app.sitting.as_ref().unwrap();
+        assert_eq!(sitting.works[0].points().share(), 1.0);
+        app.sitting = None;
+        // Whoever wants the real thing still gets it.
+        send(&mut app, Message::Real(true));
+        assert_eq!(app.exam_plan(), Some((4, 35)));
+        assert_eq!(app.exam_to_sit().unwrap().kind, ExamKind::Tasks);
     }
 
     #[test]

@@ -282,6 +282,9 @@ words! {
     docker_instead: "Use my Docker instead", "Використати мій Docker", "Использовать мой Docker";
     own_exam: "Final test", "Підсумкова перевірка", "Итоговая проверка";
     own_exam_text: "No hints, no solutions, and the clock is running. The questions are drawn at random from all topics.", "Без підказок і розв’язків, а годинник іде. Питання випадають випадково з усіх тем.", "Без подсказок и решений, а часы идут. Вопросы выпадают случайно из всех тем.";
+    station_text: "No hints, no solutions, and the clock is running. You work in the ice, by hand or by typing. Nothing has to be installed.", "Без підказок і розв’язків, а годинник іде. Ви працюєте на льоду, руками або командами. Встановлювати нічого не треба.", "Без подсказок и решений, а часы идут. Вы работаете на льду, руками или командами. Устанавливать ничего не нужно.";
+    on_station: "In the ice", "На льоду", "На льду";
+    on_machine: "On a real machine", "На справжній машині", "На настоящей машине";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";
     good_to_know: "Good to know", "Варто знати", "Полезно знать";
     exam_usual: "As on the day", "Як на іспиті", "Как на экзамене";

@@ -333,3 +333,310 @@ en = "Write exactly these lines into `short.conf`."
 uk = "Запишіть саме ці рядки в `short.conf`."
 ru = "Запишите именно эти строки в `short.conf`."
 way = ["grep -v '^#' shop.conf > short.conf"]
+
+[[tree]]
+task = "linux-the-trap-called-vim"
+ice = true
+start = ["@file shop.conf name=shop\\nport=8080", "vim shop.conf"]
+
+[[tree.step]]
+en = "Somebody left vim open and you cannot get out. Leave it, and change nothing in the file."
+uk = "Хтось лишив vim відкритим, і ви не можете вийти. Вийдіть і нічого у файлі не змініть."
+ru = "Кто-то оставил vim открытым, и вы не можете выйти. Выйдите и ничего в файле не меняйте."
+way = [":q!"]
+
+[[tree.step]]
+en = "Now open `shop.conf` again, delete the line with the port, and keep the file this time."
+uk = "Тепер відкрийте `shop.conf` знову, видаліть рядок із портом і цього разу збережіть."
+ru = "Теперь откройте `shop.conf` снова, удалите строку с портом и на этот раз сохраните."
+way = ["vim shop.conf", "j", "dd", ":wq"]
+
+[[tree]]
+task = "linux-one-word-in-vim"
+ice = true
+start = ["@file hosts.conf db=old.local\\ncache=old.local\\nmail=post.local"]
+
+[[tree.step]]
+en = "Open `hosts.conf` in vim and replace `old` with `new` in all lines. Save it."
+uk = "Відкрийте `hosts.conf` у vim і замініть `old` на `new` в усіх рядках. Збережіть."
+ru = "Откройте `hosts.conf` в vim и замените `old` на `new` во всех строках. Сохраните."
+way = ["vim hosts.conf", ":%s/old/new/", ":wq"]
+
+[[tree.step]]
+en = "Add the line `web=new.local` at the very top."
+uk = "Додайте рядок `web=new.local` на самий верх."
+ru = "Добавьте строку `web=new.local` в самый верх."
+way = ["vim hosts.conf", "i", "web=new.local", "Esc", ":wq"]
+
+[[tree]]
+task = "linux-the-full-shelf"
+ice = true
+start = ["@store /dev/sdb1 200G ready", "sudo mkdir -p /srv/films", "@file /etc/fstab # what where type options"]
+
+[[tree.step]]
+en = "A second disk is ready, `/dev/sdb1`. Hang it into `/srv/films`."
+uk = "Другий диск готовий, `/dev/sdb1`. Повісьте його в `/srv/films`."
+ru = "Второй диск готов, `/dev/sdb1`. Повесьте его в `/srv/films`."
+way = ["sudo mount /dev/sdb1 /srv/films"]
+
+[[tree.step]]
+en = "After a restart it would be gone. Add a line to `/etc/fstab`: type `ext4`, options `defaults,nofail`, then `0 2`."
+uk = "Після перезапуску його не буде. Допишіть рядок у `/etc/fstab`: тип `ext4`, параметри `defaults,nofail`, далі `0 2`."
+ru = "После перезапуска его не будет. Допишите строку в `/etc/fstab`: тип `ext4`, параметры `defaults,nofail`, дальше `0 2`."
+way = ["echo '/dev/sdb1 /srv/films ext4 defaults,nofail 0 2' | sudo tee -a /etc/fstab"]
+
+[[tree]]
+task = "linux-the-vanished-photos"
+ice = true
+start = ["@store /dev/sdb1 200G ready", "sudo mkdir -p /srv/photos", "@file /srv/photos/wedding.jpg x", "sudo mount /dev/sdb1 /srv/photos", "cd /srv/photos"]
+
+[[tree.step]]
+en = "Since the new disk was mounted, `wedding.jpg` is gone from `/srv/photos`. It is only covered. Take the disk off. If it is busy, think of who stands there."
+uk = "Відколи під’єднали новий диск, `wedding.jpg` зник із `/srv/photos`. Його лише накрито. Зніміть диск. Якщо він зайнятий, подумайте, хто там стоїть."
+ru = "С тех пор как подключили новый диск, `wedding.jpg` пропал из `/srv/photos`. Он лишь накрыт. Снимите диск. Если он занят, подумайте, кто там стоит."
+way = ["cd ~", "sudo umount /srv/photos"]
+
+[[tree.step]]
+en = "Put the photo into your home folder, mount the disk again, and move the photo onto it."
+uk = "Перенесіть фото до своєї домашньої теки, під’єднайте диск знову й покладіть фото на нього."
+ru = "Перенесите фото в свою домашнюю папку, подключите диск снова и положите фото на него."
+way = ["sudo mv /srv/photos/wedding.jpg .", "sudo mount /dev/sdb1 /srv/photos", "sudo mv wedding.jpg /srv/photos/"]
+
+[[tree]]
+task = "linux-the-raw-disk"
+ice = true
+start = ["@store /dev/sdb1 80G ready", "@store /dev/sdc1 500G", "sudo mkdir -p /mnt/old /mnt/new", "sudo mount /dev/sdb1 /mnt/old", "@file /mnt/old/letters.txt keep me"]
+
+[[tree.step]]
+en = "Two disks, one of them brand new and without a file system. Find out which: `lsblk -f` shows it. Then make `ext4` on the new one, and only there."
+uk = "Два диски, один зовсім новий і без файлової системи. З’ясуйте який: покаже `lsblk -f`. Потім створіть `ext4` на новому, і лише на ньому."
+ru = "Два диска, один совсем новый и без файловой системы. Выясните какой: покажет `lsblk -f`. Потом создайте `ext4` на новом, и только на нём."
+way = ["sudo mkfs.ext4 /dev/sdc1"]
+
+[[tree.step]]
+en = "Hang it into `/mnt/new` and copy the letters over."
+uk = "Повісьте його в `/mnt/new` і скопіюйте туди листи."
+ru = "Повесьте его в `/mnt/new` и скопируйте туда письма."
+way = ["sudo mount /dev/sdc1 /mnt/new", "sudo cp /mnt/old/letters.txt /mnt/new/"]
+
+[[tree]]
+task = "linux-the-parcel-nobody-knows"
+ice = true
+start = ["@package htop 3.3", "@packed htop /usr/bin/htop program", "@package vim 9.1", "@packed vim /usr/bin/vim program"]
+
+[[tree.step]]
+en = "`sudo apt install htop` says: Unable to locate package. The machine is freshly set up. Bring `htop` onto it, and nothing else."
+uk = "`sudo apt install htop` каже: Unable to locate package. Машина щойно встановлена. Встановіть `htop`, і більше нічого."
+ru = "`sudo apt install htop` говорит: Unable to locate package. Машина только что установлена. Поставьте `htop`, и больше ничего."
+way = ["sudo apt update", "sudo apt install htop"]
+
+[[tree]]
+task = "linux-hold-the-database"
+ice = true
+start = ["@package nginx 1.24", "@packed nginx /usr/sbin/nginx program", "@installed nginx", "@package postgresql 16", "@packed postgresql /usr/bin/postgres program", "@installed postgresql", "@newer nginx 1.26", "@newer postgresql 17", "sudo apt update"]
+
+[[tree.step]]
+en = "Two packages have newer versions. Renew `nginx`, but `postgresql` must stay at 16 for now. Nail it down first, then `sudo apt upgrade`."
+uk = "Для двох пакетів є новіші версії. Оновіть `nginx`, а `postgresql` поки має лишитися на 16. Спершу зафіксуйте його, а потім `sudo apt upgrade`."
+ru = "Для двух пакетов есть новые версии. Обновите `nginx`, а `postgresql` пока должен остаться на 16. Сначала закрепите его, а потом `sudo apt upgrade`."
+way = ["sudo apt-mark hold postgresql", "sudo apt upgrade"]
+
+[[tree.step]]
+en = "The database was tested with 17. Take the nail out and renew it too."
+uk = "Базу перевірили з 17. Зніміть фіксацію й оновіть і її."
+ru = "Базу проверили с 17. Снимите закрепление и обновите и её."
+way = ["sudo apt-mark unhold postgresql", "sudo apt upgrade"]
+
+[[tree]]
+task = "linux-gone-without-a-trace"
+ice = true
+start = ["@package nginx 1.24", "@packed nginx /usr/sbin/nginx program", "@packed nginx /etc/nginx/nginx.conf listen 80;", "@installed nginx", "echo 'listen 8080 broken' | sudo tee /etc/nginx/nginx.conf"]
+
+[[tree.step]]
+en = "Somebody has spoilt `/etc/nginx/nginx.conf`. Remove nginx together with its settings."
+uk = "Хтось зіпсував `/etc/nginx/nginx.conf`. Видаліть nginx разом із налаштуваннями."
+ru = "Кто-то испортил `/etc/nginx/nginx.conf`. Удалите nginx вместе с настройками."
+way = ["sudo apt purge nginx"]
+
+[[tree.step]]
+en = "Install it again, and look: the settings are as they come from the maker."
+uk = "Встановіть його знову й гляньте: налаштування такі, як від виробника."
+ru = "Поставьте его снова и посмотрите: настройки такие, как от производителя."
+way = ["sudo apt install nginx"]
+
+[[tree]]
+task = "linux-the-backup-that-never-ran"
+ice = true
+start = ["@file /usr/local/bin/backup #!/bin/bash\\necho copied", "sudo chmod 755 /usr/local/bin/backup", "@file my.cron 0 3 * * * backup >> /home/anna/backup.log", "crontab my.cron", "@night"]
+
+[[tree.step]]
+en = "By hand `backup` works, but the night has left `backup.log` empty. Cron looks for programs in fewer places than you. Mend `my.cron` with the whole path and hand it over again."
+uk = "Вручну `backup` працює, але після ночі `backup.log` порожній. Cron шукає програми не всюди, де ви. Виправте `my.cron`, вписавши повний шлях, і віддайте його знову."
+ru = "Вручную `backup` работает, но после ночи `backup.log` пуст. Cron ищет программы не везде, где вы. Исправьте `my.cron`, вписав полный путь, и отдайте его снова."
+way = ["sed -i 's|backup >>|/usr/local/bin/backup >>|' my.cron", "crontab my.cron"]
+
+[[tree.step]]
+en = "Another night has passed. See whether it worked this time."
+uk = "Минула ще одна ніч. Гляньте, чи вийшло цього разу."
+ru = "Прошла ещё одна ночь. Посмотрите, получилось ли на этот раз."
+meanwhile = ["@night"]
+way = ["cat backup.log"]
+
+[[tree]]
+task = "linux-sixty-times-a-night"
+ice = true
+start = ["@file my.cron * 2 * * * /usr/bin/report >> /home/anna/report.log", "crontab my.cron"]
+
+[[tree.step]]
+en = "The report is to come once a night, at two. It comes sixty times. Mend the first field in `my.cron` and hand the list over again."
+uk = "Звіт має приходити раз на ніч, о другій. А приходить шістдесят разів. Виправте перше поле в `my.cron` і віддайте список знову."
+ru = "Отчёт должен приходить раз за ночь, в два. А приходит шестьдесят раз. Исправьте первое поле в `my.cron` и отдайте список снова."
+way = ["sed -i 's/^* 2/0 2/' my.cron", "crontab my.cron"]
+
+[[tree]]
+task = "linux-the-clock-that-stands"
+ice = true
+start = ["@file /usr/bin/report #!/bin/bash\\necho report sent", "sudo chmod 755 /usr/bin/report", "@file /etc/systemd/system/report.service [Service]\\nType=oneshot\\nExecStart=/usr/bin/report", "@file /etc/systemd/system/report.timer [Timer]\\nOnCalendar=*-*-* 04:00:00\\n[Install]\\nWantedBy=timers.target"]
+
+[[tree.step]]
+en = "Service and timer are written, but the clock on the lighthouse is grey: no report ever came. Wind it up, now and for every start of the machine."
+uk = "Служба й таймер написані, але годинник на маяку сірий: жодного звіту не було. Заведіть його, зараз і для кожного запуску машини."
+ru = "Служба и таймер написаны, но часы на маяке серые: ни одного отчёта не было. Заведите их, сейчас и для каждого запуска машины."
+way = ["sudo systemctl enable --now report.timer"]
+
+[[tree.step]]
+en = "The night has passed. Look into the journal of `report` for the proof."
+uk = "Минула ніч. Знайдіть доказ у журналі `report`."
+ru = "Прошла ночь. Найдите доказательство в журнале `report`."
+meanwhile = ["@night"]
+way = ["journalctl -u report"]
+
+[[tree]]
+task = "linux-the-notebook-that-ate-the-disk"
+ice = true
+start = ["@disk 10G", "@file app.log today", "@big app.log 4G", "@file app.log.1 yesterday", "@big app.log.1 4G", "@file rule.conf /home/anna/app.log {\\n    daily\\n    rotate 5\\n    create\\n}"]
+
+[[tree.step]]
+en = "The disk is nearly full of logs. Change the rule so that only **one** old one is kept, and turn it at once."
+uk = "Диск майже повний журналів. Змініть правило так, щоб лишався тільки **один** старий, і прокрутіть одразу."
+ru = "Диск почти полон журналов. Измените правило так, чтобы оставался только **один** старый, и прокрутите сразу."
+way = ["sed -i 's/rotate 5/rotate 1/' rule.conf", "logrotate -f rule.conf"]
+
+[[tree]]
+task = "linux-the-line-from-two-years-ago"
+ice = true
+start = ["@file /etc/hosts 127.0.0.1 localhost\\n10.0.0.8 shop.example", "@page 10.0.0.8 closed for good", "@page 10.0.0.9 open, come in", "@dns shop.example 10.0.0.9"]
+
+[[tree.step]]
+en = "The shop has moved, DNS already knows it, and still this machine shows the old page. Find the old line and delete it."
+uk = "Крамниця переїхала, DNS уже знає, а ця машина досі показує стару сторінку. Знайдіть старий рядок і видаліть його."
+ru = "Магазин переехал, DNS уже знает, а эта машина всё ещё показывает старую страницу. Найдите старую строку и удалите её."
+way = ["sudo sed -i '/shop.example/d' /etc/hosts"]
+
+[[tree.step]]
+en = "Prove it: ask for the page."
+uk = "Доведіть: попросіть сторінку."
+ru = "Докажите: попросите страницу."
+way = ["curl http://shop.example"]
+
+[[tree]]
+task = "linux-a-name-for-the-till"
+ice = true
+start = ["@file /etc/hosts 127.0.0.1 localhost", "@page 10.0.0.12 the till"]
+
+[[tree.step]]
+en = "The house at `10.0.0.12` has no name. Let this machine know it as `till.local`."
+uk = "Хатка на `10.0.0.12` не має імені. Хай ця машина знає її як `till.local`."
+ru = "У домика на `10.0.0.12` нет имени. Пусть эта машина знает его как `till.local`."
+way = ["echo '10.0.0.12 till.local' | sudo tee -a /etc/hosts"]
+
+[[tree.step]]
+en = "Ask it for its page by the new name."
+uk = "Попросіть у нього сторінку за новим іменем."
+ru = "Попросите у него страницу по новому имени."
+way = ["curl http://till.local"]
+
+[[tree]]
+task = "linux-the-key-left-lying-open"
+ice = true
+start = ["@machine 10.0.0.5 shop", "@on 10.0.0.5 @file orders.txt 12 orders", "ssh-keygen -t ed25519 -N ''", "ssh-copy-id anna@10.0.0.5", "chmod 644 .ssh/id_ed25519"]
+
+[[tree.step]]
+en = "Yesterday `ssh anna@10.0.0.5` worked, today it refuses: UNPROTECTED PRIVATE KEY FILE. Mend the rights of the key."
+uk = "Учора `ssh anna@10.0.0.5` працював, а сьогодні відмовляє: UNPROTECTED PRIVATE KEY FILE. Виправте права ключа."
+ru = "Вчера `ssh anna@10.0.0.5` работал, а сегодня отказывает: UNPROTECTED PRIVATE KEY FILE. Исправьте права ключа."
+way = ["chmod 600 .ssh/id_ed25519"]
+
+[[tree.step]]
+en = "Fetch `orders.txt` from there into your home folder."
+uk = "Заберіть звідти `orders.txt` до своєї домашньої теки."
+ru = "Заберите оттуда `orders.txt` в свою домашнюю папку."
+way = ["scp anna@10.0.0.5:orders.txt ."]
+
+[[tree]]
+task = "linux-the-new-colleague"
+ice = true
+start = ["@machine 10.0.0.5 shop", "@file menu.txt soup 9"]
+
+[[tree.step]]
+en = "You are new here and have no key. Make a pair of the kind `ed25519` without a passphrase, and bring the public one to `anna@10.0.0.5`."
+uk = "Ви тут новенькі й не маєте ключа. Створіть пару виду `ed25519` без пароля й віднесіть відкритий ключ до `anna@10.0.0.5`."
+ru = "Вы здесь новенькие, ключа у вас нет. Создайте пару вида `ed25519` без пароля и отнесите открытый ключ к `anna@10.0.0.5`."
+way = ["ssh-keygen -t ed25519 -N ''", "ssh-copy-id anna@10.0.0.5"]
+
+[[tree.step]]
+en = "Send `menu.txt` over there."
+uk = "Надішліть туди `menu.txt`."
+ru = "Отправьте туда `menu.txt`."
+way = ["scp menu.txt anna@10.0.0.5:"]
+
+[[tree]]
+task = "linux-a-short-name-for-ssh"
+ice = true
+start = ["@machine 10.0.0.5 shop", "ssh-keygen -t ed25519 -N ''", "ssh-copy-id anna@10.0.0.5"]
+
+[[tree.step]]
+en = "Nobody wants to type the address. In `.ssh/config` give it the name `shop`: two lines, `Host shop` and `HostName 10.0.0.5`."
+uk = "Ніхто не хоче набирати адресу. У `.ssh/config` дайте їй ім’я `shop`: два рядки, `Host shop` і `HostName 10.0.0.5`."
+ru = "Никто не хочет набирать адрес. В `.ssh/config` дайте ему имя `shop`: две строки, `Host shop` и `HostName 10.0.0.5`."
+way = ["echo 'Host shop' > .ssh/config", "echo 'HostName 10.0.0.5' >> .ssh/config"]
+
+[[tree.step]]
+en = "Go there by the short name."
+uk = "Зайдіть туди за коротким іменем."
+ru = "Зайдите туда по короткому имени."
+way = ["ssh shop"]
+
+[[tree]]
+task = "linux-the-liar"
+ice = true
+start = ["@file nightly.sh #!/bin/bash\\ncp -r data safe\\nrm -r data\\necho all done", "chmod +x nightly.sh", "@file data.txt orders"]
+
+[[tree.step]]
+en = "`nightly.sh` copies `data` and then deletes it, even when the copy fails. Make it stop at the first mistake: `set -e` under the first line."
+uk = "`nightly.sh` копіює `data`, а тоді видаляє, навіть якщо копія не вдалася. Хай спиняється на першій помилці: `set -e` під першим рядком."
+ru = "`nightly.sh` копирует `data`, а потом удаляет, даже если копия не удалась. Пусть останавливается на первой ошибке: `set -e` под первой строкой."
+way = ["sed -i '1a set -e' nightly.sh"]
+
+[[tree.step]]
+en = "Run it. There is no folder `data`, so it has to end with a mistake. Ask for its number with `echo $?`."
+uk = "Запустіть його. Теки `data` немає, тож він має закінчитися помилкою. Спитайте його число: `echo $?`."
+ru = "Запустите его. Папки `data` нет, поэтому он должен закончиться ошибкой. Спросите его число: `echo $?`."
+way = ["./nightly.sh", "echo $?"]
+
+[[tree]]
+task = "linux-hello-by-name"
+ice = true
+start = ["@file greet.sh #!/bin/bash\\necho \"hello $NAME\""]
+
+[[tree.step]]
+en = "The script is to greet whoever is named after it: `./greet.sh Mia`. Change `$NAME` to `$1`. A single quote around the sed keeps the `$` as it is."
+uk = "Скрипт має вітати того, чиє ім’я стоїть після нього: `./greet.sh Mia`. Замініть `$NAME` на `$1`. Одинарні лапки довкола sed лишають `$` як є."
+ru = "Скрипт должен здороваться с тем, чьё имя стоит после него: `./greet.sh Mia`. Замените `$NAME` на `$1`. Одинарные кавычки вокруг sed оставляют `$` как есть."
+way = ["sed -i 's/$NAME/$1/' greet.sh"]
+
+[[tree.step]]
+en = "Allow it to be started, and greet `Mia`."
+uk = "Дозвольте його запускати й привітайте `Mia`."
+ru = "Разрешите его запускать и поздоровайтесь с `Mia`."
+way = ["chmod +x greet.sh", "./greet.sh Mia"]

@@ -22,9 +22,9 @@ impl App {
     pub fn exam_intro(&self, size: Size) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let mut content = column![].spacing(MARGIN);
-        if let (Some(exam), Some((count, minutes))) = (self.current_exam(), self.exam_plan()) {
-            content = content.push(self.exam_head(exam, count, minutes));
-            let weights = section(c, w.weights, self.weights(exam));
+        if let (Some(exam), Some((count, minutes))) = (self.exam_to_sit(), self.exam_plan()) {
+            content = content.push(self.exam_head(&exam, count, minutes));
+            let weights = section(c, w.weights, self.weights(&exam));
             let tips = section(c, w.good_to_know, self.prose(&self.tips));
             content = if size.width >= 1000.0 {
                 content.push(row![weights, tips].spacing(MARGIN))
@@ -45,11 +45,12 @@ impl App {
         }
     }
 
-    fn exam_head<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
+    fn exam_head<'a>(&'a self, exam: &Exam, count: usize, minutes: u32) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let name = format!("{} {}", self.exam_word(), exam.label(self.language));
         // A name that says no more than the title is left out.
-        let full = (exam.name != exam.short).then(|| text(&exam.name).size(BODY).color(c.soft));
+        let full =
+            (exam.name != exam.short).then(|| text(exam.name.clone()).size(BODY).color(c.soft));
         let title = column![loud(name, theme::HUGE)].push(full).spacing(TIGHT);
         if count == 0 {
             return column![title, text(w.exam_none).size(BODY)]
@@ -72,6 +73,7 @@ impl App {
         let hands_on = exam.kind == ExamKind::Tasks;
         let coming = matches!(self.lab_state, LabState::Busy(_)) || self.installing;
         let (note, ready) = match self.lab_state {
+            _ if self.on_station() => (w.station_text, true),
             _ if exam.own && !hands_on => (w.own_exam_text, true),
             _ if !hands_on => (w.exam_text, true),
             _ if coming => (w.waiting, false),
@@ -98,7 +100,19 @@ impl App {
         } else {
             note
         };
+        let place = (exam.station.is_some() && !self.tries_again()).then(|| {
+            let real = self.progress.settings.real;
+            segments(
+                c,
+                Some(usize::from(real)),
+                [
+                    (w.on_station, Message::Real(false)),
+                    (w.on_machine, Message::Real(true)),
+                ],
+            )
+        });
         let mut words = column![title, facts]
+            .push(place)
             .push(differ.then_some(measure))
             .push(button)
             .push(small(note, c.soft))
@@ -124,7 +138,7 @@ impl App {
     }
 
     /// The parts of an exam as one bar, each as wide as its share of the points.
-    fn weights<'a>(&'a self, exam: &'a Exam) -> View<'a> {
+    fn weights<'a>(&'a self, exam: &Exam) -> View<'a> {
         let c = self.colors();
         let mut bar = row![].spacing(2).height(10);
         let mut names = column![].spacing(GAP);
@@ -139,7 +153,9 @@ impl App {
             names = names.push(
                 row![
                     bullet(c, i, 22.0),
-                    text(domain.title(self.language)).size(BODY).width(Fill),
+                    text(domain.title(self.language).to_owned())
+                        .size(BODY)
+                        .width(Fill),
                     strong(format!("{}%", domain.weight), BODY),
                 ]
                 .spacing(GAP)

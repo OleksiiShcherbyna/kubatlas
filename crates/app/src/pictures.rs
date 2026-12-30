@@ -168,7 +168,8 @@ fn one_lesson() {
     };
     app.dark = std::env::var_os("LIGHT").is_none();
     app.page = Page::Book;
-    // A task on a tree has the look of a lesson, `EXAM=1` shows the final test with it.
+    // A task on a tree has the look of a lesson, `EXAM=1` shows the final test with it, `EXAM=0`
+    // what is seen before it.
     let task = app.trials.contains_key(&id);
     let at = app.lessons.iter().position(|l| {
         l.id == id
@@ -182,7 +183,9 @@ fn one_lesson() {
     });
     let at = at.expect(&id);
     app.exam = app.lessons[at].exam.clone();
-    if std::env::var_os("EXAM").is_some() {
+    if std::env::var("EXAM").is_ok_and(|e| e == "0") {
+        drop(app.update(Message::Go(Page::ExamIntro)));
+    } else if std::env::var_os("EXAM").is_some() {
         drop(app.update(Message::Begin));
         drop(app.update(Message::ExamReady(Ok(()))));
         drop(app.update(Message::Clock));

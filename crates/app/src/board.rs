@@ -2580,35 +2580,44 @@ mod tests {
         crate::load_font();
         crate::smooth::keep_still(false);
         let place = Size::new(860.0, 440.0);
-        for (id, board) in boards() {
-            let c = theme::colors(true);
-            let (scene, natural) = board.laid(&board.begun, c, Language::English, place);
-            let chart = Chart {
-                scene,
-                natural,
-                fresh: Vec::new(),
-                done: false,
-                sky: c.side,
-                c,
-                most: LARGEST,
-                live: Some(&board.begun),
-                picked: None,
-            };
-            let start = Instant::now();
-            for thing in &chart.scene.things {
-                let mut state = State::default();
-                chart.step(&mut state, start, place);
-                state.over = Some(thing.key.clone());
-                chart.step(&mut state, start + GOING / 9, place);
-                chart.step(&mut state, start + GOING / 5, place);
-                let nth = |key: &String| state.apart.iter().position(|k| k == key);
-                let under = nth(&thing.key).expect(&thing.key);
-                for other in &chart.scene.things {
-                    let on = other.layer() > thing.layer();
-                    if on && other.area().intersects(&thing.area()) {
-                        let up = nth(&other.key).is_some_and(|at| at > under);
-                        assert!(up, "{id}: {} hides {}", thing.key, other.key);
-                    }
+        for (id, mut board) in boards() {
+            while board.step < board.tree.steps.len() {
+                stays_in_sight(&id, &board, place);
+                board.world = board.goal.clone();
+                board.done = true;
+                board.next(Language::English);
+            }
+        }
+    }
+
+    fn stays_in_sight(id: &str, board: &Board, place: Size) {
+        let c = theme::colors(true);
+        let (scene, natural) = board.laid(&board.begun, c, Language::English, place);
+        let chart = Chart {
+            scene,
+            natural,
+            fresh: Vec::new(),
+            done: false,
+            sky: c.side,
+            c,
+            most: LARGEST,
+            live: Some(&board.begun),
+            picked: None,
+        };
+        let start = Instant::now();
+        for thing in &chart.scene.things {
+            let mut state = State::default();
+            chart.step(&mut state, start, place);
+            state.over = Some(thing.key.clone());
+            chart.step(&mut state, start + GOING / 9, place);
+            chart.step(&mut state, start + GOING / 5, place);
+            let nth = |key: &String| state.apart.iter().position(|k| k == key);
+            let under = nth(&thing.key).expect(&thing.key);
+            for other in &chart.scene.things {
+                let on = other.layer() > thing.layer();
+                if on && other.area().intersects(&thing.area()) {
+                    let up = nth(&other.key).is_some_and(|at| at > under);
+                    assert!(up, "{id}: {} hides {}", thing.key, other.key);
                 }
             }
         }

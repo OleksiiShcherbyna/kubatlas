@@ -84,6 +84,15 @@ pub enum ExamKind {
     Questions,
 }
 
+/// The same exam without a machine: its tasks are played in the program itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Station {
+    /// How long it lasts.
+    pub minutes: u32,
+    /// How many tasks it draws.
+    pub length: usize,
+}
+
 /// One exam.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Exam {
@@ -106,6 +115,9 @@ pub struct Exam {
     pub passing: u32,
     /// How many tasks a practice exam draws.
     pub length: usize,
+    /// Where it can also be done without a machine.
+    #[serde(default)]
+    pub station: Option<Station>,
     /// A course of our own: nobody holds an exam in it, and the weights are ours.
     #[serde(default)]
     pub own: bool,

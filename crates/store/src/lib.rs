@@ -174,6 +174,8 @@ pub struct Settings {
     pub closing: Closing,
     /// The live map stands above the terminal.
     pub map: bool,
+    /// The final test of a course is done on a real machine, where it could be done on a station.
+    pub real: bool,
     /// Practice exams are drawn from the harder tasks first.
     pub harder: bool,
     /// The cluster is a container of Docker instead of a virtual machine.
@@ -183,6 +185,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            real: false,
             language: String::new(),
             light: false,
             scale: 100,
