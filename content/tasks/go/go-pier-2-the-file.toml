@@ -1,0 +1,573 @@
+id = "go-pier-2-the-file"
+title = "The pier, step 2 of 5: the file"
+topics = ["go/web/files", "go/web/json", "go/errors/wrapping"]
+level = "hard"
+minutes = 15
+needs = ["go"]
+question = '''
+The book works, until somebody pulls the plug. Then all bookings are gone. In `/opt/course/{{dir}}` lies the finished step 1. Now the book learns to keep itself in a file.
+
+Write `Open(path string) (*Book, error)`:
+
+1. A book from `Open` keeps every change. Whoever opens the same file again finds all bookings, and the numbers go on: even the number of a cancelled booking is not given again. If there is no file yet, the book is empty. `New()` stays as it is, only in memory.
+2. If the file is broken or cannot be read, `Open` returns an error and leaves the file as it is.
+3. If a change cannot be written, `Reserve` and `Cancel` return an error, and the book stays as it was before.
+4. Whoever reads the file at any moment sees a whole JSON, never half of one. Nothing else is left lying in the folder.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/pier\n\ngo 1.26\n' > go.mod
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"sync"
+)
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct {
+	mu   sync.Mutex
+	last int
+	all  []Booking
+}
+
+// New opens an empty book.
+func New() *Book { return &Book{} }
+
+// Reserve writes a booking into the book. A boat may go out in the hour in which it comes back.
+func (b *Book) Reserve(boat, name string, from, to int) (Booking, error) {
+	if boat == "" || name == "" || from < 0 || to > 24 || from >= to {
+		return Booking{}, ErrInvalid
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, other := range b.all {
+		if other.Boat == boat && from < other.To && other.From < to {
+			return Booking{}, ErrTaken
+		}
+	}
+	b.last++
+	one := Booking{ID: b.last, Boat: boat, Name: name, From: from, To: to}
+	b.all = append(b.all, one)
+	return one, nil
+}
+
+// Of lists the bookings of one boat, the earliest first.
+func (b *Book) Of(boat string) []Booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	mine := []Booking{}
+	for _, one := range b.all {
+		if one.Boat == boat {
+			mine = append(mine, one)
+		}
+	}
+	slices.SortFunc(mine, func(x, y Booking) int { return cmp.Compare(x.From, y.From) })
+	return mine
+}
+
+// Cancel takes a booking out of the book.
+func (b *Book) Cancel(id int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.all, func(one Booking) bool { return one.ID == id })
+	if i < 0 {
+		return ErrUnknown
+	}
+	b.all = slices.Delete(b.all, i, i+1)
+	return nil
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# What is to be kept becomes a type of its own, state. The book changes only when it is on the disk.
+cat > store.go <<'F'
+package pier
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// state is what stands in the file.
+type state struct {
+	Last int       `json:"last"`
+	All  []Booking `json:"all"`
+}
+
+// Open opens the book that is kept in this file. If there is no file yet, the book is empty.
+func Open(path string) (*Book, error) {
+	b := &Book{path: path}
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return b, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(text, &b.state); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return b, nil
+}
+
+// keep writes the new state into the file, and only then into memory. The lock is taken.
+func (b *Book) keep(next state) error {
+	if b.path != "" {
+		text, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := replace(b.path, text); err != nil {
+			return fmt.Errorf("keeping the book: %w", err)
+		}
+	}
+	b.state = next
+	return nil
+}
+
+// replace puts a new file in the place of the old one. Nobody ever sees half of it.
+func replace(path string, text []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".pier-*")
+	if err != nil {
+		return err
+	}
+	// After the renaming there is nothing left to remove.
+	defer os.Remove(f.Name())
+	_, err = f.Write(text)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+F
+
+# Reserve and Cancel prepare the next state and hand it to keep.
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"sync"
+)
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct {
+	mu   sync.Mutex
+	path string // Where it is kept. Empty: only in memory.
+	state
+}
+
+// New opens an empty book that lives in memory only.
+func New() *Book { return &Book{} }
+
+// Reserve writes a booking into the book. A boat may go out in the hour in which it comes back.
+func (b *Book) Reserve(boat, name string, from, to int) (Booking, error) {
+	if boat == "" || name == "" || from < 0 || to > 24 || from >= to {
+		return Booking{}, ErrInvalid
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, other := range b.All {
+		if other.Boat == boat && from < other.To && other.From < to {
+			return Booking{}, ErrTaken
+		}
+	}
+	one := Booking{ID: b.Last + 1, Boat: boat, Name: name, From: from, To: to}
+	next := state{Last: one.ID, All: append(slices.Clone(b.All), one)}
+	if err := b.keep(next); err != nil {
+		return Booking{}, err
+	}
+	return one, nil
+}
+
+// Of lists the bookings of one boat, the earliest first.
+func (b *Book) Of(boat string) []Booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	mine := []Booking{}
+	for _, one := range b.All {
+		if one.Boat == boat {
+			mine = append(mine, one)
+		}
+	}
+	slices.SortFunc(mine, func(x, y Booking) int { return cmp.Compare(x.From, y.From) })
+	return mine
+}
+
+// Cancel takes a booking out of the book.
+func (b *Book) Cancel(id int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.All, func(one Booking) bool { return one.ID == id })
+	if i < 0 {
+		return ErrUnknown
+	}
+	return b.keep(state{Last: b.Last, All: slices.Delete(slices.Clone(b.All), i, i+1)})
+}
+F
+go vet ./...
+'''
+explanation = '''
+**First the disk, then memory.** The other way round the guest hears "booked", the writing fails, and after the next start nobody knows of them. So the next state is prepared beside the old one, written, and only then does it count. For that `slices.Clone` makes a copy: `append` and `slices.Delete` would otherwise change the old list.
+
+**Never write into the good file.** `os.WriteFile` empties it first and then fills it. If the power fails in between, there is half a book or none. So one writes a new file beside it and gives it the name of the old one. Renaming happens in one stroke, but only within the same disk. That is why the temporary file lies in the same folder and not in `/tmp`.
+
+`f.Sync()` asks the system to really put it on the disk and not only to promise it.
+
+**Not there** is something else than **broken**. The first is the first day at work. At the second one the program must stop: if it began with an empty book, the next booking would overwrite the old ones for good.
+
+**In everyday work:** this is enough for one program and some thousand entries. For more there is SQLite and PostgreSQL, and they do the same in large.
+'''
+hints = [
+  "Make a type for what stands in the file: the last number and all bookings. `Open` reads it with `os.ReadFile` and `json.Unmarshal`. `errors.Is(err, fs.ErrNotExist)` is no error but an empty book.",
+  "Write one function `keep(next state) error`: write the file, and if that went well, take the new state into memory. `Reserve` and `Cancel` prepare the new state with `slices.Clone` and call it.",
+  "Writing: `os.CreateTemp(filepath.Dir(path), \".pier-*\")`, `Write`, `Sync`, `Close`, `os.Rename(f.Name(), path)`. `defer os.Remove(f.Name())` tidies up if something fails.",
+]
+
+[params]
+dir = { choice = ["pier", "boathouse", "landing"] }
+
+[[check]]
+name = "The next morning all is there"
+points = 3
+why = "Keep also the last number, not only the bookings, or a cancelled number comes back."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"errors"
+	"testing"
+)
+
+func must(t *testing.T, b *Book, boat string, from, to int) Booking {
+	t.Helper()
+	one, err := b.Reserve(boat, "Ann", from, to)
+	if err != nil {
+		t.Fatal(boat, from, to, err)
+	}
+	return one
+}
+
+func open(t *testing.T, path string) *Book {
+	t.Helper()
+	b, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestStays(t *testing.T) {
+	path := t.TempDir() + "/book.json"
+	b := open(t, path)
+	one, two := must(t, b, "gull", 9, 10), must(t, b, "gull", 12, 13)
+	three := must(t, b, "seal", 1, 2)
+	if err := b.Cancel(three.ID); err != nil {
+		t.Fatal(err)
+	}
+	b = open(t, path)
+	if got := b.Of("gull"); len(got) != 2 || got[0] != one || got[1] != two || len(b.Of("seal")) != 0 {
+		t.Fatal(got, b.Of("seal"))
+	}
+	if _, err := b.Reserve("gull", "Bob", 9, 10); !errors.Is(err, ErrTaken) {
+		t.Fatal(err)
+	}
+	if four := must(t, b, "seal", 1, 2); four.ID != 4 {
+		t.Fatal("number 3 was given before", four)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "A broken book is not overwritten"
+points = 2
+why = "Only `fs.ErrNotExist` means a new book. Every other error goes back to the caller."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"os"
+	"testing"
+)
+
+func TestBroken(t *testing.T) {
+	path := t.TempDir() + "/book.json"
+	broken := `{"last":3,"all":[{"id":1,`
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := Open(path); err == nil {
+		t.Fatal("opened", b)
+	}
+	if text, _ := os.ReadFile(path); string(text) != broken {
+		t.Fatal("changed", string(text))
+	}
+	if _, err := Open(t.TempDir()); err == nil {
+		t.Fatal("a folder is no book")
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "What is not written has not happened"
+points = 3
+why = "Prepare the new state on a copy, write it, and only then take it into memory."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"os"
+	"testing"
+)
+
+func TestDiskGone(t *testing.T) {
+	dir := t.TempDir() + "/disk"
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(dir + "/book.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := b.Reserve("gull", "Ann", 9, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, dir+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Reserve("gull", "Bob", 11, 12); err == nil {
+		t.Fatal("nothing was written, and nobody says so")
+	}
+	if err := b.Cancel(one.ID); err == nil {
+		t.Fatal("nothing was written, and nobody says so")
+	}
+	if got := b.Of("gull"); len(got) != 1 || got[0] != one {
+		t.Fatal("memory and file have to agree", got)
+	}
+	if err := os.Rename(dir+"-gone", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Reserve("gull", "Bob", 11, 12); err != nil {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Never half a book"
+points = 2
+why = "Write a temporary file in the same folder and rename it. Remove it if something goes wrong."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"encoding/json"
+	"os"
+	"sync/atomic"
+	"testing"
+)
+
+func TestWhole(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/book.json"
+	b, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Reserve("gull", "Ann", 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	var done atomic.Bool
+	watched := make(chan string, 1)
+	go func() {
+		for !done.Load() {
+			if text, err := os.ReadFile(path); err != nil || !json.Valid(text) {
+				watched <- "half a file: " + string(text)
+				return
+			}
+		}
+		watched <- ""
+	}()
+	for i := range 300 {
+		if _, err := b.Reserve(string(rune('A'+i)), "Ann", 0, 1); err != nil {
+			t.Error(err)
+		}
+	}
+	done.Store(true)
+	if said := <-watched; said != "" {
+		t.Fatal(said)
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil || len(left) != 1 {
+		t.Fatal("left behind:", left, err)
+	}
+	if in := New(); in == nil {
+		t.Fatal()
+	} else if _, err := in.Reserve("gull", "Ann", 0, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "os.CreateTemp"
+url = "https://pkg.go.dev/os#CreateTemp"
+
+[[doc]]
+label = "os.Rename"
+url = "https://pkg.go.dev/os#Rename"
+
+[translation.ru]
+title = "Пристань, шаг 2 из 5: файл"
+question = '''
+Книга работает, пока кто-нибудь не выдернет вилку. Тогда все брони пропали. В `/opt/course/{{dir}}` лежит готовый шаг 1. Теперь книга учится хранить себя в файле.
+
+Напишите `Open(path string) (*Book, error)`:
+
+1. Книга из `Open` сохраняет каждое изменение. Кто снова откроет тот же файл, найдёт все брони, а номера пойдут дальше: даже номер отменённой брони второй раз не выдаётся. Если файла ещё нет, книга пустая. `New()` остаётся как была, только в памяти.
+2. Если файл испорчен или его нельзя прочитать, `Open` возвращает ошибку и файл не трогает.
+3. Если изменение не удалось записать, `Reserve` и `Cancel` возвращают ошибку, а книга остаётся какой была.
+4. Кто бы и когда ни читал файл, он видит целый JSON, никогда не половину. Ничего лишнего в папке не остаётся.
+'''
+notes = [
+  "То, что хранится, получает свой тип, state. Книга меняется, только когда всё уже на диске.",
+  "Reserve и Cancel готовят следующее состояние и отдают его в keep.",
+]
+explanation = '''
+**Сначала диск, потом память.** Наоборот вышло бы так: гость слышит «записано», запись не удалась, и после следующего запуска о нём никто не знает. Поэтому новое состояние готовят рядом со старым, записывают, и только тогда оно считается. Для этого `slices.Clone` делает копию: иначе `append` и `slices.Delete` изменили бы старый список.
+
+**Никогда не пишите в хороший файл.** `os.WriteFile` сначала опустошает его, а потом наполняет. Если свет погаснет посередине, останется половина книги или ничего. Поэтому рядом пишут новый файл и дают ему имя старого. Переименование происходит одним махом, но только в пределах одного диска. Вот почему временный файл лежит в той же папке, а не в `/tmp`.
+
+`f.Sync()` просит систему правда положить всё на диск, а не только пообещать.
+
+**Файла нет** и **файл испорчен** - разные вещи. Первое - это первый рабочий день. На втором программа обязана остановиться: начни она с пустой книги, следующая бронь навсегда затёрла бы старые.
+
+**В работе:** для одной программы и нескольких тысяч записей этого хватает. Для большего есть SQLite и PostgreSQL, и они делают то же самое, только по-крупному.
+'''
+hints = [
+  "Сделайте тип для того, что лежит в файле: последний номер и все брони. `Open` читает его через `os.ReadFile` и `json.Unmarshal`. `errors.Is(err, fs.ErrNotExist)` - это не ошибка, а пустая книга.",
+  "Напишите одну функцию `keep(next state) error`: записать файл, и если вышло, взять новое состояние в память. `Reserve` и `Cancel` готовят новое состояние через `slices.Clone` и вызывают её.",
+  "Запись: `os.CreateTemp(filepath.Dir(path), \".pier-*\")`, `Write`, `Sync`, `Close`, `os.Rename(f.Name(), path)`. `defer os.Remove(f.Name())` приберёт, если что-то не удалось.",
+]
+checks = [
+  ["На следующее утро всё на месте", "Храните и последний номер, а не только брони, иначе отменённый номер вернётся."],
+  ["Испорченную книгу не затирают", "Новая книга - это только `fs.ErrNotExist`. Любая другая ошибка идёт к тому, кто вызвал."],
+  ["Что не записано, того не было", "Готовьте новое состояние на копии, запишите и лишь потом берите в память."],
+  ["Никогда не полкниги", "Пишите временный файл в той же папке и переименуйте. Если что-то сорвалось, удалите его."],
+]
+
+[translation.uk]
+title = "Пристань, крок 2 з 5: файл"
+question = '''
+Книга працює, доки хтось не висмикне вилку. Тоді всі бронювання зникли. У `/opt/course/{{dir}}` лежить готовий крок 1. Тепер книга вчиться зберігати себе у файлі.
+
+Напишіть `Open(path string) (*Book, error)`:
+
+1. Книга з `Open` зберігає кожну зміну. Хто знову відкриє той самий файл, знайде всі бронювання, а номери підуть далі: навіть номер скасованого бронювання вдруге не видається. Якщо файлу ще немає, книга порожня. `New()` лишається як була, тільки в пам’яті.
+2. Якщо файл зіпсований або його не можна прочитати, `Open` повертає помилку й файлу не чіпає.
+3. Якщо зміну не вдалося записати, `Reserve` і `Cancel` повертають помилку, а книга лишається якою була.
+4. Хто б і коли не читав файл, він бачить цілий JSON, ніколи не половину. Нічого зайвого в теці не лишається.
+'''
+notes = [
+  "Те, що зберігається, отримує власний тип, state. Книга змінюється, лише коли все вже на диску.",
+  "Reserve і Cancel готують наступний стан і віддають його в keep.",
+]
+explanation = '''
+**Спершу диск, потім пам’ять.** Навпаки вийшло б так: гість чує «записано», запис не вдався, і після наступного запуску про нього ніхто не знає. Тому новий стан готують поруч зі старим, записують, і лише тоді він рахується. Для цього `slices.Clone` робить копію: інакше `append` і `slices.Delete` змінили б старий список.
+
+**Ніколи не пишіть у добрий файл.** `os.WriteFile` спершу спорожняє його, а потім наповнює. Якщо світло згасне посередині, лишиться половина книги або нічого. Тому поруч пишуть новий файл і дають йому ім’я старого. Перейменування стається одним махом, але лише в межах одного диска. Ось чому тимчасовий файл лежить у тій самій теці, а не в `/tmp`.
+
+`f.Sync()` просить систему справді покласти все на диск, а не лише пообіцяти.
+
+**Файлу немає** і **файл зіпсований** - різні речі. Перше - це перший робочий день. На другому програма мусить зупинитися: якби вона почала з порожньої книги, наступне бронювання назавжди затерла б старі.
+
+**У роботі:** для однієї програми й кількох тисяч записів цього вистачає. Для більшого є SQLite і PostgreSQL, і вони роблять те саме, тільки масштабніше.
+'''
+hints = [
+  "Зробіть тип для того, що лежить у файлі: останній номер і всі бронювання. `Open` читає його через `os.ReadFile` і `json.Unmarshal`. `errors.Is(err, fs.ErrNotExist)` - це не помилка, а порожня книга.",
+  "Напишіть одну функцію `keep(next state) error`: записати файл, і якщо вийшло, взяти новий стан у пам’ять. `Reserve` і `Cancel` готують новий стан через `slices.Clone` і викликають її.",
+  "Запис: `os.CreateTemp(filepath.Dir(path), \".pier-*\")`, `Write`, `Sync`, `Close`, `os.Rename(f.Name(), path)`. `defer os.Remove(f.Name())` прибере, якщо щось не вдалося.",
+]
+checks = [
+  ["Наступного ранку все на місці", "Зберігайте й останній номер, а не лише бронювання, інакше скасований номер повернеться."],
+  ["Зіпсованої книги не затирають", "Нова книга - це лише `fs.ErrNotExist`. Будь-яка інша помилка йде до того, хто викликав."],
+  ["Чого не записано, того не було", "Готуйте новий стан на копії, запишіть і лише потім беріть у пам’ять."],
+  ["Ніколи не пів книги", "Пишіть тимчасовий файл у тій самій теці й перейменуйте. Якщо щось зірвалося, видаліть його."],
+]

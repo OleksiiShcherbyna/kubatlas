@@ -1,0 +1,321 @@
+id = "go-two-polite-clerks"
+title = "Two clerks who are too polite"
+topics = ["go/concurrency/locks"]
+level = "medium"
+minutes = 10
+needs = ["go"]
+question = '''
+Two clerks move money at the same moment. Anna moves from account 1 to account 2 and takes the key to 1. Boris moves from 2 to 1 and takes the key to 2. Now each of them waits politely for the other's key. In the evening they are still standing there.
+
+Mend `Transfer` in `/opt/course/{{dir}}/bank.go`:
+
+1. However many transfers run at once and in whatever direction, none of them gets stuck, and no cent is lost.
+2. A transfer from an account to itself changes nothing and gives no error.
+3. If there is too little on `from`, `Transfer` returns `ErrTooLittle`, and both accounts stay as they are.
+
+`New` and `Balance` keep their form.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/bank\n\ngo 1.26\n' > go.mod
+cat > bank.go <<'F'
+// Package bank moves money between accounts.
+package bank
+
+import (
+	"errors"
+	"sync"
+)
+
+// ErrTooLittle says that there is not enough on the account.
+var ErrTooLittle = errors.New("too little money")
+
+// Account holds money, in cents.
+type Account struct {
+	id    int
+	mu    sync.Mutex
+	cents int
+}
+
+// New opens an account. Every id is given only once.
+func New(id, cents int) *Account { return &Account{id: id, cents: cents} }
+
+// Balance says how much there is.
+func (a *Account) Balance() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cents
+}
+
+// Transfer moves money from one account to another.
+func Transfer(from, to *Account, cents int) error {
+	from.mu.Lock()
+	defer from.mu.Unlock()
+	to.mu.Lock()
+	defer to.mu.Unlock()
+	from.cents -= cents
+	to.cents += cents
+	return nil
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Both locks are always taken in the same order, by the number of the account.
+cat > bank.go <<'F'
+// Package bank moves money between accounts.
+package bank
+
+import (
+	"errors"
+	"sync"
+)
+
+// ErrTooLittle says that there is not enough on the account.
+var ErrTooLittle = errors.New("too little money")
+
+// Account holds money, in cents.
+type Account struct {
+	id    int
+	mu    sync.Mutex
+	cents int
+}
+
+// New opens an account. Every id is given only once.
+func New(id, cents int) *Account { return &Account{id: id, cents: cents} }
+
+// Balance says how much there is.
+func (a *Account) Balance() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cents
+}
+
+// Transfer moves money from one account to another, or leaves everything as it is.
+func Transfer(from, to *Account, cents int) error {
+	if from == to {
+		return nil
+	}
+	first, second := from, to
+	if first.id > second.id {
+		first, second = second, first
+	}
+	first.mu.Lock()
+	defer first.mu.Unlock()
+	second.mu.Lock()
+	defer second.mu.Unlock()
+	if from.cents < cents {
+		return ErrTooLittle
+	}
+	from.cents -= cents
+	to.cents += cents
+	return nil
+}
+F
+go vet ./...
+'''
+explanation = '''
+What happened to Anna and Boris is called a **deadlock**: each one holds what the other one needs. Nobody has done anything wrong alone, and yet nothing goes on.
+
+The cure is a rule for all: **always take the locks in the same order.** Here the smaller number comes first. Anna and Boris now both reach for the key to account 1. One gets it, the other waits with empty hands, and so blocks nobody.
+
+An account to itself is the same trap in small: `sync.Mutex` does not know who holds it. Whoever locks it twice waits for themselves.
+
+Whether there is enough money has to be asked **under** the lock. If one asks before, somebody can take the money in between.
+
+One big lock for the whole bank would do as well, and for a small program that is often the better answer. It is only slower: then everybody waits for everybody.
+
+**In everyday work:** when a service hangs and uses no processor, send it `SIGQUIT` (`kill -QUIT`). Go prints where every goroutine stands. Two that wait in `Lock` are your clerks.
+'''
+hints = [
+  "Look who takes which lock first when two transfers go in opposite directions.",
+  "Every account has an `id`. Lock the one with the smaller `id` first, whatever the direction.",
+  "`if from == to { return nil }` comes before the locks, the question for the money after them.",
+]
+
+[params]
+dir = { choice = ["bank", "counter", "vault"] }
+
+[[check]]
+name = "Nobody stands and waits"
+points = 4
+why = "Transfers in both directions at once: the locks have to be taken in the same order everywhere, for example by `id`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package bank
+
+import (
+	"sync"
+	"testing"
+)
+
+func TestBothWays(t *testing.T) {
+	a, b, c := New(1, 1000000), New(2, 1000000), New(3, 1000000)
+	ways := [][]*Account{ {a, b}, {b, a}, {b, c}, {c, b}, {c, a}, {a, c} }
+	var wg sync.WaitGroup
+	for range 4 {
+		for _, way := range ways {
+			wg.Go(func() {
+				for range 20000 {
+					if err := Transfer(way[0], way[1], 1); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+		}
+	}
+	wg.Wait()
+	if a.Balance() != 1000000 || b.Balance() != 1000000 || c.Balance() != 1000000 {
+		t.Fatal(a.Balance(), b.Balance(), c.Balance())
+	}
+}
+F
+timeout 45 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "From an account to itself"
+points = 2
+why = "A `Mutex` cannot be locked twice, not even by the same goroutine. Leave before that."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package bank
+
+import "testing"
+
+func TestSelf(t *testing.T) {
+	a := New(1, 50)
+	if err := Transfer(a, a, 20); err != nil || a.Balance() != 50 {
+		t.Fatal(err, a.Balance())
+	}
+}
+F
+timeout 45 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "No money that is not there"
+points = 3
+why = "First ask, then move, both under the locks. After an error nothing has changed."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package bank
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestTooLittle(t *testing.T) {
+	a, b := New(5, 30), New(4, 0)
+	if err := Transfer(a, b, 31); !errors.Is(err, ErrTooLittle) || a.Balance() != 30 || b.Balance() != 0 {
+		t.Fatal(err, a.Balance(), b.Balance())
+	}
+	if err := Transfer(a, b, 30); err != nil || a.Balance() != 0 || b.Balance() != 30 {
+		t.Fatal(err, a.Balance(), b.Balance())
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package sync"
+url = "https://pkg.go.dev/sync#Mutex"
+
+[[doc]]
+label = "The Go memory model"
+url = "https://go.dev/ref/mem"
+
+[translation.ru]
+title = "Два слишком вежливых кассира"
+question = '''
+Два кассира переводят деньги в одну и ту же минуту. Анна переводит со счёта 1 на счёт 2 и берёт ключ от 1. Борис переводит с 2 на 1 и берёт ключ от 2. Теперь каждый вежливо ждёт ключ другого. Вечером они всё ещё стоят.
+
+Исправьте `Transfer` в `/opt/course/{{dir}}/bank.go`:
+
+1. Сколько бы переводов ни шло сразу и в какую бы сторону, ни один не застревает, и ни цента не теряется.
+2. Перевод со счёта на него же ничего не меняет и не даёт ошибки.
+3. Если на `from` денег мало, `Transfer` возвращает `ErrTooLittle`, а оба счёта остаются как были.
+
+`New` и `Balance` сохраняют свой вид.
+'''
+notes = [
+  "Оба замка всегда берём в одном порядке, по номеру счёта.",
+]
+explanation = '''
+То, что случилось с Анной и Борисом, называется **взаимной блокировкой** (deadlock): каждый держит то, что нужно другому. По отдельности никто не ошибся, а дело стоит.
+
+Лечит правило для всех: **берите замки всегда в одном порядке.** Здесь первым идёт меньший номер. Теперь и Анна, и Борис тянутся к ключу от счёта 1. Один его получает, другой ждёт с пустыми руками и поэтому никому не мешает.
+
+Перевод на тот же счёт - та же ловушка в малом: `sync.Mutex` не знает, кто его держит. Кто закрывает его дважды, ждёт самого себя.
+
+Хватает ли денег, надо спрашивать **под** замком. Если спросить раньше, между делом деньги может забрать кто-то другой.
+
+Один большой замок на весь банк тоже подошёл бы, и для маленькой программы это часто лучший ответ. Просто он медленнее: все ждут всех.
+
+**В работе:** если сервис висит и не тратит процессор, пошлите ему `SIGQUIT` (`kill -QUIT`). Go напечатает, где стоит каждая горутина. Две, что ждут в `Lock`, и есть ваши кассиры.
+'''
+hints = [
+  "Посмотрите, кто какой замок берёт первым, когда два перевода идут навстречу.",
+  "У каждого счёта есть `id`. Закрывайте первым тот, у которого `id` меньше, в какую бы сторону ни шли деньги.",
+  "`if from == to { return nil }` стоит до замков, а вопрос о деньгах - после них.",
+]
+checks = [
+  ["Никто не стоит и не ждёт", "Переводы идут сразу в обе стороны: замки надо брать везде в одном порядке, например по `id`."],
+  ["Со счёта на него же", "`Mutex` нельзя закрыть дважды, даже из той же горутины. Уходите раньше."],
+  ["Нет денег - нет перевода", "Сначала спросить, потом переводить, и то и другое под замками. После ошибки ничего не изменилось."],
+]
+
+[translation.uk]
+title = "Два надто ввічливі касири"
+question = '''
+Два касири переказують гроші в ту саму хвилину. Анна переказує з рахунку 1 на рахунок 2 і бере ключ від 1. Борис переказує з 2 на 1 і бере ключ від 2. Тепер кожен ввічливо чекає на ключ іншого. Увечері вони й досі стоять.
+
+Виправте `Transfer` у `/opt/course/{{dir}}/bank.go`:
+
+1. Хоч би скільки переказів ішло водночас і в який би бік, жоден не застрягає, і жоден цент не губиться.
+2. Переказ із рахунку на нього ж нічого не змінює й не дає помилки.
+3. Якщо на `from` грошей замало, `Transfer` повертає `ErrTooLittle`, а обидва рахунки лишаються як були.
+
+`New` і `Balance` зберігають свій вигляд.
+'''
+notes = [
+  "Обидва замки завжди беремо в одному порядку, за номером рахунку.",
+]
+explanation = '''
+Те, що сталося з Анною та Борисом, називається **взаємним блокуванням** (deadlock): кожен тримає те, що потрібно іншому. Поодинці ніхто не помилився, а справа стоїть.
+
+Лікує правило для всіх: **беріть замки завжди в одному порядку.** Тут першим іде менший номер. Тепер і Анна, і Борис тягнуться до ключа від рахунку 1. Один його дістає, інший чекає з порожніми руками й тому нікому не заважає.
+
+Переказ на той самий рахунок - та сама пастка в малому: `sync.Mutex` не знає, хто його тримає. Хто замикає його двічі, чекає на самого себе.
+
+Чи вистачає грошей, треба питати **під** замком. Якщо спитати раніше, тим часом гроші може забрати хтось інший.
+
+Один великий замок на весь банк теж підійшов би, і для малої програми це часто найкраща відповідь. Просто він повільніший: усі чекають на всіх.
+
+**У роботі:** якщо сервіс висить і не витрачає процесор, надішліть йому `SIGQUIT` (`kill -QUIT`). Go надрукує, де стоїть кожна горутина. Дві, що чекають у `Lock`, і є ваші касири.
+'''
+hints = [
+  "Подивіться, хто який замок бере першим, коли два перекази йдуть назустріч.",
+  "Кожен рахунок має `id`. Замикайте першим той, у якого `id` менший, у який би бік не йшли гроші.",
+  "`if from == to { return nil }` стоїть до замків, а запитання про гроші - після них.",
+]
+checks = [
+  ["Ніхто не стоїть і не чекає", "Перекази йдуть водночас в обидва боки: замки треба брати всюди в одному порядку, наприклад за `id`."],
+  ["З рахунку на нього ж", "`Mutex` не можна замкнути двічі, навіть із тієї самої горутини. Виходьте раніше."],
+  ["Немає грошей - немає переказу", "Спершу спитати, потім переказувати, і те і те під замками. Після помилки нічого не змінилося."],
+]

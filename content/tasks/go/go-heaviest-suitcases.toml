@@ -1,0 +1,294 @@
+id = "go-heaviest-suitcases"
+title = "The heaviest suitcases"
+topics = ["go/web/files", "go/basics/slices-and-maps"]
+level = "medium"
+minutes = 9
+needs = ["go"]
+question = '''
+The disk is full. Somewhere lies a suitcase that nobody has opened for years, but where? The program that should find it looks only on the top shelf, and what it cannot open it passes over without a word.
+
+Rewrite `Largest(files fs.FS, n int) ([]File, error)` in `/opt/course/{{dir}}/luggage.go`:
+
+1. It looks into all folders, however deep. `Path` is the whole way to the file, for example `films/old/duck.avi`. Folders themselves are not counted.
+2. The largest file comes first, and files of the same size stand by their `Path`. If there are fewer than `n`, all of them come.
+3. If a folder or a file cannot be read, `Largest` returns the error, and `errors.Is` finds in it what happened, for example `fs.ErrPermission`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/luggage\n\ngo 1.26\n' > go.mod
+cat > luggage.go <<'F'
+// Package luggage finds what takes up all the room.
+package luggage
+
+import "io/fs"
+
+// File is a file and how many bytes it has.
+type File struct {
+	Path string
+	Size int64
+}
+
+// Largest gives the n largest files.
+func Largest(files fs.FS, n int) ([]File, error) {
+	entries, _ := fs.ReadDir(files, ".")
+	var all []File
+	for _, e := range entries {
+		info, _ := e.Info()
+		all = append(all, File{e.Name(), info.Size()})
+	}
+	return all[:n], nil
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Walk through all folders, stop at the first error, then put the files in order.
+cat > luggage.go <<'F'
+// Package luggage finds what takes up all the room.
+package luggage
+
+import (
+	"cmp"
+	"io/fs"
+	"slices"
+)
+
+// File is a file and how many bytes it has.
+type File struct {
+	Path string
+	Size int64
+}
+
+// Largest gives the n largest files in all folders, the largest first.
+func Largest(files fs.FS, n int) ([]File, error) {
+	var all []File
+	err := fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		all = append(all, File{path, info.Size()})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(all, func(a, b File) int {
+		return cmp.Or(cmp.Compare(b.Size, a.Size), cmp.Compare(a.Path, b.Path))
+	})
+	return all[:min(n, len(all))], nil
+}
+F
+go vet ./...
+'''
+explanation = '''
+`fs.WalkDir` is a guide through a house: it opens every door and calls your function for whatever stands there. The function gets the way, what it is, and an error if a door would not open.
+
+**That third thing is forgotten most often.** Whoever does not look at `err` believes the house has fewer rooms than it has. Here it would mean: the program says "nothing large found", while the large thing lies in the locked room.
+
+What your function returns decides how it goes on: `nil` goes further, an error ends the walk, `fs.SkipDir` passes one folder over.
+
+Did you notice that `Largest` does not take the name of a folder but an `fs.FS`? So it works for a disk (`os.DirFS("/var")`), for a zip file, for files built into the program, and in a test for a small house made of a map. The checks do just that.
+
+**In everyday work:** try it on something real: `Largest(os.DirFS("/var/log"), 5)`. Ready tools for that are `du -a | sort -n` and `ncdu`.
+'''
+hints = [
+  "`fs.WalkDir(files, \".\", func(path string, d fs.DirEntry, err error) error { … })` visits everything.",
+  "In the function first `if err != nil { return err }`, then `if d.IsDir() { return nil }`, then `d.Info()` with its own error.",
+  "Order: `cmp.Or(cmp.Compare(b.Size, a.Size), cmp.Compare(a.Path, b.Path))` in `slices.SortFunc`. At the end `min(n, len(all))`.",
+]
+
+[params]
+dir = { choice = ["luggage", "attic", "cellar"] }
+
+[[check]]
+name = "It finds them on every shelf"
+points = 3
+why = "`fs.ReadDir` sees one folder only. `fs.WalkDir` goes into all of them and gives the whole way as `path`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package luggage
+
+import (
+	"slices"
+	"testing"
+	"testing/fstest"
+)
+
+func of(size int) *fstest.MapFile { return &fstest.MapFile{Data: make([]byte, size)} }
+
+func TestAll(t *testing.T) {
+	files := fstest.MapFS{"a.txt": of(5), "films/dune.mp4": of(900), "films/old/duck.avi": of(300), "logs/x.log": of(40)}
+	got, err := Largest(files, 3)
+	want := []File{ {"films/dune.mp4", 900}, {"films/old/duck.avi", 300}, {"logs/x.log", 40} }
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatal(got, err)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "In order, and never too many"
+points = 2
+why = "Large ones first, equals by `Path`. `all[:n]` falls over when there are fewer."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package luggage
+
+import (
+	"slices"
+	"testing"
+	"testing/fstest"
+)
+
+func of(size int) *fstest.MapFile { return &fstest.MapFile{Data: make([]byte, size)} }
+
+func TestOrder(t *testing.T) {
+	files := fstest.MapFS{"c/one": of(7), "b": of(7), "a/z/y": of(7), "empty": of(0)}
+	got, err := Largest(files, 10)
+	want := []File{ {"a/z/y", 7}, {"b", 7}, {"c/one", 7}, {"empty", 0} }
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatal(got, err)
+	}
+	if got, err := Largest(fstest.MapFS{}, 3); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "A locked door is not passed over"
+points = 3
+why = "The function gets an `err`. Return it, and return what `fs.WalkDir` gives back."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package luggage
+
+import (
+	"errors"
+	"io/fs"
+	"testing"
+	"testing/fstest"
+)
+
+type locked struct{ fstest.MapFS }
+
+func (l locked) ReadDir(name string) ([]fs.DirEntry, error) {
+	if name == "private" {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrPermission}
+	}
+	return l.MapFS.ReadDir(name)
+}
+
+func TestLocked(t *testing.T) {
+	files := locked{fstest.MapFS{"a": {Data: []byte("a")}, "private/diary": {Data: []byte("sh")}}}
+	if got, err := Largest(files, 1); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(got, err)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "fs.WalkDir"
+url = "https://pkg.go.dev/io/fs#WalkDir"
+
+[[doc]]
+label = "Package io/fs"
+url = "https://pkg.go.dev/io/fs"
+
+[translation.ru]
+title = "Самые тяжёлые чемоданы"
+question = '''
+Диск полон. Где-то лежит чемодан, который не открывали годами, но где? Программа, которая должна его найти, смотрит только на верхнюю полку, а что не открывается, молча обходит.
+
+Перепишите `Largest(files fs.FS, n int) ([]File, error)` в `/opt/course/{{dir}}/luggage.go`:
+
+1. Она заглядывает во все папки, на любую глубину. `Path` - это весь путь к файлу, например `films/old/duck.avi`. Сами папки не считаются.
+2. Самый большой файл стоит первым, а файлы одного размера идут по `Path`. Если их меньше, чем `n`, отдаются все.
+3. Если папку или файл нельзя прочитать, `Largest` возвращает ошибку, и `errors.Is` находит в ней, что случилось, например `fs.ErrPermission`.
+'''
+notes = [
+  "Обходим все папки, останавливаемся на первой ошибке, затем ставим файлы по порядку.",
+]
+explanation = '''
+`fs.WalkDir` - это проводник по дому: он открывает каждую дверь и вызывает вашу функцию для всего, что там стоит. Функция получает путь, саму вещь и ошибку, если дверь не открылась.
+
+**Про это третье забывают чаще всего.** Кто не смотрит на `err`, думает, что комнат в доме меньше, чем есть. Здесь это значило бы: программа говорит «ничего большого нет», а большое лежит в запертой комнате.
+
+От того, что вернёт ваша функция, зависит, что дальше: `nil` - идём дальше, ошибка - обход закончен, `fs.SkipDir` - одну папку пропускаем.
+
+Заметили, что `Largest` берёт не имя папки, а `fs.FS`? Поэтому она работает и для диска (`os.DirFS("/var")`), и для zip-архива, и для файлов внутри программы, а в тесте для маленького дома из отображения. Проверки так и делают.
+
+**В работе:** попробуйте на настоящем: `Largest(os.DirFS("/var/log"), 5)`. Готовые инструменты для этого - `du -a | sort -n` и `ncdu`.
+'''
+hints = [
+  "`fs.WalkDir(files, \".\", func(path string, d fs.DirEntry, err error) error { … })` обходит всё.",
+  "В функции сначала `if err != nil { return err }`, потом `if d.IsDir() { return nil }`, потом `d.Info()` со своей ошибкой.",
+  "Порядок: `cmp.Or(cmp.Compare(b.Size, a.Size), cmp.Compare(a.Path, b.Path))` в `slices.SortFunc`. В конце `min(n, len(all))`.",
+]
+checks = [
+  ["Находит на любой полке", "`fs.ReadDir` видит одну папку. `fs.WalkDir` заходит во все и даёт весь путь в `path`."],
+  ["По порядку и не больше, чем есть", "Сначала большие, равные - по `Path`. `all[:n]` падает, если файлов меньше."],
+  ["Запертую дверь не обходят молча", "Функция получает `err`. Верните её, и верните то, что вернул `fs.WalkDir`."],
+]
+
+[translation.uk]
+title = "Найважчі валізи"
+question = '''
+Диск повний. Десь лежить валіза, яку не відкривали роками, але де? Програма, що має її знайти, дивиться лише на верхню полицю, а що не відчиняється, мовчки оминає.
+
+Перепишіть `Largest(files fs.FS, n int) ([]File, error)` у `/opt/course/{{dir}}/luggage.go`:
+
+1. Вона зазирає в усі теки, на будь-яку глибину. `Path` - це весь шлях до файлу, наприклад `films/old/duck.avi`. Самі теки не рахуються.
+2. Найбільший файл стоїть першим, а файли однакового розміру йдуть за `Path`. Якщо їх менше, ніж `n`, віддаються всі.
+3. Якщо теку або файл не можна прочитати, `Largest` повертає помилку, і `errors.Is` знаходить у ній, що сталося, наприклад `fs.ErrPermission`.
+'''
+notes = [
+  "Обходимо всі теки, зупиняємося на першій помилці, потім ставимо файли за порядком.",
+]
+explanation = '''
+`fs.WalkDir` - це провідник по будинку: він відчиняє кожні двері й викликає вашу функцію для всього, що там стоїть. Функція отримує шлях, саму річ і помилку, якщо двері не відчинилися.
+
+**Про це третє забувають найчастіше.** Хто не дивиться на `err`, думає, що кімнат у будинку менше, ніж є. Тут це означало б: програма каже «нічого великого немає», а велике лежить у замкненій кімнаті.
+
+Від того, що поверне ваша функція, залежить, що далі: `nil` - ідемо далі, помилка - обхід закінчено, `fs.SkipDir` - одну теку оминаємо.
+
+Помітили, що `Largest` бере не ім’я теки, а `fs.FS`? Тому вона працює і для диска (`os.DirFS("/var")`), і для zip-архіву, і для файлів усередині програми, а в тесті для маленького будинку з мапи. Перевірки так і роблять.
+
+**У роботі:** спробуйте на справжньому: `Largest(os.DirFS("/var/log"), 5)`. Готові інструменти для цього - `du -a | sort -n` і `ncdu`.
+'''
+hints = [
+  "`fs.WalkDir(files, \".\", func(path string, d fs.DirEntry, err error) error { … })` обходить усе.",
+  "У функції спершу `if err != nil { return err }`, потім `if d.IsDir() { return nil }`, потім `d.Info()` зі своєю помилкою.",
+  "Порядок: `cmp.Or(cmp.Compare(b.Size, a.Size), cmp.Compare(a.Path, b.Path))` у `slices.SortFunc`. Наприкінці `min(n, len(all))`.",
+]
+checks = [
+  ["Знаходить на будь-якій полиці", "`fs.ReadDir` бачить одну теку. `fs.WalkDir` заходить в усі й дає весь шлях у `path`."],
+  ["За порядком і не більше, ніж є", "Спершу великі, рівні - за `Path`. `all[:n]` падає, якщо файлів менше."],
+  ["Замкнені двері не оминають мовчки", "Функція отримує `err`. Поверніть її, і поверніть те, що повернув `fs.WalkDir`."],
+]

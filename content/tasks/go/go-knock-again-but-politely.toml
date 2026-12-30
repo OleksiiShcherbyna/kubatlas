@@ -1,0 +1,316 @@
+id = "go-knock-again-but-politely"
+title = "Knock again, but politely"
+topics = ["go/concurrency/context", "go/basics/functions"]
+level = "medium"
+minutes = 10
+needs = ["go"]
+question = '''
+Nobody opens. A polite courier rings again, after a while, then after a longer while, and leaves a note at last. Our program rings once a second for ever. The neighbours have already called the police.
+
+Teach `Retry` in `/opt/course/{{dir}}/knock.go` some manners:
+
+1. It calls `do` at most `tries` times. Before the second try it waits as long as `pause` says, and then twice as long every time. After the last try it does not wait any more, it returns an error in which `errors.Is` finds the last error of `do`.
+2. When `do` works, `Retry` returns `nil` at once. When `errors.Is` finds `ErrGiveUp` in the error, it returns that error at once and does not try again.
+3. When `ctx` ends during a pause, `Retry` returns at once, and `errors.Is` finds the reason, for example `context.DeadlineExceeded`. `do` gets the same `ctx`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/knock\n\ngo 1.26\n' > go.mod
+cat > knock.go <<'F'
+// Package knock tries again what did not work the first time.
+package knock
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// ErrGiveUp says that it makes no sense to try again. Wrap it into your own error.
+var ErrGiveUp = errors.New("no use to try again")
+
+// Retry calls do until it works.
+func Retry(ctx context.Context, tries int, pause time.Duration, do func(context.Context) error) error {
+	for {
+		if do(ctx) == nil {
+			return nil
+		}
+		time.Sleep(pause)
+	}
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Count the tries, wait longer each time, and listen to ctx while waiting.
+cat > knock.go <<'F'
+// Package knock tries again what did not work the first time.
+package knock
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// ErrGiveUp says that it makes no sense to try again. Wrap it into your own error.
+var ErrGiveUp = errors.New("no use to try again")
+
+// Retry calls do until it works, at most as many times as tries says. Before each new try it
+// waits, the first time as long as pause, then twice as long every time.
+func Retry(ctx context.Context, tries int, pause time.Duration, do func(context.Context) error) error {
+	for try := 1; ; try++ {
+		err := do(ctx)
+		if err == nil || errors.Is(err, ErrGiveUp) {
+			return err
+		}
+		if try >= tries {
+			return fmt.Errorf("tried %d times: %w", try, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+			pause *= 2
+		}
+	}
+}
+F
+go vet ./...
+'''
+explanation = '''
+Networks stumble. Very often the second try works, so trying again is a good idea. Done badly it makes everything worse: the server is on its knees, and a thousand programs ring its bell once a second.
+
+So **each pause is twice as long** as the one before. The server gets time to stand up. Large services add a bit of chance to the pause, so that not all of them ring in the same second.
+
+**Not every error deserves a second try.** A wrong address stays wrong. `ErrGiveUp` is the sign for it: whoever writes `do` wraps it with `%w` and so says: leave it.
+
+**`time.Sleep` hears nothing.** While it sleeps, nobody can wake it. `select` listens to two things at once, to the clock (`time.After`) and to `ctx.Done()`, and goes on with whatever comes first.
+
+The checks wait for hours, and yet they are done in a moment: in `testing/synctest` the clock jumps ahead as soon as all are asleep.
+
+**In everyday work:** only repeat what may be done twice. Looking up the weather, yes. Paying, only if the other side recognises the second payment as the same one.
+'''
+hints = [
+  "A loop counts the tries: `for try := 1; ; try++`. First call `do(ctx)`, then ask the questions: did it work, is there any use, was it the last try?",
+  "Instead of `time.Sleep(pause)` write a `select` with `case <-ctx.Done(): return ctx.Err()` and `case <-time.After(pause):`.",
+  "After the pause comes `pause *= 2`. After the last try `return fmt.Errorf(\"tried %d times: %w\", try, err)`.",
+]
+
+[params]
+dir = { choice = ["courier", "postman", "neighbour"] }
+
+[[check]]
+name = "It counts and waits longer each time"
+points = 3
+why = "Four tries and a pause of a second: 1, 2 and 4 seconds, and none after the last try. The last error has to be wrapped with `%w`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package knock
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestTries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		away := errors.New("nobody at home")
+		calls, start := 0, time.Now()
+		err := Retry(t.Context(), 4, time.Second, func(context.Context) error { calls++; return away })
+		if !errors.Is(err, away) || calls != 4 {
+			t.Fatal(err, calls)
+		}
+		if took := time.Since(start); took != 7*time.Second {
+			t.Fatal("1+2+4 seconds, and nothing after the last try:", took)
+		}
+	})
+}
+F
+timeout 50 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "It knows when to stop"
+points = 2
+why = "After a success comes `nil`, after `ErrGiveUp` that error, and both at once. `errors.Is` finds it also when it is wrapped."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package knock
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls, start := 0, time.Now()
+		err := Retry(t.Context(), 5, time.Second, func(context.Context) error {
+			calls++
+			if calls < 3 {
+				return errors.New("busy")
+			}
+			return nil
+		})
+		if err != nil || calls != 3 || time.Since(start) != 3*time.Second {
+			t.Fatal(err, calls, time.Since(start))
+		}
+		calls, start = 0, time.Now()
+		err = Retry(t.Context(), 5, time.Second, func(context.Context) error {
+			calls++
+			return fmt.Errorf("wrong address: %w", ErrGiveUp)
+		})
+		if !errors.Is(err, ErrGiveUp) || calls != 1 || time.Since(start) != 0 {
+			t.Fatal(err, calls, time.Since(start))
+		}
+	})
+}
+F
+timeout 50 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "It wakes up when time is over"
+points = 3
+why = "`time.Sleep` cannot be woken. Wait in a `select` for `ctx.Done()` and `time.After`, and return `ctx.Err()`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package knock
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestPatience(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		start := time.Now()
+		err := Retry(ctx, 9, time.Hour, func(got context.Context) error {
+			if got != ctx {
+				t.Error("do has to get the same ctx")
+			}
+			return errors.New("busy")
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 90*time.Second {
+			t.Fatal(err, time.Since(start))
+		}
+	})
+}
+F
+timeout 50 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package context"
+url = "https://pkg.go.dev/context"
+
+[[doc]]
+label = "Exponential backoff and jitter"
+url = "https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/"
+
+[[doc]]
+label = "Package testing/synctest"
+url = "https://pkg.go.dev/testing/synctest"
+
+[translation.ru]
+title = "Постучать ещё раз, но вежливо"
+question = '''
+Никто не открывает. Вежливый курьер звонит ещё раз, чуть погодя, потом ещё погодя, а в конце оставляет записку. Наша программа звонит раз в секунду, вечно. Соседи уже вызвали полицию.
+
+Научите `Retry` в `/opt/course/{{dir}}/knock.go` манерам:
+
+1. Она вызывает `do` не больше `tries` раз. Перед второй попыткой ждёт столько, сколько говорит `pause`, а дальше каждый раз вдвое дольше. После последней попытки больше не ждёт, а возвращает ошибку, в которой `errors.Is` находит последнюю ошибку `do`.
+2. Когда `do` удалась, `Retry` сразу возвращает `nil`. Когда `errors.Is` находит в ошибке `ErrGiveUp`, она сразу возвращает эту ошибку и больше не пробует.
+3. Если `ctx` закончился во время паузы, `Retry` сразу возвращается, и `errors.Is` находит причину, например `context.DeadlineExceeded`. `do` получает тот же `ctx`.
+'''
+notes = [
+  "Считаем попытки, каждый раз ждём дольше и во время ожидания слушаем ctx.",
+]
+explanation = '''
+Сеть спотыкается. Очень часто удаётся вторая попытка, поэтому пробовать ещё раз - хорошая мысль. Но если делать это плохо, станет хуже: сервер и так на коленях, а тысяча программ звонит ему раз в секунду.
+
+Поэтому **каждая пауза вдвое длиннее** прежней. У сервера есть время подняться. Большие сервисы добавляют к паузе немного случайности, чтобы не звонить всем в одну и ту же секунду.
+
+**Не всякая ошибка заслуживает второй попытки.** Неверный адрес верным не станет. Знак для этого - `ErrGiveUp`: кто пишет `do`, заворачивает её через `%w` и тем самым говорит: оставь.
+
+**`time.Sleep` ничего не слышит.** Пока она спит, разбудить её нельзя. `select` слушает сразу двоих, часы (`time.After`) и `ctx.Done()`, и идёт дальше с тем, кто отозвался первым.
+
+Проверки ждут часами и всё же готовы за мгновение: в `testing/synctest` часы прыгают вперёд, как только все уснули.
+
+**В работе:** повторяйте только то, что можно сделать дважды. Узнать погоду - да. Заплатить - только если другая сторона поймёт, что второй платёж тот же самый.
+'''
+hints = [
+  "Попытки считает цикл: `for try := 1; ; try++`. Сначала вызовите `do(ctx)`, потом задайте вопросы: удалось ли, есть ли смысл, была ли попытка последней?",
+  "Вместо `time.Sleep(pause)` напишите `select` с `case <-ctx.Done(): return ctx.Err()` и `case <-time.After(pause):`.",
+  "После паузы идёт `pause *= 2`. После последней попытки `return fmt.Errorf(\"tried %d times: %w\", try, err)`.",
+]
+checks = [
+  ["Считает и ждёт всё дольше", "Четыре попытки и пауза в секунду: 1, 2 и 4 секунды, а после последней ничего. Последнюю ошибку надо завернуть через `%w`."],
+  ["Знает, когда хватит", "После удачи - `nil`, после `ErrGiveUp` - эта ошибка, и то и другое сразу. `errors.Is` найдёт её и завёрнутой."],
+  ["Просыпается, когда время вышло", "`time.Sleep` не разбудить. Ждите в `select` и `ctx.Done()`, и `time.After`, а возвращайте `ctx.Err()`."],
+]
+
+[translation.uk]
+title = "Постукати ще раз, але ввічливо"
+question = '''
+Ніхто не відчиняє. Ввічливий кур’єр дзвонить ще раз, трохи згодом, потім ще згодом, а наприкінці лишає записку. Наша програма дзвонить раз на секунду, вічно. Сусіди вже викликали поліцію.
+
+Навчіть `Retry` у `/opt/course/{{dir}}/knock.go` манер:
+
+1. Вона викликає `do` не більше `tries` разів. Перед другою спробою чекає стільки, скільки каже `pause`, а далі щоразу вдвічі довше. Після останньої спроби більше не чекає, а повертає помилку, в якій `errors.Is` знаходить останню помилку `do`.
+2. Коли `do` вдалася, `Retry` одразу повертає `nil`. Коли `errors.Is` знаходить у помилці `ErrGiveUp`, вона одразу повертає цю помилку й більше не пробує.
+3. Якщо `ctx` закінчився під час паузи, `Retry` одразу повертається, і `errors.Is` знаходить причину, наприклад `context.DeadlineExceeded`. `do` отримує той самий `ctx`.
+'''
+notes = [
+  "Рахуємо спроби, щоразу чекаємо довше й під час чекання слухаємо ctx.",
+]
+explanation = '''
+Мережа спотикається. Дуже часто вдається друга спроба, тому пробувати ще раз - добра думка. Але якщо робити це погано, стане гірше: сервер і так на колінах, а тисяча програм дзвонить йому раз на секунду.
+
+Тому **кожна пауза вдвічі довша** за попередню. Сервер має час підвестися. Великі сервіси додають до паузи трохи випадковості, щоб не дзвонити всім у ту саму секунду.
+
+**Не кожна помилка варта другої спроби.** Хибна адреса правильною не стане. Знак для цього - `ErrGiveUp`: хто пише `do`, загортає її через `%w` і тим самим каже: облиш.
+
+**`time.Sleep` нічого не чує.** Поки вона спить, розбудити її не можна. `select` слухає одразу двох, годинник (`time.After`) і `ctx.Done()`, і йде далі з тим, хто озвався першим.
+
+Перевірки чекають годинами й усе ж готові за мить: у `testing/synctest` годинник стрибає вперед, щойно всі заснули.
+
+**У роботі:** повторюйте лише те, що можна зробити двічі. Дізнатися погоду - так. Заплатити - лише якщо інша сторона зрозуміє, що другий платіж той самий.
+'''
+hints = [
+  "Спроби рахує цикл: `for try := 1; ; try++`. Спершу викличте `do(ctx)`, потім поставте запитання: чи вдалося, чи є сенс, чи була спроба останньою?",
+  "Замість `time.Sleep(pause)` напишіть `select` із `case <-ctx.Done(): return ctx.Err()` і `case <-time.After(pause):`.",
+  "Після паузи йде `pause *= 2`. Після останньої спроби `return fmt.Errorf(\"tried %d times: %w\", try, err)`.",
+]
+checks = [
+  ["Рахує й чекає дедалі довше", "Чотири спроби й пауза в секунду: 1, 2 і 4 секунди, а після останньої нічого. Останню помилку треба загорнути через `%w`."],
+  ["Знає, коли досить", "Після успіху - `nil`, після `ErrGiveUp` - ця помилка, і те і те одразу. `errors.Is` знайде її й загорнутою."],
+  ["Прокидається, коли час вийшов", "`time.Sleep` не розбудити. Чекайте в `select` і на `ctx.Done()`, і на `time.After`, а повертайте `ctx.Err()`."],
+]

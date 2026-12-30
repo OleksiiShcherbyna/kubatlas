@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <b>159 practical tasks</b> on a live machine · <b>358 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>171 practical tasks</b> on a live machine · <b>358 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -196,7 +196,7 @@ A course of its own with its own picture: images, containers, networking, storag
   <img src="docs/chapters/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
-From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 18 practical tasks and 24 questions. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
+From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 30 practical tasks and 24 questions. Five of the tasks are one project: a pier that rents out boats, from the book of bookings over the file and the web to a program that stops politely. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
 
 ## What is in it
 
@@ -209,7 +209,7 @@ From the first `go mod init` to a service you could run at work: basics, types a
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 159 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 159 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 171 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 171 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 

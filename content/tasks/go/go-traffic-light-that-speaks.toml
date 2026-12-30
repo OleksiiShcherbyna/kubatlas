@@ -1,0 +1,259 @@
+id = "go-traffic-light-that-speaks"
+title = "The traffic light that speaks"
+topics = ["go/types/structs-and-methods", "go/basics/functions"]
+level = "easy"
+minutes = 7
+needs = ["go"]
+question = '''
+A traffic light writes into its log: `now 2`. The man on duty looks for the piece of paper that says what 2 is. The paper is gone.
+
+Let the program say it in words. In `/opt/course/{{dir}}/light.go`:
+
+1. Make the constants `Red`, `Amber` and `Green` of the type `Light` with the numbers 1, 2 and 3.
+2. `fmt.Println(Green)` prints `green`, and the others likewise. A number without a name prints as `Light(7)`.
+3. Write `Parse(name string) (Light, error)`. It takes a name in small or capital letters. For any other word it gives `0` and an error with that word in it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/light\n\ngo 1.26\n' > go.mod
+cat > light.go <<'F'
+// Package light is the brain of a traffic light.
+package light
+
+// Light is what the traffic light shows. In the log stands 1, 2 or 3, and nobody knows which is which.
+type Light int
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The first number is 1, so an empty Light is no colour.
+cat > light.go <<'F'
+// Package light is the brain of a traffic light.
+package light
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Light is what the traffic light shows. The zero value is no colour at all.
+type Light int
+
+// The three lights.
+const (
+	Red Light = iota + 1
+	Amber
+	Green
+)
+
+// String gives the name of the light. The package fmt asks for it by itself.
+func (l Light) String() string {
+	switch l {
+	case Red:
+		return "red"
+	case Amber:
+		return "amber"
+	case Green:
+		return "green"
+	}
+	return fmt.Sprintf("Light(%d)", int(l))
+}
+
+// Parse finds the light with this name.
+func Parse(name string) (Light, error) {
+	for _, l := range []Light{Red, Amber, Green} {
+		if strings.EqualFold(name, l.String()) {
+			return l, nil
+		}
+	}
+	return 0, fmt.Errorf("no light is called %q", name)
+}
+F
+go vet ./...
+'''
+explanation = '''
+A bare number is short for the machine and a riddle for people. So the number gets a type of its own, `Light`, and names, the constants.
+
+`iota` counts the lines of a `const` block from zero. With `iota + 1` it begins with one. That is on purpose: a `Light` nobody has set is `0`, and `0` should not quietly mean red.
+
+`fmt` looks whether a value has a method `String() string`. If it has, it prints what that says. Nobody has to call it.
+
+One trap is in the last line of `String`: `fmt.Sprintf("Light(%d)", l)` would do with `%d`, but with `%v` it would ask `String` again, and that would ask `fmt` again, without end. With `int(l)` you are safe either way.
+
+**In everyday work:** orders, users, jobs, all of them have a state. Give it a type, and nobody can pass the number of a month there by mistake.
+'''
+hints = [
+  "The constants: `const ( Red Light = iota + 1; Amber; Green )`, each on its own line.",
+  "The method is called `func (l Light) String() string`. A `switch l` picks the word, the last line makes `Light(7)` with `fmt.Sprintf`.",
+  "`strings.EqualFold(a, b)` compares without looking at capitals. `%q` puts a word into quotation marks, so an empty one can be seen too.",
+]
+
+[params]
+dir = { choice = ["light", "crossing", "signal"] }
+
+[[check]]
+name = "The lights have their numbers"
+points = 2
+why = "`Red` is 1, not 0. With `iota` alone counting begins at zero: write `iota + 1`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package light
+
+import "testing"
+
+func TestNumbers(t *testing.T) {
+	var none Light
+	if Red != 1 || Amber != 2 || Green != 3 || none == Red {
+		t.Fatal(int(Red), int(Amber), int(Green))
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The light says its name"
+points = 3
+why = "`fmt` looks for a method `String() string` with the receiver `Light`, not `*Light`. Without a name the number goes into `Light(…)`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package light
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestNames(t *testing.T) {
+	for want, l := range map[string]Light{"red": 1, "amber": 2, "green": 3, "Light(7)": 7, "Light(0)": 0} {
+		if got := fmt.Sprint(l); got != want {
+			t.Fatal(got, want)
+		}
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The name finds its light"
+points = 3
+why = "`Red`, `RED` and `red` are the same light. An unknown word gives `0` and an error that names it."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package light
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParse(t *testing.T) {
+	for name, want := range map[string]Light{"red": 1, "Amber": 2, "GREEN": 3} {
+		if got, err := Parse(name); err != nil || got != want {
+			t.Fatal(name, got, err)
+		}
+	}
+	for _, name := range []string{"violet", "", "2"} {
+		got, err := Parse(name)
+		if err == nil || got != 0 || !strings.Contains(err.Error(), name) {
+			t.Fatal(name, got, err)
+		}
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Stringer in package fmt"
+url = "https://pkg.go.dev/fmt#Stringer"
+
+[[doc]]
+label = "Iota"
+url = "https://go.dev/ref/spec#Iota"
+
+[translation.ru]
+title = "Светофор, который говорит"
+question = '''
+Светофор пишет в журнал: `now 2`. Дежурный ищет бумажку, на которой написано, что такое 2. Бумажки нет.
+
+Пусть программа говорит словами. В `/opt/course/{{dir}}/light.go`:
+
+1. Создайте константы `Red`, `Amber` и `Green` типа `Light` с числами 1, 2 и 3.
+2. `fmt.Println(Green)` печатает `green`, остальные так же. Число без имени печатается как `Light(7)`.
+3. Напишите `Parse(name string) (Light, error)`. Она принимает имя маленькими или большими буквами. Для любого другого слова возвращает `0` и ошибку, в которой это слово есть.
+'''
+notes = [
+  "Первое число - 1, поэтому пустой Light - это никакой цвет.",
+]
+explanation = '''
+Голое число удобно машине, а для человека это загадка. Поэтому число получает свой тип, `Light`, и имена, то есть константы.
+
+`iota` считает строки блока `const` с нуля. С `iota + 1` счёт начинается с единицы. Это нарочно: `Light`, который никто не задал, равен `0`, и `0` не должен втихую означать красный.
+
+`fmt` смотрит, есть ли у значения метод `String() string`. Если есть, печатает то, что он вернул. Вызывать его самому не надо.
+
+В последней строке `String` спрятана ловушка: `fmt.Sprintf("Light(%d)", l)` с `%d` сработает, а с `%v` он снова спросит `String`, та снова спросит `fmt`, и так без конца. С `int(l)` вы в безопасности в любом случае.
+
+**В работе:** у заказов, пользователей и задач есть состояние. Дайте ему свой тип, и никто не передаст туда по ошибке номер месяца.
+'''
+hints = [
+  "Константы: `const ( Red Light = iota + 1; Amber; Green )`, каждая на своей строке.",
+  "Метод называется `func (l Light) String() string`. Слово выбирает `switch l`, а последняя строка собирает `Light(7)` через `fmt.Sprintf`.",
+  "`strings.EqualFold(a, b)` сравнивает, не глядя на большие буквы. `%q` берёт слово в кавычки, и тогда видно даже пустое.",
+]
+checks = [
+  ["У огней свои числа", "`Red` - это 1, а не 0. С одной `iota` счёт начинается с нуля: пишите `iota + 1`."],
+  ["Огонь называет своё имя", "`fmt` ищет метод `String() string` у `Light`, а не у `*Light`. Если имени нет, число идёт в `Light(…)`."],
+  ["По имени находится огонь", "`Red`, `RED` и `red` - один и тот же огонь. Незнакомое слово даёт `0` и ошибку, в которой оно названо."],
+]
+
+[translation.uk]
+title = "Світлофор, який говорить"
+question = '''
+Світлофор пише в журнал: `now 2`. Черговий шукає папірець, на якому написано, що таке 2. Папірця немає.
+
+Нехай програма говорить словами. У `/opt/course/{{dir}}/light.go`:
+
+1. Створіть константи `Red`, `Amber` і `Green` типу `Light` із числами 1, 2 і 3.
+2. `fmt.Println(Green)` друкує `green`, решта так само. Число без імені друкується як `Light(7)`.
+3. Напишіть `Parse(name string) (Light, error)`. Вона приймає ім’я малими або великими літерами. Для будь-якого іншого слова повертає `0` і помилку, в якій це слово є.
+'''
+notes = [
+  "Перше число - 1, тому порожній Light - це жоден колір.",
+]
+explanation = '''
+Голе число зручне машині, а для людини це загадка. Тому число дістає власний тип, `Light`, та імена, тобто константи.
+
+`iota` рахує рядки блоку `const` від нуля. З `iota + 1` лік починається з одиниці. Це навмисно: `Light`, якого ніхто не задав, дорівнює `0`, і `0` не повинен нишком означати червоний.
+
+`fmt` дивиться, чи має значення метод `String() string`. Якщо має, друкує те, що він повернув. Викликати його самому не треба.
+
+В останньому рядку `String` схована пастка: `fmt.Sprintf("Light(%d)", l)` із `%d` спрацює, а з `%v` він знову спитає `String`, та знову спитає `fmt`, і так без кінця. З `int(l)` ви в безпеці в будь-якому разі.
+
+**У роботі:** замовлення, користувачі й задачі мають стан. Дайте йому власний тип, і ніхто не передасть туди помилково номер місяця.
+'''
+hints = [
+  "Константи: `const ( Red Light = iota + 1; Amber; Green )`, кожна на своєму рядку.",
+  "Метод називається `func (l Light) String() string`. Слово обирає `switch l`, а останній рядок складає `Light(7)` через `fmt.Sprintf`.",
+  "`strings.EqualFold(a, b)` порівнює, не зважаючи на великі літери. `%q` бере слово в лапки, і тоді видно навіть порожнє.",
+]
+checks = [
+  ["Вогні мають свої числа", "`Red` - це 1, а не 0. З самою `iota` лік починається з нуля: пишіть `iota + 1`."],
+  ["Вогонь називає своє ім’я", "`fmt` шукає метод `String() string` у `Light`, а не в `*Light`. Якщо імені немає, число йде в `Light(…)`."],
+  ["За ім’ям знаходиться вогонь", "`Red`, `RED` і `red` - той самий вогонь. Незнайоме слово дає `0` і помилку, в якій його названо."],
+]

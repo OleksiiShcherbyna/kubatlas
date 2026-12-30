@@ -1,0 +1,262 @@
+id = "go-word-everybody-says"
+title = "The word everybody says"
+topics = ["go/basics/slices-and-maps", "go/basics/strings"]
+level = "easy"
+minutes = 8
+needs = ["go"]
+question = '''
+At a wedding there is a bet: which word will be heard most in the speeches? A program counts. It counts `Friends` and `friends!` as two words, names another winner each time it runs, and falls over when a speech is short.
+
+Mend `Top(text string, n int) []string` in `/opt/course/{{dir}}/words.go`:
+
+1. A word is a run of letters of any language. Everything else separates words. Capital and small letters are the same, the answer has small ones.
+2. The most frequent word comes first. Words that occur equally often stand by the alphabet, every time.
+3. If there are fewer than `n` words, `Top` gives all of them. A text without words gives an empty list.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/words\n\ngo 1.26\n' > go.mod
+cat > words.go <<'F'
+// Package words counts what people say.
+package words
+
+import "strings"
+
+// Top gives the n words that occur most often.
+func Top(text string, n int) []string {
+	count := map[string]int{}
+	for _, word := range strings.Split(text, " ") {
+		count[word]++
+	}
+	var all []string
+	for word := range count {
+		all = append(all, word)
+	}
+	return all[:n]
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# First cut into words and count, then put them in order, then take the first ones.
+cat > words.go <<'F'
+// Package words counts what people say.
+package words
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// Top gives the n words that occur most often, and equals by the alphabet.
+func Top(text string, n int) []string {
+	apart := func(r rune) bool { return !unicode.IsLetter(r) }
+	count := map[string]int{}
+	for _, word := range strings.FieldsFunc(strings.ToLower(text), apart) {
+		count[word]++
+	}
+	all := make([]string, 0, len(count))
+	for word := range count {
+		all = append(all, word)
+	}
+	slices.SortFunc(all, func(a, b string) int {
+		// The larger number first, so b stands before a.
+		return cmp.Or(cmp.Compare(count[b], count[a]), cmp.Compare(a, b))
+	})
+	return all[:min(n, len(all))]
+}
+F
+go vet ./...
+'''
+explanation = '''
+Three faults, and each of them is met again and again.
+
+**Where a word ends.** `strings.Split(text, " ")` knows only the space. `strings.FieldsFunc` asks a function of yours about every character: is this one that separates? `unicode.IsLetter` knows the letters of all languages.
+
+**A map has no order.** Go even mixes it on purpose each time, so that nobody relies on it. If the order matters, take the keys into a slice and sort that. `cmp.Or` gives the first comparison that is not zero: first by number, and if the numbers are equal, by the alphabet.
+
+**A slice that is too short.** `all[:n]` stops the program with a panic when there are fewer than `n`. `min(n, len(all))` costs nothing and never fails.
+
+**In everyday work:** a test that is green one time and red the next very often has a `for … range` over a map in it.
+'''
+hints = [
+  "`strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })` cuts the text into words.",
+  "Collect the keys of the map in a slice and sort it with `slices.SortFunc`. For two words with the same number compare the words themselves.",
+  "At the end `return all[:min(n, len(all))]`.",
+]
+
+[params]
+dir = { choice = ["speeches", "sermons", "toasts"] }
+
+[[check]]
+name = "Friends and friends! are one word"
+points = 3
+why = "Everything that is no letter separates words, also commas and new lines. Compare in small letters. `unicode.IsLetter` knows Cyrillic letters too."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package words
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestWords(t *testing.T) {
+	text := "Friends! Dear friends... FRIENDS, dear guests:\nЇжа, їжа, їжа, ЇЖА - and wine"
+	if got := Top(text, 3); !slices.Equal(got, []string{"їжа", "friends", "dear"}) {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The same order every time"
+points = 3
+why = "A map has no order. Sort by number, and equals by the alphabet."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package words
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestOrder(t *testing.T) {
+	want := []string{"a", "b", "c", "d", "e"}
+	for range 50 {
+		if got := Top("e d c b a e d c b a", 5); !slices.Equal(got, want) {
+			t.Fatal(got)
+		}
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "A short speech does no harm"
+points = 2
+why = "`all[:n]` falls over when there are fewer words. Take `min(n, len(all))`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package words
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestFew(t *testing.T) {
+	if got := Top("one two", 10); !slices.Equal(got, []string{"one", "two"}) {
+		t.Fatal(got)
+	}
+	for _, text := range []string{"", " ... 12 "} {
+		if got := Top(text, 3); len(got) != 0 {
+			t.Fatal(got)
+		}
+	}
+	if got := Top("one two", 0); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package slices"
+url = "https://pkg.go.dev/slices"
+
+[[doc]]
+label = "strings.FieldsFunc"
+url = "https://pkg.go.dev/strings#FieldsFunc"
+
+[translation.ru]
+title = "Слово, которое говорят все"
+question = '''
+На свадьбе спорят: какое слово прозвучит в речах чаще всего? Считает программа. `Friends` и `friends!` для неё разные слова, победитель при каждом запуске новый, а на короткой речи она падает.
+
+Исправьте `Top(text string, n int) []string` в `/opt/course/{{dir}}/words.go`:
+
+1. Слово - это буквы подряд, любого языка. Всё остальное слова разделяет. Большие и маленькие буквы - одно и то же, в ответе маленькие.
+2. Самое частое слово стоит первым. Слова, которые встречаются одинаково часто, идут по алфавиту, и так каждый раз.
+3. Если слов меньше, чем `n`, `Top` отдаёт все. Текст без слов даёт пустой список.
+'''
+notes = [
+  "Сначала режем на слова и считаем, потом ставим по порядку, потом берём первые.",
+]
+explanation = '''
+Ошибок три, и каждая встречается снова и снова.
+
+**Где кончается слово.** `strings.Split(text, " ")` знает только пробел. `strings.FieldsFunc` спрашивает вашу функцию о каждом знаке: он разделяет? `unicode.IsLetter` знает буквы всех языков.
+
+**У отображения нет порядка.** Go даже нарочно перемешивает его каждый раз, чтобы никто на порядок не рассчитывал. Если порядок важен, соберите ключи в срез и отсортируйте. `cmp.Or` берёт первое сравнение, которое не равно нулю: сначала по числу, а если числа равны, по алфавиту.
+
+**Слишком короткий срез.** `all[:n]` останавливает программу паникой, если слов меньше `n`. `min(n, len(all))` ничего не стоит и не падает никогда.
+
+**В работе:** если тест то зелёный, то красный, очень часто в нём сидит `for … range` по отображению.
+'''
+hints = [
+  "`strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })` режет текст на слова.",
+  "Соберите ключи отображения в срез и отсортируйте через `slices.SortFunc`. Если числа у двух слов равны, сравните сами слова.",
+  "В конце `return all[:min(n, len(all))]`.",
+]
+checks = [
+  ["Friends и friends! - одно слово", "Слова разделяет всё, что не буква, в том числе запятые и переводы строк. Сравнивайте в маленьких буквах. `unicode.IsLetter` знает и кириллицу."],
+  ["Порядок каждый раз один", "У отображения нет порядка. Сортируйте по числу, а равные - по алфавиту."],
+  ["Короткая речь не вредит", "`all[:n]` падает, если слов меньше. Берите `min(n, len(all))`."],
+]
+
+[translation.uk]
+title = "Слово, яке кажуть усі"
+question = '''
+На весіллі сперечаються: яке слово пролунає в промовах найчастіше? Рахує програма. `Friends` і `friends!` для неї різні слова, переможець за кожного запуску новий, а на короткій промові вона падає.
+
+Виправте `Top(text string, n int) []string` у `/opt/course/{{dir}}/words.go`:
+
+1. Слово - це літери поспіль, будь-якої мови. Усе інше слова розділяє. Великі й малі літери - те саме, у відповіді малі.
+2. Найчастіше слово стоїть першим. Слова, що трапляються однаково часто, йдуть за абеткою, і так щоразу.
+3. Якщо слів менше, ніж `n`, `Top` віддає всі. Текст без слів дає порожній список.
+'''
+notes = [
+  "Спершу ріжемо на слова й рахуємо, потім ставимо за порядком, потім беремо перші.",
+]
+explanation = '''
+Помилок три, і кожна трапляється знову і знову.
+
+**Де закінчується слово.** `strings.Split(text, " ")` знає лише пробіл. `strings.FieldsFunc` питає вашу функцію про кожен знак: він розділяє? `unicode.IsLetter` знає літери всіх мов.
+
+**Мапа не має порядку.** Go навіть навмисно перемішує її щоразу, щоб ніхто на порядок не покладався. Якщо порядок важливий, зберіть ключі у зріз і відсортуйте. `cmp.Or` бере перше порівняння, яке не дорівнює нулю: спершу за числом, а якщо числа рівні, за абеткою.
+
+**Закороткий зріз.** `all[:n]` зупиняє програму панікою, якщо слів менше `n`. `min(n, len(all))` нічого не коштує й не падає ніколи.
+
+**У роботі:** якщо тест то зелений, то червоний, дуже часто в ньому сидить `for … range` по мапі.
+'''
+hints = [
+  "`strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })` ріже текст на слова.",
+  "Зберіть ключі мапи у зріз і відсортуйте через `slices.SortFunc`. Якщо числа у двох слів рівні, порівняйте самі слова.",
+  "Наприкінці `return all[:min(n, len(all))]`.",
+]
+checks = [
+  ["Friends і friends! - одне слово", "Слова розділяє все, що не літера, зокрема коми й нові рядки. Порівнюйте в малих літерах. `unicode.IsLetter` знає й кирилицю."],
+  ["Порядок щоразу той самий", "Мапа не має порядку. Сортуйте за числом, а рівні - за абеткою."],
+  ["Коротка промова не шкодить", "`all[:n]` падає, якщо слів менше. Беріть `min(n, len(all))`."],
+]

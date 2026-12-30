@@ -1,0 +1,330 @@
+id = "go-shelf-with-little-room"
+title = "The shelf with little room"
+topics = ["go/types/generics", "go/concurrency/locks"]
+level = "hard"
+minutes = 14
+needs = ["go"]
+question = '''
+In the reading room there is a small shelf beside the desk. Whatever somebody has just asked for lies there, so nobody has to go down to the cellar. Our shelf only grows. By now it is a second cellar, and the memory of the server is full.
+
+Rebuild `Shelf` in `/opt/course/{{dir}}/shelf.go`:
+
+1. It takes keys and values of any type: `New[K comparable, V any](room int) *Shelf[K, V]` with the methods `Put(key K, value V)`, `Get(key K) (V, bool)` and `Len() int`.
+2. Never more than `room` things lie there. If there is no room for a new one, that one goes which was not touched longest. `Put` and a `Get` that finds something count as touching. A `Put` with a key that is already there changes the value and pushes nobody out.
+3. Many goroutines may use it at once.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/shelf\n\ngo 1.26\n' > go.mod
+cat > shelf.go <<'F'
+// Package shelf keeps at hand what is asked for again and again.
+package shelf
+
+// Shelf holds texts by their name. It only ever grows.
+type Shelf struct {
+	things map[string]string
+}
+
+// New makes an empty shelf.
+func New() *Shelf { return &Shelf{things: map[string]string{}} }
+
+// Put lays a thing on the shelf.
+func (s *Shelf) Put(key, value string) { s.things[key] = value }
+
+// Get takes a look at it.
+func (s *Shelf) Get(key string) (string, bool) {
+	value, ok := s.things[key]
+	return value, ok
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Beside the things it keeps their order, the one touched last at the end.
+cat > shelf.go <<'F'
+// Package shelf keeps at hand what is asked for again and again.
+package shelf
+
+import (
+	"slices"
+	"sync"
+)
+
+// Shelf holds as many things as there is room for. What was not touched longest goes first.
+type Shelf[K comparable, V any] struct {
+	mu     sync.Mutex
+	room   int
+	things map[K]V
+	order  []K // The one touched last stands at the end.
+}
+
+// New makes an empty shelf with room for so many things.
+func New[K comparable, V any](room int) *Shelf[K, V] {
+	return &Shelf[K, V]{room: room, things: map[K]V{}}
+}
+
+// touch puts the key at the end of the order. The lock is already taken.
+func (s *Shelf[K, V]) touch(key K) {
+	if i := slices.Index(s.order, key); i >= 0 {
+		s.order = slices.Delete(s.order, i, i+1)
+	}
+	s.order = append(s.order, key)
+}
+
+// Put lays a thing on the shelf. If there is no room, another one has to go.
+func (s *Shelf[K, V]) Put(key K, value V) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.things[key] = value
+	s.touch(key)
+	if len(s.order) > s.room {
+		delete(s.things, s.order[0])
+		s.order = slices.Delete(s.order, 0, 1)
+	}
+}
+
+// Get takes a look at a thing. After that it counts as touched.
+func (s *Shelf[K, V]) Get(key K) (V, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	value, ok := s.things[key]
+	if ok {
+		s.touch(key)
+	}
+	return value, ok
+}
+
+// Len says how many things lie there.
+func (s *Shelf[K, V]) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.things)
+}
+F
+go vet ./...
+'''
+explanation = '''
+This shelf is called an **LRU cache**: *least recently used*, the one that was not used longest, has to go. The idea behind it is simple: what was needed just now is likely to be needed again soon.
+
+`K comparable` says: keys can be compared with `==`, otherwise they would be no keys of a map. `V any` may be anything. When nothing is found, `value` is the zero value of `V`, and the `false` beside it says that it does not count.
+
+**`Get` changes something.** It looks harmless, but it moves the thing in the order. So it needs the lock as well, and an `RWMutex` with `RLock` would be wrong here.
+
+The order stands in a slice here. That is easy to read and fast enough for some hundred things, because each time the slice is searched. For many thousands one takes a list whose links are changed by hand, `container/list`, and in the map beside the value the place in the list. From outside nothing changes.
+
+**In everyday work:** a cache without a limit is a leak with a nice name. Before you build one, ask: how much may lie there, and how old may it be?
+'''
+hints = [
+  "The type is `type Shelf[K comparable, V any] struct { … }`, and each method has the receiver `(s *Shelf[K, V])`.",
+  "Keep `order []K` beside the map. Whatever is touched goes to the end: find it with `slices.Index`, take it out with `slices.Delete`, append it.",
+  "In `Put` first store and touch, then: if there are more than `room`, `s.order[0]` has to go, from the map and from the slice. Every method begins with `s.mu.Lock()` and `defer s.mu.Unlock()`.",
+]
+
+[params]
+dir = { choice = ["library", "bookshop", "archive"] }
+
+[[check]]
+name = "A shelf for everything"
+points = 2
+why = "Keys may be numbers or small structs, values anything. What is not there gives the zero value and `false`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package shelf
+
+import "testing"
+
+func TestTypes(t *testing.T) {
+	names := New[int, string](2)
+	names.Put(7, "seven")
+	if v, ok := names.Get(7); !ok || v != "seven" || names.Len() != 1 {
+		t.Fatal(v, ok, names.Len())
+	}
+	type at struct{ x, y int }
+	map_ := New[at, []byte](1)
+	map_.Put(at{1, 2}, []byte("tree"))
+	if v, ok := map_.Get(at{1, 2}); !ok || string(v) != "tree" {
+		t.Fatal(v, ok)
+	}
+	if v, ok := map_.Get(at{}); ok || v != nil {
+		t.Fatal(v, ok)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The right one goes"
+points = 4
+why = "`Get` counts as touching, but only when something is found. A new value for an old key takes no new room."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package shelf
+
+import "testing"
+
+func TestOrder(t *testing.T) {
+	s := New[string, int](3)
+	s.Put("a", 1)
+	s.Put("b", 2)
+	s.Put("c", 3)
+	s.Get("a")
+	s.Get("nothing")
+	s.Put("d", 4)
+	there := func(want string, others string) {
+		t.Helper()
+		if s.Len() != len(want) {
+			t.Fatal(s.Len(), want)
+		}
+		for _, k := range others {
+			if _, ok := s.Get(string(k)); ok {
+				t.Fatal(string(k), "is still there")
+			}
+		}
+	}
+	there("acd", "b")
+	s.Put("c", 30)
+	there("acd", "b")
+	s.Put("e", 5)
+	there("cde", "a")
+	if v, _ := s.Get("c"); v != 30 {
+		t.Fatal(v)
+	}
+	s.Put("f", 6)
+	there("cef", "d")
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "A crowd at the shelf"
+points = 2
+why = "`Put`, `Get` and `Len` all need the lock. `Get` changes the order, so reading is writing here."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package shelf
+
+import (
+	"sync"
+	"testing"
+)
+
+func TestCrowd(t *testing.T) {
+	s := New[int, int](50)
+	var wg sync.WaitGroup
+	for g := range 16 {
+		wg.Go(func() {
+			for i := range 5000 {
+				key := (i*7 + g) % 120
+				s.Put(key, key*2)
+				if v, ok := s.Get(key); ok && v != key*2 {
+					t.Error(key, v)
+				}
+				if n := s.Len(); n > 50 {
+					t.Error("too many:", n)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if s.Len() != 50 {
+		t.Fatal(s.Len())
+	}
+}
+F
+timeout 60 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Type parameters"
+url = "https://go.dev/ref/spec#Type_parameter_declarations"
+
+[[doc]]
+label = "Package container/list"
+url = "https://pkg.go.dev/container/list"
+
+[translation.ru]
+title = "Полка, где мало места"
+question = '''
+В читальном зале у стола стоит маленькая полка. На ней лежит то, что только что спрашивали, чтобы никто не бегал в подвал. Наша полка только растёт. Теперь это второй подвал, и память сервера кончилась.
+
+Перестройте `Shelf` в `/opt/course/{{dir}}/shelf.go`:
+
+1. Она принимает ключи и значения любого типа: `New[K comparable, V any](room int) *Shelf[K, V]` с методами `Put(key K, value V)`, `Get(key K) (V, bool)` и `Len() int`.
+2. На ней никогда не лежит больше `room` вещей. Если для новой нет места, уходит та, которую не трогали дольше всех. Касанием считаются `Put` и такой `Get`, который что-то нашёл. `Put` с ключом, который уже есть, меняет значение и никого не выталкивает.
+3. Пользоваться ею могут сразу много горутин.
+'''
+notes = [
+  "Рядом с вещами хранит их порядок: та, которую тронули последней, стоит в конце.",
+]
+explanation = '''
+Такая полка называется **кэш LRU**: *least recently used*, уходит то, чем не пользовались дольше всех. Мысль простая: что понадобилось только что, скорее всего, скоро понадобится снова.
+
+`K comparable` говорит: ключи можно сравнить через `==`, иначе они не были бы ключами отображения. `V any` - что угодно. Если ничего не нашлось, `value` - это нулевое значение `V`, а `false` рядом говорит, что оно не считается.
+
+**`Get` кое-что меняет.** С виду он безобидный, но двигает вещь в порядке. Поэтому замок нужен и ему, а `RWMutex` с `RLock` здесь был бы ошибкой.
+
+Порядок здесь лежит в срезе. Это легко читать, и для нескольких сотен вещей хватает, хотя срез каждый раз приходится просматривать. Для многих тысяч берут список, где переставляют звенья, `container/list`, а в отображении рядом со значением хранят место в списке. Снаружи не меняется ничего.
+
+**В работе:** кэш без предела - это утечка памяти с красивым именем. Прежде чем строить его, спросите: сколько там может лежать и насколько старым может быть?
+'''
+hints = [
+  "Тип - это `type Shelf[K comparable, V any] struct { … }`, а у каждого метода получатель `(s *Shelf[K, V])`.",
+  "Рядом с отображением держите `order []K`. Что тронули, идёт в конец: найдите через `slices.Index`, выньте через `slices.Delete`, добавьте.",
+  "В `Put` сначала положите и троньте, потом: если вещей больше `room`, уходит `s.order[0]`, и из отображения, и из среза. Каждый метод начинается с `s.mu.Lock()` и `defer s.mu.Unlock()`.",
+]
+checks = [
+  ["Полка для всего", "Ключами бывают числа и маленькие структуры, значениями - что угодно. Чего нет, то даёт нулевое значение и `false`."],
+  ["Уходит та, что нужно", "`Get` - это касание, но только если что-то нашлось. Новое значение для старого ключа не занимает нового места."],
+  ["У полки толпа", "Замок нужен всем: `Put`, `Get` и `Len`. `Get` меняет порядок, поэтому чтение здесь - это запись."],
+]
+
+[translation.uk]
+title = "Полиця, де мало місця"
+question = '''
+У читальній залі біля столу стоїть маленька полиця. На ній лежить те, що щойно питали, щоб ніхто не бігав у підвал. Наша полиця лише росте. Тепер це другий підвал, і пам’ять сервера скінчилася.
+
+Перебудуйте `Shelf` у `/opt/course/{{dir}}/shelf.go`:
+
+1. Вона приймає ключі та значення будь-якого типу: `New[K comparable, V any](room int) *Shelf[K, V]` із методами `Put(key K, value V)`, `Get(key K) (V, bool)` і `Len() int`.
+2. На ній ніколи не лежить більше `room` речей. Якщо для нової немає місця, іде та, якої не торкалися найдовше. Дотиком вважаються `Put` і такий `Get`, який щось знайшов. `Put` із ключем, який уже є, змінює значення й нікого не виштовхує.
+3. Користуватися нею можуть водночас багато горутин.
+'''
+notes = [
+  "Поруч із речами зберігає їхній порядок: та, якої торкнулися останньою, стоїть у кінці.",
+]
+explanation = '''
+Така полиця називається **кеш LRU**: *least recently used*, іде те, чим не користувалися найдовше. Думка проста: що знадобилося щойно, найімовірніше, скоро знадобиться знову.
+
+`K comparable` каже: ключі можна порівняти через `==`, інакше вони не були б ключами мапи. `V any` - що завгодно. Якщо нічого не знайшлося, `value` - це нульове значення `V`, а `false` поруч каже, що воно не рахується.
+
+**`Get` дещо змінює.** На вигляд він безневинний, але пересуває річ у порядку. Тому замок потрібен і йому, а `RWMutex` із `RLock` тут був би помилкою.
+
+Порядок тут лежить у зрізі. Це легко читати, і для кількох сотень речей вистачає, хоча зріз щоразу доводиться переглядати. Для багатьох тисяч беруть список, де переставляють ланки, `container/list`, а в мапі поруч зі значенням зберігають місце в списку. Ззовні не змінюється нічого.
+
+**У роботі:** кеш без межі - це витік пам’яті з гарним ім’ям. Перш ніж будувати його, спитайте: скільки там може лежати й наскільки старим може бути?
+'''
+hints = [
+  "Тип - це `type Shelf[K comparable, V any] struct { … }`, а кожен метод має отримувача `(s *Shelf[K, V])`.",
+  "Поруч із мапою тримайте `order []K`. Чого торкнулися, йде в кінець: знайдіть через `slices.Index`, вийміть через `slices.Delete`, додайте.",
+  "У `Put` спершу покладіть і торкніться, потім: якщо речей більше `room`, іде `s.order[0]`, і з мапи, і зі зрізу. Кожен метод починається з `s.mu.Lock()` і `defer s.mu.Unlock()`.",
+]
+checks = [
+  ["Полиця для всього", "Ключами бувають числа й маленькі структури, значеннями - що завгодно. Чого немає, те дає нульове значення і `false`."],
+  ["Іде та, що треба", "`Get` - це дотик, але лише якщо щось знайшлося. Нове значення для старого ключа не займає нового місця."],
+  ["Біля полиці натовп", "Замок потрібен усім: `Put`, `Get` і `Len`. `Get` змінює порядок, тому читання тут - це запис."],
+]

@@ -1,0 +1,568 @@
+id = "go-pier-3-the-web"
+title = "The pier, step 3 of 5: the web"
+topics = ["go/web/http", "go/web/json"]
+level = "medium"
+minutes = 13
+needs = ["go"]
+question = '''
+So far one can only book by writing Go. The guests have telephones. In `/opt/course/{{dir}}` lies the finished step 2. Now the book gets a door to the web.
+
+Make the package `web` in the folder `web` with `New(book *pier.Book) http.Handler`:
+
+1. `POST /bookings` takes `{"boat":"gull","name":"Ann","from":9,"to":11}` and answers with `201` and the whole booking as JSON. `GET /boats/{boat}/bookings` answers with `200` and the list as JSON. For a boat without bookings that is `[]`.
+2. What goes wrong gets the fitting code: no JSON `400`, `ErrInvalid` `422`, `ErrTaken` `409`.
+3. `DELETE /bookings/{id}` cancels and answers with `204`. An unknown number gives `404`, something that is no number `400`.
+4. All other errors give `500`, and the text does not tell what is wrong inside, for example where the file lies.
+
+Answers with JSON carry `Content-Type: application/json`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/pier\n\ngo 1.26\n' > go.mod
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"sync"
+)
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct {
+	mu   sync.Mutex
+	path string // Where it is kept. Empty: only in memory.
+	state
+}
+
+// New opens an empty book that lives in memory only.
+func New() *Book { return &Book{} }
+
+// Reserve writes a booking into the book. A boat may go out in the hour in which it comes back.
+func (b *Book) Reserve(boat, name string, from, to int) (Booking, error) {
+	if boat == "" || name == "" || from < 0 || to > 24 || from >= to {
+		return Booking{}, ErrInvalid
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, other := range b.All {
+		if other.Boat == boat && from < other.To && other.From < to {
+			return Booking{}, ErrTaken
+		}
+	}
+	one := Booking{ID: b.Last + 1, Boat: boat, Name: name, From: from, To: to}
+	next := state{Last: one.ID, All: append(slices.Clone(b.All), one)}
+	if err := b.keep(next); err != nil {
+		return Booking{}, err
+	}
+	return one, nil
+}
+
+// Of lists the bookings of one boat, the earliest first.
+func (b *Book) Of(boat string) []Booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	mine := []Booking{}
+	for _, one := range b.All {
+		if one.Boat == boat {
+			mine = append(mine, one)
+		}
+	}
+	slices.SortFunc(mine, func(x, y Booking) int { return cmp.Compare(x.From, y.From) })
+	return mine
+}
+
+// Cancel takes a booking out of the book.
+func (b *Book) Cancel(id int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.All, func(one Booking) bool { return one.ID == id })
+	if i < 0 {
+		return ErrUnknown
+	}
+	return b.keep(state{Last: b.Last, All: slices.Delete(slices.Clone(b.All), i, i+1)})
+}
+F
+cat > store.go <<'F'
+package pier
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// state is what stands in the file.
+type state struct {
+	Last int       `json:"last"`
+	All  []Booking `json:"all"`
+}
+
+// Open opens the book that is kept in this file. If there is no file yet, the book is empty.
+func Open(path string) (*Book, error) {
+	b := &Book{path: path}
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return b, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(text, &b.state); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return b, nil
+}
+
+// keep writes the new state into the file, and only then into memory. The lock is taken.
+func (b *Book) keep(next state) error {
+	if b.path != "" {
+		text, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := replace(b.path, text); err != nil {
+			return fmt.Errorf("keeping the book: %w", err)
+		}
+	}
+	b.state = next
+	return nil
+}
+
+// replace puts a new file in the place of the old one. Nobody ever sees half of it.
+func replace(path string, text []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".pier-*")
+	if err != nil {
+		return err
+	}
+	// After the renaming there is nothing left to remove.
+	defer os.Remove(f.Name())
+	_, err = f.Write(text)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# A handler only translates: a request into a call of the book, and an error into a code.
+mkdir -p web
+cat > web/web.go <<'F'
+// Package web lets the browser look into the book of the pier.
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.com/pier"
+)
+
+// New makes the handler for all addresses.
+func New(book *pier.Book) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boats/{boat}/bookings", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, book.Of(r.PathValue("boat")))
+	})
+	mux.HandleFunc("POST /bookings", func(w http.ResponseWriter, r *http.Request) {
+		var want pier.Booking
+		if err := json.NewDecoder(r.Body).Decode(&want); err != nil {
+			http.Error(w, "this is no booking in JSON", http.StatusBadRequest)
+			return
+		}
+		one, err := book.Reserve(want.Boat, want.Name, want.From, want.To)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		answer(w, http.StatusCreated, one)
+	})
+	mux.HandleFunc("DELETE /bookings/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "the number of a booking is a number", http.StatusBadRequest)
+			return
+		}
+		if err := book.Cancel(id); err != nil {
+			fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// answer writes a value as JSON.
+func answer(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+// fail translates an error of the book into a code of HTTP.
+func fail(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, pier.ErrInvalid):
+		code = http.StatusUnprocessableEntity
+	case errors.Is(err, pier.ErrTaken):
+		code = http.StatusConflict
+	case errors.Is(err, pier.ErrUnknown):
+		code = http.StatusNotFound
+	}
+	if code == http.StatusInternalServerError {
+		// What is wrong inside is nobody's business outside.
+		err = errors.New("something went wrong")
+	}
+	http.Error(w, err.Error(), code)
+}
+F
+go vet ./...
+'''
+explanation = '''
+A handler is an interpreter at a hotel desk. It understands HTTP and it understands the book, and it decides nothing itself. Whether a boat is free is known only to the book.
+
+**The codes are for machines.** A `409` tells the app on the telephone: somebody was quicker, offer another hour. A `422`: ask the guest to fill it in again. If all of it were `400`, the app would have to read English sentences.
+
+- 4xx means: you have done something wrong. Another try with the same words is of no use.
+- 5xx means: we have done something wrong.
+
+**What is wrong inside stays inside.** An error text such as `open /srv/pier/book.json: permission denied` helps nobody outside but the one who looks for a way in. Such things belong into the log. That comes in step 4.
+
+The order in `answer` matters: first the headers, then the code, then the text. With `WriteHeader` the headers are on their way, and what is set after that is lost.
+
+**In everyday work:** `http.ServeMux` can do this by itself since Go 1.22, with the method in front and `{names}` in the path. It answers `405` for a wrong method, too. Many services need no framework any more.
+'''
+hints = [
+  "`mux.HandleFunc(\"GET /boats/{boat}/bookings\", …)`, and in it `r.PathValue(\"boat\")`. The `405` for a wrong method comes from the `mux` by itself.",
+  "Write two helpers: `answer(w, code, value)` sets the `Content-Type`, then the code, then writes the JSON. `fail(w, err)` picks the code with `errors.Is`.",
+  "The package of the book is `example.com/pier`. In `fail` the default is `500` with a text of your own, not `err.Error()`.",
+]
+
+[params]
+dir = { choice = ["pier", "boathouse", "landing"] }
+
+[[check]]
+name = "Book and look"
+points = 3
+why = "`201` for something new. The headers have to be set before `WriteHeader`. A boat without bookings gives `[]` and not `null`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+func ask(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+const gull = `{"boat":"gull","name":"Ann","from":9,"to":11}`
+
+func TestBook(t *testing.T) {
+	h := New(pier.New())
+	w := ask(h, "POST", "/bookings", gull)
+	var one pier.Booking
+	err := json.Unmarshal(w.Body.Bytes(), &one)
+	want := pier.Booking{ID: 1, Boat: "gull", Name: "Ann", From: 9, To: 11}
+	if w.Code != 201 || err != nil || one != want || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		t.Fatal(w.Code, w.Body, err, w.Header())
+	}
+	w = ask(h, "GET", "/boats/gull/bookings", "")
+	var all []pier.Booking
+	if err := json.Unmarshal(w.Body.Bytes(), &all); w.Code != 200 || err != nil || len(all) != 1 || all[0] != want {
+		t.Fatal(w.Code, w.Body, err)
+	}
+	if !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		t.Fatal(w.Header())
+	}
+	if w = ask(h, "GET", "/boats/whale/bookings", ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatal(w.Code, w.Body)
+	}
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Every trouble has its number"
+points = 3
+why = "`errors.Is` finds out which error it is. An empty request is no JSON either."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+func ask(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+const gull = `{"boat":"gull","name":"Ann","from":9,"to":11}`
+
+func TestCodes(t *testing.T) {
+	h := New(pier.New())
+	ask(h, "POST", "/bookings", gull)
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+	}{
+		{"POST", "/bookings", gull, 409},
+		{"POST", "/bookings", `{"boat":"gull"}`, 422},
+		{"POST", "/bookings", `boat=gull`, 400},
+		{"POST", "/bookings", ``, 400},
+		{"DELETE", "/bookings/seven", "", 400},
+		{"DELETE", "/bookings/7", "", 404},
+		{"PUT", "/bookings", gull, 405},
+		{"GET", "/nothing", "", 404},
+	} {
+		if w := ask(h, c.method, c.path, c.body); w.Code != c.code {
+			t.Fatal(c, "gave", w.Code, w.Body)
+		}
+	}
+	var none json.RawMessage
+	_ = none
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Cancelling by number"
+points = 2
+why = "`204` means: done, and there is nothing to say. So the answer has no text."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+func ask(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+const gull = `{"boat":"gull","name":"Ann","from":9,"to":11}`
+
+func TestCancel(t *testing.T) {
+	book := pier.New()
+	h := New(book)
+	ask(h, "POST", "/bookings", gull)
+	if w := ask(h, "DELETE", "/bookings/1", ""); w.Code != 204 || w.Body.Len() != 0 || len(book.Of("gull")) != 0 {
+		t.Fatal(w.Code, w.Body, book.Of("gull"))
+	}
+	if w := ask(h, "DELETE", "/bookings/1", ""); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	var none json.RawMessage
+	_ = none
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The inside stays inside"
+points = 2
+why = "For an unexpected error send a text of your own, not that of the error: it can name files and addresses."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+func TestSecret(t *testing.T) {
+	dir := t.TempDir() + "/secret-place"
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	book, err := pier.Open(dir + "/book.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	body := strings.NewReader(`{"boat":"gull","name":"Ann","from":9,"to":11}`)
+	New(book).ServeHTTP(w, httptest.NewRequest("POST", "/bookings", body))
+	if w.Code != 500 || strings.Contains(w.Body.String(), "secret-place") {
+		t.Fatal(w.Code, w.Body)
+	}
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "http.ServeMux"
+url = "https://pkg.go.dev/net/http#ServeMux"
+
+[[doc]]
+label = "HTTP status codes"
+url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status"
+
+[translation.ru]
+title = "Пристань, шаг 3 из 5: сеть"
+question = '''
+Пока забронировать можно, только если писать на Go. А у гостей телефоны. В `/opt/course/{{dir}}` лежит готовый шаг 2. Теперь у книги появится дверь в сеть.
+
+Создайте в папке `web` пакет `web` с функцией `New(book *pier.Book) http.Handler`:
+
+1. `POST /bookings` принимает `{"boat":"gull","name":"Ann","from":9,"to":11}` и отвечает `201` и всей бронью в JSON. `GET /boats/{boat}/bookings` отвечает `200` и списком в JSON. Для лодки без броней это `[]`.
+2. Что пошло не так, получает подходящий код: не JSON - `400`, `ErrInvalid` - `422`, `ErrTaken` - `409`.
+3. `DELETE /bookings/{id}` отменяет и отвечает `204`. Незнакомый номер даёт `404`, а то, что вообще не число, - `400`.
+4. Все прочие ошибки дают `500`, и текст не рассказывает, что сломалось внутри, например где лежит файл.
+
+У ответов с JSON стоит `Content-Type: application/json`.
+'''
+notes = [
+  "Обработчик только переводит: запрос - в вызов книги, ошибку - в код.",
+]
+explanation = '''
+Обработчик - это переводчик у стойки отеля. Он понимает HTTP, понимает книгу и сам ничего не решает. Свободна ли лодка, знает только книга.
+
+**Коды нужны машинам.** `409` говорит приложению в телефоне: кто-то успел раньше, предложи другой час. `422`: попроси гостя заполнить заново. Если бы всё было `400`, приложению пришлось бы читать английские фразы.
+
+- 4xx значит: ошиблись вы. Повторять то же самое нет смысла.
+- 5xx значит: ошиблись мы.
+
+**Что сломалось внутри, остаётся внутри.** Текст вроде `open /srv/pier/book.json: permission denied` не поможет снаружи никому, кроме того, кто ищет лазейку. Такому место в журнале. Он появится на шаге 4.
+
+Порядок в `answer` важен: сначала заголовки, потом код, потом текст. С `WriteHeader` заголовки уже уехали, и всё, что задано позже, пропадёт.
+
+**В работе:** `http.ServeMux` умеет это сам с Go 1.22: метод спереди и `{имена}` в пути. На неверный метод он сам отвечает `405`. Многим сервисам фреймворк больше не нужен.
+'''
+hints = [
+  "`mux.HandleFunc(\"GET /boats/{boat}/bookings\", …)`, а внутри `r.PathValue(\"boat\")`. `405` на неверный метод `mux` отвечает сам.",
+  "Напишите двух помощников: `answer(w, code, value)` ставит `Content-Type`, потом код, потом пишет JSON. `fail(w, err)` выбирает код через `errors.Is`.",
+  "Пакет книги - это `example.com/pier`. В `fail` по умолчанию `500` и ваш собственный текст, а не `err.Error()`.",
+]
+checks = [
+  ["Забронировать и посмотреть", "`201` - для нового. Заголовки ставьте до `WriteHeader`. Лодка без броней даёт `[]`, а не `null`."],
+  ["У каждой беды свой номер", "Какая это ошибка, узнаёт `errors.Is`. Пустой запрос - это тоже не JSON."],
+  ["Отмена по номеру", "`204` значит: сделано, и сказать нечего. Поэтому текста в ответе нет."],
+  ["Внутреннее остаётся внутри", "На неожиданную ошибку отвечайте своим текстом, а не её: в ней могут быть файлы и адреса."],
+]
+
+[translation.uk]
+title = "Пристань, крок 3 з 5: мережа"
+question = '''
+Поки що забронювати можна, лише якщо писати на Go. А в гостей телефони. У `/opt/course/{{dir}}` лежить готовий крок 2. Тепер у книги з’являться двері в мережу.
+
+Створіть у теці `web` пакет `web` із функцією `New(book *pier.Book) http.Handler`:
+
+1. `POST /bookings` приймає `{"boat":"gull","name":"Ann","from":9,"to":11}` і відповідає `201` та всім бронюванням у JSON. `GET /boats/{boat}/bookings` відповідає `200` і списком у JSON. Для човна без бронювань це `[]`.
+2. Що пішло не так, отримує відповідний код: не JSON - `400`, `ErrInvalid` - `422`, `ErrTaken` - `409`.
+3. `DELETE /bookings/{id}` скасовує й відповідає `204`. Незнайомий номер дає `404`, а те, що взагалі не число, - `400`.
+4. Усі інші помилки дають `500`, і текст не розповідає, що зламалося всередині, наприклад де лежить файл.
+
+Відповіді з JSON мають `Content-Type: application/json`.
+'''
+notes = [
+  "Обробник лише перекладає: запит - у виклик книги, помилку - у код.",
+]
+explanation = '''
+Обробник - це перекладач біля стійки готелю. Він розуміє HTTP, розуміє книгу й сам нічого не вирішує. Чи вільний човен, знає лише книга.
+
+**Коди потрібні машинам.** `409` каже застосунку в телефоні: хтось устиг раніше, запропонуй іншу годину. `422`: попроси гостя заповнити заново. Якби все було `400`, застосунку довелося б читати англійські фрази.
+
+- 4xx означає: помилилися ви. Повторювати те саме немає сенсу.
+- 5xx означає: помилилися ми.
+
+**Що зламалося всередині, лишається всередині.** Текст на кшталт `open /srv/pier/book.json: permission denied` не допоможе ззовні нікому, крім того, хто шукає лазівку. Такому місце в журналі. Він з’явиться на кроці 4.
+
+Порядок в `answer` важливий: спершу заголовки, потім код, потім текст. Із `WriteHeader` заголовки вже поїхали, і все, що задано пізніше, пропаде.
+
+**У роботі:** `http.ServeMux` уміє це сам від Go 1.22: метод спереду й `{імена}` в шляху. На неправильний метод він сам відповідає `405`. Багатьом сервісам фреймворк більше не потрібен.
+'''
+hints = [
+  "`mux.HandleFunc(\"GET /boats/{boat}/bookings\", …)`, а всередині `r.PathValue(\"boat\")`. `405` на неправильний метод `mux` відповідає сам.",
+  "Напишіть двох помічників: `answer(w, code, value)` ставить `Content-Type`, потім код, потім пише JSON. `fail(w, err)` обирає код через `errors.Is`.",
+  "Пакет книги - це `example.com/pier`. У `fail` типово `500` і ваш власний текст, а не `err.Error()`.",
+]
+checks = [
+  ["Забронювати й подивитися", "`201` - для нового. Заголовки ставте до `WriteHeader`. Човен без бронювань дає `[]`, а не `null`."],
+  ["Кожна біда має свій номер", "Яка це помилка, дізнається `errors.Is`. Порожній запит - це теж не JSON."],
+  ["Скасування за номером", "`204` означає: зроблено, і сказати нічого. Тому тексту у відповіді немає."],
+  ["Внутрішнє лишається всередині", "На несподівану помилку відповідайте своїм текстом, а не її: в ній можуть бути файли й адреси."],
+]

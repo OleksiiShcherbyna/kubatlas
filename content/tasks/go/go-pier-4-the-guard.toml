@@ -1,0 +1,735 @@
+id = "go-pier-4-the-guard"
+title = "The pier, step 4 of 5: the guard"
+topics = ["go/web/http", "go/errors/panics"]
+level = "hard"
+minutes = 14
+needs = ["go"]
+question = '''
+The door is open, and now everybody comes in: someone who sends a whole film instead of a booking, and a guest for whom the program falls over. And nobody can say afterwards what has happened. In `/opt/course/{{dir}}` lies the finished step 3.
+
+Put a guard before the door: `Guard(next http.Handler, log *slog.Logger) http.Handler` in the package `web`.
+
+1. After every request it writes exactly one line of the level `INFO` with the fields `method`, `path` and `status`, the code that was really sent. The answer itself stays as `next` made it.
+2. If `next` panics, the guest gets `500` without details, a line of the level `ERROR` tells about the panic, and the line about the request comes too, with `500`.
+3. A request may bring at most 64 KB (65536 bytes). For more than that `POST /bookings` answers with `413`. What is no JSON stays `400`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/pier\n\ngo 1.26\n' > go.mod
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"sync"
+)
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct {
+	mu   sync.Mutex
+	path string // Where it is kept. Empty: only in memory.
+	state
+}
+
+// New opens an empty book that lives in memory only.
+func New() *Book { return &Book{} }
+
+// Reserve writes a booking into the book. A boat may go out in the hour in which it comes back.
+func (b *Book) Reserve(boat, name string, from, to int) (Booking, error) {
+	if boat == "" || name == "" || from < 0 || to > 24 || from >= to {
+		return Booking{}, ErrInvalid
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, other := range b.All {
+		if other.Boat == boat && from < other.To && other.From < to {
+			return Booking{}, ErrTaken
+		}
+	}
+	one := Booking{ID: b.Last + 1, Boat: boat, Name: name, From: from, To: to}
+	next := state{Last: one.ID, All: append(slices.Clone(b.All), one)}
+	if err := b.keep(next); err != nil {
+		return Booking{}, err
+	}
+	return one, nil
+}
+
+// Of lists the bookings of one boat, the earliest first.
+func (b *Book) Of(boat string) []Booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	mine := []Booking{}
+	for _, one := range b.All {
+		if one.Boat == boat {
+			mine = append(mine, one)
+		}
+	}
+	slices.SortFunc(mine, func(x, y Booking) int { return cmp.Compare(x.From, y.From) })
+	return mine
+}
+
+// Cancel takes a booking out of the book.
+func (b *Book) Cancel(id int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.All, func(one Booking) bool { return one.ID == id })
+	if i < 0 {
+		return ErrUnknown
+	}
+	return b.keep(state{Last: b.Last, All: slices.Delete(slices.Clone(b.All), i, i+1)})
+}
+F
+cat > store.go <<'F'
+package pier
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// state is what stands in the file.
+type state struct {
+	Last int       `json:"last"`
+	All  []Booking `json:"all"`
+}
+
+// Open opens the book that is kept in this file. If there is no file yet, the book is empty.
+func Open(path string) (*Book, error) {
+	b := &Book{path: path}
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return b, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(text, &b.state); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return b, nil
+}
+
+// keep writes the new state into the file, and only then into memory. The lock is taken.
+func (b *Book) keep(next state) error {
+	if b.path != "" {
+		text, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := replace(b.path, text); err != nil {
+			return fmt.Errorf("keeping the book: %w", err)
+		}
+	}
+	b.state = next
+	return nil
+}
+
+// replace puts a new file in the place of the old one. Nobody ever sees half of it.
+func replace(path string, text []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".pier-*")
+	if err != nil {
+		return err
+	}
+	// After the renaming there is nothing left to remove.
+	defer os.Remove(f.Name())
+	_, err = f.Write(text)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+F
+mkdir -p web
+cat > web/web.go <<'F'
+// Package web lets the browser look into the book of the pier.
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.com/pier"
+)
+
+// New makes the handler for all addresses.
+func New(book *pier.Book) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boats/{boat}/bookings", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, book.Of(r.PathValue("boat")))
+	})
+	mux.HandleFunc("POST /bookings", func(w http.ResponseWriter, r *http.Request) {
+		var want pier.Booking
+		if err := json.NewDecoder(r.Body).Decode(&want); err != nil {
+			http.Error(w, "this is no booking in JSON", http.StatusBadRequest)
+			return
+		}
+		one, err := book.Reserve(want.Boat, want.Name, want.From, want.To)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		answer(w, http.StatusCreated, one)
+	})
+	mux.HandleFunc("DELETE /bookings/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "the number of a booking is a number", http.StatusBadRequest)
+			return
+		}
+		if err := book.Cancel(id); err != nil {
+			fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// answer writes a value as JSON.
+func answer(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+// fail translates an error of the book into a code of HTTP.
+func fail(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, pier.ErrInvalid):
+		code = http.StatusUnprocessableEntity
+	case errors.Is(err, pier.ErrTaken):
+		code = http.StatusConflict
+	case errors.Is(err, pier.ErrUnknown):
+		code = http.StatusNotFound
+	}
+	if code == http.StatusInternalServerError {
+		// What is wrong inside is nobody's business outside.
+		err = errors.New("something went wrong")
+	}
+	http.Error(w, err.Error(), code)
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The guard wraps the handler. It has to remember the code, for http.ResponseWriter does not tell it afterwards.
+mkdir -p web
+cat > web/guard.go <<'F'
+package web
+
+import (
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+)
+
+// most is how many bytes a request may bring along.
+const most = 64 << 10
+
+// noted remembers the code that was sent.
+type noted struct {
+	http.ResponseWriter
+	code int
+}
+
+// WriteHeader notes the code and passes it on.
+func (n *noted) WriteHeader(code int) {
+	if n.code == 0 {
+		n.code = code
+	}
+	n.ResponseWriter.WriteHeader(code)
+}
+
+// Write sends 200 by itself when nobody has said anything else.
+func (n *noted) Write(text []byte) (int, error) {
+	if n.code == 0 {
+		n.code = http.StatusOK
+	}
+	return n.ResponseWriter.Write(text)
+}
+
+// Guard stands before a handler: it limits what comes in, catches it when it falls, and
+// writes one line about every request.
+func Guard(next http.Handler, log *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		out := &noted{ResponseWriter: w}
+		defer func() {
+			if trouble := recover(); trouble != nil {
+				log.Error("panic", "trouble", trouble, "stack", string(debug.Stack()))
+				if out.code == 0 {
+					http.Error(out, "something went wrong", http.StatusInternalServerError)
+				}
+			}
+			if out.code == 0 {
+				out.code = http.StatusOK
+			}
+			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", out.code)
+		}()
+		r.Body = http.MaxBytesReader(out, r.Body, most)
+		next.ServeHTTP(out, r)
+	})
+}
+F
+
+# The handler tells what is too large from what is no JSON.
+mkdir -p web
+cat > web/web.go <<'F'
+// Package web lets the browser look into the book of the pier.
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.com/pier"
+)
+
+// New makes the handler for all addresses.
+func New(book *pier.Book) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boats/{boat}/bookings", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, book.Of(r.PathValue("boat")))
+	})
+	mux.HandleFunc("POST /bookings", func(w http.ResponseWriter, r *http.Request) {
+		var want pier.Booking
+		if err := json.NewDecoder(r.Body).Decode(&want); err != nil {
+			var large *http.MaxBytesError
+			if errors.As(err, &large) {
+				http.Error(w, "that is too much", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "this is no booking in JSON", http.StatusBadRequest)
+			return
+		}
+		one, err := book.Reserve(want.Boat, want.Name, want.From, want.To)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		answer(w, http.StatusCreated, one)
+	})
+	mux.HandleFunc("DELETE /bookings/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "the number of a booking is a number", http.StatusBadRequest)
+			return
+		}
+		if err := book.Cancel(id); err != nil {
+			fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// answer writes a value as JSON.
+func answer(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+// fail translates an error of the book into a code of HTTP.
+func fail(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, pier.ErrInvalid):
+		code = http.StatusUnprocessableEntity
+	case errors.Is(err, pier.ErrTaken):
+		code = http.StatusConflict
+	case errors.Is(err, pier.ErrUnknown):
+		code = http.StatusNotFound
+	}
+	if code == http.StatusInternalServerError {
+		// What is wrong inside is nobody's business outside.
+		err = errors.New("something went wrong")
+	}
+	http.Error(w, err.Error(), code)
+}
+F
+go vet ./...
+'''
+explanation = '''
+A function that takes a handler and gives back a handler is called **middleware**. It stands around the handler like a guard: something happens before, something after, and the one inside knows nothing of it. So logging, limits and the like are written once, not in every handler.
+
+**How does the guard know the code?** `http.ResponseWriter` cannot be asked. So we give the handler a writer of our own that looks just the same: `noted` has the real one inside, notes the code in `WriteHeader` and passes it on. All that we do not write ourselves comes from the one inside. And whoever only calls `Write` sends `200` without saying so.
+
+**`recover` works only in a `defer`.** The panic runs up through the functions, and on its way every `defer` still gets its turn. The server of Go would catch it as well, but the guest would then see only a broken connection.
+
+**Why a limit?** `Decode` reads as long as something comes. Without a limit a single guest can fill the memory. `http.MaxBytesReader` stops at the limit and gives an error, `*http.MaxBytesError`, which `errors.As` recognises.
+
+**In everyday work:** a line for every request is what you look for first when something is wrong. Often there is also how long it took, and a number that belongs to the request through all services.
+'''
+hints = [
+  "Make `type noted struct { http.ResponseWriter; code int }` with its own `WriteHeader(code int)` and `Write`. Give this to `next`, and look into `code` afterwards.",
+  "Everything that comes after the request stands in one `defer func() { … }()`: first `recover()`, then the line for the log. So the line comes even after a panic.",
+  "`r.Body = http.MaxBytesReader(out, r.Body, 64<<10)` in the guard. In the handler: `var large *http.MaxBytesError; if errors.As(err, &large) { … 413 … }`.",
+]
+
+[params]
+dir = { choice = ["pier", "boathouse", "landing"] }
+
+[[check]]
+name = "One line for each guest"
+points = 3
+why = "The code has to be the one really sent. If a handler says nothing at all, it is `200`. Headers and text go through unchanged."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+var _ = io.EOF
+var _ = pier.New
+
+type line struct {
+	Level  string `json:"level"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+}
+
+func guarded(h http.HandlerFunc) (http.Handler, func(t *testing.T) []line) {
+	var log bytes.Buffer
+	read := func(t *testing.T) []line {
+		var all []line
+		for _, text := range strings.Split(strings.TrimSpace(log.String()), "\n") {
+			var one line
+			if err := json.Unmarshal([]byte(text), &one); err != nil {
+				t.Fatal(text, err)
+			}
+			all = append(all, one)
+		}
+		return all
+	}
+	return Guard(h, slog.New(slog.NewJSONHandler(&log, nil))), read
+}
+
+func ask(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+func TestLog(t *testing.T) {
+	h, log := guarded(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/coffee":
+			w.Header().Set("X-Cup", "small")
+			w.WriteHeader(418)
+			io.WriteString(w, "a teapot")
+		case "/words":
+			io.WriteString(w, "hello")
+		}
+	})
+	if w := ask(h, "GET", "/coffee", ""); w.Code != 418 || w.Body.String() != "a teapot" || w.Header().Get("X-Cup") != "small" {
+		t.Fatal(w.Code, w.Body, w.Header())
+	}
+	ask(h, "POST", "/words", "")
+	ask(h, "GET", "/silent", "")
+	want := []line{ {"INFO", "GET", "/coffee", 418}, {"INFO", "POST", "/words", 200}, {"INFO", "GET", "/silent", 200} }
+	got := log(t)
+	if len(got) != 3 {
+		t.Fatal("one line for each request:", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatal(got[i], "instead of", want[i])
+		}
+	}
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Whoever falls is caught"
+points = 3
+why = "`recover()` stands in a `defer`. The guest gets `500`, the log the reason."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+var _ = io.EOF
+var _ = pier.New
+
+type line struct {
+	Level  string `json:"level"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+}
+
+func guarded(h http.HandlerFunc) (http.Handler, func(t *testing.T) []line) {
+	var log bytes.Buffer
+	read := func(t *testing.T) []line {
+		var all []line
+		for _, text := range strings.Split(strings.TrimSpace(log.String()), "\n") {
+			var one line
+			if err := json.Unmarshal([]byte(text), &one); err != nil {
+				t.Fatal(text, err)
+			}
+			all = append(all, one)
+		}
+		return all
+	}
+	return Guard(h, slog.New(slog.NewJSONHandler(&log, nil))), read
+}
+
+func ask(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+func TestPanic(t *testing.T) {
+	h, log := guarded(func(w http.ResponseWriter, r *http.Request) {
+		var boats map[string]int
+		boats["secret-gull"]++
+	})
+	w := ask(h, "GET", "/fall", "")
+	if w.Code != 500 || strings.Contains(w.Body.String(), "nil map") {
+		t.Fatal(w.Code, w.Body)
+	}
+	errors, last := 0, line{}
+	for _, one := range log(t) {
+		if one.Level == "ERROR" {
+			errors++
+		}
+		if one.Path == "/fall" && one.Status == 500 {
+			last = one
+		}
+	}
+	if errors == 0 || last.Method != "GET" {
+		t.Fatal("an ERROR for the panic, and the request with its 500:", log(t))
+	}
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "No films, please"
+points = 3
+why = "The limit is set by the guard, but the handler has to tell the `*http.MaxBytesError` from bad JSON."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > web/z_test.go <<'F'
+package web
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/pier"
+)
+
+var _ = io.EOF
+var _ = pier.New
+
+type line struct {
+	Level  string `json:"level"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+}
+
+func guarded(h http.HandlerFunc) (http.Handler, func(t *testing.T) []line) {
+	var log bytes.Buffer
+	read := func(t *testing.T) []line {
+		var all []line
+		for _, text := range strings.Split(strings.TrimSpace(log.String()), "\n") {
+			var one line
+			if err := json.Unmarshal([]byte(text), &one); err != nil {
+				t.Fatal(text, err)
+			}
+			all = append(all, one)
+		}
+		return all
+	}
+	return Guard(h, slog.New(slog.NewJSONHandler(&log, nil))), read
+}
+
+func ask(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+func TestTooMuch(t *testing.T) {
+	book := pier.New()
+	h, log := guarded(New(book).ServeHTTP)
+	long := `{"boat":"gull","name":"` + strings.Repeat("a", 65536) + `","from":9,"to":11}`
+	if w := ask(h, "POST", "/bookings", long); w.Code != 413 || len(book.Of("gull")) != 0 {
+		t.Fatal(w.Code, w.Body)
+	}
+	fits := `{"boat":"gull","name":"` + strings.Repeat("a", 60000) + `","from":9,"to":11}`
+	if w := ask(h, "POST", "/bookings", fits); w.Code != 201 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := ask(h, "POST", "/bookings", "no json"); w.Code != 400 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := log(t); len(got) != 3 || got[0].Status != 413 {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test ./web >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "http.MaxBytesReader"
+url = "https://pkg.go.dev/net/http#MaxBytesReader"
+
+[[doc]]
+label = "Package log/slog"
+url = "https://pkg.go.dev/log/slog"
+
+[translation.ru]
+title = "Пристань, шаг 4 из 5: охранник"
+question = '''
+Дверь открыта, и теперь заходят все: кто-то шлёт вместо брони целый фильм, а на каком-то госте программа падает. И никто потом не может сказать, что произошло. В `/opt/course/{{dir}}` лежит готовый шаг 3.
+
+Поставьте у двери охранника: `Guard(next http.Handler, log *slog.Logger) http.Handler` в пакете `web`.
+
+1. После каждого запроса он пишет ровно одну строку уровня `INFO` с полями `method`, `path` и `status`, а это код, который правда ушёл. Сам ответ остаётся таким, каким его сделал `next`.
+2. Если `next` паникует, гость получает `500` без подробностей, о панике рассказывает строка уровня `ERROR`, и строка о запросе тоже есть, с `500`.
+3. Запрос может принести не больше 64 КБ (65536 байт). На большее `POST /bookings` отвечает `413`. То, что не JSON, остаётся `400`.
+'''
+notes = [
+  "Охранник оборачивает обработчик. Код он должен запомнить сам, http.ResponseWriter его потом не скажет.",
+  "Обработчик отличает слишком большое от того, что вовсе не JSON.",
+]
+explanation = '''
+Функция, которая берёт обработчик и возвращает обработчик, называется **middleware**. Она стоит вокруг него, как охранник: что-то делает до, что-то после, а тот, кто внутри, ничего об этом не знает. Поэтому журнал, пределы и тому подобное пишут один раз, а не в каждом обработчике.
+
+**Откуда охранник знает код?** Спросить `http.ResponseWriter` нельзя. Поэтому мы даём обработчику свой, с виду точно такой же: внутри `noted` лежит настоящий, `WriteHeader` записывает код и передаёт дальше. Всё, что мы не написали сами, берётся у того, кто внутри. А кто вызывает только `Write`, молча отправляет `200`.
+
+**`recover` работает только в `defer`.** Паника идёт вверх по функциям, и по дороге каждый `defer` ещё успевает выполниться. Сервер Go тоже поймал бы её, но гость увидел бы только оборванное соединение.
+
+**Зачем предел?** `Decode` читает, пока что-то идёт. Без предела один гость может занять всю память. `http.MaxBytesReader` останавливается на пределе и даёт ошибку `*http.MaxBytesError`, которую узнаёт `errors.As`.
+
+**В работе:** строка о каждом запросе - первое, что ищут, когда что-то не так. Часто там же стоит, сколько он длился, и номер, который идёт с запросом через все сервисы.
+'''
+hints = [
+  "Сделайте `type noted struct { http.ResponseWriter; code int }` со своими `WriteHeader(code int)` и `Write`. Отдайте его в `next`, а потом загляните в `code`.",
+  "Всё, что идёт после запроса, стоит в одном `defer func() { … }()`: сначала `recover()`, потом строка для журнала. Так строка появится и после паники.",
+  "`r.Body = http.MaxBytesReader(out, r.Body, 64<<10)` в охраннике. В обработчике: `var large *http.MaxBytesError; if errors.As(err, &large) { … 413 … }`.",
+]
+checks = [
+  ["О каждом госте одна строка", "Код должен быть тот, который правда ушёл. Если обработчик вообще ничего не сказал, это `200`. Заголовки и текст проходят без изменений."],
+  ["Кто падает, того ловят", "`recover()` стоит в `defer`. Гостю - `500`, журналу - причина."],
+  ["Без фильмов, пожалуйста", "Предел ставит охранник, но отличить `*http.MaxBytesError` от плохого JSON должен обработчик."],
+]
+
+[translation.uk]
+title = "Пристань, крок 4 з 5: охоронець"
+question = '''
+Двері відчинені, і тепер заходять усі: хтось надсилає замість бронювання цілий фільм, а на якомусь гостеві програма падає. І ніхто потім не може сказати, що сталося. У `/opt/course/{{dir}}` лежить готовий крок 3.
+
+Поставте біля дверей охоронця: `Guard(next http.Handler, log *slog.Logger) http.Handler` у пакеті `web`.
+
+1. Після кожного запиту він пише рівно один рядок рівня `INFO` з полями `method`, `path` і `status`, а це код, який справді пішов. Сама відповідь лишається такою, якою її зробив `next`.
+2. Якщо `next` панікує, гість отримує `500` без подробиць, про паніку розповідає рядок рівня `ERROR`, і рядок про запит теж є, з `500`.
+3. Запит може принести не більше 64 КБ (65536 байтів). На більше `POST /bookings` відповідає `413`. Те, що не JSON, лишається `400`.
+'''
+notes = [
+  "Охоронець огортає обробник. Код він має запам’ятати сам, http.ResponseWriter його потім не скаже.",
+  "Обробник відрізняє завелике від того, що взагалі не JSON.",
+]
+explanation = '''
+Функція, яка бере обробник і повертає обробник, називається **middleware**. Вона стоїть довкола нього, як охоронець: щось робить до, щось після, а той, хто всередині, нічого про це не знає. Тому журнал, межі й таке інше пишуть один раз, а не в кожному обробнику.
+
+**Звідки охоронець знає код?** Спитати `http.ResponseWriter` не можна. Тому ми даємо обробнику свій, на вигляд точно такий самий: усередині `noted` лежить справжній, `WriteHeader` записує код і передає далі. Усе, чого ми не написали самі, береться в того, хто всередині. А хто викликає лише `Write`, мовчки надсилає `200`.
+
+**`recover` працює лише в `defer`.** Паніка йде вгору функціями, і дорогою кожен `defer` ще встигає виконатися. Сервер Go теж спіймав би її, але гість побачив би лише обірване з’єднання.
+
+**Навіщо межа?** `Decode` читає, доки щось іде. Без межі один гість може зайняти всю пам’ять. `http.MaxBytesReader` зупиняється на межі й дає помилку `*http.MaxBytesError`, яку впізнає `errors.As`.
+
+**У роботі:** рядок про кожен запит - перше, що шукають, коли щось не так. Часто там само стоїть, скільки він тривав, і номер, який іде із запитом через усі сервіси.
+'''
+hints = [
+  "Зробіть `type noted struct { http.ResponseWriter; code int }` зі своїми `WriteHeader(code int)` і `Write`. Віддайте його в `next`, а потім зазирніть у `code`.",
+  "Усе, що йде після запиту, стоїть в одному `defer func() { … }()`: спершу `recover()`, потім рядок для журналу. Так рядок з’явиться й після паніки.",
+  "`r.Body = http.MaxBytesReader(out, r.Body, 64<<10)` в охоронці. В обробнику: `var large *http.MaxBytesError; if errors.As(err, &large) { … 413 … }`.",
+]
+checks = [
+  ["Про кожного гостя один рядок", "Код має бути той, який справді пішов. Якщо обробник узагалі нічого не сказав, це `200`. Заголовки й текст проходять без змін."],
+  ["Хто падає, того ловлять", "`recover()` стоїть у `defer`. Гостеві - `500`, журналу - причина."],
+  ["Без фільмів, будь ласка", "Межу ставить охоронець, але відрізнити `*http.MaxBytesError` від поганого JSON має обробник."],
+]

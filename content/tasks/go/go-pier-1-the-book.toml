@@ -1,0 +1,455 @@
+id = "go-pier-1-the-book"
+title = "The pier, step 1 of 5: the book"
+topics = ["go/types/structs-and-methods", "go/basics/slices-and-maps", "go/concurrency/locks"]
+level = "medium"
+minutes = 14
+needs = ["go"]
+question = '''
+A pier rents out boats. Until now a notebook did for that, and on Saturday two families stood before the same boat. In five steps you build a service that knows better. Each step begins with the finished work of the one before.
+
+First the book itself. In `/opt/course/{{dir}}/pier.go` the types and the errors are there already. Fill `Book` and write:
+
+1. `Reserve(boat, name string, from, to int) (Booking, error)`. If the boat is taken in any of these hours, it gives `ErrTaken`. Whoever comes back at 12 gives the boat to somebody who goes out at 12. Different boats do not disturb each other.
+2. Without a boat, without a name, with hours outside of 0 to 24, or when `to` is not later than `from`, it gives `ErrInvalid`.
+3. Bookings are numbered 1, 2, 3, and a number is never given twice. `Of(boat string) []Booking` lists the bookings of a boat, the earliest first, as an empty list and never `nil`. `Cancel(id int) error` takes one out or gives `ErrUnknown`.
+
+Many goroutines use the book at once.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/pier\n\ngo 1.26\n' > go.mod
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import "errors"
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct{}
+
+// New opens an empty book.
+func New() *Book { return &Book{} }
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# The question for the overlap is the heart of it. All else is finding, adding and taking out.
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"sync"
+)
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct {
+	mu   sync.Mutex
+	last int
+	all  []Booking
+}
+
+// New opens an empty book.
+func New() *Book { return &Book{} }
+
+// Reserve writes a booking into the book. A boat may go out in the hour in which it comes back.
+func (b *Book) Reserve(boat, name string, from, to int) (Booking, error) {
+	if boat == "" || name == "" || from < 0 || to > 24 || from >= to {
+		return Booking{}, ErrInvalid
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, other := range b.all {
+		if other.Boat == boat && from < other.To && other.From < to {
+			return Booking{}, ErrTaken
+		}
+	}
+	b.last++
+	one := Booking{ID: b.last, Boat: boat, Name: name, From: from, To: to}
+	b.all = append(b.all, one)
+	return one, nil
+}
+
+// Of lists the bookings of one boat, the earliest first.
+func (b *Book) Of(boat string) []Booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	mine := []Booking{}
+	for _, one := range b.all {
+		if one.Boat == boat {
+			mine = append(mine, one)
+		}
+	}
+	slices.SortFunc(mine, func(x, y Booking) int { return cmp.Compare(x.From, y.From) })
+	return mine
+}
+
+// Cancel takes a booking out of the book.
+func (b *Book) Cancel(id int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.all, func(one Booking) bool { return one.ID == id })
+	if i < 0 {
+		return ErrUnknown
+	}
+	b.all = slices.Delete(b.all, i, i+1)
+	return nil
+}
+F
+go vet ./...
+'''
+explanation = '''
+**When do two times overlap?** One may list all cases: begins before, ends after, lies inside… Easier is one sentence: they overlap when each of them begins before the other one ends. In Go: `from < other.To && other.From < to`. With `<` and not `<=`, so 12 and 12 get along.
+
+**Look and write under one lock.** If you look first whether the boat is free, let go, and take the lock again to write, somebody else can write in between. That was the Saturday with the two families.
+
+**Give away copies.** `Of` builds a new slice. If it gave out its own, anybody could change the book from outside without a lock.
+
+An empty list instead of `nil` will be useful in step 3: in JSON it becomes `[]`, and `nil` would become `null`.
+
+**In everyday work:** the core of a program should know nothing of files and nothing of the web. Then it can be tested in a moment, and all else can be changed around it.
+'''
+hints = [
+  "`Book` needs three fields: `mu sync.Mutex`, `last int`, `all []Booking`. Every method begins with `b.mu.Lock()` and `defer b.mu.Unlock()`.",
+  "Two times overlap when `from < other.To && other.From < to`.",
+  "`Of` starts with `mine := []Booking{}` and sorts at the end with `slices.SortFunc`. `Cancel` finds the place with `slices.IndexFunc` and takes it out with `slices.Delete`.",
+]
+
+[params]
+dir = { choice = ["pier", "boathouse", "landing"] }
+
+[[check]]
+name = "No boat goes out twice"
+points = 3
+why = "Overlapping is: `from < other.To && other.From < to`. Hours that only touch are fine, and so is another boat."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"errors"
+	"testing"
+)
+
+func must(t *testing.T, b *Book, boat string, from, to int) Booking {
+	t.Helper()
+	one, err := b.Reserve(boat, "Ann", from, to)
+	if err != nil {
+		t.Fatal(boat, from, to, err)
+	}
+	return one
+}
+
+func TestTaken(t *testing.T) {
+	b := New()
+	must(t, b, "gull", 10, 12)
+	must(t, b, "gull", 12, 14)
+	must(t, b, "gull", 8, 10)
+	must(t, b, "seal", 10, 12)
+	for _, at := range [][]int{ {11, 13}, {9, 11}, {10, 12}, {8, 14}, {11, 12}, {0, 24} } {
+		if one, err := b.Reserve("gull", "Bob", at[0], at[1]); !errors.Is(err, ErrTaken) || one != (Booking{}) {
+			t.Fatal(at, one, err)
+		}
+	}
+	must(t, b, "gull", 0, 8)
+	must(t, b, "gull", 14, 24)
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Nonsense stays outside"
+points = 2
+why = "0 to 24 is the longest day, 5 to 5 is no time at all. Look at this first."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"errors"
+	"testing"
+)
+
+func must(t *testing.T, b *Book, boat string, from, to int) Booking {
+	t.Helper()
+	one, err := b.Reserve(boat, "Ann", from, to)
+	if err != nil {
+		t.Fatal(boat, from, to, err)
+	}
+	return one
+}
+
+func TestInvalid(t *testing.T) {
+	b := New()
+	for _, at := range [][]int{ {-1, 3}, {20, 25}, {5, 5}, {7, 6} } {
+		if _, err := b.Reserve("gull", "Bob", at[0], at[1]); !errors.Is(err, ErrInvalid) {
+			t.Fatal(at, err)
+		}
+	}
+	if _, err := b.Reserve("", "Bob", 1, 2); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := b.Reserve("gull", "", 1, 2); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	must(t, b, "gull", 0, 24)
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Numbers, lists and cancelling"
+points = 3
+why = "The numbers count on even after something was cancelled. `Of` gives a sorted copy, `Cancel` an `ErrUnknown` for a number that is not there."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"errors"
+	"testing"
+)
+
+func must(t *testing.T, b *Book, boat string, from, to int) Booking {
+	t.Helper()
+	one, err := b.Reserve(boat, "Ann", from, to)
+	if err != nil {
+		t.Fatal(boat, from, to, err)
+	}
+	return one
+}
+
+func TestOf(t *testing.T) {
+	b := New()
+	late, early := must(t, b, "gull", 15, 16), must(t, b, "gull", 9, 10)
+	must(t, b, "seal", 1, 2)
+	if late.ID != 1 || early.ID != 2 || late.Boat != "gull" || late.Name != "Ann" || late.To != 16 {
+		t.Fatal(late, early)
+	}
+	if got := b.Of("gull"); len(got) != 2 || got[0] != early || got[1] != late {
+		t.Fatal(got)
+	}
+	if got := b.Of("whale"); got == nil || len(got) != 0 {
+		t.Fatal(got == nil, got)
+	}
+	b.Of("gull")[0].Name = "thief"
+	if got := b.Of("gull"); got[0].Name != "Ann" {
+		t.Fatal("the list is a copy")
+	}
+	if err := b.Cancel(early.ID); err != nil || len(b.Of("gull")) != 1 {
+		t.Fatal(err, b.Of("gull"))
+	}
+	if err := b.Cancel(early.ID); !errors.Is(err, ErrUnknown) {
+		t.Fatal(err)
+	}
+	if again := must(t, b, "gull", 9, 10); again.ID != 4 {
+		t.Fatal("a number is never given twice", again)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Two hundred want the same boat"
+points = 2
+why = "Look and write under the same lock, or two get the same hour."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package pier
+
+import (
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"errors"
+	"testing"
+)
+
+func must(t *testing.T, b *Book, boat string, from, to int) Booking {
+	t.Helper()
+	one, err := b.Reserve(boat, "Ann", from, to)
+	if err != nil {
+		t.Fatal(boat, from, to, err)
+	}
+	return one
+}
+
+func TestCrowd(t *testing.T) {
+	const boats = 100
+	b := New()
+	var wg sync.WaitGroup
+	var won atomic.Int32
+	begin := make(chan struct{})
+	for range 8 {
+		wg.Go(func() {
+			<-begin
+			for boat := range boats {
+				for hour := range 24 {
+					if _, err := b.Reserve(strconv.Itoa(boat), "Bob", hour, hour+1); err == nil {
+						won.Add(1)
+					} else if !errors.Is(err, ErrTaken) {
+						t.Error(err)
+					}
+				}
+			}
+		})
+	}
+	close(begin)
+	wg.Wait()
+	known := map[int]bool{}
+	for boat := range boats {
+		all := b.Of(strconv.Itoa(boat))
+		if len(all) != 24 {
+			t.Fatal(boat, len(all))
+		}
+		for _, one := range all {
+			known[one.ID] = true
+		}
+	}
+	if won.Load() != 24*boats || len(known) != 24*boats {
+		t.Fatal(won.Load(), len(known))
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "Package slices"
+url = "https://pkg.go.dev/slices"
+
+[[doc]]
+label = "Package sync"
+url = "https://pkg.go.dev/sync"
+
+[translation.ru]
+title = "Пристань, шаг 1 из 5: книга"
+question = '''
+Пристань сдаёт лодки. До сих пор хватало тетради, а в субботу у одной лодки встретились две семьи. За пять шагов вы построите сервис, который такого не допустит. Каждый шаг начинается с готовой работы предыдущего.
+
+Сначала сама книга. В `/opt/course/{{dir}}/pier.go` уже есть типы и ошибки. Наполните `Book` и напишите:
+
+1. `Reserve(boat, name string, from, to int) (Booking, error)`. Если лодка занята хоть в один из этих часов, она даёт `ErrTaken`. Кто вернулся в 12, отдаёт лодку тому, кто выходит в 12. Разные лодки друг другу не мешают.
+2. Без лодки, без имени, с часами вне 0-24 или когда `to` не позже `from`, она даёт `ErrInvalid`.
+3. Брони получают номера 1, 2, 3, и один номер не выдаётся дважды. `Of(boat string) []Booking` перечисляет брони лодки, самые ранние первыми, а если их нет, даёт пустой список, никогда не `nil`. `Cancel(id int) error` убирает бронь или даёт `ErrUnknown`.
+
+Книгой сразу пользуются много горутин.
+'''
+notes = [
+  "Самое главное - вопрос, пересекаются ли часы. Остальное - найти, добавить и убрать.",
+]
+explanation = '''
+**Когда два промежутка пересекаются?** Можно перебирать случаи: начался раньше, кончился позже, лежит внутри… Проще одна фраза: они пересекаются, если каждый начинается раньше, чем кончается другой. На Go: `from < other.To && other.From < to`. Именно `<`, а не `<=`, поэтому 12 и 12 уживаются.
+
+**Смотреть и писать надо под одним замком.** Если сначала посмотреть, свободна ли лодка, отпустить замок и взять снова, чтобы записать, между делом запишет кто-то другой. Это и была суббота с двумя семьями.
+
+**Отдавайте копии.** `Of` строит новый срез. Если бы она отдавала свой, любой мог бы менять книгу снаружи, без замка.
+
+Пустой список вместо `nil` пригодится на шаге 3: в JSON он станет `[]`, а `nil` стал бы `null`.
+
+**В работе:** сердцевина программы не должна знать ни о файлах, ни о сети. Тогда её можно проверить за мгновение, а всё вокруг менять.
+'''
+hints = [
+  "`Book` нужны три поля: `mu sync.Mutex`, `last int`, `all []Booking`. Каждый метод начинается с `b.mu.Lock()` и `defer b.mu.Unlock()`.",
+  "Промежутки пересекаются, когда `from < other.To && other.From < to`.",
+  "`Of` начинается с `mine := []Booking{}`, а в конце сортирует через `slices.SortFunc`. `Cancel` находит место через `slices.IndexFunc` и убирает через `slices.Delete`.",
+]
+checks = [
+  ["Лодка не уходит дважды", "Пересечение - это `from < other.To && other.From < to`. Часы, которые только касаются, подходят, и другая лодка тоже."],
+  ["Бессмыслица остаётся за дверью", "От 0 до 24 - самый длинный день, от 5 до 5 - вообще не время. Проверьте это первым делом."],
+  ["Номера, списки и отмена", "Номера идут дальше и после отмены. `Of` даёт отсортированную копию, `Cancel` - `ErrUnknown` для номера, которого нет."],
+  ["Двести желающих на одну лодку", "Смотрите и пишите под одним и тем же замком, иначе один час достанется двоим."],
+]
+
+[translation.uk]
+title = "Пристань, крок 1 з 5: книга"
+question = '''
+Пристань здає човни. Досі вистачало зошита, а в суботу біля одного човна зустрілися дві родини. За п’ять кроків ви збудуєте сервіс, який такого не допустить. Кожен крок починається з готової роботи попереднього.
+
+Спершу сама книга. У `/opt/course/{{dir}}/pier.go` уже є типи й помилки. Наповніть `Book` і напишіть:
+
+1. `Reserve(boat, name string, from, to int) (Booking, error)`. Якщо човен зайнятий хоч в одну з цих годин, вона дає `ErrTaken`. Хто повернувся о 12, віддає човен тому, хто виходить о 12. Різні човни одне одному не заважають.
+2. Без човна, без імені, з годинами поза 0-24 або коли `to` не пізніше за `from`, вона дає `ErrInvalid`.
+3. Бронювання отримують номери 1, 2, 3, і один номер не видається двічі. `Of(boat string) []Booking` перелічує бронювання човна, найраніші першими, а якщо їх немає, дає порожній список, ніколи не `nil`. `Cancel(id int) error` прибирає бронювання або дає `ErrUnknown`.
+
+Книгою водночас користуються багато горутин.
+'''
+notes = [
+  "Найголовніше - запитання, чи перетинаються години. Решта - знайти, додати й прибрати.",
+]
+explanation = '''
+**Коли два проміжки перетинаються?** Можна перебирати випадки: почався раніше, закінчився пізніше, лежить усередині… Простіша одна фраза: вони перетинаються, якщо кожен починається раніше, ніж закінчується інший. На Go: `from < other.To && other.From < to`. Саме `<`, а не `<=`, тому 12 і 12 уживаються.
+
+**Дивитися й писати треба під одним замком.** Якщо спершу подивитися, чи вільний човен, відпустити замок і взяти знову, щоб записати, тим часом запише хтось інший. Це й була субота з двома родинами.
+
+**Віддавайте копії.** `Of` будує новий зріз. Якби вона віддавала свій, будь-хто міг би змінювати книгу ззовні, без замка.
+
+Порожній список замість `nil` знадобиться на кроці 3: у JSON він стане `[]`, а `nil` став би `null`.
+
+**У роботі:** серцевина програми не повинна знати ні про файли, ні про мережу. Тоді її можна перевірити за мить, а все довкола змінювати.
+'''
+hints = [
+  "`Book` потрібні три поля: `mu sync.Mutex`, `last int`, `all []Booking`. Кожен метод починається з `b.mu.Lock()` і `defer b.mu.Unlock()`.",
+  "Проміжки перетинаються, коли `from < other.To && other.From < to`.",
+  "`Of` починається з `mine := []Booking{}`, а наприкінці сортує через `slices.SortFunc`. `Cancel` знаходить місце через `slices.IndexFunc` і прибирає через `slices.Delete`.",
+]
+checks = [
+  ["Човен не виходить двічі", "Перетин - це `from < other.To && other.From < to`. Години, які лише торкаються, підходять, і інший човен теж."],
+  ["Безглуздя лишається за дверима", "Від 0 до 24 - найдовший день, від 5 до 5 - взагалі не час. Перевірте це передусім."],
+  ["Номери, списки й скасування", "Номери йдуть далі й після скасування. `Of` дає відсортовану копію, `Cancel` - `ErrUnknown` для номера, якого немає."],
+  ["Двісті охочих на один човен", "Дивіться й пишіть під тим самим замком, інакше одна година дістанеться двом."],
+]

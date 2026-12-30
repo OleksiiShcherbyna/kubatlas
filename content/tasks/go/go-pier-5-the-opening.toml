@@ -1,0 +1,587 @@
+id = "go-pier-5-the-opening"
+title = "The pier, step 5 of 5: the opening"
+topics = ["go/web/http", "go/tools/builds", "go/concurrency/context"]
+level = "hard"
+minutes = 15
+needs = ["go"]
+question = '''
+The book, the file, the web and the guard are ready in `/opt/course/{{dir}}`. What is missing is the program that opens in the morning and closes politely in the evening. After that you have built a whole service.
+
+Write `cmd/pier/main.go`:
+
+1. The program takes its address from the variable `ADDR` (otherwise `:8080`) and the file of the book from `FILE` (otherwise `pier.json`). It serves everything from `web.New` behind `web.Guard`, and `GET /healthz` answers with `200`.
+2. After `SIGTERM` it takes no new guests, lets those who are being served finish, at most ten seconds, and ends with the exit code `0`.
+3. If the address is taken or the file broken, it ends at once with the exit code `1`.
+4. With `-version` it prints only its version and ends. Without anything else that is `dev`. Whoever builds with `-ldflags "-X main.version=2.{{minor}}"` gets `2.{{minor}}`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/pier\n\ngo 1.26\n' > go.mod
+cat > pier.go <<'F'
+// Package pier knows which boat is taken, when and by whom.
+package pier
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"sync"
+)
+
+// What can go wrong with a booking.
+var (
+	ErrInvalid = errors.New("a booking needs a boat, a name and hours between 0 and 24")
+	ErrTaken   = errors.New("the boat is taken at that time")
+	ErrUnknown = errors.New("there is no such booking")
+)
+
+// Booking says that somebody has a boat from one hour until another.
+type Booking struct {
+	ID   int    `json:"id"`
+	Boat string `json:"boat"`
+	Name string `json:"name"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
+}
+
+// Book is the book of all bookings.
+type Book struct {
+	mu   sync.Mutex
+	path string // Where it is kept. Empty: only in memory.
+	state
+}
+
+// New opens an empty book that lives in memory only.
+func New() *Book { return &Book{} }
+
+// Reserve writes a booking into the book. A boat may go out in the hour in which it comes back.
+func (b *Book) Reserve(boat, name string, from, to int) (Booking, error) {
+	if boat == "" || name == "" || from < 0 || to > 24 || from >= to {
+		return Booking{}, ErrInvalid
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, other := range b.All {
+		if other.Boat == boat && from < other.To && other.From < to {
+			return Booking{}, ErrTaken
+		}
+	}
+	one := Booking{ID: b.Last + 1, Boat: boat, Name: name, From: from, To: to}
+	next := state{Last: one.ID, All: append(slices.Clone(b.All), one)}
+	if err := b.keep(next); err != nil {
+		return Booking{}, err
+	}
+	return one, nil
+}
+
+// Of lists the bookings of one boat, the earliest first.
+func (b *Book) Of(boat string) []Booking {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	mine := []Booking{}
+	for _, one := range b.All {
+		if one.Boat == boat {
+			mine = append(mine, one)
+		}
+	}
+	slices.SortFunc(mine, func(x, y Booking) int { return cmp.Compare(x.From, y.From) })
+	return mine
+}
+
+// Cancel takes a booking out of the book.
+func (b *Book) Cancel(id int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.All, func(one Booking) bool { return one.ID == id })
+	if i < 0 {
+		return ErrUnknown
+	}
+	return b.keep(state{Last: b.Last, All: slices.Delete(slices.Clone(b.All), i, i+1)})
+}
+F
+cat > store.go <<'F'
+package pier
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// state is what stands in the file.
+type state struct {
+	Last int       `json:"last"`
+	All  []Booking `json:"all"`
+}
+
+// Open opens the book that is kept in this file. If there is no file yet, the book is empty.
+func Open(path string) (*Book, error) {
+	b := &Book{path: path}
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return b, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(text, &b.state); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return b, nil
+}
+
+// keep writes the new state into the file, and only then into memory. The lock is taken.
+func (b *Book) keep(next state) error {
+	if b.path != "" {
+		text, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := replace(b.path, text); err != nil {
+			return fmt.Errorf("keeping the book: %w", err)
+		}
+	}
+	b.state = next
+	return nil
+}
+
+// replace puts a new file in the place of the old one. Nobody ever sees half of it.
+func replace(path string, text []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".pier-*")
+	if err != nil {
+		return err
+	}
+	// After the renaming there is nothing left to remove.
+	defer os.Remove(f.Name())
+	_, err = f.Write(text)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+F
+mkdir -p web
+cat > web/web.go <<'F'
+// Package web lets the browser look into the book of the pier.
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.com/pier"
+)
+
+// New makes the handler for all addresses.
+func New(book *pier.Book) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boats/{boat}/bookings", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, book.Of(r.PathValue("boat")))
+	})
+	mux.HandleFunc("POST /bookings", func(w http.ResponseWriter, r *http.Request) {
+		var want pier.Booking
+		if err := json.NewDecoder(r.Body).Decode(&want); err != nil {
+			var large *http.MaxBytesError
+			if errors.As(err, &large) {
+				http.Error(w, "that is too much", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "this is no booking in JSON", http.StatusBadRequest)
+			return
+		}
+		one, err := book.Reserve(want.Boat, want.Name, want.From, want.To)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		answer(w, http.StatusCreated, one)
+	})
+	mux.HandleFunc("DELETE /bookings/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "the number of a booking is a number", http.StatusBadRequest)
+			return
+		}
+		if err := book.Cancel(id); err != nil {
+			fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// answer writes a value as JSON.
+func answer(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+// fail translates an error of the book into a code of HTTP.
+func fail(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, pier.ErrInvalid):
+		code = http.StatusUnprocessableEntity
+	case errors.Is(err, pier.ErrTaken):
+		code = http.StatusConflict
+	case errors.Is(err, pier.ErrUnknown):
+		code = http.StatusNotFound
+	}
+	if code == http.StatusInternalServerError {
+		// What is wrong inside is nobody's business outside.
+		err = errors.New("something went wrong")
+	}
+	http.Error(w, err.Error(), code)
+}
+F
+mkdir -p web
+cat > web/guard.go <<'F'
+package web
+
+import (
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+)
+
+// most is how many bytes a request may bring along.
+const most = 64 << 10
+
+// noted remembers the code that was sent.
+type noted struct {
+	http.ResponseWriter
+	code int
+}
+
+// WriteHeader notes the code and passes it on.
+func (n *noted) WriteHeader(code int) {
+	if n.code == 0 {
+		n.code = code
+	}
+	n.ResponseWriter.WriteHeader(code)
+}
+
+// Write sends 200 by itself when nobody has said anything else.
+func (n *noted) Write(text []byte) (int, error) {
+	if n.code == 0 {
+		n.code = http.StatusOK
+	}
+	return n.ResponseWriter.Write(text)
+}
+
+// Guard stands before a handler: it limits what comes in, catches it when it falls, and
+// writes one line about every request.
+func Guard(next http.Handler, log *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		out := &noted{ResponseWriter: w}
+		defer func() {
+			if trouble := recover(); trouble != nil {
+				log.Error("panic", "trouble", trouble, "stack", string(debug.Stack()))
+				if out.code == 0 {
+					http.Error(out, "something went wrong", http.StatusInternalServerError)
+				}
+			}
+			if out.code == 0 {
+				out.code = http.StatusOK
+			}
+			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", out.code)
+		}()
+		r.Body = http.MaxBytesReader(out, r.Body, most)
+		next.ServeHTTP(out, r)
+	})
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# main only plugs the parts together. All that can fail happens in run, which returns an error.
+mkdir -p cmd/pier
+cat > cmd/pier/main.go <<'F'
+// Pier rents out boats.
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"example.com/pier"
+	"example.com/pier/web"
+)
+
+// version is set when the program is built.
+var version = "dev"
+
+func main() {
+	show := flag.Bool("version", false, "print the version and leave")
+	flag.Parse()
+	if *show {
+		fmt.Println(version)
+		return
+	}
+	if err := run(); err != nil {
+		slog.Error("pier", "error", err)
+		os.Exit(1)
+	}
+}
+
+// run serves until somebody asks the program to end.
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	book, err := pier.Open(cmp.Or(os.Getenv("FILE"), "pier.json"))
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/", web.New(book))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok") })
+	server := &http.Server{
+		Addr:              cmp.Or(os.Getenv("ADDR"), ":8080"),
+		Handler:           web.Guard(mux, slog.Default()),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+	slog.Info("open", "address", server.Addr, "version", version)
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("closing")
+	last, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(last); err != nil {
+		return err
+	}
+	if err := <-failed; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+F
+
+# Build it with a version and look whether it says so.
+go build -ldflags "-X main.version=2.{{minor}}" -o /tmp/pier-{{dir}} ./cmd/pier
+/tmp/pier-{{dir}} -version
+rm /tmp/pier-{{dir}}
+go vet ./...
+'''
+explanation = '''
+**`main` should be boring.** It reads the settings, plugs the parts together and turns an error into an exit code. That is why all the work is in `run() error`: `os.Exit` ends the program on the spot, and no `defer` gets its turn any more.
+
+**The polite end.** Kubernetes and Docker stop a program with `SIGTERM` and wait a while. `signal.NotifyContext` makes a `ctx` out of that signal. `server.Shutdown` closes the door, waits for those who are still inside, and only then returns. Whoever does not do so cuts off guests in the middle of their sentence, at every new version.
+
+Two details that are often missed:
+
+- `ListenAndServe` returns **at once** when `Shutdown` begins, with `http.ErrServerClosed`. That is no error. And if `main` ended at that moment, nobody would be waited for.
+- `Shutdown` needs a **new** `ctx`. The old one has already ended, and with it the waiting would be over before it began.
+
+**Settings from outside.** The same program runs on your computer and in the cluster, only the variables differ. `/healthz` is what Kubernetes asks in a `readinessProbe`.
+
+**In everyday work:** you now have what a service at work has: a core, a store, the web, a guard and a start. What comes next: put it into an image, as the Docker course shows, and into a Deployment, as the CKAD does.
+'''
+hints = [
+  "`main` calls `run() error`, prints the error and ends with `os.Exit(1)`. `cmp.Or(os.Getenv(\"ADDR\"), \":8080\")` takes the first text that is not empty.",
+  "`ListenAndServe` runs in a goroutine and sends its error into a channel with room for one. Then a `select` waits for this channel or for `ctx.Done()` from `signal.NotifyContext(…, os.Interrupt, syscall.SIGTERM)`.",
+  "After the signal: `server.Shutdown(last)` with a new `context.WithTimeout(context.Background(), 10*time.Second)`. `http.ErrServerClosed` is no error.",
+]
+
+[params]
+dir = { choice = ["pier", "boathouse", "landing"] }
+minor = { choice = ["1", "4", "7"] }
+
+[[check]]
+name = "It knows its version"
+points = 2
+why = "`var version = \"dev\"` in the package `main`, a variable and no constant: `-X` can only change variables."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t
+timeout 100 go build -o a ./cmd/pier >/dev/null 2>&1 && timeout 100 go build -ldflags "-X main.version=2.{{minor}}" -o b ./cmd/pier >/dev/null 2>&1
+[ "$(timeout 5 ./a -version 2>&1)" = dev ] && [ "$(timeout 5 ./b -version 2>&1)" = "2.{{minor}}" ] && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Open, close, open again"
+points = 3
+why = "`ADDR` and `FILE` come from the environment. After `SIGTERM` the exit code is `0`, and after the next start the booking is still there."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t
+timeout 100 go build -o $t/run-pier ./cmd/pier >/dev/null 2>&1 || exit 0
+at=127.0.0.1:$((20000 + RANDOM % 20000))
+begin() { ADDR=$at FILE=$t/kept.json $t/run-pier >>$t/log 2>&1 & pid=$!
+  for i in $(seq 50); do curl -fsS -m 2 http://$at/healthz >/dev/null 2>&1 && return; sleep 0.1; done; }
+begin
+[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://$at/healthz)" = 200 ] || bad=1
+[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -d '{"boat":"gull","name":"Ann","from":9,"to":11}' http://$at/bookings)" = 201 ] || bad=1
+kill -TERM $pid; wait $pid || bad=1
+begin
+curl -s -m 5 http://$at/boats/gull/bookings | grep -q '"name":"Ann"' || bad=1
+[ -z "$bad" ] && echo good
+kill -9 $pid 2>/dev/null; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "The last guest may finish"
+points = 3
+why = "`Shutdown` waits, but `main` has to wait for `Shutdown`. It needs a new `ctx`, the old one has already ended."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t
+timeout 100 go build -o $t/run-pier ./cmd/pier >/dev/null 2>&1 || exit 0
+at=127.0.0.1:$((20000 + RANDOM % 20000))
+begin() { ADDR=$at FILE=$t/kept.json $t/run-pier >>$t/log 2>&1 & pid=$!
+  for i in $(seq 50); do curl -fsS -m 2 http://$at/healthz >/dev/null 2>&1 && return; sleep 0.1; done; }
+begin
+( printf '{"boat":"gull","name":'; sleep 2; printf '"Ann","from":9,"to":11}' ) | curl -s -m 9 -T - -X POST -o /dev/null -w '%{http_code}' http://$at/bookings > $t/code &
+guest=$!
+sleep 1; kill -TERM $pid; sleep 0.4
+curl -s -m 1 http://$at/healthz >/dev/null 2>&1 && bad=1
+wait $pid || bad=1
+wait $guest
+[ "$(cat $t/code)" = 201 ] && [ -z "$bad" ] && echo good
+kill -9 $pid 2>/dev/null; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "What cannot work says so"
+points = 2
+why = "A taken port and a broken file end the program with `1`. An error in the goroutine of `ListenAndServe` must not get lost."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t
+timeout 100 go build -o $t/run-pier ./cmd/pier >/dev/null 2>&1 || exit 0
+at=127.0.0.1:$((20000 + RANDOM % 20000))
+begin() { ADDR=$at FILE=$t/kept.json $t/run-pier >>$t/log 2>&1 & pid=$!
+  for i in $(seq 50); do curl -fsS -m 2 http://$at/healthz >/dev/null 2>&1 && return; sleep 0.1; done; }
+begin
+ADDR=$at FILE=$t/other.json timeout 5 $t/run-pier >/dev/null 2>&1; [ $? = 1 ] || bad=1
+echo '{"last":' > $t/broken.json
+ADDR=127.0.0.1:0 FILE=$t/broken.json timeout 5 $t/run-pier >/dev/null 2>&1; [ $? = 1 ] || bad=1
+curl -fsS -m 2 http://$at/healthz >/dev/null 2>&1 && [ -z "$bad" ] && echo good
+kill -9 $pid 2>/dev/null; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "http.Server.Shutdown"
+url = "https://pkg.go.dev/net/http#Server.Shutdown"
+
+[[doc]]
+label = "signal.NotifyContext"
+url = "https://pkg.go.dev/os/signal#NotifyContext"
+
+[translation.ru]
+title = "Пристань, шаг 5 из 5: открытие"
+question = '''
+Книга, файл, сеть и охранник готовы и лежат в `/opt/course/{{dir}}`. Не хватает программы, которая утром открывается, а вечером вежливо закрывается. После этого у вас будет целый сервис.
+
+Напишите `cmd/pier/main.go`:
+
+1. Адрес программа берёт из переменной `ADDR` (иначе `:8080`), а файл книги из `FILE` (иначе `pier.json`). Она отдаёт всё из `web.New` за `web.Guard`, а `GET /healthz` отвечает `200`.
+2. После `SIGTERM` она не пускает новых гостей, даёт договорить тем, кого уже обслуживает, но не дольше десяти секунд, и заканчивает с кодом `0`.
+3. Если адрес занят или файл испорчен, она сразу заканчивает с кодом `1`.
+4. С `-version` она печатает только свою версию и заканчивает. Без ничего это `dev`. Кто собирает с `-ldflags "-X main.version=2.{{minor}}"`, получит `2.{{minor}}`.
+'''
+notes = [
+  "main только соединяет части. Всё, что может не удаться, происходит в run, а она возвращает ошибку.",
+  "Собираем с версией и смотрим, называет ли она её.",
+]
+explanation = '''
+**`main` должна быть скучной.** Она читает настройки, соединяет части и превращает ошибку в код завершения. Поэтому вся работа идёт в `run() error`: `os.Exit` обрывает программу на месте, и ни один `defer` уже не выполнится.
+
+**Вежливый конец.** Kubernetes и Docker останавливают программу сигналом `SIGTERM` и немного ждут. `signal.NotifyContext` делает из сигнала `ctx`. `server.Shutdown` закрывает дверь, ждёт тех, кто ещё внутри, и только потом возвращается. Кто так не делает, при каждой новой версии обрывает гостей на полуслове.
+
+Две мелочи, о которых часто забывают:
+
+- `ListenAndServe` возвращается **сразу**, как только начался `Shutdown`, с `http.ErrServerClosed`. Это не ошибка. А если бы в этот миг закончилась `main`, никого бы не дождались.
+- `Shutdown` нужен **новый** `ctx`. Старый уже закончился, и с ним ожидание кончилось бы, не начавшись.
+
+**Настройки снаружи.** Одна и та же программа работает у вас и в кластере, отличаются только переменные. `/healthz` - это то, что Kubernetes спрашивает в `readinessProbe`.
+
+**В работе:** теперь у вас есть всё, что бывает у рабочего сервиса: сердцевина, хранилище, сеть, охранник и запуск. Дальше можно положить его в образ, как показывает курс Docker, и в Deployment, как в CKAD.
+'''
+hints = [
+  "`main` вызывает `run() error`, печатает ошибку и заканчивает через `os.Exit(1)`. `cmp.Or(os.Getenv(\"ADDR\"), \":8080\")` берёт первый непустой текст.",
+  "`ListenAndServe` работает в горутине и шлёт свою ошибку в канал с одним местом. Потом `select` ждёт этот канал или `ctx.Done()` из `signal.NotifyContext(…, os.Interrupt, syscall.SIGTERM)`.",
+  "После сигнала: `server.Shutdown(last)` с новым `context.WithTimeout(context.Background(), 10*time.Second)`. `http.ErrServerClosed` - это не ошибка.",
+]
+checks = [
+  ["Знает свою версию", "`var version = \"dev\"` в пакете `main`, именно переменная, а не константа: `-X` меняет только переменные."],
+  ["Открыться, закрыться, открыться снова", "`ADDR` и `FILE` приходят из окружения. После `SIGTERM` код завершения `0`, а после нового запуска бронь на месте."],
+  ["Последний гость договорит", "`Shutdown` ждёт, но `main` должна дождаться `Shutdown`. Ему нужен новый `ctx`, старый уже закончился."],
+  ["Что не может работать, говорит об этом", "Занятый порт и испорченный файл заканчивают программу с кодом `1`. Ошибка из горутины с `ListenAndServe` не должна потеряться."],
+]
+
+[translation.uk]
+title = "Пристань, крок 5 з 5: відкриття"
+question = '''
+Книга, файл, мережа й охоронець готові та лежать у `/opt/course/{{dir}}`. Бракує програми, яка вранці відчиняється, а ввечері ввічливо зачиняється. Після цього у вас буде цілий сервіс.
+
+Напишіть `cmd/pier/main.go`:
+
+1. Адресу програма бере зі змінної `ADDR` (інакше `:8080`), а файл книги з `FILE` (інакше `pier.json`). Вона віддає все з `web.New` за `web.Guard`, а `GET /healthz` відповідає `200`.
+2. Після `SIGTERM` вона не пускає нових гостей, дає договорити тим, кого вже обслуговує, але не довше десяти секунд, і закінчує з кодом `0`.
+3. Якщо адреса зайнята або файл зіпсований, вона одразу закінчує з кодом `1`.
+4. Із `-version` вона друкує лише свою версію й закінчує. Без нічого це `dev`. Хто збирає з `-ldflags "-X main.version=2.{{minor}}"`, отримає `2.{{minor}}`.
+'''
+notes = [
+  "main лише з’єднує частини. Усе, що може не вдатися, відбувається в run, а вона повертає помилку.",
+  "Збираємо з версією й дивимося, чи називає вона її.",
+]
+explanation = '''
+**`main` має бути нудною.** Вона читає налаштування, з’єднує частини й перетворює помилку на код завершення. Тому вся робота йде в `run() error`: `os.Exit` обриває програму на місці, і жоден `defer` уже не виконається.
+
+**Ввічливий кінець.** Kubernetes і Docker зупиняють програму сигналом `SIGTERM` і трохи чекають. `signal.NotifyContext` робить із сигналу `ctx`. `server.Shutdown` зачиняє двері, чекає на тих, хто ще всередині, і лише потім повертається. Хто так не робить, за кожної нової версії обриває гостей на півслові.
+
+Дві дрібниці, про які часто забувають:
+
+- `ListenAndServe` повертається **одразу**, щойно почався `Shutdown`, із `http.ErrServerClosed`. Це не помилка. А якби цієї миті закінчилася `main`, нікого б не дочекалися.
+- `Shutdown` потрібен **новий** `ctx`. Старий уже закінчився, і з ним чекання скінчилося б, не почавшись.
+
+**Налаштування ззовні.** Та сама програма працює у вас і в кластері, відрізняються лише змінні. `/healthz` - це те, що Kubernetes питає в `readinessProbe`.
+
+**У роботі:** тепер у вас є все, що буває в робочого сервісу: серцевина, сховище, мережа, охоронець і запуск. Далі можна покласти його в образ, як показує курс Docker, і в Deployment, як у CKAD.
+'''
+hints = [
+  "`main` викликає `run() error`, друкує помилку й закінчує через `os.Exit(1)`. `cmp.Or(os.Getenv(\"ADDR\"), \":8080\")` бере перший непорожній текст.",
+  "`ListenAndServe` працює в горутині й надсилає свою помилку в канал з одним місцем. Потім `select` чекає на цей канал або на `ctx.Done()` із `signal.NotifyContext(…, os.Interrupt, syscall.SIGTERM)`.",
+  "Після сигналу: `server.Shutdown(last)` із новим `context.WithTimeout(context.Background(), 10*time.Second)`. `http.ErrServerClosed` - це не помилка.",
+]
+checks = [
+  ["Знає свою версію", "`var version = \"dev\"` у пакеті `main`, саме змінна, а не константа: `-X` змінює лише змінні."],
+  ["Відчинитися, зачинитися, відчинитися знову", "`ADDR` і `FILE` приходять з оточення. Після `SIGTERM` код завершення `0`, а після нового запуску бронювання на місці."],
+  ["Останній гість договорить", "`Shutdown` чекає, але `main` має дочекатися `Shutdown`. Йому потрібен новий `ctx`, старий уже закінчився."],
+  ["Що не може працювати, каже про це", "Зайнятий порт і зіпсований файл закінчують програму з кодом `1`. Помилка з горутини з `ListenAndServe` не повинна загубитися."],
+]

@@ -1,0 +1,299 @@
+id = "go-cent-that-went-missing"
+title = "The cent that went missing"
+topics = ["go/web/json", "go/types/structs-and-methods"]
+level = "medium"
+minutes = 10
+needs = ["go"]
+question = '''
+In the evening the till is short of a cent, or there is one too many. Nobody has stolen anything. The program counts with `float64`, and for it `0.1 + 0.2` is `0.30000000000000004`.
+
+In `/opt/course/{{dir}}/till.go`:
+
+1. Make a type `Money` that holds an amount in whole cents. The field `Price` of `Dish` and the result of `Sum` become `Money`.
+2. In JSON an amount is a text with two digits after the point: 1250 cents are `"12.50"`, 5 cents are `"0.05"`, minus 5 cents are `"-0.05"`.
+3. It is read in the same form. Everything else is an error: `"12"`, `"12.5"`, `"+1.00"`, `"free"`, an empty text, a number that does not fit.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}; cd /opt/course/{{dir}}
+printf 'module example.com/till\n\ngo 1.26\n' > go.mod
+cat > till.go <<'F'
+// Package till adds up what the guests have eaten.
+package till
+
+// Dish is one line of the bill.
+type Dish struct {
+	Name  string  `json:"name"`
+	Price float64 `json:"price"`
+}
+
+// Sum adds up the bill.
+func Sum(dishes []Dish) float64 {
+	var sum float64
+	for _, d := range dishes {
+		sum += d.Price
+	}
+	return sum
+}
+F
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+
+# Money is counted in whole cents. Only at the door it becomes a text with a point.
+cat > till.go <<'F'
+// Package till adds up what the guests have eaten.
+package till
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Money is an amount in cents.
+type Money int64
+
+// MarshalText writes 1250 as 12.50.
+func (m Money) MarshalText() ([]byte, error) {
+	sign, cents := "", int64(m)
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	return fmt.Appendf(nil, "%s%d.%02d", sign, cents/100, cents%100), nil
+}
+
+// UnmarshalText reads 12.50 as 1250. There have to be two digits after the point.
+func (m *Money) UnmarshalText(text []byte) error {
+	amount, minus := strings.CutPrefix(string(text), "-")
+	whole, cents, _ := strings.Cut(amount, ".")
+	other := func(r rune) bool { return r < '0' || r > '9' }
+	if whole == "" || len(cents) != 2 || strings.ContainsFunc(whole+cents, other) {
+		return fmt.Errorf("%q is no amount like 12.50", text)
+	}
+	n, err := strconv.ParseInt(whole+cents, 10, 64)
+	if err != nil {
+		return fmt.Errorf("%q: %w", text, err)
+	}
+	if minus {
+		n = -n
+	}
+	*m = Money(n)
+	return nil
+}
+
+// Dish is one line of the bill.
+type Dish struct {
+	Name  string `json:"name"`
+	Price Money  `json:"price"`
+}
+
+// Sum adds up the bill.
+func Sum(dishes []Dish) Money {
+	var sum Money
+	for _, d := range dishes {
+		sum += d.Price
+	}
+	return sum
+}
+F
+go vet ./...
+'''
+explanation = '''
+A computer keeps a `float64` in twos: halves, quarters, eighths. A tenth cannot be made of them, just as a third cannot be written with a point: 0.333… goes on for ever. So every price is a tiny bit wrong, and after a thousand prices one can see it.
+
+The cure is old: **count in the smallest coin.** Whole numbers are exact. The point is needed only where a person looks, or another program.
+
+`encoding/json` asks every value: do you know how you want to be written? The answer is a method, `MarshalText` for the way out, `UnmarshalText` for the way in. The second one changes the value, so it needs the star: `*Money`.
+
+Two traps on the way:
+
+- `-5` cents. Dividing gives `0`, and the minus is gone. So put the sign aside first.
+- `strconv.ParseInt` also takes `+5`. Whoever reads from outside looks first whether there is really nothing but digits.
+
+**In everyday work:** the same goes for all that has to be exact: hours worked, stock, points. And beside an amount belongs its currency.
+'''
+hints = [
+  "`type Money int64`. After that `Sum` is the same loop as before.",
+  "`func (m Money) MarshalText() ([]byte, error)`: put the sign aside, then `fmt.Appendf(nil, \"%s%d.%02d\", sign, cents/100, cents%100)`.",
+  "`func (m *Money) UnmarshalText(text []byte) error`: cut off the `-` with `strings.CutPrefix`, cut at the point with `strings.Cut`, look whether there are two digits and nothing but digits, then `strconv.ParseInt(whole+cents, 10, 64)`.",
+]
+
+[params]
+dir = { choice = ["till", "invoice", "receipt"] }
+
+[[check]]
+name = "Two thousand small prices, not one cent off"
+points = 2
+why = "`Money` is a whole number of cents. `Sum` returns `Money`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package till
+
+import "testing"
+
+func TestSum(t *testing.T) {
+	var bill []Dish
+	for range 1000 {
+		bill = append(bill, Dish{"tea", Money(10)}, Dish{"cake", Money(20)})
+	}
+	if got := Sum(bill); got != Money(30000) {
+		t.Fatal(got)
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Written as people write it"
+points = 3
+why = "Two digits after the point always, with `%02d`. With `-5` the minus must not be lost: `-5 / 100` is `0`."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package till
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestWrite(t *testing.T) {
+	for cents, want := range map[int]string{1250: "12.50", 5: "0.05", 0: "0.00", -305: "-3.05", -5: "-0.05", 100: "1.00"} {
+		got, err := json.Marshal(Dish{"soup", Money(cents)})
+		if err != nil || string(got) != `{"name":"soup","price":"`+want+`"}` {
+			t.Fatal(string(got), err, want)
+		}
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[check]]
+name = "Read strictly"
+points = 3
+why = "`12.5` could be a slip of the finger, so it is an error. `ParseInt` lets a `+` through and says when a number is too large."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; find . -name '*_test.go' -delete
+cat > z_test.go <<'F'
+package till
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestRead(t *testing.T) {
+	for text, want := range map[string]int{"12.50": 1250, "0.05": 5, "-0.05": -5, "1.00": 100, "19.99": 1999} {
+		var d Dish
+		if err := json.Unmarshal([]byte(`{"name":"soup","price":"`+text+`"}`), &d); err != nil || d.Price != Money(want) {
+			t.Fatal(text, d, err)
+		}
+	}
+	for _, text := range []string{"", "12", "12.5", "12.505", ".50", "+1.00", "1.+5", "--1.00", "free", "1 000.00", "99999999999999999999.00"} {
+		var d Dish
+		if err := json.Unmarshal([]byte(`{"name":"soup","price":"`+text+`"}`), &d); err == nil {
+			t.Fatal(text, "became", int(d.Price))
+		}
+	}
+}
+F
+timeout 100 go test ./ >/dev/null 2>&1 && echo good; rm -rf $t
+'''
+equals = "good"
+
+[[doc]]
+label = "encoding.TextMarshaler"
+url = "https://pkg.go.dev/encoding#TextMarshaler"
+
+[[doc]]
+label = "Package encoding/json"
+url = "https://pkg.go.dev/encoding/json"
+
+[translation.ru]
+title = "Цент, который пропал"
+question = '''
+Вечером в кассе не хватает цента или есть лишний. Никто ничего не украл. Программа считает в `float64`, а для неё `0.1 + 0.2` - это `0.30000000000000004`.
+
+В `/opt/course/{{dir}}/till.go`:
+
+1. Сделайте тип `Money`, который хранит сумму в целых центах. Поле `Price` у `Dish` и результат `Sum` становятся `Money`.
+2. В JSON сумма - это текст с двумя цифрами после точки: 1250 центов - это `"12.50"`, 5 центов - `"0.05"`, минус 5 центов - `"-0.05"`.
+3. Читается она в том же виде. Всё остальное - ошибка: `"12"`, `"12.5"`, `"+1.00"`, `"free"`, пустой текст, число, которое не помещается.
+'''
+notes = [
+  "Деньги считаем в целых центах. Текстом с точкой они становятся только у двери.",
+]
+explanation = '''
+Компьютер хранит `float64` в двойках: половины, четверти, восьмые. Десятую из них не сложить, как и треть не записать через точку: 0.333… тянется без конца. Поэтому каждая цена чуть-чуть неверна, и после тысячи цен это уже видно.
+
+Лекарство старое: **считайте в самой мелкой монете.** Целые числа точны. Точка нужна только там, где смотрит человек или другая программа.
+
+`encoding/json` спрашивает каждое значение: ты знаешь, как тебя писать? Ответ - это метод: `MarshalText` для дороги наружу, `UnmarshalText` для дороги внутрь. Второй меняет значение, поэтому ему нужна звёздочка: `*Money`.
+
+По дороге две ловушки:
+
+- `-5` центов. Деление даёт `0`, и минус пропал. Поэтому знак сначала отложите в сторону.
+- `strconv.ParseInt` принимает и `+5`. Кто читает снаружи, сначала смотрит, правда ли там одни цифры.
+
+**В работе:** то же верно для всего, что должно быть точным: отработанные часы, остатки на складе, баллы. А рядом с суммой должна стоять валюта.
+'''
+hints = [
+  "`type Money int64`. После этого `Sum` - тот же цикл, что и был.",
+  "`func (m Money) MarshalText() ([]byte, error)`: отложите знак, затем `fmt.Appendf(nil, \"%s%d.%02d\", sign, cents/100, cents%100)`.",
+  "`func (m *Money) UnmarshalText(text []byte) error`: снимите `-` через `strings.CutPrefix`, разрежьте по точке через `strings.Cut`, посмотрите, что цифр две и кроме цифр ничего нет, затем `strconv.ParseInt(whole+cents, 10, 64)`.",
+]
+checks = [
+  ["Две тысячи мелких цен, и всё до цента", "`Money` - это целое число центов. `Sum` возвращает `Money`."],
+  ["Записано, как пишут люди", "После точки всегда две цифры, это `%02d`. У `-5` нельзя потерять минус: `-5 / 100` - это `0`."],
+  ["Читает строго", "`12.5` может быть опиской, поэтому это ошибка. `ParseInt` пропускает `+` и говорит, когда число слишком большое."],
+]
+
+[translation.uk]
+title = "Цент, який зник"
+question = '''
+Увечері в касі бракує цента або є зайвий. Ніхто нічого не вкрав. Програма рахує у `float64`, а для неї `0.1 + 0.2` - це `0.30000000000000004`.
+
+У `/opt/course/{{dir}}/till.go`:
+
+1. Зробіть тип `Money`, який зберігає суму в цілих центах. Поле `Price` у `Dish` і результат `Sum` стають `Money`.
+2. У JSON сума - це текст із двома цифрами після крапки: 1250 центів - це `"12.50"`, 5 центів - `"0.05"`, мінус 5 центів - `"-0.05"`.
+3. Читається вона в тому самому вигляді. Усе інше - помилка: `"12"`, `"12.5"`, `"+1.00"`, `"free"`, порожній текст, число, яке не вміщається.
+'''
+notes = [
+  "Гроші рахуємо в цілих центах. Текстом із крапкою вони стають лише біля дверей.",
+]
+explanation = '''
+Комп’ютер зберігає `float64` у двійках: половини, чверті, восьмі. Десяту з них не скласти, як і третину не записати через крапку: 0.333… тягнеться без кінця. Тому кожна ціна трішки неправильна, і після тисячі цін це вже видно.
+
+Ліки старі: **рахуйте в найдрібнішій монеті.** Цілі числа точні. Крапка потрібна лише там, де дивиться людина або інша програма.
+
+`encoding/json` питає кожне значення: ти знаєш, як тебе писати? Відповідь - це метод: `MarshalText` для дороги назовні, `UnmarshalText` для дороги всередину. Другий змінює значення, тому йому потрібна зірочка: `*Money`.
+
+Дорогою дві пастки:
+
+- `-5` центів. Ділення дає `0`, і мінус зник. Тому знак спершу відкладіть убік.
+- `strconv.ParseInt` приймає і `+5`. Хто читає ззовні, спершу дивиться, чи справді там самі цифри.
+
+**У роботі:** те саме правильно для всього, що має бути точним: відпрацьовані години, залишки на складі, бали. А поруч із сумою має стояти валюта.
+'''
+hints = [
+  "`type Money int64`. Після цього `Sum` - той самий цикл, що й був.",
+  "`func (m Money) MarshalText() ([]byte, error)`: відкладіть знак, потім `fmt.Appendf(nil, \"%s%d.%02d\", sign, cents/100, cents%100)`.",
+  "`func (m *Money) UnmarshalText(text []byte) error`: зніміть `-` через `strings.CutPrefix`, розріжте за крапкою через `strings.Cut`, подивіться, що цифр дві й крім цифр нічого немає, потім `strconv.ParseInt(whole+cents, 10, 64)`.",
+]
+checks = [
+  ["Дві тисячі дрібних цін, і все до цента", "`Money` - це ціле число центів. `Sum` повертає `Money`."],
+  ["Записано, як пишуть люди", "Після крапки завжди дві цифри, це `%02d`. У `-5` не можна загубити мінус: `-5 / 100` - це `0`."],
+  ["Читає суворо", "`12.5` може бути опискою, тому це помилка. `ParseInt` пропускає `+` і каже, коли число завелике."],
+]
