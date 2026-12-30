@@ -276,7 +276,7 @@ static SHOP: Ladder = Ladder {
 
 /// Those who look twice at what others have written.
 static DESK: Ladder = Ladder {
-    steps: [0, 5, 10, 18, 27, 37, 48, 60],
+    steps: [0, 8, 20, 36, 56, 78, 102, 130],
     square: 2.6,
     rungs: [
         // A sheet of paper.
