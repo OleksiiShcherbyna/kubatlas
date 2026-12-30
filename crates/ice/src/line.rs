@@ -11,6 +11,21 @@ pub enum Piece {
 
 const SIGNS: [&str; 10] = ["2>&1", "2>", "&&", "||", ">>", ">", "<", "|", ";", "&"];
 
+/// Stands in a word for a `$` that means the name of a variable.
+pub const VARIABLE: char = '\u{1}';
+
+/// Marks the variables: `$HOME`, `${HOME}`, `$?`, `$1`. A lonely `$` stays what it is.
+fn marked(text: &str) -> String {
+    let mut out = String::new();
+    let mut signs = text.chars().peekable();
+    while let Some(sign) = signs.next() {
+        let next = signs.peek().copied().unwrap_or(' ');
+        let name = next.is_ascii_alphanumeric() || matches!(next, '_' | '?' | '{');
+        out.push(if sign == '$' && name { VARIABLE } else { sign });
+    }
+    out
+}
+
 /// Nothing if a quote is never closed.
 pub fn pieces(line: &str) -> Option<Vec<Piece>> {
     let mut all = Vec::new();
@@ -35,7 +50,11 @@ pub fn pieces(line: &str) -> Option<Vec<Piece>> {
             '#' if begins => break,
             '\'' | '"' => {
                 let end = rest.find(sign)?;
-                word.push_str(&rest[..end]);
+                if sign == '"' {
+                    word.push_str(&marked(&rest[..end]));
+                } else {
+                    word.push_str(&rest[..end]);
+                }
                 rest = &rest[end + 1..];
                 any = true;
             }
@@ -53,7 +72,9 @@ pub fn pieces(line: &str) -> Option<Vec<Piece>> {
             }
             _ => {
                 star |= matches!(sign, '*' | '?');
-                word.push(sign);
+                let next = rest.chars().next().unwrap_or(' ');
+                let name = next.is_ascii_alphanumeric() || matches!(next, '_' | '?' | '{');
+                word.push(if sign == '$' && name { VARIABLE } else { sign });
                 any = true;
             }
         }

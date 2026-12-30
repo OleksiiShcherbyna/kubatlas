@@ -5,10 +5,10 @@ use crate::shell::{Note, Out};
 use crate::tools::{Flags, operand};
 
 /// Where the files of services lie.
-const UNITS: &str = "/etc/systemd/system";
+pub(crate) const UNITS: &str = "/etc/systemd/system";
 
 /// What a unit file says after `key=`.
-fn setting<'a>(file: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn setting<'a>(file: &'a str, key: &str) -> Option<&'a str> {
     let mut lines = file.lines().filter_map(|l| l.trim().split_once('='));
     lines.find(|(k, _)| k.trim() == key).map(|(_, v)| v.trim())
 }
@@ -19,6 +19,10 @@ impl Linux {
     /// * `@file path text…` with `\n` for a new line, `@big path 2G`, `@age path 40`
     /// * `@process name user cpu [port=80] [holds=/path] [stubborn]`
     /// * `@disk 10G`, `@rights`
+    /// * `@store /dev/sdb1 500G [ready]` is a disk that is not mounted
+    /// * `@package name version`, `@packed name path text…`, `@installed name`, `@newer name version`
+    /// * `@dns name address`, `@page address text…`, `@machine address name`, `@on address line`
+    /// * `@night`: whatever is to happen at night happens
     ///
     /// # Errors
     /// The line that went wrong, and what it said.
@@ -101,7 +105,7 @@ impl Linux {
             }
             "disk" => self.disk = Some(bytes(words.next()?)?),
             "rights" => self.rights = true,
-            _ => return None,
+            what => return self.set_more(what, words),
         }
         Some(())
     }
@@ -143,9 +147,10 @@ impl Linux {
             return Out::fail("usage: sudo command", None);
         }
         let me = std::mem::replace(&mut self.me, who.to_owned());
+        let host = self.host.clone();
         let out = self.call(words, given, behind);
-        // `su` inside of it changes who sits here for good.
-        if !matches!(out.note, Some(Note::Became(_))) {
+        // `su` inside of it changes who sits here for good, and `ssh` leads to another computer.
+        if !matches!(out.note, Some(Note::Became(_))) && self.host == host {
             self.me = me;
         }
         out
@@ -216,11 +221,11 @@ impl Linux {
 
     /// Back to the one who has logged in.
     fn exit(&mut self) -> Out {
-        if self.me == "anna" {
-            return Out::default();
+        if self.me == self.login {
+            return self.leave();
         }
-        self.me = "anna".into();
-        Out::note(Note::Became("anna".into()))
+        self.me.clone_from(&self.login);
+        Out::note(Note::Became(self.me.clone()))
     }
 
     fn people(&mut self, name: &str, words: &[String]) -> Result<Out, Out> {
@@ -496,6 +501,9 @@ impl Linux {
             }
             return Err(taken.map_or(Note::Failed(name.to_owned()), Note::Taken));
         }
+        if setting(&file, "Type") == Some("oneshot") {
+            return self.once(name, &program, &user);
+        }
         let pid = self.spawn(last(&program), &user, 0);
         if let Some(one) = self.processes.iter_mut().find(|p| p.pid == pid) {
             one.port = port;
@@ -524,7 +532,10 @@ impl Linux {
         let Some((verb, names)) = flags.rest.split_first() else {
             return Err(operand());
         };
-        let looks = matches!(verb.as_str(), "status" | "is-active" | "is-enabled" | "cat");
+        let looks = matches!(
+            verb.as_str(),
+            "status" | "is-active" | "is-enabled" | "cat" | "list-timers"
+        );
         if !looks && self.me != "root" {
             return Err(Out::fail(
                 "Interactive authentication required.",
@@ -548,7 +559,13 @@ impl Linux {
             }
             return Ok(Out::default());
         }
+        if verb == "list-timers" {
+            return Ok(self.list_timers());
+        }
         let name = names.first().ok_or_else(operand)?;
+        if let Some(name) = name.strip_suffix(".timer") {
+            return self.timer(verb, name, flags.has('N'));
+        }
         let name = name.trim_end_matches(".service").to_owned();
         if !self.units.contains_key(&name) {
             let Some(read) = self.unit_file(&name) else {
@@ -636,6 +653,7 @@ impl Linux {
             return Out::default();
         }
         match self.launch(name) {
+            Ok(()) if self.of_unit(name).is_none() => Out::note(Note::Done(name.to_owned())),
             Ok(()) => Out::note(Note::Started(name.to_owned())),
             Err(note) => Out::fail(
                 format!("Job for {name}.service failed. See 'journalctl -u {name}'."),

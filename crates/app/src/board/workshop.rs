@@ -486,7 +486,10 @@ impl App {
         let mut story = column![].spacing(2);
         for (typed, answer) in &board.story {
             let sign = if answer.ok { dark.good } else { dark.bad };
-            story = story.push(row![code("$ ", sign), code(typed.clone(), dark.text)]);
+            story = story.push(row![
+                code(format!("{} ", answer.sign), sign),
+                code(typed.clone(), dark.text)
+            ]);
             let lines = &answer.lines;
             for said in lines.iter().take(LINES) {
                 story = story.push(code(said.clone(), dark.soft));
@@ -516,7 +519,7 @@ impl App {
             .size(17.0)
             .padding([TIGHT, 0.0])
             .style(theme::bare);
-        let sign = code("$", dark.good).size(17.0);
+        let sign = code(board.world.sign(), dark.good).size(17.0);
         let line = row![sign, entry].spacing(NEAR).align_y(Center);
         let changed = (!board.back.is_empty()).then_some(());
         let still = (board.step < board.tree.steps.len() && !board.done).then_some(());

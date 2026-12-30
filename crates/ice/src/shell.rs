@@ -1,6 +1,6 @@
 //! Runs a line: pipes, arrows, and what each command says.
 
-use crate::line::{Piece, fits, pieces};
+use crate::line::{Piece, VARIABLE, fits, pieces};
 use crate::model::{Kind, Linux, Node, above, last};
 
 /// Something worth a sentence beside the picture.
@@ -45,6 +45,38 @@ pub enum Note {
     Person(String),
     /// Not empty, or a folder where a file belongs.
     Folder(String),
+    /// A service that does its work once and ends.
+    Done(String),
+    /// A disk hangs in this folder now.
+    Mounted(String),
+    Unmounted(String),
+    /// Somebody still stands there.
+    Busy(String),
+    /// The disk has no file system yet.
+    NoShelves(String),
+    /// Now it has one, and nothing else.
+    Shelves(String),
+    Installed(String),
+    Removed(String),
+    /// The catalogue is new, the programs are not.
+    Catalogue,
+    /// A script ended with this number.
+    Code(u8),
+    Rotated(String),
+    /// Letters are commands now, or letters.
+    Normal,
+    Writing,
+    /// Something is not saved.
+    Unsaved,
+    Closed,
+    /// Nobody knows this name.
+    NoName(String),
+    /// The other computer does not know my key.
+    NoKey(String),
+    /// Others may read the secret key.
+    OpenKey(String),
+    Keys(String),
+    Entered(String),
 }
 
 /// The answer to a line.
@@ -61,6 +93,8 @@ pub(crate) struct Out {
     pub out: String,
     pub err: String,
     pub bad: bool,
+    /// The number it leaves behind, if it is bad and not simply 1.
+    pub code: u8,
     pub note: Option<Note>,
 }
 
@@ -94,6 +128,11 @@ impl Out {
 impl Linux {
     /// Does what the line says. A line that fails half way leaves what it has done, as a shell does.
     pub fn run(&mut self, line: &str) -> Said {
+        if self.editor.is_some() {
+            let said = self.keys(line);
+            self.printed = said.lines.join("\n");
+            return said;
+        }
         let Some(all) = pieces(line) else {
             return Said {
                 lines: vec!["unexpected EOF while looking for matching quote".into()],
@@ -120,6 +159,7 @@ impl Linux {
             {
                 let out = self.pipe(now, next == "&");
                 ok = !out.bad;
+                self.code = if ok { 0 } else { out.code.max(1) };
                 self.printed.clone_from(&out.out);
                 // Mistakes come first, as on most screens.
                 lines.extend(out.err.lines().chain(out.out.lines()).map(str::to_owned));
@@ -133,15 +173,48 @@ impl Linux {
     /// Commands with `|` between them. The last one says whether it went well.
     fn pipe(&mut self, all: &[Piece], behind: bool) -> Out {
         let mut given: Option<String> = None;
-        let (mut err, mut out) = (String::new(), Out::default());
+        let (mut err, mut out, mut broken) = (String::new(), Out::default(), false);
         for one in all.split(|p| *p == Piece::Sign("|")) {
             out = self.one(one, given.take(), behind);
             err.push_str(&out.err);
+            broken |= out.bad && self.strict.pipe;
             given = Some(std::mem::take(&mut out.out));
         }
         out.out = given.unwrap_or_default();
         out.err = err;
+        out.bad |= broken;
         out
+    }
+
+    /// Puts the values in the place of the variables.
+    fn filled(&self, word: &str) -> Result<String, Out> {
+        let mut parts = word.split(VARIABLE);
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let (name, rest) = if let Some(open) = part.strip_prefix('{') {
+                open.split_once('}').unwrap_or((open, ""))
+            } else if let Some(rest) = part.strip_prefix('?') {
+                ("?", rest)
+            } else {
+                let ends = |c: char| !(c.is_ascii_alphanumeric() || c == '_');
+                part.split_at(part.find(ends).unwrap_or(part.len()))
+            };
+            match name {
+                "?" => out.push_str(&self.code.to_string()),
+                "HOME" => out.push_str(&self.home()),
+                "USER" => out.push_str(&self.me),
+                "PWD" => out.push_str(&self.at),
+                _ => match self.vars.get(name) {
+                    Some(value) => out.push_str(value),
+                    None if self.strict.unset => {
+                        return Err(Out::fail(format!("bash: {name}: unbound variable"), None));
+                    }
+                    None => {}
+                },
+            }
+            out.push_str(rest);
+        }
+        Ok(out)
     }
 
     /// One command with its arrows.
@@ -153,6 +226,10 @@ impl Linux {
         while let Some(piece) = all.next() {
             let sign = match piece {
                 Piece::Word(word, star) => {
+                    let word = &match self.filled(word) {
+                        Ok(word) => word,
+                        Err(out) => return out,
+                    };
                     words.extend(self.names(word, *star));
                     continue;
                 }
@@ -167,7 +244,10 @@ impl Linux {
             let Some(Piece::Word(name, _)) = all.next() else {
                 return Out::fail("syntax error near unexpected token `newline'", None);
             };
-            let path = self.path(name);
+            let path = match self.filled(name) {
+                Ok(name) => self.path(&name),
+                Err(out) => return out,
+            };
             match sign {
                 "<" => match self.read(&path) {
                     Ok(text) => given = Some(text),
@@ -185,6 +265,15 @@ impl Linux {
                 out.err.insert_str(0, "bash: ");
                 return out;
             }
+        }
+        // `NAME=value` by itself keeps a value.
+        if let [word] = words.as_slice()
+            && let Some((name, value)) = word.split_once('=')
+            && !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            self.vars.insert(name.to_owned(), value.to_owned());
+            return Out::default();
         }
         let mut out = self.call(&words, given, behind);
         if let Some((path, _)) = wrong {

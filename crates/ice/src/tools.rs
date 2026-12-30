@@ -78,7 +78,7 @@ impl Flags {
     }
 }
 
-fn joined(lines: impl IntoIterator<Item = String>) -> String {
+pub(crate) fn joined(lines: impl IntoIterator<Item = String>) -> String {
     lines.into_iter().map(|l| l + "\n").collect()
 }
 
@@ -105,18 +105,40 @@ impl Linux {
         if name == "sudo" {
             return self.sudo(words, given, behind);
         }
+        if let Some(out) = self.runs(name, words) {
+            return out;
+        }
+        // Programs of the system are known by their short name too.
+        let name = &match name.rsplit_once('/') {
+            Some(("/usr/bin" | "/usr/sbin" | "/bin" | "/sbin", short)) => short.to_owned(),
+            _ => name.clone(),
+        };
+        if matches!(name.as_str(), "rm" | "rmdir" | "mv")
+            && let Some(at) = self.mounts.keys().find(|at| {
+                let mut paths = words.iter().map(|w| self.path(w));
+                paths.any(|p| within(at, &p))
+            })
+        {
+            let what = format!("{name}: {at}: Device or resource busy");
+            return Out::fail(what, Some(Note::Busy(at.clone())));
+        }
         let mut out = match self.tool(name, words, given) {
             Some(out) => out,
             None => match self.work(name, words, behind) {
                 Some(out) => out,
-                None => {
-                    return Out::fail(
-                        format!("bash: {name}: command not found"),
-                        Some(Note::Unknown(name.clone())),
-                    );
-                }
+                None => match self.care(name, words) {
+                    Some(out) => out,
+                    None => {
+                        let what = format!("bash: {name}: command not found");
+                        let out = Out::fail(what, Some(Note::Unknown(name.clone())));
+                        return Out { code: 127, ..out };
+                    }
+                },
             },
         };
+        if out.bad && !out.err.is_empty() && matches!(name.as_str(), "ls" | "grep") {
+            out.code = 2;
+        }
         out.err = joined(out.err.lines().map(|l| format!("{name}: {l}")));
         out
     }
@@ -162,7 +184,7 @@ impl Linux {
     }
 
     /// Something that is there and to which the way is open.
-    fn there(&self, how: &str, word: &str) -> Result<(String, &Node), Out> {
+    pub(crate) fn there(&self, how: &str, word: &str) -> Result<(String, &Node), Out> {
         let path = self.path(word);
         // The last link itself is meant, not what it points to.
         let folder = self.real(above(&path));
@@ -362,7 +384,7 @@ impl Linux {
     }
 
     /// Takes a path away. A file that somebody has open keeps its room on the disk.
-    fn take(&mut self, path: &str) {
+    pub(crate) fn take(&mut self, path: &str) {
         for process in &mut self.processes {
             if let Some(held) = &process.holds
                 && within(held, path)
@@ -809,9 +831,23 @@ impl Linux {
         let taken = self.taken().min(whole);
         let share = (taken * 100).div_ceil(whole.max(1));
         let (size, used, free) = (human(whole), human(taken), human(whole - taken));
-        Out::say(format!(
+        let mut out = format!(
             "Filesystem  Size  Used Avail Use% Mounted on\n/dev/sda1  {size:>5} {used:>5} {free:>5} {share:>3}% /\n"
-        ))
+        );
+        for (at, mount) in &self.mounts {
+            let size = match self.nodes.get(&mount.disk).map(|n| &n.kind) {
+                Some(Kind::Disk { size, .. }) => *size,
+                _ => 0,
+            };
+            let taken = self.weight(at);
+            let share = (taken * 100).div_ceil(size.max(1));
+            let (free, used) = (human(size.saturating_sub(taken)), human(taken));
+            let (disk, size) = (&mount.disk, human(size));
+            out.push_str(&format!(
+                "{disk}  {size:>5} {used:>5} {free:>5} {share:>3}% {at}\n"
+            ));
+        }
+        Out::say(out)
     }
 
     fn tar(&mut self, words: &[String]) -> Result<Out, Out> {
@@ -959,6 +995,14 @@ impl Linux {
                         .filter(|l| !found(l, word, false))
                         .map(String::from),
                 ));
+            }
+            // `1a words` puts a line after the first.
+            if let Some((nth, more)) = script.split_once('a')
+                && let Ok(nth) = nth.parse::<usize>()
+            {
+                let mut all: Vec<String> = text.lines().map(String::from).collect();
+                all.insert(nth.min(all.len()), more.trim_start().to_owned());
+                return Some(joined(all));
             }
             let range = script.strip_suffix('p').filter(|_| flags.has('n'))?;
             let (from, to) = range.split_once(',').unwrap_or((range, range));
@@ -1255,7 +1299,7 @@ impl Linux {
             },
             err,
             bad: !any,
-            note: None,
+            ..Out::default()
         })
     }
 }
@@ -1282,7 +1326,7 @@ fn signs(word: &str) -> Vec<char> {
 }
 
 /// A line with one word in the place of another. `^` at the front means the beginning.
-fn replaced(line: &str, old: &str, new: &str, all: bool) -> String {
+pub(crate) fn replaced(line: &str, old: &str, new: &str, all: bool) -> String {
     let old = old.replace("\\.", ".").replace("\\/", "/");
     if let Some(old) = old.strip_prefix('^') {
         return match line.strip_prefix(old) {

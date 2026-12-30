@@ -24,6 +24,8 @@ pub struct Answer {
     pub ok: bool,
     pub lines: Vec<String>,
     pub say: Say,
+    /// What stood before the line that was typed.
+    pub sign: String,
 }
 
 /// What is worth a sentence.
@@ -53,18 +55,33 @@ impl World {
         }
     }
 
+    /// What stands before the line: whose shell it is, or that an editor is open.
+    pub fn sign(&self) -> String {
+        match self {
+            Self::Ice(linux) if linux.editor.is_some() => "·".into(),
+            Self::Ice(linux) => {
+                let end = if linux.me == "root" { "#" } else { "$" };
+                format!("{} {end}", linux.host).trim_start().to_owned()
+            }
+            Self::Git(_) => "$".into(),
+        }
+    }
+
     pub fn run(&mut self, line: &str) -> Answer {
+        let sign = self.sign();
         match self {
             Self::Git(repo) => match repo.run(line) {
                 Ok(said) => Answer {
                     ok: true,
                     say: said.told.last().cloned().map_or(Say::Nothing, Say::Told),
                     lines: said.lines,
+                    sign,
                 },
                 Err(why) => Answer {
                     ok: false,
                     lines: Vec::new(),
                     say: Say::Oops(why),
+                    sign,
                 },
             },
             Self::Ice(linux) => {
@@ -72,6 +89,7 @@ impl World {
                 Answer {
                     ok: said.ok,
                     lines: said.lines,
+                    sign,
                     say: said.note.map_or(Say::Nothing, Say::Note),
                 }
             }

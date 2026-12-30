@@ -11,6 +11,72 @@ pub enum Kind {
     Link(String),
     /// Files packed into one: the names inside and what stands in them.
     Pack(BTreeMap<String, String>),
+    /// A disk in `/dev`: how large it is, whether it has a file system, and what lies on it while
+    /// it is not mounted.
+    Disk {
+        size: u64,
+        ready: bool,
+        inside: BTreeMap<String, Node>,
+    },
+}
+
+/// A disk that is hung into a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mount {
+    pub disk: String,
+    /// What lay in the folder before. It is covered, not gone.
+    pub under: BTreeMap<String, Node>,
+}
+
+/// A parcel of `apt`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Package {
+    /// What the warehouse has.
+    pub(crate) version: String,
+    /// What the catalogue on this machine says of it.
+    pub(crate) known: Option<String>,
+    pub installed: Option<String>,
+    pub held: bool,
+    pub(crate) files: BTreeMap<String, String>,
+}
+
+/// A timer of systemd.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Timer {
+    pub enabled: bool,
+    pub runs: bool,
+}
+
+/// Another computer in the network.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Host {
+    /// What its web server answers.
+    pub page: String,
+    /// The computer itself, where one can log in.
+    pub inner: Option<Box<Linux>>,
+}
+
+/// An open `vim` or `nano`. While it is open, every line that is typed goes into it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editor {
+    pub path: String,
+    pub nano: bool,
+    /// Whether letters are letters, or commands.
+    pub writes: bool,
+    pub changed: bool,
+    pub(crate) who: String,
+    pub(crate) lines: Vec<String>,
+    pub(crate) row: usize,
+    pub(crate) asks: bool,
+    pub(crate) was: Vec<Vec<String>>,
+}
+
+/// What `set` has switched on in a script.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Strict {
+    pub stop: bool,
+    pub unset: bool,
+    pub pipe: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +157,26 @@ pub struct Linux {
     pub disk: Option<u64>,
     /// Whether rights are worth being shown.
     pub rights: bool,
+    /// The name of this computer, where there are several.
+    pub host: String,
+    /// Who has logged in here.
+    pub login: String,
+    pub mounts: BTreeMap<String, Mount>,
+    pub packages: BTreeMap<String, Package>,
+    pub timers: BTreeMap<String, Timer>,
+    pub editor: Option<Editor>,
+    /// The other computers by their address, and what the big phone book says.
+    pub hosts: BTreeMap<String, Host>,
+    pub(crate) dns: BTreeMap<String, String>,
+    /// The computer from which I came here, and the address I took.
+    pub outer: Option<(String, Box<Linux>)>,
+    pub(crate) vars: BTreeMap<String, String>,
+    /// The number the last command left behind.
+    pub(crate) code: u8,
+    pub(crate) strict: Strict,
+    pub(crate) deep: u8,
+    /// Cron looks for programs in fewer places.
+    pub(crate) cron: bool,
     pub(crate) next: u32,
     pub(crate) made: u32,
     /// What the last command printed, for questions that only want an answer.
@@ -105,6 +191,8 @@ pub enum Spot {
     File(String),
     Process(u32),
     Unit(String),
+    /// Another computer, by its address.
+    Host(String),
     Disk,
 }
 
@@ -160,7 +248,7 @@ impl Node {
         self.bulk
             + match &self.kind {
                 Kind::File(text) => text.len() as u64,
-                Kind::Folder => 0,
+                Kind::Folder | Kind::Disk { .. } => 0,
                 Kind::Link(to) => to.len() as u64,
                 // Packed things are smaller.
                 Kind::Pack(all) => 60 + all.values().map(|t| t.len() as u64 / 4).sum::<u64>(),
@@ -173,6 +261,7 @@ impl Node {
         let mut out = String::from(match self.kind {
             Kind::Folder => "d",
             Kind::Link(_) => "l",
+            Kind::Disk { .. } => "b",
             _ => "-",
         });
         for shift in [6, 3, 0] {
@@ -238,6 +327,20 @@ impl Default for Linux {
             units: BTreeMap::new(),
             disk: None,
             rights: false,
+            host: String::new(),
+            login: "anna".into(),
+            mounts: BTreeMap::new(),
+            packages: BTreeMap::new(),
+            timers: BTreeMap::new(),
+            editor: None,
+            hosts: BTreeMap::new(),
+            dns: BTreeMap::new(),
+            outer: None,
+            vars: BTreeMap::new(),
+            code: 0,
+            strict: Strict::default(),
+            deep: 0,
+            cron: false,
             next: 400,
             made: 10,
             printed: String::new(),
@@ -426,7 +529,38 @@ impl Linux {
             // One that was only looked at is nothing new.
             all.filter(|u| u.1 || u.2 || u.3).collect::<Vec<_>>()
         };
+        let packages = |of: &Self| {
+            let all = of.packages.values();
+            let one = |p: &Package| (p.known.clone(), p.installed.clone(), p.held);
+            all.map(one).collect::<Vec<_>>()
+        };
+        let timers = |of: &Self| {
+            let all = of.timers.iter().filter(|(_, t)| t.enabled || t.runs);
+            all.map(|(n, t)| (n.clone(), t.clone())).collect::<Vec<_>>()
+        };
+        let editor = |of: &Self| {
+            let one = of.editor.as_ref();
+            one.map(|e| (e.path.clone(), e.nano, e.writes, e.lines.clone()))
+        };
+        let hosts = self.hosts.iter().all(|(address, host)| {
+            let there = other.hosts.get(address).and_then(|h| h.inner.as_ref());
+            match (&host.inner, there) {
+                (Some(a), Some(b)) => a.like(b),
+                (a, b) => a.is_some() == b.is_some(),
+            }
+        });
+        let outer = match (&self.outer, &other.outer) {
+            (Some((_, a)), Some((_, b))) => a.like(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
         nodes
+            && hosts
+            && outer
+            && self.host == other.host
+            && self.mounts.keys().eq(other.mounts.keys())
+            && packages(self) == packages(other)
+            && timers(self) == timers(other)
+            && editor(self) == editor(other)
             && self.users == other.users
             && self.groups == other.groups
             && processes(self) == processes(other)

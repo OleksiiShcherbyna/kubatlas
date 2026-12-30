@@ -25,6 +25,8 @@ const SEALS: f32 = 148.0;
 const TOWER: f32 = 104.0;
 const TOWERS: f32 = 132.0;
 const LOW_SKY: f32 = 50.0;
+const IGLOO: f32 = 76.0;
+const IGLOOS: f32 = 184.0;
 
 /// What a thing of the station looks like.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +39,8 @@ pub enum Shape {
         /// I may not go there.
         shut: bool,
         rights: String,
+        /// A disk hangs here.
+        disk: bool,
     },
     Fish {
         name: String,
@@ -46,6 +50,8 @@ pub enum Shape {
         rights: String,
         shut: bool,
         sort: Sort,
+        /// It is open in an editor.
+        open: bool,
     },
     /// So many files more that find no room.
     More(usize),
@@ -64,6 +70,15 @@ pub enum Shape {
         text: String,
         light: Light,
         flag: bool,
+        /// A timer calls it, and whether that is wound up.
+        clock: Option<bool>,
+    },
+    /// Another computer on the horizon.
+    Igloo {
+        name: String,
+        text: String,
+        /// One can log in there.
+        door: bool,
     },
     /// The disk: how full it is, from nought to one.
     Barrel(f32, String),
@@ -77,6 +92,7 @@ pub enum Sort {
     /// Leads nowhere.
     Broken,
     Pack,
+    Disk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,6 +136,7 @@ impl Shape {
             }
             Self::Seal { .. } => around(SEALS - 12.0, SEAL - 6.0),
             Self::Tower { .. } => around(TOWERS - 10.0, TOWER),
+            Self::Igloo { .. } => around(IGLOOS - 10.0, IGLOO),
             Self::Barrel(..) => around(236.0, 34.0),
         }
     }
@@ -240,6 +257,9 @@ fn below(linux: &Linux, path: &str, node: &Node) -> String {
             }
             short
         }
+        Lies::Disk { size, ready, .. } => {
+            format!("{} {}", human(*size), if *ready { "ext4" } else { "—" })
+        }
         Lies::Folder => String::new(),
     }
 }
@@ -253,7 +273,7 @@ impl Floe {
             format!("{before}{}", last(&path))
         };
         // A folder that only leads on to the next one shares its floe with it.
-        while path != linux.at {
+        while path != linux.at && !linux.mounts.contains_key(&path) {
             let mut all = linux.inside(&path);
             let (Some((only, node)), None) = (all.next(), all.next()) else {
                 break;
@@ -263,6 +283,9 @@ impl Floe {
             }
             name = format!("{}/{}", name.trim_end_matches('/'), last(only));
             path = only.clone();
+        }
+        if let Some(mount) = linux.mounts.get(&path) {
+            name = format!("{name} · {}", last(&mount.disk));
         }
         let mut files = Vec::new();
         let mut inner = Vec::new();
@@ -294,8 +317,14 @@ impl Floe {
             title = title.max(170.0);
         }
         let head = HEAD + if linux.rights { RIGHTS } else { 0.0 };
+        // On another computer the penguin carries its name too.
+        let guest = if linux.host.is_empty() {
+            GUEST
+        } else {
+            GUEST + 8.0 + width_in(&linux.host, SMALL, theme::STRONG)
+        };
         let size = Size::new(
-            (title + GUEST).max(across * wide + 24.0),
+            (title + guest).max(across * wide + 24.0),
             head + down * cell(linux) + if files.is_empty() { 14.0 } else { 8.0 },
         );
         Self {
@@ -327,10 +356,17 @@ impl Floe {
     }
 }
 
+/// The other computers, and the one I came from.
+fn igloos(linux: &Linux) -> usize {
+    linux.hosts.len() + usize::from(linux.outer.is_some())
+}
+
 /// What is above the sea: only a strip of sky, or towers too.
 fn sky(linux: &Linux) -> f32 {
     if !linux.services().is_empty() {
         TOWER + 18.0
+    } else if igloos(linux) > 0 {
+        IGLOO + 6.0
     } else if linux.disk.is_some() {
         LOW_SKY + 8.0
     } else {
@@ -353,7 +389,9 @@ pub fn needs(linux: &Linux) -> Size {
         SEAL + GAP
     };
     Size::new(
-        wide.max(towers + disk).max(seals) + 2.0 * ROOM,
+        wide.max(towers + disk + IGLOOS * igloos(linux) as f32)
+            .max(seals)
+            + 2.0 * ROOM,
         sky(linux) + APART + root.tall() + THICK + GAP + low,
     )
 }
@@ -407,6 +445,7 @@ pub fn scene(linux: &Linux, c: Colors, language: Language, room: Size, place: Si
     build.floe(&root, 0, top);
     build.ropes();
     build.beings(size, sea, language);
+    build.neighbours(sea, language);
     scene
 }
 
@@ -466,7 +505,8 @@ impl Build<'_> {
         let own = key(node);
         let half = Vector::new(floe.size.width / 2.0, floe.size.height / 2.0);
         // The last one is for comparing with the goal only.
-        let same = format!("={}{rights}", floe.path);
+        let disk = self.linux.mounts.contains_key(&floe.path);
+        let same = format!("={}{rights}{disk}", floe.path);
         self.put(
             own.clone(),
             vec!["me".into(), same],
@@ -477,6 +517,7 @@ impl Build<'_> {
                 here,
                 shut,
                 rights,
+                disk,
             },
             [
                 if here { c.hue.bar } else { t.edge },
@@ -514,12 +555,16 @@ impl Build<'_> {
         }
         if here {
             let at = corner + Vector::new(floe.size.width - 28.0, 24.0);
-            let name = self.linux.me.clone();
+            let (me, host) = (&self.linux.me, &self.linux.host);
             let shape = Shape::Me {
-                crown: name == "root",
-                name,
+                crown: me == "root",
+                name: if host.is_empty() {
+                    me.clone()
+                } else {
+                    format!("{me}@{host}")
+                },
             };
-            let same = format!("=me {}{}", self.linux.me, self.linux.at);
+            let same = format!("=me {me}{host}{}", self.linux.at);
             self.put(
                 "me".into(),
                 vec![same],
@@ -547,13 +592,19 @@ impl Build<'_> {
 
     fn fish(&mut self, path: &str, node: &Node, at: Point, wide: f32) {
         let c = self.c;
-        let text = below(self.linux, path, node);
+        let editor = self.linux.editor.as_ref().filter(|e| e.path == path);
+        let text = match editor {
+            Some(e) if e.nano => "nano".into(),
+            Some(_) => "vim".into(),
+            None => below(self.linux, path, node),
+        };
         let rights = self.rights(node);
         let shut = !self.linux.may(node, 4) || !self.linux.way_to(path);
         let sort = match &node.kind {
             Lies::Link(_) if self.linux.node(path).is_none() => Sort::Broken,
             Lies::Link(_) => Sort::Link,
             Lies::Pack(_) => Sort::Pack,
+            Lies::Disk { .. } => Sort::Disk,
             _ if node.bulk > 0 => Sort::Heavy,
             _ => Sort::Plain,
         };
@@ -561,7 +612,12 @@ impl Build<'_> {
             Lies::File(text) => tone(text),
             _ => 0,
         };
-        let content = format!("={path}{rights}{:?}{}", node.kind, node.bulk);
+        let content = format!(
+            "={path}{rights}{:?}{}{}",
+            node.kind,
+            node.bulk,
+            editor.is_some()
+        );
         let mut from = vec![key(node)];
         if let Some(twin) = node.twin {
             from.push(format!("n{twin}"));
@@ -574,6 +630,7 @@ impl Build<'_> {
             rights,
             shut,
             sort,
+            open: editor.is_some(),
         };
         let paint = [c.track(nth), c.area(nth)];
         self.put(
@@ -599,6 +656,48 @@ impl Build<'_> {
                     lost: true,
                 });
             }
+        }
+    }
+
+    /// The other computers stand on the horizon, from the left.
+    fn neighbours(&mut self, sea: f32, language: Language) {
+        let linux = self.linux;
+        let disk = if linux.disk.is_some() { 260.0 } else { 0.0 };
+        let mut at = Point::new(ROOM + disk + IGLOOS / 2.0, sea + 8.0 - IGLOO / 2.0);
+        let mut all = Vec::new();
+        if linux.outer.is_some() {
+            let home = ["your computer", "ваш комп’ютер", "ваш компьютер"];
+            all.push((
+                String::new(),
+                pick(language, home).to_owned(),
+                "exit".into(),
+            ));
+        }
+        for (address, host) in &linux.hosts {
+            let nameless = ["no name", "без назви", "без имени"];
+            let name = linux.names_of(address).into_iter().next();
+            all.push(match (name, &host.inner) {
+                (Some(name), _) => (address.clone(), name, address.clone()),
+                (None, Some(inner)) => (address.clone(), inner.host.clone(), address.clone()),
+                (None, None) => (
+                    address.clone(),
+                    address.clone(),
+                    pick(language, nameless).to_owned(),
+                ),
+            });
+        }
+        for (address, name, text) in all {
+            let inner = linux.hosts.get(&address).and_then(|h| h.inner.as_ref());
+            let same = format!("=h{name}{text}{}", inner.map_or(0, |l| l.nodes.len()));
+            let shape = Shape::Igloo {
+                name,
+                text,
+                door: address.is_empty() || inner.is_some(),
+            };
+            let paint = [self.t.edge, self.t.ice];
+            let who = Spot::Host(address.clone());
+            self.put(format!("h{address}"), vec![same], at, shape, paint, who);
+            at.x += IGLOOS;
         }
     }
 
@@ -661,8 +760,16 @@ impl Build<'_> {
             } else {
                 words
             };
-            let text = pick(language, words).to_owned();
-            let same = format!("={name}{light:?}{flag}{old}");
+            let clock = linux.strikes(&name);
+            let wound = linux.timers.get(&name).is_some_and(|t| t.runs);
+            let text = match &clock {
+                Some(time) if wound && light == Light::Off && !old => {
+                    format!("{} {time}", pick(language, ["at", "о", "в"]))
+                }
+                _ => pick(language, words).to_owned(),
+            };
+            let clock = clock.map(|_| wound);
+            let same = format!("={name}{light:?}{flag}{old}{clock:?}");
             let at = Point::new(x, sea + 10.0 - TOWER / 2.0);
             let paint = [self.t.edge, c.signs[2].bar];
             let shape = Shape::Tower {
@@ -670,6 +777,7 @@ impl Build<'_> {
                 text,
                 light,
                 flag,
+                clock,
             };
             self.put(
                 format!("u{name}"),
@@ -703,6 +811,82 @@ impl Build<'_> {
             );
         }
     }
+}
+
+/// A disk: a drum with two bands.
+fn drum(frame: &mut Frame, at: Point, large: f32, t: &Tones, share: f32) {
+    let (wide, tall, flat) = (15.0 * large, 9.0 * large, 5.0 * large);
+    let side = |y: f32| {
+        Path::new(|p| {
+            p.move_to(at + Vector::new(-wide, -tall));
+            p.line_to(at + Vector::new(-wide, y));
+            p.bezier_curve_to(
+                at + Vector::new(-wide, y + flat * 1.3),
+                at + Vector::new(wide, y + flat * 1.3),
+                at + Vector::new(wide, y),
+            );
+            p.line_to(at + Vector::new(wide, -tall));
+            p.close();
+        })
+    };
+    let dark = t.wood.between(Color::BLACK, 0.2).scale_alpha(share);
+    let body = t.glow.between(t.wood, 0.35).scale_alpha(share);
+    for y in [tall, 0.0] {
+        frame.fill(&side(y), body);
+        frame.stroke(&side(y), line(dark, 1.3));
+    }
+    let lid = Path::new(|p| {
+        p.ellipse(iced::widget::canvas::path::arc::Elliptical {
+            center: at - Vector::new(0.0, tall),
+            radii: Vector::new(wide, flat),
+            rotation: iced::Radians(0.0),
+            start_angle: iced::Radians(0.0),
+            end_angle: iced::Radians(std::f32::consts::TAU),
+        });
+    });
+    frame.fill(&lid, t.glow.between(Color::WHITE, 0.25).scale_alpha(share));
+    frame.stroke(&lid, line(dark, 1.3));
+}
+
+/// Another computer: a house of snow. Its door is dark, and light where one can go in.
+fn igloo(frame: &mut Frame, foot: Point, door: bool, t: &Tones, share: f32) {
+    let on = |x: f32, y: f32| foot + Vector::new(x, y);
+    let fade = |color: Color| color.scale_alpha(share);
+    let dome = Path::new(|p| {
+        p.move_to(on(-31.0, 0.0));
+        p.bezier_curve_to(on(-31.0, -43.0), on(31.0, -43.0), on(31.0, 0.0));
+        p.close();
+    });
+    frame.fill(&dome, fade(t.ice));
+    let seams = Path::new(|p| {
+        for (y, half) in [(-11.0, 28.0), (-21.0, 21.0)] {
+            p.move_to(on(-half, y));
+            p.line_to(on(half, y));
+        }
+        for (x, low, high) in [
+            (-20.0, 0.0, -11.0),
+            (20.0, 0.0, -11.0),
+            (-11.0, -11.0, -21.0),
+            (12.0, -11.0, -21.0),
+            (0.0, -21.0, -31.0),
+        ] {
+            p.move_to(on(x, low));
+            p.line_to(on(x, high));
+        }
+    });
+    frame.stroke(&seams, line(fade(t.side), 1.2));
+    frame.stroke(&dome, line(fade(t.edge), 1.5));
+    let arch = |half: f32, tall: f32| {
+        Path::new(|p| {
+            p.move_to(on(-half, 0.0));
+            p.bezier_curve_to(on(-half, -tall), on(half, -tall), on(half, 0.0));
+            p.close();
+        })
+    };
+    frame.fill(&arch(13.0, 24.0), fade(t.ice));
+    frame.stroke(&arch(13.0, 24.0), line(fade(t.edge), 1.5));
+    let inside = if door { t.glow } else { t.deep };
+    frame.fill(&arch(8.0, 16.0), fade(inside));
 }
 
 /// Sky with stars or a low sun, mountains of ice far away, and the water.
@@ -743,7 +927,7 @@ pub fn scenery(frame: &mut Frame, size: Size, sea: f32, c: Colors) {
         }
     } else {
         frame.fill(
-            &Path::circle(Point::new(wide * 0.56, sea - 9.0), 18.0),
+            &Path::circle(Point::new(wide * 0.72, sea - 9.0), 18.0),
             t.glow,
         );
     }
@@ -1218,6 +1402,7 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
             shut,
             here,
             rights: words,
+            disk,
             ..
         } => {
             let place = shape.area(at);
@@ -1242,8 +1427,12 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
                 p.line_to(sign + Vector::new(0.0, 14.0));
                 p.close();
             });
-            frame.fill(&folder, fade(t.glow.between(t.wood, 0.25)));
-            frame.stroke(&folder, line(fade(t.wood), 1.2));
+            if *disk {
+                drum(frame, corner + Vector::new(24.0, 19.0), 0.66, &t, share);
+            } else {
+                frame.fill(&folder, fade(t.glow.between(t.wood, 0.25)));
+                frame.stroke(&folder, line(fade(t.wood), 1.2));
+            }
             let ink = fade(if *shut { c.soft } else { c.text });
             frame.fill_text(said(
                 name.clone(),
@@ -1268,6 +1457,7 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
             rights: words,
             shut,
             sort,
+            open,
         } => {
             let tall = shape.area(at).height;
             let top = at - Vector::new(0.0, tall / 2.0);
@@ -1300,6 +1490,7 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
                     let at = swim + Vector::new(-1.0, -2.5);
                     frame.fill_text(middle(sign, at, true, fade(Color::WHITE)));
                 }
+                Sort::Disk => drum(frame, swim - Vector::new(0.0, 4.0), 0.8 * large, &t, share),
                 Sort::Pack => {
                     let size = Size::new(34.0, 24.0) * large;
                     let corner = swim - Vector::new(size.width / 2.0, size.height / 2.0);
@@ -1317,6 +1508,14 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
             }
             if *shut {
                 lock(frame, swim + Vector::new(22.0, -1.0), c, share);
+            }
+            if *open {
+                let tip = swim + Vector::new(15.0, 6.0);
+                let pencil =
+                    Path::line(tip + Vector::new(3.5, -5.0), tip + Vector::new(14.0, -20.0));
+                frame.stroke(&pencil, line(fade(c.hue.ink), 5.0));
+                let point = Path::line(tip, tip + Vector::new(3.5, -5.0));
+                frame.stroke(&point, line(fade(c.text), 2.4));
             }
             let fit = |words: &str, size: f32, font| {
                 size * ((wide - 2.0) / width_in(words, size, font).max(1.0)).min(1.0)
@@ -1403,6 +1602,7 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
             text,
             light,
             flag,
+            clock,
         } => {
             let foot = at + Vector::new(-32.0, TOWER / 2.0 - 12.0);
             let rock = Path::new(|p| {
@@ -1423,8 +1623,50 @@ pub fn draw(frame: &mut Frame, shape: &Shape, at: Point, paint: [Color; 2], pose
                 Light::On => c.signs[0].ink,
                 Light::Off => c.soft,
             };
+            if let Some(wound) = clock {
+                let face = words + Vector::new(11.0, -23.0);
+                let round = Path::circle(face, 11.0 + lift);
+                let ink = if *wound { c.text } else { c.soft };
+                frame.fill(&round, fade(if *wound { t.glow } else { c.ground }));
+                frame.stroke(&round, line(fade(ink), 1.6));
+                let hands = Path::new(|p| {
+                    p.move_to(face - Vector::new(0.0, 7.0));
+                    p.line_to(face);
+                    p.line_to(face + Vector::new(5.0, 0.0));
+                });
+                frame.stroke(&hands, line(fade(ink), 1.6));
+            }
             let words = words + Vector::new(0.0, 16.0);
             frame.fill_text(said(text.clone(), words, SMALL - 1.0, false, fade(ink)));
+        }
+        Shape::Igloo { name, text, door } => {
+            let foot = at + Vector::new(-46.0, IGLOO / 2.0 - 8.0);
+            let ground = Path::new(|p| {
+                p.move_to(foot + Vector::new(-40.0, 8.0));
+                p.line_to(foot + Vector::new(-34.0, -1.0));
+                p.line_to(foot + Vector::new(35.0, -2.0));
+                p.line_to(foot + Vector::new(41.0, 8.0));
+                p.close();
+            });
+            frame.fill(&ground, fade(t.side));
+            igloo(frame, foot - Vector::new(0.0, 2.0 * lift), *door, &t, share);
+            let words = at + Vector::new(-4.0, 6.0);
+            let room = IGLOOS / 2.0;
+            let size = SMALL * (room / width_in(name, SMALL, theme::STRONG).max(1.0)).min(1.0);
+            frame.fill_text(said(name.clone(), words, size, true, fade(c.text)));
+            let size = SMALL - 2.0;
+            let size = size * (room / width_in(text, size, theme::CODE).max(1.0)).min(1.0);
+            let under = Text {
+                font: theme::CODE,
+                ..said(
+                    text.clone(),
+                    words + Vector::new(0.0, 16.0),
+                    size,
+                    false,
+                    fade(c.soft),
+                )
+            };
+            frame.fill_text(under);
         }
         Shape::Barrel(full, words) => {
             let place = shape.area(at);
@@ -1454,6 +1696,15 @@ pub fn name_of(linux: &Linux, what: &Spot, language: Language) -> String {
             one.map_or(String::new(), |p| format!("{} ({pid})", p.name))
         }
         Spot::Unit(name) => format!("{name}.service"),
+        Spot::Host(address) if address.is_empty() => pick(
+            language,
+            ["Your computer", "Ваш комп’ютер", "Ваш компьютер"],
+        )
+        .into(),
+        Spot::Host(address) => match linux.names_of(address).first() {
+            Some(name) => format!("{name} ({address})"),
+            None => address.clone(),
+        },
         Spot::Disk => pick(language, ["The disk", "Диск", "Диск"]).into(),
     }
 }
@@ -1475,6 +1726,11 @@ pub fn noted(linux: &Linux, note: &Note, language: Language) -> String {
                     "You may not write to {a}. It belongs to {b}.",
                     "Писати в {a} вам не можна. Власник {b}.",
                     "Писать в {a} вам нельзя. Владелец {b}.",
+                ],
+                8 => [
+                    "{a} may not be started: the x is missing. `chmod +x` puts it there.",
+                    "{a} не можна запустити: бракує x. `chmod +x` його додасть.",
+                    "{a} нельзя запустить: не хватает x. `chmod +x` его добавит.",
                 ],
                 _ => [
                     "You may not read {a}. It belongs to {b}.",
@@ -1678,6 +1934,192 @@ pub fn noted(linux: &Linux, note: &Note, language: Language) -> String {
             ["You are {a} now.", "Тепер ви {a}.", "Теперь вы {a}."],
             name,
         ),
+        Note::Done(name) => say(
+            [
+                "{a} did its work and ended. What it said stands in the journal.",
+                "{a} зробив свою роботу й завершився. Що він сказав, стоїть у журналі.",
+                "{a} сделал свою работу и завершился. Что он сказал, стоит в журнале.",
+            ],
+            name,
+        ),
+        Note::Mounted(name) => say(
+            [
+                "The disk hangs in {a} now. What lay there before is covered, not gone.",
+                "Тепер диск висить у {a}. Те, що там лежало, накрите, а не зникло.",
+                "Теперь диск висит в {a}. То, что там лежало, накрыто, а не пропало.",
+            ],
+            name,
+        ),
+        Note::Unmounted(name) => say(
+            [
+                "The disk is off. {a} shows again what lies under it.",
+                "Диск знято. {a} знову показує те, що лежить під ним.",
+                "Диск снят. {a} снова показывает то, что лежит под ним.",
+            ],
+            name,
+        ),
+        Note::Busy(name) => say(
+            [
+                "{a} is in use: you stand there yourself, or a program has a file open.",
+                "{a} зайнято: там стоїте ви самі або програма тримає відкритий файл.",
+                "{a} занято: там стоите вы сами или программа держит открытый файл.",
+            ],
+            name,
+        ),
+        Note::NoShelves(name) => say(
+            [
+                "{a} has no file system yet. `mkfs.ext4` makes one, and erases what was there.",
+                "На {a} ще немає файлової системи. `mkfs.ext4` її створить, а все, що там було, зітре.",
+                "На {a} ещё нет файловой системы. `mkfs.ext4` её создаст, а всё, что там было, сотрёт.",
+            ],
+            name,
+        ),
+        Note::Shelves(name) => say(
+            [
+                "{a} has an empty file system now. Next it has to hang somewhere.",
+                "На {a} тепер є порожня файлова система. Далі диск треба кудись повісити.",
+                "На {a} теперь есть пустая файловая система. Дальше диск надо куда-то повесить.",
+            ],
+            name,
+        ),
+        Note::Catalogue => say(
+            [
+                "Only the catalogue is new. The programs are as old as before.",
+                "Оновився лише каталог. Самі програми ті самі.",
+                "Обновился только каталог. Сами программы прежние.",
+            ],
+            "",
+        ),
+        Note::Installed(name) => say(
+            [
+                "{a} is installed: look at the new fish.",
+                "{a} встановлено: гляньте на нових риб.",
+                "{a} установлен: посмотрите на новых рыб.",
+            ],
+            name,
+        ),
+        Note::Removed(name) => say(
+            [
+                "{a} is removed. `remove` leaves the settings, `purge` takes them too.",
+                "{a} видалено. `remove` лишає налаштування, `purge` забирає і їх.",
+                "{a} удалён. `remove` оставляет настройки, `purge` забирает и их.",
+            ],
+            name,
+        ),
+        Note::Code(0) => say(
+            [
+                "The script ended with 0: all is well.",
+                "Скрипт закінчився з 0: усе добре.",
+                "Скрипт закончился с 0: всё хорошо.",
+            ],
+            "",
+        ),
+        Note::Code(code) => say(
+            [
+                "The script ended with {a}. Anything but 0 is a mistake.",
+                "Скрипт закінчився з {a}. Усе, що не 0, це помилка.",
+                "Скрипт закончился с {a}. Всё, что не 0, это ошибка.",
+            ],
+            &code.to_string(),
+        ),
+        Note::Rotated(name) => say(
+            [
+                "{a} went on the shelf with a number, and the old ones one place further.",
+                "{a} пішов на полицю з номером, а старі посунулися на одне місце.",
+                "{a} ушёл на полку с номером, а старые сдвинулись на одно место.",
+            ],
+            name,
+        ),
+        Note::Normal => say(
+            [
+                "Every key is a command now. `i` writes, `:wq` keeps and closes, `:q!` throws away.",
+                "Тепер кожна клавіша це команда. `i` писати, `:wq` зберегти й вийти, `:q!` вийти без змін.",
+                "Теперь каждая клавиша это команда. `i` писать, `:wq` сохранить и выйти, `:q!` выйти без изменений.",
+            ],
+            "",
+        ),
+        Note::Writing => match linux.editor.as_ref().is_some_and(|e| e.nano) {
+            true => say(
+                [
+                    "Type a line and press Enter. `^O` keeps it, `^X` closes.",
+                    "Наберіть рядок і натисніть Enter. `^O` зберігає, `^X` закриває.",
+                    "Наберите строку и нажмите Enter. `^O` сохраняет, `^X` закрывает.",
+                ],
+                "",
+            ),
+            false => say(
+                [
+                    "Now letters are letters: whatever you type goes into the file. `Esc` ends that.",
+                    "Тепер літери це літери: усе, що ви набираєте, іде у файл. `Esc` це закінчує.",
+                    "Теперь буквы это буквы: всё, что вы набираете, идёт в файл. `Esc` это заканчивает.",
+                ],
+                "",
+            ),
+        },
+        Note::Unsaved => say(
+            [
+                "There are changes that are not saved.",
+                "Є незбережені зміни.",
+                "Есть несохранённые изменения.",
+            ],
+            "",
+        ),
+        Note::Closed => say(
+            [
+                "You are out of the editor.",
+                "Ви вийшли з редактора.",
+                "Вы вышли из редактора.",
+            ],
+            "",
+        ),
+        Note::NoName(name) => say(
+            [
+                "Nobody knows {a}: neither `/etc/hosts` nor DNS.",
+                "Ніхто не знає {a}: ні `/etc/hosts`, ні DNS.",
+                "Никто не знает {a}: ни `/etc/hosts`, ни DNS.",
+            ],
+            name,
+        ),
+        Note::NoKey(name) => say(
+            [
+                "{a} does not know your key. Make one, and bring it there with `ssh-copy-id`.",
+                "{a} не знає вашого ключа. Створіть його й віднесіть туди через `ssh-copy-id`.",
+                "{a} не знает вашего ключа. Создайте его и отнесите туда через `ssh-copy-id`.",
+            ],
+            name,
+        ),
+        Note::OpenKey(name) => say(
+            [
+                "Others can read {a}, so ssh refuses to use it. `chmod 600` closes it.",
+                "{a} можуть прочитати інші, тому ssh його не бере. `chmod 600` закриє його.",
+                "{a} могут прочитать другие, поэтому ssh его не берёт. `chmod 600` закроет его.",
+            ],
+            name,
+        ),
+        Note::Keys(name) => say(
+            [
+                "Done: {a}. The secret key stays here, only the .pub goes out.",
+                "Готово: {a}. Таємний ключ лишається тут, назовні йде лише .pub.",
+                "Готово: {a}. Секретный ключ остаётся здесь, наружу идёт только .pub.",
+            ],
+            name,
+        ),
+        Note::Entered(name) if linux.host.is_empty() => say(
+            [
+                "You are back at your own computer.",
+                "Ви знову на своєму комп’ютері.",
+                "Вы снова на своём компьютере.",
+            ],
+            name,
+        ),
+        Note::Entered(name) => say(
+            [
+                "You are on {a} now. What you type happens there. `exit` leads back.",
+                "Тепер ви на {a}. Усе, що ви набираєте, діє там. `exit` поверне назад.",
+                "Теперь вы на {a}. Всё, что вы набираете, действует там. `exit` вернёт назад.",
+            ],
+            name,
+        ),
         Note::Person(name) => say(
             [
                 "Done for {a}. Groups count from the next login.",
@@ -1705,6 +2147,16 @@ pub fn about(line: &str, language: Language) -> &'static str {
             "asks it to end",
             "просить завершитися",
             "просит завершиться",
+        ],
+        "systemctl" if has("list-timers") => [
+            "which timers are wound up, and for when",
+            "які таймери заведені й на коли",
+            "какие таймеры заведены и на когда",
+        ],
+        "systemctl" if has(".timer") && has("enable") => [
+            "winds the timer up, now and after every start",
+            "заводить таймер, зараз і після кожного запуску",
+            "заводит таймер, сейчас и после каждого запуска",
         ],
         "systemctl" if has(" status") => [
             "how it is, with its last words",
@@ -1873,6 +2325,104 @@ pub fn about(line: &str, language: Language) -> &'static str {
             "додає користувача до групи",
             "добавляет пользователя в группу",
         ],
+        "i" => ["begins to write", "починає писати", "начинает писать"],
+        "Esc" => [
+            "letters are commands again",
+            "літери знову команди",
+            "буквы снова команды",
+        ],
+        "dd" => ["deletes the line", "видаляє рядок", "удаляет строку"],
+        "u" => [
+            "takes the last change back",
+            "скасовує останню зміну",
+            "отменяет последнее изменение",
+        ],
+        ":wq" => [
+            "keeps and closes",
+            "зберігає й закриває",
+            "сохраняет и закрывает",
+        ],
+        ":q!" => [
+            "closes and throws the changes away",
+            "закриває й відкидає зміни",
+            "закрывает и отбрасывает изменения",
+        ],
+        "^O" => ["keeps it", "зберігає", "сохраняет"],
+        "^X" => ["closes", "закриває", "закрывает"],
+        "^K" => ["cuts the line out", "вирізає рядок", "вырезает строку"],
+        "Y" => ["yes, keep it", "так, зберегти", "да, сохранить"],
+        "N" => ["no, throw it away", "ні, відкинути", "нет, отбросить"],
+        "lsblk" => [
+            "all disks and where they hang",
+            "усі диски й де вони висять",
+            "все диски и где они висят",
+        ],
+        "findmnt" => [
+            "which disk hangs here",
+            "який диск тут висить",
+            "какой диск здесь висит",
+        ],
+        "mount" => [
+            "hangs the disk into the folder",
+            "вішає диск у теку",
+            "вешает диск в папку",
+        ],
+        "umount" => [
+            "takes the disk off the folder",
+            "знімає диск із теки",
+            "снимает диск с папки",
+        ],
+        "mkfs.ext4" => [
+            "makes an empty file system, all data on it is gone",
+            "створює порожню файлову систему, усі дані на ньому зникнуть",
+            "создаёт пустую файловую систему, все данные на нём пропадут",
+        ],
+        "apt" if has("update") => [
+            "renews the catalogue, not the programs",
+            "оновлює каталог, а не програми",
+            "обновляет каталог, а не программы",
+        ],
+        "apt" if has("upgrade") && !has("upgradable") => [
+            "renews all programs",
+            "оновлює всі програми",
+            "обновляет все программы",
+        ],
+        "apt" if has("install") => ["installs it", "встановлює", "устанавливает"],
+        "apt" if has("remove") => [
+            "removes it, the settings stay",
+            "видаляє, налаштування лишаються",
+            "удаляет, настройки остаются",
+        ],
+        "apt" => [
+            "for what there is a newer version",
+            "для чого є новіша версія",
+            "для чего есть новая версия",
+        ],
+        "crontab" => ["your list of cron", "ваш список cron", "ваш список cron"],
+        "ping" => ["does it answer", "чи відповідає він", "отвечает ли он"],
+        "curl" => [
+            "asks its web server for the page",
+            "просить сторінку в його веб-сервера",
+            "просит страницу у его веб-сервера",
+        ],
+        "ssh" => [
+            "opens a shell over there",
+            "відкриває оболонку там",
+            "открывает оболочку там",
+        ],
+        "ssh-copy-id" => [
+            "brings your public key there",
+            "відносить туди ваш відкритий ключ",
+            "относит туда ваш открытый ключ",
+        ],
+        "scp" => [
+            "copies the file there",
+            "копіює файл туди",
+            "копирует файл туда",
+        ],
+        one if one.starts_with("./") || one.contains("/bin/") || one.ends_with(".sh") => {
+            ["runs the script", "запускає скрипт", "запускает скрипт"]
+        }
         _ => ["", "", ""],
     };
     pick(language, all)

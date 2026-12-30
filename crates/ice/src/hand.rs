@@ -27,6 +27,10 @@ impl Linux {
         }
         all.extend(self.processes.iter().map(|p| Spot::Process(p.pid)));
         all.extend(self.services().into_iter().map(Spot::Unit));
+        all.extend(self.hosts.keys().cloned().map(Spot::Host));
+        if self.outer.is_some() {
+            all.push(Spot::Host(String::new()));
+        }
         if self.disk.is_some() {
             all.push(Spot::Disk);
         }
@@ -72,6 +76,10 @@ impl Linux {
     #[must_use]
     pub fn offers(&self, what: &Spot, goal: &Self) -> Vec<String> {
         let mut all = Vec::new();
+        // Everything that is pressed would go into the editor.
+        if self.editor.is_some() {
+            return all;
+        }
         match what {
             Spot::Me => {
                 all.extend(["pwd".into(), "ls -la".into(), "id".into()]);
@@ -81,7 +89,7 @@ impl Linux {
                 if self.at != self.home() {
                     all.push("cd ~".into());
                 }
-                if self.me != "anna" {
+                if self.me != self.login || self.outer.is_some() {
                     all.push("exit".into());
                 } else if goal.me == "root" {
                     all.push("sudo su -".into());
@@ -119,6 +127,26 @@ impl Linux {
                 let on = self.units.get(name).is_some_and(|u| u.enabled);
                 let verb = if on { "disable" } else { "enable" };
                 all.push(format!("{sudo}systemctl {verb} {name}"));
+                if self.strikes(name).is_some() {
+                    let on = self.timers.get(name).is_some_and(|t| t.enabled);
+                    let verb = if on { "disable" } else { "enable" };
+                    all.push(format!("{sudo}systemctl {verb} --now {name}.timer"));
+                }
+            }
+            // The one without an address is the computer I came from.
+            Spot::Host(address) if address.is_empty() => all.push("exit".into()),
+            Spot::Host(address) => {
+                let name = self.names_of(address).into_iter().next();
+                let name = name.unwrap_or_else(|| address.clone());
+                all.push(format!("ping -c 1 {name}"));
+                let host = self.hosts.get(address);
+                if host.is_some_and(|h| !h.page.is_empty()) {
+                    all.push(format!("curl http://{name}"));
+                }
+                if host.is_some_and(|h| h.inner.is_some()) {
+                    all.push(format!("ssh-copy-id {}@{name}", self.me));
+                    all.push(format!("ssh {}@{name}", self.me));
+                }
             }
             Spot::Disk => {
                 all.extend(["df -h".into(), "sudo du -sh /*".into()]);
@@ -172,6 +200,7 @@ impl Linux {
                     }
                     None => continue,
                 },
+                Kind::Disk { .. } => continue,
             });
         }
         if self.rights {
@@ -179,6 +208,16 @@ impl Linux {
         }
         if self.disk.is_some() {
             all.push(format!("{}du -sh {}", self.root(), quoted(&word)));
+        }
+        let wanted = goal.mounts.get(path);
+        if let Some(mount) = wanted.filter(|_| !self.mounts.contains_key(path)) {
+            let disk = &mount.disk;
+            all.push(format!("{}mount {disk} {}", self.root(), quoted(&word)));
+        }
+        if self.mounts.contains_key(path) {
+            all.push(format!("findmnt {path}"));
+            all.push(format!("{}umount {}", self.root(), quoted(&word)));
+            return;
         }
         let home = path == "/" || path == self.home() || crate::model::within(&self.at, path);
         if !home {
@@ -199,6 +238,28 @@ impl Linux {
             self.root()
         };
         match &node.kind {
+            Kind::Disk { ready, .. } => {
+                all.push("lsblk".into());
+                all.push("lsblk -f".into());
+                match self.hangs(path) {
+                    Some(at) => all.push(format!("{}umount {at}", self.root())),
+                    None if !ready => all.push(format!("{}mkfs.ext4 {name}", self.root())),
+                    None => {}
+                }
+                return;
+            }
+            Kind::File(text) if text.starts_with("#!") => {
+                all.push(format!("{sudo}cat {name}"));
+                if node.mode & 0o111 == 0 {
+                    all.push(format!("{}chmod +x {name}", self.as_owner(path)));
+                }
+                let whole = if name.starts_with('/') {
+                    name.clone()
+                } else {
+                    format!("./{name}")
+                };
+                all.push(whole);
+            }
             Kind::Pack(_) => {
                 all.push(format!("{sudo}tar -tf {name}"));
                 all.push(format!("{sudo}tar -xzf {name}"));
@@ -263,6 +324,15 @@ impl Linux {
     /// The commands that need no thing to point at.
     #[must_use]
     pub fn at_hand(&self, goal: &Self) -> Vec<String> {
+        if let Some(e) = &self.editor {
+            let keys: &[&str] = match (e.nano, e.writes) {
+                _ if e.asks => &["Y", "N"],
+                (true, _) => &["^O", "^X", "^K"],
+                (_, true) => &["Esc"],
+                _ => &["i", "dd", "u", ":wq", ":q!"],
+            };
+            return keys.iter().map(|k| (*k).to_owned()).collect();
+        }
         let mut all: Vec<String> = vec!["ls -l".into(), "pwd".into()];
         let sudo = self.root();
         for group in goal.groups.iter().filter(|g| !self.groups.contains(*g)) {
@@ -286,8 +356,33 @@ impl Linux {
         if self.processes.iter().any(|p| p.port.is_some()) {
             all.push(format!("{sudo}ss -ltnp"));
         }
-        if self.disk.is_some() {
+        if self.disk.is_some() || !self.mounts.is_empty() {
             all.push("df -h".into());
+        }
+        if !self.packages.is_empty() {
+            all.push(format!("{sudo}apt update"));
+            all.push("apt list --upgradable".into());
+        }
+        for (name, one) in &self.packages {
+            let then = goal.packages.get(name).and_then(|p| p.installed.as_ref());
+            match (&one.installed, then) {
+                (None, Some(_)) => all.push(format!("{sudo}apt install {name}")),
+                (Some(_), None) => all.push(format!("{sudo}apt remove {name}")),
+                (now, then) if now.as_ref() != then => all.push(format!("{sudo}apt upgrade")),
+                _ => {}
+            }
+        }
+        if self
+            .nodes
+            .contains_key(&format!("/var/spool/cron/crontabs/{}", self.me))
+        {
+            all.push("crontab -l".into());
+        }
+        if !self.timers.is_empty() {
+            all.push("systemctl list-timers".into());
+        }
+        if self.outer.is_some() {
+            all.push("exit".into());
         }
         all
     }
@@ -295,7 +390,33 @@ impl Linux {
     /// The command for letting one thing go on another.
     #[must_use]
     pub fn carried(&self, what: &Spot, onto: &Spot) -> Option<String> {
+        if self.editor.is_some() {
+            return None;
+        }
+        let there = |address: &String| {
+            let host = self.hosts.get(address)?;
+            host.inner.as_ref()?;
+            let name = self.names_of(address).into_iter().next();
+            Some(name.unwrap_or_else(|| address.clone()))
+        };
         match (what, onto) {
+            (Spot::Me, Spot::Host(to)) if to.is_empty() => Some("exit".into()),
+            (Spot::Me, Spot::Host(to)) => Some(format!("ssh {}@{}", self.me, there(to)?)),
+            (Spot::File(path), Spot::Host(to)) => {
+                let (name, to) = (quoted(&self.word(path)), there(to)?);
+                Some(format!("scp {name} {}@{to}:", self.me))
+            }
+            // A disk carried to a folder is mounted there.
+            (Spot::File(disk), Spot::Folder(to))
+                if matches!(
+                    self.nodes.get(disk).map(|n| &n.kind),
+                    Some(Kind::Disk { .. })
+                ) =>
+            {
+                let free = !self.mounts.contains_key(to) && !disk.starts_with(to.as_str());
+                let (root, to) = (self.root(), quoted(&self.word(to)));
+                free.then(|| format!("{root}mount {disk} {to}"))
+            }
             (Spot::Me, Spot::Folder(to)) if *to != self.at => {
                 Some(format!("cd {}", quoted(&self.word(to))))
             }

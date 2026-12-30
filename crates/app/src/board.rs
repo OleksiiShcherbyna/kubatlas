@@ -1608,14 +1608,30 @@ impl Chart<'_> {
         here.max_by_key(|t| t.layer())
     }
 
+    /// What lies on a floe goes where the floe goes.
+    fn riders(&self, held: &Thing) -> Vec<&Thing> {
+        if !matches!(held.shape, Shape::Ice(ice::Shape::Floe { .. })) {
+            return Vec::new();
+        }
+        let place = held.area();
+        let all = self.scene.things.iter();
+        all.filter(|t| t.layer() > held.layer() && place.contains(t.at))
+            .collect()
+    }
+
     /// The command for letting something go here, and the thing it falls on.
     fn falls(&self, what: &Thing, at: Point) -> Option<(String, Option<&Thing>)> {
         let repo = self.live?;
-        let under = self.find(at, 10.0).filter(|t| t.key != what.key);
-        if let Some(under) = under
-            && let Some(line) = repo.carried(&what.who, &under.who)
-        {
-            return Some((line, Some(under)));
+        let things = self.scene.things.iter();
+        let mut here: Vec<&Thing> = things
+            .filter(|t| t.key != what.key && t.area().expand(10.0).contains(at))
+            .collect();
+        // What lies on top comes first. Where that takes nothing, what is under it may.
+        here.sort_by_key(|t| std::cmp::Reverse(t.layer()));
+        for under in here {
+            if let Some(line) = repo.carried(&what.who, &under.who) {
+                return Some((line, Some(under)));
+            }
         }
         // Not everything has to be hit: the server and the three places are large.
         let rooms = &self.scene.rooms;
@@ -1875,7 +1891,11 @@ impl canvas::Program<Message> for Chart<'_> {
             all.push(frame.into_geometry());
         };
         let held = state.held.as_ref().filter(|h| h.carried);
+        let riders = held.map_or_else(Vec::new, |h| self.riders(&h.thing));
         for key in &state.apart {
+            if riders.iter().any(|t| t.key == *key) {
+                continue;
+            }
             let Some(one) = state.moving.get(key) else {
                 continue;
             };
@@ -1927,6 +1947,15 @@ impl canvas::Program<Message> for Chart<'_> {
                 ghost.lift = Glide::at(1.0);
                 self.draw_thing(frame, &ghost, state.left);
             });
+            for rider in &riders {
+                let mut ghost = (*rider).clone();
+                ghost.at = at + (rider.at - held.thing.at);
+                let ghost = Moving::new(&ghost, None, 1.0);
+                sheet(&|frame| {
+                    lie.on(frame);
+                    self.draw_thing(frame, &ghost, state.left);
+                });
+            }
             if let Some((line, _)) = &falls {
                 sheet(&|frame| self.plate(frame, lie, at, &format!("$ {line}"), true));
             }
