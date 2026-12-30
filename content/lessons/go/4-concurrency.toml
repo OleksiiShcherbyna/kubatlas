@@ -335,6 +335,79 @@ prints = '''
 I walk
 '''
 
+[[lesson.part]]
+en = """
+What happens at the borders? These few rules are asked in nearly every interview, and at work they explain many a program that hangs.
+
+- Taking from a **closed** channel: works at once and gives the zero value. `v, ok := <-c` tells the difference: `ok` is `false`.
+- Putting into a **closed** one: panic. That is why only the sender closes.
+- Closing **twice**: panic.
+- A channel that is `nil`: both wait **for ever**.
+
+The last one sounds useless, but it is a trick. In a `select` a `nil` channel is never ready, so it is switched off. Here two sources are read. Whichever is empty is set to `nil`, and the loop listens only to the other one."""
+uk = """
+Що стається на межах? Про ці кілька правил питають майже на кожній співбесіді, а на роботі вони пояснюють не одну програму, що зависла.
+
+- Брати із **закритого** каналу: виходить одразу й дає нульове значення. Різницю показує `v, ok := <-c`: `ok` дорівнює `false`.
+- Класти в **закритий**: паніка. Тому закриває лише той, хто надсилає.
+- Закрити **двічі**: паніка.
+- Канал, який є `nil`: обоє чекають **вічно**.
+
+Останнє здається марним, але це прийом. У `select` канал `nil` ніколи не готовий, отже він вимкнений. Тут читають із двох джерел. Котре спорожніло, те стає `nil`, і цикл слухає лише друге."""
+ru = """
+Что происходит на границах? Про эти несколько правил спрашивают почти на каждом собеседовании, а на работе они объясняют не одну зависшую программу.
+
+- Брать из **закрытого** канала: получается сразу и даёт нулевое значение. Разницу показывает `v, ok := <-c`: `ok` равно `false`.
+- Класть в **закрытый**: паника. Поэтому закрывает только тот, кто отправляет.
+- Закрыть **дважды**: паника.
+- Канал, который `nil`: оба ждут **вечно**.
+
+Последнее кажется бесполезным, но это приём. В `select` канал `nil` никогда не готов, значит, он выключен. Здесь читают из двух источников. Который опустел, тот становится `nil`, и цикл слушает только второй."""
+code = '''
+package main
+
+import "fmt"
+
+func source(values ...int) <-chan int {
+	out := make(chan int)
+	go func() {
+		defer close(out)
+		for _, v := range values {
+			out <- v
+		}
+	}()
+	return out
+}
+
+func main() {
+	a, b := source(1, 2, 3), source(10, 20)
+	sum := 0
+	for a != nil || b != nil {
+		select {
+		case v, ok := <-a:
+			if !ok {
+				a = nil
+			}
+			sum += v
+		case v, ok := <-b:
+			if !ok {
+				b = nil
+			}
+			sum += v
+		}
+	}
+	fmt.Println(sum)
+
+	closed := source()
+	v, ok := <-closed
+	fmt.Println(v, ok)
+}
+'''
+prints = '''
+36
+0 false
+'''
+
 [[lesson.try]]
 en = """
 One goroutine sends the numbers 1 to 5 and closes the channel. `main` adds them up."""
@@ -521,6 +594,75 @@ func main() {
 prints = '''
 the menu is written
 50 soup
+'''
+
+[[lesson.part]]
+en = """
+In a library many may read at the same time. Only when somebody puts books on the shelf must the others step aside. For that there is `sync.RWMutex`, a lock with two keys:
+
+- `RLock` / `RUnlock`: to read. Many may have it at the same time.
+- `Lock` / `Unlock`: to write. Then nobody else is in.
+
+It pays when there is much reading, little writing, and the reading takes a while. For a short look a plain `Mutex` is just as fast and simpler. When in doubt, take the plain one and measure.
+
+Three rules against programs that hang: hold a lock only briefly, never call something slow under it, and if you need two locks, take them **everywhere in the same order**."""
+uk = """
+У бібліотеці багато хто може читати одночасно. Лише коли хтось розставляє книжки, решта має відійти. Для цього є `sync.RWMutex`, замок із двома ключами:
+
+- `RLock` / `RUnlock`: щоб читати. Його можуть мати багато хто одночасно.
+- `Lock` / `Unlock`: щоб писати. Тоді всередині більше нікого.
+
+Це окупається, коли читають багато, пишуть мало, і читання триває довгенько. Для короткого погляду звичайний `Mutex` такий самий швидкий і простіший. Якщо вагаєтеся, беріть звичайний і міряйте.
+
+Три правила проти програм, що зависають: тримайте замок недовго, ніколи не викликайте під ним чогось повільного, а якщо потрібні два замки, беріть їх **усюди в тому самому порядку**."""
+ru = """
+В библиотеке многие могут читать одновременно. Только когда кто-то расставляет книги, остальные должны отойти. Для этого есть `sync.RWMutex`, замок с двумя ключами:
+
+- `RLock` / `RUnlock`: чтобы читать. Его могут иметь многие одновременно.
+- `Lock` / `Unlock`: чтобы писать. Тогда внутри больше никого.
+
+Это окупается, когда читают много, пишут мало, и чтение длится долго. Для короткого взгляда обычный `Mutex` такой же быстрый и проще. Если сомневаетесь, берите обычный и измеряйте.
+
+Три правила против программ, которые виснут: держите замок недолго, никогда не вызывайте под ним что-то медленное, а если нужны два замка, берите их **везде в одном и том же порядке**."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+func main() {
+	var shelf sync.RWMutex
+	var all sync.WaitGroup
+
+	start := time.Now()
+	for range 10 {
+		all.Go(func() {
+			shelf.RLock()
+			defer shelf.RUnlock()
+			time.Sleep(100 * time.Millisecond)
+		})
+	}
+	all.Wait()
+	fmt.Println("ten readers together:", time.Since(start) < 500*time.Millisecond)
+
+	start = time.Now()
+	for range 10 {
+		all.Go(func() {
+			shelf.Lock()
+			defer shelf.Unlock()
+			time.Sleep(100 * time.Millisecond)
+		})
+	}
+	all.Wait()
+	fmt.Println("ten writers in turn:", time.Since(start) >= time.Second)
+}
+'''
+prints = '''
+ten readers together: true
+ten writers in turn: true
 '''
 
 [[lesson.try]]
@@ -1026,6 +1168,282 @@ func main() {
 '''
 prints = '''
 10
+'''
+
+[[lesson]]
+id = "go-cache"
+domain = "concurrency"
+for = ["go/concurrency/locks", "go/concurrency/goroutines"]
+en = "A memory, and one question for all"
+uk = "Пам’ять і одне запитання за всіх"
+ru = "Память и один вопрос за всех"
+docs = [
+    { label = "Package singleflight", url = "https://pkg.go.dev/golang.org/x/sync/singleflight" },
+    { label = "sync.Mutex", url = "https://pkg.go.dev/sync#Mutex" },
+]
+
+[[lesson.part]]
+en = """
+Somebody asks the database for the weather. A second later somebody asks the same. Why go there twice? Keep the answer for a while. That is a **cache**.
+
+An answer grows old, so each one gets a date until which it is good. After that it is fetched anew.
+
+The clock comes in from outside as a function `now`. So the example can turn it forward by itself, and nobody has to wait a minute."""
+uk = """
+Хтось питає в бази погоду. За секунду хтось питає те саме. Навіщо йти туди двічі? Залиште відповідь на якийсь час. Це **кеш**.
+
+Відповідь старіє, тож кожна має час, до якого вона придатна. Після нього її беруть заново.
+
+Годинник приходить ззовні як функція `now`. Тому приклад може сам перевести його вперед, і ніхто не чекає хвилину."""
+ru = """
+Кто-то спрашивает у базы погоду. Через секунду кто-то спрашивает то же. Зачем идти туда дважды? Оставьте ответ на какое-то время. Это **кэш**.
+
+Ответ стареет, поэтому у каждого есть время, до которого он годен. После него ответ берут заново.
+
+Часы приходят снаружи как функция `now`. Поэтому пример может сам перевести их вперёд, и никто не ждёт минуту."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+type entry struct {
+	text string
+	good time.Time
+}
+
+type Cache struct {
+	mu    sync.Mutex
+	known map[string]entry
+	now   func() time.Time
+	fetch func(string) string
+}
+
+func (c *Cache) Get(key string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.known[key]; ok && c.now().Before(e.good) {
+		return e.text
+	}
+	text := c.fetch(key)
+	c.known[key] = entry{text, c.now().Add(time.Minute)}
+	return text
+}
+
+func main() {
+	clock := time.Now()
+	c := Cache{
+		known: map[string]entry{},
+		now:   func() time.Time { return clock },
+		fetch: func(city string) string {
+			fmt.Println("asking for", city)
+			return "sunny"
+		},
+	}
+	fmt.Println(c.Get("Odesa"))
+	fmt.Println(c.Get("Odesa"))
+	clock = clock.Add(2 * time.Minute)
+	fmt.Println(c.Get("Odesa"))
+}
+'''
+prints = '''
+asking for Odesa
+sunny
+sunny
+asking for Odesa
+sunny
+'''
+
+[[lesson.part]]
+en = """
+That cache has a weak spot: it holds the lock **while** it fetches. If Odesa takes a second, Lviv waits too.
+
+Without the lock it gets worse. The answer has just grown old, and in the same moment a hundred guests come. None finds anything, and all hundred run to the database. Many a site has fallen over from that.
+
+The way out: the first one goes, the others wait for **his** answer. For that a note stays in the map: "somebody is on the way", with a channel. When the answer is there, `close(done)` wakes all who wait.
+
+The lock is only held for the short look into the map, never during the long way."""
+uk = """
+У цього кешу є слабке місце: він тримає замок, **поки** бере відповідь. Якщо Одеса займе секунду, чекатиме й Львів.
+
+Без замка ще гірше. Відповідь щойно застаріла, і тієї ж миті приходить сотня гостей. Ніхто нічого не знаходить, і всі сто біжать до бази. Не один сайт від цього впав.
+
+Вихід: перший іде, решта чекає на **його** відповідь. Для цього у відображенні лишається записка: «хтось уже в дорозі», з каналом. Коли відповідь є, `close(done)` будить усіх, хто чекає.
+
+Замок тримають лише на короткий погляд у відображення, ніколи на довгу дорогу."""
+ru = """
+У этого кэша есть слабое место: он держит замок, **пока** берёт ответ. Если Одесса займёт секунду, будет ждать и Львов.
+
+Без замка ещё хуже. Ответ только что устарел, и в тот же миг приходит сотня гостей. Никто ничего не находит, и все сто бегут к базе. Не один сайт от этого упал.
+
+Выход: первый идёт, остальные ждут **его** ответа. Для этого в отображении остаётся записка: «кто-то уже в пути», с каналом. Когда ответ есть, `close(done)` будит всех, кто ждёт.
+
+Замок держат только на короткий взгляд в отображение, никогда на долгую дорогу."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type trip struct {
+	done chan struct{}
+	text string
+}
+
+type Once struct {
+	mu    sync.Mutex
+	trips map[string]*trip
+}
+
+func (o *Once) Do(key string, fetch func() string) string {
+	o.mu.Lock()
+	if t, ok := o.trips[key]; ok {
+		o.mu.Unlock()
+		<-t.done
+		return t.text
+	}
+	t := &trip{done: make(chan struct{})}
+	o.trips[key] = t
+	o.mu.Unlock()
+
+	t.text = fetch()
+	close(t.done)
+
+	o.mu.Lock()
+	delete(o.trips, key)
+	o.mu.Unlock()
+	return t.text
+}
+
+func main() {
+	o := Once{trips: map[string]*trip{}}
+	var asked, sunny atomic.Int32
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Go(func() {
+			text := o.Do("Odesa", func() string {
+				asked.Add(1)
+				time.Sleep(200 * time.Millisecond)
+				return "sunny"
+			})
+			if text == "sunny" {
+				sunny.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	fmt.Println("guests with an answer:", sunny.Load())
+	fmt.Println("trips to the database:", asked.Load())
+}
+'''
+prints = '''
+guests with an answer: 100
+trips to the database: 1
+'''
+
+[[lesson.part]]
+en = """
+At work you need not write this yourself: the Go team has it ready as `singleflight` in the module `golang.org/x/sync`. It also takes care of errors and panics, which our short version does not. But now you know what happens inside.
+
+Before you build in a cache, ask three questions:
+
+- **How old may it be?** The weather one minute, the balance of an account not at all.
+- **How big may it grow?** A map that only grows eats all the memory one day.
+- **Do I need it at all?** Measure first. A cache is a second truth that can be wrong."""
+uk = """
+На роботі це не треба писати самому: команда Go має готове, `singleflight` у модулі `golang.org/x/sync`. Воно дбає й про помилки та паніки, чого наша коротка версія не робить. Зате тепер ви знаєте, що відбувається всередині.
+
+Перш ніж вбудувати кеш, поставте три запитання:
+
+- **Наскільки старим він може бути?** Погода - хвилину, залишок на рахунку - ніскільки.
+- **Наскільки великим може вирости?** Відображення, яке лише росте, одного дня з’їсть усю пам’ять.
+- **Чи потрібен він узагалі?** Спершу виміряйте. Кеш - це друга правда, яка може бути хибною."""
+ru = """
+На работе это не нужно писать самому: у команды Go есть готовое, `singleflight` в модуле `golang.org/x/sync`. Оно заботится и об ошибках и паниках, чего наша короткая версия не делает. Зато теперь вы знаете, что происходит внутри.
+
+Прежде чем встроить кэш, задайте три вопроса:
+
+- **Насколько старым он может быть?** Погода - минуту, остаток на счёте - нисколько.
+- **Насколько большим может вырасти?** Отображение, которое только растёт, однажды съест всю память.
+- **Нужен ли он вообще?** Сначала измерьте. Кэш - это вторая правда, которая может быть неверной."""
+
+[[lesson.try]]
+en = """
+Build a cache that keeps at most two entries. When a third comes, the oldest goes. A slice remembers the order."""
+uk = """
+Зробіть кеш, який тримає щонайбільше два записи. Коли приходить третій, найстаріший іде. Порядок пам’ятає зріз."""
+ru = """
+Сделайте кэш, который держит не больше двух записей. Когда приходит третья, самая старая уходит. Порядок помнит срез."""
+code = '''
+package main
+
+import "fmt"
+
+type Small struct {
+	texts map[string]string
+	order []string
+}
+
+func (s *Small) Put(key, text string) {
+	if _, known := s.texts[key]; !known {
+		s.order = append(s.order, key)
+	}
+	s.texts[key] = text
+	if len(s.order) > 2 {
+		delete(s.texts, s.order[0])
+		s.order = s.order[1:]
+	}
+}
+
+func main() {
+	s := Small{texts: map[string]string{}}
+	s.Put("a", "1")
+	s.Put("b", "2")
+	s.Put("c", "3")
+	fmt.Println(s.texts)
+}
+'''
+prints = '''
+map[b:2 c:3]
+'''
+
+[[lesson.try]]
+en = """
+A value that never changes needs no cache, only `sync.OnceValue`. Load a setting with it and ask three times."""
+uk = """
+Значенню, яке не змінюється, кеш не потрібен, вистачить `sync.OnceValue`. Завантажте ним налаштування й запитайте тричі."""
+ru = """
+Значению, которое не меняется, кэш не нужен, хватит `sync.OnceValue`. Загрузите им настройку и спросите трижды."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	colour := sync.OnceValue(func() string {
+		fmt.Println("reading the settings")
+		return "green"
+	})
+	for range 3 {
+		fmt.Println(colour())
+	}
+}
+'''
+prints = '''
+reading the settings
+green
+green
+green
 '''
 
 [[lesson]]

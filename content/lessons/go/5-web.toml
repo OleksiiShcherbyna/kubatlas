@@ -115,6 +115,77 @@ prints = '''
 {"done":2}
 '''
 
+[[lesson.part]]
+en = """
+Sometimes the usual way does not fit. The other side writes a duration as `"1h30m"`, but for Go a `time.Duration` is a number of nanoseconds, and that is what would stand in the JSON.
+
+Then the type itself says how it wants to be written: a method `MarshalText` for the way out, `UnmarshalText` for the way in. `encoding/json` asks every value whether it has them. It is again just an interface.
+
+Note the star: `UnmarshalText` fills the value, so it needs `*Span`.
+
+One more trap: `Unmarshal` quietly ignores fields it does not know. If somebody writes `prise` instead of `price`, you do not notice. For settings turn on `DisallowUnknownFields` at the decoder."""
+uk = """
+Іноді звичний шлях не пасує. Інша сторона пише тривалість як `"1h30m"`, а для Go `time.Duration` - це число наносекунд, і саме воно стояло б у JSON.
+
+Тоді тип сам каже, як його писати: метод `MarshalText` для дороги назовні, `UnmarshalText` для дороги всередину. `encoding/json` питає кожне значення, чи є вони в нього. Це знову просто інтерфейс.
+
+Зверніть увагу на зірочку: `UnmarshalText` заповнює значення, тож йому потрібен `*Span`.
+
+Ще одна пастка: `Unmarshal` мовчки оминає поля, яких не знає. Якщо хтось напише `prise` замість `price`, ви не помітите. Для налаштувань увімкніть у декодера `DisallowUnknownFields`."""
+ru = """
+Иногда обычный путь не подходит. Другая сторона пишет длительность как `"1h30m"`, а для Go `time.Duration` - это число наносекунд, и именно оно стояло бы в JSON.
+
+Тогда тип сам говорит, как его писать: метод `MarshalText` для дороги наружу, `UnmarshalText` для дороги внутрь. `encoding/json` спрашивает каждое значение, есть ли они у него. Это снова просто интерфейс.
+
+Обратите внимание на звёздочку: `UnmarshalText` заполняет значение, поэтому ему нужен `*Span`.
+
+Ещё одна ловушка: `Unmarshal` молча пропускает поля, которых не знает. Если кто-то напишет `prise` вместо `price`, вы не заметите. Для настроек включите у декодера `DisallowUnknownFields`."""
+code = '''
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+type Span time.Duration
+
+func (s Span) MarshalText() ([]byte, error) {
+	return []byte(time.Duration(s).String()), nil
+}
+
+func (s *Span) UnmarshalText(text []byte) error {
+	d, err := time.ParseDuration(string(text))
+	*s = Span(d)
+	return err
+}
+
+type Film struct {
+	Title string `json:"title"`
+	Long  Span   `json:"long"`
+}
+
+func main() {
+	var film Film
+	err := json.Unmarshal([]byte(`{"title":"Dune","long":"2h35m"}`), &film)
+	fmt.Println(time.Duration(film.Long).Minutes(), err)
+
+	text, _ := json.Marshal(film)
+	fmt.Println(string(text))
+
+	strict := json.NewDecoder(strings.NewReader(`{"titel":"Dune"}`))
+	strict.DisallowUnknownFields()
+	fmt.Println(strict.Decode(&film))
+}
+'''
+prints = '''
+155 <nil>
+{"title":"Dune","long":"2h35m0s"}
+json: unknown field "titel"
+'''
+
 [[lesson.try]]
 en = """
 Read the list `[{"name":"tea","price":20},{"name":"cake","price":45}]` and print the dearest thing."""
@@ -465,6 +536,241 @@ go run .
 prints = '''
 photos/2026/sea.jpg
 photos/me.jpg
+'''
+
+[[lesson]]
+id = "go-file-systems"
+domain = "web"
+for = ["go/web/files"]
+en = "Files that are no files"
+uk = "Файли, які не файли"
+ru = "Файлы, которые не файлы"
+docs = [
+    { label = "Package io/fs", url = "https://pkg.go.dev/io/fs" },
+    { label = "Package testing/fstest", url = "https://pkg.go.dev/testing/fstest" },
+    { label = "Traversal-resistant file APIs", url = "https://go.dev/blog/osroot" },
+]
+
+[[lesson.part]]
+en = """
+A function reads all notes of a folder. If it asks for a **path**, it is tied to the disk, and every test has to create real files first.
+
+Ask for `fs.FS` instead. That is an interface with a single method, `Open`. Everything that can hand out files by name fits:
+
+- `os.DirFS("notes")`: a folder on the disk,
+- `embed.FS`: files packed into the program,
+- a zip archive, or a toy one for tests.
+
+The function does not notice where the files come from. `fs.ReadDir`, `fs.ReadFile` and `fs.Glob` work with all of them."""
+uk = """
+Функція читає всі нотатки з теки. Якщо вона просить **шлях**, то прив’язана до диска, і кожен тест мусить спершу створити справжні файли.
+
+Просіть натомість `fs.FS`. Це інтерфейс з єдиним методом, `Open`. Пасує все, що вміє видавати файли за іменем:
+
+- `os.DirFS("notes")`: тека на диску,
+- `embed.FS`: файли, запаковані в програму,
+- архів zip або іграшка для тестів.
+
+Функція не помічає, звідки файли. `fs.ReadDir`, `fs.ReadFile` і `fs.Glob` працюють з усіма."""
+ru = """
+Функция читает все заметки из папки. Если она просит **путь**, то привязана к диску, и каждый тест должен сначала создать настоящие файлы.
+
+Просите вместо этого `fs.FS`. Это интерфейс с единственным методом, `Open`. Подходит всё, что умеет выдавать файлы по имени:
+
+- `os.DirFS("notes")`: папка на диске,
+- `embed.FS`: файлы, упакованные в программу,
+- архив zip или игрушка для тестов.
+
+Функция не замечает, откуда файлы. `fs.ReadDir`, `fs.ReadFile` и `fs.Glob` работают со всеми."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+)
+
+func titles(notes fs.FS) ([]string, error) {
+	names, err := fs.Glob(notes, "*.txt")
+	if err != nil {
+		return nil, err
+	}
+	var all []string
+	for _, name := range names {
+		text, err := fs.ReadFile(notes, name)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, name+": "+string(text))
+	}
+	return all, nil
+}
+
+func main() {
+	os.MkdirAll("notes", 0o755)
+	os.WriteFile("notes/milk.txt", []byte("buy two"), 0o644)
+	os.WriteFile("notes/cat.png", nil, 0o644)
+
+	fmt.Println(titles(os.DirFS("notes")))
+}
+'''
+prints = '''
+[milk.txt: buy two] <nil>
+'''
+
+[[lesson.part]]
+en = """
+The toy for tests is `fstest.MapFS`: a map from the name to the content. No disk, no folder, nothing to clean up.
+
+Try the same with a function that wants a path, and you will see what the interface has saved you."""
+uk = """
+Іграшка для тестів - це `fstest.MapFS`: відображення від імені до вмісту. Ні диска, ні теки, і прибирати нічого.
+
+Спробуйте те саме з функцією, яка хоче шлях, і побачите, від чого вас позбавив інтерфейс."""
+ru = """
+Игрушка для тестов - это `fstest.MapFS`: отображение от имени к содержимому. Ни диска, ни папки, и убирать нечего.
+
+Попробуйте то же с функцией, которая хочет путь, и увидите, от чего вас избавил интерфейс."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"testing/fstest"
+)
+
+func count(notes fs.FS) int {
+	names, _ := fs.Glob(notes, "*.txt")
+	return len(names)
+}
+
+func main() {
+	toy := fstest.MapFS{
+		"milk.txt":  {Data: []byte("buy two")},
+		"bread.txt": {Data: []byte("dark")},
+		"cat.png":   {},
+	}
+	fmt.Println(count(toy))
+	fmt.Println(count(fstest.MapFS{}))
+}
+'''
+prints = '''
+2
+0
+'''
+
+[[lesson.part]]
+en = """
+One thing about the disk that costs dearly. Your server hands out files from the folder `public`, and the name comes from the guest. What if the guest asks for `../secret.txt`? `..` means one folder up. With plain joining of paths you would hand out the secret.
+
+`os.OpenRoot("public")` locks the door. Whatever is opened through it stays inside that folder, even if a link points outside.
+
+Rule: a name that comes from a stranger is never put into `os.Open`, only into a `Root`."""
+uk = """
+Одна річ про диск, яка дорого коштує. Ваш сервер видає файли з теки `public`, а ім’я приходить від гостя. А що, як гість попросить `../secret.txt`? `..` означає на теку вище. Просто склеївши шляхи, ви віддали б таємницю.
+
+`os.OpenRoot("public")` замикає двері. Що б через нього не відкривали, усе лишається в цій теці, навіть якщо посилання веде назовні.
+
+Правило: ім’я від незнайомця ніколи не йде в `os.Open`, лише в `Root`."""
+ru = """
+Одна вещь о диске, которая дорого стоит. Ваш сервер выдаёт файлы из папки `public`, а имя приходит от гостя. А что, если гость попросит `../secret.txt`? `..` означает на папку выше. Просто склеив пути, вы отдали бы тайну.
+
+`os.OpenRoot("public")` запирает дверь. Что бы через него ни открывали, всё остаётся в этой папке, даже если ссылка ведёт наружу.
+
+Правило: имя от незнакомца никогда не идёт в `os.Open`, только в `Root`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	os.MkdirAll("public", 0o755)
+	os.WriteFile("secret.txt", []byte("the key"), 0o600)
+	asked := "../secret.txt"
+
+	text, _ := os.ReadFile(filepath.Join("public", asked))
+	fmt.Printf("careless: %s\n", text)
+
+	root, err := os.OpenRoot("public")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer root.Close()
+	_, err = root.Open(asked)
+	fmt.Println("careful:", err)
+}
+'''
+prints = '''
+careless: the key
+careful: openat ../secret.txt: path escapes from parent
+'''
+
+[[lesson.try]]
+en = """
+Ask a `fstest.MapFS` for a file it does not have, and recognise the error with `errors.Is`."""
+uk = """
+Попросіть у `fstest.MapFS` файл, якого в ньому немає, і впізнайте помилку через `errors.Is`."""
+ru = """
+Попросите у `fstest.MapFS` файл, которого в нём нет, и узнайте ошибку через `errors.Is`."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"testing/fstest"
+)
+
+func main() {
+	_, err := fs.ReadFile(fstest.MapFS{}, "tea.txt")
+	fmt.Println(errors.Is(err, fs.ErrNotExist))
+}
+'''
+prints = '''
+true
+'''
+
+[[lesson.try]]
+en = """
+Walk through all folders with `fs.WalkDir` and print the names of the files, not of the folders."""
+uk = """
+Пройдіть усі теки через `fs.WalkDir` і надрукуйте імена файлів, а не тек."""
+ru = """
+Пройдите все папки через `fs.WalkDir` и напечатайте имена файлов, а не папок."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"testing/fstest"
+)
+
+func main() {
+	toy := fstest.MapFS{"a/one.txt": {}, "a/b/two.txt": {}, "three.txt": {}}
+	fs.WalkDir(toy, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			fmt.Println(path)
+		}
+		return nil
+	})
+}
+'''
+prints = '''
+a/b/two.txt
+a/one.txt
+three.txt
 '''
 
 [[lesson]]
@@ -1234,6 +1540,539 @@ prints = '''
 '''
 
 [[lesson]]
+id = "go-sick-neighbour"
+domain = "web"
+for = ["go/web/http", "go/concurrency/locks"]
+en = "Too many guests, and a sick neighbour"
+uk = "Забагато гостей і хворий сусід"
+ru = "Слишком много гостей и больной сосед"
+docs = [
+    { label = "Package net/http", url = "https://pkg.go.dev/net/http" },
+    { label = "Package rate", url = "https://pkg.go.dev/golang.org/x/time/rate" },
+]
+
+[[lesson.part]]
+en = """
+One guest calls your server a thousand times a second, by mistake or on purpose. The others get nothing any more. So everybody gets a limit.
+
+Picture a **bucket with tokens**. Every request takes one. Every second one falls back in, but never more than fit. That allows a few quick requests, and stops a flood.
+
+Nobody has to throw tokens in with a clock that ticks. It is enough to work out at each request how many have fallen in since the last one.
+
+Whoever gets none hears `429 Too Many Requests`. That is honest, and a good client waits then."""
+uk = """
+Один гість кличе ваш сервер тисячу разів на секунду, помилково чи навмисно. Решті вже нічого не дістається. Тож кожен отримує межу.
+
+Уявіть **відро з жетонами**. Кожен запит бере один. Щосекунди один падає назад, але не більше, ніж уміщається. Кілька швидких запитів можна, а потоп зупиняється.
+
+Кидати жетони за годинником не треба. Досить при кожному запиті порахувати, скільки їх упало від попереднього.
+
+Кому не вистачило, той чує `429 Too Many Requests`. Це чесно, і добрий клієнт тоді чекає."""
+ru = """
+Один гость зовёт ваш сервер тысячу раз в секунду, по ошибке или нарочно. Остальным уже ничего не достаётся. Поэтому каждый получает предел.
+
+Представьте **ведро с жетонами**. Каждый запрос берёт один. Каждую секунду один падает обратно, но не больше, чем помещается. Несколько быстрых запросов можно, а потоп останавливается.
+
+Бросать жетоны по часам не нужно. Достаточно при каждом запросе посчитать, сколько их упало с прошлого.
+
+Кому не хватило, тот слышит `429 Too Many Requests`. Это честно, и хороший клиент тогда ждёт."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Bucket struct {
+	mu     sync.Mutex
+	tokens float64
+	size   float64
+	last   time.Time
+}
+
+func (b *Bucket) Take(now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	fallen := now.Sub(b.last).Seconds()
+	b.tokens = min(b.size, b.tokens+fallen)
+	b.last = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+func main() {
+	now := time.Now()
+	b := Bucket{tokens: 3, size: 3, last: now}
+	for range 5 {
+		fmt.Print(b.Take(now), " ")
+	}
+	fmt.Println()
+	now = now.Add(2 * time.Second)
+	fmt.Println("two seconds later:", b.Take(now), b.Take(now), b.Take(now))
+}
+'''
+prints = '''
+true true true false false
+two seconds later: true true false
+'''
+
+[[lesson.part]]
+en = """
+Now the other direction: **you** call a neighbour, the payment service, and it is ill. Every call waits five seconds and fails. Your guests wait with it, and your thousand calls do not let it get well.
+
+In a house a **fuse** helps against that. If something goes wrong again and again, it blows, and for a while nothing goes through. In programs this is called a **circuit breaker**. It knows three states:
+
+- **closed**: all is well, calls go through,
+- **open**: after three failures in a row. The answer is an error at once, without calling,
+- **half open**: after a pause one single call may try. If it works, all is well again. If not, the pause begins anew.
+
+Your guest gets a quick and honest answer: "paying does not work just now"."""
+uk = """
+Тепер інший напрямок: **ви** кличете сусіда, службу оплати, а він хворий. Кожен виклик чекає п’ять секунд і зривається. Ваші гості чекають разом з ним, а ваша тисяча викликів не дає йому одужати.
+
+У домі проти цього є **запобіжник**. Якщо щось не йде знову й знову, він вибиває, і якийсь час нічого не проходить. У програмах це називають **circuit breaker**. Він має три стани:
+
+- **замкнений**: усе гаразд, виклики проходять,
+- **розімкнений**: після трьох невдач поспіль. Відповідь - одразу помилка, без виклику,
+- **напіврозімкнений**: після паузи спробувати може один-єдиний виклик. Вийшло - знову все гаразд. Ні - пауза починається заново.
+
+Ваш гість отримує швидку й чесну відповідь: «оплата зараз не працює»."""
+ru = """
+Теперь другое направление: **вы** зовёте соседа, службу оплаты, а он болен. Каждый вызов ждёт пять секунд и срывается. Ваши гости ждут вместе с ним, а ваша тысяча вызовов не даёт ему выздороветь.
+
+В доме против этого есть **предохранитель**. Если что-то не идёт снова и снова, он выбивает, и какое-то время ничего не проходит. В программах это называют **circuit breaker**. У него три состояния:
+
+- **замкнут**: всё в порядке, вызовы проходят,
+- **разомкнут**: после трёх неудач подряд. Ответ - сразу ошибка, без вызова,
+- **полуразомкнут**: после паузы попробовать может один-единственный вызов. Вышло - снова всё в порядке. Нет - пауза начинается заново.
+
+Ваш гость получает быстрый и честный ответ: «оплата сейчас не работает»."""
+code = '''
+package main
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+var ErrOpen = errors.New("the neighbour is ill, not asked")
+
+type Fuse struct {
+	mu    sync.Mutex
+	fails int
+	until time.Time
+	now   func() time.Time
+}
+
+func (f *Fuse) Call(ask func() error) error {
+	f.mu.Lock()
+	if f.now().Before(f.until) {
+		f.mu.Unlock()
+		return ErrOpen
+	}
+	if f.fails >= 3 {
+		// This one may try. The others go on waiting.
+		f.until = f.now().Add(10 * time.Second)
+	}
+	f.mu.Unlock()
+
+	err := ask()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err == nil {
+		f.fails, f.until = 0, time.Time{}
+		return nil
+	}
+	f.fails++
+	if f.fails >= 3 {
+		f.until = f.now().Add(10 * time.Second)
+	}
+	return err
+}
+
+func main() {
+	clock := time.Now()
+	f := Fuse{now: func() time.Time { return clock }}
+	ill := func() error { return errors.New("no answer") }
+	well := func() error { return nil }
+
+	for range 5 {
+		fmt.Println(f.Call(ill))
+	}
+	clock = clock.Add(11 * time.Second)
+	fmt.Println("after the pause:", f.Call(well))
+	fmt.Println("and again:", f.Call(well))
+}
+'''
+prints = '''
+no answer
+no answer
+no answer
+the neighbour is ill, not asked
+the neighbour is ill, not asked
+after the pause: <nil>
+and again: <nil>
+'''
+
+[[lesson.part]]
+en = """
+Put together, this is how a service calls another one at work, from the inside out:
+
+1. a **limit of time** for each call,
+2. a few **repeats** with growing pauses, only for troubles that pass,
+3. a **fuse** around it, so that repeats do not become a flood,
+4. a **plan B**: an older answer from the cache, or an honest message.
+
+And one more question before any repeat: what if the first call did arrive and only its answer was lost? With "show the price" that does no harm. With "pay 200" the guest pays twice. So such a call carries a number, the **idempotency key**. The other side remembers the numbers and does each only once."""
+uk = """
+Разом це і є те, як на роботі одна служба кличе іншу, зсередини назовні:
+
+1. **межа часу** для кожного виклику,
+2. кілька **повторів** із дедалі довшими паузами, лише для бід, які минають,
+3. **запобіжник** навколо, щоб повтори не стали потопом,
+4. **план Б**: старіша відповідь із кешу або чесне повідомлення.
+
+І ще одне запитання перед кожним повтором: а що, як перший виклик дійшов, а загубилася лише відповідь? З «покажіть ціну» біди нема. З «заплатити 200» гість заплатить двічі. Тому такий виклик несе номер, **idempotency key**. Інша сторона пам’ятає номери й виконує кожен лише раз."""
+ru = """
+Вместе это и есть то, как на работе одна служба зовёт другую, изнутри наружу:
+
+1. **предел времени** для каждого вызова,
+2. несколько **повторов** со всё более долгими паузами, только для бед, которые проходят,
+3. **предохранитель** вокруг, чтобы повторы не стали потопом,
+4. **план Б**: ответ постарше из кэша или честное сообщение.
+
+И ещё один вопрос перед каждым повтором: а что, если первый вызов дошёл, а потерялся только ответ? С «покажите цену» беды нет. С «заплатить 200» гость заплатит дважды. Поэтому такой вызов несёт номер, **idempotency key**. Другая сторона помнит номера и выполняет каждый только раз."""
+
+[[lesson.try]]
+en = """
+Write a server that lets two requests through and answers every further one with `429`. Try it with `httptest`."""
+uk = """
+Напишіть сервер, який пропускає два запити, а на кожен наступний відповідає `429`. Спробуйте з `httptest`."""
+ru = """
+Напишите сервер, который пропускает два запроса, а на каждый следующий отвечает `429`. Попробуйте с `httptest`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+)
+
+func limited(most int32, next http.Handler) http.Handler {
+	var came atomic.Int32
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if came.Add(1) > most {
+			http.Error(w, "too many", http.StatusTooManyRequests)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	hello := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "hello")
+	})
+	server := limited(2, hello)
+	for range 3 {
+		answer := httptest.NewRecorder()
+		server.ServeHTTP(answer, httptest.NewRequest("GET", "/", nil))
+		fmt.Println(answer.Code)
+	}
+}
+'''
+prints = '''
+200
+200
+429
+'''
+
+[[lesson.try]]
+en = """
+Write `Pay(key string, sum int)`, which takes the money only once for each key, however often it is called."""
+uk = """
+Напишіть `Pay(key string, sum int)`, яка знімає гроші лише раз для кожного ключа, хоч скільки разів її викличуть."""
+ru = """
+Напишите `Pay(key string, sum int)`, которая снимает деньги только раз для каждого ключа, сколько бы раз её ни вызвали."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Till struct {
+	mu    sync.Mutex
+	done  map[string]bool
+	taken int
+}
+
+func (t *Till) Pay(key string, sum int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.done[key] {
+		return
+	}
+	t.done[key] = true
+	t.taken += sum
+}
+
+func main() {
+	t := Till{done: map[string]bool{}}
+	t.Pay("order-7", 200)
+	t.Pay("order-7", 200)
+	t.Pay("order-8", 50)
+	fmt.Println(t.taken)
+}
+'''
+prints = '''
+250
+'''
+
+[[lesson]]
+id = "go-passwords"
+domain = "web"
+for = ["go/web/http"]
+en = "Passwords and signed tickets"
+uk = "Паролі й підписані квитки"
+ru = "Пароли и подписанные билеты"
+docs = [
+    { label = "Package crypto/pbkdf2", url = "https://pkg.go.dev/crypto/pbkdf2" },
+    { label = "Package crypto/hmac", url = "https://pkg.go.dev/crypto/hmac" },
+    { label = "Security best practices", url = "https://go.dev/doc/security/best-practices" },
+]
+
+[[lesson.part]]
+en = """
+Never store passwords. If the database is stolen, the thief has them all, and people use the same password elsewhere.
+
+Store a **fingerprint** instead. From the password it is quickly made, but there is no way back. At login you make the fingerprint of what was typed and compare.
+
+Two things belong to it:
+
+- **Salt**: some random bytes, different for each person, stored beside the fingerprint. Without it equal passwords would have equal fingerprints.
+- **Slowness**, on purpose: 600 000 rounds. You do not notice it at one login. Whoever tries millions of passwords does.
+
+`subtle.ConstantTimeCompare` always takes the same time. A normal comparison stops at the first wrong byte, and this time gives something away."""
+uk = """
+Ніколи не зберігайте паролів. Якщо базу вкрадуть, злодій матиме всі, а люди беруть той самий пароль і в інших місцях.
+
+Зберігайте натомість **відбиток**. З пароля його зробити легко, а дороги назад немає. Під час входу робите відбиток із того, що ввели, і порівнюєте.
+
+До цього належать дві речі:
+
+- **Сіль**: кілька випадкових байтів, у кожного свої, лежать поруч із відбитком. Без неї однакові паролі мали б однакові відбитки.
+- **Повільність**, навмисна: 600 000 обертів. За одного входу ви її не помітите. А той, хто пробує мільйони паролів, помітить.
+
+`subtle.ConstantTimeCompare` завжди триває однаково. Звичайне порівняння спиняється на першому хибному байті, і цей час дещо видає."""
+ru = """
+Никогда не храните пароли. Если базу украдут, у вора будут все, а люди берут тот же пароль и в других местах.
+
+Храните вместо этого **отпечаток**. Из пароля его сделать легко, а дороги назад нет. При входе делаете отпечаток из того, что ввели, и сравниваете.
+
+К этому относятся две вещи:
+
+- **Соль**: несколько случайных байтов, у каждого свои, лежат рядом с отпечатком. Без неё у одинаковых паролей были бы одинаковые отпечатки.
+- **Медлительность**, нарочная: 600 000 оборотов. При одном входе вы её не заметите. А тот, кто пробует миллионы паролей, заметит.
+
+`subtle.ConstantTimeCompare` всегда длится одинаково. Обычное сравнение останавливается на первом неверном байте, и это время кое-что выдаёт."""
+code = '''
+package main
+
+import (
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+)
+
+type Print struct{ salt, hash []byte }
+
+func hash(password string, salt []byte) []byte {
+	key, err := pbkdf2.Key(sha256.New, password, salt, 600_000, 32)
+	if err != nil {
+		panic(err)
+	}
+	return key
+}
+
+func Make(password string) Print {
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	return Print{salt, hash(password, salt)}
+}
+
+func (p Print) Fits(password string) bool {
+	return subtle.ConstantTimeCompare(p.hash, hash(password, p.salt)) == 1
+}
+
+func main() {
+	anna, borys := Make("tea with milk"), Make("tea with milk")
+	fmt.Println("right:", anna.Fits("tea with milk"))
+	fmt.Println("wrong:", anna.Fits("tea with lemon"))
+	fmt.Println("same print:", string(anna.hash) == string(borys.hash))
+}
+'''
+prints = '''
+right: true
+wrong: false
+same print: false
+'''
+
+[[lesson.part]]
+en = """
+After the login the browser gets a ticket, so that nobody types the password on every page. The ticket says: "this is Anna, until 6 pm". What keeps Anna from writing "admin" on it?
+
+A **signature**. The server knows a secret, and from the text and the secret `hmac` makes a stamp. Whoever changes a letter would need a new stamp, and for that the secret.
+
+- Everyone can **read** the ticket. Nothing secret belongs on it.
+- Nobody can **change** it unnoticed.
+
+JWT tokens, which you will meet everywhere, work like this. At work take a proven library for them. The secret stands neither in the code nor in git: it comes from outside, for instance from a Kubernetes Secret."""
+uk = """
+Після входу браузер отримує квиток, щоб ніхто не вводив пароль на кожній сторінці. На квитку написано: «це Анна, до 18:00». Що завадить Анні написати там «admin»?
+
+**Підпис**. Сервер знає таємницю, і з тексту й таємниці `hmac` робить печатку. Хто змінить літеру, тому потрібна нова печатка, а для неї таємниця.
+
+- **Прочитати** квиток може кожен. Нічого таємного на ньому не пишуть.
+- **Змінити** його непомітно не може ніхто.
+
+Так працюють токени JWT, які ви зустрінете всюди. На роботі беріть для них перевірену бібліотеку. Таємниця не стоїть ні в коді, ні в git: вона приходить ззовні, наприклад із Kubernetes Secret."""
+ru = """
+После входа браузер получает билет, чтобы никто не вводил пароль на каждой странице. На билете написано: «это Анна, до 18:00». Что помешает Анне написать там «admin»?
+
+**Подпись**. Сервер знает тайну, и из текста и тайны `hmac` делает печать. Кто изменит букву, тому нужна новая печать, а для неё тайна.
+
+- **Прочитать** билет может каждый. Ничего тайного на нём не пишут.
+- **Изменить** его незаметно не может никто.
+
+Так работают токены JWT, которые вы встретите везде. На работе берите для них проверенную библиотеку. Тайна не стоит ни в коде, ни в git: она приходит снаружи, например из Kubernetes Secret."""
+code = '''
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+func stamp(text string, secret []byte) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(text))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func Sign(text string, secret []byte) string {
+	return text + "." + stamp(text, secret)
+}
+
+func Read(ticket string, secret []byte) (string, bool) {
+	text, got, found := strings.Cut(ticket, ".")
+	want := stamp(text, secret)
+	return text, found && hmac.Equal([]byte(got), []byte(want))
+}
+
+func main() {
+	secret := []byte("only for this example")
+	ticket := Sign("anna", secret)
+	fmt.Println(Read(ticket, secret))
+	fmt.Println(Read(strings.Replace(ticket, "anna", "admin", 1), secret))
+}
+'''
+prints = '''
+anna true
+admin false
+'''
+
+[[lesson.part]]
+en = """
+The short list for every service that can be reached from outside:
+
+- Text from strangers never goes straight into SQL, HTML or a command. Use `?` or `$1` in SQL, and `html/template` for pages.
+- Random things that must stay secret come from `crypto/rand`, never from `math/rand`.
+- Invent no ciphers of your own.
+- Do not write passwords and tickets into the log.
+- `govulncheck ./...` says whether a known hole sits in your modules. Let it run with every build."""
+uk = """
+Короткий список для кожної служби, до якої можна дістатися ззовні:
+
+- Текст від незнайомців ніколи не йде просто в SQL, HTML чи команду. У SQL беріть `?` або `$1`, для сторінок `html/template`.
+- Випадкове, яке має лишитися таємним, беруть із `crypto/rand`, ніколи з `math/rand`.
+- Не вигадуйте власних шифрів.
+- Не пишіть паролів і квитків у журнал.
+- `govulncheck ./...` каже, чи є у ваших модулях відома діра. Нехай працює з кожною збіркою."""
+ru = """
+Короткий список для каждой службы, до которой можно добраться снаружи:
+
+- Текст от незнакомцев никогда не идёт прямо в SQL, HTML или команду. В SQL берите `?` или `$1`, для страниц `html/template`.
+- Случайное, которое должно остаться тайным, берут из `crypto/rand`, никогда из `math/rand`.
+- Не придумывайте собственных шифров.
+- Не пишите пароли и билеты в журнал.
+- `govulncheck ./...` говорит, есть ли в ваших модулях известная дыра. Пусть работает с каждой сборкой."""
+
+[[lesson.try]]
+en = """
+Make a secret word for a link "forgot my password" with `rand.Text` from `crypto/rand`. How long is it? Are two of them ever equal?"""
+uk = """
+Зробіть таємне слово для посилання «забули пароль» через `rand.Text` із `crypto/rand`. Яка його довжина? Чи бувають два однакові?"""
+ru = """
+Сделайте тайное слово для ссылки «забыли пароль» через `rand.Text` из `crypto/rand`. Какой оно длины? Бывают ли два одинаковых?"""
+code = '''
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+)
+
+func main() {
+	a, b := rand.Text(), rand.Text()
+	fmt.Println(len(a), a == b)
+}
+'''
+prints = '''
+26 false
+'''
+
+[[lesson.try]]
+en = """
+Show that `html/template` makes a dangerous name harmless: a guest is called `<script>`."""
+uk = """
+Покажіть, що `html/template` знешкоджує небезпечне ім’я: гостя звати `<script>`."""
+ru = """
+Покажите, что `html/template` обезвреживает опасное имя: гостя зовут `<script>`."""
+code = '''
+package main
+
+import (
+	"html/template"
+	"os"
+)
+
+func main() {
+	page := template.Must(template.New("hi").Parse("<b>{{.}}</b>\n"))
+	page.Execute(os.Stdout, "<script>")
+}
+'''
+prints = '''
+<b>&lt;script&gt;</b>
+'''
+
+[[lesson]]
 id = "go-templates"
 domain = "web"
 for = ["go/web/http", "go/web/files"]
@@ -1603,6 +2442,38 @@ func (s *Store) Swap(ctx context.Context, a, b string) error {
 	return tx.Commit()
 }
 '''
+
+[[lesson.part]]
+en = """
+Four things nobody tells you until something breaks at work.
+
+**The pool.** `sql.DB` is not one connection but many. Without a limit a rush opens hundreds, and the database refuses. Set it: `db.SetMaxOpenConns(20)`, `db.SetMaxIdleConns(20)`, `db.SetConnMaxLifetime(time.Hour)`. Whoever forgets `rows.Close()` never gives his connection back, and one day all are gone.
+
+**A hundred and one queries.** One query fetches a hundred orders, and in the loop one more fetches the guest for each. That is slow. Its name is **N+1**. Fetch both at once with `JOIN`.
+
+**Migrations.** The tables change with the program. Every change is a numbered file, for example `0003_add_phone.sql`, and lies in git. Tools such as `goose` apply what is still missing. During an update the old and the new version run side by side, so first add the new column, and drop the old one only later.
+
+**An index** is like the one at the end of a book: without it the database reads every page. If a search is slow, ask with `EXPLAIN` how it searches."""
+uk = """
+Чотири речі, про які ніхто не каже, доки на роботі щось не зламається.
+
+**Пул.** `sql.DB` - це не одне з’єднання, а багато. Без межі наплив відкриє сотні, і база відмовить. Задайте її: `db.SetMaxOpenConns(20)`, `db.SetMaxIdleConns(20)`, `db.SetConnMaxLifetime(time.Hour)`. Хто забуває `rows.Close()`, ніколи не віддає свого з’єднання, і одного дня їх не лишається.
+
+**Сто один запит.** Один запит бере сто замовлень, а в циклі ще по одному бере гостя для кожного. Це повільно. Зветься це **N+1**. Беріть обоє разом через `JOIN`.
+
+**Міграції.** Таблиці змінюються разом із програмою. Кожна зміна - це файл із номером, наприклад `0003_add_phone.sql`, і лежить у git. Інструменти на зразок `goose` виконують те, чого ще бракує. Під час оновлення стара й нова версії працюють поруч, тож спершу додайте новий стовпець, а старий приберіть лише згодом.
+
+**Індекс** - як покажчик у кінці книжки: без нього база читає кожну сторінку. Якщо пошук повільний, запитайте через `EXPLAIN`, як вона шукає."""
+ru = """
+Четыре вещи, о которых никто не говорит, пока на работе что-то не сломается.
+
+**Пул.** `sql.DB` - это не одно соединение, а много. Без предела наплыв откроет сотни, и база откажет. Задайте его: `db.SetMaxOpenConns(20)`, `db.SetMaxIdleConns(20)`, `db.SetConnMaxLifetime(time.Hour)`. Кто забывает `rows.Close()`, никогда не отдаёт своё соединение, и однажды их не остаётся.
+
+**Сто один запрос.** Один запрос берёт сто заказов, а в цикле ещё по одному берёт гостя для каждого. Это медленно. Называется это **N+1**. Берите обоих сразу через `JOIN`.
+
+**Миграции.** Таблицы меняются вместе с программой. Каждое изменение - это файл с номером, например `0003_add_phone.sql`, и лежит в git. Инструменты вроде `goose` выполняют то, чего ещё не хватает. Во время обновления старая и новая версии работают рядом, поэтому сначала добавьте новый столбец, а старый уберите только потом.
+
+**Индекс** - как указатель в конце книги: без него база читает каждую страницу. Если поиск медленный, спросите через `EXPLAIN`, как она ищет."""
 
 [[lesson.try]]
 en = """

@@ -147,6 +147,60 @@ Seagull 90
 engine with 90 hp
 '''
 
+[[lesson.part]]
+en = """
+With the star or without? This question comes with every method. The rule is short:
+
+- the method changes something: **with** the star,
+- the struct is large, or a lock such as `sync.Mutex` is inside: **with** the star,
+- small and only looked at, like a date or a sum of money: **without**.
+
+And do not mix: if one method of a type needs the star, give it to all.
+
+There is a consequence that surprises many. If `Deposit` has the star, then only `*Account` fits an interface that asks for `Deposit`, a plain `Account` does not. The compiler then says `method Deposit has pointer receiver`. The cure is one sign: `&account`."""
+uk = """
+Із зірочкою чи без? Це питання приходить з кожним методом. Правило коротке:
+
+- метод щось змінює: **із** зірочкою,
+- структура велика, або всередині є замок, як-от `sync.Mutex`: **із** зірочкою,
+- маленьке й лише для перегляду, як дата чи сума грошей: **без**.
+
+І не змішуйте: якщо зірочка потрібна одному методу типу, дайте її всім.
+
+Є наслідок, який багатьох дивує. Якщо `Deposit` має зірочку, то інтерфейсу, який просить `Deposit`, пасує лише `*Account`, а звичайний `Account` ні. Компілятор тоді каже `method Deposit has pointer receiver`. Ліки - один знак: `&account`."""
+ru = """
+Со звёздочкой или без? Этот вопрос приходит с каждым методом. Правило короткое:
+
+- метод что-то меняет: **со** звёздочкой,
+- структура большая, или внутри есть замок, например `sync.Mutex`: **со** звёздочкой,
+- маленькое и только для просмотра, как дата или сумма денег: **без**.
+
+И не смешивайте: если звёздочка нужна одному методу типа, дайте её всем.
+
+Есть следствие, которое многих удивляет. Если у `Deposit` есть звёздочка, то интерфейсу, который просит `Deposit`, подходит только `*Account`, а обычный `Account` нет. Компилятор тогда говорит `method Deposit has pointer receiver`. Лекарство - один знак: `&account`."""
+code = '''
+package main
+
+import "fmt"
+
+type Account struct{ money int }
+
+func (a *Account) Deposit(sum int) { a.money += sum }
+
+type Depositor interface{ Deposit(sum int) }
+
+func gift(to Depositor) { to.Deposit(50) }
+
+func main() {
+	account := Account{money: 100}
+	gift(&account)
+	fmt.Println(account.money)
+}
+'''
+prints = '''
+150
+'''
+
 [[lesson.try]]
 en = """
 Make a type `Rectangle` with `Width` and `Height` and a method `Area`. What is the area of 3 by 4?"""
@@ -971,6 +1025,240 @@ cake
 '''
 
 [[lesson]]
+id = "go-reflection"
+domain = "types"
+for = ["go/types/structs-and-methods", "go/web/json"]
+en = "Reflection: a look at types while it runs"
+uk = "Рефлексія: погляд на типи під час роботи"
+ru = "Рефлексия: взгляд на типы во время работы"
+docs = [
+    { label = "The laws of reflection", url = "https://go.dev/blog/laws-of-reflection" },
+    { label = "Package reflect", url = "https://pkg.go.dev/reflect" },
+]
+
+[[lesson.part]]
+en = """
+You hand `json.Marshal` your struct, and it knows the names of the fields. But whoever wrote that package has never seen your struct. How does it do that?
+
+With the package `reflect`. It lets a program look at a value and ask: what are you made of?
+
+- `reflect.TypeOf(v)`: the type, with names and labels,
+- `reflect.ValueOf(v)`: the value, what is really in it,
+- `NumField()` and `Field(i)`: how many fields there are, and one of them,
+- `Tag.Get("json")`: the label behind the field.
+
+The type and the value are two different things. The name of a field stands in the type, what it holds in the value."""
+uk = """
+Ви передаєте `json.Marshal` свою структуру, і він знає назви полів. Але ж той, хто писав цей пакет, вашої структури ніколи не бачив. Як це виходить?
+
+Через пакет `reflect`. З ним програма може подивитися на значення й запитати: з чого ти зроблене?
+
+- `reflect.TypeOf(v)`: тип, з назвами й етикетками,
+- `reflect.ValueOf(v)`: значення, те, що там справді лежить,
+- `NumField()` і `Field(i)`: скільки полів і одне з них,
+- `Tag.Get("json")`: етикетка за полем.
+
+Тип і значення - дві різні речі. Назва поля стоїть у типі, а те, що в ньому лежить, - у значенні."""
+ru = """
+Вы передаёте `json.Marshal` свою структуру, и он знает имена полей. Но ведь тот, кто писал этот пакет, вашей структуры никогда не видел. Как это получается?
+
+Через пакет `reflect`. С ним программа может посмотреть на значение и спросить: из чего ты сделано?
+
+- `reflect.TypeOf(v)`: тип, с именами и этикетками,
+- `reflect.ValueOf(v)`: значение, то, что там действительно лежит,
+- `NumField()` и `Field(i)`: сколько полей и одно из них,
+- `Tag.Get("json")`: этикетка за полем.
+
+Тип и значение - две разные вещи. Имя поля стоит в типе, а то, что в нём лежит, - в значении."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Cat struct {
+	Name string `json:"name"`
+	Age  int    `json:"years"`
+}
+
+func main() {
+	cat := Cat{"Murka", 3}
+	t, v := reflect.TypeOf(cat), reflect.ValueOf(cat)
+	for i := range t.NumField() {
+		field := t.Field(i)
+		fmt.Println(field.Name, field.Type, field.Tag.Get("json"), v.Field(i))
+	}
+}
+'''
+prints = '''
+Name string name Murka
+Age int years 3
+'''
+
+[[lesson.part]]
+en = """
+Now something useful: a check that works for **any** struct. Whoever writes the label `must:"yes"` behind a field wants it filled in. `IsZero()` says whether a field is still empty.
+
+You have just built the heart of the packages that check forms."""
+uk = """
+Тепер щось корисне: перевірка, яка годиться для **будь-якої** структури. Хто пише за полем етикетку `must:"yes"`, той хоче, щоб його заповнили. `IsZero()` каже, чи поле досі порожнє.
+
+Ви щойно зробили серце пакетів, які перевіряють форми."""
+ru = """
+Теперь что-то полезное: проверка, которая годится для **любой** структуры. Кто пишет за полем этикетку `must:"yes"`, тот хочет, чтобы его заполнили. `IsZero()` говорит, пусто ли ещё поле.
+
+Вы только что сделали сердце пакетов, которые проверяют формы."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func missing(form any) []string {
+	var names []string
+	v := reflect.ValueOf(form)
+	for i := range v.NumField() {
+		field := v.Type().Field(i)
+		if field.Tag.Get("must") == "yes" && v.Field(i).IsZero() {
+			names = append(names, field.Name)
+		}
+	}
+	return names
+}
+
+type Order struct {
+	Dish  string `must:"yes"`
+	Table int    `must:"yes"`
+	Wish  string
+}
+
+type Guest struct {
+	Phone string `must:"yes"`
+}
+
+func main() {
+	fmt.Println(missing(Order{Dish: "soup"}))
+	fmt.Println(missing(Guest{Phone: "101"}))
+}
+'''
+prints = '''
+[Table]
+[]
+'''
+
+[[lesson.part]]
+en = """
+To **change** something, `reflect` needs a pointer, like every function. With a copy it would change the copy. `Elem()` goes from the pointer to the thing itself. That is why `json.Unmarshal` wants `&cat`.
+
+And now the warning. Reflection is strong and has its price:
+
+- the compiler no longer helps: mistakes only show when the program runs, and then as a panic,
+- it is slow, and hard to read.
+
+So ask first: is an interface enough? Are generics enough? Nearly always one of them is. Reflection is for those who write tools for types they do not know."""
+uk = """
+Щоб щось **змінити**, `reflect` потребує вказівника, як і кожна функція. З копією він змінив би копію. `Elem()` веде від вказівника до самої речі. Ось чому `json.Unmarshal` хоче `&cat`.
+
+А тепер застереження. Рефлексія сильна й має свою ціну:
+
+- компілятор більше не допомагає: помилки видно лише під час роботи, і тоді це паніка,
+- вона повільна, і читати її важко.
+
+Тож спершу запитайте: чи вистачить інтерфейсу? Чи вистачить дженериків? Майже завжди чогось із них досить. Рефлексія для тих, хто пише інструменти для типів, яких не знає."""
+ru = """
+Чтобы что-то **изменить**, `reflect` нужен указатель, как и каждой функции. С копией он изменил бы копию. `Elem()` ведёт от указателя к самой вещи. Вот почему `json.Unmarshal` хочет `&cat`.
+
+А теперь предостережение. Рефлексия сильна и имеет свою цену:
+
+- компилятор больше не помогает: ошибки видны только во время работы, и тогда это паника,
+- она медленная, и читать её трудно.
+
+Поэтому сначала спросите: хватит ли интерфейса? Хватит ли дженериков? Почти всегда чего-то из них достаточно. Рефлексия для тех, кто пишет инструменты для типов, которых не знает."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Cat struct{ Name string }
+
+func main() {
+	cat := Cat{"Murka"}
+	fmt.Println(reflect.ValueOf(cat).Field(0).CanSet())
+
+	field := reflect.ValueOf(&cat).Elem().FieldByName("Name")
+	fmt.Println(field.CanSet())
+	field.SetString("Barsik")
+	fmt.Println(cat.Name)
+}
+'''
+prints = '''
+false
+true
+Barsik
+'''
+
+[[lesson.try]]
+en = """
+Print for the values `7`, `"tea"` and `[]int{1, 2}` what kind of thing each is. Look for `Kind()`."""
+uk = """
+Надрукуйте для значень `7`, `"tea"` і `[]int{1, 2}`, якого вони роду. Шукайте `Kind()`."""
+ru = """
+Напечатайте для значений `7`, `"tea"` и `[]int{1, 2}`, какого они рода. Ищите `Kind()`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	for _, v := range []any{7, "tea", []int{1, 2}} {
+		fmt.Println(v, reflect.TypeOf(v).Kind())
+	}
+}
+'''
+prints = '''
+7 int
+tea string
+[1 2] slice
+'''
+
+[[lesson.try]]
+en = """
+Two slices cannot be compared with `==`. Compare them with `reflect.DeepEqual`, and then with the better way, `slices.Equal`."""
+uk = """
+Два зрізи не порівняти через `==`. Порівняйте їх через `reflect.DeepEqual`, а потім кращим способом, `slices.Equal`."""
+ru = """
+Два среза не сравнить через `==`. Сравните их через `reflect.DeepEqual`, а потом лучшим способом, `slices.Equal`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+)
+
+func main() {
+	a, b := []int{1, 2}, []int{1, 2}
+	fmt.Println(reflect.DeepEqual(a, b))
+	fmt.Println(slices.Equal(a, b))
+}
+'''
+prints = '''
+true
+true
+'''
+
+[[lesson]]
 id = "go-design"
 domain = "types"
 for = ["go/types/interfaces", "go/types/structs-and-methods"]
@@ -1132,6 +1420,70 @@ prints = '''
 attempt 1
 attempt 2
 delivered <nil>
+'''
+
+[[lesson.part]]
+en = """
+A server has an address, a time limit, a log and ten more settings. Most people need none of them. How should `New` look? Ten parameters are unreadable, and with every new one all callers break.
+
+Go programmers like **options**: small functions that each set one thing. `New` begins with good usual values and then lets every option change something.
+
+- Whoever needs nothing writes `New()`.
+- Whoever needs something reads it like a sentence: `New(Port(9000), Quiet())`.
+- A new option breaks nobody.
+
+For three or four settings a plain struct `Config` does as well. Do not take the big tool for a small thing."""
+uk = """
+Сервер має адресу, межу часу, журнал і ще десять налаштувань. Більшості не треба жодного. Яким має бути `New`? Десять параметрів нечитабельні, і з кожним новим ламаються всі, хто викликає.
+
+Програмісти на Go люблять **опції**: маленькі функції, кожна з яких задає одну річ. `New` починає з добрих звичайних значень, а потім дає кожній опції щось змінити.
+
+- Кому нічого не треба, пише `New()`.
+- Кому треба, читає це як речення: `New(Port(9000), Quiet())`.
+- Нова опція нікого не ламає.
+
+Для трьох-чотирьох налаштувань вистачить звичайної структури `Config`. Не беріть великий інструмент для малої справи."""
+ru = """
+У сервера есть адрес, предел времени, журнал и ещё десять настроек. Большинству не нужна ни одна. Каким должен быть `New`? Десять параметров нечитаемы, и с каждым новым ломаются все, кто вызывает.
+
+Программисты на Go любят **опции**: маленькие функции, каждая из которых задаёт одну вещь. `New` начинает с хороших обычных значений, а потом даёт каждой опции что-то изменить.
+
+- Кому ничего не нужно, пишет `New()`.
+- Кому нужно, читает это как предложение: `New(Port(9000), Quiet())`.
+- Новая опция никого не ломает.
+
+Для трёх-четырёх настроек хватит обычной структуры `Config`. Не берите большой инструмент для маленького дела."""
+code = '''
+package main
+
+import "fmt"
+
+type Server struct {
+	port int
+	loud bool
+}
+
+type Option func(*Server)
+
+func Port(p int) Option { return func(s *Server) { s.port = p } }
+func Quiet() Option     { return func(s *Server) { s.loud = false } }
+
+func New(options ...Option) *Server {
+	s := &Server{port: 8080, loud: true}
+	for _, change := range options {
+		change(s)
+	}
+	return s
+}
+
+func main() {
+	fmt.Printf("%+v\n", *New())
+	fmt.Printf("%+v\n", *New(Port(9000), Quiet()))
+}
+'''
+prints = '''
+{port:8080 loud:true}
+{port:9000 loud:false}
 '''
 
 [[lesson.try]]

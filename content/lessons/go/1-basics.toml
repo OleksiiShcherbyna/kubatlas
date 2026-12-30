@@ -451,6 +451,51 @@ prints = '''
 42 "tea" 3.14 int
 '''
 
+[[lesson.part]]
+en = """
+A trap that everybody falls into once. In inner braces `:=` makes a **new** variable, even if there is one outside with the same name. The inner one hides the outer one and disappears at the closing brace. This is called **shadowing**.
+
+Here the discount seems to be given, but the outer `price` never hears of it. With `=` instead of `:=` the real one changes.
+
+If a value "does not want to change", look for a `:=` too many."""
+uk = """
+Пастка, у яку кожен потрапляє хоч раз. У внутрішніх дужках `:=` створює **нову** змінну, навіть якщо зовні є така сама за назвою. Внутрішня закриває зовнішню й зникає на закритій дужці. Це називається **затіненням**.
+
+Тут знижку начебто дали, але зовнішня `price` про неї не дізнається. З `=` замість `:=` змінюється справжня.
+
+Якщо значення «не хоче змінюватися», шукайте зайве `:=`."""
+ru = """
+Ловушка, в которую каждый попадает хоть раз. Во внутренних скобках `:=` создаёт **новую** переменную, даже если снаружи есть такая же по имени. Внутренняя закрывает внешнюю и исчезает на закрывающей скобке. Это называется **затенением**.
+
+Здесь скидку вроде бы дали, но внешняя `price` о ней не узнаёт. С `=` вместо `:=` меняется настоящая.
+
+Если значение «не хочет меняться», ищите лишнее `:=`."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	price := 200
+	student := true
+	if student {
+		price := price / 2
+		fmt.Println("inside:", price)
+	}
+	fmt.Println("outside:", price)
+
+	if student {
+		price = price / 2
+	}
+	fmt.Println("now really:", price)
+}
+'''
+prints = '''
+inside: 100
+outside: 200
+now really: 100
+'''
+
 [[lesson.try]]
 en = """
 A ticket costs 180, there are 4 people. Print the sum as `4 tickets: 720`."""
@@ -639,6 +684,62 @@ func main() {
 prints = '''
 closed
 half
+'''
+
+[[lesson.part]]
+en = """
+Two habits that make code easy to read.
+
+**Leave early.** Deal with the bad cases first and go out with `return`. Then the main thing stands at the left edge and not five braces deep. An `else` is rarely needed.
+
+**A name for a loop.** `break` leaves only the innermost loop. If you are searching in rows and seats and have found one, you want out of both. Put a name before the outer loop, here `search:`, and write `break search`."""
+uk = """
+Дві звички, з якими код легко читати.
+
+**Виходьте раніше.** Спершу розберіться з поганими випадками й вийдіть через `return`. Тоді головне стоїть біля лівого краю, а не за п’ятьма дужками. `else` потрібен рідко.
+
+**Ім’я для циклу.** `break` виходить лише з найближчого циклу. Якщо ви шукаєте в рядах і місцях і знайшли, вам треба вийти з обох. Поставте перед зовнішнім циклом ім’я, тут `search:`, і напишіть `break search`."""
+ru = """
+Две привычки, с которыми код легко читать.
+
+**Выходите раньше.** Сначала разберитесь с плохими случаями и выйдите через `return`. Тогда главное стоит у левого края, а не за пятью скобками. `else` нужен редко.
+
+**Имя для цикла.** `break` выходит только из ближайшего цикла. Если вы ищете в рядах и местах и нашли, вам надо выйти из обоих. Поставьте перед внешним циклом имя, здесь `search:`, и напишите `break search`."""
+code = '''
+package main
+
+import "fmt"
+
+func ticket(age int, sober bool) string {
+	if age < 18 {
+		return "too young"
+	}
+	if !sober {
+		return "come back tomorrow"
+	}
+	return "welcome"
+}
+
+func main() {
+	fmt.Println(ticket(16, true))
+	fmt.Println(ticket(30, true))
+
+	hall := [][]string{{"taken", "taken"}, {"taken", "free"}, {"free", "free"}}
+search:
+	for row, seats := range hall {
+		for seat, state := range seats {
+			if state == "free" {
+				fmt.Println("row", row+1, "seat", seat+1)
+				break search
+			}
+		}
+	}
+}
+'''
+prints = '''
+too young
+welcome
+row 2 seat 2
 '''
 
 [[lesson.try]]
@@ -841,6 +942,56 @@ func main() {
 prints = '''
 guest number 3
 lights off
+'''
+
+[[lesson.part]]
+en = """
+Two things about `defer` that are often asked in interviews.
+
+**The last one comes first.** Several `defer` are like a pile of plates: what was laid down last is taken first. That suits: first you close what was opened last.
+
+**It waits for the end of the function, not of the loop.** Whoever opens a thousand files in a loop and writes `defer file.Close()` keeps all thousand open until the end. The cure: put the inside of the loop into a function of its own. It ends with each round, and with it the `defer` runs."""
+uk = """
+Дві речі про `defer`, про які часто питають на співбесідах.
+
+**Останній іде першим.** Кілька `defer` - як стос тарілок: яку поклали останньою, ту беруть першою. Це зручно: спершу закривають те, що відкрили останнім.
+
+**Він чекає кінця функції, а не циклу.** Хто відкриває в циклі тисячу файлів і пише `defer file.Close()`, тримає всю тисячу відкритою до кінця. Ліки: винесіть нутро циклу в окрему функцію. Вона закінчується з кожним колом, і тоді спрацьовує `defer`."""
+ru = """
+Две вещи о `defer`, о которых часто спрашивают на собеседованиях.
+
+**Последний идёт первым.** Несколько `defer` - как стопка тарелок: какую положили последней, ту берут первой. Это удобно: сначала закрывают то, что открыли последним.
+
+**Он ждёт конца функции, а не цикла.** Кто открывает в цикле тысячу файлов и пишет `defer file.Close()`, держит всю тысячу открытой до конца. Лекарство: вынесите внутренность цикла в отдельную функцию. Она заканчивается с каждым кругом, и тогда срабатывает `defer`."""
+code = '''
+package main
+
+import "fmt"
+
+func pile() {
+	defer fmt.Println("plate 1")
+	defer fmt.Println("plate 2")
+}
+
+func one(name string) {
+	fmt.Println("open", name)
+	defer fmt.Println("close", name)
+}
+
+func main() {
+	pile()
+	for _, name := range []string{"a.txt", "b.txt"} {
+		one(name)
+	}
+}
+'''
+prints = '''
+plate 2
+plate 1
+open a.txt
+close a.txt
+open b.txt
+close b.txt
 '''
 
 [[lesson.try]]
@@ -1392,6 +1543,45 @@ func main() {
 '''
 prints = '''
 [fig kiwi plum banana]
+'''
+
+[[lesson.part]]
+en = """
+`delete(m, key)` removes an entry. If there is none, nothing happens. `clear(m)` empties the whole map.
+
+Go has no type "set", a bag in which everything lies only once. It needs none: a map in which only the keys count does the same. As the value one takes `struct{}`, which takes up no room, or simply `bool`, which reads more easily: `seen[name]` is `false` for whoever is not there."""
+uk = """
+`delete(m, key)` прибирає запис. Якщо його немає, нічого не стається. `clear(m)` спорожнює все відображення.
+
+У Go немає типу «множина», торби, де все лежить лише раз. Він і не потрібен: те саме робить відображення, у якому важливі тільки ключі. Значенням беруть `struct{}`, яке не займає місця, або просто `bool`, бо так легше читати: `seen[name]` дає `false` для того, кого немає."""
+ru = """
+`delete(m, key)` убирает запись. Если её нет, ничего не происходит. `clear(m)` опустошает всё отображение.
+
+В Go нет типа «множество», сумки, где всё лежит только раз. Он и не нужен: то же делает отображение, в котором важны только ключи. Значением берут `struct{}`, которое не занимает места, или просто `bool`, потому что так легче читать: `seen[name]` даёт `false` для того, кого нет."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	seen := map[string]bool{}
+	for _, guest := range []string{"Anna", "Borys", "Anna"} {
+		if seen[guest] {
+			fmt.Println(guest, "is here already")
+		}
+		seen[guest] = true
+	}
+	fmt.Println(len(seen), "guests")
+
+	delete(seen, "Anna")
+	delete(seen, "nobody")
+	fmt.Println(seen)
+}
+'''
+prints = '''
+Anna is here already
+2 guests
+map[Borys:true]
 '''
 
 [[lesson.try]]
@@ -2266,6 +2456,60 @@ func main() {
 '''
 prints = '''
 Good evening, Ada
+'''
+
+[[lesson.part]]
+en = """
+How do you cut a program into packages well?
+
+- **By what it is about**, not by kind: `orders`, `payments`. A package `utils` or `helpers` becomes a drawer into which everything is thrown.
+- **Short names**, lower case, without `_`. The name stands before every call, so `orders.New`, not `orders.NewOrders`.
+- **`internal`** is a special folder: what lies in it can only be imported by your own module.
+- **No circles.** If `a` imports `b`, `b` cannot import `a`. Go refuses. Then something belongs into a third package, or both are really one.
+
+And there is `init()`: a function that runs by itself before `main`. Use it rarely. What happens unasked is hard to find and hard to test."""
+uk = """
+Як добре розрізати програму на пакети?
+
+- **За змістом**, а не за видом: `orders`, `payments`. Пакет `utils` чи `helpers` стає шухлядою, куди кидають усе.
+- **Короткі назви**, малими літерами, без `_`. Назва стоїть перед кожним викликом, тож `orders.New`, а не `orders.NewOrders`.
+- **`internal`** - особлива тека: те, що в ній, може імпортувати лише ваш власний модуль.
+- **Жодних кіл.** Якщо `a` імпортує `b`, то `b` не може імпортувати `a`. Go відмовить. Тоді щось має піти в третій пакет, або ці двоє насправді одне.
+
+А ще є `init()`: функція, яка запускається сама перед `main`. Беріть її рідко. Те, що стається без прохання, важко знайти й важко перевірити."""
+ru = """
+Как хорошо разрезать программу на пакеты?
+
+- **По смыслу**, а не по виду: `orders`, `payments`. Пакет `utils` или `helpers` становится ящиком, куда бросают всё.
+- **Короткие имена**, маленькими буквами, без `_`. Имя стоит перед каждым вызовом, поэтому `orders.New`, а не `orders.NewOrders`.
+- **`internal`** - особая папка: то, что в ней, может импортировать только ваш собственный модуль.
+- **Никаких кругов.** Если `a` импортирует `b`, то `b` не может импортировать `a`. Go откажет. Тогда что-то должно уйти в третий пакет, или эти двое на самом деле одно.
+
+А ещё есть `init()`: функция, которая запускается сама перед `main`. Берите её редко. То, что происходит без просьбы, трудно найти и трудно проверить."""
+file = "order/main.go"
+code = '''
+package main
+
+import "fmt"
+
+var city = pick()
+
+func pick() string {
+	fmt.Println("1: variables of the package")
+	return "Lviv"
+}
+
+func init() { fmt.Println("2: init,", city) }
+
+func main() { fmt.Println("3: main") }
+'''
+run = '''
+go run ./order
+'''
+prints = '''
+1: variables of the package
+2: init, Lviv
+3: main
 '''
 
 [[lesson.try]]

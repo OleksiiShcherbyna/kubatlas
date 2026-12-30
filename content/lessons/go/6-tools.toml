@@ -828,6 +828,60 @@ prints = '''
 looks empty, but is not nil: true
 '''
 
+[[lesson.part]]
+en = """
+Now the names, for an interview and for reading further. Think of a kitchen:
+
+- **G**, a goroutine: a slip with an order,
+- **M**, a thread of the system: a cook,
+- **P**, a place at the stove. Only who has one can cook. There are as many as processors, `GOMAXPROCS`. In a container Go looks at the limit of the processor by itself.
+
+Each place has its own row of slips. If a row is empty, the cook takes half of somebody else's: **work stealing**. If a cook has to wait for the system, for a file for instance, another one takes over the place meanwhile. And nobody may cook for ever: after about 10 milliseconds the next slip gets its turn.
+
+The garbage collector has one setting: `GOGC=100` means "tidy up when the memory has doubled since the last time". More is less work and more memory, less is the other way round. Change it only when a measurement says so."""
+uk = """
+Тепер назви, для співбесіди й щоб читати далі. Уявіть кухню:
+
+- **G**, горутина: папірець із замовленням,
+- **M**, потік системи: кухар,
+- **P**, місце біля плити. Готувати може лише той, хто його має. Їх стільки, скільки процесорів, `GOMAXPROCS`. У контейнері Go сам дивиться на межу процесора.
+
+Кожне місце має свою чергу папірців. Якщо черга порожня, кухар бере половину чужої: це **work stealing**. Якщо кухарю треба чекати на систему, скажімо на файл, місце тим часом займає інший. І ніхто не готує вічно: десь через 10 мілісекунд черга переходить до наступного папірця.
+
+У збирача сміття одне налаштування: `GOGC=100` означає «прибери, коли пам’яті стало вдвічі більше, ніж минулого разу». Більше - це менше роботи й більше пам’яті, менше - навпаки. Змінюйте лише тоді, коли так каже вимірювання."""
+ru = """
+Теперь имена, для собеседования и чтобы читать дальше. Представьте кухню:
+
+- **G**, горутина: листок с заказом,
+- **M**, поток системы: повар,
+- **P**, место у плиты. Готовить может только тот, у кого оно есть. Их столько, сколько процессоров, `GOMAXPROCS`. В контейнере Go сам смотрит на предел процессора.
+
+У каждого места своя очередь листков. Если очередь пуста, повар берёт половину чужой: это **work stealing**. Если повару надо ждать систему, скажем файл, место тем временем занимает другой. И никто не готовит вечно: примерно через 10 миллисекунд очередь переходит к следующему листку.
+
+У сборщика мусора одна настройка: `GOGC=100` означает «убери, когда памяти стало вдвое больше, чем в прошлый раз». Больше - это меньше работы и больше памяти, меньше - наоборот. Меняйте только тогда, когда так говорит измерение."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"time"
+)
+
+func main() {
+	runtime.GOMAXPROCS(1)
+	go func() {
+		for {
+		}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	fmt.Println("one place, one endless loop, and I still get my turn")
+}
+'''
+prints = '''
+one place, one endless loop, and I still get my turn
+'''
+
 [[lesson.try]]
 en = """
 Repair both traps in the last program: `a` has to show `[1 2 3]`, and `check()` has to be `nil`."""
@@ -887,6 +941,303 @@ prints = '''
 …
 length 5 room 8
 length 9 room 16
+'''
+
+[[lesson]]
+id = "go-metrics"
+domain = "tools"
+for = ["go/web/http", "go/tools/performance"]
+en = "How is the service doing? Metrics"
+uk = "Як почувається служба? Метрики"
+ru = "Как чувствует себя служба? Метрики"
+docs = [
+    { label = "Package log/slog", url = "https://pkg.go.dev/log/slog" },
+    { label = "Package context", url = "https://pkg.go.dev/context" },
+]
+
+[[lesson.part]]
+en = """
+Your service runs at work. Is it well? You cannot look at it all day. So it counts by itself and shows the numbers at the address `/metrics`. A program such as **Prometheus** comes by every few seconds, writes them down and draws curves. If one looks bad, it wakes somebody.
+
+Three things say nearly everything:
+
+- **how many** requests come,
+- **how many of them fail**,
+- **how long** they take.
+
+The format is plain text: a name, labels in braces, a number. Here we write it by hand, so that you see there is no magic in it. At work take the ready library of Prometheus.
+
+A counter only ever goes up. How many per second, Prometheus works out from the difference."""
+uk = """
+Ваша служба працює на роботі. Чи все з нею гаразд? Цілий день на неї не дивитимешся. Тож вона рахує сама й показує числа за адресою `/metrics`. Програма на зразок **Prometheus** заходить що кілька секунд, записує їх і малює криві. Якщо якась погана, вона когось будить.
+
+Майже все кажуть три речі:
+
+- **скільки** запитів приходить,
+- **скільки з них** зривається,
+- **як довго** вони тривають.
+
+Формат - звичайний текст: назва, етикетки у фігурних дужках, число. Тут пишемо його руками, щоб ви побачили, що магії немає. На роботі беріть готову бібліотеку Prometheus.
+
+Лічильник лише росте. Скільки за секунду, Prometheus рахує з різниці."""
+ru = """
+Ваша служба работает на работе. Всё ли с ней хорошо? Целый день на неё смотреть не будешь. Поэтому она считает сама и показывает числа по адресу `/metrics`. Программа вроде **Prometheus** заходит каждые несколько секунд, записывает их и рисует кривые. Если какая-то плохая, она кого-то будит.
+
+Почти всё говорят три вещи:
+
+- **сколько** запросов приходит,
+- **сколько из них** срывается,
+- **как долго** они длятся.
+
+Формат - обычный текст: имя, этикетки в фигурных скобках, число. Здесь пишем его руками, чтобы вы увидели, что магии нет. На работе берите готовую библиотеку Prometheus.
+
+Счётчик только растёт. Сколько в секунду, Prometheus считает из разницы."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+)
+
+type Metrics struct{ good, bad atomic.Int64 }
+
+type watcher struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *watcher) WriteHeader(code int) {
+	w.code = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (m *Metrics) Count(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen := &watcher{w, 200}
+		next.ServeHTTP(seen, r)
+		if seen.code >= 500 {
+			m.bad.Add(1)
+		} else {
+			m.good.Add(1)
+		}
+	})
+}
+
+func (m *Metrics) Show(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprintf(w, "requests_total{result=\"good\"} %d\n", m.good.Load())
+	fmt.Fprintf(w, "requests_total{result=\"bad\"} %d\n", m.bad.Load())
+}
+
+func main() {
+	var m Metrics
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", m.Show)
+	mux.Handle("GET /tea", m.Count(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "here") })))
+	mux.Handle("GET /cake", m.Count(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) { http.Error(w, "burnt", 500) })))
+
+	var answer *httptest.ResponseRecorder
+	for _, path := range []string{"/tea", "/tea", "/cake", "/metrics"} {
+		answer = httptest.NewRecorder()
+		mux.ServeHTTP(answer, httptest.NewRequest("GET", path, nil))
+	}
+	fmt.Print(answer.Body)
+}
+'''
+prints = '''
+requests_total{result="good"} 2
+requests_total{result="bad"} 1
+'''
+
+[[lesson.part]]
+en = """
+The curve says **that** something is wrong. **What** it is stands in the log. But there the lines of a hundred guests lie mixed up. Which belong together?
+
+Every request gets a **number** at the entrance. It travels in the context to every function, and stands in every line of the log. Then you search for this number and read one story from beginning to end.
+
+If the service calls another one, it passes the number on in a header. So you can follow one request through ten services. That is the idea of **tracing**; the common tool for it is called OpenTelemetry.
+
+`context.WithValue` is meant for exactly such things that accompany a request. The key has a type of its own, so that it never meets a key of another package."""
+uk = """
+Крива каже, **що** щось не так. **Що саме**, стоїть у журналі. Але там упереміш лежать рядки сотні гостей. Які з них належать разом?
+
+Кожен запит отримує на вході **номер**. Він мандрує в контексті до кожної функції й стоїть у кожному рядку журналу. Тоді ви шукаєте цей номер і читаєте одну історію від початку до кінця.
+
+Якщо служба кличе іншу, вона передає номер далі в заголовку. Так можна простежити один запит через десять служб. Це ідея **трасування**; звичний інструмент для нього зветься OpenTelemetry.
+
+`context.WithValue` призначений саме для того, що супроводжує запит. Ключ має власний тип, щоб ніколи не зустрітися з ключем іншого пакета."""
+ru = """
+Кривая говорит, **что** что-то не так. **Что именно**, стоит в журнале. Но там вперемешку лежат строки сотни гостей. Какие из них относятся друг к другу?
+
+Каждый запрос получает на входе **номер**. Он путешествует в контексте к каждой функции и стоит в каждой строке журнала. Тогда вы ищете этот номер и читаете одну историю от начала до конца.
+
+Если служба зовёт другую, она передаёт номер дальше в заголовке. Так можно проследить один запрос через десять служб. Это идея **трассировки**; привычный инструмент для неё называется OpenTelemetry.
+
+`context.WithValue` предназначен именно для того, что сопровождает запрос. У ключа собственный тип, чтобы он никогда не встретился с ключом другого пакета."""
+code = '''
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+)
+
+type key struct{}
+
+func with(ctx context.Context, log *slog.Logger) context.Context {
+	return context.WithValue(ctx, key{}, log)
+}
+
+func from(ctx context.Context) *slog.Logger {
+	if log, ok := ctx.Value(key{}).(*slog.Logger); ok {
+		return log
+	}
+	return slog.Default()
+}
+
+func bake(ctx context.Context) {
+	from(ctx).Error("the oven is cold")
+}
+
+func main() {
+	noTime := func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}
+	options := &slog.HandlerOptions{ReplaceAttr: noTime}
+	log := slog.New(slog.NewTextHandler(os.Stdout, options))
+
+	for _, id := range []string{"r-17", "r-18"} {
+		ctx := with(context.Background(), log.With("request", id))
+		from(ctx).Info("cake ordered")
+		bake(ctx)
+	}
+}
+'''
+prints = '''
+level=INFO msg="cake ordered" request=r-17
+level=ERROR msg="the oven is cold" request=r-17
+level=INFO msg="cake ordered" request=r-18
+level=ERROR msg="the oven is cold" request=r-18
+'''
+
+[[lesson.part]]
+en = """
+Why not simply the average time? Look: nine guests wait 10 ms, one waits a whole second. The average is 109 ms, and nobody waited that long.
+
+So one sorts the times and asks: how long do 90 of 100 wait **at most**? That is called **p90**. At work p50, p95 and p99 are usual. p50 tells how it is for most, p99 how it is for the unlucky ones.
+
+And when should somebody be woken? Not because the processor is busy, but when the guests feel it: too many errors, too long a wait."""
+uk = """
+Чому не просто середній час? Дивіться: дев’ять гостей чекають 10 мс, один цілу секунду. Середнє - 109 мс, а стільки не чекав ніхто.
+
+Тому часи сортують і питають: скільки чекають **щонайбільше** 90 зі 100? Це називається **p90**. На роботі звичні p50, p95 і p99. p50 каже, як ідеться більшості, p99 - як ідеться невдахам.
+
+А коли когось будити? Не тому, що процесор зайнятий, а коли це відчувають гості: забагато помилок, надто довге чекання."""
+ru = """
+Почему не просто среднее время? Смотрите: девять гостей ждут 10 мс, один целую секунду. Среднее - 109 мс, а столько не ждал никто.
+
+Поэтому времена сортируют и спрашивают: сколько ждут **самое большее** 90 из 100? Это называется **p90**. На работе привычны p50, p95 и p99. p50 говорит, каково большинству, p99 - каково невезучим.
+
+А когда кого-то будить? Не потому, что процессор занят, а когда это чувствуют гости: слишком много ошибок, слишком долгое ожидание."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+)
+
+func percentile(times []int, p float64) int {
+	sorted := slices.Sorted(slices.Values(times))
+	at := int(math.Ceil(p/100*float64(len(sorted)))) - 1
+	return sorted[max(at, 0)]
+}
+
+func main() {
+	times := []int{10, 10, 10, 1000, 10, 10, 10, 10, 10, 10}
+	sum := 0
+	for _, t := range times {
+		sum += t
+	}
+	fmt.Println("average:", sum/len(times))
+	for _, p := range []float64{50, 90, 99} {
+		fmt.Printf("p%.0f: %d\n", p, percentile(times, p))
+	}
+}
+'''
+prints = '''
+average: 109
+p50: 10
+p90: 10
+p99: 1000
+'''
+
+[[lesson.try]]
+en = """
+How many requests are being worked on right now? Such a number goes up **and** down. Count it with `atomic.Int64` and `defer`."""
+uk = """
+Скільки запитів виконується просто зараз? Таке число йде вгору **і** вниз. Рахуйте його через `atomic.Int64` і `defer`."""
+ru = """
+Сколько запросов выполняется прямо сейчас? Такое число идёт вверх **и** вниз. Считайте его через `atomic.Int64` и `defer`."""
+code = '''
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+var busy atomic.Int64
+
+func work(inside func()) {
+	busy.Add(1)
+	defer busy.Add(-1)
+	inside()
+}
+
+func main() {
+	work(func() {
+		work(func() { fmt.Println("busy:", busy.Load()) })
+	})
+	fmt.Println("busy:", busy.Load())
+}
+'''
+prints = '''
+busy: 2
+busy: 0
+'''
+
+[[lesson.try]]
+en = """
+100 requests, 3 of them failed. The promise is: 99 of 100 work. Print the share of errors and whether the promise was kept."""
+uk = """
+100 запитів, 3 з них зірвалися. Обіцянка: працюють 99 зі 100. Надрукуйте частку помилок і те, чи обіцянку дотримано."""
+ru = """
+100 запросов, 3 из них сорвались. Обещание: работают 99 из 100. Напечатайте долю ошибок и то, выполнено ли обещание."""
+code = '''
+package main
+
+import "fmt"
+
+func main() {
+	all, failed := 100, 3
+	share := float64(failed) / float64(all) * 100
+	fmt.Printf("errors: %.1f%%\n", share)
+	fmt.Println("promise kept:", share <= 1)
+}
+'''
+prints = '''
+errors: 3.0%
+promise kept: false
 '''
 
 [[lesson]]

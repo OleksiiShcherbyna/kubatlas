@@ -745,6 +745,248 @@ coverage: 100.0% of statements
 '''
 
 [[lesson]]
+id = "go-test-first"
+domain = "errors"
+for = ["go/errors/table-tests"]
+en = "The test first, then the code"
+uk = "Спершу тест, потім код"
+ru = "Сначала тест, потом код"
+docs = [
+    { label = "Add a test", url = "https://go.dev/doc/tutorial/add-a-test" },
+    { label = "Package testing", url = "https://pkg.go.dev/testing" },
+]
+
+[[lesson.part]]
+en = """
+Usually one writes the code and then a test for it. Try it the other way round for once: **the test first**. It sounds odd, but it helps. You have to say what you want before you think about how.
+
+It goes in three small steps, again and again:
+
+1. **Red.** Write a test for something that does not work yet. See it fail.
+2. **Green.** Write the least code that makes it pass.
+3. **Tidy up.** Make the code nicer. The test watches over you.
+
+Example: the price of a zoo ticket. Children under 7 come in free, others pay 200. For the test to compile there must be a function, so we write an empty one. It answers 0 to everything. The test complains, and that is what we want to see: **a test that has never failed proves nothing**."""
+uk = """
+Зазвичай пишуть код, а потім тест до нього. Спробуйте раз навпаки: **спершу тест**. Звучить дивно, але допомагає. Доводиться сказати, чого ви хочете, перш ніж думати, як це зробити.
+
+Це три маленькі кроки, знову й знову:
+
+1. **Червоний.** Напишіть тест на те, що ще не працює. Побачте, як він падає.
+2. **Зелений.** Напишіть найменше коду, з яким він пройде.
+3. **Прибирання.** Зробіть код кращим. Тест вас пильнує.
+
+Приклад: ціна квитка до зоопарку. Діти до 7 років ідуть безкоштовно, решта платить 200. Щоб тест зібрався, функція має існувати, тож пишемо порожню. Вона на все відповідає 0. Тест скаржиться, і саме це ми хочемо побачити: **тест, який жодного разу не падав, нічого не доводить**."""
+ru = """
+Обычно пишут код, а потом тест к нему. Попробуйте раз наоборот: **сначала тест**. Звучит странно, но помогает. Приходится сказать, чего вы хотите, прежде чем думать, как это сделать.
+
+Это три маленьких шага, снова и снова:
+
+1. **Красный.** Напишите тест на то, что ещё не работает. Увидьте, как он падает.
+2. **Зелёный.** Напишите как можно меньше кода, с которым он пройдёт.
+3. **Уборка.** Сделайте код лучше. Тест за вами присматривает.
+
+Пример: цена билета в зоопарк. Дети до 7 лет идут бесплатно, остальные платят 200. Чтобы тест собрался, функция должна существовать, поэтому пишем пустую. Она на всё отвечает 0. Тест жалуется, и именно это мы хотим увидеть: **тест, который ни разу не падал, ничего не доказывает**."""
+file = "price_test.go"
+code = '''
+package zoo
+
+import "testing"
+
+func TestPrice(t *testing.T) {
+	for age, want := range map[int]int{6: 0, 7: 200} {
+		if got := Price(age); got != want {
+			t.Errorf("Price(%d) = %d, want %d", age, got, want)
+		}
+	}
+}
+'''
+run = '''
+cat > price.go <<'STUB'
+package zoo
+
+func Price(age int) int { return 0 }
+STUB
+go test
+'''
+prints = '''
+--- FAIL: TestPrice …
+price_test.go:8: Price(7) = 0, want 200
+FAIL
+…
+'''
+
+[[lesson.part]]
+en = """
+Now green. Write just enough in `price.go` instead of the empty function. No discounts "for later", nobody asked for them."""
+uk = """
+Тепер зелений. Напишіть у `price.go` замість порожньої функції рівно стільки, скільки треба. Жодних знижок «на потім», їх ніхто не просив."""
+ru = """
+Теперь зелёный. Напишите в `price.go` вместо пустой функции ровно столько, сколько нужно. Никаких скидок «на потом», о них никто не просил."""
+file = "price.go"
+code = '''
+package zoo
+
+func Price(age int) int {
+	if age < 7 {
+		return 0
+	}
+	return 200
+}
+'''
+run = '''
+go test
+'''
+prints = '''
+PASS
+ok  	example.com/try	0.2s
+'''
+
+[[lesson.part]]
+en = """
+A new wish comes: people under 18 pay half. Again the test first. The old cases stay in the table, so you notice at once if the new wish breaks an old one. Now it is red, and the message says exactly what is missing."""
+uk = """
+З’являється нове бажання: до 18 років платять половину. Знову спершу тест. Старі випадки лишаються в таблиці, тож ви одразу помітите, якщо нове бажання зламає старе. Тепер він червоний, і повідомлення точно каже, чого бракує."""
+ru = """
+Появляется новое желание: до 18 лет платят половину. Снова сначала тест. Старые случаи остаются в таблице, поэтому вы сразу заметите, если новое желание сломает старое. Теперь он красный, и сообщение точно говорит, чего не хватает."""
+file = "price_test.go"
+code = '''
+package zoo
+
+import "testing"
+
+func TestPrice(t *testing.T) {
+	cases := []struct{ age, want int }{{6, 0}, {7, 100}, {17, 100}, {18, 200}}
+	for _, c := range cases {
+		if got := Price(c.age); got != c.want {
+			t.Errorf("Price(%d) = %d, want %d", c.age, got, c.want)
+		}
+	}
+}
+'''
+run = '''
+go test
+'''
+prints = '''
+--- FAIL: TestPrice …
+price_test.go:9: Price(7) = 200, want 100
+price_test.go:9: Price(17) = 200, want 100
+FAIL
+…
+'''
+
+[[lesson.part]]
+en = """
+A second `if` would make it green. And then comes the third step: tidy up. The prices now stand in a list, so the next one is a new line and not one more `if`. The test was not touched, and it passes.
+
+That works because the test asks **what** comes out, not **how**. A test that looks into the inside breaks with every tidying, and soon people switch it off.
+
+And when somebody reports a mistake? The same order: first a test that shows it and fails, then the repair. That mistake never comes back unseen."""
+uk = """
+Другий `if` зробив би його зеленим. А тоді третій крок: прибирання. Ціни тепер стоять у списку, тож наступна - це новий рядок, а не ще один `if`. Тест ніхто не чіпав, і він проходить.
+
+Це працює, бо тест питає, **що** вийшло, а не **як**. Тест, який заглядає всередину, ламається від кожного прибирання, і скоро його вимикають.
+
+А якщо хтось повідомив про помилку? Той самий порядок: спершу тест, який її показує й падає, потім виправлення. Непоміченою ця помилка вже не повернеться."""
+ru = """
+Второй `if` сделал бы его зелёным. А затем третий шаг: уборка. Цены теперь стоят в списке, поэтому следующая - это новая строка, а не ещё один `if`. Тест никто не трогал, и он проходит.
+
+Это работает, потому что тест спрашивает, **что** вышло, а не **как**. Тест, который заглядывает внутрь, ломается от каждой уборки, и скоро его отключают.
+
+А если кто-то сообщил об ошибке? Тот же порядок: сначала тест, который её показывает и падает, потом исправление. Незамеченной эта ошибка уже не вернётся."""
+file = "price.go"
+code = '''
+package zoo
+
+var prices = []struct{ under, price int }{
+	{7, 0},
+	{18, 100},
+}
+
+func Price(age int) int {
+	for _, p := range prices {
+		if age < p.under {
+			return p.price
+		}
+	}
+	return 200
+}
+'''
+run = '''
+go test
+'''
+prints = '''
+PASS
+ok  	example.com/try	0.2s
+'''
+
+[[lesson.try]]
+en = """
+A new wish: from 65 on people pay 50. Write the test first and see it fail."""
+uk = """
+Нове бажання: від 65 років платять 50. Спершу напишіть тест і побачте, як він падає."""
+ru = """
+Новое желание: с 65 лет платят 50. Сначала напишите тест и увидьте, как он падает."""
+file = "senior_test.go"
+code = '''
+package zoo
+
+import "testing"
+
+func TestSenior(t *testing.T) {
+	if got := Price(64); got != 200 {
+		t.Errorf("Price(64) = %d, want 200", got)
+	}
+	if got := Price(65); got != 50 {
+		t.Errorf("Price(65) = %d, want 50", got)
+	}
+}
+'''
+run = '''
+go test -run Senior
+'''
+prints = '''
+--- FAIL: TestSenior …
+senior_test.go:10: Price(65) = 200, want 50
+FAIL
+…
+'''
+
+[[lesson.try]]
+en = """
+Now make it green, without breaking the old test."""
+uk = """
+Тепер зробіть його зеленим, не зламавши старого тесту."""
+ru = """
+Теперь сделайте его зелёным, не сломав старый тест."""
+file = "price.go"
+code = '''
+package zoo
+
+var prices = []struct{ under, price int }{
+	{7, 0},
+	{18, 100},
+	{65, 200},
+}
+
+func Price(age int) int {
+	for _, p := range prices {
+		if age < p.under {
+			return p.price
+		}
+	}
+	return 50
+}
+'''
+run = '''
+go test
+'''
+prints = '''
+PASS
+ok  	example.com/try	0.2s
+'''
+
+[[lesson]]
 id = "go-tests-more"
 domain = "errors"
 for = ["go/errors/table-tests"]
@@ -904,6 +1146,68 @@ prints = '''
 --- PASS: TestHour
 '''
 
+[[lesson.part]]
+en = """
+Two more helpers from everyday work.
+
+**Side by side.** Tests run one after the other. If one waits for the network, all wait. `t.Parallel()` at the beginning says: this one may run beside others. Only for tests that share nothing.
+
+**The golden file.** The result is long, say a whole page or a report. Nobody wants to type that into a test. So the right result lies in a file under `testdata`, and the test compares. If the change is wanted, the file is written anew with a flag, here `-update`, and in git you see exactly what became different. Look at that before you say yes: whoever renews without looking checks nothing."""
+uk = """
+Ще двоє помічників із щоденної роботи.
+
+**Поруч.** Тести йдуть один за одним. Якщо один чекає на мережу, чекають усі. `t.Parallel()` на початку каже: цей може йти поруч з іншими. Лише для тестів, які нічого не ділять.
+
+**Еталонний файл.** Результат довгий, скажімо ціла сторінка або звіт. Ніхто не хоче вписувати це в тест. Тож правильний результат лежить у файлі під `testdata`, а тест порівнює. Якщо зміна бажана, файл пишуть заново прапорцем, тут `-update`, і в git видно, що саме стало іншим. Подивіться на це, перш ніж погодитися: хто оновлює не дивлячись, той нічого не перевіряє."""
+ru = """
+Ещё два помощника из ежедневной работы.
+
+**Рядом.** Тесты идут один за другим. Если один ждёт сеть, ждут все. `t.Parallel()` в начале говорит: этот может идти рядом с другими. Только для тестов, которые ничего не делят.
+
+**Эталонный файл.** Результат длинный, скажем целая страница или отчёт. Никто не хочет вписывать это в тест. Поэтому правильный результат лежит в файле под `testdata`, а тест сравнивает. Если изменение желанное, файл пишут заново флагом, здесь `-update`, и в git видно, что именно стало другим. Посмотрите на это, прежде чем согласиться: кто обновляет не глядя, тот ничего не проверяет."""
+file = "golden/page_test.go"
+code = '''
+package golden
+
+import (
+	"flag"
+	"os"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "write the golden file anew")
+
+func Page(name string) string { return "<h1>Hello, " + name + "!</h1>\n" }
+
+func TestPage(t *testing.T) {
+	t.Parallel()
+	got := Page("Anna")
+	if *update {
+		os.MkdirAll("testdata", 0o755)
+		if err := os.WriteFile("testdata/page.html", []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile("testdata/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+'''
+run = '''
+go test ./golden -update
+go test ./golden
+cat golden/testdata/page.html
+'''
+prints = '''
+ok …
+ok …
+<h1>Hello, Anna!</h1>
+'''
+
 [[lesson.try]]
 en = """
 Repair `turn` so that it turns letters round and not bytes, and prove it with a test for `Київ`."""
@@ -937,6 +1241,269 @@ go test -v -run Letters . | grep -o -- '--- PASS: TestLetters'
 '''
 prints = '''
 --- PASS: TestLetters
+'''
+
+[[lesson]]
+id = "go-properties"
+domain = "errors"
+for = ["go/errors/table-tests"]
+en = "Rules instead of examples"
+uk = "Правила замість прикладів"
+ru = "Правила вместо примеров"
+docs = [
+    { label = "Package testing/quick", url = "https://pkg.go.dev/testing/quick" },
+    { label = "Go fuzzing", url = "https://go.dev/doc/security/fuzz/" },
+]
+
+[[lesson.part]]
+en = """
+Friends split a bill. `Share(100, 4)` gives 25 for each. The test is green. Is the function right?
+
+An example checks one point. A **rule** checks them all. What must always be true here, whatever the numbers? **All shares together are the bill.** Not a cent more, not a cent less.
+
+For small numbers a computer simply tries everything: all bills up to 20, all groups up to 5. That takes no time, and it finds the mistake at once. 1 divided by 2 is 0 in Go, because whole numbers drop the rest. The rest of the bill is lost."""
+uk = """
+Друзі ділять рахунок. `Share(100, 4)` дає кожному 25. Тест зелений. Чи правильна функція?
+
+Приклад перевіряє одну точку. **Правило** перевіряє всі. Що тут має бути правдою завжди, хоч які числа? **Усі частки разом дорівнюють рахунку.** Ні копійкою більше, ні копійкою менше.
+
+Для малих чисел комп’ютер просто пробує все: усі рахунки до 20, усі компанії до 5. Це мить, і помилка знаходиться одразу. 1 поділити на 2 у Go дорівнює 0, бо цілі числа відкидають остачу. Остача рахунку губиться."""
+ru = """
+Друзья делят счёт. `Share(100, 4)` даёт каждому 25. Тест зелёный. Правильная ли функция?
+
+Пример проверяет одну точку. **Правило** проверяет все. Что здесь должно быть правдой всегда, какими бы ни были числа? **Все доли вместе равны счёту.** Ни копейкой больше, ни копейкой меньше.
+
+Для малых чисел компьютер просто пробует всё: все счета до 20, все компании до 5. Это мгновение, и ошибка находится сразу. 1 разделить на 2 в Go равно 0, потому что целые числа отбрасывают остаток. Остаток счёта теряется."""
+file = "share_test.go"
+code = '''
+package bill
+
+import "testing"
+
+func Share(total, people int) []int {
+	shares := make([]int, people)
+	for i := range shares {
+		shares[i] = total / people
+	}
+	return shares
+}
+
+func sum(shares []int) int {
+	all := 0
+	for _, s := range shares {
+		all += s
+	}
+	return all
+}
+
+func TestNothingIsLost(t *testing.T) {
+	for total := range 21 {
+		for people := 1; people <= 5; people++ {
+			if got := sum(Share(total, people)); got != total {
+				t.Fatalf("bill %d for %d: only %d was paid", total, people, got)
+			}
+		}
+	}
+}
+'''
+run = '''
+go test
+'''
+prints = '''
+--- FAIL: TestNothingIsLost …
+share_test.go:25: bill 1 for 2: only 0 was paid
+FAIL
+…
+'''
+
+[[lesson.part]]
+en = """
+Repaired: the first few pay one cent more, until the rest is gone.
+
+Large numbers cannot all be tried. There `testing/quick` helps: it throws a hundred random values at your rule. You write a function that takes values and answers `true` or `false`.
+
+Two rules are better than one. "Nothing is lost" would also be true if one person paid everything. So the second says: **nobody pays more than one cent more than another**."""
+uk = """
+Виправлено: перші кілька платять на копійку більше, доки остача не скінчиться.
+
+Усіх великих чисел не перебрати. Тут допомагає `testing/quick`: він кидає у ваше правило сотню випадкових значень. Ви пишете функцію, яка бере значення й відповідає `true` або `false`.
+
+Два правила кращі за одне. «Нічого не загубилося» було б правдою й тоді, коли за все платить хтось один. Тому друге каже: **ніхто не платить більше за іншого, ніж на копійку**."""
+ru = """
+Исправлено: первые несколько платят на копейку больше, пока остаток не кончится.
+
+Все большие числа не перебрать. Тут помогает `testing/quick`: он бросает в ваше правило сотню случайных значений. Вы пишете функцию, которая берёт значения и отвечает `true` или `false`.
+
+Два правила лучше одного. «Ничего не потерялось» было бы правдой и тогда, когда за всё платит кто-то один. Поэтому второе говорит: **никто не платит больше другого, чем на копейку**."""
+file = "share_test.go"
+code = '''
+package bill
+
+import (
+	"slices"
+	"testing"
+	"testing/quick"
+)
+
+func Share(total, people int) []int {
+	shares := make([]int, people)
+	for i := range shares {
+		shares[i] = total / people
+		if i < total%people {
+			shares[i]++
+		}
+	}
+	return shares
+}
+
+func TestRules(t *testing.T) {
+	rule := func(bill uint16, group uint8) bool {
+		total, people := int(bill), int(group)+1
+		shares, sum := Share(total, people), 0
+		for _, s := range shares {
+			sum += s
+		}
+		fair := slices.Max(shares)-slices.Min(shares) <= 1
+		return sum == total && fair
+	}
+	if err := quick.Check(rule, nil); err != nil {
+		t.Error(err)
+	}
+}
+'''
+run = '''
+go test
+'''
+prints = '''
+PASS
+ok  	example.com/try	0.2s
+'''
+
+[[lesson.part]]
+en = """
+Where do rules come from? Four kinds help nearly always:
+
+- **There and back.** Packed and unpacked is the same as before.
+- **Something stays.** Sorting changes the order, but never the number of things.
+- **Twice is like once.** A tidy text tidied again does not change.
+- **The slow twin.** Write a second version, slow but so simple that it cannot be wrong, and compare.
+
+Here is the slow twin. The clever version finds the sum from 1 to n with one formula, the simple one adds. They must always agree."""
+uk = """
+Звідки брати правила? Чотири види допомагають майже завжди:
+
+- **Туди й назад.** Запаковане й розпаковане таке саме, як було.
+- **Щось лишається.** Сортування змінює порядок, але ніколи не кількість.
+- **Двічі як один раз.** Прибраний текст від другого прибирання не змінюється.
+- **Повільний близнюк.** Напишіть другу версію, повільну, але таку просту, що помилитися ніде, і порівняйте.
+
+Ось повільний близнюк. Хитра версія рахує суму від 1 до n однією формулою, проста додає. Вони мають завжди погоджуватися."""
+ru = """
+Откуда брать правила? Четыре вида помогают почти всегда:
+
+- **Туда и обратно.** Упакованное и распакованное такое же, как было.
+- **Что-то остаётся.** Сортировка меняет порядок, но никогда не количество.
+- **Дважды как один раз.** Убранный текст от второй уборки не меняется.
+- **Медленный близнец.** Напишите вторую версию, медленную, но такую простую, что ошибиться негде, и сравните.
+
+Вот медленный близнец. Хитрая версия считает сумму от 1 до n одной формулой, простая складывает. Они должны всегда соглашаться."""
+file = "twin/main.go"
+code = '''
+package main
+
+import "fmt"
+
+func quick(n int) int { return n * (n + 1) / 2 }
+
+func slow(n int) int {
+	sum := 0
+	for i := 1; i <= n; i++ {
+		sum += i
+	}
+	return sum
+}
+
+func main() {
+	for n := range 1000 {
+		if quick(n) != slow(n) {
+			fmt.Println("they differ at", n)
+			return
+		}
+	}
+	fmt.Println("1000 times the same")
+}
+'''
+run = '''
+go run ./twin
+'''
+prints = '''
+1000 times the same
+'''
+
+[[lesson.try]]
+en = """
+Check by the rule "there and back" that `strconv.Itoa` and `strconv.Atoi` belong together, from -1000 to 1000."""
+uk = """
+Перевірте за правилом «туди й назад», що `strconv.Itoa` і `strconv.Atoi` пасують одне одному, від -1000 до 1000."""
+ru = """
+Проверьте по правилу «туда и обратно», что `strconv.Itoa` и `strconv.Atoi` подходят друг другу, от -1000 до 1000."""
+file = "back/main.go"
+code = '''
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	for n := -1000; n <= 1000; n++ {
+		back, err := strconv.Atoi(strconv.Itoa(n))
+		if err != nil || back != n {
+			fmt.Println("lost on the way:", n)
+			return
+		}
+	}
+	fmt.Println("all came back")
+}
+'''
+run = '''
+go run ./back
+'''
+prints = '''
+all came back
+'''
+
+[[lesson.try]]
+en = """
+`strings.TrimSpace` tidies a text. Show for three texts that "twice is like once" holds."""
+uk = """
+`strings.TrimSpace` прибирає текст. Покажіть на трьох текстах, що діє «двічі як один раз»."""
+ru = """
+`strings.TrimSpace` убирает текст. Покажите на трёх текстах, что действует «дважды как один раз»."""
+file = "twice/main.go"
+code = '''
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	for _, text := range []string{"  tea ", "\tmilk\n", ""} {
+		once := strings.TrimSpace(text)
+		fmt.Printf("%q %t\n", once, strings.TrimSpace(once) == once)
+	}
+}
+'''
+run = '''
+go run ./twice
+'''
+prints = '''
+"tea" true
+"milk" true
+"" true
 '''
 
 [[lesson]]

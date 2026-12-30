@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <b>159 practical tasks</b> on a live machine · <b>358 questions</b> · <b>102 lessons</b> with <b>194 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>159 practical tasks</b> on a live machine · <b>358 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -177,7 +177,7 @@ The questions are worded as dryly as there: what is wrong, in which namespace, w
 <td width="50%"><img src="docs/plain/beside.png" alt="The lesson beside the task that needs it"></td>
 </tr>
 <tr>
-<td valign="top"><b>Lessons from the first line on</b><br>46 for Go, 43 for Docker and 13 for Kubernetes, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
+<td valign="top"><b>Lessons from the first line on</b><br>54 for Go, 43 for Docker and 13 for Kubernetes, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
 <td valign="top"><b>The syntax beside the task</b><br>Each practical task of these courses has the lessons it needs in a tab of its own, on another example. One press puts the example into the terminal.</td>
 </tr>
 </table>
@@ -196,7 +196,7 @@ A course of its own with its own picture: images, containers, networking, storag
   <img src="docs/plain/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
-From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 46 lessons for Go 1.27, each explained line by line and with exercises to try (86 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, and end with a whole program in five steps. With them 18 practical tasks and 24 questions. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
+From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 18 practical tasks and 24 questions. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
 
 ## What is in it
 
@@ -205,7 +205,7 @@ From the first `go mod init` to a service you could run at work: basics, types a
 | Practical tasks | 71 | 57 | 54 | 28 | | | 15 | 18 |
 | Questions | some | some | some | | 148 | 143 | 43 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test |
-| Lessons with code | | | | | | | 43 | 46 |
+| Lessons with code | | | | | | | 43 | 54 |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 

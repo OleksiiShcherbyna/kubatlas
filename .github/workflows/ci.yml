@@ -114,7 +114,10 @@ jobs:
         run: target/debug/kubatlas-cli drills docker --here
       # Also when the drills failed: one run tells everything.
       - if: matrix.tasks == 'docker-' && !cancelled()
-        run: sudo --preserve-env=GITHUB_ACTIONS target/debug/kubatlas-cli lessons docker
+        # What the practices left behind would stand in the lists the lessons show.
+        run: |
+          sudo docker ps -aq | xargs -r sudo docker rm -f
+          sudo --preserve-env=GITHUB_ACTIONS target/debug/kubatlas-cli lessons docker
       - if: matrix.tasks == 'go-'
         run: sudo --preserve-env=GITHUB_ACTIONS env PATH="/usr/local/go/bin:$PATH" target/debug/kubatlas-cli lessons go
 
