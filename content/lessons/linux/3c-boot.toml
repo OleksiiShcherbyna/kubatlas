@@ -1,0 +1,130 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-autostart"
+domain = "services"
+for = ["linux/services/units"]
+en = 'It must survive a restart'
+uk = 'Має пережити перезапуск'
+ru = 'Должно пережить перезапуск'
+docs = [
+    { label = "systemctl", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/systemctl.1.html" },
+    { label = "systemd.service", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/systemd.service.5.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@terminal start -> @program now | *enable -> @clock at every boot''', uk = '''
+@terminal start -> @program зараз | *enable -> @clock щоразу з машиною''', ru = '''
+@terminal start -> @program сейчас | *enable -> @clock каждый раз с машиной''' }
+en = '''
+Two questions that are easily mixed up:
+
+- does it run **now**? `start`, `stop`
+- will it start **with the machine**? `enable`, `disable`
+
+A service that somebody only started is gone after the next update, at night, when nobody looks. `enable --now` does both at once.'''
+uk = '''
+Два запитання, які легко сплутати:
+
+- чи працює **зараз**? `start`, `stop`
+- чи запуститься **разом із машиною**? `enable`, `disable`
+
+Служба, яку хтось лише запустив, зникне після наступного оновлення, уночі, коли ніхто не дивиться. `enable --now` робить обидва одразу.'''
+ru = '''
+Два вопроса, которые легко спутать:
+
+- работает ли **сейчас**? `start`, `stop`
+- запустится ли **вместе с машиной**? `enable`, `disable`
+
+Служба, которую кто-то только запустил, исчезнет после следующего обновления, ночью, когда никто не смотрит. `enable --now` делает и то и другое сразу.'''
+
+[[lesson.part]]
+en = '''
+And if the program falls over? `Restart=on-failure` brings it back after a crash, `Restart=always` after every end. Then `kill` no longer helps: the process is back with a new number. Whoever wants it gone stops the service.'''
+uk = '''
+А якщо програма впаде? `Restart=on-failure` підніме її після збою, `Restart=always` після будь-якого кінця. Тоді `kill` уже не допоможе: процес повернеться з новим номером. Хто хоче його позбутися, зупиняє службу.'''
+ru = '''
+А если программа упадёт? `Restart=on-failure` поднимет её после сбоя, `Restart=always` после любого конца. Тогда `kill` уже не поможет: процесс вернётся с новым номером. Кто хочет от него избавиться, останавливает службу.'''
+file = "shop.service"
+code = '''
+[Service]
+ExecStart=/usr/bin/shop
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target'''
+
+[[lesson.try]]
+en = 'Which line of a unit file makes `enable` possible? Find it in `shop.service`.'
+uk = 'Який рядок файлу служби робить можливим `enable`? Знайдіть його в `shop.service`.'
+ru = 'Какая строка файла службы делает возможным `enable`? Найдите её в `shop.service`.'
+run = '''
+printf '%s\n' '[Install]' 'WantedBy=multi-user.target' > shop.service
+grep WantedBy shop.service'''
+prints = '''
+WantedBy=multi-user.target'''
+
+[[lesson]]
+id = "linux-unit-change"
+domain = "services"
+for = ["linux/services/units", "linux/services/journal"]
+en = 'Changed, and nothing happens'
+uk = 'Змінили, а нічого не сталося'
+ru = 'Изменили, а ничего не произошло'
+docs = [
+    { label = "systemctl", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/systemctl.1.html" },
+    { label = "systemd.unit", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/systemd.unit.5.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet shop.service -> *daemon-reload -> @clipboard systemd -> restart -> @program''', uk = '''
+@sheet shop.service -> *daemon-reload -> @clipboard systemd -> restart -> @program''', ru = '''
+@sheet shop.service -> *daemon-reload -> @clipboard systemd -> restart -> @program''' }
+en = '''
+You change a unit file, and the service goes on as before. There are two reasons, one after the other:
+
+1. systemd read the file long ago and works with its copy. `daemon-reload` makes it read again.
+2. The running program began with the old line. `restart` begins it anew.
+
+Both, in this order. `systemctl cat shop` shows what stands on the disk.'''
+uk = '''
+Ви змінюєте файл служби, а вона працює як раніше. Причин дві, одна за одною:
+
+1. systemd давно прочитав файл і працює зі своєю копією. `daemon-reload` змусить його перечитати.
+2. Програма, що вже працює, почалася зі старим рядком. `restart` почне її наново.
+
+Обидва кроки, саме в такому порядку. `systemctl cat shop` покаже, що записано на диску.'''
+ru = '''
+Вы меняете файл службы, а она работает как раньше. Причин две, одна за другой:
+
+1. systemd давно прочитал файл и работает со своей копией. `daemon-reload` заставит его перечитать.
+2. Программа, которая уже работает, началась со старой строкой. `restart` начнёт её заново.
+
+Оба шага, именно в таком порядке. `systemctl cat shop` покажет, что записано на диске.'''
+
+[[lesson.part]]
+en = '''
+Files that came with a package you do not touch: the next update would write over them. `systemctl edit shop` makes a small file of your own beside it, with only the lines that differ. For `ExecStart` first an empty line, or else there would be two.'''
+uk = '''
+Файлів, що прийшли з пакетом, не чіпайте: наступне оновлення їх перезапише. `systemctl edit shop` створює поруч ваш маленький файл лише з тими рядками, що відрізняються. Для `ExecStart` спершу порожній рядок, інакше їх буде два.'''
+ru = '''
+Файлы, которые пришли с пакетом, не трогайте: следующее обновление их перезапишет. `systemctl edit shop` создаёт рядом ваш маленький файл только с теми строками, что отличаются. Для `ExecStart` сначала пустая строка, иначе их будет две.'''
+file = "override.conf"
+code = '''
+[Service]
+ExecStart=
+ExecStart=/usr/bin/shop --port 8081'''
+
+[[lesson.try]]
+en = 'Change the port in `override.conf` to 9090 without an editor and show the last line.'
+uk = 'Змініть порт в `override.conf` на 9090 без редактора й покажіть останній рядок.'
+ru = 'Измените порт в `override.conf` на 9090 без редактора и покажите последнюю строку.'
+run = '''
+echo 'ExecStart=/usr/bin/shop --port 8081' > override.conf
+sed -i.bak 's/8081/9090/' override.conf
+tail -n 1 override.conf'''
+prints = '''
+ExecStart=/usr/bin/shop --port 9090'''

@@ -170,10 +170,16 @@ fn one_lesson() {
     app.page = Page::Book;
     // A task on a tree has the look of a lesson, `EXAM=1` shows the final test with it.
     let task = app.trials.contains_key(&id);
-    let at = app
-        .lessons
-        .iter()
-        .position(|l| l.id == id || task && l.id == "git-tidy");
+    let at = app.lessons.iter().position(|l| {
+        l.id == id
+            || task
+                && l.id
+                    == (if id.starts_with("git-") {
+                        "git-tidy"
+                    } else {
+                        "linux-files"
+                    })
+    });
     let at = at.expect(&id);
     app.exam = app.lessons[at].exam.clone();
     if std::env::var_os("EXAM").is_some() {
@@ -195,6 +201,8 @@ fn one_lesson() {
     }
     // `PICK=main` opens the card of a branch, `PICK=C3` that of a commit, `PICK=shop.conf` a file.
     if let Ok(name) = std::env::var("PICK") {
+        use crate::board::Who;
+        use kubatlas_ice::Spot;
         use kubatlas_tree::Target;
         let what = match name.strip_prefix('C').and_then(|n| n.parse::<usize>().ok()) {
             Some(nth) => Target::Commit(nth - 1),
@@ -202,6 +210,18 @@ fn one_lesson() {
             None if name.contains(".conf") => Target::Paper { place: 0, name },
             None => Target::Branch(name),
         };
+        let mut what = Who::Git(what);
+        // `SPOT=folder` or `file`, `unit`, `process`, `me` says what the name is in the small Linux.
+        if let Ok(kind) = std::env::var("SPOT") {
+            let name = std::env::var("PICK").expect("a name");
+            what = Who::Ice(match kind.as_str() {
+                "folder" => Spot::Folder(name),
+                "file" => Spot::File(name),
+                "unit" => Spot::Unit(name),
+                "process" => Spot::Process(name.parse().expect("a number")),
+                _ => Spot::Me,
+            });
+        }
         drop(app.update(tree(crate::board::Event::Pick(Some(what)))));
     }
     let parts = app.lessons[at].parts.len();
@@ -240,6 +260,9 @@ fn frames_of_a_hand() {
     if let Ok(id) = std::env::var("LESSON") {
         let tree = |event| Message::Lesson(crate::book::Event::Board(event));
         let at = app.lessons.iter().position(|l| l.id == id);
+        if let Some(at) = at {
+            app.exam = app.lessons[at].exam.clone();
+        }
         drop(app.update(at.map_or(Message::Open(id), |at| {
             Message::Lesson(crate::book::Event::Open(at))
         })));

@@ -2,9 +2,13 @@
 //! `kubatlas-tree`; here it gets its looks, its movement and its words.
 
 mod garden;
+mod ice;
 mod workshop;
+mod world;
 
 pub use workshop::Stand;
+pub use world::Who;
+use world::{Answer, World};
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -20,7 +24,7 @@ use iced::{
 };
 use kubatlas_content::Language;
 use kubatlas_content::lesson::Tree;
-use kubatlas_tree::{Act, Flag, Mark, Oops, Plan, Repo, Said, Shelf, Sort, Target, Todo, Told};
+use kubatlas_tree::{Act, Flag, Mark, Oops, Plan, Repo, Shelf, Sort, Target, Todo, Told};
 
 use crate::app::{App, Message};
 use crate::icon::{Icon, icon};
@@ -85,7 +89,7 @@ pub enum Event {
     /// The step from its beginning.
     Again,
     /// Something on the board was pressed, or the ground beside it.
-    Pick(Option<Target>),
+    Pick(Option<Who>),
     /// A command that was pressed or carried instead of typed.
     Do(String),
     /// The goal goes out of the way, and comes back.
@@ -104,20 +108,20 @@ pub enum Event {
 #[derive(Debug)]
 pub struct Board {
     tree: Tree,
-    repo: Repo,
+    world: World,
     /// As it was when the step began.
-    begun: Repo,
-    goal: Repo,
+    begun: World,
+    goal: World,
     /// The number of steps means: all of them are done.
     step: usize,
     done: bool,
     /// What was before each command that changed something, and the command.
-    back: Vec<(Repo, String)>,
+    back: Vec<(World, String)>,
     typed: String,
-    last: Option<(String, Result<Said, Oops>)>,
+    last: Option<(String, Answer)>,
     /// Everything that was typed, for the terminal.
-    story: Vec<(String, Result<Said, Oops>)>,
-    picked: Option<Target>,
+    story: Vec<(String, Answer)>,
+    picked: Option<Who>,
     /// The goal was put away.
     hidden: bool,
     /// The goal stands where the tree was, in a window without room for both.
@@ -138,25 +142,23 @@ fn lines(all: &[String]) -> impl Iterator<Item = &str> {
 impl Board {
     /// Nothing if the beginning cannot be made, which a test rules out.
     pub fn new(tree: &Tree, language: Language) -> Option<Self> {
-        let repo = Repo::begin(lines(&tree.start)).ok()?;
-        let mut room = Need::default();
-        let mut grow = |repo: &Repo| {
-            room = room.with(Need::of(repo));
-        };
-        grow(&repo);
-        let mut to_be = repo.clone();
+        let world = World::begin(tree)?;
+        let mut room = Need::of(&world);
+        let mut to_be = world.clone();
         for step in &tree.steps {
-            to_be.meanwhile(lines(&step.meanwhile)).ok()?;
+            to_be.meanwhile(&step.meanwhile)?;
             for line in &step.way {
-                to_be.run(line).ok()?;
-                grow(&to_be);
+                if !to_be.run(line).ok && !tree.ice {
+                    return None;
+                }
+                room = room.with(Need::of(&to_be));
             }
         }
         let mut board = Self {
             tree: tree.clone(),
-            begun: repo.clone(),
-            goal: repo.clone(),
-            repo,
+            begun: world.clone(),
+            goal: world.clone(),
+            world,
             step: 0,
             done: false,
             back: Vec::new(),
@@ -185,13 +187,13 @@ impl Board {
         self.typed.clear();
         if let Some(step) = self.tree.steps.get(self.step) {
             // The beginnings of all steps are proved by a test.
-            let _ = self.repo.meanwhile(lines(&step.meanwhile));
-            self.goal = self.repo.clone();
+            let _ = self.world.meanwhile(&step.meanwhile);
+            self.goal = self.world.clone();
             for line in &step.way {
                 let _ = self.goal.run(line);
             }
         }
-        self.begun = self.repo.clone();
+        self.begun = self.world.clone();
         self.read(language);
     }
 
@@ -202,9 +204,9 @@ impl Board {
             None => pick(
                 language,
                 [
-                    "All done. The tree is yours now: try whatever you like, nothing can break here.",
-                    "Усе зроблено. Тепер дерево ваше: пробуйте що завгодно, тут нічого не зламати.",
-                    "Всё сделано. Теперь дерево ваше: пробуйте что угодно, здесь ничего не сломать.",
+                    "All done. It is yours now: try whatever you like, nothing can break here.",
+                    "Усе зроблено. Тепер тут усе ваше: пробуйте що завгодно, тут нічого не зламати.",
+                    "Всё сделано. Теперь здесь всё ваше: пробуйте что угодно, здесь ничего не сломать.",
                 ],
             ),
         };
@@ -220,9 +222,15 @@ impl Board {
         }
         self.picked = None;
         self.aimed = false;
-        let before = self.repo.clone();
-        let answer = self.repo.run(line);
-        if self.repo != before {
+        let before = self.world.clone();
+        let answer = self.world.run(line);
+        // A command that only looks is taken back by nobody, but it may be the next one of the way.
+        let asked = !matches!(self.world, World::Git(_)) && self.next_line() == Some(line);
+        let changed = match self.world {
+            World::Git(_) => self.world != before,
+            World::Ice(_) => !self.world.same(&before),
+        };
+        if changed || asked {
             self.back.push((before, line.to_owned()));
         }
         self.last = Some((line.to_owned(), answer.clone()));
@@ -245,13 +253,22 @@ impl Board {
 
     /// Whether the step is done.
     fn look(&mut self) {
-        self.done = self.step < self.tree.steps.len() && self.repo.like(&self.goal);
+        self.done =
+            self.step < self.tree.steps.len() && self.world.reached(&self.begun, &self.goal);
         self.won |= self.done && self.at_the_end();
     }
 
     /// How a repository lies in a place of this size, and how large that is without the scale.
-    fn laid(&self, repo: &Repo, c: Colors, language: Language, place: Size) -> (Scene, Size) {
-        let need = self.room.with(Need::of(repo));
+    fn laid(&self, world: &World, c: Colors, language: Language, place: Size) -> (Scene, Size) {
+        let repo = match world {
+            World::Git(repo) => repo,
+            World::Ice(linux) => {
+                let scene = ice::scene(linux, c, language, self.room.tree, place);
+                let size = scene.size;
+                return (scene, size);
+            }
+        };
+        let need = self.room.with(Need::of(world));
         let space = Space::of(need, place);
         (Scene::of(repo, c, language, space), space.size)
     }
@@ -266,6 +283,10 @@ impl Board {
 
     /// The next command, as long as nobody left the known way.
     fn due(&self) -> Option<&str> {
+        self.next_line()
+    }
+
+    fn next_line(&self) -> Option<&str> {
         let step = self.tree.steps.get(self.step).filter(|_| !self.done)?;
         let way = self.way(step);
         let gone = self.back.iter().map(|(_, line)| line);
@@ -291,7 +312,7 @@ impl Board {
         let gone = self.back.iter().map(|(_, line)| line);
         let on_it = gone.clone().zip(&way).all(|(a, b)| a == *b);
         if !on_it || self.back.len() >= way.len() {
-            self.repo = self.begun.clone();
+            self.world = self.begun.clone();
             self.back.clear();
             self.last = None;
         }
@@ -305,8 +326,9 @@ impl Board {
             return;
         }
         // Whoever took a longer way has other numbers, and the words of the steps name some.
-        if self.repo.commits.len() != self.goal.commits.len() {
-            self.repo = self.goal.clone();
+        let commits = |of: &World| of.git().map(|r| r.commits.len());
+        if commits(&self.world).is_none_or(|n| Some(n) != commits(&self.goal)) {
+            self.world = self.goal.clone();
         }
         self.step += 1;
         self.begin(language);
@@ -322,7 +344,7 @@ impl Board {
             Event::Enter => self.enter(),
             Event::Undo => {
                 if let Some((before, _)) = self.back.pop() {
-                    self.repo = before;
+                    self.world = before;
                     self.last = None;
                     self.picked = None;
                     self.look();
@@ -346,7 +368,7 @@ impl Board {
                 return Task::none();
             }
             Event::Again => {
-                self.repo = self.begun.clone();
+                self.world = self.begun.clone();
                 self.back.clear();
                 self.last = None;
                 self.picked = None;
@@ -391,6 +413,8 @@ enum Shape {
         text: String,
         wide: f32,
     },
+    /// Something of the small Linux.
+    Ice(ice::Shape),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -403,7 +427,7 @@ struct Thing {
     edge: Color,
     area: Color,
     /// What a hand has hold of here.
-    who: Target,
+    who: Who,
     /// What it says when the pointer is on it.
     note: String,
 }
@@ -421,6 +445,7 @@ impl Thing {
                 let corner = self.at - Vector::new(20.0, 16.0);
                 return Rectangle::new(corner, Size::new(84.0, 32.0));
             }
+            Shape::Ice(shape) => return shape.area(self.at),
             Shape::Branch { name, .. } => signed(name, theme::STRONG),
             Shape::Remote(name) | Shape::Tag(name) => signed(name, theme::TEXT),
         };
@@ -433,6 +458,7 @@ impl Thing {
         match self.shape {
             Shape::Commit { .. } => 0,
             Shape::Paper { .. } => 1,
+            Shape::Ice(ref shape) => shape.layer(),
             _ => 2,
         }
     }
@@ -457,7 +483,16 @@ struct Need {
 }
 
 impl Need {
-    fn of(repo: &Repo) -> Self {
+    fn of(world: &World) -> Self {
+        let repo = match world {
+            World::Git(repo) => repo,
+            World::Ice(linux) => {
+                return Self {
+                    tree: ice::needs(linux),
+                    ..Self::default()
+                };
+            }
+        };
         let server = Plan::server(repo);
         let plan = Plan::of(repo);
         let pitch = pitch(&plan, server.as_ref());
@@ -589,7 +624,7 @@ struct Room {
     /// What it is for.
     note: String,
     /// What it is for a hand that lets something go here.
-    is: Option<Target>,
+    is: Option<Who>,
     kind: Kind,
 }
 
@@ -615,6 +650,8 @@ struct Scene {
     /// What leads from one place to the next, and the command for it.
     arrows: Vec<(Point, Point, String)>,
     plank: Option<Rectangle>,
+    /// Where the sky ends and the sea begins, for a small Linux.
+    sea: Option<f32>,
     size: Size,
 }
 
@@ -701,7 +738,7 @@ impl Scene {
                     "його бачить уся команда",
                     "его видит вся команда",
                 ]),
-                is: Some(Target::Server(String::new())),
+                is: Some(Who::Git(Target::Server(String::new()))),
                 kind: Kind::Land(other.y + other.height - SOIL),
             });
             let (go, back) = if space.beside {
@@ -795,10 +832,10 @@ impl Scene {
                 area: Rectangle::new(corner(nth), size),
                 name,
                 note,
-                is: Some(Target::Paper {
+                is: Some(Who::Git(Target::Paper {
                     place: nth,
                     name: String::new(),
-                }),
+                })),
                 kind: Kind::Holder(nth),
             });
             if shelves[nth].is_empty() {
@@ -868,10 +905,10 @@ impl Scene {
                     },
                     edge,
                     area,
-                    who: Target::Paper {
+                    who: Who::Git(Target::Paper {
                         place: nth,
                         name: file.clone(),
-                    },
+                    }),
                     note: String::new(),
                 });
             }
@@ -881,7 +918,8 @@ impl Scene {
     /// What this one has and `other` has not, or has elsewhere.
     fn beyond(&self, other: &Self) -> Vec<String> {
         let there = |t: &&Thing| {
-            let same = |o: &Thing| o.key == t.key && o.from.last() == t.from.last();
+            let cold = self.sea.is_some();
+            let same = |o: &Thing| (cold || o.key == t.key) && o.from.last() == t.from.last();
             !other.things.iter().any(same)
         };
         let new = self.things.iter().filter(there);
@@ -928,11 +966,11 @@ impl Scene {
                 },
                 edge,
                 area,
-                who: if side == 'c' {
+                who: Who::Git(if side == 'c' {
                     Target::Commit(node.commit)
                 } else {
                     Target::Server(String::new())
-                },
+                }),
                 note: node.message.clone(),
             });
             if node.parents.is_empty() {
@@ -996,7 +1034,7 @@ impl Scene {
                 shape,
                 edge,
                 area,
-                who,
+                who: Who::Git(who),
                 note: String::new(),
             });
         }
@@ -1053,6 +1091,7 @@ impl Moving {
         let high = match self.thing.shape {
             Shape::Head => (far * 0.45).min(70.0),
             Shape::Paper { .. } => (far * 0.25).min(44.0),
+            Shape::Ice(ref shape) => shape.bow(far),
             _ => 0.0,
         };
         let gone = self.gone();
@@ -1151,8 +1190,8 @@ struct Chart<'a> {
     natural: Size,
     most: f32,
     /// The repository a hand works on. The goal has none, it is only looked at.
-    live: Option<&'a Repo>,
-    picked: Option<Target>,
+    live: Option<&'a World>,
+    picked: Option<Who>,
     /// What the goal has and the board has not: it gets a ring.
     fresh: Vec<String>,
     /// The step is done, which is a reason for joy.
@@ -1266,6 +1305,15 @@ impl Chart<'_> {
                     frame.fill(&Path::circle(at, 8.0), edge);
                     frame.fill_text(middle(words, at, true, fade(c.on_accent)));
                 }
+            }
+            Shape::Ice(shape) => {
+                let pose = ice::Pose {
+                    gone,
+                    lift,
+                    left,
+                    share,
+                };
+                ice::draw(frame, shape, at, [edge, area], pose, c);
             }
             Shape::Head => {
                 let plate = Rectangle::new(at + Vector::new(20.0, -9.0), Size::new(44.0, 20.0));
@@ -1431,7 +1479,10 @@ impl Chart<'_> {
             sky: self.sky,
             ..garden::Tones::of(c)
         };
-        self.scenery(frame, &t);
+        match self.scene.sea {
+            Some(sea) => ice::scenery(frame, self.scene.size, sea, c),
+            None => self.scenery(frame, &t),
+        }
         for (from, to, words) in &self.scene.arrows {
             let along = *to - *from;
             let long = along.x.hypot(along.y).max(1.0);
@@ -1491,6 +1542,10 @@ impl Chart<'_> {
                 continue;
             };
             let share = to.grown.get(1.0).min(from.grown.get(1.0));
+            if self.scene.sea.is_some() {
+                ice::way(frame, from, to, way.lost, share, c);
+                continue;
+            }
             let bow = garden::way(from.at(), to.at());
             if way.lost {
                 let mut stroke = line(c.mark.scale_alpha(share), 1.8);
@@ -1744,7 +1799,11 @@ impl canvas::Program<Message> for Chart<'_> {
                 }
                 let over = inside.and_then(|at| self.find(at, 2.0));
                 let over = over.map(|t| t.key.clone());
-                let head = state.moving.get("head").map(|one| one.at().x);
+                let head = state
+                    .moving
+                    .get("head")
+                    .or(state.moving.get("me"))
+                    .map(|one| one.at().x);
                 let left = match (inside, head) {
                     (Some(at), Some(x)) if (at.x - x).abs() > 12.0 => at.x < x,
                     _ => state.left,
@@ -2287,7 +2346,7 @@ mod tests {
         };
         say(&mut board, "git commit");
         say(&mut board, "git merge nobody");
-        assert!(matches!(board.last, Some((_, Err(_)))) && board.back.len() == 1);
+        assert!(board.last.as_ref().is_some_and(|(_, a)| !a.ok) && board.back.len() == 1);
         drop(board.update(Event::Show, Language::English));
         assert_eq!(
             (board.typed.as_str(), board.back.len()),
@@ -2303,11 +2362,11 @@ mod tests {
     }
 
     /// Presses at `from`, goes to `to` and lets go. Says what comes of it.
-    fn hand(board: &Board, from: &Target, to: &Target) -> Option<Event> {
+    fn hand(board: &Board, from: &Who, to: &Who) -> Option<Event> {
         use canvas::Program;
         let place = Size::new(900.0, 520.0);
         let c = theme::colors(true);
-        let (scene, natural) = board.laid(&board.repo, c, Language::English, place);
+        let (scene, natural) = board.laid(&board.world, c, Language::English, place);
         let chart = Chart {
             natural,
             scene,
@@ -2316,12 +2375,12 @@ mod tests {
             sky: theme::colors(true).side,
             c: theme::colors(true),
             most: LARGEST,
-            live: Some(&board.repo),
+            live: Some(&board.world),
             picked: None,
         };
         let bounds = Rectangle::new(Point::new(40.0, 70.0), place);
         let lie = chart.lie(place);
-        let at = |what: &Target| {
+        let at = |what: &Who| {
             let thing = chart.scene.things.iter().find(|t| t.who == *what);
             let at = thing.expect("it is there").at;
             let at = Point::new(at.x * lie.scale + lie.at.x, at.y * lie.scale + lie.at.y);
@@ -2356,15 +2415,21 @@ mod tests {
         for line in ["git switch -c fix", "git commit", "git switch main"] {
             drop(board.update(Event::Do(line.into()), Language::English));
         }
-        let (fix, main) = (Target::Branch("fix".into()), Target::Branch("main".into()));
+        let (fix, main) = (
+            Who::Git(Target::Branch("fix".into())),
+            Who::Git(Target::Branch("main".into())),
+        );
         let pressed = hand(&board, &fix, &fix);
         assert!(matches!(&pressed, Some(Event::Pick(Some(what))) if *what == fix));
         let carried = hand(&board, &fix, &main).expect("a command");
         assert!(matches!(&carried, Event::Do(line) if line == "git merge fix"));
         drop(board.update(carried, Language::English));
-        assert_eq!(board.repo.branches["main"], board.repo.branches["fix"]);
+        assert_eq!(
+            board.world.git().expect("git").branches["main"],
+            board.world.git().expect("git").branches["fix"]
+        );
         // Where Git has nothing for it, everything stays.
-        assert!(hand(&board, &Target::Commit(0), &main).is_none());
+        assert!(hand(&board, &Who::Git(Target::Commit(0)), &main).is_none());
     }
 
     /// A frame that comes late shows the end of the way, not the beginning.
@@ -2375,7 +2440,7 @@ mod tests {
         let place = Size::new(900.0, 520.0);
         let chart = |board: &Board| {
             let c = theme::colors(true);
-            let (scene, natural) = board.laid(&board.repo, c, Language::English, place);
+            let (scene, natural) = board.laid(&board.world, c, Language::English, place);
             Chart {
                 natural,
                 scene,
@@ -2401,7 +2466,7 @@ mod tests {
     }
 
     /// As it begins and as it ends, on the board and in the goal.
-    fn both(board: &Board) -> Vec<(&Repo, Size)> {
+    fn both(board: &Board) -> Vec<(&World, Size)> {
         let places = [
             Size::new(860.0, 440.0),
             Size::new(480.0, 440.0),
@@ -2433,7 +2498,14 @@ mod tests {
                         picked: None,
                     };
                     for thing in &chart.scene.things {
-                        let found = chart.find(thing.at, 2.0).map(|t| &t.key);
+                        // On a floe lie the files, but its name is free.
+                        let floe = matches!(thing.shape, Shape::Ice(ice::Shape::Floe { .. }));
+                        let at = if floe {
+                            thing.area().position() + Vector::new(20.0, 18.0)
+                        } else {
+                            thing.at
+                        };
+                        let found = chart.find(at, 2.0).map(|t| &t.key);
                         assert_eq!(found, Some(&thing.key), "{id}");
                         let area = thing.area();
                         assert!(
@@ -2447,7 +2519,7 @@ mod tests {
                         );
                     }
                 }
-                board.repo = board.goal.clone();
+                board.world = board.goal.clone();
                 board.done = true;
                 board.next(Language::English);
             }
@@ -2479,7 +2551,7 @@ mod tests {
                         taken.push(own);
                     }
                 }
-                board.repo = board.goal.clone();
+                board.world = board.goal.clone();
                 board.done = true;
                 board.next(Language::English);
             }

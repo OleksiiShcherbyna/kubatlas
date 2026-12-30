@@ -31,8 +31,8 @@ pub enum Stand<'a> {
     Exam(&'a Sitting),
 }
 
-/// The bird of the tree, that says what happened.
-struct Speaker(Colors);
+/// The bird of the tree or the penguin, that says what happened.
+struct Speaker(Colors, bool);
 
 impl canvas::Program<Message> for Speaker {
     type State = ();
@@ -47,6 +47,17 @@ impl canvas::Program<Message> for Speaker {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let at = Point::new(bounds.width / 2.0 + 1.0, bounds.height / 2.0 - 1.0);
+        if self.1 {
+            ice::penguin(
+                &mut frame,
+                at + Vector::new(0.0, 17.0),
+                0.74,
+                true,
+                0.0,
+                false,
+            );
+            return vec![frame.into_geometry()];
+        }
         garden::bird(
             &mut frame,
             at,
@@ -60,7 +71,7 @@ impl canvas::Program<Message> for Speaker {
 }
 
 /// What a command does, in a few words, for the card on which it can be pressed.
-fn about(line: &str, language: Language) -> &'static str {
+pub fn about(line: &str, language: Language) -> &'static str {
     let has = |part: &str| line.contains(part);
     let all = match line.split(' ').nth(1).unwrap_or_default() {
         _ if line.starts_with("echo") => ["writes into the file", "записує у файл", "пишет в файл"],
@@ -295,7 +306,7 @@ fn about(line: &str, language: Language) -> &'static str {
 }
 
 /// How the card is called.
-fn name_of(repo: &Repo, what: &Target, language: Language) -> String {
+pub fn name_of(repo: &Repo, what: &Target, language: Language) -> String {
     match what {
         Target::Commit(at) => repo.name(*at),
         Target::Branch(name) | Target::Tag(name) => name.clone(),
@@ -474,9 +485,9 @@ impl App {
         let dark = theme::DARK;
         let mut story = column![].spacing(2);
         for (typed, answer) in &board.story {
-            let sign = if answer.is_ok() { dark.good } else { dark.bad };
+            let sign = if answer.ok { dark.good } else { dark.bad };
             story = story.push(row![code("$ ", sign), code(typed.clone(), dark.text)]);
-            let lines = answer.as_ref().map_or(&[][..], |said| &said.lines);
+            let lines = &answer.lines;
             for said in lines.iter().take(LINES) {
                 story = story.push(code(said.clone(), dark.soft));
             }
@@ -485,18 +496,18 @@ impl App {
             }
         }
         // While little is said it begins at the top, like any other terminal.
-        let lines: usize = board
-            .story
-            .iter()
-            .map(|(_, a)| 1 + a.as_ref().map_or(0, |said| said.lines.len()))
-            .sum();
+        let lines: usize = board.story.iter().map(|(_, a)| 1 + a.lines.len()).sum();
         let length = if lines > 2 { Fill } else { iced::Shrink };
         let story = scrollable(container(story).width(Fill).padding(padding::right(GAP)))
             .direction(crate::view::narrow())
             .style(theme::scroll(dark))
             .anchor_bottom()
             .height(length);
-        let due = self.due_of(stand, board).unwrap_or("git …");
+        let empty = match board.world {
+            World::Git(_) => "git …",
+            World::Ice(_) => "ls -l",
+        };
+        let due = self.due_of(stand, board).unwrap_or(empty);
         let entry = text_input(due, &board.typed)
             .id(FIELD)
             .on_input(|line| send(Event::Type(line)))
@@ -522,7 +533,7 @@ impl App {
             icon(Icon::Terminal, dark.soft, 16.0),
             small(w.tree_shell, dark.soft).width(Fill),
         ]
-        .push(board.repo.todo.as_ref().map(|_| self.saving()))
+        .push(board.world.todo().map(|_| self.saving()))
         .push(help.map(|()| tool(Icon::Hint, w.tree_hint, Event::Show)))
         .push(changed.map(|()| tool(Icon::Back, w.tree_undo, Event::Undo)))
         .push(changed.map(|()| tool(Icon::Again, w.tree_again, Event::Again)))
@@ -530,8 +541,8 @@ impl App {
         .height(28)
         .align_y(Center);
         let edge = container(space()).width(Fill).height(1);
-        let words: View<'_> = match &board.repo.todo {
-            Some(todo) => column![self.list_of(board, todo), line]
+        let words: View<'_> = match board.world.todo() {
+            Some((repo, todo)) => column![self.list_of(repo, todo), line]
                 .spacing(TIGHT)
                 .into(),
             None => column![story, line].spacing(TIGHT).into(),
@@ -583,12 +594,12 @@ impl App {
     }
 
     /// The open list of a rebase: the lines of the editor, with everything to press.
-    fn list_of<'a>(&'a self, board: &'a Board, todo: &'a Todo) -> View<'a> {
+    fn list_of<'a>(&'a self, repo: &'a Repo, todo: &'a Todo) -> View<'a> {
         let (dark, language) = (theme::DARK, self.language);
         let mut lines = column![].spacing(1);
         let last = todo.lines.len().saturating_sub(1);
         for (nth, (act, at)) in todo.lines.iter().enumerate() {
-            let name = board.repo.name(*at);
+            let name = repo.name(*at);
             let go = |which, word: &str, can: bool| {
                 let line = format!("{word} {name}");
                 let words = about(&line, language);
@@ -621,7 +632,7 @@ impl App {
             // What melts into the line above stands a little further in.
             let melts = matches!(act, Act::Squash | Act::Fixup);
             let sign = melts.then(|| code("↳", dark.soft));
-            let message = board.repo.commits.get(*at).map_or("", |c| &c.message);
+            let message = repo.commits.get(*at).map_or("", |c| &c.message);
             let own = row![].push(sign).push(code(name.clone(), ink));
             let own = own.push(code(
                 message.to_owned(),
@@ -653,7 +664,7 @@ impl App {
     fn table<'a>(&'a self, stand: Stand<'a>, board: &'a Board, size: Size) -> View<'a> {
         let (c, language) = (self.colors(), self.language);
         let picture = responsive(move |place| {
-            let (scene, natural) = board.laid(&board.repo, c, language, place);
+            let (scene, natural) = board.laid(&board.world, c, language, place);
             let lie = Lie::of(natural, place, LARGEST);
             let card = board.picked.as_ref().and_then(|what| {
                 let thing = scene.things.iter().find(|t| t.who == *what)?;
@@ -664,7 +675,7 @@ impl App {
                 c,
                 natural,
                 most: LARGEST,
-                live: Some(&board.repo),
+                live: Some(&board.world),
                 picked: board.picked.clone(),
                 fresh: Vec::new(),
                 done: board.done,
@@ -680,8 +691,8 @@ impl App {
         // Where something is searched for, the goal would tell the answer.
         let found = board
             .goal
-            .search
-            .as_ref()
+            .git()
+            .and_then(|r| r.search.as_ref())
             .is_some_and(|s| s.found.is_some());
         let any = !found && board.step < board.tree.steps.len();
         // Beside the tree where there is room for both. Or else one of the two, as one likes.
@@ -689,8 +700,12 @@ impl App {
         let beside = size.width >= 1080.0 && !many;
         let turn = (any && !beside).then(|| {
             let w = self.words();
+            let mine = match board.world {
+                World::Git(_) => w.tree_mine,
+                World::Ice(_) => w.ice_mine,
+            };
             let names = [
-                (w.tree_mine, send(Event::Aim(false))),
+                (mine, send(Event::Aim(false))),
                 (w.tree_goal_name, send(Event::Aim(true))),
             ];
             crate::view::segments(c, Some(usize::from(board.aimed)), names)
@@ -749,7 +764,7 @@ impl App {
         let picture = responsive(move |place| {
             let laid = |repo| board.laid(repo, c, language, place);
             let (scene, natural) = laid(&board.goal);
-            let fresh = scene.beyond(&laid(&board.repo).0);
+            let fresh = scene.beyond(&laid(&board.world).0);
             let chart = Chart {
                 scene,
                 c,
@@ -803,24 +818,28 @@ impl App {
         let (c, w, language) = (self.colors(), self.words(), self.language);
         let line_of = |bad: bool, words: String| {
             let tone = if bad { c.signs[2].ink } else { c.text };
-            let bird = drawn(Speaker(c)).width(48).height(38);
+            let bird = drawn(Speaker(c, board.world.git().is_none()))
+                .width(48)
+                .height(38);
             row![bird, text(words).size(BODY).color(tone).width(Fill)]
                 .spacing(NEAR)
                 .align_y(Center)
         };
-        let words = match &board.last {
-            Some((_, Ok(said))) => said
-                .told
-                .last()
-                .map(|what| line_of(false, told(&board.repo, what, language))),
-            Some((_, Err(why))) => Some(line_of(true, oops(why, language))),
-            None => None,
-        };
+        let last = board.last.as_ref();
+        let words = last.and_then(|(_, answer)| {
+            let asked = !answer.lines.is_empty() && board.world.git().is_none();
+            let words = board.world.words(&answer.say, language);
+            let words = words.or_else(|| asked.then(|| w.ice_looked.to_owned()))?;
+            Some(line_of(!answer.ok, words))
+        });
         let words = words.unwrap_or_else(|| {
             let begin = if self.due_of(stand, board).is_some() {
                 w.tree_begin
             } else {
-                w.tree_touch
+                match board.world {
+                    World::Git(_) => w.tree_touch,
+                    World::Ice(_) => w.ice_touch,
+                }
             };
             line_of(false, begin.to_owned())
         });
@@ -861,10 +880,10 @@ impl App {
         let due = self.due_of(stand, board);
         // The one that is due comes first and stands for those that do the same.
         let kind = |line: &str| line.split(' ').take(2).collect::<Vec<_>>().join(" ");
-        let more = board.repo.at_hand(&board.goal).into_iter();
+        let more = board.world.at_hand(&board.goal).into_iter();
         let more = more.filter(|line| due.is_none_or(|due| kind(due) != kind(line)));
         for (nth, line) in due.map(str::to_owned).into_iter().chain(more).enumerate() {
-            let words = about(&line, language);
+            let words = board.world.about(&line, language);
             let (look, ink) = if nth == 0 && due.is_some() {
                 (Look::Primary, c.on_accent)
             } else {
@@ -888,20 +907,20 @@ impl App {
     fn card_of<'a>(
         &'a self,
         board: &'a Board,
-        what: &Target,
+        what: &Who,
         thing: &Thing,
         lie: Lie,
         place: Size,
     ) -> View<'a> {
         let (c, language) = (self.colors(), self.language);
-        let offers = board.repo.offers(what, &board.goal);
+        let offers = board.world.offers(what, &board.goal);
         let least = 56.0 + OFFER * offers.len() as f32;
         let tall = least.min(place.height - 2.0 * NEAR);
         let mut list = column![].spacing(2);
         for line in offers {
             let words = column![
                 code(line.clone(), c.text),
-                small(about(&line, language), c.soft)
+                small(board.world.about(&line, language), c.soft)
             ];
             list = list.push(
                 smooth::press(c, Look::Quiet, words)
@@ -911,7 +930,7 @@ impl App {
             );
         }
         let head = row![
-            strong(name_of(&board.repo, what, language), BODY).width(Fill),
+            strong(board.world.name_of(what, language), BODY).width(Fill),
             round(c, Look::Quiet, Icon::Close, Some(send(Event::Pick(None)))),
         ]
         .align_y(Center);
@@ -952,11 +971,11 @@ mod tests {
         for tree in lessons.chain(Tree::of_tasks()) {
             let mut board = Board::new(&tree, Language::English).expect("a board");
             for _ in 0..60 {
-                let here = &board.repo;
-                let targets = here.targets();
+                let here = &board.world;
+                let targets = here.all();
                 let cards = targets.iter().flat_map(|t| here.offers(t, &board.goal));
                 for line in cards.chain(here.at_hand(&board.goal)) {
-                    if about(&line, Language::English).is_empty() {
+                    if here.about(&line, Language::English).is_empty() {
                         silent.insert(line);
                     }
                 }

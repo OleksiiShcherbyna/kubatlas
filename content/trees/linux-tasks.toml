@@ -1,0 +1,335 @@
+# Written by notes/linux/ice.py. The tasks on Linux that are done in the small Linux.
+
+[[tree]]
+task = "linux-the-moved-kitchen"
+ice = true
+start = ["mkdir kitchen cellar", "@file cellar/soup.txt tomato", "@file cellar/wine.txt red", "@file bread.txt rye"]
+
+[[tree.step]]
+en = "Two things lie in the wrong place. `soup.txt` from the cellar and `bread.txt` belong into `kitchen`. The wine stays."
+uk = "Дві речі лежать не там. `soup.txt` з `cellar` і `bread.txt` мають бути в `kitchen`. Вино лишається."
+ru = "Две вещи лежат не там. `soup.txt` из `cellar` и `bread.txt` должны быть в `kitchen`. Вино остаётся."
+way = ["mv cellar/soup.txt kitchen/", "mv bread.txt kitchen/"]
+
+[[tree.step]]
+en = "The cellar is now called `wine-cellar`."
+uk = "`cellar` тепер зветься `wine-cellar`."
+ru = "`cellar` теперь называется `wine-cellar`."
+way = ["mv cellar wine-cellar"]
+
+[[tree]]
+task = "linux-the-empty-box"
+ice = true
+start = ["mkdir box", "@file box/.lock 411", "@file readme.txt hello"]
+
+[[tree.step]]
+en = "The folder `box` has to go, but `rmdir` says it is not empty. Find out what is in it, remove that, and then the folder."
+uk = "Теку `box` треба прибрати, але `rmdir` каже, що вона не порожня. З’ясуйте, що в ній, приберіть це, а потім і теку."
+ru = "Папку `box` надо убрать, но `rmdir` говорит, что она не пустая. Выясните, что в ней, уберите это, а потом и папку."
+way = ["rm box/.lock", "rmdir box"]
+
+[[tree]]
+task = "linux-one-arrow-too-few"
+ice = true
+start = ["@file guests.txt Anna\\nBen", "@file guests.bak Anna\\nBen"]
+
+[[tree.step]]
+en = "Kai is coming too. Add `Kai` at the end of `guests.txt`, and nobody else may get lost."
+uk = "Прийде ще Кай. Допишіть `Kai` у кінець `guests.txt`, і щоб ніхто не загубився."
+ru = "Придёт ещё Кай. Допишите `Kai` в конец `guests.txt`, и чтобы никто не потерялся."
+way = ["echo Kai >> guests.txt"]
+
+[[tree.step]]
+en = "Somebody took one arrow too few, and only Mia is left on the list. Bring the old guests back from `guests.bak` and add `Kai` and `Mia` in this order."
+uk = "Хтось узяв на одну стрілку менше, і в списку лишилася сама Мія. Поверніть гостей із `guests.bak` і допишіть `Kai` та `Mia` саме в такому порядку."
+ru = "Кто-то взял на одну стрелку меньше, и в списке осталась одна Мия. Верните гостей из `guests.bak` и допишите `Kai` и `Mia` именно в таком порядке."
+meanwhile = ["echo Mia > guests.txt"]
+way = ["cp guests.bak guests.txt", "echo Kai >> guests.txt", "echo Mia >> guests.txt"]
+
+[[tree]]
+task = "linux-who-knocks-most"
+ice = true
+start = ["@file knock.log 10.0.0.7 fail\\n10.0.0.5 ok\\n10.0.0.7 fail\\n10.0.0.9 fail\\n10.0.0.7 fail\\n10.0.0.5 ok\\n10.0.0.9 fail\\n10.0.0.7 ok"]
+
+[[tree.step]]
+en = "Which addresses failed, and how often? Write the counted list, the most frequent on top, into `top.txt`. First column of the lines with `fail`."
+uk = "Які адреси не змогли зайти й скільки разів? Запишіть порахований список, найчастіші зверху, у `top.txt`. Потрібен перший стовпець рядків із `fail`."
+ru = "Какие адреса не смогли войти и сколько раз? Запишите посчитанный список, самые частые сверху, в `top.txt`. Нужен первый столбец строк с `fail`."
+way = ["grep fail knock.log | cut -d ' ' -f 1 | sort | uniq -c | sort -rn > top.txt"]
+
+[[tree]]
+task = "linux-the-wrong-host"
+ice = true
+start = ["mkdir conf", "@file conf/shop.conf host=old.local\\nport=80", "@file conf/till.conf host=old.local\\nport=81", "@file conf/bell.conf host=new.local\\nport=82"]
+
+[[tree.step]]
+en = "Two of the three files still name the host `old.local`. Which ones? Search the folder `conf`."
+uk = "Два з трьох файлів досі називають вузол `old.local`. Які саме? Пошукайте в теці `conf`."
+ru = "Два из трёх файлов до сих пор называют узел `old.local`. Какие именно? Поищите в папке `conf`."
+way = ["grep -r old.local conf"]
+
+[[tree.step]]
+en = "Put `new.local` there in both, without an editor."
+uk = "Поставте там в обох `new.local`, без редактора."
+ru = "Поставьте там в обоих `new.local`, без редактора."
+way = ["sed -i 's/old.local/new.local/' conf/shop.conf conf/till.conf"]
+
+[[tree]]
+task = "linux-the-signpost-to-nowhere"
+ice = true
+start = ["mkdir v2 v3", "@file v2/page.txt spring", "@file v3/page.txt summer", "ln -s v1 current"]
+
+[[tree.step]]
+en = "The site is down: `current` leads to `v1`, and that was deleted long ago. Let it lead to `v3`."
+uk = "Сайт лежить: `current` веде до `v1`, а його давно видалили. Хай веде до `v3`."
+ru = "Сайт лежит: `current` ведёт к `v1`, а его давно удалили. Пусть ведёт к `v3`."
+way = ["ln -sfn v3 current"]
+
+[[tree.step]]
+en = "The summer page has a mistake. Go back to `v2`, just as quickly."
+uk = "У літній сторінці помилка. Поверніться на `v2`, так само швидко."
+ru = "В летней странице ошибка. Вернитесь на `v2`, так же быстро."
+way = ["ln -sfn v2 current"]
+
+[[tree]]
+task = "linux-the-script-that-will-not-start"
+ice = true
+start = ["@rights", "mkdir bin", "@file bin/open.sh echo open", "@file bin/secret.txt 1234"]
+
+[[tree.step]]
+en = "`./open.sh` answers with Permission denied. Give the owner, and only the owner, the right to start `bin/open.sh`."
+uk = "`./open.sh` відповідає Permission denied. Дозвольте власникові, і лише йому, запускати `bin/open.sh`."
+ru = "`./open.sh` отвечает Permission denied. Разрешите владельцу, и только ему, запускать `bin/open.sh`."
+way = ["chmod u+x bin/open.sh"]
+
+[[tree.step]]
+en = "And everybody can read `bin/secret.txt`. Only the owner may read and write it."
+uk = "А `bin/secret.txt` може прочитати будь-хто. Хай читає й пише лише власник."
+ru = "А `bin/secret.txt` может прочитать кто угодно. Пусть читает и пишет только владелец."
+way = ["chmod 600 bin/secret.txt"]
+
+[[tree]]
+task = "linux-the-shut-corridor"
+ice = true
+start = ["@rights", "@file /srv/shop/menu.txt soup 9", "sudo chmod 700 /srv/shop"]
+
+[[tree.step]]
+en = "Everybody may read `/srv/shop/menu.txt`, and still you cannot. The way there is shut. Let all others pass through `/srv/shop`, but do not show them the list of names."
+uk = "Читати `/srv/shop/menu.txt` можна всім, а у вас не виходить. Закрито шлях. Дозвольте решті проходити крізь `/srv/shop`, але списку назв не показуйте."
+ru = "Читать `/srv/shop/menu.txt` можно всем, а у вас не получается. Закрыт путь. Разрешите остальным проходить через `/srv/shop`, но список имён не показывайте."
+way = ["sudo chmod o+x /srv/shop"]
+
+[[tree.step]]
+en = "Now read the menu, without `sudo`."
+uk = "Тепер прочитайте меню, без `sudo`."
+ru = "Теперь прочитайте меню, без `sudo`."
+way = ["cat /srv/shop/menu.txt"]
+
+[[tree]]
+task = "linux-a-table-for-two"
+ice = true
+start = ["@rights", "sudo useradd ben", "sudo groupadd kitchen", "sudo usermod -aG kitchen ben", "@file /srv/recipes.txt salt", "sudo chown root:kitchen /srv/recipes.txt", "sudo chmod 640 /srv/recipes.txt"]
+
+[[tree.step]]
+en = "Ben can read `/srv/recipes.txt`, you (anna) cannot. Leave the file as it is and put yourself into the right group."
+uk = "Бен може читати `/srv/recipes.txt`, а ви (anna) ні. Файл не чіпайте, додайте себе до потрібної групи."
+ru = "Бен может читать `/srv/recipes.txt`, а вы (anna) нет. Файл не трогайте, добавьте себя в нужную группу."
+way = ["sudo usermod -aG kitchen anna"]
+
+[[tree.step]]
+en = "Now the group shall write too."
+uk = "Тепер хай група ще й пише."
+ru = "Теперь пусть группа ещё и пишет."
+way = ["sudo chmod g+w /srv/recipes.txt"]
+
+[[tree.step]]
+en = "Add the line `pepper` at the end, without `sudo`."
+uk = "Допишіть у кінець рядок `pepper`, без `sudo`."
+ru = "Допишите в конец строку `pepper`, без `sudo`."
+way = ["echo pepper >> /srv/recipes.txt"]
+
+[[tree]]
+task = "linux-the-arrow-is-yours"
+ice = true
+start = ["@rights", "@file /etc/shop.conf port=80"]
+
+[[tree.step]]
+en = "Add the line `debug=off` to `/etc/shop.conf`. Only root may write there, and `sudo echo … >>` does not help."
+uk = "Допишіть рядок `debug=off` у `/etc/shop.conf`. Писати туди може лише root, а `sudo echo … >>` не допоможе."
+ru = "Допишите строку `debug=off` в `/etc/shop.conf`. Писать туда может только root, а `sudo echo … >>` не поможет."
+way = ["echo debug=off | sudo tee -a /etc/shop.conf"]
+
+[[tree.step]]
+en = "And change the port there to 8080."
+uk = "І змініть там порт на 8080."
+ru = "И измените там порт на 8080."
+way = ["sudo sed -i 's/port=80/port=8080/' /etc/shop.conf"]
+
+[[tree]]
+task = "linux-deaf-on-one-ear"
+ice = true
+start = ["@process till anna 3", "@process mill anna 99 stubborn", "@process radio anna 1"]
+
+[[tree.step]]
+en = "One process eats the whole processor. Ask it to end, and if it does not listen, end it. The others stay."
+uk = "Один процес з’їдає весь процесор. Попросіть його завершитися, а як не послухає, завершіть самі. Решта лишається."
+ru = "Один процесс съедает весь процессор. Попросите его завершиться, а если не послушает, завершите сами. Остальные остаются."
+way = ["kill -9 422"]
+
+[[tree]]
+task = "linux-the-night-shift"
+ice = true
+start = ["@process shop anna 20", "@process backup anna 75"]
+
+[[tree.step]]
+en = "Lunch time, the shop is slow, and `backup` takes the processor. It must not be lost: only pause it."
+uk = "Обід, крамниця ледь відповідає, а процесор забирає `backup`. Втратити його не можна: лише поставте на паузу."
+ru = "Обед, магазин еле отвечает, а процессор забирает `backup`. Потерять его нельзя: только поставьте на паузу."
+way = ["kill -STOP 422"]
+
+[[tree.step]]
+en = "It is evening. Let it go on where it stopped."
+uk = "Вечір. Хай продовжує з того місця, де спинився."
+ru = "Вечер. Пусть продолжает с того места, где остановился."
+way = ["kill -CONT 422"]
+
+[[tree]]
+task = "linux-the-ghost-of-eight-gigabytes"
+ice = true
+start = ["@disk 10G", "@file /var/log/app.log x", "@big /var/log/app.log 8G", "@process web anna 2", "@process app anna 4 holds=/var/log/app.log", "sudo rm /var/log/app.log"]
+
+[[tree.step]]
+en = "The log was deleted an hour ago, and the disk is still full. Find out who holds it."
+uk = "Журнал видалили годину тому, а диск досі повний. З’ясуйте, хто його тримає."
+ru = "Журнал удалили час назад, а диск всё ещё полон. Выясните, кто его держит."
+way = ["sudo lsof"]
+
+[[tree.step]]
+en = "Free the room. `web` must go on."
+uk = "Звільніть місце. `web` має працювати далі."
+ru = "Освободите место. `web` должен работать дальше."
+way = ["kill 422"]
+
+[[tree]]
+task = "linux-spring-cleaning"
+ice = true
+start = ["@disk 20G", "mkdir backups", "@file backups/monday.tar x", "@file backups/may.tar x", "@file backups/june.tar x", "@file backups/readme.txt do not delete", "@big backups/monday.tar 4G", "@big backups/may.tar 6G", "@big backups/june.tar 7G", "@age backups/monday.tar 1", "@age backups/may.tar 220", "@age backups/june.tar 190", "@age backups/readme.txt 400"]
+
+[[tree.step]]
+en = "Delete the `.tar` files in `backups` that are older than 30 days. Everything else stays, the old note too."
+uk = "Видаліть у `backups` файли `.tar`, старші за 30 днів. Усе інше лишається, і стара записка теж."
+ru = "Удалите в `backups` файлы `.tar` старше 30 дней. Всё остальное остаётся, и старая записка тоже."
+way = ["find backups -name '*.tar' -mtime +30 -delete"]
+
+[[tree]]
+task = "linux-the-parcel-for-the-new-server"
+ice = true
+start = ["mkdir -p shop/data", "@file shop/shop.conf port=80", "@file shop/data/orders.csv 1,2,3", "mkdir new"]
+
+[[tree.step]]
+en = "The shop moves. Pack the folder `shop` into `shop.tar.gz`."
+uk = "Крамниця переїжджає. Спакуйте теку `shop` у `shop.tar.gz`."
+ru = "Магазин переезжает. Упакуйте папку `shop` в `shop.tar.gz`."
+way = ["tar -czf shop.tar.gz shop"]
+
+[[tree.step]]
+en = "Unpack it in `new`, without going there."
+uk = "Розпакуйте його в `new`, не заходячи туди."
+ru = "Распакуйте его в `new`, не заходя туда."
+way = ["tar -xzf shop.tar.gz -C new"]
+
+[[tree.step]]
+en = "Everything has arrived. Now the old folder and the parcel may go."
+uk = "Усе доїхало. Тепер стару теку й пакунок можна прибрати."
+ru = "Всё доехало. Теперь старую папку и посылку можно убрать."
+way = ["rm -r shop", "rm shop.tar.gz"]
+
+[[tree]]
+task = "linux-gone-after-the-night"
+ice = true
+start = ["@file /usr/bin/shop program", "sudo chmod 755 /usr/bin/shop", "@file /etc/systemd/system/shop.service [Service]\\nExecStart=/usr/bin/shop\\n[Install]\\nWantedBy=multi-user.target", "sudo systemctl start shop"]
+
+[[tree.step]]
+en = "The shop runs, but the roof has no flag: after tonight's restart it would be gone. Mend that, without stopping it."
+uk = "Крамниця працює, але на даху немає прапорця: після нічного перезапуску її не буде. Виправте це, не зупиняючи її."
+ru = "Магазин работает, но на крыше нет флажка: после ночного перезапуска его не будет. Исправьте это, не останавливая его."
+way = ["sudo systemctl enable shop"]
+
+[[tree]]
+task = "linux-the-program-without-a-key"
+ice = true
+start = ["@rights", "@file /usr/bin/till program", "@file /etc/systemd/system/till.service [Service]\\nExecStart=/usr/bin/till\\n[Install]\\nWantedBy=multi-user.target", "sudo true"]
+
+[[tree.step]]
+en = "The service `till` does not start. Try it, and let the journal tell you why."
+uk = "Служба `till` не запускається. Спробуйте, і хай журнал скаже чому."
+ru = "Служба `till` не запускается. Попробуйте, и пусть журнал скажет почему."
+way = ["sudo systemctl start till", "journalctl -u till"]
+
+[[tree.step]]
+en = "The program itself lacks the right to be started. Give `/usr/bin/till` the usual `755` and start the service."
+uk = "Самій програмі бракує права на запуск. Дайте `/usr/bin/till` звичне `755` і запустіть службу."
+ru = "Самой программе не хватает права на запуск. Дайте `/usr/bin/till` обычное `755` и запустите службу."
+way = ["sudo chmod 755 /usr/bin/till", "sudo systemctl start till"]
+
+[[tree]]
+task = "linux-the-old-paper"
+ice = true
+start = ["@file /usr/bin/shop program", "sudo chmod 755 /usr/bin/shop", "@file /etc/systemd/system/shop.service [Service]\\nExecStart=/usr/bin/shop --port 80\\n[Install]\\nWantedBy=multi-user.target", "sudo systemctl enable --now shop"]
+
+[[tree.step]]
+en = "The shop is to move from port 80 to 8080. Change it in `/etc/systemd/system/shop.service`, and see to it that the running service listens there."
+uk = "Крамниця має перейти з порту 80 на 8080. Змініть це в `/etc/systemd/system/shop.service` і подбайте, щоб служба справді слухала там."
+ru = "Магазин должен перейти с порта 80 на 8080. Измените это в `/etc/systemd/system/shop.service` и сделайте так, чтобы служба действительно слушала там."
+way = ["sudo sed -i 's/port 80/port 8080/' /etc/systemd/system/shop.service", "sudo systemctl daemon-reload", "sudo systemctl restart shop"]
+
+[[tree]]
+task = "linux-two-for-one-door"
+ice = true
+start = ["@file /usr/bin/web program", "sudo chmod 755 /usr/bin/web", "@process oldweb root 1 port=80", "@process db root 2 port=5432", "@file /etc/systemd/system/web.service [Service]\\nExecStart=/usr/bin/web --port 80\\n[Install]\\nWantedBy=multi-user.target", "sudo true"]
+
+[[tree.step]]
+en = "The service `web` does not come up. Find out who is sitting on port 80."
+uk = "Служба `web` не піднімається. З’ясуйте, хто сидить на порту 80."
+ru = "Служба `web` не поднимается. Выясните, кто сидит на порту 80."
+way = ["sudo ss -ltnp"]
+
+[[tree.step]]
+en = "That is an old server nobody needs. Make room and start `web`. The database stays."
+uk = "Це старий сервер, він нікому не потрібен. Звільніть місце й запустіть `web`. База лишається."
+ru = "Это старый сервер, он никому не нужен. Освободите место и запустите `web`. База остаётся."
+way = ["sudo kill 411", "sudo systemctl start web"]
+
+[[tree]]
+task = "linux-the-careful-line"
+ice = true
+start = ["mkdir data", "@file data/orders.csv 1,2,3"]
+
+[[tree.step]]
+en = "Copy `data` to `safe`, and write `done` into `state.txt` only if the copy went well. In one line."
+uk = "Скопіюйте `data` у `safe`, а `done` запишіть у `state.txt`, лише якщо копія вдалася. Одним рядком."
+ru = "Скопируйте `data` в `safe`, а `done` запишите в `state.txt`, только если копия удалась. Одной строкой."
+way = ["cp -r data safe && echo done > state.txt"]
+
+[[tree.step]]
+en = "Is there a file `alarm.txt`? If not, make an empty one. With `||`."
+uk = "Чи є файл `alarm.txt`? Якщо ні, створіть порожній. Через `||`."
+ru = "Есть ли файл `alarm.txt`? Если нет, создайте пустой. Через `||`."
+way = ["ls alarm.txt || touch alarm.txt"]
+
+[[tree]]
+task = "linux-the-comment-in-the-way"
+ice = true
+start = ["@file shop.conf # the shop\\nport=80\\n# old: port=81\\nhost=shop.local\\n# end"]
+
+[[tree.step]]
+en = "Show only the lines that count: without those that begin with `#`."
+uk = "Покажіть лише рядки, що діють: без тих, які починаються з `#`."
+ru = "Покажите только строки, которые действуют: без тех, что начинаются с `#`."
+way = ["grep -v '^#' shop.conf"]
+
+[[tree.step]]
+en = "Write exactly these lines into `short.conf`."
+uk = "Запишіть саме ці рядки в `short.conf`."
+ru = "Запишите именно эти строки в `short.conf`."
+way = ["grep -v '^#' shop.conf > short.conf"]

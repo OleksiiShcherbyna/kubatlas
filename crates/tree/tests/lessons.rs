@@ -9,8 +9,11 @@ use kubatlas_tree::{Oops, Repo, Target};
 /// Those of the lessons, and those that stand for a task.
 fn trees() -> Vec<(String, Tree)> {
     let lessons = Lesson::built_in().into_iter();
-    let lessons = lessons.filter_map(|l| Some((l.id, l.tree?)));
-    let tasks = Tree::of_tasks().into_iter().map(|t| (t.task.clone(), t));
+    let lessons = lessons.filter_map(|l| Some((l.id, l.tree.filter(|t| !t.ice)?)));
+    let tasks = Tree::of_tasks()
+        .into_iter()
+        .filter(|t| !t.ice)
+        .map(|t| (t.task.clone(), t));
     lessons.chain(tasks).collect()
 }
 

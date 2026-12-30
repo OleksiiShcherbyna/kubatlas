@@ -1,0 +1,214 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-hidden"
+domain = "shell"
+for = ["linux/shell/files"]
+en = 'What ls does not tell'
+uk = 'Про що мовчить ls'
+ru = 'О чём молчит ls'
+docs = [
+    { label = "ls", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/ls.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@folder home -> menu.txt | *.shoprc / hidden''', uk = '''
+@folder дім -> menu.txt | *.shoprc / прихований''', ru = '''
+@folder дом -> menu.txt | *.shoprc / скрытый''' }
+en = '''
+A name that begins with a dot is hidden. That is no protection, only good manners: programs put their settings there and do not want to be in the way.
+
+`ls -a` shows all of them. The first two are always there: `.` is this folder, `..` the one above.'''
+uk = '''
+Назва, що починається з крапки, прихована. Це не захист, а просто чемність: програми кладуть туди свої налаштування й не хочуть заважати.
+
+`ls -a` показує всі. Перші дві є завжди: `.` це ця тека, `..` тека вище.'''
+ru = '''
+Имя, которое начинается с точки, скрыто. Это не защита, а просто вежливость: программы кладут туда свои настройки и не хотят мешать.
+
+`ls -a` показывает все. Первые две есть всегда: `.` это эта папка, `..` папка выше.'''
+run = '''
+echo "color=blue" > .shoprc
+echo soup > menu.txt
+ls
+ls -a'''
+prints = '''
+menu.txt
+.
+..
+.shoprc
+menu.txt'''
+
+[[lesson.part]]
+en = '''
+A folder that looks empty but cannot be deleted usually holds a hidden file. `rmdir` tells you, `ls -a` shows which one.'''
+uk = '''
+Тека, що здається порожньою, а видалятися не хоче, зазвичай містить прихований файл. `rmdir` це скаже, а `ls -a` покаже який.'''
+ru = '''
+Папка, которая кажется пустой, а удаляться не хочет, обычно содержит скрытый файл. `rmdir` это скажет, а `ls -a` покажет какой.'''
+run = '''
+mkdir box
+touch box/.keep
+ls box
+rmdir box 2>/dev/null || echo "not empty"
+ls -A box'''
+prints = '''
+not empty
+.keep'''
+
+[[lesson.try]]
+en = 'Show only the names of the hidden files here. (`ls -A` leaves out `.` and `..`)'
+uk = 'Покажіть лише назви прихованих файлів тут. (`ls -A` пропускає `.` і `..`)'
+ru = 'Покажите только имена скрытых файлов здесь. (`ls -A` пропускает `.` и `..`)'
+run = '''
+ls -A | grep '^\.''''
+prints = '''
+.shoprc'''
+
+[[lesson]]
+id = "linux-patterns"
+domain = "shell"
+for = ["linux/shell/files", "linux/shell/scripts"]
+en = 'Stars and question marks'
+uk = 'Зірочки та знаки питання'
+ru = 'Звёздочки и знаки вопроса'
+docs = [
+    { label = "glob", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/glob.7.html" },
+    { label = "bash", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/bash.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@terminal day?.log -> *@program shell / looks for names -> day1.log day2.log''', uk = '''
+@terminal day?.log -> *@program оболонка / шукає назви -> day1.log day2.log''', ru = '''
+@terminal day?.log -> *@program оболочка / ищет имена -> day1.log day2.log''' }
+en = '''
+`*` stands for any number of characters, `?` for exactly one. The point is **who** reads them: the shell does, before the command begins. The command only gets the finished names.
+
+`echo` shows what really arrives. Try it that way before every `rm` with a star.'''
+uk = '''
+`*` означає скільки завгодно знаків, `?` рівно один. Головне, **хто** їх читає: оболонка, ще до початку команди. Команда отримує вже готові назви.
+
+`echo` показує, що справді прийде. Перевіряйте так перед кожним `rm` із зірочкою.'''
+ru = '''
+`*` означает сколько угодно знаков, `?` ровно один. Главное, **кто** их читает: оболочка, ещё до начала команды. Команда получает уже готовые имена.
+
+`echo` показывает, что на самом деле придёт. Проверяйте так перед каждым `rm` со звёздочкой.'''
+run = '''
+touch day1.log day2.log day10.log notes.txt
+echo *.log
+echo day?.log'''
+prints = '''
+day1.log day10.log day2.log
+day1.log day2.log'''
+
+[[lesson.part]]
+en = '''
+In quotes a star is only a star. That is why `find -name` always gets quotes: there `find` itself is to look, and not the shell.
+
+A space counts too. `rm day *` deletes `day` **and everything else**, because of one space too many.'''
+uk = '''
+У лапках зірочка це просто зірочка. Тому `find -name` завжди пишуть із лапками: шукати має сам `find`, а не оболонка.
+
+Пробіл теж важить. `rm day *` видалить `day` **і все інше**, і все через один зайвий пробіл.'''
+ru = '''
+В кавычках звёздочка это просто звёздочка. Поэтому `find -name` всегда пишут с кавычками: искать должен сам `find`, а не оболочка.
+
+Пробел тоже важен. `rm day *` удалит `day` **и всё остальное**, и всё из-за одного лишнего пробела.'''
+run = '''
+echo "*.log"
+echo day *'''
+prints = '''
+*.log
+day day1.log day10.log day2.log notes.txt'''
+
+[[lesson.try]]
+en = 'Which names fit `*1*`? Ask without deleting anything.'
+uk = 'Які назви підходять під `*1*`? Спитайте, нічого не видаляючи.'
+ru = 'Какие имена подходят под `*1*`? Спросите, ничего не удаляя.'
+run = '''
+echo *1*'''
+prints = '''
+day1.log day10.log'''
+
+[[lesson]]
+id = "linux-redirect"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'Where the words go'
+uk = 'Куди йдуть слова'
+ru = 'Куда идут слова'
+docs = [
+    { label = "bash", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/bash.1.html" },
+    { label = "tee", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/tee.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@program cat -> > @sheet all.txt | 2> @bad trouble.txt''', uk = '''
+*@program cat -> > @sheet all.txt | 2> @bad trouble.txt''', ru = '''
+*@program cat -> > @sheet all.txt | 2> @bad trouble.txt''' }
+en = '''
+Every command has two mouths: what it found out goes to the first one, what went wrong to the second. On the screen you see both, but `>` takes only the first.
+
+- `>` writes anew, what was in the file is gone
+- `>>` adds at the end
+- `2>` takes the mistakes'''
+uk = '''
+У кожної команди два виходи: результат іде в перший, а помилки в другий. На екрані видно обидва, але `>` забирає лише перший.
+
+- `>` пише наново, старий уміст зникає
+- `>>` додає в кінець
+- `2>` забирає помилки'''
+ru = '''
+У каждой команды два выхода: результат идёт в первый, а ошибки во второй. На экране видно оба, но `>` забирает только первый.
+
+- `>` пишет заново, старое содержимое пропадает
+- `>>` добавляет в конец
+- `2>` забирает ошибки'''
+run = '''
+echo "soup 9" > menu.txt
+echo "cake 4" >> menu.txt
+cat menu.txt missing.txt > all.txt 2> trouble.txt
+cat all.txt
+wc -l < trouble.txt | tr -d " "'''
+prints = '''
+soup 9
+cake 4
+1'''
+
+[[lesson.part]]
+en = '''
+`2>&1` means: mistakes go where the output goes **at this moment**. So the order matters. First `> all.txt`, then `2>&1`, and both are in the file.
+
+`tee` writes into a file and passes everything on. With `sudo tee` you can write where only root may.'''
+uk = '''
+`2>&1` означає: помилки йдуть туди, куди **в цю мить** іде вивід. Тому порядок важливий. Спершу `> all.txt`, потім `2>&1`, і обидва у файлі.
+
+`tee` пише у файл і передає все далі. А `sudo tee` пише туди, куди може лише root.'''
+ru = '''
+`2>&1` означает: ошибки идут туда, куда **в этот миг** идёт вывод. Поэтому порядок важен. Сначала `> all.txt`, потом `2>&1`, и оба в файле.
+
+`tee` пишет в файл и передаёт всё дальше. А `sudo tee` пишет туда, куда может только root.'''
+run = '''
+cat menu.txt missing.txt > all.txt 2>&1
+wc -l < all.txt | tr -d " "
+echo "tea 2" | tee -a menu.txt
+tail -n 1 menu.txt'''
+prints = '''
+3
+tea 2
+tea 2'''
+
+[[lesson.try]]
+en = 'Throw away the mistakes of `cat menu.txt missing.txt`, so that only the menu is seen. (`/dev/null`)'
+uk = 'Викиньте помилки команди `cat menu.txt missing.txt`, щоб лишилося саме меню. (`/dev/null`)'
+ru = 'Выбросьте ошибки команды `cat menu.txt missing.txt`, чтобы осталось только меню. (`/dev/null`)'
+run = '''
+cat menu.txt missing.txt 2>/dev/null
+true'''
+prints = '''
+soup 9
+cake 4
+tea 2'''

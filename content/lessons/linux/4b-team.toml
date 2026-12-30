@@ -1,0 +1,199 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-folder-rights"
+domain = "rights"
+for = ["linux/rights/owners-and-bits"]
+en = 'What the rights of a folder mean'
+uk = 'Що означають права теки'
+ru = 'Что означают права папки'
+docs = [
+    { label = "chmod", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/chmod.1.html" },
+    { label = "path_resolution", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/path_resolution.7.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person you -> @door srv / x -> @door shop / x -> *@sheet menu.txt / r''', uk = '''
+@person ви -> @door srv / x -> @door shop / x -> *@sheet menu.txt / r''', ru = '''
+@person вы -> @door srv / x -> @door shop / x -> *@sheet menu.txt / r''' }
+en = '''
+For a folder the three letters mean something else than for a file:
+
+- `r`: you may see the **list** of names
+- `x`: you may **go through** to what is inside
+- `w`: you may add and delete names
+
+To read `/srv/shop/menu.txt` you need `x` on `/srv` and on `/srv/shop`, and only then `r` on the file.'''
+uk = '''
+Для теки три літери означають не те, що для файлу:
+
+- `r`: можна побачити **список** назв
+- `x`: можна **пройти** до того, що всередині
+- `w`: можна додавати й видаляти назви
+
+Щоб прочитати `/srv/shop/menu.txt`, потрібне `x` на `/srv` і на `/srv/shop`, і лише тоді `r` на файлі.'''
+ru = '''
+Для папки три буквы означают не то, что для файла:
+
+- `r`: можно увидеть **список** имён
+- `x`: можно **пройти** к тому, что внутри
+- `w`: можно добавлять и удалять имена
+
+Чтобы прочитать `/srv/shop/menu.txt`, нужно `x` на `/srv` и на `/srv/shop`, и только потом `r` на файле.'''
+run = '''
+mkdir shop
+echo "soup 9" > shop/menu.txt
+chmod 711 shop
+ls -ld shop | cut -c1-10'''
+prints = '''
+drwx--x--x'''
+
+[[lesson.part]]
+en = '''
+And now a surprise: whether you may **delete** a file is decided by its folder, not by the file. A name is removed from the list, and the list belongs to the folder.
+
+So a file with `444`, reading only, goes all the same if the folder has `w` for you.'''
+uk = '''
+А тепер несподіванка: чи можна файл **видалити**, вирішує його тека, а не сам файл. Назву викреслюють зі списку, а список належить теці.
+
+Тож файл із `444`, лише для читання, усе одно зникне, якщо тека дає вам `w`.'''
+ru = '''
+А теперь неожиданность: можно ли файл **удалить**, решает его папка, а не сам файл. Имя вычёркивают из списка, а список принадлежит папке.
+
+Поэтому файл с `444`, только для чтения, всё равно исчезнет, если папка даёт вам `w`.'''
+run = '''
+chmod 755 shop
+chmod 444 shop/menu.txt
+rm -f shop/menu.txt
+ls shop | wc -l | tr -d " "'''
+prints = '''
+0'''
+
+[[lesson.try]]
+en = 'Make a folder `box` that only you may enter and see.'
+uk = 'Створіть теку `box`, у яку можете зайти й заглянути лише ви.'
+ru = 'Создайте папку `box`, в которую можете зайти и заглянуть только вы.'
+run = '''
+mkdir box
+chmod 700 box
+ls -ld box | cut -c1-10'''
+prints = '''
+drwx------'''
+
+[[lesson]]
+id = "linux-team"
+domain = "rights"
+for = ["linux/rights/owners-and-bits", "linux/rights/users-and-sudo"]
+en = 'A room for the whole team'
+uk = 'Кімната для всієї команди'
+ru = 'Комната для всей команды'
+docs = [
+    { label = "chmod", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/chmod.1.html" },
+    { label = "chown", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/chown.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person anna | @person ben -> *@key kitchen / group -> @folder /srv/menu''', uk = '''
+@person anna | @person ben -> *@key kitchen / група -> @folder /srv/menu''', ru = '''
+@person anna | @person ben -> *@key kitchen / группа -> @folder /srv/menu''' }
+en = '''
+Several people are to work in one folder, and all others stay out. The wrong way is `777`: then the whole world may write there. The right way is a group.
+
+1. make the group
+2. put the people into it
+3. give the folder to the group
+4. `770`: owner and group may do everything, others nothing'''
+uk = '''
+Кілька людей мають працювати в одній теці, а решта лишається зовні. Хибний шлях це `777`: тоді писати може будь-хто. Правильний шлях це група.
+
+1. створіть групу
+2. додайте до неї людей
+3. віддайте теку групі
+4. `770`: власник і група можуть усе, решта нічого'''
+ru = '''
+Несколько человек должны работать в одной папке, а остальные остаются снаружи. Неверный путь это `777`: тогда писать может кто угодно. Верный путь это группа.
+
+1. создайте группу
+2. добавьте в неё людей
+3. отдайте папку группе
+4. `770`: владелец и группа могут всё, остальные ничего'''
+
+[[lesson.part]]
+en = '''
+One thing is still missing. What Anna makes there gets **her** group, and Ben cannot change it. The `s` for the group, `chmod g+s`, mends that: new files take the group of the folder. As a number it is a 2 at the front, `2770`.'''
+uk = '''
+Бракує ще одного. Те, що Анна там створить, отримає **її** групу, і Бен не зможе цього змінити. Літера `s` для групи, `chmod g+s`, це виправляє: нові файли беруть групу теки. Цифрами це 2 попереду, `2770`.'''
+ru = '''
+Не хватает ещё одного. То, что Анна там создаст, получит **её** группу, и Бен не сможет это изменить. Буква `s` для группы, `chmod g+s`, это исправляет: новые файлы берут группу папки. Цифрами это 2 впереди, `2770`.'''
+run = '''
+mkdir menu
+chmod 2770 menu
+ls -ld menu | cut -c1-10'''
+prints = '''
+drwxrws---'''
+
+[[lesson.try]]
+en = 'Let others look into `menu` and read, but not write. Leave the `s`.'
+uk = 'Дозвольте решті заглядати в `menu` й читати, але не писати. Літеру `s` лишіть.'
+ru = 'Разрешите остальным заглядывать в `menu` и читать, но не писать. Букву `s` оставьте.'
+run = '''
+chmod o+rx menu
+ls -ld menu | cut -c1-10'''
+prints = '''
+drwxrwsr-x'''
+
+[[lesson]]
+id = "linux-root"
+domain = "rights"
+for = ["linux/rights/users-and-sudo"]
+en = 'Root, and when you need it'
+uk = 'Root, і коли він потрібен'
+ru = 'Root, и когда он нужен'
+docs = [
+    { label = "sudo", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/sudo.8.html" },
+    { label = "tee", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/tee.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person anna -> *@key sudo / one command -> @lock /etc''', uk = '''
+@person anna -> *@key sudo / одна команда -> @lock /etc''', ru = '''
+@person anna -> *@key sudo / одна команда -> @lock /etc''' }
+en = '''
+For root there are no closed doors: rights are not even asked. That is why nobody works as root all day. `sudo` in front of **one** command borrows the crown and gives it back.
+
+First understand why something is forbidden. Often a group is missing, or you stand in a folder that is not yours, and then `sudo` only makes a second mess: files that belong to root in your own home.'''
+uk = '''
+Для root немає зачинених дверей: прав ніхто й не питає. Тому ніхто не працює під root цілий день. `sudo` перед **однією** командою позичає корону й одразу повертає.
+
+Спершу зрозумійте, чому щось заборонено. Часто бракує групи або ви стоїте в чужій теці, і тоді `sudo` лише додасть безладу: файли, що належать root, у вашому ж домі.'''
+ru = '''
+Для root нет закрытых дверей: прав никто и не спрашивает. Поэтому никто не работает под root целый день. `sudo` перед **одной** командой берёт корону взаймы и сразу возвращает.
+
+Сначала поймите, почему что-то запрещено. Часто не хватает группы или вы стоите в чужой папке, и тогда `sudo` только добавит беспорядка: файлы, которые принадлежат root, в вашем же доме.'''
+
+[[lesson.part]]
+en = '''
+A trap everybody falls into once: `sudo echo x > /etc/file` is refused. The arrow is opened by **your** shell, before `sudo` begins. Only `echo` runs as root, and that needs no root at all.
+
+`echo x | sudo tee /etc/file` works, for here `tee` opens the file.'''
+uk = '''
+Пастка, у яку всі колись потрапляють: `sudo echo x > /etc/file` відмовляє. Стрілку відкриває **ваша** оболонка, ще до початку `sudo`. Від імені root працює лише `echo`, а йому це й не потрібно.
+
+`echo x | sudo tee /etc/file` спрацює, бо тут файл відкриває `tee`.'''
+ru = '''
+Ловушка, в которую все однажды попадают: `sudo echo x > /etc/file` отказывает. Стрелку открывает **ваша** оболочка, ещё до начала `sudo`. От имени root работает только `echo`, а ему это и не нужно.
+
+`echo x | sudo tee /etc/file` сработает, потому что здесь файл открывает `tee`.'''
+
+[[lesson.try]]
+en = 'Write `tea 2` into `own.txt` with `tee`, without seeing it on the screen, and then read the file.'
+uk = 'Запишіть `tea 2` у `own.txt` через `tee`, щоб на екрані нічого не з’явилося, а тоді прочитайте файл.'
+ru = 'Запишите `tea 2` в `own.txt` через `tee`, чтобы на экране ничего не появилось, а потом прочитайте файл.'
+run = '''
+echo "tea 2" | tee own.txt > /dev/null
+cat own.txt'''
+prints = '''
+tea 2'''

@@ -1,0 +1,57 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-cleanup"
+domain = "disks"
+for = ["linux/disks/space"]
+en = 'Tidying up without regret'
+uk = 'Прибрати й не пошкодувати'
+ru = 'Прибраться и не пожалеть'
+docs = [
+    { label = "find", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/find.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@folder logs -> *@magnifier find / looks -> @sheet list / read it -> @bin -delete''', uk = '''
+@folder logs -> *@magnifier find / шукає -> @sheet список / прочитайте -> @bin -delete''', ru = '''
+@folder logs -> *@magnifier find / ищет -> @sheet список / прочитайте -> @bin -delete''' }
+en = '''
+Old logs, forgotten copies: `find` picks them out by age and size and can delete them at once. Do it in two steps: the same line first **without** `-delete`, read the list, then with it.
+
+`-mtime +30` means changed more than 30 days ago, `-size +100M` larger than 100 megabytes.'''
+uk = '''
+Старі журнали, забуті копії: `find` вибирає їх за віком і розміром і може одразу видалити. Робіть це у два кроки: спершу той самий рядок **без** `-delete`, прочитайте список, а тоді з ним.
+
+`-mtime +30` означає змінено понад 30 днів тому, `-size +100M` більше ніж 100 мегабайтів.'''
+ru = '''
+Старые журналы, забытые копии: `find` выбирает их по возрасту и размеру и может сразу удалить. Делайте это в два шага: сначала та же строка **без** `-delete`, прочитайте список, а потом с ним.
+
+`-mtime +30` значит изменён больше 30 дней назад, `-size +100M` больше 100 мегабайт.'''
+run = '''
+mkdir logs
+touch logs/new.log
+touch -t 202001010000 logs/old.log
+find logs -name "*.log" -mtime +30
+find logs -name "*.log" -mtime +30 -delete
+ls logs'''
+prints = '''
+logs/old.log
+new.log'''
+
+[[lesson.part]]
+en = '''
+The place of `-delete` matters. `find` works from left to right: put it at the front, and it deletes everything before it looks at the name.'''
+uk = '''
+Місце `-delete` важливе. `find` працює зліва направо: поставте його спереду, і він видалить усе ще до того, як гляне на назву.'''
+ru = '''
+Место `-delete` важно. `find` работает слева направо: поставьте его впереди, и он удалит всё ещё до того, как взглянет на имя.'''
+
+[[lesson.try]]
+en = 'List all empty files below `logs`. (`-empty`)'
+uk = 'Перелічіть усі порожні файли в `logs`. (`-empty`)'
+ru = 'Перечислите все пустые файлы в `logs`. (`-empty`)'
+run = '''
+find logs -type f -empty'''
+prints = '''
+logs/new.log'''

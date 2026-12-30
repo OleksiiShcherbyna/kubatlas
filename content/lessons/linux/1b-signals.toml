@@ -1,0 +1,81 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-signals"
+domain = "processes"
+for = ["linux/processes/look-and-stop"]
+en = 'A request, a pause, an end'
+uk = 'Прохання, пауза, кінець'
+ru = 'Просьба, пауза, конец'
+docs = [
+    { label = "kill", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/kill.1.html" },
+    { label = "signal", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/signal.7.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person you -> TERM / please -> @program | KILL / now -> *@bin''', uk = '''
+@person ви -> TERM / будь ласка -> @program | KILL / негайно -> *@bin''', ru = '''
+@person вы -> TERM / пожалуйста -> @program | KILL / немедленно -> *@bin''' }
+en = '''
+`kill` sends a signal, and most of them do not kill:
+
+- `TERM` (15), the usual one: please end. The program may save its work first, or ignore it.
+- `KILL` (9): gone at once. The program is not asked and tidies nothing up.
+- `STOP` and `CONT`: pause and go on.
+
+So always `kill` first, wait a few seconds, and only then `kill -9`.'''
+uk = '''
+`kill` надсилає сигнал, і більшість із них не вбиває:
+
+- `TERM` (15), звичайний: завершися, будь ласка. Програма може спершу зберегти роботу або не послухати.
+- `KILL` (9): кінець одразу. Програму не питають, і вона нічого не прибирає.
+- `STOP` і `CONT`: пауза й далі.
+
+Тож завжди спершу `kill`, кілька секунд зачекати, і лише тоді `kill -9`.'''
+ru = '''
+`kill` посылает сигнал, и большинство из них не убивает:
+
+- `TERM` (15), обычный: завершись, пожалуйста. Программа может сначала сохранить работу или не послушать.
+- `KILL` (9): конец сразу. Программу не спрашивают, и она ничего не прибирает.
+- `STOP` и `CONT`: пауза и дальше.
+
+Поэтому всегда сначала `kill`, несколько секунд подождать, и только потом `kill -9`.'''
+run = '''
+sleep 600 &
+kill -STOP $!
+ps -o stat= -p $! | cut -c1
+kill -CONT $!
+kill $!
+wait $! 2>/dev/null
+echo "code $?"'''
+prints = '''
+S
+code 143'''
+
+[[lesson.part]]
+en = '''
+The code tells how it ended: 128 plus the number of the signal. 143 is TERM, 137 is KILL. Whoever sees 137 at a container knows at once: it was killed, often because the memory ran out.'''
+uk = '''
+Код розповідає, як усе скінчилося: 128 плюс номер сигналу. 143 це TERM, 137 це KILL. Хто бачить 137 у контейнера, одразу знає: його вбили, часто через брак пам’яті.'''
+ru = '''
+Код рассказывает, чем всё кончилось: 128 плюс номер сигнала. 143 это TERM, 137 это KILL. Кто видит 137 у контейнера, сразу знает: его убили, часто из-за нехватки памяти.'''
+run = '''
+sleep 600 &
+kill -9 $!
+wait $! 2>/dev/null
+echo "code $?"'''
+prints = '''
+code 137'''
+
+[[lesson.try]]
+en = 'Start `sleep 700` in the background and end it by a part of its name.'
+uk = 'Запустіть `sleep 700` у фоні й завершіть його за частиною назви.'
+ru = 'Запустите `sleep 700` в фоне и завершите его по части имени.'
+run = '''
+sleep 700 &
+pkill -f "sleep 700"
+wait $! 2>/dev/null
+echo "code $?"'''
+prints = '''
+code 143'''

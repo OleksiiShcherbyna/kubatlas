@@ -26,6 +26,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let text = std::fs::read_to_string(file)?;
         toml::from_str(&text).map_err(|e| format!("{}: {e}", file.display()).into())
     };
+    let levels = |name: &str| -> Result<Vec<toml::Value>, Box<dyn std::error::Error>> {
+        let sheet = read(&content.join(format!("trees/{name}.toml")))?;
+        Ok(sheet["tree"].as_array().cloned().unwrap_or_default())
+    };
     let mut tasks = files
         .iter()
         .map(|file| read(file))
@@ -50,10 +54,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     collect(&content.join("lessons"), &mut files)?;
     files.sort();
-    let tasks = read(&content.join("trees/git-tasks.toml"))?;
-    put("trees", serde_json::to_vec(&tasks["tree"])?)?;
-    let mut trees = read(&content.join("trees/git.toml"))?;
-    let trees = trees["tree"].as_array_mut().ok_or("no trees")?;
+    // The levels on the living tree and in the small Linux: some belong to a lesson, some to a task.
+    let (mut tasks, mut trees) = (Vec::new(), Vec::new());
+    for name in ["git-tasks", "linux-tasks"] {
+        tasks.extend(levels(name)?);
+    }
+    put("trees", serde_json::to_vec(&tasks)?)?;
+    for name in ["git", "linux"] {
+        trees.extend(levels(name)?);
+    }
     let mut lessons = Vec::new();
     for file in &files {
         let exam = file.parent().and_then(Path::file_name);

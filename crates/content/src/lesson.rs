@@ -43,6 +43,9 @@ pub struct Tree {
     pub task: String,
     /// Another name than the task has.
     pub title: Option<Title>,
+    /// It is a small Linux and no repository.
+    #[serde(default)]
+    pub ice: bool,
     /// What was done before the lesson begins.
     pub start: Vec<String>,
     #[serde(rename = "step")]

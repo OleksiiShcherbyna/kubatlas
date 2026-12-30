@@ -1,0 +1,288 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-grep"
+domain = "shell"
+for = ["linux/shell/text", "linux/services/journal"]
+en = 'Finding the one line'
+uk = 'Знайти той самий рядок'
+ru = 'Найти ту самую строку'
+docs = [
+    { label = "grep", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/grep.1.html" },
+    { label = "regex", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/regex.7.html" },
+]
+
+[[lesson.part]]
+en = '''
+`grep` lets only those lines through that fit. A few letters change a lot:
+
+- `-i` small or large letters do not matter
+- `-v` the other way round: all lines that do **not** fit
+- `-n` with the number of the line
+- `-c` only how many'''
+uk = '''
+`grep` пропускає лише ті рядки, що підходять. Кілька літер змінюють багато:
+
+- `-i` великі й малі літери однакові
+- `-v` навпаки: усі рядки, що **не** підходять
+- `-n` з номером рядка
+- `-c` лише скільки їх'''
+ru = '''
+`grep` пропускает только те строки, что подходят. Несколько букв меняют многое:
+
+- `-i` большие и маленькие буквы одинаковы
+- `-v` наоборот: все строки, которые **не** подходят
+- `-n` с номером строки
+- `-c` только сколько их'''
+run = '''
+printf "%s\n" "10:01 GET /menu 200" "10:02 POST /order 500" "10:03 GET /menu 200" "10:04 Error: no soup" "10:05 GET /home 404" > web.log
+grep -n error -i web.log
+grep -c GET web.log
+grep -v 200 web.log'''
+prints = '''
+4:10:04 Error: no soup
+3
+10:02 POST /order 500
+10:04 Error: no soup
+10:05 GET /home 404'''
+
+[[lesson.part]]
+en = '''
+The word may be a pattern. `^` is the beginning of the line, `$` its end, a dot any one sign. So `500$` finds the answer 500, but not an order with the number 5001.
+
+Put patterns into single quotes, so that the shell leaves them alone.'''
+uk = '''
+Слово може бути зразком. `^` це початок рядка, `$` кінець, крапка будь-який один знак. Тож `500$` знайде відповідь 500, але не замовлення з номером 5001.
+
+Беріть зразки в одинарні лапки, щоб оболонка їх не чіпала.'''
+ru = '''
+Слово может быть образцом. `^` это начало строки, `$` конец, точка любой один знак. Поэтому `500$` найдёт ответ 500, но не заказ с номером 5001.
+
+Берите образцы в одинарные кавычки, чтобы оболочка их не трогала.'''
+run = '''
+grep '500$' web.log
+grep -E '(404|500)$' web.log'''
+prints = '''
+10:02 POST /order 500
+10:02 POST /order 500
+10:05 GET /home 404'''
+
+[[lesson.try]]
+en = 'Show all lines from 10:02 to 10:04 with one pattern.'
+uk = 'Покажіть одним зразком усі рядки з 10:02 до 10:04.'
+ru = 'Покажите одним образцом все строки с 10:02 до 10:04.'
+run = '''
+grep '^10:0[2-4]' web.log'''
+prints = '''
+10:02 POST /order 500
+10:03 GET /menu 200
+10:04 Error: no soup'''
+
+[[lesson]]
+id = "linux-columns"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'Columns, sorted and counted'
+uk = 'Стовпці: упорядкувати й порахувати'
+ru = 'Столбцы: упорядочить и посчитать'
+docs = [
+    { label = "cut", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/cut.1.html" },
+    { label = "sort", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/sort.1.html" },
+    { label = "uniq", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/uniq.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+Much in Linux is a table without lines: users, logs, prices. `cut` takes one column out. `-d` says what stands between the columns, `-f` which one you want.
+
+`sort -t, -k2 -n` sorts by the second column, as numbers. Without `-n` 10 would stand before 9, for it compares letter by letter.'''
+uk = '''
+Багато чого в Linux це таблиці без ліній: користувачі, журнали, ціни. `cut` вирізає один стовпець. `-d` каже, що стоїть між стовпцями, `-f` який вам потрібен.
+
+`sort -t, -k2 -n` упорядковує за другим стовпцем, як числа. Без `-n` 10 стояло б перед 9, бо порівнюються знаки один за одним.'''
+ru = '''
+Многое в Linux это таблицы без линий: пользователи, журналы, цены. `cut` вырезает один столбец. `-d` говорит, что стоит между столбцами, `-f` какой вам нужен.
+
+`sort -t, -k2 -n` упорядочивает по второму столбцу, как числа. Без `-n` 10 стояло бы перед 9, потому что сравниваются знаки один за другим.'''
+run = '''
+printf "%s\n" soup,9,kitchen cake,10,bakery tea,2,kitchen bread,4,bakery > menu.csv
+cut -d, -f1 menu.csv
+sort -t, -k2 -n menu.csv'''
+prints = '''
+soup
+cake
+tea
+bread
+tea,2,kitchen
+bread,4,bakery
+soup,9,kitchen
+cake,10,bakery'''
+
+[[lesson.part]]
+picture = { en = '''
+@sheet lines -> sort -> *uniq -c / counts neighbours -> sort -rn''', uk = '''
+@sheet рядки -> sort -> *uniq -c / рахує сусідів -> sort -rn''', ru = '''
+@sheet строки -> sort -> *uniq -c / считает соседей -> sort -rn''' }
+en = '''
+`uniq -c` counts equal lines, but only when they stand next to each other. So `sort` comes before it, always. A second `sort -rn` puts the most frequent on top.
+
+You will type this row a hundred times: `sort | uniq -c | sort -rn`.'''
+uk = '''
+`uniq -c` рахує однакові рядки, та лише якщо вони стоять поруч. Тому перед ним завжди `sort`. Другий `sort -rn` ставить найчастіше нагору.
+
+Цей ряд ви набиратимете сотні разів: `sort | uniq -c | sort -rn`.'''
+ru = '''
+`uniq -c` считает одинаковые строки, но только если они стоят рядом. Поэтому перед ним всегда `sort`. Второй `sort -rn` ставит самое частое наверх.
+
+Этот ряд вы будете набирать сотни раз: `sort | uniq -c | sort -rn`.'''
+run = '''
+cut -d, -f3 menu.csv | sort | uniq -c | sort -rn | tr -s " "'''
+prints = '''
+ 2 kitchen
+ 2 bakery'''
+
+[[lesson.try]]
+en = 'What does the dearest dish cost? Print only the number.'
+uk = 'Скільки коштує найдорожча страва? Виведіть лише число.'
+ru = 'Сколько стоит самое дорогое блюдо? Выведите только число.'
+run = '''
+cut -d, -f2 menu.csv | sort -n | tail -n 1'''
+prints = '''
+10'''
+
+[[lesson]]
+id = "linux-sed"
+domain = "shell"
+for = ["linux/shell/text", "linux/shell/scripts"]
+en = 'Changing a file without opening it'
+uk = 'Змінити файл, не відкриваючи його'
+ru = 'Изменить файл, не открывая его'
+docs = [
+    { label = "sed", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/sed.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+`sed 's/old/new/'` reads line by line and writes the new word in place of the old one. The file itself stays as it is, you only see the result. So look first.
+
+Only the first hit of each line is changed. With `g` at the end it is all of them.'''
+uk = '''
+`sed 's/old/new/'` читає рядок за рядком і ставить нове слово замість старого. Сам файл не змінюється, ви лише бачите результат. Тож спершу дивіться.
+
+У кожному рядку міняється лише перший збіг. З `g` у кінці міняються всі.'''
+ru = '''
+`sed 's/old/new/'` читает строку за строкой и ставит новое слово вместо старого. Сам файл не меняется, вы только видите результат. Поэтому сначала смотрите.
+
+В каждой строке меняется только первое совпадение. С `g` в конце меняются все.'''
+run = '''
+printf "%s\n" "port=8080" "# debug=on" "host=shop.local shop.test" > shop.conf
+sed "s/8080/9090/" shop.conf
+sed "s/shop/till/g" shop.conf | tail -n 1'''
+prints = '''
+port=9090
+# debug=on
+host=shop.local shop.test
+host=till.local till.test'''
+
+[[lesson.part]]
+en = '''
+When it looks right, `-i` writes it into the file. With `-i.bak` the old one stays beside it, and that has saved many an evening.
+
+`/word/d` deletes lines, `-n '2p'` prints only the second. If there are slashes in the text, take another sign: `s|/old/path|/new/path|`.'''
+uk = '''
+Коли все гаразд, `-i` записує зміну у файл. З `-i.bak` поруч лишається старий, і це врятувало не один вечір.
+
+`/word/d` видаляє рядки, `-n '2p'` друкує лише другий. Якщо в тексті є скісні риски, візьміть інший знак: `s|/old/path|/new/path|`.'''
+ru = '''
+Когда всё верно, `-i` записывает изменение в файл. С `-i.bak` рядом остаётся старый, и это спасло не один вечер.
+
+`/word/d` удаляет строки, `-n '2p'` печатает только вторую. Если в тексте есть косые черты, возьмите другой знак: `s|/old/path|/new/path|`.'''
+run = '''
+sed -i.bak 's/8080/9090/' shop.conf
+head -n 1 shop.conf shop.conf.bak
+sed '/^#/d' shop.conf'''
+prints = '''
+==> shop.conf <==
+port=9090
+
+==> shop.conf.bak <==
+port=8080
+port=9090
+host=shop.local shop.test'''
+
+[[lesson.try]]
+en = 'Switch `debug` on: take away `# ` at the beginning of that line, and only show the result.'
+uk = 'Увімкніть `debug`: приберіть `# ` на початку того рядка й лише покажіть результат.'
+ru = 'Включите `debug`: уберите `# ` в начале той строки и только покажите результат.'
+run = '''
+sed 's/^# //' shop.conf'''
+prints = '''
+port=9090
+debug=on
+host=shop.local shop.test'''
+
+[[lesson]]
+id = "linux-and-or"
+domain = "shell"
+for = ["linux/shell/scripts"]
+en = 'Only if it went well'
+uk = 'Лише якщо все вдалося'
+ru = 'Только если всё удалось'
+docs = [
+    { label = "bash", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/bash.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@terminal a -> *0 -> && b | *1 -> || b''', uk = '''
+@terminal a -> *0 -> && b | *1 -> || b''', ru = '''
+@terminal a -> *0 -> && b | *1 -> || b''' }
+en = '''
+Each command leaves a number when it ends: 0 means well, everything else means not. You read it in `$?`. Nobody sees it, but the shell decides by it.
+
+- `a && b`: b only if a went well
+- `a || b`: b only if a failed
+- `a ; b`: b in any case'''
+uk = '''
+Кожна команда наприкінці лишає число: 0 означає добре, усе інше ні. Прочитати його можна в `$?`. Його не видно, але оболонка вирішує саме за ним.
+
+- `a && b`: b лише якщо a вдалося
+- `a || b`: b лише якщо a не вдалося
+- `a ; b`: b у будь-якому разі'''
+ru = '''
+Каждая команда в конце оставляет число: 0 значит хорошо, всё остальное нет. Прочитать его можно в `$?`. Его не видно, но оболочка решает именно по нему.
+
+- `a && b`: b только если a удалось
+- `a || b`: b только если a не удалось
+- `a ; b`: b в любом случае'''
+run = '''
+mkdir backup && echo "ready"
+mkdir backup 2>/dev/null || echo "was there already"
+grep -q soup menu.txt 2>/dev/null; echo "code $?"'''
+prints = '''
+ready
+was there already
+code 2'''
+
+[[lesson.part]]
+en = '''
+The difference between `;` and `&&` can cost a disk. `cd /old ; rm -r *`: if there is no folder `/old`, `cd` fails, and `rm` deletes the folder where you stand. With `&&` nothing would have happened.'''
+uk = '''
+Різниця між `;` і `&&` може коштувати диска. `cd /old ; rm -r *`: якщо теки `/old` немає, `cd` не спрацює, а `rm` видалить теку, де ви стоїте. З `&&` нічого б не сталося.'''
+ru = '''
+Разница между `;` и `&&` может стоить диска. `cd /old ; rm -r *`: если папки `/old` нет, `cd` не сработает, а `rm` удалит папку, где вы стоите. С `&&` ничего бы не случилось.'''
+run = '''
+touch precious.txt
+cd nowhere 2>/dev/null && rm *
+ls precious.txt'''
+prints = '''
+precious.txt'''
+
+[[lesson.try]]
+en = 'Print `empty`, but only if there is no word `soup` in `precious.txt`.'
+uk = 'Виведіть `empty`, але лише якщо в `precious.txt` немає слова `soup`.'
+ru = 'Выведите `empty`, но только если в `precious.txt` нет слова `soup`.'
+run = '''
+grep -q soup precious.txt || echo empty'''
+prints = '''
+empty'''
