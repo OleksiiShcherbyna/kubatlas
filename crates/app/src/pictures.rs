@@ -1054,7 +1054,7 @@ fn frames_of_what_moves() {
         drop(app.update(change));
         // The application sets its own clock when something changes.
         let since = app.frame;
-        for ms in [0, 80, 160, 260, 420, 1200, 5000] {
+        for ms in [0, 80, 160, 260, 420, 1200, 2600, 3000, 5000] {
             let now = since + Duration::from_millis(ms);
             app.frame = now;
             draw(&app, now, Some(ms));

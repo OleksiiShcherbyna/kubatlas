@@ -374,8 +374,11 @@ fn drawn(picture: &Picture, l: Language) -> String {
                 Join::Broken => "<i class=\"cut\">✕</i>",
             };
             let mark = if b.marked { " class=\"on\"" } else { "" };
+            let art = b.art.as_ref().map_or_else(String::new, |a| {
+                format!("<img src=\"../../art/{a}.svg\" alt=\"\" width=\"96\" height=\"72\">")
+            });
             out += &format!(
-                "<span{mark}><b>{}</b>{}</span>",
+                "<span{mark}>{art}<b>{}</b>{}</span>",
                 safe(&b.name),
                 safe(&b.note)
             );
@@ -581,6 +584,10 @@ pub fn make(root: &Path, out: &Path) -> Outcome {
         ("docs/pages/map.png", "map.png"),
     ] {
         std::fs::copy(root.join(from), out.join(to))?;
+    }
+    std::fs::create_dir_all(out.join("art"))?;
+    for (name, file) in kubatlas_content::art::ALL {
+        std::fs::write(out.join("art").join(format!("{name}.svg")), file)?;
     }
     let mut addresses = String::new();
     for l in Language::ALL {

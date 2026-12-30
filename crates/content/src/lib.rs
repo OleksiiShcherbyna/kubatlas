@@ -4,6 +4,7 @@
 //! into one: solutions and checks stay on the side of the program.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod art;
 mod curriculum;
 pub mod drill;
 pub mod lesson;

@@ -2,7 +2,8 @@
 //!
 //! Each line is a row of boxes. `->` is a way, `-x` a way that ends, `|` puts boxes side by side.
 //! What stands after ` / ` is the small line in the box, `*` in front of a box marks it. A line
-//! that begins with `# ` is a heading for the rows below it.
+//! that begins with `# ` is a heading for the rows below it. `@pod Name` puts a drawing over the
+//! name, see `art`.
 
 use serde::Deserialize;
 
@@ -31,6 +32,8 @@ pub enum Join {
 /// One box.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
+    /// The name of its drawing in `art`, or nothing.
+    pub art: Option<String>,
     /// What it is.
     pub name: String,
     /// The small line below, or nothing.
@@ -56,8 +59,13 @@ fn block(words: &str, join: Join) -> Block {
         Some(rest) => (true, rest),
         None => (false, words),
     };
+    let (art, words) = match words.strip_prefix('@').and_then(|w| w.split_once(' ')) {
+        Some((art, rest)) => (Some(art.to_owned()), rest),
+        None => (None, words),
+    };
     let (name, note) = words.split_once(" / ").unwrap_or((words, ""));
     Block {
+        art,
         name: name.trim().to_owned(),
         note: note.trim().to_owned(),
         marked,
@@ -105,14 +113,18 @@ impl Picture {
 
     /// What the picture looks like without its words. It has to be the same in every language.
     #[must_use]
-    pub fn shape(&self, language: Language) -> Vec<Vec<(bool, bool, Join)>> {
+    pub fn shape(&self, language: Language) -> Vec<Vec<Block>> {
         let rows = self.rows(language).into_iter();
         rows.map(|row| match row {
             Row::Heading(_) => Vec::new(),
-            Row::Boxes(all) => all
-                .iter()
-                .map(|b| (b.marked, b.note.is_empty(), b.join))
-                .collect(),
+            Row::Boxes(all) => {
+                let bare = all.into_iter().map(|b| Block {
+                    name: String::new(),
+                    note: if b.note.is_empty() { "" } else { "…" }.into(),
+                    ..b
+                });
+                bare.collect()
+            }
         })
         .collect()
     }
@@ -124,12 +136,16 @@ mod tests {
 
     #[test]
     fn a_line_becomes_boxes_and_ways() {
-        let Row::Boxes(all) = row("Browser -> *Service / port 80 -x Pod | Pod") else {
+        let Row::Boxes(all) = row("@browser Browser -> *Service / port 80 -x Pod | Pod") else {
             panic!("no boxes");
         };
         let joins: Vec<_> = all.iter().map(|b| b.join).collect();
         assert_eq!(joins, [Join::Beside, Join::Way, Join::Broken, Join::Beside]);
         assert_eq!((all[1].name.as_str(), all[1].marked), ("Service", true));
+        assert_eq!(
+            (all[0].art.as_deref(), all[0].name.as_str()),
+            (Some("browser"), "Browser")
+        );
         assert_eq!(all[1].note, "port 80");
         assert_eq!(row("# Now"), Row::Heading("Now".into()));
     }
@@ -147,6 +163,11 @@ mod tests {
                         assert!(all.len() <= 5, "{}: too many in a row", lesson.id);
                         for b in all {
                             assert!(!b.name.is_empty(), "{}", lesson.id);
+                            let known = b
+                                .art
+                                .as_deref()
+                                .is_none_or(|a| crate::art::file(a).is_some());
+                            assert!(known, "{}: no drawing {:?}", lesson.id, b.art);
                             assert!(b.name.chars().count() <= 30, "{}: {}", lesson.id, b.name);
                         }
                     }

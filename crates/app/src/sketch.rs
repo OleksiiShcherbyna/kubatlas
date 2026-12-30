@@ -1,9 +1,11 @@
 //! Pictures in lessons: boxes and ways that appear one after the other, in the order in which
-//! things happen. A click plays it once more.
+//! things happen. Then parcels run along the ways a few times. A click plays it once more, and the
+//! pointer over it lets the parcels run again.
 
 use std::time::{Duration, Instant};
 
 use iced::advanced::graphics::geometry::Renderer as _;
+use iced::advanced::svg::{Handle, Renderer as _, Svg};
 use iced::advanced::widget::{Tree, tree};
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
@@ -29,6 +31,15 @@ const WAY: f32 = 46.0;
 const BESIDE: f32 = 12.0;
 const AIR: f32 = 12.0;
 const LINE: f32 = 1.35;
+/// A drawing over the words, and a small one beside them in a layer.
+const ART: Size = Size::new(96.0, 72.0);
+const SMALL_ART: Size = Size::new(44.0, 33.0);
+/// How long a parcel is under way from one box to the next, and how often it sets out.
+const TRIP: f32 = 0.75;
+const PAUSE: f32 = 0.9;
+const ROUNDS: u32 = 4;
+/// How high a drawing hops when the parcel arrives.
+const HOP: f32 = 7.0;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Spot {
@@ -40,6 +51,11 @@ struct Spot {
     /// Where the way to it begins and ends, and whether it is broken.
     way: Option<(Point, Point, bool)>,
     turn: usize,
+    /// How many ways of its row lead to it.
+    trips: usize,
+    art: Option<&'static [u8]>,
+    /// The drawing stands beside the words, not above them.
+    beside: bool,
 }
 
 /// Where everything stands in a picture of a certain width.
@@ -47,7 +63,55 @@ struct Spot {
 struct Plan {
     spots: Vec<Spot>,
     turns: usize,
+    /// The most ways one row has.
+    trips: usize,
     size: Size,
+}
+
+/// What time it is in the film.
+#[derive(Debug, Clone, Copy)]
+struct Clock {
+    gone: Option<Duration>,
+    /// When everything is there and the parcels set out.
+    there: f32,
+    round: f32,
+}
+
+impl Clock {
+    fn of(plan: &Plan, gone: Option<Duration>) -> Self {
+        Self {
+            gone,
+            there: plan.coming().as_secs_f32(),
+            round: plan.trips as f32 * TRIP + PAUSE,
+        }
+    }
+
+    /// How far something is that appears at its turn, from 0 to 1.
+    fn share(self, turn: usize, late: f32) -> f32 {
+        let Some(gone) = self.gone else { return 1.0 };
+        let begins = STEP.as_secs_f32() * (turn.saturating_sub(1) as f32) + late;
+        ease((gone.as_secs_f32() - begins) / COMING.as_secs_f32())
+    }
+
+    /// The seconds since the parcels set out in this round.
+    fn under_way(self) -> Option<f32> {
+        let since = self.gone?.as_secs_f32() - self.there;
+        (since >= 0.0).then(|| since % self.round)
+    }
+
+    /// Where the parcel is on the way with this number, from 0 to 1.
+    fn parcel(self, trip: usize) -> Option<f32> {
+        let on = self.under_way()? / TRIP - (trip as f32 - 1.0);
+        (0.0..1.0).contains(&on).then_some(on)
+    }
+
+    /// How high a drawing is over its place: it hops when the parcel arrives.
+    fn hop(self, trips: usize) -> f32 {
+        let since = self.under_way().map(|s| (s - trips as f32 * TRIP) / 0.42);
+        since
+            .filter(|on| (0.0..1.0).contains(on))
+            .map_or(0.0, |on| (on * std::f32::consts::PI).sin() * HOP)
+    }
 }
 
 fn lines_of(words: &str, size: f32, font: iced::Font, room: f32) -> Vec<String> {
@@ -83,6 +147,18 @@ fn stack(rows: &[Row], nth: usize) -> Option<f32> {
 }
 
 impl Plan {
+    /// How long it takes until everything is there.
+    fn coming(&self) -> Duration {
+        STEP * self.turns as u32 + COMING
+    }
+
+    /// How long the whole film is.
+    fn whole(&self) -> Duration {
+        let round = self.trips as f32 * TRIP + PAUSE;
+        let rounds = if self.trips == 0 { 0 } else { ROUNDS };
+        self.coming() + Duration::from_secs_f32(round) * rounds
+    }
+
     fn of(rows: &[Row], room: f32) -> Self {
         let wide = room.min(WIDEST);
         let mut plan = Self::default();
@@ -102,6 +178,9 @@ impl Plan {
                         heading: true,
                         way: None,
                         turn,
+                        trips: 0,
+                        art: None,
+                        beside: false,
                     });
                     y += high + 8.0;
                     stacked = false;
@@ -138,16 +217,21 @@ impl Plan {
             let text: Vec<_> = boxes
                 .iter()
                 .map(|b| {
-                    let room = across - 2.0 * AIR;
+                    let beside = stack.is_some() && b.art.is_some();
+                    let taken = if beside { SMALL_ART.width + AIR } else { 0.0 };
+                    let room = across - 2.0 * AIR - 2.0 * taken;
                     let name = lines_of(&b.name, BODY, theme::STRONG, room);
                     (name, lines_of(&b.note, SMALL, theme::TEXT, room))
                 })
                 .collect();
+            let above = stack.is_none() && boxes.iter().any(|b| b.art.is_some());
+            let above = if above { ART.height } else { 0.0 };
             let high = |(name, note): &(Vec<String>, Vec<String>)| {
-                (name.len() as f32 * BODY + note.len() as f32 * SMALL) * LINE + 1.6 * AIR
+                above + (name.len() as f32 * BODY + note.len() as f32 * SMALL) * LINE + 1.6 * AIR
             };
             let highest = text.iter().map(high).fold(0.0, f32::max);
             let mut x = 0.0;
+            let mut trips = 0;
             let mut before: Option<Rectangle> = None;
             for (b, text) in boxes.iter().zip(text) {
                 let tall = if down { high(&text) } else { highest };
@@ -161,6 +245,7 @@ impl Plan {
                 }
                 if before.is_none() || b.join != Join::Beside {
                     turn += 1;
+                    trips += usize::from(before.is_some());
                 }
                 let at = Rectangle::new(Point::new(x, y), Size::new(across, tall));
                 let way = before.filter(|_| b.join != Join::Beside).map(|from| {
@@ -189,6 +274,9 @@ impl Plan {
                     heading: false,
                     way,
                     turn,
+                    trips,
+                    art: b.art.as_deref().and_then(kubatlas_content::art::file),
+                    beside: stack.is_some(),
                 });
                 before = Some(at);
                 if down {
@@ -201,6 +289,7 @@ impl Plan {
                 y += highest;
             }
             stacked = stack.is_some();
+            plan.trips = plan.trips.max(trips);
         }
         plan.turns = turn;
         plan.size = Size::new(room, y + 2.0);
@@ -215,6 +304,8 @@ struct State {
     gone: Option<Duration>,
     plan: Plan,
     known: Option<(Vec<Row>, f32)>,
+    /// The pointer is over it.
+    over: bool,
 }
 
 pub struct Sketch {
@@ -236,16 +327,14 @@ impl Sketch {
             gone: Some(Duration::ZERO),
             plan: Plan::default(),
             known: None,
+            over: false,
         }
     }
 
     fn drawn(&self, frame: &mut Frame, plan: &Plan, gone: Option<Duration>) {
         let c = self.colors;
-        let share = |turn: usize, late: f32| {
-            let Some(gone) = gone else { return 1.0 };
-            let begins = STEP.as_secs_f32() * (turn.saturating_sub(1) as f32) + late;
-            ease((gone.as_secs_f32() - begins) / COMING.as_secs_f32())
-        };
+        let clock = Clock::of(plan, gone);
+        let share = |turn, late| clock.share(turn, late);
         for spot in &plan.spots {
             let there = share(spot.turn, if spot.way.is_some() { 0.16 } else { 0.0 });
             if let Some((from, to, broken)) = spot.way {
@@ -277,6 +366,20 @@ impl Sketch {
                         });
                         frame.fill(&head, tone);
                     }
+                    if let Some(on) = clock.parcel(spot.trips) {
+                        // At a broken way it turns back.
+                        let (at, fades) = if broken {
+                            ((on * std::f32::consts::PI).sin() * 0.45, 1.0)
+                        } else {
+                            (on * on * (3.0 - 2.0 * on), (on * 8.0).min((1.0 - on) * 8.0))
+                        };
+                        let half = if broken { 4.0 } else { 5.0 };
+                        let corner = from + along * at - Vector::new(half, half);
+                        let size = Size::new(2.0 * half, 2.0 * half);
+                        let shape = Path::rounded_rectangle(corner, size, 2.5.into());
+                        let tone = if broken { c.bad } else { c.hue.bar };
+                        frame.fill(&shape, tone.scale_alpha(fades.clamp(0.0, 1.0)));
+                    }
                 }
             }
             if there <= 0.0 {
@@ -304,11 +407,46 @@ impl Sketch {
                 .with_color(edge.scale_alpha(there))
                 .with_width(if spot.marked { 1.6 } else { 1.0 });
             frame.stroke(&shape, line);
-            let top = Point::new(at.center_x(), at.center_y() - high / 2.0);
+            let above = if spot.art.is_some() && !spot.beside {
+                ART.height
+            } else {
+                0.0
+            };
+            let top = Point::new(at.center_x(), at.center_y() - (high - above) / 2.0);
             let ink = (BODY, true, name.scale_alpha(there));
             let below = written(frame, &spot.name, top, true, ink);
             let ink = (SMALL, false, c.soft.scale_alpha(there));
             written(frame, &spot.note, below, true, ink);
+        }
+    }
+
+    /// The drawings, which lie over the boxes.
+    fn hung(&self, renderer: &mut Renderer, plan: &Plan, gone: Option<Duration>, seen: Rectangle) {
+        let clock = Clock::of(plan, gone);
+        for spot in &plan.spots {
+            let Some(file) = spot.art else { continue };
+            let there = clock.share(spot.turn, if spot.way.is_some() { 0.16 } else { 0.0 });
+            if there <= 0.0 {
+                continue;
+            }
+            let broken = spot.way.is_some_and(|(.., broken)| broken);
+            let hop = if broken || plan.trips == 0 || spot.beside {
+                0.0
+            } else {
+                clock.hop(spot.trips)
+            };
+            let (size, corner) = if spot.beside {
+                let y = spot.at.center_y() - SMALL_ART.height / 2.0;
+                (SMALL_ART, Point::new(spot.at.x + AIR, y))
+            } else {
+                let x = spot.at.center_x() - ART.width / 2.0;
+                (ART, Point::new(x, spot.at.y + AIR * 0.6))
+            };
+            // It drops into its place from above.
+            let corner = corner - Vector::new(0.0, (1.0 - there) * 14.0 + hop);
+            let bounds = Rectangle::new(corner, size);
+            let svg = Svg::new(Handle::from_memory(file)).opacity(there);
+            renderer.draw_svg(svg, bounds, seen);
         }
     }
 }
@@ -396,6 +534,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Sketch {
             shell.request_redraw();
         }
         let Some(at) = frame(event) else { return };
+        let over = cursor.is_over(layout.bounds());
+        if over && !state.over && state.gone.is_none() && state.plan.trips > 0 && !still() {
+            let there = state.plan.coming();
+            state.gone = Some(there);
+            state.start = at.checked_sub(there);
+        }
+        state.over = over;
         if state.gone.is_none() {
             return;
         }
@@ -411,8 +556,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Sketch {
             return;
         }
         let gone = at.saturating_duration_since(*state.start.get_or_insert(at));
-        let whole = STEP * state.plan.turns as u32 + COMING;
-        state.gone = (gone < whole).then_some(gone);
+        state.gone = (gone < state.plan.whole()).then_some(gone);
         shell.request_redraw();
     }
 
@@ -451,6 +595,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Sketch {
         self.drawn(&mut frame, &state.plan, gone);
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(frame.into_geometry());
+            let seen = Rectangle::new(Point::ORIGIN, bounds.size()).expand(HOP);
+            self.hung(renderer, &state.plan, gone, seen);
         });
     }
 }
