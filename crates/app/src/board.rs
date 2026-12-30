@@ -26,32 +26,41 @@ use crate::icon::{Icon, icon};
 use crate::map::{pick, said};
 use crate::scene::line;
 use crate::smooth::{self, Glide, frame};
-use crate::theme::{self, BODY, Colors, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT};
+use crate::theme::{self, BODY, Colors, GAP, LABEL, LARGE, Look, NEAR, ROOM, SMALL, TIGHT};
 use crate::view::{View, press_with, small, strong, text, width_in};
 
 const FIELD: &str = "tree-command";
 /// How long something is on its way: long enough to see where it goes.
 const GOING: Duration = Duration::from_millis(560);
 const ROUND: f32 = 20.0;
-/// From one commit to the next.
-const PITCH: f32 = 96.0;
-const EDGE: f32 = 18.0;
+/// From one commit to the next; closer in the goal, and where there are many.
+const PITCH: f32 = 104.0;
+const PITCH_NARROW: f32 = 76.0;
+const PITCH_MANY: f32 = 74.0;
+const EDGE: f32 = 12.0;
 /// The middle of the first commit; a name on it is wider than itself.
-const LEFT: f32 = 54.0;
+const LEFT: f32 = 58.0;
 /// How tall a name on a commit is, and from one to the next.
-const SIGN: f32 = 22.0;
-const SIGNS: f32 = 26.0;
-const TITLE: f32 = 26.0;
-const PAPER: Size = Size::new(164.0, 46.0);
+const SIGN: f32 = 24.0;
+const SIGNS: f32 = 28.0;
+/// The name of a room and what it is for; the goal has only the name.
+const HEAD: f32 = 58.0;
+const HEAD_NARROW: f32 = 36.0;
+const PAPER: f32 = 52.0;
+/// The least width of a place for files, and of the way to the next one.
+const SHELF: f32 = 158.0;
+const WAY: f32 = 58.0;
+/// The names of the places at the left of the papers in the goal.
+const NAMES: f32 = 134.0;
+/// Between the repository and the server.
+const SEAM: f32 = 34.0;
 /// So many lines of an answer are shown; the rest is said by a number.
 const LINES: usize = 12;
 /// So many commands stay in the terminal.
 const STORY: usize = 40;
 /// How large and how small the tree gets to fill its place.
-const LARGEST: f32 = 1.5;
+const LARGEST: f32 = 1.35;
 const SMALLEST: f32 = 0.45;
-/// The goal is always in sight, but smaller.
-const GOAL: f32 = 0.66;
 /// A hand is never quite still: from here on something is carried.
 const CARRIED: f32 = 6.0;
 /// The card with what can be done.
@@ -71,6 +80,8 @@ pub enum Event {
     Do(String),
     /// The goal goes out of the way, and comes back.
     Goal,
+    /// The goal in the place of the tree, or the tree again.
+    Aim(bool),
     /// The list of the lessons instead of the task.
     List,
     /// The words of the lesson instead of the tree.
@@ -99,13 +110,15 @@ pub struct Board {
     picked: Option<Target>,
     /// The goal was put away.
     hidden: bool,
+    /// The goal stands where the tree was, in a window without room for both.
+    aimed: bool,
     listed: bool,
     words: bool,
     /// Everything was done once, whatever is played afterwards.
     pub won: bool,
     reading: Vec<markdown::Item>,
-    /// Room for everything that is to come, so that nothing jumps.
-    room: Size,
+    /// Room for everything that is to come, so that nothing jumps: on the board and in the goal.
+    room: [Need; 2],
 }
 
 fn lines(all: &[String]) -> impl Iterator<Item = &str> {
@@ -116,10 +129,11 @@ impl Board {
     /// Nothing if the beginning cannot be made, which a test rules out.
     pub fn new(tree: &Tree, language: Language) -> Option<Self> {
         let repo = Repo::begin(lines(&tree.start)).ok()?;
-        let mut room = Size::ZERO;
+        let mut room = [Need::default(); 2];
         let mut grow = |repo: &Repo| {
-            let size = Scene::of(repo, theme::colors(true), language, 0.0).size;
-            room = Size::new(room.width.max(size.width), room.height.max(size.height));
+            for (narrow, most) in [false, true].into_iter().zip(&mut room) {
+                *most = most.with(Need::of(repo, narrow));
+            }
         };
         grow(&repo);
         let mut to_be = repo.clone();
@@ -143,6 +157,7 @@ impl Board {
             story: Vec::new(),
             picked: None,
             hidden: false,
+            aimed: false,
             listed: false,
             words: false,
             won: false,
@@ -196,6 +211,7 @@ impl Board {
             return;
         }
         self.picked = None;
+        self.aimed = false;
         let before = self.repo.clone();
         let answer = self.repo.run(line);
         if self.repo != before {
@@ -223,6 +239,37 @@ impl Board {
     fn look(&mut self) {
         self.done = self.step < self.tree.steps.len() && self.repo.like(&self.goal);
         self.won |= self.done && self.at_the_end();
+    }
+
+    /// How a repository lies in a place of this size, and how large that is without the scale.
+    fn laid(
+        &self,
+        repo: &Repo,
+        c: Colors,
+        language: Language,
+        place: Size,
+        narrow: bool,
+    ) -> (Scene, Size) {
+        let need = self.room[usize::from(narrow)].with(Need::of(repo, narrow));
+        let space = Space::of(need, place, narrow);
+        (Scene::of(repo, c, language, space), space.size)
+    }
+
+    /// The next command, as long as nobody left the known way.
+    fn due(&self) -> Option<&str> {
+        let step = self.tree.steps.get(self.step).filter(|_| !self.done)?;
+        let way: Vec<&String> = step.way.iter().filter(|l| *l != "./test.sh").collect();
+        let gone = self.back.iter().map(|(_, line)| line);
+        let on_it = gone.zip(&way).all(|(a, b)| a == *b);
+        way.get(self.back.len())
+            .filter(|_| on_it)
+            .map(|l| l.as_str())
+    }
+
+    /// The same, where the words of the step name it anyway.
+    fn named(&self, language: Language) -> Option<&str> {
+        let words = self.tree.steps.get(self.step)?.words(language);
+        self.due().filter(|line| words.contains(line))
     }
 
     /// The next command on the way that is known to lead there. Who took another one goes back.
@@ -300,6 +347,11 @@ impl Board {
                 self.hidden = !self.hidden;
                 return Task::none();
             }
+            Event::Aim(goal) => {
+                self.aimed = goal;
+                self.picked = None;
+                return Task::none();
+            }
             Event::Show => self.show(),
             Event::Next => self.next(language),
         }
@@ -328,6 +380,7 @@ enum Shape {
     Paper {
         name: String,
         text: String,
+        wide: f32,
     },
 }
 
@@ -353,7 +406,7 @@ impl Thing {
             |words: &str, font| Size::new((width_in(words, SMALL, font) + 14.0).max(30.0), SIGN);
         let size = match &self.shape {
             Shape::Commit { .. } => Size::new(2.0 * ROUND, 2.0 * ROUND),
-            Shape::Paper { .. } => PAPER,
+            Shape::Paper { wide, .. } => Size::new(*wide, PAPER),
             Shape::Head => signed("HEAD", theme::STRONG),
             Shape::Branch { name, .. } => signed(name, theme::STRONG),
             Shape::Remote(name) | Shape::Tag(name) => signed(name, theme::TEXT),
@@ -380,90 +433,315 @@ struct Way {
     lost: bool,
 }
 
+/// What the rooms have to hold: lines of files, and the trees. No server has no height.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Need {
+    files: usize,
+    tree: Size,
+    server: Size,
+}
+
+impl Need {
+    fn of(repo: &Repo, narrow: bool) -> Self {
+        let server = Plan::server(repo);
+        let plan = Plan::of(repo);
+        let pitch = pitch(&plan, server.as_ref(), narrow);
+        let size = |plan: &Plan| {
+            let across = plan.columns().max(1) - 1;
+            Size::new(2.0 * LEFT + pitch * across as f32, lanes(plan, 0.0).1)
+        };
+        Self {
+            files: papers(repo).map_or(0, |all| names(&all).len().max(1)),
+            tree: size(&plan),
+            server: server.as_ref().map_or(Size::ZERO, size),
+        }
+    }
+
+    fn with(self, other: Self) -> Self {
+        let most = |a: Size, b: Size| Size::new(a.width.max(b.width), a.height.max(b.height));
+        Self {
+            files: self.files.max(other.files),
+            tree: most(self.tree, other.tree),
+            server: most(self.server, other.server),
+        }
+    }
+
+    /// How tall the places for files are together.
+    fn shelves(self, narrow: bool) -> f32 {
+        let papers = (PAPER + NEAR) * self.files as f32;
+        match (self.files, narrow) {
+            (0, _) => 0.0,
+            (_, false) => HEAD + papers + TIGHT,
+            (_, true) => 3.0 * (papers + NEAR) + 2.0 * NEAR,
+        }
+    }
+}
+
+/// The three places of the files, if this tree has any.
+fn papers(repo: &Repo) -> Option<[Shelf; 3]> {
+    let files = repo.files.as_ref()?;
+    let last = repo.commits.get(repo.at());
+    let last = last.map(|l| l.files.clone()).unwrap_or_default();
+    Some([files.folder.clone(), files.index.clone(), last])
+}
+
+fn names(shelves: &[Shelf; 3]) -> std::collections::BTreeSet<String> {
+    shelves.iter().flat_map(|s| s.keys().cloned()).collect()
+}
+
+fn pitch(plan: &Plan, server: Option<&Plan>, narrow: bool) -> f32 {
+    let across = plan.columns().max(server.map_or(0, Plan::columns));
+    match (across > 8, narrow) {
+        (true, _) => PITCH_MANY,
+        (_, true) => PITCH_NARROW,
+        _ => PITCH,
+    }
+}
+
+/// The middle of every lane, and where the last one ends. A lane is as tall as the names on its
+/// commits need.
+fn lanes(plan: &Plan, top: f32) -> (Vec<f32>, f32) {
+    let lane_of = |at: usize| plan.node(at).map_or(0, |n| n.lane);
+    let head = |flag: &Flag| matches!(flag, Flag::Head);
+    let mut middle = Vec::new();
+    let mut y = top;
+    for lane in 0..plan.lanes().max(1) {
+        let here = plan.flags.iter().filter(|(at, _)| lane_of(*at) == lane);
+        let above = here.clone().any(|(_, f)| head(f));
+        let mut below = BTreeMap::new();
+        for (at, _) in here.filter(|(_, f)| !head(f)) {
+            *below.entry(at).or_insert(0_usize) += 1;
+        }
+        let below = below.values().max().copied().unwrap_or(0);
+        y += if above { SIGNS + 5.0 } else { 0.0 } + ROUND;
+        middle.push(y);
+        y += ROUND + if below > 0 { 6.0 } else { 0.0 } + SIGNS * below as f32 + GAP;
+    }
+    (middle, y)
+}
+
+/// How the rooms lie in their place: they always fill it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Space {
+    size: Size,
+    need: Need,
+    narrow: bool,
+}
+
+impl Space {
+    fn of(need: Need, place: Size, narrow: bool) -> Self {
+        let files = match (need.files, narrow) {
+            (0, _) => 0.0,
+            (_, false) => 3.0 * SHELF + 2.0 * WAY,
+            (_, true) => NAMES + SHELF,
+        };
+        let wide = files.max(need.tree.width).max(need.server.width) + 2.0 * EDGE;
+        let head = if narrow { HEAD_NARROW } else { HEAD };
+        let mut tall = 2.0 * EDGE + head + need.tree.height;
+        if need.files > 0 {
+            tall += need.shelves(narrow) + GAP;
+        }
+        if need.server.height > 0.0 {
+            tall += SEAM + head + need.server.height;
+        }
+        let scale = (place.width / wide)
+            .min(place.height / tall)
+            .clamp(SMALLEST, LARGEST);
+        let size = Size::new(
+            (place.width / scale).max(wide),
+            (place.height / scale).max(tall),
+        );
+        Self { size, need, narrow }
+    }
+}
+
+/// A place with a name in which something lies.
+#[derive(Debug, Clone, PartialEq)]
+struct Room {
+    area: Rectangle,
+    name: String,
+    /// What it is for.
+    note: String,
+    /// What it is for a hand that lets something go here.
+    is: Option<Target>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Scene {
     things: Vec<Thing>,
     ways: Vec<Way>,
-    titles: Vec<(Point, String)>,
-    /// Where a line parts the server from the repository.
-    parted: Option<f32>,
-    /// Where the three places for files end, and how wide each of them is.
-    shelves: Option<(f32, f32)>,
-    size: Size,
+    rooms: Vec<Room>,
+    /// Where something is still to come, whether it is round, and the words for it.
+    blanks: Vec<(Rectangle, bool, String)>,
+    /// What leads from one room to the next, and the command for it.
+    arrows: Vec<(Point, Point, String)>,
 }
 
 impl Scene {
-    fn of(repo: &Repo, c: Colors, language: Language, room: f32) -> Self {
+    fn of(repo: &Repo, c: Colors, language: Language, space: Space) -> Self {
         let say = |all| pick(language, all).to_owned();
+        let noted = |all| {
+            if space.narrow {
+                String::new()
+            } else {
+                say(all)
+            }
+        };
         let mut scene = Self::default();
-        let mut top = ROOM;
-        if let Some(files) = &repo.files {
-            let names = [
-                say(["Folder", "Тека", "Папка"]),
-                say(["Index", "Індекс", "Индекс"]),
-                say(["Last commit", "Останній коміт", "Последний коммит"]),
-            ];
-            let last = repo.commits.get(repo.at());
-            let last = last.map(|l| l.files.clone()).unwrap_or_default();
-            top = scene.papers(
-                repo,
-                [&files.folder, &files.index, &last],
-                names,
-                c,
-                room,
-                top,
-            );
+        let need = space.need;
+        let mut top = EDGE;
+        if let Some(shelves) = papers(repo) {
+            scene.shelves(repo, &shelves, c, language, space);
+            top += need.shelves(space.narrow) + GAP;
         }
         let plan = Plan::of(repo);
         let server = Plan::server(repo);
-        let across = plan
-            .columns()
-            .max(server.as_ref().map_or(0, Plan::columns))
-            .max(1);
-        let sides = LEFT + ROUND + EDGE;
-        let pitch = ((room - sides) / (across.max(2) - 1) as f32).clamp(PITCH - 8.0, PITCH);
-        if server.is_some() || repo.files.is_some() {
-            let name = say(["Your repository", "Ваш репозиторій", "Ваш репозиторий"]);
-            scene.titles.push((Point::new(EDGE, top + 10.0), name));
-            top += TITLE;
+        let pitch = pitch(&plan, server.as_ref(), space.narrow);
+        let head = if space.narrow { HEAD_NARROW } else { HEAD };
+        let wide = space.size.width - 2.0 * EDGE;
+        // The room of the server is there from the beginning if one is to come.
+        let below = if server.is_some() {
+            SEAM + head + need.server.height
+        } else {
+            0.0
+        };
+        let rest = space.size.height - EDGE - top - below - head - need.tree.height;
+        let rest = rest.max(0.0) * if server.is_some() { 0.5 } else { 1.0 };
+        let tall = head + need.tree.height + rest;
+        let area = Rectangle::new(Point::new(EDGE, top), Size::new(wide, tall));
+        scene.rooms.push(Room {
+            area,
+            name: say(["Your repository", "Ваш репозиторій", "Ваш репозиторий"]),
+            note: noted([
+                "the commits, one after another, and the names on them",
+                "коміти один за одним і таблички з назвами на них",
+                "коммиты один за другим и таблички с именами на них",
+            ]),
+            is: None,
+        });
+        let first = |top: f32, need: Size, rest: f32| {
+            let x = EDGE + (wide - need.width) / 2.0 + LEFT;
+            Point::new(x, top + head + rest * 0.42)
+        };
+        let at = first(top, need.tree, rest);
+        if repo.commits.is_empty() {
+            let size = Size::new(2.0 * ROUND, 2.0 * ROUND);
+            let words = say([
+                "Here the first commit will stand",
+                "Тут стоятиме перший коміт",
+                "Здесь встанет первый коммит",
+            ]);
+            let left =
+                EDGE + (wide - 2.0 * ROUND - GAP - width_in(&words, SMALL, theme::TEXT)) / 2.0;
+            let blank = Rectangle::new(Point::new(left, at.y + SIGNS), size);
+            scene.blanks.push((blank, true, words));
         }
-        top = scene.tree(&plan, 'c', c, pitch, top);
+        scene.tree(&plan, 'c', c, pitch, at);
         if let Some(server) = &server {
-            scene.parted = Some(top);
-            top += GAP;
-            let name = say(["Server (origin)", "Сервер (origin)", "Сервер (origin)"]);
-            scene.titles.push((Point::new(EDGE, top + 10.0), name));
-            top = scene.tree(server, 's', c, pitch, top + TITLE);
+            let end = top + tall;
+            top = end + SEAM;
+            let tall = head + need.server.height + rest;
+            let area = Rectangle::new(Point::new(EDGE, top), Size::new(wide, tall));
+            scene.rooms.push(Room {
+                area,
+                name: say(["Server (origin)", "Сервер (origin)", "Сервер (origin)"]),
+                note: noted([
+                    "what everybody in the team sees",
+                    "те, що бачить уся команда",
+                    "то, что видит вся команда",
+                ]),
+                is: Some(Target::Server(String::new())),
+            });
+            let (a, b) = (end + 5.0, top - 5.0);
+            let x = EDGE + wide / 2.0;
+            let down = (Point::new(x - 90.0, a), Point::new(x - 90.0, b));
+            let up = (Point::new(x + 30.0, b), Point::new(x + 30.0, a));
+            scene.arrows.push((down.0, down.1, "push".into()));
+            scene.arrows.push((up.0, up.1, "fetch".into()));
+            scene.tree(server, 's', c, pitch, first(top, need.server, rest));
         }
-        let wide = sides + pitch * (across - 1) as f32;
-        let papers = 3.0 * PAPER.width + 24.0 + 2.0 * EDGE;
-        let least = if repo.files.is_some() { papers } else { 0.0 };
-        scene.size = Size::new(wide.max(room).max(least), top);
         scene
     }
 
-    /// The three places, side by side. The same text has the same colour everywhere.
-    fn papers(
+    /// The three places. The same text has the same colour everywhere.
+    fn shelves(
         &mut self,
         repo: &Repo,
-        shelves: [&Shelf; 3],
-        names: [String; 3],
+        shelves: &[Shelf; 3],
         c: Colors,
-        room: f32,
-        top: f32,
-    ) -> f32 {
-        let across = (room - 2.0 * EDGE).max(3.0 * PAPER.width + 24.0) / 3.0;
-        let open = repo.clash.as_ref().map(|c| &c.files);
-        let mut files: Vec<&String> = shelves.iter().flat_map(|s| s.keys()).collect();
-        files.sort();
-        files.dedup();
-        for (nth, name) in names.into_iter().enumerate() {
-            let at = Point::new(EDGE + across * nth as f32, top + 10.0);
-            self.titles.push((at, name));
+        language: Language,
+        space: Space,
+    ) {
+        let say = |all| pick(language, all).to_owned();
+        let words = [
+            (
+                say(["Folder", "Тека", "Папка"]),
+                say(["here you write", "тут ви пишете", "здесь вы пишете"]),
+            ),
+            (
+                say(["Index", "Індекс", "Индекс"]),
+                say([
+                    "goes into the commit",
+                    "увійде до коміту",
+                    "войдёт в коммит",
+                ]),
+            ),
+            (
+                say(["Last commit", "Останній коміт", "Последний коммит"]),
+                say(["is kept", "уже збережено", "уже сохранено"]),
+            ),
+        ];
+        let wide = space.size.width - 2.0 * EDGE;
+        let papers = (PAPER + NEAR) * space.need.files as f32;
+        // Side by side with ways between them, in the goal one below the other.
+        let (step, size) = if space.narrow {
+            let size = Size::new(wide, papers + NEAR);
+            (Vector::new(0.0, size.height + NEAR), size)
+        } else {
+            let one = (wide - 2.0 * WAY) / 3.0;
+            let size = Size::new(one, space.need.shelves(false));
+            (Vector::new(one + WAY, 0.0), size)
+        };
+        let corner = |nth: usize| Point::new(EDGE, EDGE) + step * nth as f32;
+        let sheet = if space.narrow {
+            wide - NAMES - NEAR
+        } else {
+            size.width - 2.0 * NEAR
+        };
+        let slot = |nth: usize, line: usize| {
+            let from = if space.narrow {
+                Vector::new(NAMES, NEAR)
+            } else {
+                Vector::new(NEAR, HEAD)
+            };
+            let down = Vector::new(0.0, (PAPER + NEAR) * line as f32);
+            Rectangle::new(corner(nth) + from + down, Size::new(sheet, PAPER))
+        };
+        for (nth, (name, note)) in words.into_iter().enumerate() {
+            self.rooms.push(Room {
+                area: Rectangle::new(corner(nth), size),
+                name,
+                note: if space.narrow { String::new() } else { note },
+                is: Some(Target::Paper {
+                    place: nth,
+                    name: String::new(),
+                }),
+            });
+            if shelves[nth].is_empty() {
+                let words = say(["empty", "порожньо", "пусто"]);
+                self.blanks.push((slot(nth, 0), false, words));
+            }
+            if let (Some(command), false) = (["add", "commit"].get(nth), space.narrow) {
+                let y = corner(nth).y + HEAD + PAPER / 2.0;
+                let x = corner(nth).x + size.width;
+                let ends = (Point::new(x + 7.0, y), Point::new(x + WAY - 7.0, y));
+                self.arrows.push((ends.0, ends.1, (*command).into()));
+            }
         }
-        for (line, file) in files.iter().enumerate() {
-            let past = repo.commits.iter().filter_map(|it| it.files.get(*file));
-            let now = [2, 1, 0].into_iter().filter_map(|i| shelves[i].get(*file));
+        let open = repo.clash.as_ref().map(|c| &c.files);
+        for (line, file) in names(shelves).iter().enumerate() {
+            let past = repo.commits.iter().filter_map(|it| it.files.get(file));
+            let now = [2, 1, 0].into_iter().filter_map(|i| shelves[i].get(file));
             let mut texts: Vec<&String> = Vec::new();
             for text in past.chain(now) {
                 if !texts.contains(&text) {
@@ -471,7 +749,7 @@ impl Scene {
                 }
             }
             for (nth, shelf) in shelves.iter().enumerate() {
-                let Some(text) = shelf.get(*file) else {
+                let Some(text) = shelf.get(file) else {
                     continue;
                 };
                 let tone = texts.iter().position(|t| *t == text).unwrap_or(0);
@@ -481,10 +759,8 @@ impl Scene {
                     1 => vec![key(0), key(2)],
                     _ => vec![key(1)],
                 };
-                let x = EDGE + across * nth as f32 + PAPER.width / 2.0;
-                let y = top + TITLE + PAPER.height / 2.0 + (PAPER.height + NEAR) * line as f32;
                 // Where Git asks, both answers stand on the paper.
-                let asked = open.and_then(|o| o.get(*file)).filter(|_| nth == 0);
+                let asked = open.and_then(|o| o.get(file)).filter(|_| nth == 0);
                 let asked = asked.filter(|_| text.contains("<<<<<<<"));
                 let words = match asked {
                     Some((ours, theirs)) => {
@@ -501,49 +777,45 @@ impl Scene {
                 self.things.push(Thing {
                     key: key(nth),
                     from,
-                    at: Point::new(x, y),
+                    at: slot(nth, line).center(),
                     shape: Shape::Paper {
-                        name: (*file).clone(),
+                        name: file.clone(),
                         text: words,
+                        wide: sheet,
                     },
                     edge,
                     area,
                     who: Target::Paper {
                         place: nth,
-                        name: (*file).clone(),
+                        name: file.clone(),
                     },
                     note: String::new(),
                 });
             }
         }
-        let end = top + TITLE + (PAPER.height + NEAR) * files.len().max(1) as f32 + ROOM;
-        self.shelves = Some((end, across));
-        end
+    }
+
+    /// What this one has and `other` has not, or has elsewhere.
+    fn beyond(&self, other: &Self) -> Vec<String> {
+        let there = |t: &&Thing| {
+            let same = |o: &Thing| o.key == t.key && o.from.last() == t.from.last();
+            !other.things.iter().any(same)
+        };
+        let new = self.things.iter().filter(there);
+        // What was only thrown away is nothing to make.
+        let new = new.filter(|t| !matches!(t.shape, Shape::Commit { lost: true, .. }));
+        new.map(|t| t.key.clone()).collect()
     }
 
     /// One tree below `top`. Says where it ends.
-    fn tree(&mut self, plan: &Plan, side: char, c: Colors, pitch: f32, top: f32) -> f32 {
+    fn tree(&mut self, plan: &Plan, side: char, c: Colors, pitch: f32, first: Point) -> f32 {
+        let top = first.y;
         let other = if side == 'c' { 's' } else { 'c' };
-        let lane_of = |at: usize| plan.node(at).map_or(0, |n| n.lane);
         let head = |flag: &Flag| matches!(flag, Flag::Head);
-        // Every lane is as tall as the names on its commits need.
-        let mut middle = Vec::new();
-        let mut y = top;
-        for lane in 0..plan.lanes().max(1) {
-            let here = plan.flags.iter().filter(|(at, _)| lane_of(*at) == lane);
-            let above = here.clone().any(|(_, f)| head(f));
-            let mut below = BTreeMap::new();
-            for (at, _) in here.filter(|(_, f)| !head(f)) {
-                *below.entry(at).or_insert(0_usize) += 1;
-            }
-            let below = below.values().max().copied().unwrap_or(0);
-            y += if above { SIGNS + 4.0 } else { 0.0 } + ROUND;
-            middle.push(y);
-            y += ROUND + if below > 0 { 6.0 } else { 0.0 } + SIGNS * below as f32 + GAP;
-        }
+        let (middle, y) = lanes(plan, top);
         let place = |at: usize| {
             let (column, lane) = plan.node(at).map_or((0, 0), |n| (n.column, n.lane));
-            let x = LEFT + pitch * column as f32;
+            let x = first.x + pitch * column as f32;
             Point::new(x, middle.get(lane).copied().unwrap_or(top))
         };
         for node in &plan.nodes {
@@ -558,7 +830,7 @@ impl Scene {
             let (edge, area) = match node.mark {
                 Some(Mark::Good) => (c.signs[0].bar, c.signs[0].fill),
                 Some(Mark::Bad) => (c.signs[2].bar, c.signs[2].fill),
-                None if node.lost => (c.mark, c.side),
+                None if node.lost => (c.mark, c.ground),
                 None => (c.track(node.tone), c.area(node.tone)),
             };
             self.things.push(Thing {
@@ -613,7 +885,7 @@ impl Scene {
                     let short = name.strip_prefix("origin/").unwrap_or(name);
                     from.push(format!("sb:{short}"));
                     let shape = Shape::Remote(name.clone());
-                    (format!("r:{name}"), shape, c.track(*tone), c.side)
+                    (format!("r:{name}"), shape, c.track(*tone), c.ground)
                 }
                 Flag::Tag(name) => (
                     format!("t:{name}"),
@@ -624,7 +896,7 @@ impl Scene {
             };
             from.push(format!("{side}{commit}"));
             let y = if head(flag) {
-                at.y - ROUND - 4.0 - SIGN / 2.0
+                at.y - ROUND - 5.0 - SIGN / 2.0
             } else {
                 let nth = stacked.entry(*commit).or_default();
                 *nth += 1;
@@ -752,6 +1024,8 @@ struct Chart<'a> {
     /// The repository a hand works on. The goal has none, it is only looked at.
     live: Option<&'a Repo>,
     picked: Option<Target>,
+    /// What the goal has and the board has not: it gets a ring.
+    fresh: Vec<String>,
 }
 
 fn middle(content: &str, at: Point, bold: bool, color: Color) -> Text {
@@ -797,9 +1071,9 @@ impl Chart<'_> {
             } => {
                 let round = ROUND * (0.4 + 0.6 * share);
                 let body = Path::circle(at, round);
-                frame.fill(&body, fade(c.side));
+                frame.fill(&body, fade(c.ground));
                 frame.fill(&body, area);
-                let mut stroke = line(edge, 2.0);
+                let mut stroke = line(edge, 2.5);
                 if *lost {
                     stroke.line_dash = LineDash {
                         segments: &[4.0, 4.0],
@@ -832,11 +1106,11 @@ impl Chart<'_> {
             }
             Shape::Remote(name) => sign(frame, at, name, false, [edge, area, fade(c.text)], true),
             Shape::Tag(name) => sign(frame, at, name, false, [edge, area, fade(c.text)], false),
-            Shape::Paper { name, text } => {
-                let corner = at - Vector::new(PAPER.width / 2.0, PAPER.height / 2.0);
+            Shape::Paper { name, text, wide } => {
+                let corner = at - Vector::new(wide / 2.0, PAPER / 2.0);
                 // A corner is folded, as of a sheet.
                 let fold = 10.0;
-                let (right, low) = (corner.x + PAPER.width, corner.y + PAPER.height);
+                let (right, low) = (corner.x + wide, corner.y + PAPER);
                 let body = Path::new(|p| {
                     p.move_to(corner);
                     p.line_to(Point::new(right - fold, corner.y));
@@ -853,14 +1127,17 @@ impl Chart<'_> {
                     p.line_to(Point::new(right, corner.y + fold));
                 });
                 frame.stroke(&turned, line(edge, 1.4));
-                let at = corner + Vector::new(10.0, 14.0);
+                let at = corner + Vector::new(10.0, 16.0);
                 frame.fill_text(said(name.clone(), at, SMALL, true, fade(c.on_accent)));
+                // A long line gets smaller instead of running over the edge.
+                let needs = width_in(text, SMALL - 1.0, theme::CODE);
+                let size = (SMALL - 1.0) * ((wide - 16.0) / needs.max(1.0)).min(1.0);
                 let words = Text {
                     font: theme::CODE,
                     ..said(
                         text.clone(),
-                        at + Vector::new(0.0, 18.0),
-                        SMALL - 1.0,
+                        at + Vector::new(0.0, 20.0),
+                        size,
                         false,
                         fade(c.on_accent),
                     )
@@ -872,12 +1149,59 @@ impl Chart<'_> {
 
     fn picture(&self, frame: &mut Frame, state: &State) {
         let c = self.c;
-        for (at, words) in &self.scene.titles {
-            frame.fill_text(said(words.clone(), *at, SMALL, true, c.soft));
+        for room in &self.scene.rooms {
+            let area = room.area;
+            let body = Path::rounded_rectangle(area.position(), area.size(), theme::CARD.into());
+            frame.fill(&body, c.ground);
+            frame.stroke(&body, line(c.line, 1.0));
+            let at = area.position() + Vector::new(GAP, 20.0);
+            frame.fill_text(said(room.name.clone(), at, LABEL, true, c.text));
+            let at = at + Vector::new(0.0, 20.0);
+            frame.fill_text(said(room.note.clone(), at, SMALL - 1.0, false, c.soft));
         }
-        if let Some(y) = self.scene.parted {
-            let end = Point::new(self.scene.size.width - EDGE, y);
-            frame.stroke(&Path::line(Point::new(EDGE, y), end), line(c.line, 1.0));
+        let dashes = LineDash {
+            segments: &[5.0, 5.0],
+            offset: 0,
+        };
+        for (blank, round, words) in &self.scene.blanks {
+            let radius = if *round { ROUND } else { theme::RADIUS };
+            let body = Path::rounded_rectangle(blank.position(), blank.size(), radius.into());
+            let mut stroke = line(c.mark, 1.4);
+            stroke.line_dash = dashes;
+            frame.stroke(&body, stroke);
+            if *round {
+                let at = Point::new(blank.x + blank.width + GAP, blank.center_y());
+                frame.fill_text(said(words.clone(), at, SMALL, false, c.soft));
+            } else {
+                frame.fill_text(middle(words, blank.center(), false, c.soft));
+            }
+        }
+        for (from, to, words) in &self.scene.arrows {
+            let along = *to - *from;
+            let long = along.x.hypot(along.y).max(1.0);
+            let ahead = Vector::new(along.x / long, along.y / long);
+            let aside = Vector::new(-ahead.y, ahead.x);
+            let path = Path::new(|p| {
+                p.move_to(*from);
+                p.line_to(*to);
+                p.move_to(*to - ahead * 7.0 + aside * 5.0);
+                p.line_to(*to);
+                p.line_to(*to - ahead * 7.0 - aside * 5.0);
+            });
+            frame.stroke(&path, line(c.soft, 1.6));
+            // Above an arrow that lies, beside one that stands.
+            let half = Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+            let wide = width_in(words, SMALL - 1.0, theme::CODE);
+            let at = if along.y.abs() > along.x.abs() {
+                half + Vector::new(GAP + wide / 2.0, 0.0)
+            } else {
+                half - Vector::new(0.0, 13.0)
+            };
+            frame.fill_text(Text {
+                font: theme::CODE,
+                size: (SMALL - 1.0).into(),
+                ..middle(words, at, false, c.soft)
+            });
         }
         // Before the first frame everything simply stands where it belongs.
         let rest: Vec<Moving> = if state.known.is_none() {
@@ -903,7 +1227,7 @@ impl Chart<'_> {
             } else {
                 to.edge.get(to.thing.edge)
             };
-            let mut stroke = line(color.scale_alpha(share), 2.0);
+            let mut stroke = line(color.scale_alpha(share), 3.0);
             if way.lost {
                 stroke.line_dash = LineDash {
                     segments: &[4.0, 4.0],
@@ -923,6 +1247,11 @@ impl Chart<'_> {
         order.sort_by_key(|one| (one.thing.layer(), !one.leaves));
         for one in order {
             self.draw_thing(frame, one);
+        }
+        for thing in &self.scene.things {
+            if self.fresh.contains(&thing.key) {
+                self.ring(frame, thing, c.hue.ink, 2.5, false);
+            }
         }
     }
 
@@ -956,22 +1285,17 @@ impl Chart<'_> {
             return Some((line, Some(under)));
         }
         // Not everything has to be hit: the server and the three places are large.
-        let ground = match (self.scene.parted, self.scene.shelves) {
-            (Some(y), _) if at.y > y => Target::Server(String::new()),
-            (_, Some((end, across))) if at.y < end => Target::Paper {
-                place: (((at.x - EDGE) / across).max(0.0) as usize).min(2),
-                name: String::new(),
-            },
-            _ => return None,
-        };
+        let rooms = &self.scene.rooms;
+        let ground = &rooms.iter().find(|r| r.area.contains(at))?.is;
+        let ground = ground.clone()?;
         repo.carried(&what.who, &ground).map(|line| (line, None))
     }
 
     /// A ring around something.
-    fn ring(&self, frame: &mut Frame, thing: &Thing, color: Color, dashed: bool) {
-        let area = thing.area().expand(5.0);
+    fn ring(&self, frame: &mut Frame, thing: &Thing, color: Color, off: f32, dashed: bool) {
+        let area = thing.area().expand(off);
         let path = if matches!(thing.shape, Shape::Commit { .. }) {
-            Path::circle(thing.at, ROUND + 5.0)
+            Path::circle(thing.at, ROUND + off)
         } else {
             Path::rounded_rectangle(area.position(), area.size(), (theme::RADIUS + 3.0).into())
         };
@@ -1046,6 +1370,10 @@ impl Chart<'_> {
         if state.place != place {
             state.place = place;
             (state.scale, state.left, state.top) = <_>::default();
+            // With the window everything goes at once.
+            for one in state.moving.values_mut() {
+                (one.x, one.y) = <_>::default();
+            }
         }
         let mut moves = [
             state.scale.step(lie.scale, now, GOING),
@@ -1164,11 +1492,21 @@ impl canvas::Program<Message> for Chart<'_> {
                 // Where it may go is shown before it is there.
                 for other in things.filter(|t| t.key != held.thing.key) {
                     if repo.carried(&held.thing.who, &other.who).is_some() {
-                        self.ring(frame, other, c.mark, true);
+                        self.ring(frame, other, c.mark, 5.0, true);
                     }
                 }
-                if let Some((_, Some(onto))) = &falls {
-                    self.ring(frame, onto, c.hue.bar, false);
+                match &falls {
+                    Some((_, Some(onto))) => self.ring(frame, onto, c.hue.bar, 5.0, false),
+                    Some((_, None)) => {
+                        let rooms = &self.scene.rooms;
+                        if let Some(room) = rooms.iter().find(|r| r.area.contains(at)) {
+                            let area = room.area;
+                            let round = theme::CARD.into();
+                            let body = Path::rounded_rectangle(area.position(), area.size(), round);
+                            frame.stroke(&body, line(c.hue.bar, 2.0));
+                        }
+                    }
+                    None => {}
                 }
                 let mut ghost = held.thing.clone();
                 ghost.at = at;
@@ -1184,11 +1522,11 @@ impl canvas::Program<Message> for Chart<'_> {
         above.with_save(|frame| {
             lie.on(frame);
             if let Some(over) = over {
-                self.ring(frame, over, c.mark, false);
+                self.ring(frame, over, c.mark, 5.0, false);
             }
             let picked = self.picked.as_ref();
             for thing in things.filter(|t| Some(&t.who) == picked) {
-                self.ring(frame, thing, c.hue.bar, false);
+                self.ring(frame, thing, c.hue.bar, 5.0, false);
             }
         });
         if let Some(over) = over.filter(|t| !t.note.is_empty() && self.picked.is_none()) {
@@ -1563,10 +1901,12 @@ mod tests {
     fn hand(board: &Board, from: &Target, to: &Target) -> Option<Event> {
         use canvas::Program;
         let place = Size::new(900.0, 520.0);
-        let scene = Scene::of(&board.repo, theme::colors(true), Language::English, 740.0);
+        let c = theme::colors(true);
+        let (scene, natural) = board.laid(&board.repo, c, Language::English, place, false);
         let chart = Chart {
-            natural: scene.size,
+            natural,
             scene,
+            fresh: Vec::new(),
             c: theme::colors(true),
             most: LARGEST,
             live: Some(&board.repo),
@@ -1626,11 +1966,13 @@ mod tests {
         crate::smooth::keep_still(false);
         let (_, mut board) = boards().find(|(id, _)| id == "git-tidy").expect("it");
         let place = Size::new(900.0, 520.0);
-        let chart = |repo: &Repo| {
-            let scene = Scene::of(repo, theme::colors(true), Language::English, 740.0);
+        let chart = |board: &Board| {
+            let c = theme::colors(true);
+            let (scene, natural) = board.laid(&board.repo, c, Language::English, place, false);
             Chart {
-                natural: scene.size,
+                natural,
                 scene,
+                fresh: Vec::new(),
                 c: theme::colors(true),
                 most: LARGEST,
                 live: None,
@@ -1638,15 +1980,21 @@ mod tests {
             }
         };
         let (mut state, start) = (State::default(), Instant::now());
-        chart(&board.repo).step(&mut state, start, place);
-        chart(&board.repo).step(&mut state, start + 3 * GOING, place);
+        chart(&board).step(&mut state, start, place);
+        chart(&board).step(&mut state, start + 3 * GOING, place);
         drop(board.update(Event::Do("git rebase main".into()), Language::English));
-        assert!(chart(&board.repo).step(&mut state, start + 4 * GOING, place));
+        assert!(chart(&board).step(&mut state, start + 4 * GOING, place));
         assert!(state.going);
-        assert!(!chart(&board.repo).step(&mut state, start + 9 * GOING, place));
+        assert!(!chart(&board).step(&mut state, start + 9 * GOING, place));
         for one in state.moving.values() {
             assert!(one.at().distance(one.thing.at) < 0.1);
         }
+    }
+
+    /// As it begins and as it ends, on the board and in the goal.
+    fn both(board: &Board) -> [(&Repo, bool); 4] {
+        let (begun, goal) = (&board.begun, &board.goal);
+        [(begun, false), (begun, true), (goal, false), (goal, true)]
     }
 
     #[test]
@@ -1654,12 +2002,14 @@ mod tests {
         crate::load_font();
         for (id, mut board) in boards() {
             while board.step < board.tree.steps.len() {
-                for repo in [&board.begun, &board.goal] {
-                    let scene = Scene::of(repo, theme::colors(true), Language::English, 740.0);
-                    let natural = scene.size;
+                for (repo, narrow) in both(&board) {
+                    let place = Size::new(if narrow { 340.0 } else { 620.0 }, 640.0);
+                    let c = theme::colors(true);
+                    let (scene, natural) = board.laid(repo, c, Language::English, place, narrow);
                     let chart = Chart {
                         scene,
                         natural,
+                        fresh: Vec::new(),
                         c: theme::colors(true),
                         most: 1.0,
                         live: Some(repo),
@@ -1692,8 +2042,10 @@ mod tests {
         crate::load_font();
         for (id, mut board) in boards() {
             while board.step < board.tree.steps.len() {
-                for repo in [&board.begun, &board.goal] {
-                    let scene = Scene::of(repo, theme::colors(true), Language::English, 740.0);
+                for (repo, narrow) in both(&board) {
+                    let place = Size::new(if narrow { 340.0 } else { 620.0 }, 640.0);
+                    let c = theme::colors(true);
+                    let (scene, _) = board.laid(repo, c, Language::English, place, narrow);
                     let mut taken: Vec<Rectangle> = Vec::new();
                     for thing in &scene.things {
                         let name = match &thing.shape {

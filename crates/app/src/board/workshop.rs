@@ -1,5 +1,5 @@
 //! The page of a living tree: the task and the terminal at the left, the tree in the middle, where
-//! everything can be pressed and carried, and the goal below it.
+//! everything can be pressed and carried, and the goal beside it.
 
 use super::*;
 use crate::app::{Page, Sitting, Work};
@@ -324,7 +324,7 @@ impl App {
             .push(title)
             .push(dots)
             .push(self.prose(&board.reading))
-            .push(self.shell_of(board))
+            .push(self.shell_of(stand, board))
             .spacing(GAP)
             .into()
     }
@@ -361,7 +361,7 @@ impl App {
     }
 
     /// Everything that was typed or done by hand, and the line for the next one.
-    fn shell_of<'a>(&'a self, board: &'a Board) -> View<'a> {
+    fn shell_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board) -> View<'a> {
         let dark = theme::DARK;
         let mut story = column![].spacing(2);
         for (typed, answer) in &board.story {
@@ -375,12 +375,25 @@ impl App {
                 story = story.push(code(format!("… +{more}"), dark.soft));
             }
         }
+        // It begins low and grows with what is said in it, as far as there is room.
+        let rows = |words: &str| words.chars().count().div_ceil(32).max(1);
+        let said = |answer: &Result<Said, Oops>| -> usize {
+            let lines = answer.as_ref().map_or(&[][..], |said| &said.lines);
+            lines.iter().take(LINES).map(|l| rows(l)).sum::<usize>()
+                + usize::from(lines.len() > LINES)
+        };
+        let story_of = board.story.iter();
+        let lines: usize = story_of.map(|(typed, a)| rows(typed) + said(a)).sum();
+        let tall = (70.0 + 22.5 * lines as f32).max(180.0);
+        // A long story gives way, never the line to write in.
+        let length = if lines > 3 { Fill } else { iced::Shrink };
         let story = scrollable(container(story).width(Fill).padding(padding::right(GAP)))
             .direction(crate::view::narrow())
             .style(theme::scroll(dark))
             .anchor_bottom()
-            .height(Fill);
-        let entry = text_input("git …", &board.typed)
+            .height(length);
+        let due = self.due_of(stand, board).unwrap_or("git …");
+        let entry = text_input(due, &board.typed)
             .id(FIELD)
             .on_input(|line| send(Event::Type(line)))
             .on_submit(send(Event::Enter))
@@ -393,8 +406,8 @@ impl App {
         container(column![story, line].spacing(NEAR))
             .padding(padding::vertical(GAP).horizontal(ROOM))
             .width(Fill)
-            .height(Fill)
-            .style(theme::framed(theme::TERMINAL, theme::TERMINAL))
+            .height(tall)
+            .style(theme::framed(theme::TERMINAL, self.colors().line))
             .into()
     }
 
@@ -402,11 +415,7 @@ impl App {
     fn table<'a>(&'a self, stand: Stand<'a>, board: &'a Board, size: Size) -> View<'a> {
         let (c, language) = (self.colors(), self.language);
         let picture = responsive(move |place| {
-            let scene = Scene::of(&board.repo, c, language, board.room.width);
-            let natural = Size::new(
-                scene.size.width.max(board.room.width),
-                scene.size.height.max(board.room.height),
-            );
+            let (scene, natural) = board.laid(&board.repo, c, language, place, false);
             let lie = Lie::of(natural, place, LARGEST);
             let card = board.picked.as_ref().and_then(|what| {
                 let thing = scene.things.iter().find(|t| t.who == *what)?;
@@ -419,6 +428,7 @@ impl App {
                 most: LARGEST,
                 live: Some(&board.repo),
                 picked: board.picked.clone(),
+                fresh: Vec::new(),
             };
             stack![drawn(chart).width(Fill).height(Fill)]
                 .push(card)
@@ -429,68 +439,86 @@ impl App {
             .height(Fill)
             .clip(true)
             .style(theme::inlay(c, c.side));
-        // Beside the tree where there is room for both, or else below it.
-        let beside = size.width - bench(size.width) >= 900.0 && board.room.width < 760.0;
         // Where something is searched for, the goal would tell the answer.
-        let searched = board
+        let found = board
             .goal
             .search
             .as_ref()
             .is_some_and(|s| s.found.is_some());
-        let any = !searched && board.step < board.tree.steps.len();
-        // In a low window one takes the place of the other: the button shows the goal instead.
-        let cramped = !beside && size.height < 740.0;
-        if cramped && any && board.hidden {
-            return column![
-                self.goal_of(board, None),
-                self.note_of(stand, board),
-                self.hands_of(stand, board, true)
-            ]
+        let any = !found && board.step < board.tree.steps.len();
+        // Beside the tree where there is room for both. Or else one of the two, as one likes.
+        let many = board.room[0].tree.width > 860.0;
+        let beside = size.width - bench(size.width) >= 840.0 && !many;
+        let turn = (any && !beside).then(|| {
+            let w = self.words();
+            let names = [
+                (w.tree_mine, send(Event::Aim(false))),
+                (w.tree_goal_name, send(Event::Aim(true))),
+            ];
+            crate::view::segments(c, Some(usize::from(board.aimed)), names)
+        });
+        let instead = any && !beside && board.aimed;
+        let goal = (any && beside && !board.hidden).then(|| self.goal_of(board, true));
+        let picture = if instead {
+            self.goal_of(board, false)
+        } else {
+            picture.into()
+        };
+        column![]
+            .push(turn)
+            .push(row![picture].push(goal).spacing(GAP).height(Fill))
+            .push(self.note_of(stand, board))
+            .push(self.hands_of(stand, board, any && beside && board.hidden))
             .spacing(GAP)
-            .into();
-        }
-        let goal = (any && !board.hidden && !cramped)
-            .then(|| self.goal_of(board, (!beside).then_some(size.height)));
-        let (right, below) = if beside { (goal, None) } else { (None, goal) };
-        column![
-            row![picture].push(right).spacing(GAP).height(Fill),
-            self.note_of(stand, board),
-            self.hands_of(stand, board, any && (cramped || board.hidden))
-        ]
-        .push(below)
-        .spacing(GAP)
-        .into()
+            .into()
     }
 
-    /// How it should look in the end, small and always in sight.
-    fn goal_of<'a>(&'a self, board: &'a Board, below: Option<f32>) -> View<'a> {
-        let (c, w) = (self.colors(), self.words());
-        let scene = Scene::of(&board.goal, c, self.language, board.room.width);
-        let chart = Chart {
-            scene,
-            c,
-            natural: board.room,
-            // Hidden and yet drawn: it stands where the tree was.
-            most: if board.hidden { LARGEST } else { GOAL },
-            live: None,
-            picked: None,
-        };
-        let head = row![
-            icon(Icon::Flag, c.hue.ink, 16.0),
-            strong(w.tree_goal_name, BODY).color(c.hue.ink).width(Fill),
+    /// How it should look in the end, as large as the tree. What is still to be made has a ring.
+    fn goal_of<'a>(&'a self, board: &'a Board, beside: bool) -> View<'a> {
+        let (c, w, language) = (self.colors(), self.words(), self.language);
+        let picture = responsive(move |place| {
+            let narrow = place.width < 560.0;
+            let laid = |repo| board.laid(repo, c, language, place, narrow);
+            let (scene, natural) = laid(&board.goal);
+            let fresh = scene.beyond(&laid(&board.repo).0);
+            let chart = Chart {
+                scene,
+                c,
+                natural,
+                most: LARGEST,
+                live: None,
+                picked: None,
+                fresh,
+            };
+            drawn(chart).width(Fill).height(Fill).into()
+        });
+        let hide = beside.then(|| {
             smooth::press(c, Look::Quiet, small(w.tree_hide, c.soft))
                 .padding([3.0, NEAR])
-                .on_press(send(Event::Goal)),
+                .on_press(send(Event::Goal))
+        });
+        let legend = row![
+            container(space().width(12).height(12)).style(move |_| container::Style {
+                border: iced::border::rounded(6).width(2).color(c.hue.ink),
+                ..container::Style::default()
+            }),
+            small(w.tree_missing, c.hue.ink).width(Fill),
         ]
         .spacing(NEAR)
         .align_y(Center);
-        let (wide, tall) = match below {
-            Some(tall) => (Fill, (board.room.height * GOAL).min(tall * 0.27).into()),
-            None => (FillPortion(5), Fill),
-        };
-        container(column![head, drawn(chart).width(Fill).height(tall)])
-            .padding(padding::horizontal(ROOM).vertical(NEAR))
-            .width(wide)
+        let head = row![
+            icon(Icon::Flag, c.hue.ink, 18.0),
+            strong(w.tree_goal_name, BODY).color(c.hue.ink).width(Fill),
+        ]
+        .push(hide)
+        .spacing(NEAR)
+        .align_y(Center);
+        let head = column![head, legend].spacing(TIGHT);
+        let head = container(head).padding(padding::horizontal(ROOM).top(GAP));
+        container(column![head, picture])
+            .width(FillPortion(5))
+            .height(Fill)
+            .clip(true)
             .style(theme::inlay(c, c.hue.wash))
             .into()
     }
@@ -511,7 +539,14 @@ impl App {
             Some((_, Err(why))) => Some(line_of(Icon::Wrong, c.signs[2].bar, oops(why, language))),
             None => None,
         };
-        let words = words.unwrap_or_else(|| line_of(Icon::Hint, c.soft, w.tree_touch.to_owned()));
+        let words = words.unwrap_or_else(|| {
+            let begin = if self.due_of(stand, board).is_some() {
+                w.tree_begin
+            } else {
+                w.tree_touch
+            };
+            line_of(Icon::Hint, c.soft, begin.to_owned())
+        });
         let next = board.done.then(|| {
             let (name, message) = match stand {
                 _ if !board.at_the_end() => (w.tree_next, send(Event::Next)),
@@ -541,36 +576,48 @@ impl App {
             .into()
     }
 
+    /// The command of the step, where its words name it. Outside a lesson nobody says it.
+    fn due_of<'a>(&self, stand: Stand<'_>, board: &'a Board) -> Option<&'a str> {
+        let lesson = matches!(stand, Stand::Lesson(_));
+        board.named(self.language).filter(|_| lesson)
+    }
+
     /// The commands that need no thing to point at, and the way back.
     fn hands_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board, goal: bool) -> View<'a> {
         let (c, w, language) = (self.colors(), self.words(), self.language);
         let mut lines = row![].spacing(NEAR);
-        for line in board.repo.at_hand(&board.goal) {
+        let due = self.due_of(stand, board);
+        // The one that is due comes first and stands for those that do the same.
+        let kind = |line: &str| line.split(' ').take(2).collect::<Vec<_>>().join(" ");
+        let more = board.repo.at_hand(&board.goal).into_iter();
+        let more = more.filter(|line| due.is_none_or(|due| kind(due) != kind(line)));
+        for (nth, line) in due.map(str::to_owned).into_iter().chain(more).enumerate() {
             let words = about(&line, language);
-            let chip = smooth::press(c, Look::Plain, code(line.clone(), c.text))
+            let (look, ink) = if nth == 0 && due.is_some() {
+                (Look::Primary, c.on_accent)
+            } else {
+                (Look::Plain, c.text)
+            };
+            let chip = smooth::press(c, look, code(line.clone(), ink))
                 .padding([6.0, GAP])
                 .on_press(send(Event::Do(line)));
             lines = lines.push(explained(c, chip, words, Position::Top));
         }
         let changed = (!board.back.is_empty()).then_some(());
         let still = (board.step < board.tree.steps.len() && !board.done).then_some(());
-        let tool = |which, words, message: Option<Event>| {
-            explained(
-                c,
-                round(c, Look::Quiet, which, message.map(send)),
-                words,
-                Position::Top,
-            )
+        // With their names: a sign alone is a riddle.
+        let tool = |which, words, event: Event| {
+            let name = row![icon(which, c.soft, 16.0), small(words, c.text)];
+            smooth::press(c, Look::Quiet, name.spacing(TIGHT + 2.0).align_y(Center))
+                .padding([6.0, NEAR])
+                .on_press(send(event))
         };
-        let help = (!matches!(stand, Stand::Exam(_)))
-            .then(|| tool(Icon::Hint, w.tree_show, still.map(|()| Event::Show)));
+        let help = still.filter(|()| !matches!(stand, Stand::Exam(_)));
         let tools = row![]
-            .push(help)
-            .push(row![
-                tool(Icon::Back, w.tree_undo, changed.map(|()| Event::Undo)),
-                tool(Icon::Again, w.tree_again, changed.map(|()| Event::Again)),
-            ])
-            .push(goal.then(|| tool(Icon::Flag, w.tree_goal, Some(Event::Goal))));
+            .push(help.map(|()| tool(Icon::Hint, w.tree_hint, Event::Show)))
+            .push(changed.map(|()| tool(Icon::Back, w.tree_undo, Event::Undo)))
+            .push(changed.map(|()| tool(Icon::Again, w.tree_again, Event::Again)))
+            .push(goal.then(|| tool(Icon::Flag, w.tree_goal, Event::Goal)));
         row![
             // The tools keep their place, the commands take what is left.
             container(lines.wrap().vertical_spacing(NEAR)).width(Fill),
