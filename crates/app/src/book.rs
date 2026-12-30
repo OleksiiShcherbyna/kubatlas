@@ -13,7 +13,7 @@ use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
 use crate::view::{
-    MARGIN, View, code_line, dot, explained, link, loud, press, press_with, round, rule, scrolling,
+    MARGIN, View, code_line, explained, link, loud, press, press_with, round, rule, scrolling,
     small, strong, text,
 };
 
@@ -199,7 +199,7 @@ impl App {
         ]
         .spacing(NEAR)
         .padding(padding::horizontal(GAP));
-        let mut list = column![].spacing(ROOM);
+        let mut list = column![].spacing(20);
         let here = self.lesson.as_ref().map(|o| o.which);
         let domains = self.current_exam().map_or(&[][..], |e| &e.domains);
         // In the order in which they are read, which is not always that of the exam.
@@ -209,15 +209,18 @@ impl App {
         domains.sort_by_key(|(_, d)| first(&d.id));
         for (nth, domain) in domains {
             let own = self.lessons_here().filter(|(_, l)| l.domain == domain.id);
-            let mut names = column![
-                row![
-                    dot(c.track(nth), 9.0),
-                    small(domain.title(self.language), c.soft)
-                ]
-                .spacing(NEAR)
-                .align_y(Center)
-                .padding(padding::left(GAP).bottom(2.0))
-            ];
+            let own: Vec<_> = own.collect();
+            let done = own.iter().filter(|(_, l)| self.was_read(l)).count();
+            // The chapter stands out by size, weight and its colour; its lessons are quieter.
+            let title = loud(domain.title(self.language), BODY).width(Fill);
+            let count = small(format!("{done} / {}", own.len()), c.soft);
+            let chapter = row![title, count].spacing(NEAR).align_y(Center);
+            let ground = theme::mix(c.track(nth), c.ground, 0.76);
+            let chapter = container(chapter)
+                .padding([NEAR, GAP])
+                .width(Fill)
+                .style(theme::field(ground, theme::RADIUS));
+            let mut names = column![chapter].spacing(1);
             for (i, lesson) in own {
                 let chosen = here == Some(i);
                 let mark: View<'_> = if self.was_read(lesson) {
@@ -225,7 +228,7 @@ impl App {
                 } else {
                     space().width(15).into()
                 };
-                let title = text(lesson.title(self.language)).size(theme::LABEL);
+                let title = text(lesson.title(self.language)).size(SMALL);
                 let title = if chosen {
                     title.font(theme::STRONG)
                 } else {
@@ -235,7 +238,7 @@ impl App {
                 let line = row![title.width(Fill), mark].spacing(NEAR).align_y(Center);
                 names = names.push(
                     smooth::press(c, look, line)
-                        .padding([7.0, GAP])
+                        .padding(padding::vertical(6.0).left(WIDE).right(GAP))
                         .width(Fill)
                         .on_press(Message::Lesson(Event::Open(i))),
                 );

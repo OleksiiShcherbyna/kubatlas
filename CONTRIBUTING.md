@@ -54,8 +54,10 @@ Everything is in Rust, without `unsafe` and without `unwrap` outside of tests. B
 
 ```
 cargo fmt --all
-cargo clippy --workspace --all-targets -- -D warnings
+cargo xtask check
 ```
+
+`check` does all that your computer can find out by itself: format, clippy, tests, the texts, and every example of the Go lessons (with Go installed). It never touches a lab.
 
 Every text in the window stands in three languages in [words.rs](crates/app/src/words.rs), every colour and size in [theme.rs](crates/app/src/theme.rs). The section [Build it yourself](README.md#build-it-yourself) in the README shows which part does what.
 

@@ -374,7 +374,10 @@ fn exam<H: Host>(lab: &Lab<H>, id: &str, seed: &Seed) -> Outcome {
 /// An annotation can be read without signing in, a log cannot.
 fn tell_github(title: &str, bad: &[String]) {
     if std::env::var_os("GITHUB_ACTIONS").is_some() && !bad.is_empty() {
-        let text = bad.join("\n").replace('%', "%25").replace('\n', "%0A");
+        // GitHub cuts a long message off, so the names of all of them come first.
+        let names: Vec<_> = bad.iter().filter_map(|b| b.split(':').next()).collect();
+        let text = format!("{}\n\n{}", names.join(", "), bad.join("\n"));
+        let text = text.replace('%', "%25").replace('\n', "%0A");
         println!("::warning title={title}::{text}");
     }
 }

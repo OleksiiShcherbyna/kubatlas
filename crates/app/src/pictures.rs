@@ -159,6 +159,7 @@ fn one_lesson() {
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     let mut app = App::with(Library::built_in().expect("tasks"));
     app.language = Language::Ukrainian;
+    app.dark = std::env::var_os("LIGHT").is_none();
     app.page = Page::Book;
     let at = app.lessons.iter().position(|l| l.id == id).expect(&id);
     app.exam = app.lessons[at].exam.clone();
@@ -171,7 +172,10 @@ fn one_lesson() {
     shoot(
         app.view(),
         &crate::theme::theme(app.dark),
-        Size::new(1100.0, 4000.0),
+        Size::new(
+            1100.0,
+            std::env::var("TALL").map_or(4000.0, |t| t.parse().expect("points")),
+        ),
         &Path::new(&out).join(format!("{id}.png")),
     );
 }

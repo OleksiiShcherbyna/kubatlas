@@ -1,6 +1,7 @@
 //! Chores of the project. Without a name `cargo xtask` lists them.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod check;
 mod frame;
 mod fresh;
 mod icons;
@@ -20,6 +21,7 @@ fn root() -> PathBuf {
 
 fn main() -> Outcome {
     match std::env::args().nth(1).as_deref() {
+        Some("check") => check::all(&root()),
         Some("icons") => icons::make(&root().join("assets")),
         Some("lab") => lab::make(&root().join("dist/lab"), std::env::args().nth(2).as_deref()),
         Some("fresh") => fresh::look(&root(), std::env::args().nth(2).as_deref() == Some("fix")),
@@ -34,7 +36,8 @@ fn main() -> Outcome {
         Some("key") => key::make(&root().join("crates/update/release.pub")),
         Some("app") => pack::open(&root()),
         Some("pack") => pack::make(&root()),
-        _ => Err("cargo xtask icons: the icon files from assets/icon.png\n\
+        _ => Err("cargo xtask check: all that this computer can find out before a push\n\
+                  cargo xtask icons: the icon files from assets/icon.png\n\
                   cargo xtask lab: the files of a lab in dist/lab, so that nothing is downloaded later;\n\
                   \x20                with `cluster` only those of Kubernetes\n\
                   cargo xtask app: builds the program and opens it, on a Mac with its icon\n\
