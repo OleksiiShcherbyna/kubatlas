@@ -26,7 +26,7 @@ For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
   drills [subject]            see that kubectl or docker knows every answer of the short commands
-  lessons [go|docker]         run every example of the lessons and see that it prints what is said
+  lessons [go|docker|cka]     run every example of the lessons and see that it prints what is said
   installer                   fetch the installer of Multipass and say where it lies
   state                       whether Multipass answers, and whether there is a lab
   exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster
@@ -174,13 +174,15 @@ fn drills<H: Host>(lab: &Lab<H>, subject: &str) -> Outcome {
     Ok(bad.is_empty())
 }
 
-/// Runs every example of the lessons with the Go or Docker of this machine, in a folder that goes away again.
+/// Runs every example of the lessons with the Go, Docker or cluster of this machine, in a folder that goes away again.
 fn lessons(exam: &str) -> Outcome {
     let root = std::env::temp_dir().join(format!("kubatlas-lessons-{}", std::process::id()));
     let mut all = Lesson::built_in();
     all.retain(|l| l.exam == exam);
     // Each lesson has a folder of its own, so several can be tried side by side.
+    std::fs::create_dir_all(&root)?;
     let one = |lesson: &Lesson| -> std::io::Result<Vec<String>> {
+        let began = Instant::now();
         let mut bad = Vec::new();
         for (at, part) in lesson.pieces().enumerate() {
             let Some(wanted) = &part.prints else { continue };
@@ -189,34 +191,40 @@ fn lessons(exam: &str) -> Outcome {
                 .script(at)
                 .replace("~/", &format!("{}/", root.display()));
             // Whoever tries it with Docker sees the complaints too.
-            let script = if exam == "docker" {
-                format!("exec 2>&1\n{script}")
-            } else {
-                script
+            let script = match exam {
+                "go" => script,
+                "docker" => format!("exec 2>&1\n{script}"),
+                _ => format!("exec 2>&1\nexport KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n{script}"),
             };
             // An example that waits for something for ever must not hold up all the others.
             let mut bash = if cfg!(target_os = "linux") {
                 let mut limited = std::process::Command::new("timeout");
-                limited.args(["--foreground", "--kill-after=5", "120", "bash"]);
+                limited.args(["--kill-after=5", "120", "bash"]);
                 limited
             } else {
                 std::process::Command::new("bash")
             };
             let start = Instant::now();
-            let out = bash
-                .args(["-c", &script])
+            // Into files: what an example leaves in the background would keep a pipe open for ever.
+            let [said, why] = ["out", "err"].map(|n| root.join(format!("{}.{n}", lesson.id)));
+            bash.args(["-c", &script])
                 .stdin(std::process::Stdio::null())
-                .output()?;
+                .stdout(std::fs::File::create(&said)?)
+                .stderr(std::fs::File::create(&why)?)
+                .status()?;
             let took = start.elapsed().as_secs();
             if took >= 20 {
                 println!("slow  {} {}: {took} s", lesson.id, at + 1);
             }
-            let said = String::from_utf8_lossy(&out.stdout);
+            let [said, why] = [std::fs::read(said)?, std::fs::read(why)?];
+            let said = String::from_utf8_lossy(&said);
             if !fits(&timeless(wanted), &timeless(&said)) {
-                let why = String::from_utf8_lossy(&out.stderr);
+                let why = String::from_utf8_lossy(&why);
                 bad.push(format!("{} {}: {said}{why}", lesson.id, at + 1));
             }
         }
+        let how = if bad.is_empty() { "ok   " } else { "bad  " };
+        println!("{how} {} ({} s)", lesson.id, began.elapsed().as_secs());
         Ok(bad)
     };
     let bad = std::thread::scope(|scope| {

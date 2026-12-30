@@ -155,6 +155,7 @@ mod tests {
                 "https://docs.docker.com/",
                 "https://go.dev/",
                 "https://pkg.go.dev/",
+                "https://kubernetes.io/docs/",
             ];
             let known = |d: &Doc| official.iter().any(|o| d.url.starts_with(o));
             assert!(

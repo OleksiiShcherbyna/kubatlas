@@ -1,0 +1,1722 @@
+# How to find a fault. Every part with `prints` is run by `kubatlas-cli lessons cka`.
+
+[[lesson]]
+id = "kube-where-to-look"
+domain = "troubleshooting"
+for = ["cka-one-till-complains", "cka-one-bad-voice", "cka/troubleshooting/manage-and-evaluate-container-output-streams"]
+en = 'Something is broken: where to look first'
+uk = 'Щось зламалося: куди дивитися спершу'
+ru = 'Что-то сломалось: куда смотреть сначала'
+docs = [
+    { label = "Debug Pods", url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/" },
+    { label = "kubectl logs", url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/" },
+]
+
+[[lesson.part]]
+en = '''
+Whoever searches at random loses time. There is an order that finds nearly every fault. Three commands, always the same:
+
+1. `kubectl get pods` shows **what** is wrong: the column STATUS.
+2. `kubectl describe pod` tells **why**: read the end, the section Events.
+3. `kubectl logs` shows what the **program itself** says.
+
+Think of a doctor: first look at the patient, then read the chart, then ask where it hurts.'''
+uk = '''
+Хто шукає навмання, той гайнує час. Є порядок, який знаходить майже кожну поломку. Три команди, завжди ті самі:
+
+1. `kubectl get pods` показує, **що** не так: стовпець STATUS.
+2. `kubectl describe pod` пояснює, **чому**: читайте кінець, розділ Events.
+3. `kubectl logs` показує, що каже **сама програма**.
+
+Як у лікаря: спершу глянути на пацієнта, потім прочитати картку, потім запитати, де болить.'''
+ru = '''
+Кто ищет наугад, тот теряет время. Есть порядок, который находит почти любую поломку. Три команды, всегда одни и те же:
+
+1. `kubectl get pods` показывает, **что** не так: столбец STATUS.
+2. `kubectl describe pod` объясняет, **почему**: читайте конец, раздел Events.
+3. `kubectl logs` показывает, что говорит **сама программа**.
+
+Как у врача: сначала взглянуть на пациента, потом прочитать карту, потом спросить, где болит.'''
+
+[[lesson.part]]
+en = '''
+First a healthy one, to know how it should look. We create a namespace and in it a Deployment with one pod.
+
+How to read the last line: `1/1` means that one of one containers is **ready**. `Running` means that the program runs. RESTARTS counts how often it was started again: a healthy pod has 0 here.
+
+`…` in the output stands for whatever looks different on your side.'''
+uk = '''
+Спершу здоровий приклад, щоб знати, як має бути. Створюємо простір імен, а в ньому Deployment з одним подом.
+
+Як читати останній рядок: `1/1` означає, що **готовий** один контейнер з одного. `Running` означає, що програма працює. RESTARTS рахує, скільки разів її запускали знову: у здорового пода тут 0.
+
+`…` у виводі стоїть замість того, що у вас виглядатиме інакше.'''
+ru = '''
+Сначала здоровый пример, чтобы знать, как должно быть. Создаём пространство имён, а в нём Deployment с одним подом.
+
+Как читать последнюю строку: `1/1` означает, что **готов** один контейнер из одного. `Running` означает, что программа работает. RESTARTS считает, сколько раз её запускали снова: у здорового пода здесь 0.
+
+`…` в выводе стоит вместо того, что у вас будет выглядеть иначе.'''
+run = '''
+kubectl create namespace try-look
+kubectl -n try-look create deployment shop --image=busybox:1.37 -- sh -c "echo open for business; sleep infinity"
+kubectl -n try-look rollout status deployment shop
+kubectl -n try-look get pods'''
+prints = '''
+namespace/try-look created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out
+NAME …
+shop-…   1/1   Running   0   …'''
+
+[[lesson.part]]
+en = '''
+Now the chart of the patient. `describe` prints a lot, but the answer nearly always stands at the very end, under **Events**: what Kubernetes did with the pod, step by step. Here all is well: the pod was given a node, and its container was started.
+
+If something is wrong, the last line there says it in plain words.
+
+`-l app=shop` finds the pod by its label, so that you need not copy its long name. If the label fits **several** pods, kubectl leaves the events out: then name one of them.'''
+uk = '''
+Тепер картка пацієнта. `describe` друкує багато, але відповідь майже завжди в самому кінці, під **Events**: що Kubernetes робив із подом, крок за кроком. Тут усе добре: под отримав вузол, і контейнер запустили.
+
+Якщо щось не так, останній рядок каже про це звичайними словами.
+
+`-l app=shop` знаходить под за міткою, щоб не копіювати його довге ім’я. Якщо під мітку підходять **кілька** подів, kubectl події не показує: тоді назвіть один із них.'''
+ru = '''
+Теперь карта пациента. `describe` печатает много, но ответ почти всегда в самом конце, под **Events**: что Kubernetes делал с подом, шаг за шагом. Здесь всё хорошо: под получил узел, и контейнер запустили.
+
+Если что-то не так, последняя строка говорит об этом обычными словами.
+
+`-l app=shop` находит под по метке, чтобы не копировать его длинное имя. Если под метку подходят **несколько** подов, kubectl события не показывает: тогда назовите один из них.'''
+run = 'kubectl -n try-look describe pod -l app=shop'
+prints = '''
+…
+Events:
+…
+…Scheduled … Successfully assigned try-look/shop-…
+…'''
+
+[[lesson.part]]
+en = '''
+Last, the program itself. `logs` shows everything it has printed. `deploy/shop` saves you the long name of the pod.
+
+If a container has fallen over and was started again, add `--previous`: then you see the last words of the one before.'''
+uk = '''
+Наостанок сама програма. `logs` показує все, що вона надрукувала. `deploy/shop` звільняє від довгого імені пода.
+
+Якщо контейнер упав і його запустили знову, додайте `--previous`: тоді видно останні слова попереднього.'''
+ru = '''
+Напоследок сама программа. `logs` показывает всё, что она напечатала. `deploy/shop` избавляет от длинного имени пода.
+
+Если контейнер упал и его запустили снова, добавьте `--previous`: тогда видны последние слова предыдущего.'''
+run = 'kubectl -n try-look logs deploy/shop'
+prints = 'open for business'
+
+[[lesson.part]]
+en = '''
+And this is what STATUS tells you. Each word has a lesson of its own after this one.
+
+- `Pending`: no node takes the pod, or its volume is missing.
+- `ImagePullBackOff`: the image cannot be fetched.
+- `CreateContainerConfigError`: a ConfigMap or Secret is missing.
+- `CrashLoopBackOff`: the program starts and ends, again and again.
+- `Running`, but `0/1`: it runs, but says that it is not ready.
+- `Running` and `1/1`, and still no answer: look at the Service.'''
+uk = '''
+А ось що каже STATUS. Для кожного слова далі є окремий урок.
+
+- `Pending`: жоден вузол не бере под, або бракує його тому.
+- `ImagePullBackOff`: образ не вдається завантажити.
+- `CreateContainerConfigError`: бракує ConfigMap або Secret.
+- `CrashLoopBackOff`: програма запускається й завершується, знову і знову.
+- `Running`, але `0/1`: працює, але каже, що не готова.
+- `Running` і `1/1`, а відповіді немає: дивіться на Service.'''
+ru = '''
+А вот что говорит STATUS. Для каждого слова дальше есть отдельный урок.
+
+- `Pending`: ни один узел не берёт под, или не хватает его тома.
+- `ImagePullBackOff`: образ не удаётся скачать.
+- `CreateContainerConfigError`: не хватает ConfigMap или Secret.
+- `CrashLoopBackOff`: программа запускается и завершается, снова и снова.
+- `Running`, но `0/1`: работает, но говорит, что не готова.
+- `Running` и `1/1`, а ответа нет: смотрите на Service.'''
+
+[[lesson.try]]
+en = 'On which node does the pod run, and which address does it have?'
+uk = 'На якому вузлі працює под і яка в нього адреса?'
+ru = 'На каком узле работает под и какой у него адрес?'
+run = 'kubectl -n try-look get pods -o wide'
+prints = '''
+NAME   …   IP   …   NODE   …
+shop-…   1/1   Running …'''
+
+[[lesson.try]]
+en = 'Show the pods of **all** namespaces with one command.'
+uk = 'Покажіть поди **всіх** просторів імен однією командою.'
+ru = 'Покажите поды **всех** пространств имён одной командой.'
+run = 'kubectl get pods --all-namespaces'
+prints = '''
+NAMESPACE …
+…
+try-look   shop-…
+…'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-look` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-look` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-look` со всем, что в нём.'
+run = 'kubectl delete namespace try-look --wait=false'
+prints = 'namespace "try-look" deleted…'
+
+[[lesson]]
+id = "kube-pending"
+domain = "troubleshooting"
+for = ["cka-seat-that-is-not-there", "cka-table-is-reserved"]
+en = 'Pending: no node takes the pod'
+uk = 'Pending: жоден вузол не бере под'
+ru = 'Pending: ни один узел не берёт под'
+docs = [
+    { label = "Assigning Pods to Nodes", url = "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/" },
+    { label = "Resource Management for Pods and Containers", url = "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" },
+]
+
+[[lesson.part]]
+en = '''
+Before a pod starts, the **scheduler** looks for a node with enough room. If it finds none, the pod waits: `Pending`. The program has not even been started yet, so `logs` is of no use here.
+
+A pod says with **requests** how much it needs. That is a promise like a reserved table: the place is kept free even if nobody sits there.
+
+This Deployment asks for 100 processors. No node has so many.'''
+uk = '''
+Перш ніж под запуститься, **планувальник** шукає вузол, де досить місця. Якщо такого немає, под чекає: `Pending`. Програму ще навіть не запускали, тож `logs` тут не допоможе.
+
+Скільки йому треба, под каже в **requests**. Це як заброньований столик: місце тримають вільним, навіть якщо за ним ніхто не сидить.
+
+Цей Deployment просить 100 процесорів. Стільки немає на жодному вузлі.'''
+ru = '''
+Прежде чем под запустится, **планировщик** ищет узел, где достаточно места. Если такого нет, под ждёт: `Pending`. Программу ещё даже не запускали, поэтому `logs` здесь не поможет.
+
+Сколько ему нужно, под говорит в **requests**. Это как забронированный столик: место держат свободным, даже если за ним никто не сидит.
+
+Этот Deployment просит 100 процессоров. Столько нет ни на одном узле.'''
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-pending
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [sleep, infinity]
+        resources:
+          requests:
+            cpu: "100"'''
+run = '''
+kubectl create namespace try-pending
+kubectl apply -f shop.yaml
+sleep 5
+kubectl -n try-pending get pods'''
+prints = '''
+namespace/try-pending created
+deployment.apps/shop created
+NAME …
+shop-…   0/1   Pending   0   …'''
+
+[[lesson.part]]
+en = 'Why? The events say it: `0/1 nodes are available: 1 Insufficient cpu`. In words: of one node, none fits, because one has too little CPU. If there are several nodes, every reason stands there with the number of nodes it applies to.'
+uk = 'Чому? Про це кажуть події: `0/1 nodes are available: 1 Insufficient cpu`. Тобто: з одного вузла не підходить жоден, бо на одному замало CPU. Якщо вузлів кілька, біля кожної причини стоїть, скількох вузлів вона стосується.'
+ru = 'Почему? Об этом говорят события: `0/1 nodes are available: 1 Insufficient cpu`. То есть: из одного узла не подходит ни один, потому что на одном мало CPU. Если узлов несколько, возле каждой причины стоит, скольких узлов она касается.'
+run = 'kubectl -n try-pending describe pod -l app=shop'
+prints = '''
+…
+Events:
+…
+…FailedScheduling … 0/1 nodes are available: 1 Insufficient cpu…
+…'''
+
+[[lesson.part]]
+en = 'How much is still free on the node? `describe node` lists under Allocated resources what has been promised already.'
+uk = 'Скільки ще вільно на вузлі? `describe node` показує під Allocated resources, що вже обіцяно.'
+ru = 'Сколько ещё свободно на узле? `describe node` показывает под Allocated resources, что уже обещано.'
+run = 'kubectl describe node | grep -A 5 "Allocated resources"'
+prints = '''
+Allocated resources:
+…
+cpu …
+…'''
+
+[[lesson.part]]
+en = 'The cure is an honest request. `100m` is a tenth of a processor: `m` stands for thousandths. Forgetting this one letter is the most frequent mistake.'
+uk = 'Ліки - чесний запит. `100m` - це десята частина процесора: `m` означає тисячні. Забута літера й є найчастішою помилкою.'
+ru = 'Лекарство - честный запрос. `100m` - это десятая часть процессора: `m` означает тысячные. Забытая буква и есть самая частая ошибка.'
+run = '''
+kubectl -n try-pending set resources deployment shop --requests=cpu=100m
+kubectl -n try-pending rollout status deployment shop
+kubectl -n try-pending get pods'''
+prints = '''
+deployment.apps/shop resource requirements updated
+…
+deployment "shop" successfully rolled out
+NAME …
+…
+shop-…   1/1   Running   0   …
+…'''
+
+[[lesson.part]]
+en = '''
+What else may stand in this line:
+
+- `Insufficient memory`: the same with memory.
+- `untolerated taint`: the node is reserved. The pod needs a matching toleration.
+- `didn't match Pod's node affinity/selector`: the pod wants a label that no node has.
+- `unbound immediate PersistentVolumeClaims`: its volume is missing.'''
+uk = '''
+Що ще може стояти в цьому рядку:
+
+- `Insufficient memory`: те саме з пам’яттю.
+- `untolerated taint`: вузол зарезервовано. Поду потрібна відповідна toleration.
+- `didn't match Pod's node affinity/selector`: под хоче мітку, якої не має жоден вузол.
+- `unbound immediate PersistentVolumeClaims`: бракує його тому.'''
+ru = '''
+Что ещё может стоять в этой строке:
+
+- `Insufficient memory`: то же самое с памятью.
+- `untolerated taint`: узел зарезервирован. Поду нужна подходящая toleration.
+- `didn't match Pod's node affinity/selector`: под хочет метку, которой нет ни у одного узла.
+- `unbound immediate PersistentVolumeClaims`: не хватает его тома.'''
+
+[[lesson.try]]
+en = 'This pod wants a node with the label `disk=ssd`. Create it, find the reason in its events, and then give the node the label. The pod must not be changed.'
+uk = 'Цей под хоче вузол із міткою `disk=ssd`. Створіть його, знайдіть причину в подіях, а потім дайте вузлу мітку. Сам под не змінюйте.'
+ru = 'Этот под хочет узел с меткой `disk=ssd`. Создайте его, найдите причину в событиях, а потом дайте узлу метку. Сам под не меняйте.'
+file = 'guest.yaml'
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: guest
+  namespace: try-pending
+spec:
+  nodeSelector:
+    disk: ssd
+  containers:
+  - name: guest
+    image: busybox:1.37
+    command: [sleep, infinity]'''
+run = '''
+kubectl apply -f guest.yaml
+sleep 3
+kubectl -n try-pending describe pod guest | grep FailedScheduling
+kubectl label node --all disk=ssd
+kubectl -n try-pending wait --for=condition=Ready pod/guest --timeout=60s'''
+prints = '''
+pod/guest created
+…FailedScheduling … 1 node(s) didn't match Pod's node affinity/selector…
+node/… labeled
+pod/guest condition met'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-pending` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-pending` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-pending` со всем, что в нём.'
+run = '''
+kubectl label node --all disk-
+kubectl delete namespace try-pending --wait=false'''
+prints = '''
+node/… unlabeled
+namespace "try-pending" deleted…'''
+
+[[lesson]]
+id = "kube-image"
+domain = "troubleshooting"
+for = ["cka-ward-round", "cka-friday-release"]
+en = 'ImagePullBackOff: the image does not come'
+uk = 'ImagePullBackOff: образ не завантажується'
+ru = 'ImagePullBackOff: образ не скачивается'
+docs = [
+    { label = "Images", url = "https://kubernetes.io/docs/concepts/containers/images/" },
+]
+
+[[lesson.part]]
+en = '''
+The pod has its node, and now the node fetches the image. If that fails, you see `ErrImagePull`, and a moment later `ImagePullBackOff`. The two take turns: the first means "just failed", the second "I wait a little and try again". BackOff is simply a pause that gets longer each time.
+
+Here somebody has mixed up two digits: `1.73` instead of `1.37`.'''
+uk = '''
+Под має вузол, і тепер вузол завантажує образ. Якщо не вдалося, видно `ErrImagePull`, а за мить `ImagePullBackOff`. Вони чергуються: перше означає «щойно не вийшло», друге - «трохи чекаю і пробую знову». BackOff - це просто пауза, яка щоразу довшає.
+
+Тут хтось переплутав дві цифри: `1.73` замість `1.37`.'''
+ru = '''
+У пода есть узел, и теперь узел скачивает образ. Если не удалось, видно `ErrImagePull`, а через миг `ImagePullBackOff`. Они чередуются: первое значит «только что не вышло», второе - «немного жду и пробую снова». BackOff - это просто пауза, которая каждый раз длиннее.
+
+Здесь кто-то перепутал две цифры: `1.73` вместо `1.37`.'''
+run = '''
+kubectl create namespace try-image
+kubectl -n try-image create deployment shop --image=busybox:1.73 -- sleep infinity
+sleep 15
+kubectl -n try-image get pods'''
+prints = '''
+namespace/try-image created
+deployment.apps/shop created
+NAME …
+shop-…   0/1   …Image…   0   …'''
+
+[[lesson.part]]
+en = '''
+The events name the image and the reason. Read the end of the long line:
+
+- `not found`: the name or the tag is wrong. This is by far the most frequent case.
+- `unauthorized` or `authorization failed`: the registry wants a password. The pod needs an `imagePullSecrets`.
+- `no such host` or `timeout`: the node does not reach the registry at all.'''
+uk = '''
+Події називають образ і причину. Читайте кінець довгого рядка:
+
+- `not found`: неправильна назва або тег. Це найчастіший випадок.
+- `unauthorized` або `authorization failed`: реєстр хоче пароль. Поду потрібен `imagePullSecrets`.
+- `no such host` або `timeout`: вузол узагалі не дістається до реєстру.'''
+ru = '''
+События называют образ и причину. Читайте конец длинной строки:
+
+- `not found`: неправильное имя или тег. Это самый частый случай.
+- `unauthorized` или `authorization failed`: реестр хочет пароль. Поду нужен `imagePullSecrets`.
+- `no such host` или `timeout`: узел вообще не достаёт до реестра.'''
+run = 'kubectl -n try-image describe pod -l app=shop'
+prints = '''
+…
+Events:
+…
+…Failed … Failed to pull image "busybox:1.73"…
+…'''
+
+[[lesson.part]]
+en = 'Correct the image in the Deployment, never in the pod: the Deployment would make the next pod wrong again. `busybox=` on the left is the name of the **container**, on the right stands the new image.'
+uk = 'Виправляйте образ у Deployment, а не в поді: наступний под Deployment знову зробив би неправильним. `busybox=` ліворуч - це ім’я **контейнера**, праворуч стоїть новий образ.'
+ru = 'Исправляйте образ в Deployment, а не в поде: следующий под Deployment снова сделал бы неправильным. `busybox=` слева - это имя **контейнера**, справа стоит новый образ.'
+run = '''
+kubectl -n try-image set image deployment shop busybox=busybox:1.37
+kubectl -n try-image rollout status deployment shop'''
+prints = '''
+deployment.apps/shop image updated
+…
+deployment "shop" successfully rolled out'''
+
+[[lesson.try]]
+en = 'Which image does the Deployment use now? Print only the image.'
+uk = 'Який образ використовує Deployment тепер? Виведіть лише образ.'
+ru = 'Какой образ использует Deployment теперь? Выведите только образ.'
+run = "kubectl -n try-image get deployment shop -o jsonpath='{.spec.template.spec.containers[0].image}'"
+prints = 'busybox:1.37'
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-image` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-image` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-image` со всем, что в нём.'
+run = 'kubectl delete namespace try-image --wait=false'
+prints = 'namespace "try-image" deleted…'
+
+[[lesson]]
+id = "kube-crash"
+domain = "troubleshooting"
+for = ["cka-ward-round", "cka-restarted-every-minute"]
+en = 'CrashLoopBackOff: the program keeps falling over'
+uk = 'CrashLoopBackOff: програма весь час падає'
+ru = 'CrashLoopBackOff: программа всё время падает'
+docs = [
+    { label = "Debug Pods", url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/" },
+    { label = "Pod Lifecycle", url = "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/" },
+]
+
+[[lesson.part]]
+en = '''
+The image is there, the program starts and ends at once. Kubernetes starts it again, it ends again. After each time the pause gets longer: `CrashLoopBackOff`. If you look right after a fall, you see `Error` for a moment.
+
+So Kubernetes does its work, and the fault is **in the program or in the way it is called**. This shop wants to read its settings from a file that does not exist.'''
+uk = '''
+Образ є, програма запускається й одразу завершується. Kubernetes запускає її знову, вона знову завершується. Щоразу пауза довшає: `CrashLoopBackOff`. Одразу після падіння якусь мить видно `Error`.
+
+Отже, Kubernetes свою роботу робить, а помилка **в програмі або в тому, як її викликають**. Ця крамниця хоче прочитати налаштування з файлу, якого немає.'''
+ru = '''
+Образ есть, программа запускается и сразу завершается. Kubernetes запускает её снова, она снова завершается. С каждым разом пауза длиннее: `CrashLoopBackOff`. Сразу после падения какое-то мгновение видно `Error`.
+
+Значит, Kubernetes свою работу делает, а ошибка **в программе или в том, как её вызывают**. Этот магазин хочет прочитать настройки из файла, которого нет.'''
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-crash
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - echo opening the shop; cat /etc/shop/shop.conf && echo && sleep infinity'''
+run = '''
+kubectl create namespace try-crash
+kubectl apply -f shop.yaml
+sleep 30
+kubectl -n try-crash get pods'''
+prints = '''
+namespace/try-crash created
+deployment.apps/shop created
+NAME …
+shop-…   0/1   CrashLoopBackOff   …'''
+
+[[lesson.part]]
+en = 'Now ask the program. `--previous` shows the log of the container that has already fallen over. The answer is there in plain words.'
+uk = 'Тепер запитайте програму. `--previous` показує журнал контейнера, який уже впав. Відповідь написано звичайними словами.'
+ru = 'Теперь спросите программу. `--previous` показывает журнал контейнера, который уже упал. Ответ написан обычными словами.'
+run = 'kubectl -n try-crash logs deploy/shop --previous'
+prints = '''
+opening the shop
+cat: can't open '/etc/shop/shop.conf': No such file or directory'''
+
+[[lesson.part]]
+en = '''
+Sometimes the log is empty. Then the **exit code** helps. `describe` shows it under Last State:
+
+- `0`: the program was simply finished. A server must go on running.
+- `1` or `2`: an error of the program itself. Read the log.
+- `126` or `127`: the command cannot be run or does not exist.
+- `137`: killed from outside, mostly for want of memory.
+- `143`: asked to stop, in an orderly way.'''
+uk = '''
+Іноді журнал порожній. Тоді допомагає **код завершення**. `describe` показує його під Last State:
+
+- `0`: програма просто закінчила. Сервер має працювати далі.
+- `1` або `2`: помилка самої програми. Читайте журнал.
+- `126` або `127`: команду не можна виконати або її немає.
+- `137`: убито ззовні, найчастіше через брак пам’яті.
+- `143`: попросили зупинитися, як належить.'''
+ru = '''
+Иногда журнал пуст. Тогда помогает **код завершения**. `describe` показывает его под Last State:
+
+- `0`: программа просто закончила. Сервер должен работать дальше.
+- `1` или `2`: ошибка самой программы. Читайте журнал.
+- `126` или `127`: команду нельзя выполнить или её нет.
+- `137`: убита снаружи, чаще всего из-за нехватки памяти.
+- `143`: попросили остановиться, как положено.'''
+run = 'kubectl -n try-crash describe pod -l app=shop | grep -A 4 "Last State"'
+prints = '''
+Last State: Terminated
+Reason: Error
+Exit Code: 1
+…'''
+
+[[lesson.part]]
+en = 'The cure: give the program its file. We put the settings into a ConfigMap and mount it as the folder `/etc/shop`. Each key of the ConfigMap becomes a file.'
+uk = 'Ліки: дати програмі її файл. Кладемо налаштування в ConfigMap і монтуємо його як теку `/etc/shop`. Кожен ключ ConfigMap стає файлом.'
+ru = 'Лекарство: дать программе её файл. Кладём настройки в ConfigMap и монтируем его как папку `/etc/shop`. Каждый ключ ConfigMap становится файлом.'
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-crash
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - echo opening the shop; cat /etc/shop/shop.conf && echo && sleep infinity
+        volumeMounts:
+        - name: settings
+          mountPath: /etc/shop
+      volumes:
+      - name: settings
+        configMap:
+          name: shop-settings'''
+run = '''
+kubectl -n try-crash create configmap shop-settings --from-literal=shop.conf=opens=9
+kubectl apply -f shop.yaml
+kubectl -n try-crash rollout status deployment shop
+sleep 3
+kubectl -n try-crash logs deploy/shop'''
+prints = '''
+configmap/shop-settings created
+deployment.apps/shop configured
+…
+deployment "shop" successfully rolled out
+…
+opening the shop
+opens=9'''
+
+[[lesson.try]]
+en = 'Start a pod `typo` whose command is misspelt: `slep` instead of `sleep`. What does Kubernetes say about it?'
+uk = 'Запустіть под `typo` з помилкою в команді: `slep` замість `sleep`. Що про це каже Kubernetes?'
+ru = 'Запустите под `typo` с опечаткой в команде: `slep` вместо `sleep`. Что об этом говорит Kubernetes?'
+run = '''
+kubectl -n try-crash run typo --image=busybox:1.37 -- slep infinity
+sleep 5
+kubectl -n try-crash describe pod typo'''
+prints = '''
+pod/typo created
+…
+…"slep": executable file not found in $PATH…
+…'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-crash` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-crash` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-crash` со всем, что в нём.'
+run = 'kubectl delete namespace try-crash --wait=false'
+prints = 'namespace "try-crash" deleted…'
+
+[[lesson]]
+id = "kube-missing-config"
+domain = "troubleshooting"
+for = ["cka-restarted-every-minute", "ckad-badge-for-the-new-one"]
+en = 'CreateContainerConfigError: the settings are missing'
+uk = 'CreateContainerConfigError: бракує налаштувань'
+ru = 'CreateContainerConfigError: не хватает настроек'
+docs = [
+    { label = "Configure a Pod to Use a ConfigMap", url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/" },
+]
+
+[[lesson.part]]
+en = '''
+A container can take variables from a ConfigMap or a Secret. If that object does not exist, Kubernetes cannot even put the container together: `CreateContainerConfigError`. The program was not started, so there is no log.
+
+This Deployment asks for the key `greeting` from the ConfigMap `shop-settings`. Nobody has created it.'''
+uk = '''
+Контейнер може брати змінні з ConfigMap або Secret. Якщо такого об’єкта немає, Kubernetes навіть не може скласти контейнер: `CreateContainerConfigError`. Програму не запускали, тож журналу немає.
+
+Цей Deployment просить ключ `greeting` з ConfigMap `shop-settings`. Його ніхто не створив.'''
+ru = '''
+Контейнер может брать переменные из ConfigMap или Secret. Если такого объекта нет, Kubernetes даже не может собрать контейнер: `CreateContainerConfigError`. Программу не запускали, поэтому журнала нет.
+
+Этот Deployment просит ключ `greeting` из ConfigMap `shop-settings`. Его никто не создал.'''
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-config
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [sh, -c, "echo $GREETING; sleep infinity"]
+        env:
+        - name: GREETING
+          valueFrom:
+            configMapKeyRef:
+              name: shop-settings
+              key: greeting'''
+run = '''
+kubectl create namespace try-config
+kubectl apply -f shop.yaml
+sleep 8
+kubectl -n try-config get pods'''
+prints = '''
+namespace/try-config created
+deployment.apps/shop created
+NAME …
+shop-…   0/1   CreateContainerConfigError   0   …'''
+
+[[lesson.part]]
+en = "The events name exactly what is missing. If the ConfigMap were there but not the key, it would say `couldn't find key`."
+uk = "Події точно називають, чого бракує. Якби ConfigMap був, а ключа не було, там стояло б `couldn't find key`."
+ru = "События точно называют, чего не хватает. Если бы ConfigMap был, а ключа не было, там стояло бы `couldn't find key`."
+run = 'kubectl -n try-config describe pod -l app=shop'
+prints = '''
+…
+Events:
+…
+…configmap "shop-settings" not found…
+…'''
+
+[[lesson.part]]
+en = 'Create what is missing. You need not touch the Deployment: Kubernetes keeps trying, and after a few seconds the pod starts by itself.'
+uk = 'Створіть те, чого бракує. Deployment чіпати не треба: Kubernetes пробує далі, і за кілька секунд под запускається сам.'
+ru = 'Создайте то, чего не хватает. Deployment трогать не нужно: Kubernetes пробует дальше, и через несколько секунд под запускается сам.'
+run = '''
+kubectl -n try-config create configmap shop-settings --from-literal=greeting=welcome
+kubectl -n try-config rollout status deployment shop
+kubectl -n try-config logs deploy/shop'''
+prints = '''
+configmap/shop-settings created
+…
+deployment "shop" successfully rolled out
+welcome'''
+
+[[lesson.try]]
+en = 'Change the greeting to `closed`. A running program does not notice: variables are read only at the start. Make the pods start anew and look at the log.'
+uk = 'Змініть привітання на `closed`. Програма, що вже працює, цього не помітить: змінні читаються лише під час запуску. Запустіть поди заново й гляньте в журнал.'
+ru = 'Измените приветствие на `closed`. Уже работающая программа этого не заметит: переменные читаются только при запуске. Запустите поды заново и посмотрите в журнал.'
+run = '''
+kubectl -n try-config patch configmap shop-settings -p '{"data":{"greeting":"closed"}}'
+kubectl -n try-config rollout restart deployment shop
+kubectl -n try-config rollout status deployment shop
+sleep 5
+kubectl -n try-config logs deploy/shop'''
+prints = '''
+configmap/shop-settings patched
+deployment.apps/shop restarted
+…
+deployment "shop" successfully rolled out
+closed'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-config` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-config` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-config` со всем, что в нём.'
+run = 'kubectl delete namespace try-config --wait=false'
+prints = 'namespace "try-config" deleted…'
+
+[[lesson]]
+id = "kube-memory"
+domain = "troubleshooting"
+for = ["cka-ward-round"]
+en = 'OOMKilled: too little memory'
+uk = 'OOMKilled: замало пам’яті'
+ru = 'OOMKilled: слишком мало памяти'
+docs = [
+    { label = "Assign Memory Resources to Containers and Pods", url = "https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/" },
+]
+
+[[lesson.part]]
+en = '''
+**requests** says what a pod is promised, **limits** says what it may never exceed. With CPU the program only gets slower at the limit. With memory it is **killed**: memory cannot be taken back in part. OOM stands for "out of memory".
+
+This program needs 48 megabytes at once and may use 32.'''
+uk = '''
+**requests** каже, що поду обіцяно, **limits** - чого він ніколи не може перевищити. З CPU програма на межі лише сповільнюється. З пам’яттю її **вбивають**: забрати частину пам’яті назад не можна. OOM означає «out of memory», пам’ять скінчилася.
+
+Цій програмі потрібно одразу 48 мегабайтів, а дозволено 32.'''
+ru = '''
+**requests** говорит, что поду обещано, **limits** - чего он никогда не может превысить. С CPU программа на пределе только замедляется. С памятью её **убивают**: забрать часть памяти назад нельзя. OOM означает «out of memory», память кончилась.
+
+Этой программе нужно сразу 48 мегабайт, а разрешено 32.'''
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-memory
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - dd if=/dev/zero of=/dev/null bs=48M count=1 && sleep infinity
+        resources:
+          limits:
+            memory: 32Mi'''
+run = '''
+kubectl create namespace try-memory
+kubectl apply -f shop.yaml
+sleep 15
+kubectl -n try-memory describe pod -l app=shop | grep -A 4 "Last State"'''
+prints = '''
+namespace/try-memory created
+deployment.apps/shop created
+Last State: Terminated
+Reason: OOMKilled
+Exit Code: 137
+…'''
+
+[[lesson.part]]
+en = '''
+`OOMKilled` and `137` belong together. The log says nothing: the program had no time for last words.
+
+Give it more. How much is right? Look with `kubectl top pod` what it uses on an ordinary day, and add some reserve. If the need grows without end, the program has a leak, and no limit will help.'''
+uk = '''
+`OOMKilled` і `137` завжди разом. Журнал мовчить: на останні слова програма не мала часу.
+
+Дайте їй більше. Скільки саме? Гляньте через `kubectl top pod`, скільки вона бере у звичайний день, і додайте запас. Якщо потреба росте без кінця, у програмі витік, і жодна межа не допоможе.'''
+ru = '''
+`OOMKilled` и `137` всегда вместе. Журнал молчит: на последние слова у программы не было времени.
+
+Дайте ей больше. Сколько именно? Посмотрите через `kubectl top pod`, сколько она берёт в обычный день, и добавьте запас. Если потребность растёт без конца, в программе утечка, и никакой предел не поможет.'''
+run = '''
+kubectl -n try-memory set resources deployment shop --limits=memory=96Mi
+kubectl -n try-memory rollout status deployment shop
+sleep 5
+kubectl -n try-memory get pods'''
+prints = '''
+deployment.apps/shop resource requirements updated
+…
+deployment "shop" successfully rolled out
+NAME …
+…
+shop-…   1/1   Running   0   …
+…'''
+
+[[lesson.try]]
+en = 'How much memory does the pod use now? The first numbers appear about a minute after the start.'
+uk = 'Скільки пам’яті под використовує зараз? Перші числа з’являються приблизно за хвилину після запуску.'
+ru = 'Сколько памяти под использует сейчас? Первые числа появляются примерно через минуту после запуска.'
+run = 'kubectl -n try-memory top pod'
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-memory` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-memory` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-memory` со всем, что в нём.'
+run = 'kubectl delete namespace try-memory --wait=false'
+prints = 'namespace "try-memory" deleted…'
+
+[[lesson]]
+id = "kube-not-ready"
+domain = "troubleshooting"
+for = ["cka-restarted-every-minute", "ckad-old-oven"]
+en = 'Running, but 0/1: the pod is not ready'
+uk = 'Running, але 0/1: под не готовий'
+ru = 'Running, но 0/1: под не готов'
+docs = [
+    { label = "Configure Liveness, Readiness and Startup Probes", url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/" },
+]
+
+[[lesson.part]]
+en = '''
+Kubernetes can ask a program how it is. Such a question is called a **probe**, and there are three:
+
+- **readiness**: "may I send you customers?" If not, the pod goes on running, but no Service leads to it.
+- **liveness**: "are you still alive?" If not, the container is started anew.
+- **startup**: "have you finished starting?" Until then the other two keep quiet.
+
+A shop with the sign "closed" is not burnt down: `Running` and `0/1` is exactly that. Here the readiness probe asks for a page `/ready` that the program does not have.'''
+uk = '''
+Kubernetes може питати програму, як вона. Таке запитання зветься **probe**, перевірка, і їх три:
+
+- **readiness**: «чи можна слати до тебе клієнтів?» Якщо ні, под працює далі, але жоден Service до нього не веде.
+- **liveness**: «ти ще живий?» Якщо ні, контейнер запускають заново.
+- **startup**: «ти вже запустився?» Доти дві інші мовчать.
+
+Крамниця з табличкою «зачинено» не згоріла: `Running` і `0/1` - саме про це. Тут перевірка readiness питає сторінку `/ready`, якої програма не має.'''
+ru = '''
+Kubernetes может спрашивать программу, как она. Такой вопрос называется **probe**, проверка, и их три:
+
+- **readiness**: «можно ли слать к тебе клиентов?» Если нет, под работает дальше, но ни один Service к нему не ведёт.
+- **liveness**: «ты ещё жив?» Если нет, контейнер запускают заново.
+- **startup**: «ты уже запустился?» До тех пор две другие молчат.
+
+Магазин с табличкой «закрыто» не сгорел: `Running` и `0/1` - именно об этом. Здесь проверка readiness спрашивает страницу `/ready`, которой у программы нет.'''
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-ready
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - mkdir /www; echo open > /www/index.html; httpd -f -p 8080 -h /www
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 2'''
+run = '''
+kubectl create namespace try-ready
+kubectl apply -f shop.yaml
+sleep 8
+kubectl -n try-ready get pods'''
+prints = '''
+namespace/try-ready created
+deployment.apps/shop created
+NAME …
+shop-…   0/1   Running   0   …'''
+
+[[lesson.part]]
+en = '''
+The events tell what the probe got for an answer. The number helps:
+
+- `statuscode: 404`: the program answers, but there is no such page. The path is wrong.
+- `connection refused`: nobody listens on this port. The port is wrong, or the program is still starting.
+- `context deadline exceeded`: the answer took too long.'''
+uk = '''
+Події кажуть, яку відповідь отримала перевірка. Допомагає число:
+
+- `statuscode: 404`: програма відповідає, але такої сторінки немає. Неправильний шлях.
+- `connection refused`: на цьому порту ніхто не слухає. Неправильний порт, або програма ще запускається.
+- `context deadline exceeded`: відповідь ішла надто довго.'''
+ru = '''
+События говорят, какой ответ получила проверка. Помогает число:
+
+- `statuscode: 404`: программа отвечает, но такой страницы нет. Неправильный путь.
+- `connection refused`: на этом порту никто не слушает. Неправильный порт, или программа ещё запускается.
+- `context deadline exceeded`: ответ шёл слишком долго.'''
+run = 'kubectl -n try-ready describe pod -l app=shop'
+prints = '''
+…
+Events:
+…
+…Unhealthy … Readiness probe failed: …statuscode: 404…
+…'''
+
+[[lesson.part]]
+en = 'Is the program itself all right? Ask it from inside, past the probe. It answers, so only the question was wrong.'
+uk = 'Чи справна сама програма? Запитайте її зсередини, оминаючи перевірку. Вона відповідає, отже, неправильним було лише запитання.'
+ru = 'Исправна ли сама программа? Спросите её изнутри, минуя проверку. Она отвечает, значит, неправильным был только вопрос.'
+run = 'kubectl -n try-ready exec deploy/shop -- wget -qO- http://127.0.0.1:8080/'
+prints = 'open'
+
+[[lesson.part]]
+en = 'Correct the path to `/`, and the pod becomes ready within seconds.'
+uk = 'Виправте шлях на `/`, і под стане готовим за кілька секунд.'
+ru = 'Исправьте путь на `/`, и под станет готовым за несколько секунд.'
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-ready
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - mkdir /www; echo open > /www/index.html; httpd -f -p 8080 -h /www
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          periodSeconds: 2'''
+run = '''
+kubectl apply -f shop.yaml
+kubectl -n try-ready rollout status deployment shop'''
+prints = '''
+deployment.apps/shop configured
+…
+deployment "shop" successfully rolled out'''
+
+[[lesson.try]]
+en = 'What would happen with the same mistake in a **liveness** probe? Think first, then look at the answer: the pod would be restarted again and again, although the program is healthy. Which probes does the Deployment have now?'
+uk = 'Що було б із тією самою помилкою в перевірці **liveness**? Спершу подумайте. Под перезапускався б знову і знову, хоча програма справна. А які перевірки має Deployment зараз?'
+ru = 'Что было бы с той же ошибкой в проверке **liveness**? Сначала подумайте. Под перезапускался бы снова и снова, хотя программа исправна. А какие проверки есть у Deployment сейчас?'
+run = 'kubectl -n try-ready describe deployment shop | grep -E "Liveness|Readiness|Startup"'
+prints = 'Readiness: http-get http://:8080/ …'
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-ready` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-ready` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-ready` со всем, что в нём.'
+run = 'kubectl delete namespace try-ready --wait=false'
+prints = 'namespace "try-ready" deleted…'
+
+[[lesson]]
+id = "kube-service"
+domain = "troubleshooting"
+for = ["cka-quiet-storefront", "cka-door-to-the-street", "cka-shop-under-two-names", "cka/troubleshooting/troubleshoot-services-and-networking"]
+en = 'The Service does not answer'
+uk = 'Service не відповідає'
+ru = 'Service не отвечает'
+docs = [
+    { label = "Debug Services", url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/" },
+    { label = "Service", url = "https://kubernetes.io/docs/concepts/services-networking/service/" },
+]
+
+[[lesson.part]]
+en = '''
+Pods come and go, and each new one has another address. A **Service** is the fixed address in front of them, like the number of a taxi office: you call the office, and some free car comes.
+
+How does the Service know its pods? By two things only:
+
+1. The **selector**: it takes all pods with these labels.
+2. The **targetPort**: the port on which the program in the pod really listens.
+
+If one of the two is wrong, nobody answers, although every pod is green. In this example **both** are wrong.'''
+uk = '''
+Поди з’являються й зникають, і кожен новий має іншу адресу. **Service** - це стала адреса перед ними, як номер служби таксі: ви дзвоните в службу, а приїжджає якесь вільне авто.
+
+Звідки Service знає свої поди? Лише з двох речей:
+
+1. **Selector**: він бере всі поди з цими мітками.
+2. **targetPort**: порт, на якому програма в поді справді слухає.
+
+Якщо щось одне неправильне, ніхто не відповідає, хоча всі поди зелені. У цьому прикладі неправильні **обидва**.'''
+ru = '''
+Поды появляются и исчезают, и у каждого нового другой адрес. **Service** - это постоянный адрес перед ними, как номер службы такси: вы звоните в службу, а приезжает какая-то свободная машина.
+
+Откуда Service знает свои поды? Только из двух вещей:
+
+1. **Selector**: он берёт все поды с этими метками.
+2. **targetPort**: порт, на котором программа в поде действительно слушает.
+
+Если что-то одно неправильно, никто не отвечает, хотя все поды зелёные. В этом примере неправильны **оба**.'''
+file = 'shop.yaml'
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-service
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - mkdir /www; echo open > /www/index.html; httpd -f -p 8080 -h /www
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: try-service
+spec:
+  selector:
+    app: store
+  ports:
+  - port: 80
+    targetPort: 80'''
+run = '''
+kubectl create namespace try-service
+kubectl apply -f shop.yaml
+kubectl -n try-service rollout status deployment shop
+kubectl -n try-service run phone --image=busybox:1.37 -- sleep infinity
+kubectl -n try-service wait --for=condition=Ready pod/phone --timeout=60s
+kubectl -n try-service exec phone -- wget -qO- -T 3 http://shop'''
+prints = '''
+namespace/try-service created
+deployment.apps/shop created
+service/shop created
+…
+deployment "shop" successfully rolled out
+pod/phone created
+pod/phone condition met
+wget: can't connect to remote host (10.…): Connection refused
+command terminated with exit code 1'''
+
+[[lesson.part]]
+en = 'Always look first which pods the Service has found. The list is called **EndpointSlice**. `<unset>` under ENDPOINTS means: not one.'
+uk = 'Завжди спершу дивіться, які поди Service знайшов. Цей список зветься **EndpointSlice**. `<unset>` під ENDPOINTS означає: жодного.'
+ru = 'Всегда сначала смотрите, какие поды Service нашёл. Этот список называется **EndpointSlice**. `<unset>` под ENDPOINTS означает: ни одного.'
+run = 'kubectl -n try-service get endpointslices -l kubernetes.io/service-name=shop'
+prints = '''
+NAME     ADDRESSTYPE   PORTS     ENDPOINTS   AGE
+shop-…   IPv4          <unset>   <unset>     …'''
+
+[[lesson.part]]
+en = 'The list is empty, so the selector is wrong (or the pods are not ready). Lay the two side by side: the Service looks for `app=store`, the pod carries `app=shop`.'
+uk = 'Список порожній, отже, неправильний selector (або поди не готові). Покладіть обидва поруч: Service шукає `app=store`, а под має `app=shop`.'
+ru = 'Список пуст, значит, неправильный selector (или поды не готовы). Положите оба рядом: Service ищет `app=store`, а у пода `app=shop`.'
+run = '''
+kubectl -n try-service get service shop -o wide
+kubectl -n try-service get pods --show-labels'''
+prints = '''
+NAME   …   SELECTOR
+shop   …   app=store
+NAME   …   LABELS
+…
+shop-… app=shop,…
+…'''
+
+[[lesson.part]]
+en = 'Correct the selector. Now there is an address in the list, but the call still fails: `Connection refused`. The words are the same, the reason is another: before, there was no pod at all. Now the pod is reached, but nobody is at home behind this door.'
+uk = 'Виправте selector. Тепер у списку є адреса, але дзвінок і далі не вдається: `Connection refused`. Слова ті самі, причина інша: раніше не було жодного пода. Тепер до пода дісталися, але за цими дверима нікого немає.'
+ru = 'Исправьте selector. Теперь в списке есть адрес, но звонок всё равно не удаётся: `Connection refused`. Слова те же, причина другая: раньше не было ни одного пода. Теперь до пода добрались, но за этой дверью никого нет.'
+run = '''
+kubectl -n try-service set selector service shop app=shop
+sleep 3
+kubectl -n try-service get endpointslices -l kubernetes.io/service-name=shop
+kubectl -n try-service exec phone -- wget -qO- -T 3 http://shop'''
+prints = '''
+service/shop selector updated
+NAME   ADDRESSTYPE   PORTS   ENDPOINTS   AGE
+shop-… IPv4 80 10.…
+wget: can't connect to remote host (10.…): Connection refused
+command terminated with exit code 1'''
+
+[[lesson.part]]
+en = 'The program listens on `8080`, the Service sends to `80`. `port` is the number for the callers, `targetPort` the one in the pod. They may differ, and here they have to.'
+uk = 'Програма слухає `8080`, а Service надсилає на `80`. `port` - це номер для тих, хто дзвонить, `targetPort` - номер у поді. Вони можуть бути різними, а тут мусять.'
+ru = 'Программа слушает `8080`, а Service отправляет на `80`. `port` - это номер для тех, кто звонит, `targetPort` - номер в поде. Они могут быть разными, а здесь должны.'
+run = '''
+kubectl -n try-service patch service shop -p '{"spec":{"ports":[{"port":80,"targetPort":8080}]}}'
+sleep 3
+kubectl -n try-service exec phone -- wget -qO- -T 3 http://shop'''
+prints = '''
+service/shop patched
+open'''
+
+[[lesson.part]]
+en = '''
+So this is the whole path, and at each step one question:
+
+1. Does the name exist? `kubectl get service`
+2. Are there pods in the list? If not: selector, or the pods are not ready.
+3. There are pods, and still `Connection refused`? Then the port is wrong.
+4. No answer at all, just waiting? Then something throws the packets away, mostly a **NetworkPolicy**.'''
+uk = '''
+Отже, ось увесь шлях, і на кожному кроці одне запитання:
+
+1. Чи є таке ім’я? `kubectl get service`
+2. Чи є у списку поди? Якщо ні: selector, або поди не готові.
+3. Поди є, а відповідь `Connection refused`? Тоді неправильний порт.
+4. Відповіді немає зовсім, лише чекання? Тоді пакети хтось відкидає, найчастіше **NetworkPolicy**.'''
+ru = '''
+Итак, вот весь путь, и на каждом шаге один вопрос:
+
+1. Есть ли такое имя? `kubectl get service`
+2. Есть ли в списке поды? Если нет: selector, или поды не готовы.
+3. Поды есть, а ответ `Connection refused`? Тогда неправильный порт.
+4. Ответа нет совсем, только ожидание? Тогда пакеты кто-то отбрасывает, чаще всего **NetworkPolicy**.'''
+
+[[lesson.try]]
+en = 'Scale the shop to three pods. Does the Service find the new ones by itself?'
+uk = 'Збільште крамницю до трьох подів. Чи знайде Service нові сам?'
+ru = 'Увеличьте магазин до трёх подов. Найдёт ли Service новые сам?'
+run = '''
+kubectl -n try-service scale deployment shop --replicas=3
+kubectl -n try-service rollout status deployment shop
+sleep 3
+kubectl -n try-service get endpointslices -l kubernetes.io/service-name=shop'''
+prints = '''
+deployment.apps/shop scaled
+…
+deployment "shop" successfully rolled out
+NAME …
+shop-… IPv4 8080 10.…,10.…,10.…'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-service` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-service` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-service` со всем, что в нём.'
+run = 'kubectl delete namespace try-service --wait=false'
+prints = 'namespace "try-service" deleted…'
+
+[[lesson]]
+id = "kube-dns"
+domain = "troubleshooting"
+for = ["cka-name-only-we-know", "cka-numbered-lockers", "cka/services-networking/understand-and-use-coredns"]
+en = 'The name is not found: DNS'
+uk = 'Ім’я не знайдено: DNS'
+ru = 'Имя не найдено: DNS'
+docs = [
+    { label = "DNS for Services and Pods", url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/" },
+    { label = "Debugging DNS Resolution", url = "https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/" },
+]
+
+[[lesson.part]]
+en = '''
+Nobody remembers addresses, so every Service gets a name. CoreDNS is the telephone book of the cluster: a program asks for `shop` and gets the number.
+
+The short name works only **within the same namespace**, as a first name does within a family. Outside you need the surname too: `shop.try-dns`. Here the shop stands in one namespace and the caller in another.'''
+uk = '''
+Адрес ніхто не пам’ятає, тому кожен Service отримує ім’я. CoreDNS - це телефонна книга кластера: програма питає `shop` і отримує номер.
+
+Коротке ім’я діє лише **в тому самому просторі імен**, як ім’я без прізвища в родині. Зовні потрібне й прізвище: `shop.try-dns`. Тут крамниця стоїть в одному просторі імен, а той, хто дзвонить, - в іншому.'''
+ru = '''
+Адреса никто не помнит, поэтому каждый Service получает имя. CoreDNS - это телефонная книга кластера: программа спрашивает `shop` и получает номер.
+
+Короткое имя действует только **в том же пространстве имён**, как имя без фамилии в семье. Снаружи нужна и фамилия: `shop.try-dns`. Здесь магазин стоит в одном пространстве имён, а тот, кто звонит, - в другом.'''
+run = '''
+kubectl create namespace try-dns
+kubectl create namespace try-dns-far
+kubectl -n try-dns create deployment shop --image=busybox:1.37 -- sh -c "mkdir /www; echo open > /www/index.html; httpd -f -p 8080 -h /www"
+kubectl -n try-dns expose deployment shop --port=80 --target-port=8080
+kubectl -n try-dns rollout status deployment shop
+kubectl -n try-dns-far run phone --image=busybox:1.37 -- sleep infinity
+kubectl -n try-dns-far wait --for=condition=Ready pod/phone --timeout=60s
+kubectl -n try-dns-far exec phone -- wget -qO- -T 5 http://shop'''
+prints = '''
+namespace/try-dns created
+namespace/try-dns-far created
+deployment.apps/shop created
+service/shop exposed
+…
+deployment "shop" successfully rolled out
+pod/phone created
+pod/phone condition met
+wget: bad address 'shop'
+command terminated with exit code 1'''
+
+[[lesson.part]]
+en = '`bad address` means: the name was not found. That is quite another fault than `Connection refused`: the call has not even begun. With the namespace behind the name it works.'
+uk = '`bad address` означає: ім’я не знайдено. Це зовсім інша поломка, ніж `Connection refused`: дзвінок навіть не почався. Із простором імен після імені все працює.'
+ru = '`bad address` означает: имя не найдено. Это совсем другая поломка, чем `Connection refused`: звонок даже не начался. С пространством имён после имени всё работает.'
+run = 'kubectl -n try-dns-far exec phone -- wget -qO- -T 5 http://shop.try-dns'
+prints = 'open'
+
+[[lesson.part]]
+en = '''
+Why does the short name work at home? Every pod has a file `/etc/resolv.conf`. Behind `search` stand the endings that are tried one after another, and the first is its own namespace. `nameserver` is the address of CoreDNS.
+
+The whole name is `shop.try-dns.svc.cluster.local`.'''
+uk = '''
+Чому вдома коротке ім’я працює? Кожен под має файл `/etc/resolv.conf`. Після `search` стоять закінчення, які пробують одне за одним, і перше з них - власний простір імен. `nameserver` - це адреса CoreDNS.
+
+Повне ім’я: `shop.try-dns.svc.cluster.local`.'''
+ru = '''
+Почему дома короткое имя работает? У каждого пода есть файл `/etc/resolv.conf`. После `search` стоят окончания, которые пробуют одно за другим, и первое из них - собственное пространство имён. `nameserver` - это адрес CoreDNS.
+
+Полное имя: `shop.try-dns.svc.cluster.local`.'''
+run = 'kubectl -n try-dns-far exec phone -- cat /etc/resolv.conf'
+prints = '''
+…
+search try-dns-far.svc.cluster.local svc.cluster.local cluster.local…
+…'''
+
+[[lesson.part]]
+en = 'If **no** name is found at all, the telephone book itself is ill. Look at its pods and at their log.'
+uk = 'Якщо не знаходиться **жодне** ім’я, хвора сама телефонна книга. Гляньте на її поди та на їхній журнал.'
+ru = 'Если не находится **ни одно** имя, больна сама телефонная книга. Посмотрите на её поды и на их журнал.'
+run = 'kubectl -n kube-system get pods -l k8s-app=kube-dns'
+prints = '''
+NAME …
+coredns-…   1/1   Running …'''
+
+[[lesson.try]]
+en = 'Ask for the address of the shop with its whole name, using `nslookup`.'
+uk = 'Запитайте адресу крамниці за повним іменем через `nslookup`.'
+ru = 'Спросите адрес магазина по полному имени через `nslookup`.'
+run = 'kubectl -n try-dns-far exec phone -- nslookup shop.try-dns.svc.cluster.local'
+prints = '''
+…
+Name: shop.try-dns.svc.cluster.local
+Address: 10.…
+…'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespaces `try-dns` `try-dns-far`.'
+uk = 'Приберіть за собою: видаліть простори імен `try-dns` `try-dns-far`.'
+ru = 'Уберите за собой: удалите пространства имён `try-dns` `try-dns-far`.'
+run = 'kubectl delete namespace try-dns try-dns-far --wait=false'
+prints = '''
+namespace "try-dns" deleted…
+namespace "try-dns-far" deleted…'''
+
+[[lesson]]
+id = "kube-storage"
+domain = "troubleshooting"
+for = ["cka-shelf-nobody-built", "cka-diary-that-forgets", "cka-letters-in-the-attic", "cka-lost-ledger"]
+en = 'The volume does not come'
+uk = 'Том не з’являється'
+ru = 'Том не появляется'
+docs = [
+    { label = "Persistent Volumes", url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/" },
+    { label = "Storage Classes", url = "https://kubernetes.io/docs/concepts/storage/storage-classes/" },
+]
+
+[[lesson.part]]
+en = '''
+Three words are enough:
+
+- **PersistentVolumeClaim** (PVC): the order. "I need 100 MiB."
+- **StorageClass**: the shop that delivers. It knows how a disk is made.
+- **PersistentVolume** (PV): the disk that was delivered.
+
+Order and disk are tied to each other: `Bound`. As long as this has not happened, the claim is `Pending`, and the pod that wants it waits too. Here the order goes to a shop that does not exist.'''
+uk = '''
+Вистачить трьох слів:
+
+- **PersistentVolumeClaim** (PVC), заявка: це замовлення. «Мені треба 100 MiB».
+- **StorageClass**: це магазин, який постачає. Він знає, як зробити диск.
+- **PersistentVolume** (PV), том: це диск, який привезли.
+
+Замовлення й диск пов’язують одне з одним: `Bound`. Поки цього не сталося, заявка в стані `Pending`, і под, який на неї чекає, теж. Тут замовлення пішло до магазину, якого немає.'''
+ru = '''
+Хватит трёх слов:
+
+- **PersistentVolumeClaim** (PVC), заявка: это заказ. «Мне нужно 100 MiB».
+- **StorageClass**: это магазин, который поставляет. Он знает, как сделать диск.
+- **PersistentVolume** (PV), том: это диск, который привезли.
+
+Заказ и диск связывают друг с другом: `Bound`. Пока этого не случилось, заявка в состоянии `Pending`, и под, который её ждёт, тоже. Здесь заказ ушёл в магазин, которого нет.'''
+file = 'books.yaml'
+code = '''
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: books
+  namespace: try-storage
+spec:
+  storageClassName: fast
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi'''
+run = '''
+kubectl create namespace try-storage
+kubectl apply -f books.yaml
+sleep 5
+kubectl -n try-storage get pvc
+kubectl -n try-storage describe pvc books'''
+prints = '''
+namespace/try-storage created
+persistentvolumeclaim/books created
+NAME …
+books Pending … fast …
+…
+Events:
+…
+…storageclass.storage.k8s.io "fast" not found…
+…'''
+
+[[lesson.part]]
+en = 'Which shops are there? The one marked `(default)` serves all claims that name no class. The column VOLUMEBINDINGMODE matters in a moment.'
+uk = 'Які магазини є? Той, що з позначкою `(default)`, обслуговує всі заявки, де клас не названо. Стовпець VOLUMEBINDINGMODE зараз знадобиться.'
+ru = 'Какие магазины есть? Тот, что с пометкой `(default)`, обслуживает все заявки, где класс не назван. Столбец VOLUMEBINDINGMODE сейчас понадобится.'
+run = 'kubectl get storageclass'
+prints = '''
+NAME …
+…
+local-path… rancher.io/local-path … WaitForFirstConsumer …
+…'''
+
+[[lesson.part]]
+en = '''
+The class of a claim cannot be changed later, so delete the claim and create it anew with `local-path`.
+
+And it is `Pending` **again**! This time that is no fault. `WaitForFirstConsumer` means: the disk is made only when a pod needs it, because only then is it known on which node.'''
+uk = '''
+Клас заявки потім змінити не можна, тож видаліть її та створіть заново з `local-path`.
+
+І вона **знову** `Pending`! Цього разу це не поломка. `WaitForFirstConsumer` означає: диск роблять лише тоді, коли він потрібен поду, бо тільки тоді відомо, на якому вузлі.'''
+ru = '''
+Класс заявки потом изменить нельзя, поэтому удалите её и создайте заново с `local-path`.
+
+И она **снова** `Pending`! На этот раз это не поломка. `WaitForFirstConsumer` означает: диск делают только тогда, когда он нужен поду, потому что только тогда известно, на каком узле.'''
+file = 'books.yaml'
+code = '''
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: books
+  namespace: try-storage
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi'''
+run = '''
+kubectl -n try-storage delete pvc books
+kubectl apply -f books.yaml
+sleep 3
+kubectl -n try-storage describe pvc books'''
+prints = '''
+persistentvolumeclaim "books" deleted…
+persistentvolumeclaim/books created
+…
+Events:
+…
+…waiting for first consumer to be created before binding…
+…'''
+
+[[lesson.part]]
+en = 'Now a pod that uses the claim. `volumes` names the claim, `volumeMounts` says where it appears in the container. A moment later the claim is `Bound`.'
+uk = 'Тепер под, який користується заявкою. `volumes` називає заявку, `volumeMounts` каже, де вона з’явиться в контейнері. За мить заявка в стані `Bound`.'
+ru = 'Теперь под, который пользуется заявкой. `volumes` называет заявку, `volumeMounts` говорит, где она появится в контейнере. Через миг заявка в состоянии `Bound`.'
+file = 'reader.yaml'
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reader
+  namespace: try-storage
+spec:
+  containers:
+  - name: reader
+    image: busybox:1.37
+    command: [sleep, infinity]
+    volumeMounts:
+    - name: shelf
+      mountPath: /books
+  volumes:
+  - name: shelf
+    persistentVolumeClaim:
+      claimName: books'''
+run = '''
+kubectl apply -f reader.yaml
+kubectl -n try-storage wait --for=condition=Ready pod/reader --timeout=90s
+kubectl -n try-storage get pvc'''
+prints = '''
+pod/reader created
+pod/reader condition met
+NAME …
+books Bound pvc-… local-path …'''
+
+[[lesson.try]]
+en = 'Write a file into the volume, delete the pod, create it again. Is the file still there?'
+uk = 'Запишіть у том файл, видаліть под і створіть його знову. Чи файл досі там?'
+ru = 'Запишите в том файл, удалите под и создайте его снова. Файл всё ещё там?'
+run = '''
+kubectl -n try-storage exec reader -- sh -c "echo Kobzar > /books/list.txt"
+kubectl -n try-storage delete pod reader --grace-period=1
+kubectl apply -f reader.yaml
+kubectl -n try-storage wait --for=condition=Ready pod/reader --timeout=90s
+kubectl -n try-storage exec reader -- cat /books/list.txt'''
+prints = '''
+pod "reader" deleted…
+pod/reader created
+pod/reader condition met
+Kobzar'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-storage` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-storage` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-storage` со всем, что в нём.'
+run = 'kubectl delete namespace try-storage --wait=false'
+prints = 'namespace "try-storage" deleted…'
+
+[[lesson]]
+id = "kube-rollout"
+domain = "troubleshooting"
+for = ["cka-friday-release"]
+en = 'The update is stuck'
+uk = 'Оновлення застрягло'
+ru = 'Обновление застряло'
+docs = [
+    { label = "Deployments", url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment" },
+    { label = "kubectl rollout", url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/" },
+]
+
+[[lesson.part]]
+en = '''
+A Deployment changes its pods one after another: first a new one, and only when it is **ready** does an old one go. If the new version does not come up, the update stops, and the old pods go on working. The customers notice nothing. You do.
+
+First a version that works.'''
+uk = '''
+Deployment міняє поди один за одним: спершу новий, і лише коли він **готовий**, іде старий. Якщо нова версія не запускається, оновлення зупиняється, а старі поди працюють далі. Клієнти нічого не помічають. А ви помітите.
+
+Спершу версія, яка працює.'''
+ru = '''
+Deployment меняет поды один за другим: сначала новый, и только когда он **готов**, уходит старый. Если новая версия не запускается, обновление останавливается, а старые поды работают дальше. Клиенты ничего не замечают. А вы заметите.
+
+Сначала версия, которая работает.'''
+run = '''
+kubectl create namespace try-rollout
+kubectl -n try-rollout create deployment shop --image=busybox:1.37 -- sleep infinity
+kubectl -n try-rollout rollout status deployment shop'''
+prints = '''
+namespace/try-rollout created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out'''
+
+[[lesson.part]]
+en = 'Now a new version whose image does not exist. `rollout status` waits for the end of the update and gives up after ten seconds.'
+uk = 'Тепер нова версія, образу якої не існує. `rollout status` чекає на кінець оновлення й за десять секунд здається.'
+ru = 'Теперь новая версия, образа которой не существует. `rollout status` ждёт конца обновления и через десять секунд сдаётся.'
+run = '''
+kubectl -n try-rollout set image deployment shop busybox=busybox:1.73
+kubectl -n try-rollout rollout status deployment shop --timeout=10s
+kubectl -n try-rollout get pods'''
+prints = '''
+deployment.apps/shop image updated
+…
+error: timed out waiting for the condition
+NAME …
+…
+shop-…   1/1   Running   0   …
+…'''
+
+[[lesson.part]]
+en = 'First help, then ask: go back to the version that worked. Kubernetes remembers the old versions, `rollout history` lists them, `rollout undo` takes the one before. A certain one you get with `--to-revision=1`.'
+uk = 'Спершу допомога, потім розпитування: поверніться до версії, яка працювала. Старі версії Kubernetes пам’ятає, `rollout history` їх показує, `rollout undo` бере попередню. Певну можна взяти через `--to-revision=1`.'
+ru = 'Сначала помощь, потом расспросы: вернитесь к версии, которая работала. Старые версии Kubernetes помнит, `rollout history` их показывает, `rollout undo` берёт предыдущую. Определённую можно взять через `--to-revision=1`.'
+run = '''
+kubectl -n try-rollout rollout history deployment shop
+kubectl -n try-rollout rollout undo deployment shop
+kubectl -n try-rollout rollout status deployment shop'''
+prints = '''
+deployment.apps/shop
+REVISION CHANGE-CAUSE
+1 <none>
+2 <none>
+deployment.apps/shop rolled back
+…
+deployment "shop" successfully rolled out'''
+
+[[lesson.try]]
+en = 'Which image is in use after the return?'
+uk = 'Який образ працює після повернення?'
+ru = 'Какой образ работает после возврата?'
+run = 'kubectl -n try-rollout get deployment shop -o wide'
+prints = '''
+NAME   …   IMAGES   SELECTOR
+shop 1/1 … busybox:1.37 app=shop'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-rollout` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-rollout` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-rollout` со всем, что в нём.'
+run = 'kubectl delete namespace try-rollout --wait=false'
+prints = 'namespace "try-rollout" deleted…'
+
+[[lesson]]
+id = "kube-rights"
+domain = "troubleshooting"
+for = ["cka-release-robot", "cka-auditor-on-a-visit", "cka-newcomer-at-the-gate"]
+en = 'Forbidden: the right is missing'
+uk = 'Forbidden: бракує прав'
+ru = 'Forbidden: не хватает прав'
+docs = [
+    { label = "Using RBAC Authorization", url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/" },
+    { label = "kubectl auth can-i", url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/" },
+]
+
+[[lesson.part]]
+en = '''
+The API server asks two questions of everybody: **who are you**, and **may you do that**? `Forbidden` is a no to the second one. At first nobody may do anything: rights are only ever added.
+
+- A **Role** is a list of permitted actions: which verbs on which objects.
+- A **RoleBinding** gives this list to somebody.
+
+Programs work under a **ServiceAccount**. With `--as` you try out what it may do, without being it.'''
+uk = '''
+Сервер API ставить кожному два запитання: **хто ти** і **чи тобі це можна**? `Forbidden` - це «ні» на друге. Спочатку нікому не можна нічого: права лише додаються.
+
+- **Role** - це список дозволених дій: які дієслова над якими об’єктами.
+- **RoleBinding** видає цей список комусь.
+
+Програми працюють під **ServiceAccount**. Через `--as` можна перевірити, що йому дозволено, не стаючи ним.'''
+ru = '''
+Сервер API задаёт каждому два вопроса: **кто ты** и **можно ли тебе это**? `Forbidden` - это «нет» на второй. Сначала никому нельзя ничего: права только добавляются.
+
+- **Role** - это список разрешённых действий: какие глаголы над какими объектами.
+- **RoleBinding** выдаёт этот список кому-то.
+
+Программы работают под **ServiceAccount**. Через `--as` можно проверить, что ему разрешено, не становясь им.'''
+run = '''
+kubectl create namespace try-rights
+kubectl -n try-rights create serviceaccount robot
+kubectl -n try-rights get pods --as=system:serviceaccount:try-rights:robot'''
+prints = '''
+namespace/try-rights created
+serviceaccount/robot created
+Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:try-rights:robot" cannot list resource "pods" in API group "" in the namespace "try-rights"'''
+
+[[lesson.part]]
+en = '''
+This message is a complete recipe. Read it slowly, it names everything a Role needs:
+
+- **who**: `system:serviceaccount:try-rights:robot`, that is the ServiceAccount `robot` from `try-rights`;
+- **verb**: `list`;
+- **object**: `pods`, API group `""`, which means the basic objects;
+- **where**: the namespace `try-rights`.
+
+We write exactly that down, plus `get` for a single pod.'''
+uk = '''
+Це повідомлення - готовий рецепт. Читайте повільно, воно називає все, що потрібно для Role:
+
+- **хто**: `system:serviceaccount:try-rights:robot`, тобто ServiceAccount `robot` з `try-rights`;
+- **дієслово**: `list`;
+- **об’єкт**: `pods`, група API `""`, тобто базові об’єкти;
+- **де**: простір імен `try-rights`.
+
+Саме це й записуємо, а ще `get` для окремого пода.'''
+ru = '''
+Это сообщение - готовый рецепт. Читайте медленно, оно называет всё, что нужно для Role:
+
+- **кто**: `system:serviceaccount:try-rights:robot`, то есть ServiceAccount `robot` из `try-rights`;
+- **глагол**: `list`;
+- **объект**: `pods`, группа API `""`, то есть базовые объекты;
+- **где**: пространство имён `try-rights`.
+
+Именно это и записываем, а ещё `get` для отдельного пода.'''
+run = '''
+kubectl -n try-rights create role pod-reader --verb=get,list --resource=pods
+kubectl -n try-rights create rolebinding robot-reads --role=pod-reader --serviceaccount=try-rights:robot
+kubectl -n try-rights auth can-i list pods --as=system:serviceaccount:try-rights:robot'''
+prints = '''
+role.rbac.authorization.k8s.io/pod-reader created
+rolebinding.rbac.authorization.k8s.io/robot-reads created
+yes'''
+
+[[lesson.part]]
+en = 'Check the other side too: what is **not** meant to be allowed must stay forbidden. And one trap: a Role holds in its own namespace only. For the whole cluster there are ClusterRole and ClusterRoleBinding.'
+uk = 'Перевірте й інший бік: те, чого дозволяти **не** збиралися, має лишитися забороненим. І одна пастка: Role діє лише у своєму просторі імен. Для всього кластера є ClusterRole і ClusterRoleBinding.'
+ru = 'Проверьте и другую сторону: то, что разрешать **не** собирались, должно остаться запрещённым. И одна ловушка: Role действует только в своём пространстве имён. Для всего кластера есть ClusterRole и ClusterRoleBinding.'
+run = '''
+kubectl -n try-rights auth can-i delete pods --as=system:serviceaccount:try-rights:robot
+kubectl -n default auth can-i list pods --as=system:serviceaccount:try-rights:robot'''
+prints = '''
+no
+no'''
+
+[[lesson.try]]
+en = 'Show everything `robot` may do in this namespace.'
+uk = 'Покажіть усе, що `robot` може робити в цьому просторі імен.'
+ru = 'Покажите всё, что `robot` может делать в этом пространстве имён.'
+run = 'kubectl -n try-rights auth can-i --list --as=system:serviceaccount:try-rights:robot'
+prints = '''
+Resources …
+…
+pods [] [] [get list]
+…'''
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-rights` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-rights` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-rights` со всем, что в нём.'
+run = 'kubectl delete namespace try-rights --wait=false'
+prints = 'namespace "try-rights" deleted…'
+
+[[lesson]]
+id = "kube-node"
+domain = "troubleshooting"
+for = ["cka-lift-under-repair", "cka-ground-before-the-house", "cka/troubleshooting/troubleshoot-cluster-components"]
+en = 'The node itself is ill'
+uk = 'Хворий сам вузол'
+ru = 'Болен сам узел'
+docs = [
+    { label = "Troubleshooting Clusters", url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/" },
+    { label = "Debugging Kubernetes nodes with crictl", url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/" },
+]
+
+[[lesson.part]]
+en = 'If many pods suffer at once, look one floor lower. `Ready` means that the node reports regularly. `NotReady` means silence: Kubernetes has not heard from it for a while.'
+uk = 'Якщо погано багатьом подам одразу, гляньте поверхом нижче. `Ready` означає, що вузол регулярно озивається. `NotReady` - це тиша: Kubernetes давно його не чув.'
+ru = 'Если плохо многим подам сразу, посмотрите этажом ниже. `Ready` означает, что узел регулярно отзывается. `NotReady` - это тишина: Kubernetes давно его не слышал.'
+run = 'kubectl get nodes'
+prints = '''
+NAME …
+… Ready … v1.…'''
+
+[[lesson.part]]
+en = '`describe node` shows the conditions. Three of them ask whether something runs short: memory, disk, number of processes. There `False` is good news. Only for `Ready` is `True` the right answer.'
+uk = '`describe node` показує умови. Три з них питають, чи чогось бракує: пам’яті, диска, номерів процесів. Там `False` - добра новина. Лише для `Ready` правильна відповідь `True`.'
+ru = '`describe node` показывает условия. Три из них спрашивают, не кончается ли что-то: память, диск, номера процессов. Там `False` - хорошая новость. Только для `Ready` правильный ответ `True`.'
+run = 'kubectl describe node | grep -A 8 "^Conditions"'
+prints = '''
+Conditions:
+…
+MemoryPressure   False …
+DiskPressure   False …
+PIDPressure   False …
+Ready   True …
+…'''
+
+[[lesson.part]]
+en = '''
+On every node works the **kubelet**: it starts the containers and reports to the API server. If the node is silent, it is nearly always the kubelet. Sign in to the node and ask in this order. In a cluster made with kubeadm, as at the exam:
+
+1. `systemctl status kubelet`: does it run? If not, `systemctl enable --now kubelet`.
+2. `journalctl -u kubelet -e`: why not? The last lines name the file or the setting.
+3. `crictl ps -a`: which containers are there? That works even when the API server is down.
+
+The control plane itself runs as pods from the folder `/etc/kubernetes/manifests`. A typing error in one of these files, and the API server does not come back.'''
+uk = '''
+На кожному вузлі працює **kubelet**: він запускає контейнери й звітує серверу API. Якщо вузол мовчить, майже завжди річ у kubelet. Зайдіть на вузол і питайте в такому порядку. У кластері, створеному через kubeadm, як на іспиті:
+
+1. `systemctl status kubelet`: чи він працює? Якщо ні, `systemctl enable --now kubelet`.
+2. `journalctl -u kubelet -e`: чому ні? Останні рядки називають файл або параметр.
+3. `crictl ps -a`: які контейнери є? Це працює, навіть коли сервер API лежить.
+
+Сама control plane працює як поди з теки `/etc/kubernetes/manifests`. Одна описка в такому файлі, і сервер API не повернеться.'''
+ru = '''
+На каждом узле работает **kubelet**: он запускает контейнеры и отчитывается серверу API. Если узел молчит, почти всегда дело в kubelet. Зайдите на узел и спрашивайте в таком порядке. В кластере, созданном через kubeadm, как на экзамене:
+
+1. `systemctl status kubelet`: работает ли он? Если нет, `systemctl enable --now kubelet`.
+2. `journalctl -u kubelet -e`: почему нет? Последние строки называют файл или параметр.
+3. `crictl ps -a`: какие контейнеры есть? Это работает, даже когда сервер API лежит.
+
+Сама control plane работает как поды из папки `/etc/kubernetes/manifests`. Одна опечатка в таком файле, и сервер API не вернётся.'''
+
+[[lesson.part]]
+en = 'Before repairs a node is closed: `cordon` lets no new pod in, those that are there stay. `drain` sends them away too. The word for a closed node is `SchedulingDisabled`. Whoever forgets `uncordon` afterwards finds `Pending` pods the next morning.'
+uk = 'Перед ремонтом вузол зачиняють: `cordon` не пускає нових подів, а ті, що є, лишаються. `drain` виводить і їх. Зачинений вузол позначено словом `SchedulingDisabled`. Хто потім забуде `uncordon`, уранці знайде поди в стані `Pending`.'
+ru = 'Перед ремонтом узел закрывают: `cordon` не пускает новые поды, а те, что есть, остаются. `drain` выводит и их. Закрытый узел помечен словом `SchedulingDisabled`. Кто потом забудет `uncordon`, утром найдёт поды в состоянии `Pending`.'
+run = '''
+node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+kubectl cordon $node
+kubectl get nodes
+kubectl uncordon $node'''
+prints = '''
+node/… cordoned
+NAME …
+… Ready,SchedulingDisabled …
+node/… uncordoned'''
+
+[[lesson.try]]
+en = 'Which pods run on the node in the namespace `kube-system`? They are the organs of the cluster.'
+uk = 'Які поди працюють на вузлі в просторі імен `kube-system`? Це органи кластера.'
+ru = 'Какие поды работают на узле в пространстве имён `kube-system`? Это органы кластера.'
+run = 'kubectl -n kube-system get pods'
+prints = '''
+NAME …
+…
+coredns-… Running …
+…'''

@@ -153,7 +153,9 @@ fn terminal_with(app: &mut App, script: &str) {
 #[test]
 #[ignore = "writes files; run by hand"]
 fn one_lesson() {
-    let id = std::env::var("LESSON").expect("LESSON says which");
+    let Ok(id) = std::env::var("LESSON") else {
+        return;
+    };
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     let mut app = App::with(Library::built_in().expect("tasks"));
     app.language = Language::Ukrainian;
@@ -537,6 +539,11 @@ fn pictures(code: &str, language: Language, dark: bool) {
         sizes(&mut app, &name("go-lesson"));
         app.progress.read.clear();
         drop(app.update(Message::Exam("cka".into())));
+        drop(app.update(Message::Go(Page::Book)));
+        page(&mut app, &name("fault-first"));
+        let at = app.lessons.iter().position(|l| l.id == "kube-memory");
+        drop(app.update(Message::Lesson(crate::book::Event::Open(at.unwrap()))));
+        page(&mut app, &name("fault"));
         drop(app.update(Message::Go(Page::Drill)));
         drop(app.update(Message::Drill(Event::Start)));
         drop(app.update(Message::Drill(Event::Type("k get po".into()))));

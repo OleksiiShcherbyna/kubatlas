@@ -260,10 +260,10 @@ impl App {
             return space().into();
         };
         let first = self.lessons_here().next().map(|(i, _)| i) == Some(open.which);
-        let about = if lesson.exam == "docker" {
-            w.lessons_docker
-        } else {
-            w.lessons_why
+        let about = match lesson.exam.as_str() {
+            "docker" => w.lessons_docker,
+            "go" => w.lessons_why,
+            _ => w.lessons_kube,
         };
         let why = first.then(|| text(about).size(BODY).color(c.soft));
         let title = column![loud(lesson.title(self.language), TITLE)]
@@ -523,7 +523,7 @@ mod tests {
         drop(app.update(Message::Lesson(Event::Read)));
         assert!(app.lesson.is_some());
         // In a course without lessons there is no way to them.
-        drop(app.update(Message::Exam("cka".into())));
+        drop(app.update(Message::Exam("ckne".into())));
         assert!(!found(&app, "Lessons"));
     }
 }
