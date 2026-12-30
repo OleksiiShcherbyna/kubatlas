@@ -366,7 +366,8 @@ ru = """
 run = '''
 docker network create quay
 docker run -d --name shy --network quay busybox:1.37 httpd -f -p 127.0.0.1:80
-docker exec shy netstat -tln
+sleep 1
+docker exec shy netstat -tln | grep ':80 '
 docker run --rm --network quay busybox:1.37 wget -O- http://shy
 docker rm -f shy
 docker network rm quay
@@ -374,8 +375,6 @@ docker network rm quay
 prints = '''
 4c8a1f0e92b7d6530b1c
 4c8a1f0e92b7d6530b1c
-Active Internet connections (only servers)
-Proto Recv-Q Send-Q Local Address …
 …127.0.0.1:80 …
 …
 wget: can't connect to remote host …: Connection refused
