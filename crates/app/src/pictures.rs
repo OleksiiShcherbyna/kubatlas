@@ -160,7 +160,12 @@ fn one_lesson() {
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     crate::smooth::keep_still(true);
     let mut app = App::with(Library::built_in().expect("tasks"));
-    app.language = Language::Ukrainian;
+    let english = std::env::var_os("ENGLISH").is_some();
+    app.language = if english {
+        Language::English
+    } else {
+        Language::Ukrainian
+    };
     app.dark = std::env::var_os("LIGHT").is_none();
     app.page = Page::Book;
     let at = app.lessons.iter().position(|l| l.id == id).expect(&id);
@@ -929,7 +934,9 @@ fn a_page_at_rest_draws_nothing() {
         let start = Instant::now();
         let mut cache = Cache::default();
         let mut waits = false;
-        for ms in (0..3000).step_by(50) {
+        // The picture in a lesson plays its rounds first.
+        let whole = if name == "tree" { 25_000 } else { 3000 };
+        for ms in (0..whole).step_by(50) {
             let size = Size::new(1400.0, 880.0);
             let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
             let at = start + Duration::from_millis(ms);

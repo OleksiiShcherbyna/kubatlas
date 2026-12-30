@@ -287,6 +287,10 @@ What a system says about itself, and how to ask it. 7 practical tasks with a rea
 
 11 lessons lead from the first commit to a release, and **the tree is alive**: under ten of them you type real commands, and at once the commits grow, the branches move, a rebase copies and what was thrown away turns pale. Each has a few small goals, any way to the same tree counts, and at the end you play freely. It needs no cluster and no internet. The lessons explain what a branch really is, how a conflict is answered, how to find what seems gone. Then the evenings on which something has gone wrong. 8 practical tasks: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the one commit out of forty that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release. And 15 questions about what git really stores and how a team works with it.
 
+<p align="center">
+  <img src="docs/pages/tree.png" width="940" alt="The living tree after a rebase: the copies stand on main, the old commits are pale">
+</p>
+
 ## Helm and Kustomize
 
 <p align="center">
