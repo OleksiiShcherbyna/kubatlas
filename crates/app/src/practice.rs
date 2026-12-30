@@ -345,7 +345,10 @@ impl App {
     fn mixed(&self) -> bool {
         let has = |kind| self.library.of(&self.exam).any(|t| t.kind() == kind);
         let own = self.current_exam().is_some_and(|e| e.own);
-        own && has(Kind::Task) && has(Kind::Question)
+        // On a tree everything is done by hand.
+        let mut all = self.library.of(&self.exam);
+        let trees = all.all(|t| self.trials.contains_key(&t.id));
+        own && !trees && has(Kind::Task) && has(Kind::Question)
     }
 
     /// Where all tasks are equally hard there is nothing to choose by.

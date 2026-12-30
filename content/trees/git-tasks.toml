@@ -1,0 +1,324 @@
+# Written by notes/trees/tasks.py. The tasks of the Git course as levels on the living tree.
+
+[[tree]]
+task = "git-what-is-a-branch"
+start = ["git commit", "git commit"]
+
+[[tree.step]]
+en = "The project is large. Put three signs onto the commit where you stand: `one`, `two` and `three`. Watch how many new commits that costs."
+uk = "Проєкт великий. Поставте на коміт, де ви стоїте, три таблички: `one`, `two` і `three`. Стежте, скількох нових комітів це коштує."
+ru = "Проект большой. Поставьте на коммит, где вы стоите, три таблички: `one`, `two` и `three`. Следите, скольких новых коммитов это стоит."
+way = ["git branch one", "git branch two", "git branch three"]
+
+[[tree.step]]
+en = "Not one commit. A branch is only a name. Take `one` and `three` away again, `two` stays."
+uk = "Жодного. Гілка це лише назва. Приберіть `one` і `three`, а `two` лишіть."
+ru = "Ни одного. Ветка это лишь имя. Уберите `one` и `three`, а `two` оставьте."
+way = ["git branch -d one", "git branch -d three"]
+
+[[tree]]
+task = "git-without-a-head"
+start = ["git commit", "git tag v1.2", "git commit", "git switch --detach v1.2", "git commit -m 'Small repair'", "git switch main"]
+
+[[tree.step]]
+en = "Somebody stood on the tag `v1.2` without a branch, repaired something there and left. The repair is pale now: no name leads to it. Put a branch `repair` onto it before it is forgotten."
+uk = "Хтось стояв на тегу `v1.2` без гілки, щось там полагодив і пішов. Тепер ця правка бліда: до неї не веде жодна назва. Поставте на неї гілку `repair`, доки про неї не забули."
+ru = "Кто-то стоял на теге `v1.2` без ветки, что-то там починил и ушёл. Теперь эта починка бледная: к ней не ведёт ни одно имя. Поставьте на неё ветку `repair`, пока о ней не забыли."
+way = ["git branch repair C4"]
+
+[[tree.step]]
+en = "Bring the repair into `main`."
+uk = "Злийте цю правку в `main`."
+ru = "Слейте эту починку в `main`."
+way = ["git merge repair"]
+
+[[tree]]
+task = "git-a-picture-of-two-gigabytes"
+start = ["files", "echo 'price: 10' > shop.conf", "git add .", "git commit -m 'The shop opens'", "echo '2 GB' > film.mp4", "echo 'price: 20' > shop.conf", "git add .", "git commit -m 'New price'", "rm film.mp4", "git add .", "git commit -m 'Film deleted'"]
+
+[[tree.step]]
+en = "The film is deleted, but `C2` still holds it, so every clone fetches it. Go back to `C1` in such a way that your files stay in the index."
+uk = "Фільм видалено, але він досі лежить у `C2`, тож його забирає кожен клон. Поверніться на `C1` так, щоб ваші файли лишилися в індексі."
+ru = "Фильм удалён, но он всё ещё лежит в `C2`, поэтому его забирает каждый клон. Вернитесь на `C1` так, чтобы ваши файлы остались в индексе."
+way = ["git reset --soft C1"]
+
+[[tree.step]]
+en = "Make one new commit. The new price is in it, the film never was."
+uk = "Зробіть один новий коміт. Нова ціна в ньому є, а фільму ніколи й не було."
+ru = "Сделайте один новый коммит. Новая цена в нём есть, а фильма никогда и не было."
+way = ["git commit -m 'New price'"]
+
+[[tree]]
+task = "git-half-of-a-file"
+title = { en = "Two things at once", uk = "Дві справи водночас", ru = "Два дела сразу" }
+start = ["files", "echo 'tax: 19' > till.sh", "echo 'empty' > idea.sh", "git add .", "git commit -m 'The till'", "echo 'tax: 20' > till.sh", "echo 'wild try' > idea.sh"]
+
+[[tree.step]]
+en = "You repaired `till.sh`, and beside it you tried something in `idea.sh`. Only the repair belongs into the next commit. Lay only that into the index and close it."
+uk = "Ви полагодили `till.sh`, а поруч щось спробували в `idea.sh`. До наступного коміту належить лише правка. Покладіть в індекс тільки її й завершіть коміт."
+ru = "Вы починили `till.sh`, а рядом что-то попробовали в `idea.sh`. В следующий коммит должна попасть только починка. Положите в индекс только её и закройте коммит."
+way = ["git add till.sh", "git commit -m 'The right tax'"]
+
+[[tree.step]]
+en = "The try was no good. Bring `idea.sh` in the folder back to what it was."
+uk = "Спроба невдала. Поверніть `idea.sh` у теці до того, що було."
+ru = "Попытка неудачная. Верните `idea.sh` в папке к тому, что было."
+way = ["git restore idea.sh"]
+
+[[tree]]
+task = "git-ignored-and-yet-there"
+start = ["files", "echo 'visit 1' > app.log", "echo 'open' > shop.conf", "git add .", "git commit -m 'Everything'", "echo '*.log' > .gitignore", "git add .gitignore", "git commit -m 'Ignore logs'", "echo 'visit 2' > app.log"]
+
+[[tree.step]]
+en = "`.gitignore` names the logs, and yet Git keeps reporting `app.log`: it has known the file for longer. Take it out of the index. In the folder it stays, the shop is writing to it."
+uk = "`.gitignore` називає журнали, а Git усе одно показує `app.log`: він знає цей файл давніше. Приберіть його з індексу. У теці він лишається, крамниця в нього пише."
+ru = "`.gitignore` называет журналы, а Git всё равно показывает `app.log`: он знает этот файл дольше. Уберите его из индекса. В папке он остаётся, магазин в него пишет."
+way = ["git rm --cached app.log"]
+
+[[tree.step]]
+en = "Close it with a commit. From now on Git is silent about this file."
+uk = "Завершіть це комітом. Відтепер Git про цей файл мовчить."
+ru = "Закройте это коммитом. Теперь Git об этом файле молчит."
+way = ["git commit -m 'Forget the log'"]
+
+[[tree]]
+task = "git-revert-or-reset"
+start = ["git commit", "git clone", "git commit -m 'Breaks the shop'", "git push"]
+
+[[tree.step]]
+en = "`C3` is on the server, everybody has it, and it breaks the shop. Undo it so that nobody's history breaks, and give it to the others."
+uk = "`C3` уже на сервері, його всі забрали, і він ламає крамницю. Скасуйте його так, щоб ні в кого не зламалася історія, і віддайте іншим."
+ru = "`C3` уже на сервере, его все забрали, и он ломает магазин. Отмените его так, чтобы ни у кого не сломалась история, и отдайте другим."
+way = ["git revert HEAD", "git push"]
+
+[[tree]]
+task = "git-amend-after-the-push"
+start = ["git clone", "git switch -c fix", "git commit", "git push", "git commit --amend -m 'Better title'"]
+
+[[tree.step]]
+en = "You only improved the title, and yet `fix` and `origin/fix` have parted: `--amend` made a new commit. Nobody else works on `fix`. Replace it on the server, but carefully."
+uk = "Ви лише покращили заголовок, а `fix` і `origin/fix` розійшлися: `--amend` створив новий коміт. На `fix` більше ніхто не працює. Замініть гілку на сервері, але обережно."
+ru = "Вы лишь улучшили заголовок, а `fix` и `origin/fix` разошлись: `--amend` создал новый коммит. На `fix` больше никто не работает. Замените ветку на сервере, но осторожно."
+way = ["git push --force-with-lease"]
+
+[[tree]]
+task = "git-force-with-a-look"
+start = ["git clone", "git switch -c cart", "git commit", "git push", "git switch main", "git commit", "git push", "git switch cart"]
+
+[[tree.step]]
+en = "Set `cart` behind the new `main`, and replace it on the server. Not with bare force: Git is to look whether somebody was quicker."
+uk = "Поставте `cart` після нового `main` і замініть її на сервері. Не голою силою: хай Git перевірить, чи ніхто не випередив."
+ru = "Поставьте `cart` после нового `main` и замените её на сервере. Не голой силой: пусть Git проверит, не опередил ли кто."
+way = ["git rebase main", "git push --force-with-lease"]
+
+[[tree.step]]
+en = "This time somebody **was** quicker: their commit lies on `cart` on the server. Make a commit of your own, set it behind theirs and send it. Without force."
+uk = "Цього разу хтось **таки** випередив: його коміт лежить на `cart` на сервері. Зробіть свій коміт, поставте його після чужого й надішліть. Без сили."
+ru = "На этот раз кто-то **и правда** опередил: его коммит лежит на `cart` на сервере. Сделайте свой коммит, поставьте его после чужого и отправьте. Без силы."
+meanwhile = ["others cart 1"]
+way = ["git commit", "git pull --rebase", "git push"]
+
+[[tree]]
+task = "git-the-branch-of-the-branch"
+start = ["git switch -c login", "git commit", "git commit", "git switch -c profile", "git commit", "git commit", "git switch main", "git commit -m 'Login, all in one'", "git switch profile"]
+
+[[tree.step]]
+en = "`profile` was begun on top of `login`. Now `login` lies in `main` as one commit, `C6`. Set `profile` onto `main`, but only with its own two, `C4` and `C5`. A plain rebase would drag the old ones of `login` along."
+uk = "`profile` почали поверх `login`. Тепер `login` лежить у `main` одним комітом, `C6`. Поставте `profile` на `main`, але лише з її власними двома, `C4` і `C5`. Звичайний rebase потягнув би й старі коміти `login`."
+ru = "`profile` начали поверх `login`. Теперь `login` лежит в `main` одним коммитом, `C6`. Поставьте `profile` на `main`, но только с её собственными двумя, `C4` и `C5`. Обычный rebase потащил бы и старые коммиты `login`."
+way = ["git rebase --onto main login"]
+
+[[tree]]
+task = "git-wip-wip-oops"
+start = ["git commit", "git switch -c receipts", "git commit -m 'wip'", "git commit -m 'wip 2'", "git commit -m 'oops'", "git commit -m 'now really'", "git commit -m 'forgot the readme'"]
+
+[[tree.step]]
+en = "Somebody is to look at `receipts`, and its commits are called \"wip\" and \"oops\". Make one commit out of the five. `main` stays where it is."
+uk = "Хтось має переглянути `receipts`, а коміти там звуться \"wip\" і \"oops\". Зробіть із п’яти один. `main` лишається на місці."
+ru = "Кто-то должен посмотреть `receipts`, а коммиты там называются \"wip\" и \"oops\". Сделайте из пяти один. `main` остаётся на месте."
+way = ["git reset --soft main", "git commit -m 'Print receipts'"]
+
+[[tree]]
+task = "git-deleted-and-still-there"
+start = ["files", "echo 'color: red' > app.sh", "git add .", "git commit -m 'App'", "git clone", "echo 'KEY=7f3a' > config.env", "git add .", "git commit -m 'Settings'", "echo 'color: blue' > app.sh", "git add .", "git commit -m 'New colour'", "rm config.env", "git add .", "git commit -m 'Key deleted'"]
+
+[[tree.step]]
+en = "Three commits wait to be sent. In the first lies a key, the third deletes it. Whoever clones finds it all the same. Make one commit out of the three in which the key never was. The new colour stays."
+uk = "Три коміти чекають на відправлення. У першому лежить ключ, третій його видаляє. Хто склонує, усе одно його знайде. Зробіть із трьох один коміт, у якому ключа ніколи не було. Новий колір лишається."
+ru = "Три коммита ждут отправки. В первом лежит ключ, третий его удаляет. Кто склонирует, всё равно его найдёт. Сделайте из трёх один коммит, в котором ключа никогда не было. Новый цвет остаётся."
+way = ["git reset --soft origin/main", "git commit -m 'New colour'"]
+
+[[tree.step]]
+en = "Now it may go out."
+uk = "Тепер можна надсилати."
+ru = "Теперь можно отправлять."
+way = ["git push"]
+
+[[tree]]
+task = "git-gone-is-not-gone"
+start = ["git commit -m 'Menu for May'", "git commit -m 'Photos of the terrace'", "git reset --hard HEAD~2", "git commit -m 'New phone number'"]
+
+[[tree.step]]
+en = "Somebody wanted to tidy up and typed `git reset --hard HEAD~2`. Two commits turned pale, and then the phone number came on top. Bring both back onto `main`, first the menu, then the photos."
+uk = "Хтось хотів навести лад і набрав `git reset --hard HEAD~2`. Два коміти зблідли, а потім згори ліг новий телефон. Поверніть на `main` обидва: спершу меню, тоді фото."
+ru = "Кто-то хотел навести порядок и набрал `git reset --hard HEAD~2`. Два коммита побледнели, а потом сверху лёг новый телефон. Верните на `main` оба: сначала меню, потом фотографии."
+way = ["git cherry-pick C2", "git cherry-pick C3"]
+
+[[tree]]
+task = "git-thrown-away-before-the-commit"
+start = ["files", "echo 'open' > shop.conf", "git add .", "git commit -m 'Shop'", "echo '42 visitors' > report.txt", "git add report.txt", "echo 'oops' > report.txt"]
+
+[[tree.step]]
+en = "`report.txt` was never in a commit, but you had laid it into the index. Then a script wrote \"oops\" over it. What lies in the index is still good: get it back into the folder."
+uk = "`report.txt` не був у жодному коміті, але ви поклали його в індекс. Потім скрипт записав поверх \"oops\". Те, що в індексі, ще ціле: поверніть його в теку."
+ru = "`report.txt` не был ни в одном коммите, но вы положили его в индекс. Потом скрипт записал поверх \"oops\". То, что в индексе, ещё цело: верните его в папку."
+way = ["git restore report.txt"]
+
+[[tree.step]]
+en = "And now make it safe, with a commit."
+uk = "А тепер збережіть його надійно, комітом."
+ru = "А теперь сохраните его надёжно, коммитом."
+way = ["git commit -m 'The report'"]
+
+[[tree]]
+task = "git-quickly-something-else"
+start = ["git switch -c rebuild", "git commit"]
+
+[[tree.step]]
+en = "You are in the middle of a rebuild on `rebuild`, and something urgent comes in. Your work is safe in a commit. Repair it on `main` with one commit, then go back to `rebuild`."
+uk = "Ви посеред перебудови на `rebuild`, а тут термінове. Ваша робота в безпеці, у коміті. Полагодьте на `main` одним комітом і поверніться на `rebuild`."
+ru = "Вы посреди переделки на `rebuild`, а тут срочное. Ваша работа в безопасности, в коммите. Почините на `main` одним коммитом и вернитесь на `rebuild`."
+way = ["git switch main", "git commit -m 'Urgent repair'", "git switch rebuild"]
+
+[[tree.step]]
+en = "The repair is missing on `rebuild`. Set your work behind it, in a straight line."
+uk = "На `rebuild` цієї правки бракує. Поставте свою роботу після неї, рівною лінією."
+ru = "На `rebuild` этой починки не хватает. Поставьте свою работу после неё, ровной линией."
+way = ["git rebase main"]
+
+[[tree]]
+task = "git-which-of-forty"
+title = { en = "Which of them all?", uk = "Котрий із них?", ru = "Который из них?" }
+start = ["git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "git tag v1 C1", "broken C5"]
+
+[[tree.step]]
+en = "The till charges too much tax. In `v1` it was right, since then eleven commits have come, called \"Small things\". Find the first bad one. Halving is quicker than looking one by one."
+uk = "Каса нараховує завеликий податок. У `v1` усе було правильно, відтоді прийшло одинадцять комітів із назвами на кшталт \"Дрібниці\". Знайдіть перший поганий. Ділити навпіл швидше, ніж дивитися по одному."
+ru = "Касса начисляет слишком большой налог. В `v1` всё было верно, с тех пор пришло одиннадцать коммитов с названиями вроде \"Мелочи\". Найдите первый плохой. Делить пополам быстрее, чем смотреть по одному."
+way = ["git bisect start HEAD C1", "./test.sh", "git bisect bad", "./test.sh", "git bisect good", "./test.sh", "git bisect bad", "./test.sh", "git bisect bad"]
+
+[[tree.step]]
+en = "End the search, so that you stand on `main` again."
+uk = "Завершіть пошук, щоб знову стати на `main`."
+ru = "Закончите поиск, чтобы снова стоять на `main`."
+way = ["git bisect reset"]
+
+[[tree]]
+task = "git-only-this-line"
+start = ["git commit", "git commit", "git commit", "git commit", "git commit", "git commit", "broken C3"]
+
+[[tree.step]]
+en = "Once there was a check of the age in the program, now it is gone. `./test.sh` says whether it is there. At `C1` it was, today it is not. Which commit took it away?"
+uk = "Колись у програмі була перевірка віку, а тепер її немає. `./test.sh` каже, чи вона є. На `C1` була, сьогодні немає. Котрий коміт її прибрав?"
+ru = "Когда-то в программе была проверка возраста, а теперь её нет. `./test.sh` говорит, есть ли она. На `C1` была, сегодня нет. Какой коммит её убрал?"
+way = ["git bisect start HEAD C1", "./test.sh", "git bisect bad", "./test.sh", "git bisect bad", "./test.sh", "git bisect good"]
+
+[[tree.step]]
+en = "Found. End the search and take the culprit back, so that the check is there again."
+uk = "Знайдено. Завершіть пошук і скасуйте винний коміт, щоб перевірка повернулася."
+ru = "Найдено. Закончите поиск и отмените виновный коммит, чтобы проверка вернулась."
+way = ["git bisect reset", "git revert C3"]
+
+[[tree]]
+task = "git-both-are-right"
+start = ["files", "echo 'open 9, soup 4' > board.txt", "git add .", "git commit -m 'Board'", "git switch -c prices", "echo 'open 9, soup 5' > board.txt", "git commit -am 'New prices'", "git switch main", "echo 'open 8, soup 4' > board.txt", "git commit -am 'We open earlier'", "git merge prices"]
+
+[[tree.step]]
+en = "A merge has stopped half way. On `main` somebody wrote that we open at 8, on `prices` that the soup costs 5. Both are right. Write the file so that **both** hold, and close the merge."
+uk = "Злиття зупинилося на півдорозі. На `main` хтось написав, що відчиняємося о 8, на `prices`, що суп коштує 5. Обоє мають рацію. Запишіть файл так, щоб лишилося **обидва**, і завершіть злиття."
+ru = "Слияние остановилось на полпути. На `main` кто-то написал, что открываемся в 8, на `prices`, что суп стоит 5. Правы оба. Запишите файл так, чтобы остались **обе** правки, и завершите слияние."
+way = ["echo 'open 8, soup 5' > board.txt", "git add board.txt", "git commit"]
+
+[[tree]]
+task = "git-half-merged-in-a-hurry"
+start = ["files", "echo '10' > price", "echo '9' > hours", "git add .", "git commit -m 'Shop'", "git switch -c hours", "echo '8' > hours", "git commit -am 'Earlier'", "git switch main", "git switch -c sale", "echo '5' > price", "git commit -am 'Sale'", "git switch main", "echo '12' > price", "git commit -am 'New price'", "git merge sale"]
+
+[[tree.step]]
+en = "You began to merge `sale`, there is a conflict, and only now you see: it was the wrong branch. Get back to before the merge."
+uk = "Ви почали зливати `sale`, маєте конфлікт і аж тепер бачите: гілка не та. Поверніться до стану перед злиттям."
+ru = "Вы начали сливать `sale`, получили конфликт и только теперь видите: ветка не та. Вернитесь к состоянию до слияния."
+way = ["git merge --abort"]
+
+[[tree.step]]
+en = "The right one is `hours`. Merge it. Will Git ask this time?"
+uk = "Потрібна була `hours`. Злийте її. Чи запитає Git цього разу?"
+ru = "Нужна была `hours`. Слейте её. Спросит ли Git на этот раз?"
+way = ["git merge hours"]
+
+[[tree]]
+task = "git-ready-for-others"
+start = ["git switch -c feature", "git commit -m 'Rename the folder'", "git commit -m 'Two repairs'", "git commit -m 'New feature'", "git switch main"]
+
+[[tree.step]]
+en = "Nobody wants to look at four thousand lines at once. Cut it: put a sign `part-1` onto `C2`, the renamed folder, and bring only that into `main`."
+uk = "Ніхто не хоче дивитися чотири тисячі рядків одразу. Розріжте: поставте табличку `part-1` на `C2`, перейменовану теку, і злийте в `main` лише її."
+ru = "Никто не хочет смотреть четыре тысячи строк сразу. Разрежьте: поставьте табличку `part-1` на `C2`, переименованную папку, и слейте в `main` только её."
+way = ["git branch part-1 C2", "git merge part-1"]
+
+[[tree.step]]
+en = "That went quickly. The same with the next piece: `part-2` onto `C3`."
+uk = "Це пішло швидко. Так само наступний шматок: `part-2` на `C3`."
+ru = "Это прошло быстро. Так же со следующим куском: `part-2` на `C3`."
+way = ["git branch part-2 C3", "git merge part-2"]
+
+[[tree]]
+task = "git-fetch-or-pull"
+start = ["git clone", "others main 2"]
+
+[[tree.step]]
+en = "Something has come to the server. First only look: bring it here without touching your `main`."
+uk = "На сервер щось прийшло. Спершу лише подивіться: принесіть це сюди, не чіпаючи свого `main`."
+ru = "На сервер что-то пришло. Сначала только посмотрите: принесите это сюда, не трогая свой `main`."
+way = ["git fetch"]
+
+[[tree.step]]
+en = "It looks good. Take it into `main`."
+uk = "Вигляд добрий. Візьміть це в `main`."
+ru = "Выглядит хорошо. Возьмите это в `main`."
+way = ["git merge origin/main"]
+
+[[tree]]
+task = "git-the-door-is-shut"
+start = ["git commit", "git clone", "others main 1", "git commit -m 'Opening hours'"]
+
+[[tree.step]]
+en = "Your commit is to go to the server, but the door is shut: try `git push`. Somebody was quicker. Get your commit there without losing theirs, and in one straight line."
+uk = "Ваш коміт має потрапити на сервер, але двері зачинено: спробуйте `git push`. Хтось випередив. Доставте свій коміт, не втративши чужого, рівною лінією."
+ru = "Ваш коммит должен попасть на сервер, но дверь закрыта: попробуйте `git push`. Кто-то опередил. Доставьте свой коммит, не потеряв чужой, ровной линией."
+way = ["git pull --rebase", "git push"]
+
+[[tree]]
+task = "git-only-this-one-repair"
+start = ["git tag v1.0.0", "git branch release", "git commit -m 'New board, half done'", "git commit -m 'Subtract the discount'"]
+
+[[tree.step]]
+en = "On `release` runs the version that customers have, and it forgets the discount. On `main` that is repaired in `C3`, but the half-finished board lies there too. Bring only the repair to `release`."
+uk = "На `release` працює версія, яку мають клієнти, і вона забуває про знижку. На `main` це полагоджено в `C3`, але там лежить і недороблене табло. Перенесіть на `release` тільки правку."
+ru = "На `release` работает версия, которая есть у клиентов, и она забывает про скидку. На `main` это починено в `C3`, но там же лежит недоделанное табло. Перенесите на `release` только починку."
+way = ["git switch release", "git cherry-pick C3"]
+
+[[tree.step]]
+en = "Mark what goes to the customers as `v1.0.1`."
+uk = "Позначте те, що піде клієнтам, як `v1.0.1`."
+ru = "Отметьте то, что пойдёт клиентам, как `v1.0.1`."
+way = ["git tag v1.0.1"]
+
+[[tree]]
+task = "git-the-tag-that-moved"
+start = ["git commit -m 'Release'", "git tag v2.0.0", "git clone", "git commit -m 'Repair'"]
+
+[[tree.step]]
+en = "`v2.0.0` is out, and only now you found the error. The repair is `C3`. Do not move the tag: whoever has it keeps the old one and never notices. Give the repair a number of its own, `v2.0.1`, and send `main`."
+uk = "`v2.0.0` уже випущено, і аж тепер ви знайшли помилку. Правка лежить у `C3`. Не пересувайте тег: хто його має, лишиться зі старим і нічого не помітить. Дайте правці власний номер, `v2.0.1`, і надішліть `main`."
+ru = "`v2.0.0` уже выпущен, и только теперь вы нашли ошибку. Починка лежит в `C3`. Не передвигайте тег: у кого он есть, останется со старым и ничего не заметит. Дайте починке собственный номер, `v2.0.1`, и отправьте `main`."
+way = ["git tag v2.0.1", "git push"]

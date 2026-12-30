@@ -55,6 +55,16 @@ pub struct Search {
     pub found: Option<usize>,
 }
 
+/// A merge that waits for an answer: both sides have changed the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clash {
+    /// The commit that is merged, and the word it was called by.
+    pub with: usize,
+    pub word: String,
+    /// The files that are still open: what stood in ours and in theirs.
+    pub files: BTreeMap<String, (String, String)>,
+}
+
 /// A repository, and the server beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repo {
@@ -73,6 +83,7 @@ pub struct Repo {
     pub server: Option<BTreeMap<String, usize>>,
     pub files: Option<Files>,
     pub search: Option<Search>,
+    pub clash: Option<Clash>,
     /// The commit that broke the program, for a search.
     pub broken: Option<usize>,
     /// The branch before this one, for `git switch -`.
@@ -99,6 +110,7 @@ impl Default for Repo {
             server: None,
             files: None,
             search: None,
+            clash: None,
             broken: None,
             before: None,
         }
@@ -212,12 +224,14 @@ impl Repo {
         };
         let server = |of: &Self| of.server.as_ref().map(|s| names(s, of));
         let found = |of: &Self| of.search.as_ref().map(|s| s.found);
+        let open = |of: &Self| of.clash.as_ref().map(|c| c.files.clone());
         names(&self.branches, self) == names(&other.branches, other)
             && names(&self.remotes, self) == names(&other.remotes, other)
             && names(&self.tags, self) == names(&other.tags, other)
             && head(self) == head(other)
             && server(self) == server(other)
             && found(self) == found(other)
+            && open(self) == open(other)
             && self.files == other.files
     }
 

@@ -159,6 +159,22 @@ impl App {
             }
             Event::Board(event) => {
                 let language = self.language;
+                let shown = matches!(event, board::Event::Show);
+                if matches!(self.page, Page::Task | Page::Exam) {
+                    let Some(work) = self.open_work_mut() else {
+                        return Task::none();
+                    };
+                    work.solution_shown |= shown;
+                    let Some(board) = &mut work.trial else {
+                        return Task::none();
+                    };
+                    let done = board.update(event, language);
+                    if board.won && work.answered.is_none() {
+                        work.answered = Some(true);
+                        self.won();
+                    }
+                    return done;
+                }
                 let board = self.lesson.as_mut().and_then(|o| o.board.as_mut());
                 return board.map_or_else(Task::none, |b| b.update(event, language));
             }
@@ -201,6 +217,19 @@ impl App {
         to_the_top()
     }
 
+    /// The task on the tree is solved. In an exam it is only counted at the end.
+    fn won(&mut self) {
+        let Some(work) = self.work.as_mut().filter(|_| self.page == Page::Task) else {
+            return;
+        };
+        let now = crate::app::seconds();
+        work.took = work.began.map(|began| now.saturating_sub(began));
+        let id = work.task.id.clone();
+        let how = Self::how(work);
+        self.take_down(&[(id, 100, how)], now);
+        self.save();
+    }
+
     /// The lesson after this one: of the task that is open, or of the course.
     fn lesson_after(&self, here: usize) -> Option<usize> {
         let work = self.work.as_ref().filter(|_| self.page == Page::Task);
@@ -213,6 +242,25 @@ impl App {
     }
 
     pub fn book_page(&self, size: Size) -> View<'_> {
+        if let Some(open) = &self.lesson
+            && let Some(board) = &open.board
+        {
+            return self.workshop(board::Stand::Lesson(open), board, size);
+        }
+        let c = self.colors();
+        let side = container(self.lesson_list())
+            .width(if size.width < 1100.0 { 250 } else { 290 })
+            .height(Fill)
+            .padding(padding::top(WIDE).left(ROOM).right(TIGHT));
+        let page = self.lesson.as_ref().map(|open| self.lesson_page(open));
+        let edge = container(space()).width(1).height(Fill);
+        row![side, edge.style(theme::plain(c.line))]
+            .push(page)
+            .into()
+    }
+
+    /// All lessons of the course by their chapters.
+    pub fn lesson_list(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let all = self.lessons_here().count();
         let read = self.lessons_here().filter(|(_, l)| self.was_read(l));
@@ -273,19 +321,10 @@ impl App {
             }
             list = list.push(names);
         }
-        let side = column![head, scrolling(c, list)].spacing(ROOM);
-        let side = container(side)
-            .width(if size.width < 1100.0 { 250 } else { 290 })
-            .height(Fill)
-            .padding(padding::top(WIDE).left(ROOM).right(TIGHT));
-        let page = self.lesson.as_ref().map(|open| self.lesson_page(open));
-        let edge = container(space()).width(1).height(Fill);
-        row![side, edge.style(theme::plain(c.line))]
-            .push(page)
-            .into()
+        column![head, scrolling(c, list)].spacing(ROOM).into()
     }
 
-    fn lesson_page<'a>(&'a self, open: &'a Open) -> View<'a> {
+    pub fn lesson_page<'a>(&'a self, open: &'a Open) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let Some(lesson) = self.lessons.get(open.which) else {
             return space().into();
@@ -306,7 +345,6 @@ impl App {
         let name = if more { w.lesson_got } else { w.lesson_last };
         let done = Some(Message::Lesson(Event::Read));
         let mut content = column![title]
-            .push(open.board.as_ref().map(|b| self.board(b)))
             .push(self.lesson_parts(open, false))
             .push(self.papers(lesson))
             .push(press_with(c, Look::Primary, Icon::Check, name, done))
@@ -314,7 +352,7 @@ impl App {
         // What was just read is best tried at once.
         let mut own = column![];
         let tasks = self.library.tasks.iter();
-        for task in tasks.filter(|t| t.kind() == Kind::Task && lesson.prepares(t)) {
+        for task in tasks.filter(|t| self.by_hand(t) && lesson.prepares(t)) {
             let line = row![
                 icon(Icon::Terminal, c.hue.bar, 18.0),
                 text(self.title(task)).size(BODY).width(Fill),
@@ -355,9 +393,13 @@ impl App {
         list.into()
     }
 
+    fn by_hand(&self, task: &Exercise) -> bool {
+        task.kind() == Kind::Task || self.trials.contains_key(&task.id)
+    }
+
     fn has_practice(&self, lesson: &Lesson) -> bool {
         let mut tasks = self.library.tasks.iter();
-        tasks.any(|t| t.kind() == Kind::Task && lesson.prepares(t))
+        tasks.any(|t| self.by_hand(t) && lesson.prepares(t))
     }
 
     /// The lessons of a task, beside its terminal.

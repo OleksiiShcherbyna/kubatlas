@@ -38,10 +38,41 @@ pub struct Lesson {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tree {
+    /// The task it stands for, where it belongs to no lesson.
+    #[serde(default)]
+    pub task: String,
+    /// Another name than the task has.
+    pub title: Option<Title>,
     /// What was done before the lesson begins.
     pub start: Vec<String>,
     #[serde(rename = "step")]
     pub steps: Vec<Step>,
+}
+
+/// A name in three languages.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Title {
+    en: String,
+    uk: String,
+    ru: String,
+}
+
+impl Title {
+    #[must_use]
+    pub fn words(&self, language: Language) -> &str {
+        said(language, [&self.en, &self.uk, &self.ru])
+    }
+}
+
+impl Tree {
+    /// The tasks that are done on a tree instead of in a terminal.
+    #[must_use]
+    pub fn of_tasks() -> Vec<Self> {
+        // Read by a test on every build.
+        crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/trees")))
+            .unwrap_or_default()
+    }
 }
 
 /// One thing to do in a tree.

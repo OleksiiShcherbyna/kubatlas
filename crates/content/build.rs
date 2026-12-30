@@ -50,6 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     collect(&content.join("lessons"), &mut files)?;
     files.sort();
+    let tasks = read(&content.join("trees/git-tasks.toml"))?;
+    put("trees", serde_json::to_vec(&tasks["tree"])?)?;
     let mut trees = read(&content.join("trees/git.toml"))?;
     let trees = trees["tree"].as_array_mut().ok_or("no trees")?;
     let mut lessons = Vec::new();

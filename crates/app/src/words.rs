@@ -17,16 +17,20 @@ macro_rules! words {
 
 words! {
     practice: "Tasks", "Завдання", "Задания";
-    tree_title: "The living tree", "Живе дерево", "Живое дерево";
+    tree_level: "Level", "Рівень", "Уровень";
+    tree_levels: "All levels", "Усі рівні", "Все уровни";
+    tree_level_next: "Next level", "Наступний рівень", "Следующий уровень";
+    tree_words: "Explanation and examples", "Пояснення та приклади", "Объяснение и примеры";
+    tree_why: "Why it is so", "Чому саме так", "Почему именно так";
+    tree_goal_name: "Goal", "Мета", "Цель";
+    tree_hide: "Hide", "Сховати", "Скрыть";
+    tree_touch: "Press anything here or carry it: a commit, a sign, HEAD, a file. Or type.", "Натискайте й перетягуйте що завгодно: коміт, табличку, HEAD, файл. Або друкуйте.", "Нажимайте и перетаскивайте что угодно: коммит, табличку, HEAD, файл. Или печатайте.";
     tree_undo: "Undo", "Скасувати", "Отменить";
     tree_again: "From the start", "Спочатку", "Сначала";
     tree_goal: "Show the goal", "Показати мету", "Показать цель";
-    tree_mine: "Back to my tree", "Назад до мого дерева", "Назад к моему дереву";
-    tree_goal_is: "This is how it should look in the end.", "Такий вигляд усе має мати наприкінці.", "Так всё должно выглядеть в конце.";
     tree_show: "Write the command for me", "Напишіть команду за мене", "Напишите команду за меня";
     tree_done: "Done, exactly so.", "Готово, саме так.", "Готово, именно так.";
     tree_next: "Next step", "Далі", "Дальше";
-    tree_free: "Play freely", "Вільна гра", "Свободная игра";
 
     progress: "Progress", "Прогрес", "Прогресс";
     days_in_row: "Days in a row", "Днів поспіль", "Дней подряд";

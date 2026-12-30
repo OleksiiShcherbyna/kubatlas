@@ -243,6 +243,10 @@ impl App {
         let words = column![title].push(host).push(content).spacing(ROOM);
         let words = container(self.soft(c.ground, words)).height(Fill);
         let side = column![words, foot].spacing(ROOM);
+        if let Some(board) = &work.trial {
+            let stand = crate::board::Stand::Exam(sitting);
+            return column![bar, rule(c), self.workshop(stand, board, size)].into();
+        }
         let below: View<'_> = match work.task.kind() {
             Kind::Task => self.beside_terminal(side.into(), size),
             Kind::Question => {
@@ -289,10 +293,11 @@ impl App {
     /// The number of a task of the exam, with what is known about it.
     fn number<'a>(&'a self, sitting: &'a Sitting, i: usize, work: &'a Work) -> View<'a> {
         let c = self.colors();
-        let hands_on = work.task.kind() == Kind::Task;
+        let hands_on = work.task.kind() == Kind::Task && work.trial.is_none();
+        let begun = work.trial.as_ref().is_some_and(|b| b.won);
         let look = if i == sitting.at {
             Look::Primary
-        } else if work.picked.is_empty() && !hands_on {
+        } else if work.picked.is_empty() && !hands_on && !begun {
             Look::Quiet
         } else {
             Look::Plain
@@ -471,10 +476,12 @@ impl App {
         let (c, w) = (self.colors(), self.words());
         let [good, warn, bad] = c.signs;
         let share = work.points().share();
-        let hands_on = work.task.kind() == Kind::Task;
+        let hands_on = work.task.kind() == Kind::Task && work.trial.is_none();
         let left_out = hands_on && work.ready == Ready::Failed;
         let untouched = if hands_on {
             work.untouched() || work.report.is_none()
+        } else if let Some(board) = &work.trial {
+            !board.touched()
         } else {
             work.picked.is_empty()
         };
@@ -520,7 +527,10 @@ impl App {
         if let Some(report) = work.report.as_ref().filter(|r| !r.passed() && !untouched) {
             entry = entry.push(container(self.report(work, report, false)).padding(under));
         }
-        if !hands_on && share < 1.0 {
+        if work.trial.is_some() && share < 1.0 {
+            let why = self.prose(&work.reading.explanation);
+            entry = entry.push(container(why).padding(under));
+        } else if !hands_on && share < 1.0 {
             // What one learns from is the mistake.
             let mut right = column![
                 self.prose(&work.reading.question),

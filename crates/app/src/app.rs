@@ -309,6 +309,8 @@ impl Reading {
 /// A task that is open.
 pub struct Work {
     pub task: Exercise,
+    /// The tree it is done on, where it has one.
+    pub trial: Option<crate::board::Board>,
     pub reading: Reading,
     pub solution: Vec<crate::code::Step>,
     /// What the learner typed, once it was right. Empty until then.
@@ -362,13 +364,26 @@ impl Work {
             answered: None,
             spent: 0,
             unfolded: false,
+            trial: None,
             task,
         }
     }
 
+    /// The same on its tree, if it has one.
+    pub fn on_tree(
+        mut self,
+        trials: &BTreeMap<String, kubatlas_content::lesson::Tree>,
+        language: Language,
+    ) -> Self {
+        let tree = trials.get(&self.task.id);
+        self.trial = tree.and_then(|t| crate::board::Board::new(t, language));
+        self
+    }
+
     /// It is prepared, or is being prepared, and not solved yet.
     fn in_the_cluster(&self) -> bool {
-        self.task.kind() == Kind::Task
+        self.trial.is_none()
+            && self.task.kind() == Kind::Task
             && match self.stage {
                 Stage::Fresh => false,
                 Stage::Working => self.took.is_none(),
@@ -390,6 +405,12 @@ impl Work {
     }
 
     pub fn points(&self) -> Points {
+        if let Some(board) = &self.trial {
+            return Points {
+                earned: u32::from(board.won),
+                total: 1,
+            };
+        }
         match self.task.kind() {
             Kind::Question => Points {
                 earned: u32::from(self.picked == self.right_answers()),
@@ -578,6 +599,8 @@ pub struct App {
     pub drill_answers: bool,
     /// The lessons to read, and the one that is open.
     pub lessons: Vec<kubatlas_content::Lesson>,
+    /// The tasks that are done on a tree of commits instead of in a terminal.
+    pub trials: BTreeMap<String, kubatlas_content::lesson::Tree>,
     pub lesson: Option<crate::book::Open>,
     pub run: Option<crate::drill::Run>,
     /// Which of the first pages is seen.
@@ -1051,6 +1074,10 @@ impl App {
             drill_topics: kubatlas_content::drill::topics(),
             drill_answers: false,
             lessons: kubatlas_content::Lesson::built_in(),
+            trials: kubatlas_content::lesson::Tree::of_tasks()
+                .into_iter()
+                .map(|t| (t.task.clone(), t))
+                .collect(),
             lesson: None,
             run: None,
             welcome: None,
@@ -1107,7 +1134,7 @@ impl App {
     }
 
     /// The task on screen, on its own or in an exam.
-    fn open_work_mut(&mut self) -> Option<&mut Work> {
+    pub fn open_work_mut(&mut self) -> Option<&mut Work> {
         match self.page {
             Page::Exam => self.sitting.as_mut().and_then(|s| s.works.get_mut(s.at)),
             _ => self.work.as_mut(),
@@ -1250,6 +1277,8 @@ impl App {
             all.push(iced::keyboard::listen().filter_map(list_key));
         }
         // A task with a terminal needs the keys for the terminal.
+        // On a tree they belong to the line for the commands.
+        let open = open.filter(|w| w.trial.is_none());
         if open.is_some_and(|w| w.task.kind() == Kind::Question) {
             all.push(iced::keyboard::listen().filter_map(key));
         }
@@ -1648,9 +1677,15 @@ impl App {
                         Some(work) if work.task.id == id => Some(work),
                         other => {
                             self.aside = other;
-                            Some(Work::new(task, &Seed::fresh(), self.language))
+                            Some(
+                                Work::new(task, &Seed::fresh(), self.language)
+                                    .on_tree(&self.trials, self.language),
+                            )
                         }
                     };
+                    if let Some(work) = self.work.as_mut().filter(|w| w.trial.is_some()) {
+                        work.began.get_or_insert_with(seconds);
+                    }
                     self.lesson_for_work();
                     self.go(Page::Task);
                 }
@@ -1670,7 +1705,8 @@ impl App {
                 }
             }
             Message::Number(n) => {
-                let known = self.open_work_mut().map_or(0, |w| w.task.choices.len());
+                let work = self.open_work_mut().filter(|w| w.trial.is_none());
+                let known = work.map_or(0, |w| w.task.choices.len());
                 if n < known {
                     return self.update(Message::Pick(n));
                 }
@@ -1701,6 +1737,9 @@ impl App {
                 for work in self.work.iter_mut().chain(sitting) {
                     work.reading = Reading::of(&work.task.words(language));
                     work.solution = crate::code::steps(&work.task.solution_in(language));
+                    if let Some(board) = &mut work.trial {
+                        board.read(language);
+                    }
                 }
                 language
                     .code()
@@ -1871,7 +1910,8 @@ impl App {
             return self.update(Message::Map);
         }
         // In an exam there is nothing to check and no hint.
-        let Some(work) = self.work.as_ref().filter(|_| self.page == Page::Task) else {
+        let work = self.work.as_ref().filter(|w| w.trial.is_none());
+        let Some(work) = work.filter(|_| self.page == Page::Task) else {
             return Task::none();
         };
         let ready = self.lab_state == LabState::Running && !self.busy;
@@ -1902,6 +1942,17 @@ impl App {
         }
         let exam = work.task.topics.first()?.split('/').next()?;
         self.any(exam, Some(Kind::Question), Some(&work.task.id))
+    }
+
+    /// The next task on a tree: in the order of the list the first that is not solved.
+    pub fn next_trial(&self, here: &str) -> Option<String> {
+        let shown = self.shown();
+        let all = shown.iter().filter(|t| self.trials.contains_key(&t.id));
+        let all: Vec<&str> = all.map(|t| t.id.as_str()).collect();
+        let at = all.iter().position(|id| *id == here).map_or(0, |at| at + 1);
+        let on = all.iter().skip(at).chain(all.iter().take(at));
+        let mut on = on.filter(|id| **id != here && !self.progress.solved(id));
+        on.next().map(|id| (*id).to_owned())
     }
 
     /// A finished task drawn at random. Those that did not come up yet go first, then those that
@@ -2725,7 +2776,7 @@ impl App {
         let again = !self.again.is_empty();
         let works: Vec<Work> = drawn
             .into_iter()
-            .map(|t| Work::of(t, self.language))
+            .map(|t| Work::of(t, self.language).on_tree(&self.trials, self.language))
             .collect();
         if works.is_empty() {
             return Task::none();
@@ -3333,6 +3384,55 @@ mod tests {
         let ours = &work.task.translation["uk"];
         assert_eq!(work.reading.title, ours.title);
         assert_eq!(work.solution[0].note, ours.notes[0]);
+    }
+
+    /// Goes the way that is known to lead to the end.
+    fn play(app: &mut App) {
+        let send_to = |app: &mut App, event| {
+            send(app, Message::Lesson(crate::book::Event::Board(event)));
+        };
+        for _ in 0..40 {
+            if app.open_work_mut().unwrap().trial.as_ref().unwrap().won {
+                return;
+            }
+            send_to(app, crate::board::Event::Next);
+            send_to(app, crate::board::Event::Show);
+            send_to(app, crate::board::Event::Enter);
+        }
+    }
+
+    #[test]
+    fn a_task_on_a_tree_counts_when_the_tree_is_right() {
+        let mut app = app();
+        app.exam = "git".into();
+        let all: Vec<String> = app.library.of("git").map(|t| t.id.clone()).collect();
+        assert!(all.iter().all(|id| app.trials.contains_key(id)));
+        for id in &all {
+            send(&mut app, Message::Open(id.clone()));
+            assert!(!app.progress.solved(id));
+            // The keys for answers have nothing to say here.
+            send(&mut app, Message::Number(0));
+            send(&mut app, Message::Enter);
+            assert!(app.work.as_ref().unwrap().picked.is_empty());
+            play(&mut app);
+            assert!(app.progress.solved(id), "{id}");
+        }
+        assert_eq!(app.next_trial(&all[0]), None);
+    }
+
+    #[test]
+    fn the_final_test_of_git_is_done_on_trees() {
+        let mut app = app();
+        app.exam = "git".into();
+        send(&mut app, Message::Begin);
+        send(&mut app, Message::ExamReady(Ok(())));
+        send(&mut app, Message::Clock);
+        let sitting = app.sitting.as_ref().unwrap();
+        assert!(sitting.works.iter().all(|w| w.trial.is_some()));
+        play(&mut app);
+        let sitting = app.sitting.as_ref().unwrap();
+        assert_eq!(sitting.works[0].points().share(), 1.0);
+        assert_eq!(sitting.works[1].points().share(), 0.0);
     }
 
     #[test]

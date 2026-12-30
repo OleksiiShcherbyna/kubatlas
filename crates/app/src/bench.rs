@@ -34,6 +34,9 @@ impl App {
         let Some(work) = &self.work else {
             return space().into();
         };
+        if let Some(board) = &work.trial {
+            return self.workshop(crate::board::Stand::Task(work), board, size);
+        }
         let (c, w) = (self.colors(), self.words());
         let task = &work.task;
         let mut facts = row![effort(c, task.level, w.level(task.level))]

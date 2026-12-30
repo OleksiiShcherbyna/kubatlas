@@ -623,7 +623,7 @@ impl App {
 
     /// How the open task was solved.
     pub fn how(work: &crate::app::Work) -> How {
-        let hands_on = work.task.kind() == Kind::Task;
+        let hands_on = work.task.kind() == Kind::Task || work.trial.is_some();
         let limit = u64::from(work.task.minutes) * 60;
         How {
             clean: hands_on && work.hints == 0 && !work.solution_shown,

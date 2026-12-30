@@ -168,9 +168,23 @@ fn one_lesson() {
     };
     app.dark = std::env::var_os("LIGHT").is_none();
     app.page = Page::Book;
-    let at = app.lessons.iter().position(|l| l.id == id).expect(&id);
+    // A task on a tree has the look of a lesson, `EXAM=1` shows the final test with it.
+    let task = app.trials.contains_key(&id);
+    let at = app
+        .lessons
+        .iter()
+        .position(|l| l.id == id || task && l.id == "git-tidy");
+    let at = at.expect(&id);
     app.exam = app.lessons[at].exam.clone();
-    drop(app.update(Message::Lesson(crate::book::Event::Open(at))));
+    if std::env::var_os("EXAM").is_some() {
+        drop(app.update(Message::Begin));
+        drop(app.update(Message::ExamReady(Ok(()))));
+        drop(app.update(Message::Clock));
+    } else if task {
+        drop(app.update(Message::Open(id.clone())));
+    } else {
+        drop(app.update(Message::Lesson(crate::book::Event::Open(at))));
+    }
     // `TREE=5` types the first five commands that lead through the living tree.
     let tree = |event| Message::Lesson(crate::book::Event::Board(event));
     let steps = std::env::var("TREE").map_or(0, |n| n.parse().expect("a number"));
@@ -178,6 +192,17 @@ fn one_lesson() {
         drop(app.update(tree(crate::board::Event::Next)));
         drop(app.update(tree(crate::board::Event::Show)));
         drop(app.update(tree(crate::board::Event::Enter)));
+    }
+    // `PICK=main` opens the card of a branch, `PICK=C3` that of a commit, `PICK=shop.conf` a file.
+    if let Ok(name) = std::env::var("PICK") {
+        use kubatlas_tree::Target;
+        let what = match name.strip_prefix('C').and_then(|n| n.parse::<usize>().ok()) {
+            Some(nth) => Target::Commit(nth - 1),
+            None if name == "HEAD" => Target::Head,
+            None if name.contains(".conf") => Target::Paper { place: 0, name },
+            None => Target::Branch(name),
+        };
+        drop(app.update(tree(crate::board::Event::Pick(Some(what)))));
     }
     let parts = app.lessons[at].parts.len();
     for answer in 0..app.lessons[at].tries.len() {
@@ -188,7 +213,7 @@ fn one_lesson() {
         app.view(),
         &crate::theme::theme(app.dark),
         Size::new(
-            1100.0,
+            std::env::var("WIDE").map_or(1100.0, |t| t.parse().expect("points")),
             std::env::var("TALL").map_or(4000.0, |t| t.parse().expect("points")),
         ),
         &Path::new(&out).join(format!("{id}.png")),
@@ -1048,6 +1073,16 @@ fn frames_of_what_moves() {
             tree(crate::board::Event::Enter),
             None,
         ),
+        // A sign is on its way to another one, and the hand has not let go.
+        (
+            "carry",
+            vec![
+                Message::Go(Page::Book),
+                Message::Lesson(crate::book::Event::Open(tidy)),
+            ],
+            Message::Peek,
+            None,
+        ),
         (
             "steps",
             vec![shop, ready, Message::Peek],
@@ -1074,6 +1109,33 @@ fn frames_of_what_moves() {
                 .map(|position| Event::Mouse(mouse::Event::CursorMoved { position }));
             let frame = Event::Window(window::Event::RedrawRequested(now));
             let events: Vec<Event> = moved.into_iter().chain([frame]).collect();
+            if name == "carry" && shot.is_some() {
+                let place = |x, y| mouse::Cursor::Available(iced::Point::new(x, y));
+                let hand: Vec<f32> = std::env::var("HAND")
+                    .map(|h| h.split(',').map(|n| n.parse().expect("a number")).collect())
+                    .unwrap_or_else(|_| vec![0.0; 4]);
+                let (from, to) = (place(hand[0], hand[1]), place(hand[2], hand[3]));
+                let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+                let moved = Event::Mouse(mouse::Event::CursorMoved {
+                    position: to.position().expect("a place"),
+                });
+                for (event, cursor) in [(press, from), (moved, to)] {
+                    let mut none = Vec::new();
+                    let _ = ui.update(
+                        &[event],
+                        cursor,
+                        &mut renderer,
+                        &mut clipboard::Null,
+                        &mut none,
+                    );
+                }
+                let text_color = app.colors().text;
+                let style = iced::advanced::renderer::Style { text_color };
+                ui.draw(&mut renderer, &crate::theme::theme(app.dark), &style, to);
+                let picture =
+                    renderer.screenshot(iced::Size::new(1400, 880), 1.0, app.colors().ground);
+                std::fs::write(format!("{out}/carry.rgba"), &picture).expect("write");
+            }
             let _ = ui.update(
                 &events,
                 cursor,
