@@ -1,0 +1,160 @@
+id = "linux-a-room-for-two"
+title = "A room for two"
+topics = [
+  "linux/rights/owners-and-bits",
+  "linux/rights/users-and-sudo",
+]
+level = "medium"
+minutes = 9
+context = "The users `anna`, `boris` and `carl` exist. The folder `/opt/course/{{dir}}/plans` belongs to root and can be read by everybody."
+question = '''
+`anna` and `boris` are writing a play together in the folder `/opt/course/{{dir}}/plans`. `carl` is a critic and must not see anything before the first night. All three have a user on the machine.
+
+1. Create the group `{{dir}}` with `anna` and `boris` in it.
+2. Both can read and change everything in the folder, also the file `act` that is there already.
+3. New files in it belong to the group `{{dir}}` by themselves.
+4. All others cannot even look into the folder.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+for u in anna boris carl; do id $u >/dev/null 2>&1 || useradd --no-create-home $u; done
+
+mkdir /opt/course/{{dir}}/plans; echo "first act" > /opt/course/{{dir}}/plans/act
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}/plans; for u in anna boris carl; do userdel $u 2>/dev/null || true; done; groupdel {{dir}} 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# A group for those who may
+sudo groupadd {{dir}}
+sudo usermod -aG {{dir}} anna
+sudo usermod -aG {{dir}} boris
+
+# The folder and all in it belong to the group. 2770: the 2 hands the group down to new files
+sudo chgrp -R {{dir}} /opt/course/{{dir}}/plans
+sudo chmod 2770 /opt/course/{{dir}}/plans
+sudo chmod 660 /opt/course/{{dir}}/plans/act
+ls -ld /opt/course/{{dir}}/plans; ls -l /opt/course/{{dir}}/plans
+'''
+explanation = '''
+Each file has an owner, a group, and three times three rights: for the owner, for the group, for all the rest. Whoever wants to share something takes the **group**. `chmod 777` would be quicker, and then it is shared with the whole world.
+
+For a **folder** the letters mean something else: `r` is to list it, `w` to create and delete files in it, `x` to go in. Without `x` nothing else helps.
+
+In `2770` the 2 at the front is the **setgid** bit. On a folder it means: what is created here gets the group of the folder and not that of the person. Without it Anna's new files would belong to the group `anna`, and Boris could not write into them.
+
+`usermod -aG`: the `a` is important. Without it the new group **replaces** all the others, and many a person has thrown themselves out of `sudo` that way. And who is logged in already gets the new group only at the next login.
+'''
+hints = [
+  "`groupadd`, then `usermod -aG GROUP USER`. Look at the result with `id anna`.",
+  "`chgrp -R` gives the folder and all in it to the group. Then the rights: owner and group everything, the rest nothing.",
+  "For item 3 the folder needs the setgid bit: `chmod g+s`, or a 2 before the number.",
+]
+
+[params]
+dir = { choice = ["theatre", "cinema", "circus"] }
+
+[[check]]
+name = "Both can read and change the act"
+points = 3
+why = "The file that was there already needs its group and its rights as well."
+kind = "script"
+run = '''for u in anna boris; do runuser -u $u -- sh -c 'cat /opt/course/{{dir}}/plans/act >/dev/null && test -w /opt/course/{{dir}}/plans/act && echo $(id -un)'; done | xargs'''
+equals = "anna boris"
+
+[[check]]
+name = "New files belong to the group"
+points = 3
+why = "The setgid bit on the folder does it: `ls -ld` shows an `s`."
+kind = "script"
+run = '''f=/opt/course/{{dir}}/plans/new-$$; runuser -u anna -- touch $f; stat -c %G $f; rm -f $f'''
+equals = "{{dir}}"
+
+[[check]]
+name = "Only the group can look in"
+points = 3
+why = "The last digit must be 0."
+kind = "script"
+run = '''runuser -u anna -- ls /opt/course/{{dir}}/plans; runuser -u carl -- ls /opt/course/{{dir}}/plans 2>&1 | grep -o "Permission denied"'''
+equals = "act\nPermission denied"
+
+[[doc]]
+label = "chmod(1)"
+url = "https://man7.org/linux/man-pages/man1/chmod.1.html"
+
+[[doc]]
+label = "usermod(8)"
+url = "https://man7.org/linux/man-pages/man8/usermod.8.html"
+
+[translation.ru]
+title = "Комната на двоих"
+notes = [
+  "Группа для тех, кому можно",
+  "Папка и всё в ней принадлежат группе. 2770: двойка передаёт группу новым файлам",
+]
+context = "Пользователи `anna`, `boris` и `carl` есть. Папка `/opt/course/{{dir}}/plans` принадлежит root, и читать её могут все."
+question = '''
+`anna` и `boris` вместе пишут пьесу в папке `/opt/course/{{dir}}/plans`. `carl` критик, и до премьеры он ничего видеть не должен. У всех троих есть пользователь на машине.
+
+1. Создайте группу `{{dir}}`, в которой состоят `anna` и `boris`.
+2. Оба могут читать и менять в папке всё, в том числе файл `act`, который там уже лежит.
+3. Новые файлы в ней сами принадлежат группе `{{dir}}`.
+4. Все остальные не могут даже заглянуть в папку.
+'''
+explanation = '''
+У каждого файла есть владелец, группа и трижды три права: для владельца, для группы, для всех остальных. Если чем-то делятся, для этого есть **группа**. `chmod 777` быстрее, но тогда вы делитесь со всем миром.
+
+Для **папки** буквы значат другое: `r` это увидеть список, `w` создавать и удалять в ней файлы, `x` войти. Без `x` не поможет ничего.
+
+В `2770` двойка впереди это бит **setgid**. Для папки он значит: всё, что здесь создают, получает группу папки, а не человека. Без него новые файлы Анны принадлежали бы группе `anna`, и Борис не мог бы в них писать.
+
+`usermod -aG`: буква `a` важна. Без неё новая группа **заменит** все прежние, и многие так выкинули себя из `sudo`. А кто уже вошёл в систему, получит новую группу только при следующем входе.
+'''
+hints = [
+  "`groupadd`, потом `usermod -aG ГРУППА ПОЛЬЗОВАТЕЛЬ`. Результат покажет `id anna`.",
+  "`chgrp -R` отдаёт группе папку и всё в ней. Потом права: владельцу и группе всё, остальным ничего.",
+  "Для пункта 3 папке нужен бит setgid: `chmod g+s` или двойка перед числом.",
+]
+checks = [
+  ["Оба читают и меняют файл act", "Файлу, который уже лежал, тоже нужны своя группа и права."],
+  ["Новые файлы принадлежат группе", "Это делает бит setgid у папки: `ls -ld` покажет букву `s`."],
+  ["Заглянуть может только группа", "Последняя цифра должна быть 0."],
+]
+
+[translation.uk]
+title = "Кімната на двох"
+notes = [
+  "Група для тих, кому можна",
+  "Тека і все в ній належать групі. 2770: двійка передає групу новим файлам",
+]
+context = "Користувачі `anna`, `boris` і `carl` є. Тека `/opt/course/{{dir}}/plans` належить root, і читати її можуть усі."
+question = '''
+`anna` і `boris` разом пишуть п’єсу в теці `/opt/course/{{dir}}/plans`. `carl` критик, і до прем’єри він нічого бачити не повинен. Усі троє мають користувача на машині.
+
+1. Створіть групу `{{dir}}`, у якій є `anna` і `boris`.
+2. Обоє можуть читати й змінювати в теці все, зокрема й файл `act`, який там уже лежить.
+3. Нові файли в ній самі належать групі `{{dir}}`.
+4. Усі інші не можуть навіть зазирнути в теку.
+'''
+explanation = '''
+Кожен файл має власника, групу і тричі по три права: для власника, для групи, для всіх інших. Якщо чимось діляться, для цього є **група**. `chmod 777` швидше, але тоді ви ділитеся з усім світом.
+
+Для **теки** літери означають інше: `r` це побачити список, `w` створювати й видаляти в ній файли, `x` увійти. Без `x` не допоможе ніщо.
+
+У `2770` двійка попереду це біт **setgid**. Для теки він означає: усе, що тут створюють, отримує групу теки, а не людини. Без нього нові файли Анни належали б групі `anna`, і Борис не міг би в них писати.
+
+`usermod -aG`: літера `a` важлива. Без неї нова група **замінить** усі попередні, і багато хто так викинув себе з `sudo`. А хто вже увійшов у систему, отримає нову групу лише за наступного входу.
+'''
+hints = [
+  "`groupadd`, потім `usermod -aG ГРУПА КОРИСТУВАЧ`. Результат покаже `id anna`.",
+  "`chgrp -R` віддає групі теку і все в ній. Потім права: власнику й групі все, іншим нічого.",
+  "Для пункту 3 теці потрібен біт setgid: `chmod g+s` або двійка перед числом.",
+]
+checks = [
+  ["Обоє читають і змінюють файл act", "Файлу, який уже лежав, теж потрібні своя група й права."],
+  ["Нові файли належать групі", "Це робить біт setgid у теки: `ls -ld` покаже літеру `s`."],
+  ["Зазирнути може лише група", "Остання цифра має бути 0."],
+]

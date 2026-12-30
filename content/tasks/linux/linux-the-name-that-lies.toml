@@ -1,0 +1,174 @@
+id = "linux-the-name-that-lies"
+title = "The name that lies"
+topics = [
+  "linux/network/names",
+]
+level = "easy"
+minutes = 6
+context = "The name `{{dir}}.test` leads to wrong addresses on this machine. The program behind it is running on this machine, on port {{port}}."
+question = '''
+`curl http://127.0.0.1:{{port}}` works. `curl http://{{dir}}.test:{{port}}` hangs. It is the same program, on this very machine. "It must be the DNS," says everybody, and nobody looks.
+
+1. Find out which address the machine takes for `{{dir}}.test`, and where it gets it from.
+2. Correct it: the name leads to `127.0.0.1` and to nothing else. Only one line about it is left.
+3. The other names on this machine go on working.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/server.pl <<'P'
+use IO::Socket::INET;
+my ($port, $words) = @ARGV;
+my $door = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $port, Listen => 5, ReuseAddr => 1) or die "cannot open port $port: $!\n";
+while (my $guest = $door->accept) {
+    while (my $line = <$guest>) { last if $line =~ /^\r?$/; }
+    print $guest "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n$words\n"; close $guest;
+}
+P
+cat > /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description={{dir}}
+[Service]
+ExecStart=/usr/bin/perl /opt/course/{{dir}}/server.pl {{port}} "the real one"
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload; systemctl start {{dir}}
+cp /etc/hosts /opt/course/{{dir}}/hosts-before
+printf '192.0.2.7 {{dir}}.test\n# added while testing, please remove\n198.51.100.4 www.{{dir}}.test {{dir}}.test\n' >> /etc/hosts
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+sed "/{{dir}}\.test/d; /added while testing, please remove/d" /etc/hosts > /tmp/hosts-{{dir}} && cat /tmp/hosts-{{dir}} > /etc/hosts; rm -f /tmp/hosts-{{dir}}
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Which address does the machine take for this name?
+getent ahosts {{dir}}.test
+
+# And where does it get that from? The file comes before every DNS server
+grep hosts: /etc/nsswitch.conf
+grep -n '{{dir}}.test' /etc/hosts
+
+# Out with all the old lines, in with the right one
+sudo sed -i '/{{dir}}\.test/d' /etc/hosts
+echo '127.0.0.1 {{dir}}.test' | sudo tee -a /etc/hosts
+curl -s -m 5 http://{{dir}}.test:{{port}}
+'''
+explanation = '''
+Before a program calls anybody, it needs an address for the name. Where it looks is told by the line `hosts:` in `/etc/nsswitch.conf`: nearly always first in the file `/etc/hosts`, and only then by DNS. One forgotten line in the file beats every DNS server in the world, and only on this one machine.
+
+**Ask the right one.** `dig` and `nslookup` ask the DNS server directly and know nothing of the file. They would have said "no such name", and the search would have gone on in the wrong place. `getent ahosts NAME` goes the same way as the programs do.
+
+**Hanging or refused?** That helps in general: "Connection refused" means that the machine is there, but nobody is listening. If it hangs until the time is over, nobody answers at all: a wrong address, or a firewall that throws the packets away.
+'''
+hints = [
+  "`getent ahosts {{dir}}.test` shows what the programs get.",
+  "`grep -n {{dir}} /etc/hosts`: there is more than one line.",
+  "Remove the wrong ones and write `127.0.0.1 {{dir}}.test`. The line with `localhost` stays.",
+]
+
+[params]
+dir = { choice = ["mill", "castle", "harbour"] }
+port = { choice = ["8481", "8482", "8483"] }
+
+[[check]]
+name = "The name leads to 127.0.0.1"
+points = 4
+why = "`getent` must show this address only. Did you see the second line?"
+kind = "script"
+run = '''getent ahosts {{dir}}.test | awk '{print $1}' | sort -u | xargs'''
+equals = "127.0.0.1"
+
+[[check]]
+name = "The program answers under its name"
+points = 3
+why = "`curl http://{{dir}}.test:{{port}}` must say `the real one`."
+kind = "script"
+run = '''curl -s -m 5 http://{{dir}}.test:{{port}}'''
+equals = "the real one"
+
+[[check]]
+name = "The rest of the file is in order"
+points = 1
+why = "One line for this name, and `localhost` is still there."
+kind = "script"
+run = '''getent ahostsv4 localhost | awk '{print $1}' | sort -u; grep -c '{{dir}}.test' /etc/hosts'''
+equals = "127.0.0.1\n1"
+
+[[doc]]
+label = "hosts(5)"
+url = "https://man7.org/linux/man-pages/man5/hosts.5.html"
+
+[[doc]]
+label = "getent(1)"
+url = "https://man7.org/linux/man-pages/man1/getent.1.html"
+
+[translation.ru]
+title = "Имя, которое лжёт"
+notes = [
+  "Какой адрес машина берёт для этого имени?",
+  "И откуда? Файл стоит раньше любого DNS-сервера",
+  "Старые строки все убираем, верную пишем",
+]
+context = "Имя `{{dir}}.test` на этой машине ведёт на неверные адреса. Программа за ним работает на этой же машине, на порту {{port}}."
+question = '''
+`curl http://127.0.0.1:{{port}}` работает. `curl http://{{dir}}.test:{{port}}` висит. Программа та же самая, на этой же машине. «Это наверняка DNS», говорят все, и никто не смотрит.
+
+1. Выясните, какой адрес машина берёт для `{{dir}}.test` и откуда.
+2. Исправьте: имя ведёт на `127.0.0.1` и больше никуда. Строка о нём остаётся одна.
+3. Остальные имена на этой машине работают по-прежнему.
+'''
+explanation = '''
+Прежде чем кому-то звонить, программа узнаёт адрес по имени. Где искать, говорит строка `hosts:` в `/etc/nsswitch.conf`: почти всегда сначала в файле `/etc/hosts` и только потом через DNS. Одна забытая строка в файле сильнее всех DNS-серверов мира, и только на этой машине.
+
+**Спрашивайте у кого надо.** `dig` и `nslookup` обращаются прямо к DNS-серверу и о файле не знают. Они сказали бы «нет такого имени», и искали бы вы дальше не там. А `getent ahosts ИМЯ` идёт тем же путём, что и программы.
+
+**Висит или отказывает?** Это помогает всегда: «Connection refused» значит, что машина на месте, но никто не слушает. А если висит до конца ожидания, не отвечает вообще никто: адрес неверный или файрвол выбрасывает пакеты.
+'''
+hints = [
+  "`getent ahosts {{dir}}.test` покажет, что получают программы.",
+  "`grep -n {{dir}} /etc/hosts`: строка там не одна.",
+  "Неверные уберите и напишите `127.0.0.1 {{dir}}.test`. Строка с `localhost` остаётся.",
+]
+checks = [
+  ["Имя ведёт на 127.0.0.1", "`getent` должен показать только этот адрес. Вторую строку заметили?"],
+  ["Программа отвечает по имени", "`curl http://{{dir}}.test:{{port}}` должен сказать `the real one`."],
+  ["Остальное в файле цело", "Для этого имени одна строка, и `localhost` на месте."],
+]
+
+[translation.uk]
+title = "Ім’я, яке бреше"
+notes = [
+  "Яку адресу машина бере для цього імені?",
+  "І звідки? Файл стоїть раніше за будь-який DNS-сервер",
+  "Старі рядки всі прибираємо, правильний пишемо",
+]
+context = "Ім’я `{{dir}}.test` на цій машині веде на неправильні адреси. Програма за ним працює на цій самій машині, на порту {{port}}."
+question = '''
+`curl http://127.0.0.1:{{port}}` працює. `curl http://{{dir}}.test:{{port}}` висить. Програма та сама, на цій самій машині. «Це напевно DNS», кажуть усі, і ніхто не дивиться.
+
+1. З’ясуйте, яку адресу машина бере для `{{dir}}.test` і звідки.
+2. Виправте: ім’я веде на `127.0.0.1` і більше нікуди. Рядок про нього лишається один.
+3. Решта імен на цій машині працює, як і раніше.
+'''
+explanation = '''
+Перш ніж комусь дзвонити, програма дізнається адресу за іменем. Де шукати, каже рядок `hosts:` у `/etc/nsswitch.conf`: майже завжди спершу у файлі `/etc/hosts` і лише потім через DNS. Один забутий рядок у файлі сильніший за всі DNS-сервери світу, і лише на цій машині.
+
+**Питайте в кого треба.** `dig` і `nslookup` звертаються прямо до DNS-сервера і про файл не знають. Вони сказали б «немає такого імені», і шукали б ви далі не там. А `getent ahosts ІМ’Я` іде тим самим шляхом, що й програми.
+
+**Висить чи відмовляє?** Це допомагає завжди: «Connection refused» означає, що машина на місці, але ніхто не слухає. А якщо висить до кінця очікування, не відповідає взагалі ніхто: адреса неправильна або файрвол викидає пакети.
+'''
+hints = [
+  "`getent ahosts {{dir}}.test` покаже, що отримують програми.",
+  "`grep -n {{dir}} /etc/hosts`: рядок там не один.",
+  "Неправильні приберіть і напишіть `127.0.0.1 {{dir}}.test`. Рядок із `localhost` лишається.",
+]
+checks = [
+  ["Ім’я веде на 127.0.0.1", "`getent` має показати лише цю адресу. Другий рядок помітили?"],
+  ["Програма відповідає за іменем", "`curl http://{{dir}}.test:{{port}}` має сказати `the real one`."],
+  ["Решта у файлі ціла", "Для цього імені один рядок, і `localhost` на місці."],
+]

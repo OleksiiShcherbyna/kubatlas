@@ -1,0 +1,46 @@
+id = "linux-killed-without-a-word"
+title = "Gone without a word"
+topics = ["linux/processes/open-files"]
+level = "hard"
+minutes = 2
+question = "A Java program is suddenly gone. Its own log ends in the middle of a line. This stands in the journal of the kernel (`journalctl -k`). Who ended it?\n\n```\nkernel: Out of memory: Killed process 2210 (java) total-vm:9034112kB, anon-rss:7340032kB\n```"
+explanation = "When the memory runs out, the kernel chooses a process and ends it with KILL, so the program cannot write anything more. That is why its own log is silent, and only `journalctl -k` or `dmesg` tell. `anon-rss` is what it really used: 7 GB. Either it gets a limit of its own (for Java `-Xmx`), or more memory, or a leak has to be found."
+
+[[choice]]
+text = "Java itself, because its own limit was reached"
+
+[[choice]]
+text = "systemd, because the service gave no sign of life"
+
+[[choice]]
+text = "The kernel, because the machine had run out of memory"
+correct = true
+
+[[choice]]
+text = "Another user, with the command `kill` from a shell"
+
+[[doc]]
+label = "dmesg(1)"
+url = "https://man7.org/linux/man-pages/man1/dmesg.1.html"
+
+[translation.ru]
+title = "Исчез без единого слова"
+question = "Программа на Java внезапно пропала. Её журнал обрывается посреди строки. В журнале ядра (`journalctl -k`) стоит вот это. Кто её завершил?\n\n```\nkernel: Out of memory: Killed process 2210 (java) total-vm:9034112kB, anon-rss:7340032kB\n```"
+explanation = "Когда память кончается, ядро выбирает процесс и завершает его сигналом KILL, поэтому написать программа уже ничего не может. Её журнал и молчит, а расскажут только `journalctl -k` или `dmesg`. `anon-rss` это то, что она действительно занимала: 7 ГБ. Либо ей нужен свой предел (у Java `-Xmx`), либо больше памяти, либо надо искать утечку."
+choices = [
+  "Сама Java, потому что дошла до своего предела",
+  "systemd, потому что сервис не подавал признаков жизни",
+  "Ядро, потому что на машине кончилась память",
+  "Другой пользователь командой `kill` из оболочки",
+]
+
+[translation.uk]
+title = "Зник без жодного слова"
+question = "Програма на Java раптово зникла. Її журнал обривається посеред рядка. У журналі ядра (`journalctl -k`) стоїть ось це. Хто її завершив?\n\n```\nkernel: Out of memory: Killed process 2210 (java) total-vm:9034112kB, anon-rss:7340032kB\n```"
+explanation = "Коли пам’ять закінчується, ядро вибирає процес і завершує його сигналом KILL, тож написати програма вже нічого не може. Тому її журнал і мовчить, а розкажуть лише `journalctl -k` або `dmesg`. `anon-rss` це те, що вона справді займала: 7 ГБ. Або їй потрібна власна межа (у Java `-Xmx`), або більше пам’яті, або треба шукати витік."
+choices = [
+  "Сама Java, бо дійшла до власної межі",
+  "systemd, бо сервіс не подавав ознак життя",
+  "Ядро, бо на машині закінчилася пам’ять",
+  "Інший користувач командою `kill` з оболонки",
+]

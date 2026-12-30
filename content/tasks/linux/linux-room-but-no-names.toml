@@ -1,0 +1,153 @@
+id = "linux-room-but-no-names"
+title = "Room enough, but no names left"
+topics = [
+  "linux/disks/space",
+]
+level = "medium"
+minutes = 7
+context = "A file system is mounted at `/opt/course/{{dir}}/disk`. No new file can be created there, although there is free space."
+question = '''
+"No space left on device," says the program. "20 megabytes free," says `df -h`. Both are right. It is about the file system at `/opt/course/{{dir}}/disk`.
+
+1. Find out what has run out, and make it possible to create files again. At least 400 new ones must fit.
+2. In the folder `letters` only files older than seven days may be deleted.
+3. The folder `books` stays as it is.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir /opt/course/{{dir}}/disk; mount -t tmpfs -o size=20m,nr_inodes=500,mode=777 tmpfs /opt/course/{{dir}}/disk
+cd /opt/course/{{dir}}/disk; mkdir letters books
+for i in 1 2 3 4 5; do echo "book $i" > books/$i; done
+for i in $(seq 12); do echo new > letters/new-$i; done
+i=0; while touch -d '30 days ago' letters/old-$i 2>/dev/null; do i=$((i+1)); done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cd /; umount /opt/course/{{dir}}/disk 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Plenty of room, but every file needs an entry (inode) of its own, and there are none left
+df -h /opt/course/{{dir}}/disk; df -i /opt/course/{{dir}}/disk
+
+# Where are the many files?
+sudo du --inodes -s /opt/course/{{dir}}/disk/* | sort -n
+
+# First look, then delete: only letters older than seven days
+sudo find /opt/course/{{dir}}/disk/letters -type f -mtime +7 | wc -l
+sudo find /opt/course/{{dir}}/disk/letters -type f -mtime +7 -delete
+'''
+explanation = '''
+A file system has two stores: blocks for the contents and **inodes**, one for each file, with owner, rights and times in it. An empty file needs no block, but it does need an inode. Whoever makes hundreds of thousands of tiny files (sessions, caches, unsent mails) uses up the inodes long before the space.
+
+`df -h` shows only the space, **`df -i`** the inodes. If a disk is "full" and does not look it, this is the second question. `du --inodes` tells in which folder they are.
+
+With `find … -mtime +7` you catch what was last changed more than seven days ago. Run it without `-delete` first and read the list. `rm letters/*` may fail with "Argument list too long" where there are very many files; `find -delete` does not.
+'''
+hints = [
+  "Try `touch /opt/course/{{dir}}/disk/x`, then compare `df -h` and `df -i`.",
+  "Where are they? `du --inodes -s /opt/course/{{dir}}/disk/*`.",
+  "`find FOLDER -type f -mtime +7` shows the old ones. With `-delete` at the end they are gone.",
+]
+
+[params]
+dir = { choice = ["post", "parcels", "archive"] }
+
+[[check]]
+name = "400 more files fit in"
+points = 4
+why = "`df -i` must show at least 400 free inodes."
+kind = "script"
+run = '''[ "$(df --output=iavail /opt/course/{{dir}}/disk | tail -1)" -ge 400 ] && echo names'''
+equals = "names"
+
+[[check]]
+name = "The new letters are still there"
+points = 3
+why = "Twelve letters are younger than seven days."
+kind = "script"
+run = '''ls /opt/course/{{dir}}/disk/letters | grep -c "^new-"'''
+equals = "12"
+
+[[check]]
+name = "The books are untouched"
+points = 2
+why = "Nobody asked for them to be cleared away."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/disk/books/* | wc -l | xargs'''
+equals = "5"
+
+[[doc]]
+label = "df(1)"
+url = "https://man7.org/linux/man-pages/man1/df.1.html"
+
+[[doc]]
+label = "find(1)"
+url = "https://man7.org/linux/man-pages/man1/find.1.html"
+
+[translation.ru]
+title = "Место есть, а имён не осталось"
+notes = [
+  "Места полно, но каждому файлу нужна своя запись (inode), а они кончились",
+  "Где лежит так много файлов?",
+  "Сначала посмотреть, потом удалять: только письма старше семи дней",
+]
+context = "В `/opt/course/{{dir}}/disk` подключена файловая система. Новый файл там создать нельзя, хотя место свободно."
+question = '''
+«No space left on device», говорит программа. «Свободно 20 мегабайт», говорит `df -h`. И оба правы. Речь о файловой системе в `/opt/course/{{dir}}/disk`.
+
+1. Выясните, что именно кончилось, и сделайте так, чтобы файлы снова создавались. Поместиться должно не меньше 400 новых.
+2. В папке `letters` можно удалять только файлы старше семи дней.
+3. Папка `books` остаётся как есть.
+'''
+explanation = '''
+У файловой системы два запаса: блоки для содержимого и **inode**, по одному на файл, с владельцем, правами и временем. Пустому файлу блок не нужен, а inode нужен. Кто плодит сотни тысяч крошечных файлов (сессии, кэш, неотправленные письма), израсходует inode гораздо раньше места.
+
+`df -h` показывает только место, а inode показывает **`df -i`**. Если диск «полон», а с виду нет, это второй вопрос. В какой они папке, скажет `du --inodes`.
+
+`find … -mtime +7` находит то, что меняли в последний раз больше семи дней назад. Сначала запустите без `-delete` и прочитайте список. Если файлов очень много, `rm letters/*` может ответить «Argument list too long», а `find -delete` справится.
+'''
+hints = [
+  "Попробуйте `touch /opt/course/{{dir}}/disk/x`, а потом сравните `df -h` и `df -i`.",
+  "Где они? `du --inodes -s /opt/course/{{dir}}/disk/*`.",
+  "`find ПАПКА -type f -mtime +7` покажет старые. С `-delete` в конце их не станет.",
+]
+checks = [
+  ["Помещается ещё 400 файлов", "`df -i` должен показать не меньше 400 свободных inode."],
+  ["Новые письма на месте", "Двенадцать писем моложе семи дней."],
+  ["Книги не тронуты", "Их убирать никто не просил."],
+]
+
+[translation.uk]
+title = "Місце є, а імен не лишилося"
+notes = [
+  "Місця повно, але кожному файлу потрібен свій запис (inode), а вони скінчилися",
+  "Де лежить так багато файлів?",
+  "Спершу подивитися, потім видаляти: лише листи, старші за сім днів",
+]
+context = "У `/opt/course/{{dir}}/disk` підключено файлову систему. Новий файл там створити не можна, хоча місце вільне."
+question = '''
+«No space left on device», каже програма. «Вільно 20 мегабайт», каже `df -h`. І обоє мають рацію. Ідеться про файлову систему в `/opt/course/{{dir}}/disk`.
+
+1. З’ясуйте, що саме скінчилося, і зробіть так, щоб файли знову створювалися. Вміститися має не менше ніж 400 нових.
+2. У теці `letters` можна видаляти лише файли, старші за сім днів.
+3. Тека `books` лишається як є.
+'''
+explanation = '''
+Файлова система має два запаси: блоки для вмісту та **inode**, по одному на файл, з власником, правами й часом. Порожньому файлу блок не потрібен, а inode потрібен. Хто плодить сотні тисяч крихітних файлів (сесії, кеш, ненадіслані листи), витратить inode набагато раніше за місце.
+
+`df -h` показує лише місце, а inode показує **`df -i`**. Якщо диск «повний», а на вигляд ні, це друге запитання. У якій вони теці, скаже `du --inodes`.
+
+`find … -mtime +7` знаходить те, що востаннє змінювали понад сім днів тому. Спершу запустіть без `-delete` і прочитайте список. Якщо файлів дуже багато, `rm letters/*` може відповісти «Argument list too long», а `find -delete` впорається.
+'''
+hints = [
+  "Спробуйте `touch /opt/course/{{dir}}/disk/x`, а потім порівняйте `df -h` і `df -i`.",
+  "Де вони? `du --inodes -s /opt/course/{{dir}}/disk/*`.",
+  "`find ТЕКА -type f -mtime +7` покаже старі. З `-delete` у кінці їх не стане.",
+]
+checks = [
+  ["Вміщується ще 400 файлів", "`df -i` має показати не менше ніж 400 вільних inode."],
+  ["Нові листи на місці", "Дванадцять листів молодші за сім днів."],
+  ["Книги не зачеплено", "Їх прибирати ніхто не просив."],
+]

@@ -1,0 +1,46 @@
+id = "linux-green-all-the-same"
+title = "Green all the same"
+topics = ["linux/shell/scripts"]
+level = "medium"
+minutes = 2
+question = "`pg_dump` could not reach the database. Why is the exit code 0 nevertheless?\n\n```\npg_dump shop | gzip > shop.sql.gz\necho $?      # prints 0\n# but shop.sql.gz has 20 bytes\n```"
+explanation = "A chain has the code of its **last** command, and `gzip` packed nothing without any fault. With `set -o pipefail` the chain fails as soon as one part fails. In scripts it stands at the top: `set -euo pipefail`. And after a backup check the size, or better, restore it once."
+
+[[choice]]
+text = "`echo` sets the code back to 0 before printing it"
+
+[[choice]]
+text = "`pg_dump` always ends with 0, errors are only in its log"
+
+[[choice]]
+text = "Only the code of `gzip` counts, the last part of the chain"
+correct = true
+
+[[choice]]
+text = "`>` succeeds, and it hides the codes of all programs"
+
+[[doc]]
+label = "The set builtin"
+url = "https://man7.org/linux/man-pages/man1/bash.1.html"
+
+[translation.ru]
+title = "И всё равно зелёный"
+question = "`pg_dump` не смог достучаться до базы. Почему код всё равно 0?\n\n```\npg_dump shop | gzip > shop.sql.gz\necho $?      # prints 0\n# but shop.sql.gz has 20 bytes\n```"
+explanation = "У цепочки код **последней** команды, а `gzip` упаковал пустоту без всяких ошибок. С `set -o pipefail` цепочка считается неудачной, как только не удалась одна часть. В скриптах это стоит вверху: `set -euo pipefail`. А после копирования проверяйте размер, ещё лучше один раз восстановите."
+choices = [
+  "`echo` перед печатью возвращает код к 0",
+  "`pg_dump` всегда завершается с 0, ошибки только в журнале",
+  "Считается только код `gzip`, последней части цепочки",
+  "`>` удаётся всегда и прячет коды всех программ",
+]
+
+[translation.uk]
+title = "І все одно зелений"
+question = "`pg_dump` не зміг достукатися до бази. Чому код усе одно 0?\n\n```\npg_dump shop | gzip > shop.sql.gz\necho $?      # prints 0\n# but shop.sql.gz has 20 bytes\n```"
+explanation = "У ланцюжка код **останньої** команди, а `gzip` запакував порожнечу без жодних помилок. З `set -o pipefail` ланцюжок вважається невдалим, щойно не вдалася одна частина. У скриптах це стоїть угорі: `set -euo pipefail`. А після копіювання перевіряйте розмір, ще краще один раз відновіть."
+choices = [
+  "`echo` перед друком повертає код до 0",
+  "`pg_dump` завжди завершується з 0, помилки лише в журналі",
+  "Рахується лише код `gzip`, останньої частини ланцюжка",
+  "`>` вдається завжди і ховає коди всіх програм",
+]

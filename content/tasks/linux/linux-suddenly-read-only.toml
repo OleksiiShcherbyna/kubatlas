@@ -1,0 +1,46 @@
+id = "linux-suddenly-read-only"
+title = "Suddenly read-only"
+topics = ["linux/disks/mounts"]
+level = "hard"
+minutes = 2
+question = "Yesterday `/data` could still be written to. Nobody changed anything. What do you do first?\n\n```\n$ touch /data/x\ntouch: cannot touch '/data/x': Read-only file system\n$ grep data /etc/fstab\nUUID=5b1c…  /data  ext4  defaults,errors=remount-ro  0 2\n```"
+explanation = "`errors=remount-ro` says: if the file system finds a fault, it goes on for reading only, to protect what is there. So this is a sign and not the illness. `journalctl -k` tells whether the disk itself fails (I/O error) or only the order in the file system is broken. Whoever just remounts it for writing goes on writing onto a dying disk. First look, back up, then `fsck` on the unmounted disk."
+
+[[choice]]
+text = "Switch it back with `mount -o remount,rw /data`"
+
+[[choice]]
+text = "Give everybody the right to write: `chmod -R 777 /data`"
+
+[[choice]]
+text = "Take `errors=remount-ro` out of the `fstab` and restart"
+
+[[choice]]
+text = "Read in `journalctl -k` which error the disk reported"
+correct = true
+
+[[doc]]
+label = "mount(8)"
+url = "https://man7.org/linux/man-pages/man8/mount.8.html"
+
+[translation.ru]
+title = "Вдруг только для чтения"
+question = "Вчера в `/data` ещё можно было писать. Никто ничего не менял. Что вы сделаете сначала?\n\n```\n$ touch /data/x\ntouch: cannot touch '/data/x': Read-only file system\n$ grep data /etc/fstab\nUUID=5b1c…  /data  ext4  defaults,errors=remount-ro  0 2\n```"
+explanation = "`errors=remount-ro` значит: если файловая система находит ошибку, она остаётся только для чтения, чтобы сберечь то, что есть. Это признак, а не сама болезнь. `journalctl -k` скажет, отказывает ли сам диск (I/O error) или нарушен только порядок в файловой системе. Кто просто включит запись обратно, продолжит писать на умирающий диск. Сначала посмотреть, сделать копию, потом `fsck` на отключённом диске."
+choices = [
+  "Верну запись: `mount -o remount,rw /data`",
+  "Дам всем право писать: `chmod -R 777 /data`",
+  "Уберу `errors=remount-ro` из `fstab` и перезапущу",
+  "Прочитаю в `journalctl -k`, на какую ошибку жаловался диск",
+]
+
+[translation.uk]
+title = "Раптом лише для читання"
+question = "Учора в `/data` ще можна було писати. Ніхто нічого не змінював. Що ви зробите спершу?\n\n```\n$ touch /data/x\ntouch: cannot touch '/data/x': Read-only file system\n$ grep data /etc/fstab\nUUID=5b1c…  /data  ext4  defaults,errors=remount-ro  0 2\n```"
+explanation = "`errors=remount-ro` означає: якщо файлова система знаходить помилку, вона лишається тільки для читання, щоб зберегти те, що є. Це ознака, а не сама хвороба. `journalctl -k` скаже, чи відмовляє сам диск (I/O error), чи порушено лише порядок у файловій системі. Хто просто ввімкне запис назад, далі писатиме на диск, що вмирає. Спершу подивитися, зробити копію, потім `fsck` на відключеному диску."
+choices = [
+  "Поверну запис: `mount -o remount,rw /data`",
+  "Дам усім право писати: `chmod -R 777 /data`",
+  "Приберу `errors=remount-ro` з `fstab` і перезапущу",
+  "Прочитаю в `journalctl -k`, на яку помилку скаржився диск",
+]

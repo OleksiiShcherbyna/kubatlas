@@ -1,0 +1,187 @@
+id = "linux-somebody-sits-in-my-place"
+title = "Somebody is sitting in my place"
+topics = [
+  "linux/network/ports",
+]
+level = "medium"
+minutes = 8
+context = "The systemd service `{{dir}}` does not start. It is to listen on port {{port}} of this machine."
+question = '''
+The new shop is installed as the service `{{dir}}`, and it does not start. And yet something answers at `http://127.0.0.1:{{port}}`, only it is not the shop.
+
+1. Find out who is listening on port {{port}}, and which service it belongs to.
+2. Take it away, so that it does not come back after a restart of the machine either.
+3. The service `{{dir}}` is running, and `curl http://127.0.0.1:{{port}}` says `the new shop`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/server.pl <<'P'
+use IO::Socket::INET;
+my ($port, $words) = @ARGV;
+my $door = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $port, Listen => 5, ReuseAddr => 1) or die "cannot open port $port: $!\n";
+while (my $guest = $door->accept) {
+    while (my $line = <$guest>) { last if $line =~ /^\r?$/; }
+    print $guest "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n$words\n"; close $guest;
+}
+P
+cat > /etc/systemd/system/{{dir}}-try.service <<'U'
+[Unit]
+Description={{dir}}-try
+[Service]
+ExecStart=/usr/bin/perl /opt/course/{{dir}}/server.pl {{port}} "only a try"
+[Install]
+WantedBy=multi-user.target
+U
+cat > /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description={{dir}}
+[Service]
+ExecStart=/usr/bin/perl /opt/course/{{dir}}/server.pl {{port}} "the new shop"
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload; systemctl enable --now {{dir}}-try 2>/dev/null
+sleep 1; systemctl enable --now {{dir}} 2>/dev/null || true
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl disable --now {{dir}}.timer {{dir}}.service {{dir}}-try 2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Why does it not start?
+sudo journalctl -u {{dir}} --no-pager | tail -3
+
+# Who is listening on this port? -p names the process
+sudo ss -ltnp 'sport = :{{port}}'
+
+# From the process to its service
+pid=$(sudo ss -ltnpH 'sport = :{{port}}' | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+systemctl status "$pid" --no-pager | head -2
+
+# Stop it, and see to it that it does not come back at the next start
+sudo systemctl disable --now {{dir}}-try
+sudo systemctl restart {{dir}}
+sleep 1; curl -s http://127.0.0.1:{{port}}
+'''
+explanation = '''
+Only one process at a time can listen on a port. The second one hears `Address already in use`.
+
+`ss -ltnp` is the question "who is listening?": `l` for listening, `t` for TCP, `n` for numbers instead of names, `p` for the process. Without `sudo` the last column stays empty for the processes of others.
+
+**From the process to the service:** `systemctl status PID` tells which unit a process belongs to. That is important. Whoever only does `kill` may find it back a second later, when the unit has `Restart=always`, or after the next start of the machine, when it is `enabled`. So stop what starts it: `systemctl disable --now`.
+
+The local address in the output counts too: `127.0.0.1:{{port}}` is reachable from this machine only, `0.0.0.0:{{port}}` or `*:{{port}}` from everywhere.
+'''
+hints = [
+  "`sudo journalctl -u {{dir}} | tail` tells why the new one gives up.",
+  "`sudo ss -ltnp | grep {{port}}` names the process and its PID. `systemctl status PID` names its service.",
+  "`sudo systemctl disable --now NAME`, then start `{{dir}}`.",
+]
+
+[params]
+dir = { choice = ["florist", "grocer", "optician"] }
+port = { choice = ["8471", "8472", "8473"] }
+
+[[check]]
+name = "The new shop answers"
+points = 4
+why = "As long as the old one sits on the port, only it is heard."
+kind = "script"
+run = '''for i in 1 2 3 4 5; do a=$(curl -s -m 3 http://127.0.0.1:{{port}}); [ "$a" ] && break; sleep 1; done; echo "$a"'''
+equals = "the new shop"
+
+[[check]]
+name = "The service is running"
+points = 2
+why = "`curl` alone is not enough: it must be the service that answers."
+kind = "script"
+run = '''systemctl is-active {{dir}}'''
+equals = "active"
+
+[[check]]
+name = "The old one stays away"
+points = 2
+why = "Stopping is for now. After the next start it would be back: `disable`."
+kind = "script"
+run = '''s=$(systemctl is-enabled {{dir}}-try 2>/dev/null); [ "$s" != enabled ] && [ "$(systemctl is-active {{dir}}-try)" != active ] && echo "stays away"'''
+equals = "stays away"
+
+[[doc]]
+label = "ss(8)"
+url = "https://man7.org/linux/man-pages/man8/ss.8.html"
+
+[translation.ru]
+title = "На моём месте кто-то сидит"
+notes = [
+  "Почему он не запускается?",
+  "Кто слушает этот порт? -p назовёт процесс",
+  "От процесса к его сервису",
+  "Останавливаем и следим, чтобы при следующем запуске он не вернулся",
+]
+context = "Сервис systemd `{{dir}}` не запускается. Он должен слушать порт {{port}} на этой машине."
+question = '''
+Новый магазин установлен как сервис `{{dir}}` и не запускается. При этом по адресу `http://127.0.0.1:{{port}}` кто-то отвечает, только это не магазин.
+
+1. Выясните, кто слушает порт {{port}} и какому сервису он принадлежит.
+2. Уберите его так, чтобы он не вернулся и после перезапуска машины.
+3. Сервис `{{dir}}` работает, и `curl http://127.0.0.1:{{port}}` отвечает `the new shop`.
+'''
+explanation = '''
+Порт в каждый момент может слушать только один процесс. Второй услышит `Address already in use`.
+
+`ss -ltnp` это вопрос «кто слушает?»: `l` слушающие, `t` TCP, `n` числа вместо имён, `p` процесс. Без `sudo` последний столбец у чужих процессов останется пустым.
+
+**От процесса к сервису:** `systemctl status PID` скажет, какому юниту принадлежит процесс. Это важно. Кто ограничится `kill`, через секунду может увидеть его снова, если в юните стоит `Restart=always`, или после перезапуска машины, если юнит `enabled`. Поэтому останавливайте то, что его запускает: `systemctl disable --now`.
+
+Смотрите и на локальный адрес: `127.0.0.1:{{port}}` доступен только с этой машины, а `0.0.0.0:{{port}}` или `*:{{port}}` отовсюду.
+'''
+hints = [
+  "Почему новый сдаётся, скажет `sudo journalctl -u {{dir}} | tail`.",
+  "`sudo ss -ltnp | grep {{port}}` назовёт процесс и его PID. `systemctl status PID` назовёт сервис.",
+  "`sudo systemctl disable --now ИМЯ`, потом запустите `{{dir}}`.",
+]
+checks = [
+  ["Отвечает новый магазин", "Пока порт занимает старый, слышно только его."],
+  ["Сервис работает", "Одного `curl` мало: отвечать должен именно сервис."],
+  ["Старый не вернётся", "Остановка действует сейчас. После перезапуска он вернулся бы: нужен `disable`."],
+]
+
+[translation.uk]
+title = "На моєму місці хтось сидить"
+notes = [
+  "Чому він не запускається?",
+  "Хто слухає цей порт? -p назве процес",
+  "Від процесу до його сервісу",
+  "Зупиняємо й дбаємо, щоб за наступного запуску він не повернувся",
+]
+context = "Сервіс systemd `{{dir}}` не запускається. Він має слухати порт {{port}} на цій машині."
+question = '''
+Нову крамницю встановлено як сервіс `{{dir}}`, і вона не запускається. При цьому за адресою `http://127.0.0.1:{{port}}` хтось відповідає, тільки це не крамниця.
+
+1. З’ясуйте, хто слухає порт {{port}} і якому сервісу він належить.
+2. Приберіть його так, щоб він не повернувся і після перезапуску машини.
+3. Сервіс `{{dir}}` працює, і `curl http://127.0.0.1:{{port}}` відповідає `the new shop`.
+'''
+explanation = '''
+Порт у кожну мить може слухати лише один процес. Другий почує `Address already in use`.
+
+`ss -ltnp` це запитання «хто слухає?»: `l` ті, що слухають, `t` TCP, `n` числа замість імен, `p` процес. Без `sudo` останній стовпець у чужих процесів лишиться порожнім.
+
+**Від процесу до сервісу:** `systemctl status PID` скаже, якому юніту належить процес. Це важливо. Хто обмежиться `kill`, за секунду може побачити його знову, якщо в юніті стоїть `Restart=always`, або після перезапуску машини, якщо юніт `enabled`. Тому зупиняйте те, що його запускає: `systemctl disable --now`.
+
+Дивіться й на локальну адресу: `127.0.0.1:{{port}}` доступний лише з цієї машини, а `0.0.0.0:{{port}}` або `*:{{port}}` звідусіль.
+'''
+hints = [
+  "Чому новий здається, скаже `sudo journalctl -u {{dir}} | tail`.",
+  "`sudo ss -ltnp | grep {{port}}` назве процес і його PID. `systemctl status PID` назве сервіс.",
+  "`sudo systemctl disable --now ІМ’Я`, потім запустіть `{{dir}}`.",
+]
+checks = [
+  ["Відповідає нова крамниця", "Доки порт займає старий, чути лише його."],
+  ["Сервіс працює", "Самого `curl` замало: відповідати має саме сервіс."],
+  ["Старий не повернеться", "Зупинка діє зараз. Після перезапуску він повернувся б: потрібен `disable`."],
+]

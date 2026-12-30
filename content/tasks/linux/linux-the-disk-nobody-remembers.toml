@@ -1,0 +1,160 @@
+id = "linux-the-disk-nobody-remembers"
+title = "The disk that nobody remembers"
+topics = [
+  "linux/disks/mounts",
+]
+level = "medium"
+minutes = 9
+machine = true
+context = "The file `/opt/course/{{dir}}/disk.img` holds an ext4 file system. It is to be mounted at `/srv/{{dir}}`, also after a restart of the machine."
+question = '''
+Somebody mounted the disk with the old pictures by hand, long ago. Then the machine was restarted, and the pictures were gone. They still are in the file system within `/opt/course/{{dir}}/disk.img` (ext4). An image file is mounted like a disk, with the option `loop`.
+
+1. Mount it at `/srv/{{dir}}`, for reading only.
+2. Write it into `/etc/fstab`, so that it is there again after every restart.
+3. If the disk is missing one day, the machine must start all the same.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir /opt/course/{{dir}}/inside; echo "found again" > /opt/course/{{dir}}/inside/letter
+truncate -s 32M /opt/course/{{dir}}/disk.img; mkfs.ext4 -q -d /opt/course/{{dir}}/inside /opt/course/{{dir}}/disk.img; rm -r /opt/course/{{dir}}/inside
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+umount /srv/{{dir}} 2>/dev/null || true
+sed -i "\#/opt/course/{{dir}}/disk.img#d" /etc/fstab; systemctl daemon-reload; rmdir /srv/{{dir}} 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+sudo mkdir -p /srv/{{dir}}
+
+# What, where, which kind, how. nofail: the machine also starts without it
+echo "/opt/course/{{dir}}/disk.img /srv/{{dir}} ext4 loop,ro,nofail 0 0" | sudo tee -a /etc/fstab
+
+# Try the line now, not at the next start
+sudo findmnt --verify | tail -3
+sudo systemctl daemon-reload
+sudo mount /srv/{{dir}}
+cat /srv/{{dir}}/letter
+'''
+explanation = '''
+`mount` holds until the next restart, `/etc/fstab` holds for good. A line there has six fields: **what** (disk or file), **where** (folder), **which kind** (ext4, xfs, nfs), **how** (options), and two numbers that are nearly always 0 0 today.
+
+- `ro`: reading only. - `loop`: it is a file, not a device.
+- `nofail`: if the disk is missing, the start goes on without it. Without this word a server stops at such a line and waits, and nobody can log in any more.
+
+**Try it out at once:** `sudo mount /srv/{{dir}}` with nothing but the folder reads the line from the `fstab`. If that works, it works at the start as well. A typing error is found now and not at three in the morning.
+
+Real disks are best named by `UUID=…` (`lsblk -f`): `/dev/sdb` may be called `/dev/sdc` after the next start.
+'''
+hints = [
+  "Look at `cat /etc/fstab` and `man fstab`: six fields, separated by spaces.",
+  "The options stand in the fourth field, separated by commas: `loop,ro,nofail`.",
+  "Make the folder first. Then `sudo mount /srv/{{dir}}` tries out the line.",
+]
+
+[params]
+dir = { choice = ["atlas", "herbarium", "museum"] }
+
+[[check]]
+name = "The letter can be read"
+points = 3
+why = "`mount` with only the folder takes the rest from the `fstab`."
+kind = "script"
+run = '''cat /srv/{{dir}}/letter'''
+equals = "found again"
+
+[[check]]
+name = "The line in the fstab is right"
+points = 3
+why = "It needs `ro` and `nofail` in the fourth field."
+kind = "script"
+run = '''findmnt --fstab -n -o OPTIONS --target /srv/{{dir}} | tr , '\n' | grep -xE 'ro|nofail' | sort | xargs'''
+equals = "nofail ro"
+
+[[check]]
+name = "It is mounted for reading only"
+points = 2
+why = "After a change unmount it and mount it again."
+kind = "script"
+run = '''findmnt -n -o OPTIONS --mountpoint /srv/{{dir}} | cut -d, -f1'''
+equals = "ro"
+
+[[doc]]
+label = "fstab(5)"
+url = "https://man7.org/linux/man-pages/man5/fstab.5.html"
+
+[[doc]]
+label = "mount(8)"
+url = "https://man7.org/linux/man-pages/man8/mount.8.html"
+
+[translation.ru]
+title = "Диск, о котором никто не помнит"
+notes = [
+  "Что, куда, какая система, как. nofail: машина запустится и без него",
+  "Проверяем строку сейчас, а не при следующем запуске",
+]
+context = "В файле `/opt/course/{{dir}}/disk.img` лежит файловая система ext4. Её надо подключить в `/srv/{{dir}}`, в том числе после перезапуска машины."
+question = '''
+Когда-то давно диск со старыми снимками подключили руками. Потом машину перезапустили, и снимки пропали. Они и сейчас лежат в файловой системе внутри `/opt/course/{{dir}}/disk.img` (ext4). Файл с образом подключают как диск, с параметром `loop`.
+
+1. Подключите его в `/srv/{{dir}}`, только для чтения.
+2. Впишите его в `/etc/fstab`, чтобы он появлялся после каждого перезапуска.
+3. Если однажды диска не окажется, машина всё равно должна запуститься.
+'''
+explanation = '''
+`mount` действует до перезапуска, а `/etc/fstab` насовсем. В строке шесть полей: **что** (диск или файл), **куда** (папка), **какая система** (ext4, xfs, nfs), **как** (параметры) и два числа, сегодня почти всегда 0 0.
+
+- `ro`: только чтение. - `loop`: это файл, а не устройство.
+- `nofail`: если диска нет, запуск идёт дальше без него. Без этого слова сервер на такой строке остановится и будет ждать, и войти на него уже никто не сможет.
+
+**Проверяйте сразу:** `sudo mount /srv/{{dir}}` с одной только папкой читает строку из `fstab`. Работает так, сработает и при запуске. Опечатка найдётся сейчас, а не в три часа ночи.
+
+Настоящие диски лучше называть через `UUID=…` (`lsblk -f`): `/dev/sdb` после следующего запуска может оказаться `/dev/sdc`.
+'''
+hints = [
+  "Посмотрите `cat /etc/fstab` и `man fstab`: шесть полей, между ними пробелы.",
+  "Параметры стоят в четвёртом поле, через запятую: `loop,ro,nofail`.",
+  "Сначала создайте папку. Потом `sudo mount /srv/{{dir}}` проверит строку.",
+]
+checks = [
+  ["Письмо читается", "`mount` с одной только папкой берёт остальное из `fstab`."],
+  ["Строка в fstab верная", "В четвёртом поле нужны `ro` и `nofail`."],
+  ["Подключено только для чтения", "После изменения отключите и подключите заново."],
+]
+
+[translation.uk]
+title = "Диск, про який ніхто не пам’ятає"
+notes = [
+  "Що, куди, яка система, як. nofail: машина запуститься й без нього",
+  "Перевіряємо рядок зараз, а не під час наступного запуску",
+]
+context = "У файлі `/opt/course/{{dir}}/disk.img` лежить файлова система ext4. Її треба підключити в `/srv/{{dir}}`, зокрема й після перезапуску машини."
+question = '''
+Колись давно диск зі старими знімками підключили руками. Потім машину перезапустили, і знімки зникли. Вони й зараз лежать у файловій системі всередині `/opt/course/{{dir}}/disk.img` (ext4). Файл з образом підключають як диск, із параметром `loop`.
+
+1. Підключіть його в `/srv/{{dir}}`, лише для читання.
+2. Впишіть його в `/etc/fstab`, щоб він з’являвся після кожного перезапуску.
+3. Якщо одного дня диска не виявиться, машина все одно має запуститися.
+'''
+explanation = '''
+`mount` діє до перезапуску, а `/etc/fstab` назавжди. У рядку шість полів: **що** (диск чи файл), **куди** (тека), **яка система** (ext4, xfs, nfs), **як** (параметри) і два числа, сьогодні майже завжди 0 0.
+
+- `ro`: лише читання. - `loop`: це файл, а не пристрій.
+- `nofail`: якщо диска немає, запуск іде далі без нього. Без цього слова сервер на такому рядку зупиниться й чекатиме, і увійти на нього вже ніхто не зможе.
+
+**Перевіряйте одразу:** `sudo mount /srv/{{dir}}` з самою лише текою читає рядок із `fstab`. Працює так, спрацює і під час запуску. Одруківка знайдеться зараз, а не о третій ночі.
+
+Справжні диски краще називати через `UUID=…` (`lsblk -f`): `/dev/sdb` після наступного запуску може виявитися `/dev/sdc`.
+'''
+hints = [
+  "Подивіться `cat /etc/fstab` і `man fstab`: шість полів, між ними пробіли.",
+  "Параметри стоять у четвертому полі, через кому: `loop,ro,nofail`.",
+  "Спершу створіть теку. Потім `sudo mount /srv/{{dir}}` перевірить рядок.",
+]
+checks = [
+  ["Лист читається", "`mount` з самою лише текою бере решту з `fstab`."],
+  ["Рядок у fstab правильний", "У четвертому полі потрібні `ro` і `nofail`."],
+  ["Підключено лише для читання", "Після зміни відключіть і підключіть заново."],
+]

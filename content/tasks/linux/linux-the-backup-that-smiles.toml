@@ -1,0 +1,181 @@
+id = "linux-the-backup-that-smiles"
+title = "The backup that always smiles"
+topics = [
+  "linux/shell/scripts",
+]
+level = "hard"
+minutes = 10
+context = "The script `/opt/course/{{dir}}/backup.sh FROM TO` leaves out files with spaces in their names and reports success even when nothing was copied."
+question = '''
+`backup done`, the script has been saying every night for a year. Now somebody needed the backup. The folder "summer pictures" was not in it, and for the last two months nothing at all, because the target had been renamed.
+
+The script is `/opt/course/{{dir}}/backup.sh`. It is called with two folders, `backup.sh FROM TO`.
+
+1. It copies everything from the first folder into the second, also names with spaces.
+2. If the first or the second folder is missing, or one of the two is not named, it must end with an error (exit code not 0) and must not say `backup done`.
+3. If all went well, it says `backup done`, as before.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir -p "/opt/course/{{dir}}/from/summer pictures" /opt/course/{{dir}}/to
+echo sun > "/opt/course/{{dir}}/from/summer pictures/beach.txt"; echo list > /opt/course/{{dir}}/from/list.txt
+cat > /opt/course/{{dir}}/backup.sh <<'W'
+#!/bin/bash
+# backup.sh FROM TO: copies everything in FROM into the folder TO
+FROM=$1
+TO=$2
+cd $FROM
+for f in $(ls); do
+  cp -r $f $TO/ 2>/dev/null
+done
+echo "backup done"
+W
+chmod 755 /opt/course/{{dir}}/backup.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Quotes keep names with spaces together; set -euo pipefail stops at the first fault
+sudo tee /opt/course/{{dir}}/backup.sh >/dev/null <<'W'
+#!/bin/bash
+set -euo pipefail
+FROM=${1:?where from?}
+TO=${2:?where to?}
+[ -d "$TO" ] || { echo "there is no folder $TO" >&2; exit 1; }
+cp -r "$FROM"/. "$TO"/
+echo "backup done"
+W
+/opt/course/{{dir}}/backup.sh /opt/course/{{dir}}/from /opt/course/{{dir}}/to
+'''
+explanation = '''
+**Three small mistakes, and each of them keeps silent:**
+
+- `for f in $(ls)`: the shell cuts the list at every space. "summer pictures" becomes two names that do not exist. In quotes, `"$f"`, a name stays whole. Here `cp -r "$FROM"/. "$TO"/` does the whole thing without a loop.
+- `cd $FROM` without a check: if the folder is missing, the script stays where it is and copies something else.
+- `2>/dev/null` threw away the only message that would have told it.
+
+**`set -euo pipefail`** belongs at the top of every script: `-e` ends it at the first fault, `-u` complains about variables that do not exist, `pipefail` also notices faults in the middle of a chain. Without it a script ends with the code of its **last** command, and `echo` always succeeds.
+
+**A backup is only one when somebody has restored it.** Try that out once a month. The free tool `shellcheck` finds missing quotes by itself.
+'''
+hints = [
+  "Run it with `bash -x backup.sh from to`: it shows each command as it is really executed.",
+  "Put every variable in quotes: `\"$FROM\"`. And do not loop over `$(ls)`: `cp -r \"$FROM\"/. \"$TO\"/` takes everything.",
+  "`set -euo pipefail` at the top. `cp` does not complain about every missing target: check it yourself with `[ -d \"$TO\" ]`.",
+]
+
+[params]
+dir = { choice = ["orchard", "vineyard", "apiary"] }
+
+[[check]]
+name = "Everything is copied, spaces or not"
+points = 4
+why = "Two files in all, one of them in \"summer pictures\"."
+kind = "script"
+run = '''t=$(mktemp -d); /opt/course/{{dir}}/backup.sh /opt/course/{{dir}}/from $t >/dev/null 2>&1; cat "$t/summer pictures/beach.txt" $t/list.txt | xargs; rm -rf $t'''
+equals = "sun list"
+
+[[check]]
+name = "A fault is called a fault"
+points = 4
+why = "No source, no target, or a missing word: each must end with a code other than 0."
+kind = "script"
+run = '''
+t=$(mktemp -d)
+said() { a=$(cd $t; /opt/course/{{dir}}/backup.sh "$@" 2>/dev/null) && echo "says yes" || { case "$a" in *done*) echo "says done";; *) echo no;; esac; }; }
+{ said /opt/course/{{dir}}/nowhere $t; said /opt/course/{{dir}}/from /opt/course/{{dir}}/no-such-folder; said /opt/course/{{dir}}/from; } | xargs; rm -rf $t /opt/course/{{dir}}/no-such-folder
+'''
+equals = "no no no"
+
+[[check]]
+name = "Success is reported as before"
+points = 1
+why = "Exactly `backup done` and nothing else."
+kind = "script"
+run = '''t=$(mktemp -d); /opt/course/{{dir}}/backup.sh /opt/course/{{dir}}/from $t; rm -rf $t'''
+equals = "backup done"
+
+[[doc]]
+label = "Bash: the set builtin"
+url = "https://man7.org/linux/man-pages/man1/bash.1.html"
+
+[[doc]]
+label = "ShellCheck"
+url = "https://www.shellcheck.net/"
+
+[translation.ru]
+title = "Копия, которая всегда улыбается"
+notes = [
+  "Кавычки держат вместе имена с пробелами, а set -euo pipefail останавливает при первой ошибке",
+]
+context = "Скрипт `/opt/course/{{dir}}/backup.sh ОТКУДА КУДА` пропускает файлы с пробелами в имени и сообщает об успехе, даже если ничего не скопировано."
+question = '''
+`backup done`, говорит скрипт каждую ночь уже целый год. И вот копия понадобилась. Папки «summer pictures» в ней не было, а за последние два месяца не было вообще ничего: папку назначения переименовали.
+
+Скрипт лежит в `/opt/course/{{dir}}/backup.sh`. Его вызывают с двумя папками: `backup.sh ОТКУДА КУДА`.
+
+1. Он копирует из первой папки во вторую всё, в том числе имена с пробелами.
+2. Если первой или второй папки нет или одна из них не названа, он завершается с ошибкой (код не 0) и не говорит `backup done`.
+3. Если всё удалось, он, как и раньше, говорит `backup done`.
+'''
+explanation = '''
+**Три маленькие ошибки, и каждая молчит:**
+
+- `for f in $(ls)`: оболочка режет список по каждому пробелу. Из «summer pictures» выходят два имени, которых нет. В кавычках, `"$f"`, имя остаётся целым. Здесь `cp -r "$FROM"/. "$TO"/` делает всё и без цикла.
+- `cd $FROM` без проверки: если папки нет, скрипт остаётся где был и копирует что-то другое.
+- `2>/dev/null` выбросил единственное сообщение, которое об этом сказало бы.
+
+**`set -euo pipefail`** ставят в начало каждого скрипта: `-e` завершает его при первой ошибке, `-u` жалуется на переменные, которых нет, а `pipefail` замечает ошибки и в середине цепочки. Без этого скрипт завершается с кодом **последней** команды, а `echo` удаётся всегда.
+
+**Копия настоящая, только если из неё кто-то восстановил.** Пробуйте это раз в месяц. А пропущенные кавычки сама находит бесплатная программа `shellcheck`.
+'''
+hints = [
+  "Запустите через `bash -x backup.sh откуда куда`: каждая команда видна такой, какой она выполняется на самом деле.",
+  "Все переменные в кавычки: `\"$FROM\"`. И не ходите циклом по `$(ls)`: `cp -r \"$FROM\"/. \"$TO\"/` берёт всё.",
+  "`set -euo pipefail` в начало. На отсутствующую папку назначения `cp` жалуется не всегда: проверьте её сами, `[ -d \"$TO\" ]`.",
+]
+checks = [
+  ["Копируется всё, с пробелами и без", "Всего два файла, один из них в «summer pictures»."],
+  ["Ошибка называется ошибкой", "Нет источника, нет назначения, не хватает слова: каждый раз код должен быть не 0."],
+  ["Об успехе сообщается по-прежнему", "Ровно `backup done`, и ничего больше."],
+]
+
+[translation.uk]
+title = "Копія, яка завжди всміхається"
+notes = [
+  "Лапки тримають разом імена з пробілами, а set -euo pipefail зупиняє за першої помилки",
+]
+context = "Скрипт `/opt/course/{{dir}}/backup.sh ЗВІДКИ КУДИ` пропускає файли з пробілами в імені й повідомляє про успіх, навіть якщо нічого не скопійовано."
+question = '''
+`backup done`, каже скрипт щоночі вже цілий рік. І ось копія знадобилася. Теки «summer pictures» у ній не було, а за останні два місяці не було взагалі нічого: теку призначення перейменували.
+
+Скрипт лежить у `/opt/course/{{dir}}/backup.sh`. Його викликають із двома теками: `backup.sh ЗВІДКИ КУДИ`.
+
+1. Він копіює з першої теки в другу все, зокрема й імена з пробілами.
+2. Якщо першої або другої теки немає або одну з них не названо, він завершується з помилкою (код не 0) і не каже `backup done`.
+3. Якщо все вдалося, він, як і раніше, каже `backup done`.
+'''
+explanation = '''
+**Три маленькі помилки, і кожна мовчить:**
+
+- `for f in $(ls)`: оболонка ріже список за кожним пробілом. Із «summer pictures» виходять два імені, яких немає. У лапках, `"$f"`, ім’я лишається цілим. Тут `cp -r "$FROM"/. "$TO"/` робить усе й без циклу.
+- `cd $FROM` без перевірки: якщо теки немає, скрипт лишається де був і копіює щось інше.
+- `2>/dev/null` викинув єдине повідомлення, яке про це сказало б.
+
+**`set -euo pipefail`** ставлять на початок кожного скрипту: `-e` завершує його за першої помилки, `-u` скаржиться на змінні, яких немає, а `pipefail` помічає помилки і всередині ланцюжка. Без цього скрипт завершується з кодом **останньої** команди, а `echo` вдається завжди.
+
+**Копія справжня, лише якщо з неї хтось відновив.** Пробуйте це раз на місяць. А пропущені лапки сама знаходить безкоштовна програма `shellcheck`.
+'''
+hints = [
+  "Запустіть через `bash -x backup.sh звідки куди`: кожну команду видно такою, якою вона виконується насправді.",
+  "Усі змінні в лапки: `\"$FROM\"`. І не ходіть циклом по `$(ls)`: `cp -r \"$FROM\"/. \"$TO\"/` бере все.",
+  "`set -euo pipefail` на початок. На відсутню теку призначення `cp` скаржиться не завжди: перевірте її самі, `[ -d \"$TO\" ]`.",
+]
+checks = [
+  ["Копіюється все, з пробілами й без", "Усього два файли, один із них у «summer pictures»."],
+  ["Помилка називається помилкою", "Немає джерела, немає призначення, бракує слова: щоразу код має бути не 0."],
+  ["Про успіх повідомляється як і раніше", "Рівно `backup done`, і нічого більше."],
+]

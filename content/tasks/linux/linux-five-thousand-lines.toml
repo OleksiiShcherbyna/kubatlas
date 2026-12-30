@@ -1,0 +1,181 @@
+id = "linux-five-thousand-lines"
+title = "Five thousand lines, three questions"
+topics = [
+  "linux/shell/pipes",
+]
+level = "medium"
+minutes = 8
+context = "The file `/opt/course/{{dir}}/access.log` holds one request in each line: address, time, method, path, code of the answer, duration."
+question = '''
+"The page is acting up." In `/opt/course/{{dir}}/access.log` there are five thousand lines, one for each request: address, time, method, path, code of the answer, duration. Nobody reads that. You ask it.
+
+1. How many requests ended with a code of 500 or more? Write the number into `/opt/course/{{dir}}/errors`.
+2. Which three addresses had most of these errors? Write them into `/opt/course/{{dir}}/top`, the most frequent first, one in each line.
+3. How many milliseconds did the slowest request take? Write the number into `/opt/course/{{dir}}/slowest`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+awk 'BEGIN {
+  srand(7); split("/ /cart /pay /search /help", page, " ");
+  for (i = 0; i < 5000; i++) {
+    a = "{{net}}." (10 + int(rand() * 60)); code = 200; ms = 20 + int(rand() * 200); p = page[1 + int(rand() * 5)];
+    if (i % 41 == 0) { a = "{{net}}.7"; code = 500 }
+    else if (i % 59 == 0) { a = "{{net}}.8"; code = 502 }
+    else if (i % 83 == 0) { a = "{{net}}.9"; code = 503 }
+    else if (i % 29 == 0) code = 404;
+    else if (i % 97 == 0) code = 500;
+    if (i % 503 == 0) ms = 5000 + i;
+    printf "%s 2026-12-30T%02d:%02d:%02d GET %s %d %dms\n", a, int(i / 210), int(i / 4) % 60, i % 60, p, code, ms
+  }
+}' > /opt/course/{{dir}}/access.log
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+head -3 access.log
+
+# The answer is the fifth word. 5xx is a fault of the server
+awk '$5 >= 500' access.log | wc -l > errors
+
+# Who had them most often: filter, take one column, count, sort, take the top
+awk '$5 >= 500 {print $1}' access.log | sort | uniq -c | sort -rn | head -3 | awk '{print $2}' > top
+
+# The slowest request: numbers have to be sorted as numbers
+sed 's/ms$//' access.log | sort -k6 -n | tail -1 | awk '{print $6}' > slowest
+'''
+explanation = '''
+Nearly every question to a log is the same chain: **filter, take one column, sort, count, sort by number, take the top.**
+
+`awk '$5 >= 500 {print $1}' access.log | sort | uniq -c | sort -rn | head -3`
+
+- `awk` splits each line at the spaces: `$1` is the first word, `$5` the fifth.
+- `uniq -c` counts only equal lines that stand **next to each other**. Without `sort` before it the numbers are wrong, and nobody complains.
+- `sort -n` sorts by number. Without `n` it goes by letters, and then `95ms` is more than `9527ms`.
+
+**Do not grep for " 500".** That also finds a request that took 500 ms, and it misses 502 and 503. Ask the right column.
+
+Build such a chain piece by piece, with `| head` at the end, and look after each step at what comes out.
+'''
+hints = [
+  "Look at three lines first: `head -3 access.log`, and count which word is what.",
+  "`awk '$5 >= 500' access.log` shows only the errors. With `{print $1}` only their addresses.",
+  "`sort | uniq -c | sort -rn | head -3`. For the slowest one the sixth column is sorted with `-n`.",
+]
+
+[params]
+dir = { choice = ["newsstand", "radio", "gazette"] }
+net = { choice = ["10.4.7", "10.9.2", "172.20.5"] }
+
+[[check]]
+name = "The number of errors is right"
+points = 2
+why = "500, 502 and 503 all count, 404 does not."
+kind = "script"
+run = '''[ "$(xargs < /opt/course/{{dir}}/errors)" = "$(awk '$5 >= 500' /opt/course/{{dir}}/access.log | wc -l | xargs)" ] && echo right'''
+equals = "right"
+
+[[check]]
+name = "The three addresses are right"
+points = 4
+why = "`uniq -c` needs a `sort` before it. Only the addresses, without the numbers."
+kind = "script"
+run = '''xargs < /opt/course/{{dir}}/top'''
+equals = "{{net}}.7 {{net}}.8 {{net}}.9"
+
+[[check]]
+name = "The slowest request is found"
+points = 3
+why = "As text 95 comes after 9527. Sort with `-n`."
+kind = "script"
+run = '''tr -dc 0-9 < /opt/course/{{dir}}/slowest'''
+equals = "9527"
+
+[[doc]]
+label = "GNU awk"
+url = "https://man7.org/linux/man-pages/man1/gawk.1.html"
+
+[[doc]]
+label = "sort(1)"
+url = "https://man7.org/linux/man-pages/man1/sort.1.html"
+
+[translation.ru]
+title = "Пять тысяч строк и три вопроса"
+notes = [
+  "Код ответа это пятое слово. 5xx значит ошибка сервера",
+  "У кого их больше всего: отобрать, взять столбец, посчитать, отсортировать, взять верх",
+  "Самый медленный запрос: числа надо сортировать как числа",
+]
+context = "В файле `/opt/course/{{dir}}/access.log` в каждой строке один запрос: адрес, время, метод, путь, код ответа, длительность."
+question = '''
+«Страница чудит». В `/opt/course/{{dir}}/access.log` пять тысяч строк, по одной на запрос: адрес, время, метод, путь, код ответа, длительность. Такое не читают. Такому задают вопросы.
+
+1. Сколько запросов закончилось кодом 500 и больше? Запишите число в `/opt/course/{{dir}}/errors`.
+2. У каких трёх адресов таких ошибок больше всего? Запишите их в `/opt/course/{{dir}}/top`, самый частый первым, по одному в строке.
+3. Сколько миллисекунд занял самый медленный запрос? Запишите число в `/opt/course/{{dir}}/slowest`.
+'''
+explanation = '''
+Почти любой вопрос к журналу это одна и та же цепочка: **отобрать, взять столбец, отсортировать, посчитать, отсортировать по числу, взять верх.**
+
+`awk '$5 >= 500 {print $1}' access.log | sort | uniq -c | sort -rn | head -3`
+
+- `awk` режет строку по пробелам: `$1` первое слово, `$5` пятое.
+- `uniq -c` считает только одинаковые строки, которые стоят **рядом**. Без `sort` перед ним числа выйдут неверные, и никто не пожалуется.
+- `sort -n` сортирует по числу. Без `n` он идёт по буквам, и тогда `95ms` больше, чем `9527ms`.
+
+**Не ищите через grep « 500».** Он найдёт и запрос, который занял 500 мс, и пропустит 502 и 503. Спрашивайте нужный столбец.
+
+Собирайте такую цепочку по частям, с `| head` в конце, и после каждого шага смотрите, что вышло.
+'''
+hints = [
+  "Сначала посмотрите три строки: `head -3 access.log`, и посчитайте, какое слово что значит.",
+  "`awk '$5 >= 500' access.log` покажет только ошибки. С `{print $1}` только их адреса.",
+  "`sort | uniq -c | sort -rn | head -3`. Для самого медленного сортируйте шестой столбец с `-n`.",
+]
+checks = [
+  ["Число ошибок верное", "500, 502 и 503 считаются все, 404 нет."],
+  ["Три адреса верные", "Перед `uniq -c` нужен `sort`. Только адреса, без чисел."],
+  ["Самый медленный запрос найден", "Как текст 95 идёт после 9527. Сортируйте с `-n`."],
+]
+
+[translation.uk]
+title = "П’ять тисяч рядків і три запитання"
+notes = [
+  "Код відповіді це п’яте слово. 5xx означає помилку сервера",
+  "У кого їх найбільше: відібрати, взяти стовпець, порахувати, відсортувати, взяти верх",
+  "Найповільніший запит: числа треба сортувати як числа",
+]
+context = "У файлі `/opt/course/{{dir}}/access.log` у кожному рядку один запит: адреса, час, метод, шлях, код відповіді, тривалість."
+question = '''
+«Сторінка дивує». У `/opt/course/{{dir}}/access.log` п’ять тисяч рядків, по одному на запит: адреса, час, метод, шлях, код відповіді, тривалість. Таке не читають. Такому ставлять запитання.
+
+1. Скільки запитів закінчилося кодом 500 і більше? Запишіть число в `/opt/course/{{dir}}/errors`.
+2. У яких трьох адрес таких помилок найбільше? Запишіть їх у `/opt/course/{{dir}}/top`, найчастішу першою, по одній у рядку.
+3. Скільки мілісекунд зайняв найповільніший запит? Запишіть число в `/opt/course/{{dir}}/slowest`.
+'''
+explanation = '''
+Майже кожне запитання до журналу це той самий ланцюжок: **відібрати, взяти стовпець, відсортувати, порахувати, відсортувати за числом, взяти верх.**
+
+`awk '$5 >= 500 {print $1}' access.log | sort | uniq -c | sort -rn | head -3`
+
+- `awk` ріже рядок за пробілами: `$1` перше слово, `$5` п’яте.
+- `uniq -c` рахує лише однакові рядки, які стоять **поруч**. Без `sort` перед ним числа вийдуть неправильні, і ніхто не поскаржиться.
+- `sort -n` сортує за числом. Без `n` він іде за літерами, і тоді `95ms` більше, ніж `9527ms`.
+
+**Не шукайте через grep « 500».** Він знайде і запит, який зайняв 500 мс, і пропустить 502 та 503. Питайте потрібний стовпець.
+
+Складайте такий ланцюжок частинами, з `| head` у кінці, і після кожного кроку дивіться, що вийшло.
+'''
+hints = [
+  "Спершу подивіться три рядки: `head -3 access.log`, і порахуйте, яке слово що означає.",
+  "`awk '$5 >= 500' access.log` покаже лише помилки. З `{print $1}` лише їхні адреси.",
+  "`sort | uniq -c | sort -rn | head -3`. Для найповільнішого сортуйте шостий стовпець із `-n`.",
+]
+checks = [
+  ["Число помилок правильне", "500, 502 і 503 рахуються всі, 404 ні."],
+  ["Три адреси правильні", "Перед `uniq -c` потрібен `sort`. Лише адреси, без чисел."],
+  ["Найповільніший запит знайдено", "Як текст 95 іде після 9527. Сортуйте з `-n`."],
+]

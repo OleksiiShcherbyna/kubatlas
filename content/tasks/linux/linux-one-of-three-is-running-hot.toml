@@ -1,0 +1,154 @@
+id = "linux-one-of-three-is-running-hot"
+title = "One of three is running hot"
+topics = [
+  "linux/processes/look-and-stop",
+]
+level = "easy"
+minutes = 6
+context = "Three processes `worker.sh` are running on the machine, with the names `north`, `south` and `west`. One of them keeps a processor busy all the time."
+question = '''
+The fan has been howling for an hour. Three workers are running on the machine, all from the same script `/opt/course/{{dir}}/worker.sh`, called `north`, `south` and `west`. Two of them are sleeping nearly all the time, and one has lost its mind.
+
+1. Find out which of the three keeps a processor busy, and stop it.
+2. Stop it so that it can still put its things away: it then writes a line into `/opt/course/{{dir}}/last-words`.
+3. The other two go on running.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/worker.sh <<'W'
+#!/bin/bash
+trap 'echo "$1 has put everything away" >> /opt/course/{{dir}}/last-words; exit 0' TERM
+while true; do [ "$1" = {{bad}} ] || sleep 1; done
+W
+for w in north south west; do
+  systemd-run -q --collect --unit={{dir}}-$w bash /opt/course/{{dir}}/worker.sh $w
+done
+sleep 2
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl stop {{dir}}-north {{dir}}-south {{dir}}-west 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Who uses the processor? The busiest stand on top
+ps -eo pid,pcpu,args --sort=-pcpu | head -5
+
+# First ask politely: TERM gives it time to put everything away
+sudo kill "$(pgrep -f 'worker.sh {{bad}}')"
+sleep 2
+cat /opt/course/{{dir}}/last-words
+'''
+explanation = '''
+`ps` shows a moment, sorted by what you ask for: `--sort=-pcpu` puts the busiest on top. `top` shows the same and renews it every few seconds.
+
+**TERM or KILL?** `kill 1234` sends the signal TERM: "please stop". The program may finish writing, close its files, say goodbye. `kill -9` sends KILL: the kernel takes the process away at once, and it learns nothing of it. Half a file remains half a file. So always TERM first, wait some seconds, and KILL only for those who do not listen.
+
+All three have the same name here. `pkill worker` would have hit everybody. `pgrep -af worker` shows beforehand whom a pattern finds.
+'''
+hints = [
+  "`ps -eo pid,pcpu,args --sort=-pcpu | head` or simply `top`.",
+  "The number at the beginning of the line is the PID. `sudo kill PID` sends TERM.",
+  "Did you take `-9`? Then the last line is missing. Start the task again and leave the 9 out.",
+]
+
+[params]
+dir = { choice = ["mine", "quarry", "sawmill"] }
+bad = { choice = ["north", "south", "west"] }
+
+[[check]]
+name = "The busy one has stopped"
+points = 3
+why = "`ps` sorted by processor time shows it at once."
+kind = "script"
+run = '''pgrep -f "worker.sh {{bad}}$" | wc -l | xargs'''
+equals = "0"
+
+[[check]]
+name = "It could put its things away"
+points = 3
+why = "Only TERM gives it time for that. KILL takes it away in the middle of work."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/last-words'''
+equals = "{{bad}} has put everything away"
+
+[[check]]
+name = "The other two go on"
+points = 2
+why = "Take the number, not the name: all three are called the same."
+kind = "script"
+run = '''pgrep -f "/opt/course/{{dir}}/worker.sh" | wc -l | xargs'''
+equals = "2"
+
+[[doc]]
+label = "ps(1)"
+url = "https://man7.org/linux/man-pages/man1/ps.1.html"
+
+[[doc]]
+label = "kill(1)"
+url = "https://man7.org/linux/man-pages/man1/kill.1.html"
+
+[translation.ru]
+title = "Один из трёх раскалился"
+notes = [
+  "Кто занимает процессор? Самые занятые стоят сверху",
+  "Сначала просим вежливо: TERM даёт время всё убрать",
+]
+context = "На машине работают три процесса `worker.sh` с именами `north`, `south` и `west`. Один из них всё время занимает процессор."
+question = '''
+Вентилятор воет уже час. На машине работают три процесса, все из одного скрипта `/opt/course/{{dir}}/worker.sh`, с именами `north`, `south` и `west`. Два почти всё время спят, а третий сошёл с ума.
+
+1. Выясните, который из трёх занимает процессор, и остановите его.
+2. Остановите так, чтобы он успел всё убрать: тогда он напишет строку в `/opt/course/{{dir}}/last-words`.
+3. Два других работают дальше.
+'''
+explanation = '''
+`ps` показывает одно мгновение, в том порядке, какой вы попросите: `--sort=-pcpu` ставит самых занятых наверх. `top` показывает то же и обновляет каждые несколько секунд.
+
+**TERM или KILL?** `kill 1234` посылает сигнал TERM: «остановись, пожалуйста». Программа может дописать, закрыть файлы, попрощаться. `kill -9` посылает KILL: ядро убирает процесс сразу, и сам он об этом не узнаёт. Половина файла так и останется половиной. Поэтому сначала всегда TERM, потом подождите несколько секунд, а KILL только тем, кто не слушает.
+
+Имя у всех трёх здесь одинаковое. `pkill worker` остановил бы всех. Кого найдёт образец, заранее покажет `pgrep -af worker`.
+'''
+hints = [
+  "`ps -eo pid,pcpu,args --sort=-pcpu | head` или просто `top`.",
+  "Число в начале строки это PID. `sudo kill PID` посылает TERM.",
+  "Взяли `-9`? Тогда последней строки не будет. Начните задание заново и уберите девятку.",
+]
+checks = [
+  ["Занятый процесс остановлен", "`ps` с сортировкой по процессору показывает его сразу."],
+  ["Он успел всё убрать", "Время на это даёт только TERM. KILL прерывает работу на полуслове."],
+  ["Два других работают", "Берите номер, а не имя: зовут всех трёх одинаково."],
+]
+
+[translation.uk]
+title = "Один із трьох розжарився"
+notes = [
+  "Хто займає процесор? Найзайнятіші стоять угорі",
+  "Спершу просимо ввічливо: TERM дає час усе прибрати",
+]
+context = "На машині працюють три процеси `worker.sh` з іменами `north`, `south` і `west`. Один із них увесь час займає процесор."
+question = '''
+Вентилятор виє вже годину. На машині працюють три процеси, усі з одного скрипту `/opt/course/{{dir}}/worker.sh`, з іменами `north`, `south` і `west`. Два майже весь час сплять, а третій збожеволів.
+
+1. З’ясуйте, котрий із трьох займає процесор, і зупиніть його.
+2. Зупиніть так, щоб він устиг усе прибрати: тоді він напише рядок у `/opt/course/{{dir}}/last-words`.
+3. Два інші працюють далі.
+'''
+explanation = '''
+`ps` показує одну мить, у тому порядку, який ви попросите: `--sort=-pcpu` ставить найзайнятіших угору. `top` показує те саме й оновлює кожні кілька секунд.
+
+**TERM чи KILL?** `kill 1234` надсилає сигнал TERM: «зупинися, будь ласка». Програма може дописати, закрити файли, попрощатися. `kill -9` надсилає KILL: ядро прибирає процес одразу, і сам він про це не дізнається. Половина файлу так і лишиться половиною. Тому спершу завжди TERM, потім зачекайте кілька секунд, а KILL лише тим, хто не слухає.
+
+Ім’я в усіх трьох тут однакове. `pkill worker` зупинив би всіх. Кого знайде зразок, наперед покаже `pgrep -af worker`.
+'''
+hints = [
+  "`ps -eo pid,pcpu,args --sort=-pcpu | head` або просто `top`.",
+  "Число на початку рядка це PID. `sudo kill PID` надсилає TERM.",
+  "Узяли `-9`? Тоді останнього рядка не буде. Почніть завдання заново й приберіть дев’ятку.",
+]
+checks = [
+  ["Зайнятий процес зупинено", "`ps` із сортуванням за процесором показує його одразу."],
+  ["Він устиг усе прибрати", "Час на це дає лише TERM. KILL перериває роботу на півслові."],
+  ["Два інші працюють", "Беріть номер, а не ім’я: звуть усіх трьох однаково."],
+]

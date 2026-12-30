@@ -1,0 +1,180 @@
+id = "linux-the-bell-that-gets-up-again"
+title = "The bell that gets up again"
+topics = [
+  "linux/services/units",
+]
+level = "medium"
+minutes = 9
+context = "The script `/opt/course/{{dir}}/ring.sh` is to run permanently as a systemd service. The user `{{dir}}` exists already."
+question = '''
+So far somebody logs in every morning, starts `/opt/course/{{dir}}/ring.sh` and leaves the window open. When the window is closed, the bell is silent. Make a proper service of it.
+
+1. Write the unit `/etc/systemd/system/{{dir}}.service`, which runs the script as the user `{{dir}}`.
+2. If the program falls over, systemd starts it again by itself, whatever the reason.
+3. The service is running now, and it also starts together with the machine.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+useradd --system --no-create-home {{dir}} 2>/dev/null || true
+cat > /opt/course/{{dir}}/ring.sh <<'W'
+#!/bin/bash
+while true; do echo "ding at $(date +%T)"; sleep 2; done
+W
+chmod 755 /opt/course/{{dir}}/ring.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+userdel {{dir}} 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Restart brings it back after a fall, WantedBy after a start of the machine
+sudo tee /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description=Rings every two seconds
+
+[Service]
+User={{dir}}
+ExecStart=/opt/course/{{dir}}/ring.sh
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+U
+
+# systemd reads new files only when told to
+sudo systemctl daemon-reload
+sudo systemctl enable --now {{dir}}
+systemctl status {{dir}} --no-pager | head -5
+'''
+explanation = '''
+A unit has three parts. `[Unit]` says what it is, `[Service]` how it runs, `[Install]` when it starts by itself.
+
+- `ExecStart` needs the **full path**. There is no shell in between: `>`, `|` and `~` do not work there.
+- `User`: without this line everything runs as root. A bell needs no such rights.
+- `Restart=always` brings it back after every end, `on-failure` only after an error. If it falls five times within ten seconds, systemd gives up: then you have to look, not wait.
+
+**`start` and `enable` are two things.** `start` means now, `enable` means at every start of the machine. Whoever forgets the second one learns of it after the next restart. `enable --now` does both.
+
+What the program prints is in the journal: `journalctl -u {{dir}} -f`.
+'''
+hints = [
+  "Look at an existing unit: `systemctl cat cron`. You need `User`, `ExecStart` and `Restart` in `[Service]`, and `WantedBy=multi-user.target` in `[Install]`.",
+  "After every change of the file: `sudo systemctl daemon-reload`.",
+  "`sudo systemctl enable --now {{dir}}`, then `systemctl status {{dir}}`.",
+]
+
+[params]
+dir = { choice = ["belfry", "lighthouse", "signal"] }
+
+[[check]]
+name = "It is running and starts with the machine"
+points = 2
+why = "`start` is for now, `enable` for every start."
+kind = "script"
+run = '''echo "$(systemctl is-active {{dir}}) $(systemctl is-enabled {{dir}})"'''
+equals = "active enabled"
+
+[[check]]
+name = "It does not run as root"
+points = 2
+why = "`User=` in `[Service]`. After the change: daemon-reload and restart."
+kind = "script"
+run = '''ps -o user:20= -p "$(systemctl show -p MainPID --value {{dir}})" | xargs'''
+equals = "{{dir}}"
+
+[[check]]
+name = "It comes back after a fall"
+points = 4
+why = "The check kills the program and waits for a new one. That is what `Restart=` is for."
+kind = "script"
+run = '''
+a=$(systemctl show -p MainPID --value {{dir}}); [ "${a:-0}" -gt 1 ] || exit 1
+kill -9 "$a"
+for i in $(seq 15); do sleep 1; b=$(systemctl show -p MainPID --value {{dir}}); [ "$b" != 0 ] && [ "$b" != "$a" ] && echo "back again" && exit; done; echo gone
+'''
+equals = "back again"
+
+[[doc]]
+label = "systemd.service(5)"
+url = "https://man7.org/linux/man-pages/man5/systemd.service.5.html"
+
+[[doc]]
+label = "systemctl(1)"
+url = "https://man7.org/linux/man-pages/man1/systemctl.1.html"
+
+[translation.ru]
+title = "Колокол, который снова встаёт"
+notes = [
+  "Restart возвращает его после падения, WantedBy после запуска машины",
+  "Новые файлы systemd читает, только когда его попросят",
+]
+context = "Скрипт `/opt/course/{{dir}}/ring.sh` должен постоянно работать как сервис systemd. Пользователь `{{dir}}` уже есть."
+question = '''
+До сих пор каждое утро кто-то входит на машину, запускает `/opt/course/{{dir}}/ring.sh` и оставляет окно открытым. Закроют окно, и колокол молчит. Сделайте из этого настоящий сервис.
+
+1. Напишите юнит `/etc/systemd/system/{{dir}}.service`, который запускает скрипт от пользователя `{{dir}}`.
+2. Если программа упадёт, systemd сам запустит её снова, какой бы ни была причина.
+3. Сервис работает уже сейчас и сам запускается вместе с машиной.
+'''
+explanation = '''
+В юните три части. `[Unit]` говорит, что это, `[Service]` как оно работает, `[Install]` когда оно запускается само.
+
+- В `ExecStart` нужен **полный путь**. Оболочки там нет: `>`, `|` и `~` не работают.
+- `User`: без этой строки всё работает от root. Колоколу такие права ни к чему.
+- `Restart=always` возвращает программу после любого завершения, `on-failure` только после ошибки. Если она упадёт пять раз за десять секунд, systemd сдастся: тут уже надо не ждать, а смотреть.
+
+**`start` и `enable` это разные вещи.** `start` значит сейчас, `enable` значит при каждом запуске машины. Кто забыл второе, узнает об этом после перезапуска. `enable --now` делает и то и другое.
+
+Всё, что печатает программа, лежит в журнале: `journalctl -u {{dir}} -f`.
+'''
+hints = [
+  "Посмотрите на готовый юнит: `systemctl cat cron`. Нужны `User`, `ExecStart` и `Restart` в `[Service]` и `WantedBy=multi-user.target` в `[Install]`.",
+  "После каждого изменения файла: `sudo systemctl daemon-reload`.",
+  "`sudo systemctl enable --now {{dir}}`, потом `systemctl status {{dir}}`.",
+]
+checks = [
+  ["Работает и запускается вместе с машиной", "`start` это сейчас, `enable` при каждом запуске."],
+  ["Работает не от root", "`User=` в `[Service]`. После изменения: daemon-reload и перезапуск."],
+  ["Возвращается после падения", "Проверка убивает программу и ждёт новую. Для этого и нужен `Restart=`."],
+]
+
+[translation.uk]
+title = "Дзвін, який знову встає"
+notes = [
+  "Restart повертає його після падіння, WantedBy після запуску машини",
+  "Нові файли systemd читає, лише коли його попросять",
+]
+context = "Скрипт `/opt/course/{{dir}}/ring.sh` має постійно працювати як сервіс systemd. Користувач `{{dir}}` уже є."
+question = '''
+Досі щоранку хтось входить на машину, запускає `/opt/course/{{dir}}/ring.sh` і лишає вікно відкритим. Зачинять вікно, і дзвін мовчить. Зробіть із цього справжній сервіс.
+
+1. Напишіть юніт `/etc/systemd/system/{{dir}}.service`, який запускає скрипт від користувача `{{dir}}`.
+2. Якщо програма впаде, systemd сам запустить її знову, хоч би якою була причина.
+3. Сервіс працює вже зараз і сам запускається разом із машиною.
+'''
+explanation = '''
+В юніті три частини. `[Unit]` каже, що це, `[Service]` як воно працює, `[Install]` коли воно запускається саме.
+
+- В `ExecStart` потрібен **повний шлях**. Оболонки там немає: `>`, `|` і `~` не працюють.
+- `User`: без цього рядка все працює від root. Дзвону такі права ні до чого.
+- `Restart=always` повертає програму після будь-якого завершення, `on-failure` лише після помилки. Якщо вона впаде п’ять разів за десять секунд, systemd здасться: тут уже треба не чекати, а дивитися.
+
+**`start` і `enable` це різні речі.** `start` означає зараз, `enable` означає за кожного запуску машини. Хто забув друге, дізнається про це після перезапуску. `enable --now` робить і те, й інше.
+
+Усе, що друкує програма, лежить у журналі: `journalctl -u {{dir}} -f`.
+'''
+hints = [
+  "Подивіться на готовий юніт: `systemctl cat cron`. Потрібні `User`, `ExecStart` і `Restart` у `[Service]` та `WantedBy=multi-user.target` в `[Install]`.",
+  "Після кожної зміни файлу: `sudo systemctl daemon-reload`.",
+  "`sudo systemctl enable --now {{dir}}`, потім `systemctl status {{dir}}`.",
+]
+checks = [
+  ["Працює і запускається разом із машиною", "`start` це зараз, `enable` за кожного запуску."],
+  ["Працює не від root", "`User=` у `[Service]`. Після зміни: daemon-reload і перезапуск."],
+  ["Повертається після падіння", "Перевірка вбиває програму й чекає на нову. Для цього й потрібен `Restart=`."],
+]

@@ -1,0 +1,176 @@
+id = "linux-one-command-and-no-more"
+title = "One command and no more"
+topics = [
+  "linux/rights/users-and-sudo",
+]
+level = "hard"
+minutes = 8
+context = "The user `{{dir}}` has no rights with `sudo`. The systemd service `{{dir}}` is running."
+question = '''
+The service `{{dir}}` gets stuck from time to time. The user `{{dir}}` is to be able to restart it without waking you. "Just put them into the group `sudo`" is what the internet says. Then they could do everything.
+
+1. The user `{{dir}}` may run `sudo systemctl restart {{dir}}.service`, without a password.
+2. Nothing else: not stop, not another service, no shell.
+3. The rule is in a file of its own, `/etc/sudoers.d/{{dir}}`, with the rights `440`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+useradd --no-create-home {{dir}} 2>/dev/null || true
+cat > /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description={{dir}}
+[Service]
+ExecStart=/bin/sleep infinity
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload; systemctl start {{dir}}
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -f /etc/sudoers.d/{{dir}}
+systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+userdel {{dir}} 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Write a draft, let it be checked, and only then put it in place
+echo '{{dir}} ALL=(root) NOPASSWD: /usr/bin/systemctl restart {{dir}}.service' > /tmp/{{dir}}
+sudo visudo -c -f /tmp/{{dir}}
+sudo install -m 440 -o root -g root /tmp/{{dir}} /etc/sudoers.d/{{dir}}
+rm /tmp/{{dir}}
+
+# What may this user do now?
+sudo -l -U {{dir}}
+'''
+explanation = '''
+A line in the sudoers reads: **who**, on which machine, **as whom**, and **what**:
+
+`{{dir}} ALL=(root) NOPASSWD: /usr/bin/systemctl restart {{dir}}.service`
+
+- The command stands with its full path and all its words. Only exactly this is allowed.
+- A path without words, `/usr/bin/systemctl`, would allow it with **any** words, `edit` as well, and that opens an editor as root.
+- Beware of `*`, and of programs from which one gets into a shell: `vim`, `less`, `find`, `tar`. Whoever may run them as root may do everything.
+
+**Always check with `visudo -c`.** With a mistake in the sudoers `sudo` refuses to work for everybody, for you as well. So write the draft beside it, have it checked, and then put it in place. And leave a second window open as root while you do it.
+'''
+hints = [
+  "The example is in `man sudoers`: user, `ALL=(root)`, `NOPASSWD:` and the command with the full path. `which systemctl` tells the path.",
+  "Write the whole command into the rule, with `restart` and the name of the service.",
+  "`sudo visudo -f /etc/sudoers.d/{{dir}}` opens an editor and checks before saving. `sudo -l -U {{dir}}` shows the result.",
+]
+
+[params]
+dir = { choice = ["printer", "scanner", "plotter"] }
+
+[[check]]
+name = "The restart works without a password"
+points = 4
+why = "Is the path the full one? Does the name end in `.service`, as in the question?"
+kind = "script"
+run = '''runuser -u {{dir}} -- sudo -n /usr/bin/systemctl restart {{dir}}.service 2>&1 && echo restarted'''
+equals = "restarted"
+
+[[check]]
+name = "Nothing else works"
+points = 4
+why = "The check tries four other commands. A rule without words allows all of them."
+kind = "script"
+run = '''
+runuser -u {{dir}} -- sudo -n -l | grep -q "restart {{dir}}" || { echo "nothing is allowed yet"; exit; }
+for c in "cat /etc/shadow" "systemctl stop {{dir}}.service" "systemctl restart cron.service" "bash -c id"; do
+  runuser -u {{dir}} -- sudo -n $c >/dev/null 2>&1 && echo "too much: $c"
+done; systemctl start {{dir}}.service; echo checked
+'''
+equals = "checked"
+
+[[check]]
+name = "The file is in order"
+points = 1
+why = "`visudo -c` must find no mistake, and the rights are 440."
+kind = "script"
+run = '''visudo -c >/dev/null 2>&1 && stat -c %a /etc/sudoers.d/{{dir}}'''
+equals = "440"
+
+[[doc]]
+label = "sudoers(5)"
+url = "https://man7.org/linux/man-pages/man5/sudoers.5.html"
+
+[[doc]]
+label = "visudo(8)"
+url = "https://man7.org/linux/man-pages/man8/visudo.8.html"
+
+[translation.ru]
+title = "Одна команда, и не больше"
+notes = [
+  "Пишем черновик, проверяем и только потом кладём на место",
+  "Что теперь можно этому пользователю?",
+]
+context = "У пользователя `{{dir}}` нет прав на `sudo`. Сервис systemd `{{dir}}` работает."
+question = '''
+Сервис `{{dir}}` время от времени зависает. Пользователь `{{dir}}` должен сам его перезапускать и не будить вас. «Просто добавьте в группу `sudo`», советует интернет. Тогда ему было бы можно всё.
+
+1. Пользователь `{{dir}}` может выполнить `sudo systemctl restart {{dir}}.service` без пароля.
+2. И больше ничего: ни остановить, ни тронуть другой сервис, ни открыть оболочку.
+3. Правило лежит в отдельном файле `/etc/sudoers.d/{{dir}}` с правами `440`.
+'''
+explanation = '''
+Строка в sudoers читается так: **кто**, на какой машине, **от чьего имени** и **что**:
+
+`{{dir}} ALL=(root) NOPASSWD: /usr/bin/systemctl restart {{dir}}.service`
+
+- Команда записана с полным путём и со всеми словами. Разрешено именно это, и только это.
+- Путь без слов, `/usr/bin/systemctl`, разрешил бы её с **любыми** словами, в том числе `edit`, а это редактор от имени root.
+- Осторожно с `*` и с программами, из которых попадают в оболочку: `vim`, `less`, `find`, `tar`. Кому можно запускать их от root, тому можно всё.
+
+**Всегда проверяйте через `visudo -c`.** Если в sudoers ошибка, `sudo` перестанет работать у всех, и у вас тоже. Поэтому черновик пишут рядом, проверяют и только потом кладут на место. А второе окно с root держат открытым.
+'''
+hints = [
+  "Образец есть в `man sudoers`: пользователь, `ALL=(root)`, `NOPASSWD:` и команда с полным путём. Путь скажет `which systemctl`.",
+  "Впишите в правило команду целиком, со словом `restart` и именем сервиса.",
+  "`sudo visudo -f /etc/sudoers.d/{{dir}}` откроет редактор и проверит перед сохранением. Результат покажет `sudo -l -U {{dir}}`.",
+]
+checks = [
+  ["Перезапуск работает без пароля", "Путь полный? Имя кончается на `.service`, как в задании?"],
+  ["Больше ничего не работает", "Проверка пробует четыре другие команды. Правило без слов разрешит их все."],
+  ["Файл в порядке", "`visudo -c` не должен найти ошибок, права файла 440."],
+]
+
+[translation.uk]
+title = "Одна команда, і не більше"
+notes = [
+  "Пишемо чернетку, перевіряємо і лише потім кладемо на місце",
+  "Що тепер можна цьому користувачеві?",
+]
+context = "Користувач `{{dir}}` не має прав на `sudo`. Сервіс systemd `{{dir}}` працює."
+question = '''
+Сервіс `{{dir}}` час від часу зависає. Користувач `{{dir}}` має сам його перезапускати й не будити вас. «Просто додайте до групи `sudo`», радить інтернет. Тоді йому було б можна все.
+
+1. Користувач `{{dir}}` може виконати `sudo systemctl restart {{dir}}.service` без пароля.
+2. І більше нічого: ні зупинити, ні зачепити інший сервіс, ні відкрити оболонку.
+3. Правило лежить в окремому файлі `/etc/sudoers.d/{{dir}}` з правами `440`.
+'''
+explanation = '''
+Рядок у sudoers читається так: **хто**, на якій машині, **від чийого імені** і **що**:
+
+`{{dir}} ALL=(root) NOPASSWD: /usr/bin/systemctl restart {{dir}}.service`
+
+- Команду записано з повним шляхом і з усіма словами. Дозволено саме це, і лише це.
+- Шлях без слів, `/usr/bin/systemctl`, дозволив би її з **будь-якими** словами, зокрема й `edit`, а це редактор від імені root.
+- Обережно з `*` і з програмами, з яких потрапляють в оболонку: `vim`, `less`, `find`, `tar`. Кому можна запускати їх від root, тому можна все.
+
+**Завжди перевіряйте через `visudo -c`.** Якщо в sudoers помилка, `sudo` перестане працювати в усіх, і у вас теж. Тому чернетку пишуть поруч, перевіряють і лише потім кладуть на місце. А друге вікно з root тримають відкритим.
+'''
+hints = [
+  "Зразок є в `man sudoers`: користувач, `ALL=(root)`, `NOPASSWD:` і команда з повним шляхом. Шлях скаже `which systemctl`.",
+  "Впишіть у правило команду цілком, зі словом `restart` та іменем сервісу.",
+  "`sudo visudo -f /etc/sudoers.d/{{dir}}` відкриє редактор і перевірить перед збереженням. Результат покаже `sudo -l -U {{dir}}`.",
+]
+checks = [
+  ["Перезапуск працює без пароля", "Шлях повний? Ім’я закінчується на `.service`, як у завданні?"],
+  ["Більше нічого не працює", "Перевірка пробує чотири інші команди. Правило без слів дозволить їх усі."],
+  ["Файл у порядку", "`visudo -c` не повинен знайти помилок, права файлу 440."],
+]

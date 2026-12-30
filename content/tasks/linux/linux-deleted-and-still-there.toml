@@ -1,0 +1,169 @@
+id = "linux-deleted-and-still-there"
+title = "Deleted and still there"
+topics = [
+  "linux/processes/open-files",
+  "linux/disks/space",
+]
+level = "hard"
+minutes = 9
+context = "A file system is mounted at `/opt/course/{{dir}}/disk`. It is nearly full although it contains no files. The service `{{dir}}` writes its log there."
+question = '''
+"The disk was full, so I deleted the big log. It is still full." The file system in question is mounted at `/opt/course/{{dir}}/disk`. `ls` shows nothing in it, and `df` says that nearly everything is taken. The service `{{dir}}` writes its log there, into `today.log`.
+
+1. Make room again: at least 40 MB must be free.
+2. The service `{{dir}}` must be running in the end.
+3. It must write into the file `/opt/course/{{dir}}/disk/today.log`, where everybody can read it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir /opt/course/{{dir}}/disk; mount -t tmpfs -o size=48m,mode=755 tmpfs /opt/course/{{dir}}/disk
+cat > /opt/course/{{dir}}/write.sh <<'W'
+#!/bin/bash
+exec 3>> /opt/course/{{dir}}/disk/today.log
+while true; do date >&3; sleep 1; done
+W
+cat > /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description={{dir}}
+[Service]
+ExecStart=/bin/bash /opt/course/{{dir}}/write.sh
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload; systemctl start {{dir}}
+sleep 1; head -c 38M /dev/zero >> /opt/course/{{dir}}/disk/today.log
+rm /opt/course/{{dir}}/disk/today.log
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+umount /opt/course/{{dir}}/disk 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# The disk is nearly full, and yet there is nothing in it
+df -h /opt/course/{{dir}}/disk; sudo du -sh /opt/course/{{dir}}/disk
+
+# A deleted file lives on as long as a process holds it open. Which one?
+sudo find /proc/[0-9]*/fd -lname "/opt/course/{{dir}}/disk/*(deleted)" 2>/dev/null
+
+# The process lets go of it when it ends. Its service starts it anew, with a new file
+sudo systemctl restart {{dir}}
+sleep 2
+'''
+explanation = '''
+`rm` only takes the **name** away. The file itself goes when nobody needs it any more, and a process that holds it open does need it. So `du`, which goes through the names, finds nothing, while `df`, which asks the file system, still counts it. If the two disagree by a lot, that is nearly always the reason.
+
+Who holds it is shown in `/proc/PID/fd`: each open file is a link there, and behind deleted ones stands `(deleted)`. `lsof +L1` tells the same, where it is installed.
+
+**Next time:** do not delete a log that is being written, empty it: `truncate -s 0 today.log`. The name stays, the process notices nothing, and the room is there at once. Better still, `logrotate` does it every night.
+'''
+hints = [
+  "Compare `df -h` and `sudo du -sh` for this folder. Whoever counts more knows about a file without a name.",
+  "`sudo ls -l /proc/*/fd 2>/dev/null | grep deleted` shows who still holds it.",
+  "When the process ends, the kernel sets the room free: `sudo systemctl restart {{dir}}`.",
+]
+
+[params]
+dir = { choice = ["diary", "logbook", "chronicle"] }
+
+[[check]]
+name = "There is room again"
+points = 4
+why = "As long as one process holds the file open, nothing becomes free."
+kind = "script"
+run = '''[ "$(df -m --output=avail /opt/course/{{dir}}/disk | tail -1)" -ge 40 ] && echo room'''
+equals = "room"
+
+[[check]]
+name = "The service is running"
+points = 3
+why = "Stopping it makes room as well, but nobody writes the log then."
+kind = "script"
+run = '''systemctl is-active {{dir}}'''
+equals = "active"
+
+[[check]]
+name = "The log has a name again and grows"
+points = 2
+why = "Emptying the deleted file is not enough: nobody would find what is written."
+kind = "script"
+run = '''a=$(stat -c %s /opt/course/{{dir}}/disk/today.log); sleep 3; b=$(stat -c %s /opt/course/{{dir}}/disk/today.log); [ "$b" -gt "$a" ] && echo writes'''
+equals = "writes"
+
+[[doc]]
+label = "proc_pid_fd(5)"
+url = "https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html"
+
+[[doc]]
+label = "df(1)"
+url = "https://man7.org/linux/man-pages/man1/df.1.html"
+
+[translation.ru]
+title = "Удалили, а он всё ещё тут"
+notes = [
+  "Диск почти полон, а в нём ничего нет",
+  "Удалённый файл живёт, пока его держит открытым какой-нибудь процесс. Какой?",
+  "Процесс отпускает файл, когда завершается. Сервис запускает его заново, уже с новым файлом",
+]
+context = "В `/opt/course/{{dir}}/disk` подключена файловая система. Она почти полна, хотя файлов в ней нет. Туда пишет свой журнал сервис `{{dir}}`."
+question = '''
+«Диск был полон, и я удалил большой журнал. А он всё равно полон». Речь о файловой системе, подключённой в `/opt/course/{{dir}}/disk`. `ls` ничего в ней не показывает, а `df` говорит, что занято почти всё. Туда пишет свой журнал `today.log` сервис `{{dir}}`.
+
+1. Освободите место: свободно должно быть не меньше 40 МБ.
+2. Сервис `{{dir}}` в итоге работает.
+3. Он пишет в файл `/opt/course/{{dir}}/disk/today.log`, где его может прочитать любой.
+'''
+explanation = '''
+`rm` убирает только **имя**. Сам файл исчезает, когда он больше никому не нужен, а процессу, который держит его открытым, он нужен. Поэтому `du`, который идёт по именам, ничего не находит, а `df`, который спрашивает файловую систему, его по-прежнему считает. Если они сильно расходятся, причина почти всегда в этом.
+
+Кто держит файл, видно в `/proc/PID/fd`: каждый открытый файл там ссылка, и у удалённых стоит `(deleted)`. То же скажет `lsof +L1`, если он установлен.
+
+**В следующий раз:** не удаляйте журнал, в который ещё пишут, а опустошите его: `truncate -s 0 today.log`. Имя остаётся, процесс ничего не замечает, а место свободно сразу. Ещё лучше, когда это каждую ночь делает `logrotate`.
+'''
+hints = [
+  "Сравните `df -h` и `sudo du -sh` для этой папки. Кто насчитал больше, тот знает о файле без имени.",
+  "`sudo ls -l /proc/*/fd 2>/dev/null | grep deleted` покажет, кто его ещё держит.",
+  "Когда процесс завершится, ядро освободит место: `sudo systemctl restart {{dir}}`.",
+]
+checks = [
+  ["Место снова есть", "Пока файл держит открытым хоть один процесс, ничего не освободится."],
+  ["Сервис работает", "Если его остановить, место тоже появится, но журнал никто не пишет."],
+  ["У журнала снова есть имя, и он растёт", "Опустошить удалённый файл мало: написанное никто не найдёт."],
+]
+
+[translation.uk]
+title = "Видалили, а він досі тут"
+notes = [
+  "Диск майже повний, а в ньому нічого немає",
+  "Видалений файл живе, доки його тримає відкритим якийсь процес. Який?",
+  "Процес відпускає файл, коли завершується. Сервіс запускає його заново, вже з новим файлом",
+]
+context = "У `/opt/course/{{dir}}/disk` підключено файлову систему. Вона майже повна, хоча файлів у ній немає. Туди пише свій журнал сервіс `{{dir}}`."
+question = '''
+«Диск був повний, і я видалив великий журнал. А він усе одно повний». Ідеться про файлову систему, підключену в `/opt/course/{{dir}}/disk`. `ls` нічого в ній не показує, а `df` каже, що зайнято майже все. Туди пише свій журнал `today.log` сервіс `{{dir}}`.
+
+1. Звільніть місце: вільно має бути не менше ніж 40 МБ.
+2. Сервіс `{{dir}}` зрештою працює.
+3. Він пише у файл `/opt/course/{{dir}}/disk/today.log`, де його може прочитати кожен.
+'''
+explanation = '''
+`rm` прибирає лише **ім’я**. Сам файл зникає, коли він більше нікому не потрібен, а процесу, який тримає його відкритим, він потрібен. Тому `du`, який іде за іменами, нічого не знаходить, а `df`, який питає файлову систему, його й далі рахує. Якщо вони сильно розходяться, причина майже завжди в цьому.
+
+Хто тримає файл, видно в `/proc/PID/fd`: кожен відкритий файл там посилання, і біля видалених стоїть `(deleted)`. Те саме скаже `lsof +L1`, якщо його встановлено.
+
+**Наступного разу:** не видаляйте журнал, у який ще пишуть, а спорожніть його: `truncate -s 0 today.log`. Ім’я лишається, процес нічого не помічає, а місце вільне одразу. Ще краще, коли це щоночі робить `logrotate`.
+'''
+hints = [
+  "Порівняйте `df -h` і `sudo du -sh` для цієї теки. Хто нарахував більше, той знає про файл без імені.",
+  "`sudo ls -l /proc/*/fd 2>/dev/null | grep deleted` покаже, хто його ще тримає.",
+  "Коли процес завершиться, ядро звільнить місце: `sudo systemctl restart {{dir}}`.",
+]
+checks = [
+  ["Місце знову є", "Доки файл тримає відкритим хоч один процес, нічого не звільниться."],
+  ["Сервіс працює", "Якщо його зупинити, місце теж з’явиться, але журналу ніхто не пише."],
+  ["Журнал знову має ім’я і росте", "Спорожнити видалений файл замало: написаного ніхто не знайде."],
+]

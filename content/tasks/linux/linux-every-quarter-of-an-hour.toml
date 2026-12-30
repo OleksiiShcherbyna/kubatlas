@@ -1,0 +1,197 @@
+id = "linux-every-quarter-of-an-hour"
+title = "Every quarter of an hour"
+topics = [
+  "linux/services/timers",
+]
+level = "medium"
+minutes = 9
+context = "The script `/opt/course/{{dir}}/count.sh` is to run every 15 minutes, started by a systemd timer."
+question = '''
+Every quarter of an hour the passengers are to be counted. The script for it is ready: `/opt/course/{{dir}}/count.sh` writes one line and ends. So far somebody starts it by hand, when they think of it.
+
+1. Write the unit `/etc/systemd/system/{{dir}}.service`, which runs the script once.
+2. Write the unit `/etc/systemd/system/{{dir}}.timer`, which starts it at minute 0, 15, 30 and 45 of every hour.
+3. If the machine was off at that moment, it is made up for after the start.
+4. The timer is running now, and also after a restart of the machine.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/count.sh <<'W'
+#!/bin/bash
+echo "$(date +%T) counted" >> /opt/course/{{dir}}/counted
+W
+chmod 755 /opt/course/{{dir}}/count.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# What is to be done: once, then it ends
+sudo tee /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description=Counts the passengers
+
+[Service]
+Type=oneshot
+ExecStart=/opt/course/{{dir}}/count.sh
+U
+
+# When: at minute 0, 15, 30 and 45. What was missed while the machine was off is made up for
+sudo tee /etc/systemd/system/{{dir}}.timer <<'U'
+[Unit]
+Description=Every quarter of an hour
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+U
+systemd-analyze calendar --iterations=3 '*:0/15'
+
+# It is the timer that is switched on, not the service
+sudo systemctl daemon-reload
+sudo systemctl enable --now {{dir}}.timer
+sudo systemctl start {{dir}}.service
+systemctl list-timers {{dir}}.timer --no-pager
+'''
+explanation = '''
+With systemd one job is two files: the **service** says what, the **timer** says when. They find each other by their name: `x.timer` starts `x.service`.
+
+`OnCalendar=*:0/15` is read: every hour, from minute 0 on, every 15 minutes. Do not guess, have it worked out: `systemd-analyze calendar --iterations=5 '*:0/15'` names the next five times.
+
+**Why not cron?** The line `*/15 * * * *` does the same, and it is shorter. With a timer you get more: what the script says is in the journal, `systemctl list-timers` shows the last and the next time, a run that is not finished yet is not started a second time, and `Persistent=true` makes up for what was missed.
+
+It is the timer that gets `enable`, not the service. Whoever enables the service gets one count at every start of the machine and nothing in between.
+'''
+hints = [
+  "Two files with the same name before the dot. The service needs only `[Service]` with `Type=oneshot` and `ExecStart`.",
+  "Try the time out first: `systemd-analyze calendar --iterations=5 '*:0/15'`.",
+  "In the timer: `OnCalendar`, `Persistent=true` and `[Install] WantedBy=timers.target`. Then `daemon-reload` and `enable --now {{dir}}.timer`.",
+]
+
+[params]
+dir = { choice = ["ferry", "tram", "funicular"] }
+
+[[check]]
+name = "It rings at 0, 15, 30 and 45"
+points = 4
+why = "Ask `systemd-analyze calendar` what your line means."
+kind = "script"
+run = '''
+e=$(systemctl show -p TimersCalendar --value {{dir}}.timer | sed -n 's/.*OnCalendar=\([^;]*[^; ]\) *;.*/\1/p' | head -1)
+[ "$e" ] && systemd-analyze calendar --iterations=9 "$e" | grep -E 'Next elapse|Iter' | grep -oE '[0-9]{2}:[0-9]{2}:[0-9]{2}' | cut -d: -f2 | sort -u | xargs
+'''
+equals = "00 15 30 45"
+
+[[check]]
+name = "The timer is switched on"
+points = 2
+why = "`enable --now` for the `.timer`, not for the `.service`."
+kind = "script"
+run = '''echo "$(systemctl is-active {{dir}}.timer) $(systemctl is-enabled {{dir}}.timer)"'''
+equals = "active enabled"
+
+[[check]]
+name = "What was missed is made up for"
+points = 1
+why = "`Persistent=true` in the section `[Timer]`."
+kind = "script"
+run = '''systemctl show -p Persistent --value {{dir}}.timer'''
+equals = "yes"
+
+[[check]]
+name = "The service counts once"
+points = 2
+why = "Each start writes exactly one line."
+kind = "script"
+run = '''a=$(cat /opt/course/{{dir}}/counted 2>/dev/null | wc -l); systemctl start {{dir}}.service; sleep 1; b=$(cat /opt/course/{{dir}}/counted | wc -l); echo $((b - a))'''
+equals = "1"
+
+[[doc]]
+label = "systemd.timer(5)"
+url = "https://man7.org/linux/man-pages/man5/systemd.timer.5.html"
+
+[[doc]]
+label = "systemd.time(7)"
+url = "https://man7.org/linux/man-pages/man7/systemd.time.7.html"
+
+[translation.ru]
+title = "Каждые четверть часа"
+notes = [
+  "Что делать: один раз, и конец",
+  "Когда: в 0, 15, 30 и 45 минут. Пропущенное, пока машина была выключена, выполняется потом",
+  "Включают таймер, а не сервис",
+]
+context = "Скрипт `/opt/course/{{dir}}/count.sh` должен запускаться каждые 15 минут по таймеру systemd."
+question = '''
+Каждые четверть часа надо считать пассажиров. Скрипт для этого готов: `/opt/course/{{dir}}/count.sh` пишет одну строку и завершается. Пока его запускают руками, когда вспомнят.
+
+1. Напишите юнит `/etc/systemd/system/{{dir}}.service`, который запускает скрипт один раз.
+2. Напишите юнит `/etc/systemd/system/{{dir}}.timer`, который запускает его в 0, 15, 30 и 45 минут каждого часа.
+3. Если в этот момент машина была выключена, запуск выполняется после её включения.
+4. Таймер работает уже сейчас и после перезапуска машины тоже.
+'''
+explanation = '''
+В systemd одна работа это два файла: **service** говорит что, **timer** говорит когда. Находят они друг друга по имени: `x.timer` запускает `x.service`.
+
+`OnCalendar=*:0/15` читается так: каждый час, начиная с нулевой минуты, каждые 15 минут. Не гадайте, пусть systemd посчитает сам: `systemd-analyze calendar --iterations=5 '*:0/15'` назовёт пять ближайших моментов.
+
+**А почему не cron?** Строка `*/15 * * * *` делает то же, и она короче. Но таймер даёт больше: всё, что говорит скрипт, лежит в журнале, `systemctl list-timers` показывает прошлый и следующий запуск, незаконченная работа не начнётся второй раз, а `Persistent=true` выполнит пропущенное.
+
+`enable` нужен таймеру, а не сервису. Кто включит сервис, получит один подсчёт при каждом запуске машины и ни одного между ними.
+'''
+hints = [
+  "Два файла с одним именем до точки. Сервису хватит `[Service]` с `Type=oneshot` и `ExecStart`.",
+  "Сначала проверьте время: `systemd-analyze calendar --iterations=5 '*:0/15'`.",
+  "В таймере: `OnCalendar`, `Persistent=true` и `[Install] WantedBy=timers.target`. Потом `daemon-reload` и `enable --now {{dir}}.timer`.",
+]
+checks = [
+  ["Срабатывает в 0, 15, 30 и 45", "Что значит ваша строка, скажет `systemd-analyze calendar`."],
+  ["Таймер включён", "`enable --now` для `.timer`, а не для `.service`."],
+  ["Пропущенное выполняется потом", "`Persistent=true` в разделе `[Timer]`."],
+  ["Сервис считает один раз", "Каждый запуск пишет ровно одну строку."],
+]
+
+[translation.uk]
+title = "Щочверть години"
+notes = [
+  "Що робити: один раз, і кінець",
+  "Коли: о 0, 15, 30 і 45 хвилині. Пропущене, поки машина була вимкнена, виконується потім",
+  "Вмикають таймер, а не сервіс",
+]
+context = "Скрипт `/opt/course/{{dir}}/count.sh` має запускатися кожні 15 хвилин за таймером systemd."
+question = '''
+Щочверть години треба рахувати пасажирів. Скрипт для цього готовий: `/opt/course/{{dir}}/count.sh` пише один рядок і завершується. Поки що його запускають руками, коли згадають.
+
+1. Напишіть юніт `/etc/systemd/system/{{dir}}.service`, який запускає скрипт один раз.
+2. Напишіть юніт `/etc/systemd/system/{{dir}}.timer`, який запускає його о 0, 15, 30 і 45 хвилині кожної години.
+3. Якщо в цю мить машина була вимкнена, запуск виконується після її ввімкнення.
+4. Таймер працює вже зараз і після перезапуску машини теж.
+'''
+explanation = '''
+У systemd одна робота це два файли: **service** каже що, **timer** каже коли. Знаходять вони одне одного за іменем: `x.timer` запускає `x.service`.
+
+`OnCalendar=*:0/15` читається так: щогодини, починаючи з нульової хвилини, кожні 15 хвилин. Не вгадуйте, хай systemd порахує сам: `systemd-analyze calendar --iterations=5 '*:0/15'` назве п’ять найближчих моментів.
+
+**А чому не cron?** Рядок `*/15 * * * *` робить те саме, і він коротший. Але таймер дає більше: усе, що каже скрипт, лежить у журналі, `systemctl list-timers` показує минулий і наступний запуск, незакінчена робота не почнеться вдруге, а `Persistent=true` виконає пропущене.
+
+`enable` потрібен таймеру, а не сервісу. Хто ввімкне сервіс, отримає один підрахунок за кожного запуску машини й жодного між ними.
+'''
+hints = [
+  "Два файли з одним іменем до крапки. Сервісу вистачить `[Service]` з `Type=oneshot` і `ExecStart`.",
+  "Спершу перевірте час: `systemd-analyze calendar --iterations=5 '*:0/15'`.",
+  "У таймері: `OnCalendar`, `Persistent=true` і `[Install] WantedBy=timers.target`. Потім `daemon-reload` і `enable --now {{dir}}.timer`.",
+]
+checks = [
+  ["Спрацьовує о 0, 15, 30 і 45", "Що означає ваш рядок, скаже `systemd-analyze calendar`."],
+  ["Таймер увімкнено", "`enable --now` для `.timer`, а не для `.service`."],
+  ["Пропущене виконується потім", "`Persistent=true` у розділі `[Timer]`."],
+  ["Сервіс рахує один раз", "Кожен запуск пише рівно один рядок."],
+]

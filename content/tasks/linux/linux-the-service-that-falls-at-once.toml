@@ -1,0 +1,172 @@
+id = "linux-the-service-that-falls-at-once"
+title = "The service that falls at once"
+topics = [
+  "linux/services/journal",
+]
+level = "medium"
+minutes = 8
+context = "The systemd service `{{dir}}` does not start. Its program is `/opt/course/{{dir}}/start`, its data are in `/opt/course/{{dir}}/data`."
+question = '''
+"I only moved the folder," says the colleague. Since then the service `{{dir}}` has not been running. Its unit is `/etc/systemd/system/{{dir}}.service`, its program `/opt/course/{{dir}}/start`, and its data are in `/opt/course/{{dir}}/data`.
+
+1. Find out why it falls, and get it running again.
+2. It must work in the folder with its data.
+
+Do not rewrite the program. There is more than one reason.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir /opt/course/{{dir}}/data
+cat > /opt/course/{{dir}}/start <<'W'
+#!/bin/bash
+echo "working in $PWD"; exec sleep infinity
+W
+chmod 644 /opt/course/{{dir}}/start
+cat > /etc/systemd/system/{{dir}}.service <<'U'
+[Unit]
+Description={{dir}}
+[Service]
+ExecStart=/opt/course/{{dir}}/start
+WorkingDirectory=/opt/course/{{dir}}/date
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload; systemctl enable --now {{dir}} 2>/dev/null || true
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
+systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# What does systemd say about the fall?
+sudo journalctl -u {{dir}} --no-pager | tail -5
+
+# First: the working folder has a typing error
+sudo sed -i 's#^WorkingDirectory=.*#WorkingDirectory=/opt/course/{{dir}}/data#' /etc/systemd/system/{{dir}}.service
+sudo systemctl daemon-reload
+
+# Second: the program may not be executed
+sudo chmod +x /opt/course/{{dir}}/start
+sudo systemctl restart {{dir}}
+'''
+explanation = '''
+If a service falls before its own program says a word, the reason lies between systemd and the program. The journal names it with a number and a word:
+
+- `200/CHDIR`: the folder in `WorkingDirectory` is not there. Here it said `date`, not `data`.
+- `203/EXEC`: the file in `ExecStart` cannot be executed. It is missing, it has no `x`, or the first line `#!` names a program that is not there.
+- `217/USER`: the user does not exist.
+
+**One fault hides the next one.** systemd goes step by step: first the folder, then the program. Only when the first is right do you see the second. So after every repair read the journal anew, and do not take the old message for the present one.
+
+`systemctl status` shows the last lines, `journalctl -u NAME` all of them. And after a change of the unit: `daemon-reload`, or the old text still holds.
+'''
+hints = [
+  "`sudo journalctl -u {{dir}} --no-pager | tail` names the step that failed.",
+  "Compare the folder in `systemctl cat {{dir}}` with `ls /opt/course/{{dir}}`, letter by letter. Then `daemon-reload` and start.",
+  "Now it says `203/EXEC`? Look at the rights of the program: `ls -l /opt/course/{{dir}}/start`.",
+]
+
+[params]
+dir = { choice = ["bakery", "pottery", "smithy"] }
+
+[[check]]
+name = "The service is running"
+points = 5
+why = "After each repair start it anew and read the journal again."
+kind = "script"
+run = '''sleep 1; systemctl is-active {{dir}}'''
+equals = "active"
+
+[[check]]
+name = "It works in the right folder"
+points = 3
+why = "`WorkingDirectory` must be the folder with the data. Deleting the line is no repair."
+kind = "script"
+run = '''readlink /proc/"$(systemctl show -p MainPID --value {{dir}})"/cwd'''
+equals = "/opt/course/{{dir}}/data"
+
+[[doc]]
+label = "journalctl(1)"
+url = "https://man7.org/linux/man-pages/man1/journalctl.1.html"
+
+[[doc]]
+label = "systemd.exec(5)"
+url = "https://man7.org/linux/man-pages/man5/systemd.exec.5.html"
+
+[translation.ru]
+title = "Сервис, который сразу падает"
+notes = [
+  "Что говорит о падении systemd?",
+  "Первое: в рабочей папке опечатка",
+  "Второе: программу нельзя запускать",
+]
+context = "Сервис systemd `{{dir}}` не запускается. Его программа `/opt/course/{{dir}}/start`, данные лежат в `/opt/course/{{dir}}/data`."
+question = '''
+«Да я только папку перенёс», говорит коллега. С тех пор сервис `{{dir}}` не работает. Его юнит `/etc/systemd/system/{{dir}}.service`, программа `/opt/course/{{dir}}/start`, а данные лежат в `/opt/course/{{dir}}/data`.
+
+1. Выясните, почему он падает, и запустите его снова.
+2. Работать он должен в папке со своими данными.
+
+Саму программу не переписывайте. Причина не одна.
+'''
+explanation = '''
+Если сервис падает раньше, чем его программа сказала хоть слово, причина лежит между systemd и программой. Журнал называет её числом и словом:
+
+- `200/CHDIR`: папки из `WorkingDirectory` нет. Здесь стояло `date`, а не `data`.
+- `203/EXEC`: файл из `ExecStart` не запускается. Его нет, у него нет права `x`, или первая строка `#!` называет программу, которой нет.
+- `217/USER`: нет такого пользователя.
+
+**Одна поломка прячет другую.** systemd идёт шаг за шагом: сначала папка, потом программа. Вторая видна, только когда исправлена первая. Поэтому после каждой починки читайте журнал заново и не принимайте старое сообщение за нынешнее.
+
+`systemctl status` показывает последние строки, `journalctl -u ИМЯ` все. А после изменения юнита нужен `daemon-reload`, иначе действует прежний текст.
+'''
+hints = [
+  "`sudo journalctl -u {{dir}} --no-pager | tail` назовёт шаг, который не удался.",
+  "Сравните папку в `systemctl cat {{dir}}` с `ls /opt/course/{{dir}}`, буква за буквой. Потом `daemon-reload` и запуск.",
+  "Теперь пишет `203/EXEC`? Посмотрите права программы: `ls -l /opt/course/{{dir}}/start`.",
+]
+checks = [
+  ["Сервис работает", "После каждой починки запускайте его заново и снова читайте журнал."],
+  ["Работает в нужной папке", "В `WorkingDirectory` должна стоять папка с данными. Удалить строку это не починка."],
+]
+
+[translation.uk]
+title = "Сервіс, який одразу падає"
+notes = [
+  "Що каже про падіння systemd?",
+  "Перше: у робочій теці одруківка",
+  "Друге: програму не можна запускати",
+]
+context = "Сервіс systemd `{{dir}}` не запускається. Його програма `/opt/course/{{dir}}/start`, дані лежать у `/opt/course/{{dir}}/data`."
+question = '''
+«Та я лише теку переніс», каже колега. Відтоді сервіс `{{dir}}` не працює. Його юніт `/etc/systemd/system/{{dir}}.service`, програма `/opt/course/{{dir}}/start`, а дані лежать у `/opt/course/{{dir}}/data`.
+
+1. З’ясуйте, чому він падає, і запустіть його знову.
+2. Працювати він має в теці зі своїми даними.
+
+Саму програму не переписуйте. Причина не одна.
+'''
+explanation = '''
+Якщо сервіс падає раніше, ніж його програма сказала хоч слово, причина лежить між systemd і програмою. Журнал називає її числом і словом:
+
+- `200/CHDIR`: теки з `WorkingDirectory` немає. Тут стояло `date`, а не `data`.
+- `203/EXEC`: файл з `ExecStart` не запускається. Його немає, він не має права `x`, або перший рядок `#!` називає програму, якої немає.
+- `217/USER`: немає такого користувача.
+
+**Одна поломка ховає іншу.** systemd іде крок за кроком: спершу тека, потім програма. Другу видно, лише коли виправлено першу. Тому після кожного ремонту читайте журнал заново й не беріть старе повідомлення за теперішнє.
+
+`systemctl status` показує останні рядки, `journalctl -u ІМ’Я` усі. А після зміни юніта потрібен `daemon-reload`, інакше діє попередній текст.
+'''
+hints = [
+  "`sudo journalctl -u {{dir}} --no-pager | tail` назве крок, який не вдався.",
+  "Порівняйте теку в `systemctl cat {{dir}}` з `ls /opt/course/{{dir}}`, літера за літерою. Потім `daemon-reload` і запуск.",
+  "Тепер пише `203/EXEC`? Подивіться права програми: `ls -l /opt/course/{{dir}}/start`.",
+]
+checks = [
+  ["Сервіс працює", "Після кожного ремонту запускайте його заново і знову читайте журнал."],
+  ["Працює в потрібній теці", "У `WorkingDirectory` має стояти тека з даними. Видалити рядок це не ремонт."],
+]

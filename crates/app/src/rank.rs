@@ -326,12 +326,61 @@ static DESK: Ladder = Ladder {
     ],
 };
 
+/// The machine room: who keeps a server running.
+static ROOM: Ladder = Ladder {
+    steps: [0, 8, 20, 36, 56, 80, 108, 138],
+    square: 2.6,
+    rungs: [
+        // The prompt of a shell.
+        Rung(
+            ["Visitor", "Відвідувач", "Посетитель"],
+            "M 3 5 L 21 5 L 21 19 L 3 19 Z M 7 9.5 L 10 12 L 7 14.5 M 12 15 L 16.5 15",
+        ),
+        // A lamp.
+        Rung(
+            ["Helper", "Помічник", "Помощник"],
+            "O 12 9.5 6 M 9.5 15 L 9.5 18 L 14.5 18 L 14.5 15 M 10.5 21 L 13.5 21 M 10 9.5 L 12 11.5 L 14 9.5",
+        ),
+        // An oil can.
+        Rung(
+            ["Stoker", "Кочегар", "Кочегар"],
+            "M 12 2.5 Q 19 9 19 14.5 Q 19 21.5 12 21.5 Q 5 21.5 5 14.5 Q 5 11 8 8.5 Q 9 11 10.5 11.5 Q 10 6 12 2.5 Z",
+        ),
+        // A gauge.
+        Rung(
+            ["Watchkeeper", "Вахтовий", "Вахтенный"],
+            "O 12 12 9 M 12 13 L 16 8 M 5.5 15 L 7.5 14 M 7 6.8 L 8.5 8.4 M 18.5 15 L 16.5 14",
+        ),
+        // A valve with its wheel.
+        Rung(
+            ["Mechanic", "Механік", "Механик"],
+            "M 3 13 L 9 17 L 9 13 M 3 13 L 3 21 L 9 17 M 21 13 L 15 17 L 9 17 M 21 13 L 21 21 L 15 17 M 12 17 L 12 6 M 6.5 6 L 17.5 6 M 6.5 4 L 6.5 8 M 17.5 4 L 17.5 8",
+        ),
+        // A gear.
+        Rung(
+            ["Engineer", "Інженер", "Инженер"],
+            "O 12 12 3 O 12 12 7 M 12 5 L 12 2 M 12 19 L 12 22 M 5 12 L 2 12 M 19 12 L 22 12 M 7 7 L 5 5 M 17 7 L 19 5 M 7 17 L 5 19 M 17 17 L 19 19",
+        ),
+        // A key.
+        Rung(
+            ["Administrator", "Адміністратор", "Администратор"],
+            "O 7.5 12 4.5 M 12 12 L 21.5 12 M 21.5 12 L 21.5 16 M 17.5 12 L 17.5 15",
+        ),
+        // The root of all: a tree.
+        Rung(
+            ["Root", "Root", "Root"],
+            "M 12 13 L 12 3 M 12 8 L 8 5 M 12 6 L 16 3.5 M 3 13 L 21 13 M 12 13 L 12 21 M 12 15 L 6 20 M 12 15 L 18 20 M 9 17.5 L 9.5 21 M 15 17.5 L 14.5 21",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
         "docker" => &PORT,
         "oncall" => &WATCH,
         "review" => &DESK,
+        "linux" => &ROOM,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -585,7 +634,7 @@ mod tests {
 
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
-        for ladder in [&CLUSTER, &PORT] {
+        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));
             for rung in &ladder.rungs {

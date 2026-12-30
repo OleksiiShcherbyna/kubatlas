@@ -1,0 +1,46 @@
+id = "linux-the-undead"
+title = "Already dead"
+topics = ["linux/processes/look-and-stop"]
+level = "medium"
+minutes = 2
+question = "Process 4711 does not go away, not even with `kill -9`. Why?\n\n```\n$ ps -o pid,ppid,stat,comm\n  PID  PPID STAT COMMAND\n 4711   890 Z    report <defunct>\n$ kill -9 4711      # nothing happens\n```"
+explanation = "Z stands for zombie: the program has ended long ago and uses no memory. Only its line in the table is left, with the exit code that its parent has not fetched yet. Whoever is dead cannot be killed. The fault is in the parent, here 890: when it is restarted, the line goes away. Single zombies do no harm, hundreds show a mistake in the parent."
+
+[[choice]]
+text = "It belongs to root, so it needs `sudo kill -9`"
+
+[[choice]]
+text = "It is waiting for the disk and cannot be interrupted"
+
+[[choice]]
+text = "The signal 9 only works on services of systemd"
+
+[[choice]]
+text = "It has ended, only its parent 890 has not taken note yet"
+correct = true
+
+[[doc]]
+label = "ps(1)"
+url = "https://man7.org/linux/man-pages/man1/ps.1.html"
+
+[translation.ru]
+title = "Он уже мёртв"
+question = "Процесс 4711 не уходит даже от `kill -9`. Почему?\n\n```\n$ ps -o pid,ppid,stat,comm\n  PID  PPID STAT COMMAND\n 4711   890 Z    report <defunct>\n$ kill -9 4711      # nothing happens\n```"
+explanation = "Z значит zombie: программа давно завершилась и памяти не занимает. Осталась только строка в таблице с кодом выхода, который ещё не забрал родитель. Мёртвого убить нельзя. Ошибка в родителе, здесь это 890: после его перезапуска строка исчезнет. Один зомби не вредит, а сотни показывают ошибку в родителе."
+choices = [
+  "Он принадлежит root, нужен `sudo kill -9`",
+  "Он ждёт диск, и прервать его нельзя",
+  "Сигнал 9 действует только на сервисы systemd",
+  "Он завершился, но родитель 890 это ещё не отметил",
+]
+
+[translation.uk]
+title = "Він уже мертвий"
+question = "Процес 4711 не йде навіть від `kill -9`. Чому?\n\n```\n$ ps -o pid,ppid,stat,comm\n  PID  PPID STAT COMMAND\n 4711   890 Z    report <defunct>\n$ kill -9 4711      # nothing happens\n```"
+explanation = "Z означає zombie: програма давно завершилася й пам’яті не займає. Лишився тільки рядок у таблиці з кодом виходу, який ще не забрав батьківський процес. Мертвого вбити не можна. Помилка в батьківському процесі, тут це 890: після його перезапуску рядок зникне. Один зомбі не шкодить, а сотні показують помилку в батьківському процесі."
+choices = [
+  "Він належить root, потрібен `sudo kill -9`",
+  "Він чекає на диск, і перервати його не можна",
+  "Сигнал 9 діє лише на сервіси systemd",
+  "Він завершився, але батьківський процес 890 цього ще не відмітив",
+]

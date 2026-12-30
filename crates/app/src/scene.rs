@@ -74,6 +74,8 @@ enum Kind {
     Night,
     /// Chests with drawers for tools.
     Chests,
+    /// Boilers with their gauges, joined by a pipe.
+    Boilers,
     /// Folders full of sheets on a desk, and a glass to look closer.
     Folders,
 }
@@ -91,6 +93,7 @@ impl Kind {
             "oncall" => Self::Night,
             "tools" => Self::Chests,
             "review" => Self::Folders,
+            "linux" => Self::Boilers,
             _ => Self::Comb,
         }
     }
@@ -417,6 +420,18 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(20.0, 34.0, below), &g)
         }
+        Kind::Boilers => {
+            let g = Grid {
+                shape: [1.0, 1.12],
+                rows: 5,
+                least: 2,
+                tallest: 40.0,
+                rim: 13.0,
+                between: 24.0,
+                ..base
+            };
+            grid(counts, room(16.0, 46.0, below + 6.0), &g)
+        }
         Kind::Folders => {
             let g = Grid {
                 shape: [0.7, 0.86],
@@ -543,6 +558,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             };
             shape((0..6).map(corner))
         }
+        Kind::Boilers => Path::circle(middle, w.min(h) / 2.0 - 1.5),
         Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
             Path::circle(middle, w.min(h) / 2.0)
         }
@@ -598,6 +614,15 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             frame.stroke(&rod(top, top + Vector::new(0.0, h)), bar);
         }
         Kind::Net => frame.fill(&Path::circle(middle, w * 0.14), detail(0.8)),
+        Kind::Boilers => {
+            // The needle: it rests at the left, and stands high where the work is done.
+            let long = w.min(h) * 0.32;
+            let turn: f32 = if done { -0.9 } else { -2.5 };
+            let foot = middle + Vector::new(0.0, long * 0.25);
+            let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
+            frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
+            frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
         Kind::Folders => {
             // Lines of writing, and a tick under what has been checked.
             let left = at.x + w * 0.2;
@@ -803,6 +828,25 @@ impl<Message> Scene<Message> {
                     frame.fill(&Path::circle(star, 1.6), faint(0.3));
                 }
             }
+            Kind::Boilers => {
+                // The floor, and the pipe with a wheel to shut it.
+                let y = first.body.y + first.body.height + 7.0;
+                let (left, right) = (first.body.x - 30.0, last.body.x + last.body.width + 30.0);
+                let floor = Path::line(Point::new(left, y), Point::new(right, y));
+                frame.stroke(&floor, soft(faint(0.28), 2.0));
+                let high = first.body.y - 24.0;
+                let ends = (first.body.center_x(), last.body.center_x() + 46.0);
+                let pipe = Path::line(Point::new(ends.0, high), Point::new(ends.1, high));
+                frame.stroke(&pipe, soft(faint(0.2), 6.0));
+                let wheel = Point::new(ends.1, high);
+                frame.fill(&Path::circle(wheel, 9.0), self.ground.scale_alpha(seen));
+                frame.stroke(&Path::circle(wheel, 9.0), line(faint(0.36), 2.5));
+                for turn in [0.0, TAU / 4.0] {
+                    let arm = Vector::new(turn.cos() * 9.0, turn.sin() * 9.0);
+                    let spoke = Path::line(wheel - arm, wheel + arm);
+                    frame.stroke(&spoke, line(faint(0.36), 1.6));
+                }
+            }
             Kind::Folders => {
                 // The desk, and the glass that lies on it.
                 let y = first.body.y + first.body.height + 6.0;
@@ -933,6 +977,23 @@ impl<Message> Scene<Message> {
                         edge.scale_alpha(if whole { 0.9 } else { 0.4 }),
                     );
                     frame.fill(&Path::rectangle(b.position(), b.size()), wash);
+                }
+                Kind::Boilers => {
+                    // Round shoulders, a neck up to the pipe, and two feet.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    let neck = Rectangle::new(
+                        Point::new(b.center_x() - 5.0, b.y - 24.0),
+                        Size::new(10.0, 24.0),
+                    );
+                    frame.fill(&Path::rectangle(neck.position(), neck.size()), tone);
+                    let collar = Point::new(b.center_x() - 11.0, b.y - 5.0);
+                    frame.fill(&Path::rectangle(collar, Size::new(22.0, 5.0)), tone);
+                    for foot in [b.x + 14.0, b.x + b.width - 22.0] {
+                        let at = Point::new(foot, b.y + b.height);
+                        frame.fill(&Path::rectangle(at, Size::new(8.0, 6.0)), tone);
+                    }
+                    frame.fill(&block(b, 14.0), wash);
+                    frame.stroke(&block(b, 14.0), line(tone, 1.4));
                 }
                 Kind::Folders => {
                     // The flap that sticks out at the top.
@@ -1270,7 +1331,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 17] = [
+        let courses: [(&str, &[usize]); 19] = [
+            ("linux", &[5, 5, 5, 5, 4, 5]),
+            ("linux", &[1, 2, 3, 1, 2, 9]),
             ("review", &[4, 5, 3]),
             ("review", &[12, 14, 9]),
             ("oncall", &[0, 0, 0]),
