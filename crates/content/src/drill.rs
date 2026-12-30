@@ -3,6 +3,7 @@
 //! Nothing has to run for that: a command is read the way its program reads it, and what counts
 //! is what it does. The order of the flags, short forms and quotes make no difference.
 
+mod shell;
 mod tools;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,12 +97,38 @@ impl Drill {
     /// flags too, `get pods -A`; before that they would give the answer away.
     #[must_use]
     pub fn key(&self, known: bool) -> String {
-        const TWO: [&str; 14] = [
-            "get", "describe", "compose", "network", "volume", "mod", "tool", "create", "rollout",
-            "auth", "set", "config", "top", "label",
+        const TWO: [&str; 20] = [
+            "get",
+            "describe",
+            "compose",
+            "network",
+            "volume",
+            "mod",
+            "tool",
+            "create",
+            "rollout",
+            "auth",
+            "set",
+            "config",
+            "top",
+            "label",
+            "stash",
+            "remote",
+            "bisect",
+            "worktree",
+            "repo",
+            "dependency",
         ];
         let words = split(self.answers.first().map_or("", String::as_str));
         let plain: Vec<&String> = words.iter().take_while(|w| !w.starts_with('-')).collect();
+        // Among many programs its name says the most.
+        if self.subject == "linux" && !plain.first().is_some_and(|w| *w == "systemctl") {
+            let mut key: Vec<&str> = plain.iter().take(1).map(|w| w.as_str()).collect();
+            if known {
+                key.extend(words.iter().skip(1).map(String::as_str).take(1));
+            }
+            return key.join(" ");
+        }
         let long = plain.get(1).is_some_and(|w| TWO.contains(&w.as_str()));
         let mut key: Vec<&str> = match plain.as_slice() {
             [program] => vec![program],
@@ -131,12 +158,14 @@ impl Drill {
     }
 
     /// The question whether the program knows this answer with all its flags. It changes nothing.
-    /// Go has no such question.
+    /// Go and the programs of Linux have no such question.
     #[must_use]
     pub fn question(&self, answer: &str) -> Option<String> {
         match self.subject.as_str() {
             "docker" => Some(tools::ask_docker(answer)),
-            "go" => None,
+            // Most programs of Linux would do it instead of answering.
+            "go" | "linux" => None,
+            "git" => Some(shell::ask_git(answer)),
             // What follows a lone `--` is meant for the program in the container.
             _ => Some(match answer.split_once(" -- ") {
                 Some((own, _)) => format!("{own} --help"),
@@ -290,6 +319,7 @@ impl Line {
         match program.as_deref() {
             Some("docker" | "docker-compose") => return tools::docker(line).0,
             Some("go" | "gofmt") => return tools::go(line),
+            Some(name) if shell::knows(name) => return shell::read(line),
             _ => {}
         }
         let mut all = split(line).into_iter();
@@ -412,7 +442,11 @@ impl Line {
         let flags = self.flags.iter().flat_map(|(name, values)| {
             // `GOOS=linux` is no flag but a variable.
             let variable = name.starts_with(|c: char| c.is_ascii_uppercase());
-            let dashes = if variable { "" } else { self.dashes };
+            let dashes = match self.dashes {
+                _ if variable && name.len() > 1 => "",
+                "--" if name.len() == 1 => "-",
+                dashes => dashes,
+            };
             values.iter().map(move |value| match value.as_str() {
                 "true" => format!("{dashes}{name}"),
                 _ => format!("{dashes}{name}={value}"),
@@ -561,6 +595,13 @@ mod tests {
                 "kubernetes" => &["kubectl "],
                 "docker" => &["docker "],
                 "go" => &["go ", "gofmt "],
+                "git" => &["git "],
+                "helm" => &["helm ", "kubectl "],
+                "linux" => {
+                    let program = split(&drill.answers[0]).remove(0);
+                    assert!(shell::knows(&program), "{program}");
+                    continue;
+                }
                 other => panic!("{other}"),
             };
             for language in Language::ALL {

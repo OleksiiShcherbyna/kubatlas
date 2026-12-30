@@ -106,6 +106,7 @@ words! {
     welcome_go: "Let’s go", "Почати", "Начать";
     by_hand: "Practice in a terminal", "Практика в терміналі", "Практика в терминале";
     by_lessons: "Lessons, practice, questions", "Уроки, практика, питання", "Уроки, практика, вопросы";
+    by_doing: "Practice, questions", "Практика, питання", "Практика, вопросы";
     way_lesson: "Short lessons from the first line on. Each shows whole code and what it prints.", "Короткі уроки від першого рядка. У кожному цілий код і те, що він друкує.", "Короткие уроки с первой строки. В каждом целый код и то, что он печатает.";
     way_own: "Write it yourself, in the terminal beside the task. The lesson it needs is in a tab next to it.", "Напишіть самі, у терміналі поруч із завданням. Потрібний урок лежить у сусідній вкладці.", "Напишите сами, в терминале рядом с заданием. Нужный урок лежит в соседней вкладке.";
     by_questions: "Questions with answers", "Питання з відповідями", "Вопросы с ответами";

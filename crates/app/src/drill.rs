@@ -481,6 +481,9 @@ impl App {
         let hint = match self.subject().map_or("", |s| s.id.as_str()) {
             "docker" => "docker …",
             "go" => "go …",
+            "git" => "git …",
+            // Many programs, and kubectl for Kustomize.
+            "helm" | "linux" => "…",
             _ => "k …",
         };
         let entry = text_input(hint, &run.typed)

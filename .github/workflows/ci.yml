@@ -140,6 +140,10 @@ jobs:
           script -qec "bash -lic '. ./colours'" /dev/null </dev/null | grep 'ow=01;34'
       - if: matrix.tasks == 'docker-'
         run: target/debug/kubatlas-cli drills docker --here
+      - if: matrix.tasks == 'git-' || matrix.tasks == 'helm-'
+        run: |
+          subject=${{ matrix.tasks }}
+          target/debug/kubatlas-cli drills "${subject%-}" --here
       # Also when the drills failed: one run tells everything.
       - if: matrix.tasks == 'docker-' && !cancelled()
         # What the practices left behind would stand in the lists the lessons show.

@@ -133,7 +133,7 @@ fn hands_over(verb: &str, words: usize) -> bool {
     }
 }
 
-fn named(line: &mut Line, name: &str, value: &str) {
+pub(super) fn named(line: &mut Line, name: &str, value: &str) {
     let name = if name == "net" { "network" } else { name };
     // What is meant when nothing is said.
     let value = match name {
@@ -146,7 +146,7 @@ fn named(line: &mut Line, name: &str, value: &str) {
         .insert(value.into());
 }
 
-fn empty(dashes: &'static str) -> Line {
+pub(super) fn empty(dashes: &'static str) -> Line {
     Line {
         words: Vec::new(),
         flags: BTreeMap::new(),

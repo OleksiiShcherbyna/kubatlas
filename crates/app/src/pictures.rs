@@ -587,6 +587,12 @@ fn pictures(code: &str, language: Language, dark: bool) {
         drop(app.update(Message::Exam("docker".into())));
         drop(app.update(Message::Go(Page::Drill)));
         page(&mut app, &name("drill-docker"));
+        for course in ["linux", "git", "helm"] {
+            drop(app.update(Message::Exam(course.into())));
+            drop(app.update(Message::Go(Page::Drill)));
+            page(&mut app, &name(&format!("drill-{course}")));
+        }
+        drop(app.update(Message::Exam("docker".into())));
         drop(app.update(Message::Go(Page::Book)));
         let which = |id| app.lessons.iter().position(|l| l.id == id).unwrap();
         let (recipe, compose) = (which("docker-dockerfile"), which("docker-compose-file"));
