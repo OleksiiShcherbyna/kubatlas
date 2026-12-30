@@ -373,17 +373,38 @@ impl App {
             return scrolling(c, text(w.no_solution).size(BODY).color(c.soft));
         }
         if !work.solution_shown {
-            let ask = column![
-                text(w.peek).size(BODY).color(c.soft),
-                press(c, Look::Plain, w.show_solution, Some(Message::Peek)),
-            ];
-            return scrolling(c, ask.spacing(ROOM));
+            // Whoever has solved it need not be told to try first.
+            let mut ask = column![].spacing(ROOM);
+            if work.typed.is_empty() {
+                ask = ask.push(text(w.peek).size(BODY).color(c.soft));
+            } else {
+                ask = ask.push(self.own_way(work));
+            }
+            let show = press(c, Look::Plain, w.show_solution, Some(Message::Peek));
+            return scrolling(c, ask.push(show));
         }
-        let all = column![
-            self.steps(&work.solution),
-            self.prose(&work.reading.explanation)
-        ];
-        scrolling(c, all.spacing(WIDE))
+        let mut all = column![].spacing(WIDE);
+        if !work.typed.is_empty() {
+            all = all.push(self.own_way(work)).push(strong(w.our_way, LARGE));
+        }
+        let all = all
+            .push(self.steps(&work.solution))
+            .push(self.prose(&work.reading.explanation));
+        scrolling(c, all)
+    }
+
+    /// What the learner typed, to hold it against the solution.
+    fn own_way<'a>(&'a self, work: &'a Work) -> View<'a> {
+        let (c, w) = (self.colors(), self.words());
+        let mut lines = column![];
+        for line in work.typed.iter().flat_map(|step| &step.lines) {
+            lines = lines.push(crate::view::code_line(c, line));
+        }
+        let code = container(lines)
+            .padding([GAP, ROOM])
+            .width(Fill)
+            .style(theme::field(c.code.back, theme::RADIUS));
+        column![strong(w.your_way, LARGE), code].spacing(GAP).into()
     }
 
     fn result<'a>(&'a self, work: &'a Work) -> View<'a> {

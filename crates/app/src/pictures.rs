@@ -333,6 +333,11 @@ fn pictures(code: &str, language: Language, dark: bool) {
         work.solution_shown = true;
         page(&mut app, &name("solution"));
         sizes(&mut app, &name("solution"));
+        let typed = "k -n market get pods\nk -n market describe svc storefront\nk -n market edit svc storefront\nk -n market get endpointslices";
+        let work = app.work.as_mut().expect("just opened");
+        work.typed = crate::code::whole(typed);
+        page(&mut app, &name("own-way"));
+        app.work.as_mut().expect("just opened").typed.clear();
         app.lab_card = true;
         page(&mut app, &name("cluster"));
         app.lab_card = false;

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::typed::TYPED;
 use crate::{Error, Host, K3S, Lab, Result, Supply};
 
 /// The name of the only node, as at the exam.
@@ -99,7 +100,9 @@ alias k=kubectl
 if [ -n "${BASH_VERSION:-}" ] && [ -t 0 ]; then
   . <(kubectl completion bash)
   complete -o default -F __start_kubectl k
-  PROMPT_COMMAND='export LS_COLORS="$LS_COLORS:ow=01;34:tw=01;34"; unset PROMPT_COMMAND'
+  # After each command it is noted, so that the way can be read again when the task is solved.
+  PROMPT_COMMAND='export LS_COLORS="$LS_COLORS:ow=01;34:tw=01;34"
+    PROMPT_COMMAND="history -a /opt/kubatlas/typed/$UID 2>/dev/null"'
 fi
 "#;
 
@@ -447,6 +450,7 @@ impl<H: Host> Lab<H> {
                 "systemctl enable --now k3s 2>&1".into(),
                 "mkdir -p /opt/course".into(),
                 "chmod 777 /opt/course".into(),
+                format!("install -d -m 777 {TYPED}"),
                 write("/etc/profile.d/kubatlas.sh", PROFILE),
                 EDITORS.into(),
                 write("/usr/local/lib/kubatlas-yq", YQ),
@@ -547,7 +551,7 @@ impl<H: Host> Lab<H> {
         // there must not keep the rest from being cleaned.
         let tasks = format!(
             "if [ -f {CLEANUP} ] && [ -s {BASELINE} ]; then \
-             timeout 100 bash {CLEANUP} >/dev/null 2>&1 || true; rm -f {CLEANUP}; fi"
+             timeout 100 bash {CLEANUP} >/dev/null 2>&1 || true; rm -f {CLEANUP}; fi; rm -f {TYPED}/*"
         );
         let [known, cluster, namespaced] =
             self.ask_after(&tasks, [&format!("cat {BASELINE}"), KINDS[0], KINDS[1]])?;

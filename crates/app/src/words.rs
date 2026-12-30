@@ -98,7 +98,7 @@ words! {
     slip_extra: "Not needed", "Зайве", "Лишнее";
     seconds: "s", "с", "с";
     welcome: "Welcome aboard", "Вітаємо", "Добро пожаловать";
-    welcome_why: "Kubatlas teaches Kubernetes, Docker and Go: with practice on a real Linux machine inside your computer.", "Kubatlas навчає Kubernetes, Docker і Go: практикою на справжній машині Linux у вашому комп’ютері.", "Kubatlas учит Kubernetes, Docker и Go: практикой на настоящей машине Linux в вашем компьютере.";
+    welcome_why: "Kubatlas teaches Kubernetes, Docker, Go and what belongs to them: with practice on a real Linux machine inside your computer.", "Kubatlas навчає Kubernetes, Docker, Go і всього, що до них належить: практикою на справжній машині Linux у вашому комп’ютері.", "Kubatlas учит Kubernetes, Docker, Go и всему, что к ним относится: практикой на настоящей машине Linux в вашем компьютере.";
     welcome_exam: "What do you want to learn?", "Що хочете вивчати?", "Что хотите изучать?";
     welcome_way: "How it goes", "Як це працює", "Как это устроено";
     welcome_next: "Next", "Далі", "Дальше";
@@ -167,6 +167,8 @@ words! {
     no_hints: "This task has no hints.", "До цього завдання підказок немає.", "К этому заданию подсказок нет.";
     peek: "Try it yourself first: that is how it sticks. The solution stays right here.", "Спершу спробуйте самі, так краще запам’ятовується. Розв’язок чекатиме тут.", "Сначала попробуйте сами, так лучше запоминается. Решение подождёт здесь.";
     show_solution: "Show the solution", "Показати розв’язок", "Показать решение";
+    your_way: "Your way", "Ваш шлях", "Ваш путь";
+    our_way: "One good way", "Один добрий шлях", "Один хороший путь";
     no_solution: "The solution to this task is still being written.", "Розв’язок цього завдання ще пишеться.", "Решение этого задания ещё пишется.";
     docs: "Documentation allowed at the exam", "Документація, дозволена на іспиті", "Документация, разрешённая на экзамене";
     start: "Start", "Почати", "Начать";

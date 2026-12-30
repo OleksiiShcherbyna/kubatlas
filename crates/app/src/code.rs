@@ -63,6 +63,19 @@ struct Inside {
     goes_on: bool,
 }
 
+/// What somebody typed, in one piece and coloured like a solution. Nothing if there is nothing.
+pub fn whole(typed: &str) -> Vec<Step> {
+    let steps = steps(typed);
+    if steps.is_empty() {
+        return steps;
+    }
+    vec![Step {
+        note: String::new(),
+        code: typed.to_owned(),
+        lines: steps.into_iter().flat_map(|s| s.lines).collect(),
+    }]
+}
+
 /// Takes a solution apart at its empty lines, but not within a text or quotes.
 pub fn steps(solution: &str) -> Vec<Step> {
     let mut all = Vec::new();

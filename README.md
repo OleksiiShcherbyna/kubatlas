@@ -5,9 +5,9 @@
 <h1 align="center">Kubatlas</h1>
 
 <p align="center">
-  <b>Learn Kubernetes, Docker and Go by doing, on a real Linux machine inside your computer.</b><br>
+  <b>Learn Kubernetes, Docker, Go and the tools around them by doing, on a real Linux machine inside your computer.</b><br>
   Exams: CKA · CKAD · CKS · CKNE · KCNA · KCSA<br>
-  Courses: Linux · Docker · Go · CI/CD and GitOps · Terraform · Observability · AI in Kubernetes<br>
+  Courses: Linux · Docker · Go · Git · CI/CD and GitOps · Helm · Terraform · PostgreSQL · Observability · AI in Kubernetes<br>
   And for work: On call (incidents) · Check the AI (find the mistake in its answer) · Tools (Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana)
 </p>
 
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>278 practical tasks</b> on a live machine · <b>469 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -279,6 +279,30 @@ Infrastructure in files, with the free **OpenTofu**, which speaks the same langu
 
 What a system says about itself, and how to ask it. 7 practical tasks with a real **Prometheus** and a real **OpenTelemetry Collector**: which service is worst, when the one with the most errors is not; how long the slowest five of a hundred wait; an alert for the program that says nothing any more; a collector that is green and passes nothing on; a card number that must not get out; a slow request, followed through five services; one order in three logs. And 12 questions about numbers, alerts, traces and logs.
 
+## Git
+
+<p align="center">
+  <img src="docs/pages/git.png" width="940" alt="The course Git: four trees on one ground, and in each a fruit for every task">
+</p>
+
+Not the first ten commands, but the evenings on which something has gone wrong. 8 practical tasks: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the one commit out of forty that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release. And 15 questions about what git really stores and how a team works with it.
+
+## Helm and Kustomize
+
+<p align="center">
+  <img src="docs/pages/helm.png" width="940" alt="The course Helm: three cupboards of a pantry with labelled jars, one for each task">
+</p>
+
+Packages for a cluster that others can install too. 8 practical tasks: why Norway becomes `false`, why the lines slip, why new settings change nothing, a fence around the values, a Job that must run before each upgrade, a release that got stuck in the middle, a program that moves into Helm without its pods noticing, and with Kustomize one piece for two places instead of two copies. And 12 questions.
+
+## PostgreSQL
+
+<p align="center">
+  <img src="docs/pages/postgres.png" width="940" alt="The course PostgreSQL: stacks of disks on a table, joined by a cable, one disk for each task">
+</p>
+
+The database behind nearly everything. 8 practical tasks with a real PostgreSQL 18 in your cluster: the right index and one that looks on idly, a shop that stands still because somebody went to lunch in a transaction, two guests in one room, the last ticket sold twice, a program that may do too much, a guest list out of last night's backup, a table that nobody cleans. And 12 questions about plans, locks, connections and backups.
+
 ## AI in Kubernetes
 
 <p align="center">
@@ -289,16 +313,16 @@ What it means to run models when the cards are dear and there are too few of the
 
 ## What is in it
 
-| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | CI/CD | Terraform | Observability | AI in K8s | On call | Check the AI | Tools |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 6 | 24 | 12 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | 11 | | 18 | 24 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 13 | | | | | | | 43 | 54 | | | | | 13 | | |
-| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | | 26 | 24 | | | | | | | |
-| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | CI/CD | Terraform | Observability | Git | Helm | PostgreSQL | AI in K8s | On call | Check the AI | Tools |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 8 | 8 | 8 | 6 | 24 | 12 | 12 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | 15 | 12 | 12 | 11 | | 18 | 24 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
+| Lessons with code | 13 | | | | | | | 43 | 54 | | | | | | | | 13 | | |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | | 26 | 24 | | | | | | | | | | |
+| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 278 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 278 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 302 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 302 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 

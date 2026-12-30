@@ -17,6 +17,7 @@ mod sight;
 mod supply;
 mod tofu;
 mod tools;
+mod typed;
 
 use std::time::Duration;
 

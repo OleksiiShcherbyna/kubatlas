@@ -311,6 +311,8 @@ pub struct Work {
     pub task: Exercise,
     pub reading: Reading,
     pub solution: Vec<crate::code::Step>,
+    /// What the learner typed, once it was right. Empty until then.
+    pub typed: Vec<crate::code::Step>,
     pub tab: Tab,
     pub hints: usize,
     pub solution_shown: bool,
@@ -343,6 +345,7 @@ impl Work {
         Self {
             reading: Reading::of(&task.words(language)),
             solution: crate::code::steps(&task.solution_in(language)),
+            typed: Vec::new(),
             tab: Tab::Task,
             hints: 0,
             solution_shown: false,
@@ -773,6 +776,8 @@ pub enum Message {
     /// The objects of the cluster before anything is done, and later what became of them.
     Shot(String, kubatlas_lab::Shot),
     Changes(String, Vec<kubatlas_lab::Change>),
+    /// What was typed on the way to a solved task.
+    Typed(String, Vec<String>),
     /// The cluster is to be kept as it is now, or to become again what was kept.
     Keep,
     Return,
@@ -1828,6 +1833,7 @@ impl App {
             | Message::Checked(..)
             | Message::Shot(..)
             | Message::Changes(..)
+            | Message::Typed(..)
             | Message::Keep
             | Message::Return
             | Message::Moved(..)
@@ -2286,6 +2292,7 @@ impl App {
         | Message::Before(id, _)
         | Message::Shot(id, _)
         | Message::Changes(id, _)
+        | Message::Typed(id, _)
         | Message::Moved(id, _)
         | Message::Looked(id, _)
         | Message::Checked(id, _) = &message
@@ -2436,6 +2443,9 @@ impl App {
             }
             Message::Shot(id, shot) if work.task.id == id => work.shot = Some(shot),
             Message::Changes(id, changes) if work.task.id == id => work.changes = changes,
+            Message::Typed(id, lines) if work.task.id == id => {
+                work.typed = crate::code::whole(&lines.join("\n"));
+            }
             Message::Check => {
                 work.stage = Stage::Checking;
                 // At once: the list of what is being looked at.
@@ -2463,6 +2473,7 @@ impl App {
                         first
                     };
                     let id = task.id.clone();
+                    let solved = report.as_ref().is_ok_and(Report::passed);
                     say(
                         tell,
                         Message::Checked(task.id, report.map_err(|e| w.trouble(&e))),
@@ -2470,7 +2481,10 @@ impl App {
                     if let Some(shot) = shot
                         && let Ok(now) = lab.shot()
                     {
-                        say(tell, Message::Changes(id, shot.until(&now)));
+                        say(tell, Message::Changes(id.clone(), shot.until(&now)));
+                    }
+                    if solved && let Ok(lines) = lab.typed() {
+                        say(tell, Message::Typed(id, lines));
                     }
                 });
             }
