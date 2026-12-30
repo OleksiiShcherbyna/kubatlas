@@ -84,6 +84,8 @@ enum Kind {
     Plans,
     /// Dials on a panel, and the line a pen draws above them.
     Dials,
+    /// Graphics cards in their slots, and those who wait for one.
+    Cards,
 }
 
 impl Kind {
@@ -103,6 +105,7 @@ impl Kind {
             "cicd" => Self::Belt,
             "terraform" => Self::Plans,
             "observability" => Self::Dials,
+            "ai" => Self::Cards,
             _ => Self::Comb,
         }
     }
@@ -444,6 +447,19 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(16.0, 46.0, below + 6.0), &g)
         }
+        Kind::Cards => {
+            let g = Grid {
+                shape: [1.1, 1.5],
+                rows: 3,
+                least: 2,
+                tallest: 46.0,
+                rim: 13.0,
+                between: 34.0,
+                under: 13.0,
+                ..base
+            };
+            grid(counts, room(20.0, 50.0, below + 6.0), &g)
+        }
         Kind::Dials => {
             let g = Grid {
                 shape: [1.0, 1.0],
@@ -613,6 +629,14 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             shape((0..6).map(corner))
         }
         Kind::Plans => Path::rectangle(at.position(), at.size()),
+        // Below it is let free for the contacts.
+        Kind::Cards => block(
+            Rectangle {
+                height: h - 5.0,
+                ..at
+            },
+            2.0,
+        ),
         Kind::Boilers | Kind::Dials => Path::circle(middle, w.min(h) / 2.0 - 1.5),
         Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
             Path::circle(middle, w.min(h) / 2.0)
@@ -677,6 +701,35 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
             frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
             frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
+        Kind::Cards => {
+            // A fan on the card, and below the contacts that go into the slot.
+            let r = ((h - 5.0) * 0.32).max(3.0);
+            let hub = Point::new(at.x + w * 0.38, at.y + (h - 5.0) / 2.0);
+            frame.stroke(&Path::circle(hub, r), line(detail(0.7), 1.3));
+            for i in 0..3_u8 {
+                let turn = f32::from(i) / 3.0 * TAU + 0.4;
+                let (tip, bend) = (turn + 0.9, turn + 0.3);
+                let blade = Path::new(|p| {
+                    p.move_to(hub);
+                    p.quadratic_curve_to(
+                        hub + Vector::new(bend.cos() * r * 0.75, bend.sin() * r * 0.75),
+                        hub + Vector::new(tip.cos() * r * 0.8, tip.sin() * r * 0.8),
+                    );
+                });
+                frame.stroke(&blade, line(detail(0.6), 1.2));
+            }
+            for i in 0..3_u8 {
+                let y = at.y + (h - 5.0) * (0.3 + 0.2 * f32::from(i));
+                let x = at.x + w * 0.72;
+                let chip = rod(Point::new(x, y), Point::new(x + w * 0.16, y));
+                frame.stroke(&chip, line(detail(0.45), 1.3));
+            }
+            for i in 0..6_u8 {
+                let x = at.x + w * (0.16 + 0.09 * f32::from(i));
+                let pin = rod(Point::new(x, at.y + h - 4.5), Point::new(x, at.y + h - 1.0));
+                frame.stroke(&pin, line(edge.scale_alpha(0.8), 1.4));
+            }
         }
         Kind::Dials => {
             // The scale from the left over the top to the right, and a needle that differs.
@@ -948,6 +1001,29 @@ impl<Message> Scene<Message> {
                     frame.stroke(&spoke, line(faint(0.36), 1.6));
                 }
             }
+            Kind::Cards => {
+                // Those who wait for a card: a row on its way to the hatch at the right.
+                let left = (first.body.x - 14.0).max(2.0);
+                let right = (last.body.x + last.body.width + 14.0).min(frame.width() - 2.0);
+                let y = first.body.y - 24.0;
+                let rope = Path::line(Point::new(left, y + 9.0), Point::new(right, y + 9.0));
+                frame.stroke(&rope, line(faint(0.28), 1.4));
+                let all = ((right - left) / 24.0).floor().clamp(4.0, 120.0) as u8;
+                for i in 0..all {
+                    // Where somebody has just been let in, a gap is left.
+                    if i % 9 == 7 || i + 2 > all {
+                        continue;
+                    }
+                    let x = left + 12.0 + 24.0 * f32::from(i);
+                    let tone = if i % 5 == 2 { 0.5 } else { 0.32 };
+                    frame.fill(&Path::circle(Point::new(x, y - 7.0), 3.4), faint(tone));
+                    let body = Rectangle::new(Point::new(x - 4.5, y - 2.0), Size::new(9.0, 9.0));
+                    frame.fill(&block(body, 3.5), faint(tone));
+                }
+                let hatch =
+                    Rectangle::new(Point::new(right - 16.0, y - 14.0), Size::new(16.0, 23.0));
+                frame.stroke(&block(hatch, 2.0), line(faint(0.45), 1.5));
+            }
             Kind::Dials => {
                 // The strip of paper and the pen's line: quiet, a sharp rise, quiet again.
                 let left = (first.body.x - 14.0).max(2.0);
@@ -1149,6 +1225,14 @@ impl<Message> Scene<Message> {
                     }
                     frame.fill(&block(b, 14.0), wash);
                     frame.stroke(&block(b, 14.0), line(tone, 1.4));
+                }
+                Kind::Cards => {
+                    // The board that carries them, with a lamp for the power.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    frame.fill(&block(b, 3.0), wash);
+                    frame.stroke(&block(b, 3.0), line(tone, 1.2));
+                    let lamp = Point::new(b.x + b.width - 7.0, b.y + b.height - 6.5);
+                    frame.fill(&Path::circle(lamp, 2.2), tone);
                 }
                 Kind::Dials => {
                     // A plate held by four screws.
@@ -1530,7 +1614,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 25] = [
+        let courses: [(&str, &[usize]); 27] = [
+            ("ai", &[7, 4, 6]),
+            ("ai", &[1, 9, 2]),
             ("observability", &[5, 5, 6, 3]),
             ("observability", &[1, 9, 2, 3]),
             ("terraform", &[6, 6, 4, 5]),

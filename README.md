@@ -7,7 +7,7 @@
 <p align="center">
   <b>Learn Kubernetes, Docker and Go by doing, on a real Linux machine inside your computer.</b><br>
   Exams: CKA · CKAD · CKS · CKNE · KCNA · KCSA<br>
-  Courses: Linux · Docker · Go<br>
+  Courses: Linux · Docker · Go · CI/CD and GitOps · Terraform · Observability<br>
   And for work: On call (incidents) · Check the AI (find the mistake in its answer) · Tools (Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana)
 </p>
 
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>246 practical tasks</b> on a live machine · <b>417 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>272 practical tasks</b> on a live machine · <b>458 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -53,7 +53,7 @@ curl.exe -fsSLo "$env:TEMP\kubatlas-get.exe" https://github.com/Pitchfork-us/kub
 f=$(mktemp) && curl -fsSL https://github.com/Pitchfork-us/kubatlas/releases/latest/download/kubatlas-get-linux-x86_64 -o "$f" && chmod +x "$f" && "$f"
 ```
 
-It fetches the program and everything its cluster needs, about 1 GB. After that Kubernetes needs no internet; Docker and Go are fetched once, with the first task about them. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
+It fetches the program and everything its cluster needs, about 1 GB. After that Kubernetes needs no internet; Docker, Go and OpenTofu are fetched once, with the first task about them. Only the program, for now? Put `KUBATLAS_SMALL=1` in front, or set it first in PowerShell with `$env:KUBATLAS_SMALL=1`.
 
 No `curl`? A fresh Ubuntu may lack it: `sudo apt install curl`.
 
@@ -253,20 +253,44 @@ A course of its own with its own picture: images, containers, networking, storag
   <img src="docs/pages/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
-From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 30 practical tasks and 24 questions. Five of the tasks are one project: a pier that rents out boats, from the book of bookings over the file and the web to a program that stops politely. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that. Whoever is going to be offline gets Docker and Go beforehand with one button in the settings.
+From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 30 practical tasks and 24 questions. Five of the tasks are one project: a pier that rents out boats, from the book of bookings over the file and the web to a program that stops politely. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that. Whoever is going to be offline gets Docker, Go and OpenTofu beforehand with one button in the settings.
+
+## CI/CD and GitOps
+
+<p align="center">
+  <img src="docs/pages/cicd.png" width="940" alt="The course CI/CD: parcels on a conveyor belt, one for each task, and a lamp above each topic">
+</p>
+
+How a change gets from the desk to the guests, and back when it was a bad one. 11 practical tasks: a workflow that never starts, a test that fails and shines green all the same, every branch that goes live, a key that opens far too much. Then a real **Argo CD** in your machine with its git beside it: bring the first program out of git, find out who changes things by hand, delete what has gone from git without losing the guest book, mend an application that says `Unknown`, go back to yesterday, move a version from the rehearsal to the stage. And 16 questions.
+
+## Terraform
+
+<p align="center">
+  <img src="docs/pages/terraform.png" width="940" alt="The course Terraform: plans on a drawing board, one room for each task, a ruler above them">
+</p>
+
+Infrastructure in files, with the free **OpenTofu**, which speaks the same language. No cloud and no bill: the 8 practical tasks build files and objects of your own cluster. Read the plan before you say yes, give a program fifty copies instead of five and notice it in time, rename something without tearing it down, take over what somebody made by hand, settle who steers when two want to, take the first one out of a list without moving all the others, turn a copy into a module, and make it work on other computers too. And 13 questions about plans, state and secrets.
+
+## Observability
+
+<p align="center">
+  <img src="docs/pages/observability.png" width="940" alt="The course Observability: dials on panels, one for each task, and the line of a pen above them">
+</p>
+
+What a system says about itself, and how to ask it. 7 practical tasks with a real **Prometheus** and a real **OpenTelemetry Collector**: which service is worst, when the one with the most errors is not; how long the slowest five of a hundred wait; an alert for the program that says nothing any more; a collector that is green and passes nothing on; a card number that must not get out; a slow request, followed through five services; one order in three logs. And 12 questions about numbers, alerts, traces and logs.
 
 ## What is in it
 
-| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | On call | Check the AI | Tools |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 24 | 12 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | | 18 | 24 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 13 | | | | | | | 43 | 54 | 13 | | |
-| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | | 26 | 24 | | | |
-| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | CI/CD | Terraform | Observability | On call | Check the AI | Tools |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 24 | 12 | 12 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 18 | 24 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test |
+| Lessons with code | 13 | | | | | | | 43 | 54 | | | | 13 | | |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | | 26 | 24 | | | | | | |
+| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 246 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 246 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 272 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 272 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 

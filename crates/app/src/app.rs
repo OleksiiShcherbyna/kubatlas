@@ -476,6 +476,7 @@ pub fn extra(need: &Need) -> Extra {
         Need::Grafana => Extra::Grafana,
         Need::Cilium => Extra::Cilium,
         Need::Argo => Extra::Argo,
+        Need::Kueue => Extra::Kueue,
         Need::Tofu => Extra::Tofu,
     }
 }
@@ -2111,7 +2112,7 @@ impl App {
                 let lab = Arc::clone(&self.lab);
                 let w = self.words();
                 return on_thread(move |tell| {
-                    let done = lab.fetch(&[Extra::Docker, Extra::Go]);
+                    let done = lab.fetch(&[Extra::Docker, Extra::Go, Extra::Tofu]);
                     say(tell, Message::Stocked(done.map_err(|e| w.trouble(&e))));
                 });
             }

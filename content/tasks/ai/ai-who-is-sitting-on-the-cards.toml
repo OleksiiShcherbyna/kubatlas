@@ -1,0 +1,194 @@
+id = "ai-who-is-sitting-on-the-cards"
+title = "Who is sitting on the cards?"
+topics = [
+  "ai/cards/bill",
+]
+level = "medium"
+minutes = 8
+context = "You look after the machines on which the models run."
+question = '''
+A graphics card costs as much per hour as ten ordinary machines. The bill is large, and three teams say: not us.
+
+The teams have the namespaces `{{dir}}-north`, `{{dir}}-south` and `{{dir}}-west`.
+
+1. Find out how many graphics cards (`nvidia.com/gpu`) each team is holding at the moment.
+2. Write it into `/opt/course/{{dir}}/bill`: one line for each team, the name without `{{dir}}-` and the number, for example `east 5`. The largest comes first.
+
+Only cards that are really taken count: a pod that has finished holds none any more, and one that is still waiting for a node holds none yet.
+
+The graphics cards here are only written on the node, so that you can practise without them. For the scheduler that makes no difference.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+node=$(kubectl get node -o jsonpath='{.items[0].metadata.name}')
+kubectl patch node "$node" --subresource=status --type=json -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"8"},{"op":"add","path":"/status/allocatable/nvidia.com~1gpu","value":"8"}]'
+for i in $(seq 40); do [ "$(kubectl get node "$node" -o jsonpath='{.status.allocatable.nvidia\.com/gpu}')" = 8 ] && break; sleep 1; done
+for t in north south west; do kubectl create namespace {{dir}}-$t; kubectl label namespace {{dir}}-$t bill={{dir}}; done
+pod() { kubectl -n {{dir}}-$1 apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: $2}
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: work
+    image: busybox:1.37
+    command: [sh, -c, "$4"]
+    resources: {limits: {nvidia.com/gpu: $3}}
+YAML
+}
+pod south report 2 "exit 0"
+kubectl -n {{dir}}-south wait pod/report --for=jsonpath='{.status.phase}'=Succeeded --timeout=90s
+pod north chat 1 "sleep infinity"
+pod south notebook-of-may {{most}} "sleep infinity"
+pod south draw 1 "sleep infinity"
+pod west search 2 "sleep infinity"
+for p in north/chat south/notebook-of-may south/draw west/search; do kubectl -n {{dir}}-${p%/*} wait pod/${p#*/} --for=condition=Ready --timeout=90s; done
+pod west giant 6 "sleep infinity"
+sleep 2
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace -l bill={{dir}} --wait=false
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+kubectl patch node "$(kubectl get node -o jsonpath='{.items[0].metadata.name}')" --subresource=status --type=json -p '[{"op":"remove","path":"/status/capacity/nvidia.com~1gpu"},{"op":"remove","path":"/status/allocatable/nvidia.com~1gpu"}]' >/dev/null 2>&1 || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# A card is held by who has been given a node and has not finished yet
+kubectl get pods -A -o json | jq -r --arg d {{dir}}- '
+  [.items[] | select(.metadata.namespace | startswith($d)) | select(.spec.nodeName and (.status.phase == "Running" or .status.phase == "Pending"))
+   | {team: (.metadata.namespace | ltrimstr($d)), cards: ([.spec.containers[].resources.limits["nvidia.com/gpu"] // "0" | tonumber] | add)}]
+  | group_by(.team) | map({team: .[0].team, cards: (map(.cards) | add)}) | sort_by(-.cards) | .[] | "\(.team) \(.cards)"' > /opt/course/{{dir}}/bill
+'''
+explanation = '''
+**A reserved card is a taken card,** whether anybody works on it or not. The scheduler only knows the number in `limits`. `notebook-of-may` has been sleeping since May, and still nobody else gets its cards.
+
+**Who counts?**
+- `Running`: yes.
+- `Succeeded` and `Failed`: no. The pod is still in the list, its cards are free again.
+- `Pending` without a node: no. It would like to have some.
+- `Pending` with a node: yes, it is just fetching its image and the cards are already its own.
+
+The pod `giant` wants six and waits. That is the other half of the bill: work that does not get done because somebody sleeps on the cards.
+
+**What helps against sleepers:** compare what is reserved with what is used. The numbers for that come from the exporter of the card's maker, for NVIDIA `DCGM_FI_DEV_GPU_UTIL`. Notebooks get a time after which they are shut down, and a ResourceQuota with `requests.nvidia.com/gpu` sets a limit for each team.
+'''
+hints = [
+  "Begin with: `kubectl get pods -A -o wide | grep {{dir}}-`. Look at the columns STATUS and NODE.",
+  "The number stands in `.spec.containers[].resources.limits[\"nvidia.com/gpu\"]`, as text.",
+  "For three teams you may add up by hand too. With thirty, `jq` with `group_by` does it.",
+]
+
+[params]
+dir = { choice = ["ledger", "treasury", "counting"] }
+most = { choice = ["3", "2"] }
+
+[[check]]
+name = "The number is right for each team"
+points = 5
+why = "Without the finished and without the waiting pod."
+kind = "script"
+run = '''n={{most}}; sort /opt/course/{{dir}}/bill 2>/dev/null | sed 's/  */ /g' | xargs | sed "s/south $((n + 1))/south ALL/"'''
+equals = "north 1 south ALL west 2"
+
+[[check]]
+name = "The largest one stands first"
+points = 1
+why = "That is where the conversation begins."
+kind = "script"
+run = '''head -1 /opt/course/{{dir}}/bill | cut -d" " -f1'''
+equals = "south"
+
+[[doc]]
+label = "Kubernetes: schedule GPUs"
+url = "https://kubernetes.io/docs/tasks/manage-gpu/scheduling-gpus/"
+
+[[doc]]
+label = "Kubernetes: pod lifecycle"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-phase"
+
+[translation.ru]
+title = "Кто сидит на картах?"
+notes = [
+  "Карту держит тот, кому уже дали узел и кто ещё не закончил",
+]
+context = "Вы отвечаете за машины, на которых работают модели."
+question = '''
+Час одной видеокарты стоит как десять обычных машин. Счёт большой, а три команды говорят: это не мы.
+
+У команд пространства имён `{{dir}}-north`, `{{dir}}-south` и `{{dir}}-west`.
+
+1. Узнайте, сколько видеокарт (`nvidia.com/gpu`) каждая команда держит прямо сейчас.
+2. Запишите это в `/opt/course/{{dir}}/bill`: по строке на команду, имя без `{{dir}}-` и число, например `east 5`. Самые большие сверху.
+
+Считаются только действительно занятые: закончивший под карт уже не держит, а тот, что ещё ждёт узел, пока не держит.
+
+Видеокарты здесь только записаны на узле, чтобы можно было учиться и без них. Планировщику всё равно.
+'''
+explanation = '''
+**Зарезервированная карта - это занятая карта,** работает на ней кто-то или нет. Планировщик знает только число в `limits`. `notebook-of-may` спит с мая, но его карты всё равно больше никому не достанутся.
+
+**Кого считать?**
+- `Running`: да.
+- `Succeeded` и `Failed`: нет. Под ещё в списке, но карты уже свободны.
+- `Pending` без узла: нет. Он только хотел бы.
+- `Pending` с узлом: да, он скачивает образ, а карты уже его.
+
+Поду `giant` нужно шесть карт, и он ждёт. Это вторая половина счёта: работа, которая стоит, потому что кто-то спит на картах.
+
+**Что помогает от спящих:** сравнивать, сколько зарезервировано и сколько используется. Числа даёт exporter от производителя карт, у NVIDIA это `DCGM_FI_DEV_GPU_UTIL`. Ноутбукам ставят время, после которого они выключаются, а ResourceQuota с `requests.nvidia.com/gpu` задаёт потолок для команды.
+'''
+hints = [
+  "Начните с `kubectl get pods -A -o wide | grep {{dir}}-`. Смотрите на столбцы STATUS и NODE.",
+  "Число стоит в `.spec.containers[].resources.limits[\"nvidia.com/gpu\"]`, текстом.",
+  "Для трёх команд можно сложить и руками. Для тридцати поможет `jq` с `group_by`.",
+]
+checks = [
+  ["У каждой команды верное число", "Без закончившего и без ждущего пода."],
+  ["Самая большая стоит первой", "С неё и начинают разговор."],
+]
+
+[translation.uk]
+title = "Хто сидить на картах?"
+notes = [
+  "Карту тримає той, кому вже дали вузол і хто ще не закінчив",
+]
+context = "Ви відповідаєте за машини, на яких працюють моделі."
+question = '''
+Година однієї відеокарти коштує як десять звичайних машин. Рахунок великий, а три команди кажуть: це не ми.
+
+У команд простори імен `{{dir}}-north`, `{{dir}}-south` і `{{dir}}-west`.
+
+1. Дізнайтеся, скільки відеокарт (`nvidia.com/gpu`) кожна команда тримає просто зараз.
+2. Запишіть це в `/opt/course/{{dir}}/bill`: по рядку на команду, ім’я без `{{dir}}-` і число, наприклад `east 5`. Найбільші зверху.
+
+Рахуються лише справді зайняті: под, що закінчив, карт уже не тримає, а той, що ще чекає на вузол, поки не тримає.
+
+Відеокарти тут лише записані на вузлі, щоб можна було вчитися й без них. Планувальнику однаково.
+'''
+explanation = '''
+**Зарезервована карта - це зайнята карта,** працює на ній хтось чи ні. Планувальник знає лише число в `limits`. `notebook-of-may` спить із травня, але його карти однаково нікому більше не дістануться.
+
+**Кого рахувати?**
+- `Running`: так.
+- `Succeeded` і `Failed`: ні. Под ще у списку, але карти вже вільні.
+- `Pending` без вузла: ні. Він лише хотів би.
+- `Pending` з вузлом: так, він завантажує образ, а карти вже його.
+
+Поду `giant` потрібно шість карт, і він чекає. Це друга половина рахунку: робота, яка стоїть, бо хтось спить на картах.
+
+**Що допомагає від сплячих:** порівнювати, скільки зарезервовано і скільки використовується. Числа дає exporter від виробника карт, у NVIDIA це `DCGM_FI_DEV_GPU_UTIL`. Ноутбукам ставлять час, після якого вони вимикаються, а ResourceQuota з `requests.nvidia.com/gpu` задає стелю для команди.
+'''
+hints = [
+  "Почніть із `kubectl get pods -A -o wide | grep {{dir}}-`. Дивіться на стовпці STATUS і NODE.",
+  "Число стоїть у `.spec.containers[].resources.limits[\"nvidia.com/gpu\"]`, текстом.",
+  "Для трьох команд можна скласти й руками. Для тридцяти допоможе `jq` з `group_by`.",
+]
+checks = [
+  ["У кожної команди правильне число", "Без пода, що закінчив, і без того, що чекає."],
+  ["Найбільша стоїть першою", "З неї й починають розмову."],
+]

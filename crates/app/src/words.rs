@@ -329,7 +329,7 @@ words! {
     delete_lab_why: "Frees the disk. The next task creates a new one.", "Звільнить диск. Наступне завдання створить новий.", "Освободит диск. Следующее задание создаст новый.";
     closing: "When the window is closed", "Коли вікно закривається", "Когда окно закрывается";
     ahead: "Without internet", "Без інтернету", "Без интернета";
-    ahead_why: "Some tasks need Docker or Go, which come with the first of them. Fetch both now and later nothing needs the internet. About 200 MB.", "Деяким завданням потрібні Docker або Go, вони завантажуються з першим із них. Завантажте обидва зараз, і далі інтернет не знадобиться. Близько 200 МБ.", "Некоторым заданиям нужны Docker или Go, они скачиваются с первым из них. Скачайте оба сейчас, и дальше интернет не понадобится. Около 200 МБ.";
+    ahead_why: "Some tasks need Docker, Go or OpenTofu, which come with the first of them. Fetch all three now and later these need no internet. About 250 MB.", "Деяким завданням потрібні Docker, Go або OpenTofu, вони завантажуються з першим із них. Завантажте всі три зараз, і далі інтернет для них не знадобиться. Близько 250 МБ.", "Некоторым заданиям нужны Docker, Go или OpenTofu, они скачиваются с первым из них. Скачайте все три сейчас, и дальше интернет для них не понадобится. Около 250 МБ.";
     ahead_off: "The cluster has to be on for this.", "Для цього кластер має працювати.", "Для этого кластер должен работать.";
     ahead_get: "Fetch", "Завантажити", "Скачать";
     ahead_coming: "Fetching", "Завантажується", "Скачивается";

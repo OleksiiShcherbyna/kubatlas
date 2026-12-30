@@ -1,0 +1,279 @@
+id = "ai-lent-and-asked-back"
+title = "Lent, and asked back"
+topics = [
+  "ai/queue/kueue",
+]
+level = "hard"
+minutes = 12
+needs = ["kueue"]
+question = '''
+Two teams, two queues in **Kueue**: `{{dir}}-day` and `{{dir}}-night`, each with `200m` of processor time (it stands here for graphics cards). The night team has four trainings of `100m`, two of them run, two wait. At the same time the half of the day team lies idle.
+
+1. Join the two ClusterQueues so that each may borrow what the other does not need. The size of each stays at `200m`.
+2. Whoever has lent something gets it back at once when they need it themselves, no matter how important the borrower's work is.
+3. Look at how all four night trainings run. Then start the two of the day team, `/opt/course/{{dir}}/urgent.yaml`: they must run at once.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+for i in $(seq 40); do kubectl apply --dry-run=server -f - >/dev/null 2>&1 <<YAML && break
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata: {name: ready}
+YAML
+sleep 2; done
+
+for t in day night; do kubectl create namespace {{dir}}-$t; kubectl label namespace {{dir}}-$t loan={{dir}}; done
+kubectl apply -f - <<'YAML'
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata: {name: {{dir}}}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata: {name: {{dir}}-day}
+spec:
+  namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{dir}}-day}}
+  resourceGroups:
+  - coveredResources: [cpu]
+    flavors:
+    - name: {{dir}}
+      resources: [{name: cpu, nominalQuota: "200m"}]
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata: {name: work, namespace: {{dir}}-day}
+spec: {clusterQueue: {{dir}}-day}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata: {name: {{dir}}-night}
+spec:
+  namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{dir}}-night}}
+  resourceGroups:
+  - coveredResources: [cpu]
+    flavors:
+    - name: {{dir}}
+      resources: [{name: cpu, nominalQuota: "200m"}]
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata: {name: work, namespace: {{dir}}-night}
+spec: {clusterQueue: {{dir}}-night}
+YAML
+for j in one two three four; do kubectl -n {{dir}}-night apply -f - <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: $j
+  labels: {kueue.x-k8s.io/queue-name: work}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sh, -c, "sleep 36000"]
+        resources: {requests: {cpu: 100m}}
+YAML
+done
+for i in $(seq 40); do [ "$(kubectl -n {{dir}}-night get pods --field-selector=status.phase=Running -o name | wc -l)" = 2 ] && break; sleep 1; done
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/urgent.yaml <<'YAML'
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: first
+  namespace: {{dir}}-day
+  labels: {kueue.x-k8s.io/queue-name: work}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sleep, "36000"]
+        resources: {requests: {cpu: 100m}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: second
+  namespace: {{dir}}-day
+  labels: {kueue.x-k8s.io/queue-name: work}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sleep, "36000"]
+        resources: {requests: {cpu: 100m}}
+YAML
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete jobs --all -n {{dir}}-day --ignore-not-found --timeout=20s
+kubectl delete jobs --all -n {{dir}}-night --ignore-not-found --timeout=20s
+kubectl delete namespace -l loan={{dir}} --wait=false
+kubectl delete clusterqueues,resourceflavors --all --timeout=20s --ignore-not-found || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# In the same cohort one may use what the other leaves free, and the owner gets it back
+for q in day night; do
+  kubectl patch clusterqueue {{dir}}-$q --type merge -p '{"spec":{"cohortName":"{{dir}}","preemption":{"reclaimWithinCohort":"Any"}}}'
+done
+
+# Nothing is running in the day team: the night team spreads out over all four places
+for i in $(seq 40); do [ "$(kubectl -n {{dir}}-night get jobs -o json | jq '[.items[] | select(.spec.suspend != true)] | length')" = 4 ] && break; sleep 1; done
+
+# Now the owner comes back and takes what is his
+kubectl apply -f /opt/course/{{dir}}/urgent.yaml
+for i in $(seq 40); do [ "$(kubectl -n {{dir}}-day get jobs -o json | jq '[.items[] | select(.spec.suspend != true)] | length')" = 2 ] && break; sleep 1; done
+'''
+explanation = '''
+**Fixed shares are fair and wasteful.** At night the cards of one team stand still while the other waits. Without shares, on the other hand, the one who sends most Jobs gets everything. A cohort joins both: everybody has a share that is theirs for certain, and the rest is lent.
+
+```yaml
+spec:
+  cohortName: guild
+  preemption:
+    reclaimWithinCohort: Any
+```
+
+**What happens when the owner returns?** With `reclaimWithinCohort: Never` (that is the usual setting) the owner waits until the borrower has finished, and with a training that can be days. With `Any` Kueue stops as many borrowed Jobs as are needed. They go back into the queue and begin again later. `LowerPriority` lies in between: only less important work is stopped.
+
+**So the borrower has to know:** what is borrowed can end at any moment. Only work that saves its state regularly belongs there.
+
+**Fine adjustment:** `borrowingLimit` says how much one may borrow at most, `lendingLimit` how much one gives away at most. With it a team can always keep one card free for urgent things.
+'''
+hints = [
+  "In `v1beta2` the field is called `cohortName`. Both queues need the same name.",
+  "`kubectl explain clusterqueue.spec.preemption` shows the three possibilities.",
+  "Do the two steps one after the other: first let the night team borrow, then start `urgent.yaml`.",
+]
+
+[params]
+dir = { choice = ["guild", "league", "union"] }
+
+[[check]]
+name = "The owner has got their places back"
+points = 4
+why = "Two of the day team run, two of the night team, two wait."
+kind = "script"
+run = '''r() { kubectl -n {{dir}}-$1 get jobs -o json | jq '[.items[] | select(.spec.suspend != true)] | length'; }
+for i in $(seq 25); do a="day $(r day), night $(r night)"; [ "$a" = "day 2, night 2" ] && break; sleep 2; done; echo "$a"'''
+equals = "day 2, night 2"
+
+[[check]]
+name = "The two queues belong to one cohort"
+points = 3
+why = "The same name in both."
+kind = "script"
+run = '''kubectl get clusterqueue {{dir}}-day {{dir}}-night -o json | jq -r '[.items[].spec.cohortName // "alone"] | if .[0] == .[1] and .[0] != "alone" then "together" else "each alone" end''''
+equals = "together"
+
+[[check]]
+name = "Each keeps its share and can ask for it"
+points = 2
+why = "`200m` each, and `reclaimWithinCohort: Any`."
+kind = "script"
+run = '''kubectl get clusterqueue {{dir}}-day {{dir}}-night -o json | jq -r '[.items[] | "\([.spec.resourceGroups[].flavors[].resources[].nominalQuota] | join("+")) \(.spec.preemption.reclaimWithinCohort // "Never")"] | join(", ")''''
+equals = "200m Any, 200m Any"
+
+[[doc]]
+label = "Kueue: cohorts and borrowing"
+url = "https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/#cohort"
+
+[[doc]]
+label = "Kueue: preemption"
+url = "https://kueue.sigs.k8s.io/docs/concepts/preemption/"
+
+[translation.ru]
+title = "Одолжили и попросили назад"
+notes = [
+  "В одной когорте можно занять то, что другой оставил свободным, а хозяин получит своё обратно",
+  "У дневной команды тихо: ночная занимает все четыре места",
+  "Хозяин вернулся и забирает своё",
+]
+question = '''
+Две команды, две очереди в **Kueue**: `{{dir}}-day` и `{{dir}}-night`, у каждой по `200m` процессорного времени (оно здесь вместо видеокарт). У ночной команды четыре обучения по `100m`: два идут, два ждут. А половина дневной команды в это время простаивает.
+
+1. Объедините обе ClusterQueue, чтобы каждая могла занять то, что другой не нужно. Размер каждой остаётся `200m`.
+2. Кто одолжил, получает своё назад сразу, как только понадобится самому, каким бы важным ни было дело у занявшего.
+3. Посмотрите, как идут все четыре ночных обучения. Потом запустите два дневных, `/opt/course/{{dir}}/urgent.yaml`: они должны пойти сразу.
+'''
+explanation = '''
+**Твёрдые доли справедливы и расточительны.** Ночью карты одной команды стоят, а другая ждёт. А совсем без долей всё достанется тому, кто запустит больше Job. Когорта соединяет одно с другим: у каждого есть доля, которая точно его, а лишнее можно одолжить.
+
+```yaml
+spec:
+  cohortName: guild
+  preemption:
+    reclaimWithinCohort: Any
+```
+
+**Что будет, когда хозяин вернётся?** При `reclaimWithinCohort: Never` (так по умолчанию) он ждёт, пока занявший закончит, а обучение может идти днями. При `Any` Kueue останавливает столько чужих Job, сколько нужно. Они возвращаются в очередь и потом начинают снова. Посередине `LowerPriority`: останавливают только менее важное.
+
+**Поэтому занявший должен знать:** одолженное могут забрать в любой момент. Там место только работе, которая регулярно сохраняет своё состояние.
+
+**Тонкая настройка:** `borrowingLimit` говорит, сколько можно занять самое большее, `lendingLimit` сколько самое большее отдать. Так команда может всегда держать одну карту для срочного.
+'''
+hints = [
+  "В `v1beta2` поле называется `cohortName`. У обеих очередей имя должно быть одно.",
+  "Три возможности покажет `kubectl explain clusterqueue.spec.preemption`.",
+  "Делайте по очереди: сначала дайте ночной команде занять свободное, потом запускайте `urgent.yaml`.",
+]
+checks = [
+  ["Хозяин получил свои места назад", "Идут два дневных и два ночных, ещё два ждут."],
+  ["Обе очереди в одной когорте", "В обеих одно и то же имя."],
+  ["У каждой своя доля, и её можно вернуть", "По `200m` и `reclaimWithinCohort: Any`."],
+]
+
+[translation.uk]
+title = "Позичили й попросили назад"
+notes = [
+  "В одній когорті можна зайняти те, що інший лишив вільним, а господар отримає своє назад",
+  "У денної команди тихо: нічна займає всі чотири місця",
+  "Господар повернувся й забирає своє",
+]
+question = '''
+Дві команди, дві черги в **Kueue**: `{{dir}}-day` і `{{dir}}-night`, у кожної по `200m` процесорного часу (він тут замість відеокарт). У нічної команди чотири навчання по `100m`: два йдуть, два чекають. А половина денної команди в цей час простоює.
+
+1. Об’єднайте обидві ClusterQueue, щоб кожна могла зайняти те, що іншій не потрібно. Розмір кожної лишається `200m`.
+2. Хто позичив, отримує своє назад одразу, щойно знадобиться самому, хоч би якою важливою була справа в того, хто взяв.
+3. Подивіться, як ідуть усі чотири нічні навчання. Потім запустіть два денні, `/opt/course/{{dir}}/urgent.yaml`: вони мають піти одразу.
+'''
+explanation = '''
+**Тверді частки справедливі й марнотратні.** Уночі карти однієї команди стоять, а інша чекає. А зовсім без часток усе дістанеться тому, хто запустить більше Job. Когорта поєднує одне з другим: у кожного є частка, яка точно його, а зайве можна позичити.
+
+```yaml
+spec:
+  cohortName: guild
+  preemption:
+    reclaimWithinCohort: Any
+```
+
+**Що буде, коли господар повернеться?** За `reclaimWithinCohort: Never` (так за замовчуванням) він чекає, доки той, хто взяв, закінчить, а навчання може тривати днями. За `Any` Kueue зупиняє стільки чужих Job, скільки треба. Вони повертаються в чергу й потім починають знову. Посередині `LowerPriority`: зупиняють лише менш важливе.
+
+**Тому той, хто взяв, має знати:** позичене можуть забрати будь-якої миті. Там місце лише роботі, яка регулярно зберігає свій стан.
+
+**Тонке налаштування:** `borrowingLimit` каже, скільки можна зайняти щонайбільше, `lendingLimit` скільки щонайбільше віддати. Так команда може завжди тримати одну карту для термінового.
+'''
+hints = [
+  "У `v1beta2` поле називається `cohortName`. В обох черг ім’я має бути одне.",
+  "Три можливості покаже `kubectl explain clusterqueue.spec.preemption`.",
+  "Робіть по черзі: спершу дайте нічній команді зайняти вільне, потім запускайте `urgent.yaml`.",
+]
+checks = [
+  ["Господар отримав свої місця назад", "Ідуть два денні й два нічні, ще два чекають."],
+  ["Обидві черги в одній когорті", "В обох те саме ім’я."],
+  ["У кожної своя частка, і її можна повернути", "По `200m` і `reclaimWithinCohort: Any`."],
+]

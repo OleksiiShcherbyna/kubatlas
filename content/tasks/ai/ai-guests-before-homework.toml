@@ -1,0 +1,206 @@
+id = "ai-guests-before-homework"
+title = "Guests before homework"
+topics = [
+  "ai/cards/sharing",
+]
+level = "medium"
+minutes = 10
+context = "You look after the machines on which the models run."
+question = '''
+In the namespace `{{dir}}` a training that runs for days has taken all four graphics cards of the node. Now the Deployment `chat`, which answers people, cannot start.
+
+1. Create a PriorityClass and give it to `chat`, so that its two pods get cards at once. It must not become the default for everybody.
+2. The Job `training` is neither deleted nor made smaller. It goes on with the cards that are left, and takes the others again when they are free.
+
+The graphics cards here are only written on the node, so that you can practise without them. For the scheduler that makes no difference.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+node=$(kubectl get node -o jsonpath='{.items[0].metadata.name}')
+kubectl patch node "$node" --subresource=status --type=json -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"4"},{"op":"add","path":"/status/allocatable/nvidia.com~1gpu","value":"4"}]'
+for i in $(seq 40); do [ "$(kubectl get node "$node" -o jsonpath='{.status.allocatable.nvidia\.com/gpu}')" = 4 ] && break; sleep 1; done
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: batch/v1
+kind: Job
+metadata: {name: training}
+spec:
+  parallelism: 4
+  completions: 4
+  backoffLimit: 50
+  template:
+    metadata: {labels: {app: training}}
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sleep, "36000"]
+        resources: {limits: {nvidia.com/gpu: 1}}
+YAML
+for i in $(seq 60); do [ "$(kubectl -n {{dir}} get pods -l app=training --field-selector=status.phase=Running -o name | wc -l)" = 4 ] && break; sleep 1; done
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: chat}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: chat}}
+  template:
+    metadata: {labels: {app: chat}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: model
+        image: busybox:1.37
+        command: [sleep, infinity]
+        env: [{name: MODEL_VERSION, value: "1"}]
+        resources: {limits: {nvidia.com/gpu: 1}}
+YAML
+sleep 3
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+kubectl patch node "$(kubectl get node -o jsonpath='{.items[0].metadata.name}')" --subresource=status --type=json -p '[{"op":"remove","path":"/status/capacity/nvidia.com~1gpu"},{"op":"remove","path":"/status/allocatable/nvidia.com~1gpu"}]' >/dev/null 2>&1 || true
+kubectl delete priorityclass {{dir}}-guests --ignore-not-found
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Who matters more is said with a number. Whoever has none has 0
+kubectl create priorityclass {{dir}}-guests --value=1000 --description="Answers to people"
+
+# The pods that serve people get it; the scheduler makes room for them by itself
+kubectl -n {{dir}} patch deployment chat -p '{"spec":{"template":{"spec":{"priorityClassName":"{{dir}}-guests"}}}}'
+kubectl -n {{dir}} rollout status deployment chat --timeout=90s
+'''
+explanation = '''
+**First come, first served** holds as long as all are equal. With a PriorityClass the scheduler looks for a pod with a smaller number when there is no room, asks it to stop and puts the more important one in its place. That is called preemption.
+
+The training loses two pods. The Job makes new ones, and these wait in `Pending` until cards are free again: at night, when nobody chats.
+
+**What the training needs for that:** it must be able to stop at any time. So it saves its state (checkpoint) every few minutes and begins there again. Without that every preemption costs days. In `terminationGracePeriodSeconds` you give it the time for a last save.
+
+**Three cautions:**
+- `globalDefault: true` makes everything new important, and so nothing is.
+- `preemptionPolicy: Never` means: first in the queue, but throws nobody out. Good for a more urgent training.
+- Whoever may use the class can throw others out. In a shared cluster you limit that with a ResourceQuota with `scopeSelector`.
+'''
+hints = [
+  "`kubectl create priorityclass --help` shows an example.",
+  "Its name goes into `spec.template.spec.priorityClassName` of the Deployment.",
+  "Afterwards look at `kubectl -n {{dir}} get events | grep -i preempt`.",
+]
+
+[params]
+dir = { choice = ["concierge", "librarian", "interpreter"] }
+
+[[check]]
+name = "Both pods of the chat run"
+points = 4
+why = "They must have thrown out two pods of the training."
+kind = "script"
+run = '''kubectl -n {{dir}} rollout status deployment chat --timeout=60s >/dev/null 2>&1
+echo "chat $(kubectl -n {{dir}} get pods -l app=chat --field-selector=status.phase=Running -o name | wc -l | xargs)"'''
+equals = "chat 2"
+
+[[check]]
+name = "The training goes on with the rest"
+points = 3
+why = "The Job stays as large as it was; two pods run, two wait."
+kind = "script"
+run = '''for i in $(seq 20); do r=$(kubectl -n {{dir}} get pods -l app=training --field-selector=status.phase=Running -o name | wc -l | xargs); [ "$r" = 2 ] && break; sleep 2; done
+echo "training $r of $(kubectl -n {{dir}} get job training -o jsonpath='{.spec.parallelism}')"'''
+equals = "training 2 of 4"
+
+[[check]]
+name = "The class only counts for the chat"
+points = 2
+why = "Not `globalDefault`, and a number above 0."
+kind = "script"
+run = '''pc=$(kubectl -n {{dir}} get deployment chat -o jsonpath='{.spec.template.spec.priorityClassName}')
+[ "$pc" ] || { echo "chat has no class"; exit; }
+kubectl get priorityclass "$pc" -o json | jq -r 'if .globalDefault == true then "for everybody" elif .value > 0 and .value < 1000000001 then "only for chat" else "value \(.value)" end''''
+equals = "only for chat"
+
+[[doc]]
+label = "Kubernetes: priority and preemption"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/"
+
+[translation.ru]
+title = "Сначала гости, потом уроки"
+notes = [
+  "Кто важнее, говорят числом. У кого его нет, у того 0",
+  "Его получают поды, которые отвечают людям; место для них планировщик освободит сам",
+]
+context = "Вы отвечаете за машины, на которых работают модели."
+question = '''
+В пространстве имён `{{dir}}` обучение, которое идёт несколько дней, заняло все четыре видеокарты узла. А Deployment `chat`, который отвечает людям, теперь не может запуститься.
+
+1. Создайте PriorityClass и дайте его `chat`, чтобы два его пода сразу получили карты. Классом по умолчанию для всех он стать не должен.
+2. Job `training` не удаляем и не уменьшаем. Он идёт дальше на оставшихся картах, а остальные заберёт, когда они освободятся.
+
+Видеокарты здесь только записаны на узле, чтобы можно было учиться и без них. Планировщику всё равно.
+'''
+explanation = '''
+**Кто первый пришёл, того и место**, пока все равны. С PriorityClass планировщик, когда мест нет, ищет под с меньшим числом, просит его остановиться и ставит на его место более важный. Это называется вытеснением (preemption).
+
+Обучение теряет два пода. Job создаёт новые, и они ждут в `Pending`, пока карты не освободятся: ночью, когда никто не пишет в чат.
+
+**Что для этого нужно обучению:** уметь остановиться в любой момент. Поэтому каждые несколько минут оно сохраняет состояние (checkpoint) и потом продолжает с него. Иначе каждое вытеснение стоит дней. Время на последнее сохранение даёт `terminationGracePeriodSeconds`.
+
+**Три предостережения:**
+- С `globalDefault: true` важным становится всё новое, а значит, ничего.
+- `preemptionPolicy: Never` значит: первый в очереди, но никого не выгоняет. Хорошо для срочного обучения.
+- Кто может взять этот класс, тот может выгонять других. В общем кластере это ограничивают через ResourceQuota со `scopeSelector`.
+'''
+hints = [
+  "Пример покажет `kubectl create priorityclass --help`.",
+  "Его имя пишут в `spec.template.spec.priorityClassName` у Deployment.",
+  "Потом загляните в `kubectl -n {{dir}} get events | grep -i preempt`.",
+]
+checks = [
+  ["Оба пода чата работают", "Для этого они должны были вытеснить два пода обучения."],
+  ["Обучение идёт на том, что осталось", "Job прежнего размера; два пода работают, два ждут."],
+  ["Класс действует только для чата", "Без `globalDefault`, и число больше 0."],
+]
+
+[translation.uk]
+title = "Спершу гості, потім уроки"
+notes = [
+  "Хто важливіший, кажуть числом. У кого його немає, у того 0",
+  "Його отримують поди, які відповідають людям; місце для них планувальник звільнить сам",
+]
+context = "Ви відповідаєте за машини, на яких працюють моделі."
+question = '''
+У просторі імен `{{dir}}` навчання, яке триває кілька днів, зайняло всі чотири відеокарти вузла. А Deployment `chat`, який відповідає людям, тепер не може запуститися.
+
+1. Створіть PriorityClass і дайте його `chat`, щоб два його поди одразу отримали карти. Класом за замовчуванням для всіх він стати не має.
+2. Job `training` не видаляємо й не зменшуємо. Він іде далі на решті карт, а інші забере, коли вони звільняться.
+
+Відеокарти тут лише записані на вузлі, щоб можна було вчитися й без них. Планувальнику однаково.
+'''
+explanation = '''
+**Хто перший прийшов, того й місце**, поки всі рівні. З PriorityClass планувальник, коли місць немає, шукає под із меншим числом, просить його зупинитися і ставить на його місце важливіший. Це називається витісненням (preemption).
+
+Навчання втрачає два поди. Job створює нові, і вони чекають у `Pending`, доки карти не звільняться: вночі, коли ніхто не пише в чат.
+
+**Що для цього потрібно навчанню:** уміти зупинитися будь-якої миті. Тому щокілька хвилин воно зберігає стан (checkpoint) і потім продовжує з нього. Інакше кожне витіснення коштує днів. Час на останнє збереження дає `terminationGracePeriodSeconds`.
+
+**Три застереження:**
+- З `globalDefault: true` важливим стає все нове, а отже, нічого.
+- `preemptionPolicy: Never` означає: перший у черзі, але нікого не виганяє. Добре для термінового навчання.
+- Хто може взяти цей клас, той може виганяти інших. У спільному кластері це обмежують через ResourceQuota зі `scopeSelector`.
+'''
+hints = [
+  "Приклад покаже `kubectl create priorityclass --help`.",
+  "Його ім’я пишуть у `spec.template.spec.priorityClassName` у Deployment.",
+  "Потім загляньте в `kubectl -n {{dir}} get events | grep -i preempt`.",
+]
+checks = [
+  ["Обидва поди чату працюють", "Для цього вони мали витіснити два поди навчання."],
+  ["Навчання йде на тому, що лишилося", "Job того самого розміру; два поди працюють, два чекають."],
+  ["Клас діє лише для чату", "Без `globalDefault`, і число більше за 0."],
+]

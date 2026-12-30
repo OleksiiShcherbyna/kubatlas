@@ -84,6 +84,7 @@ fn prepare<H: Host>(lab: &Lab<H>, task: &Task) -> kubatlas_lab::Result<()> {
         Need::Grafana => Extra::Grafana,
         Need::Cilium => Extra::Cilium,
         Need::Argo => Extra::Argo,
+        Need::Kueue => Extra::Kueue,
         Need::Tofu => Extra::Tofu,
     };
     let extras: Vec<Extra> = task.needs.iter().map(extra).collect();
@@ -520,7 +521,7 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
         }
         "fetch" => {
             let start = Instant::now();
-            lab.fetch(&[Extra::Docker, Extra::Go])?;
+            lab.fetch(&[Extra::Docker, Extra::Go, Extra::Tofu])?;
             println!(
                 "Docker and Go are there after {} s.",
                 start.elapsed().as_secs()

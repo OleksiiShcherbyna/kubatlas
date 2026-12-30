@@ -1,0 +1,195 @@
+id = "ai-the-update-waits-for-a-card"
+title = "The update waits for a card"
+topics = [
+  "ai/cards/scheduling",
+]
+level = "medium"
+minutes = 9
+context = "You look after the machines on which the models run."
+question = '''
+The new version of the model has been hanging for an hour. In the namespace `{{dir}}` the Deployment `model` runs with two pods of two graphics cards each, and the node has four cards. The third pod is `Pending`.
+
+Bring the new version to the end, `MODEL_VERSION` 2 in both pods, and see to it that the next update goes through by itself too.
+
+- Two replicas and two cards for each remain.
+- During an update one of the two pods must always keep answering.
+
+The graphics cards here are only written on the node, so that you can practise without them. For the scheduler that makes no difference.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+node=$(kubectl get node -o jsonpath='{.items[0].metadata.name}')
+kubectl patch node "$node" --subresource=status --type=json -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"4"},{"op":"add","path":"/status/allocatable/nvidia.com~1gpu","value":"4"}]'
+for i in $(seq 40); do [ "$(kubectl get node "$node" -o jsonpath='{.status.allocatable.nvidia\.com/gpu}')" = 4 ] && break; sleep 1; done
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: model}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: model}}
+  template:
+    metadata: {labels: {app: model}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: model
+        image: busybox:1.37
+        command: [sleep, infinity]
+        env: [{name: MODEL_VERSION, value: "1"}]
+        resources: {limits: {nvidia.com/gpu: 2}}
+YAML
+kubectl -n {{dir}} rollout status deployment model --timeout=90s
+kubectl -n {{dir}} set env deployment/model MODEL_VERSION=2
+for i in $(seq 30); do kubectl -n {{dir}} get pods | grep -q Pending && break; sleep 1; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+kubectl patch node "$(kubectl get node -o jsonpath='{.items[0].metadata.name}')" --subresource=status --type=json -p '[{"op":"remove","path":"/status/capacity/nvidia.com~1gpu"},{"op":"remove","path":"/status/allocatable/nvidia.com~1gpu"}]' >/dev/null 2>&1 || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# All four cards are taken. An additional pod can never start, so one has to go first
+kubectl -n {{dir}} patch deployment model -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":0,"maxUnavailable":1}}}}'
+kubectl -n {{dir}} rollout status deployment model --timeout=90s
+'''
+explanation = '''
+With the usual settings a Deployment starts the new pod **first** and stops an old one afterwards. With a web server nobody notices, half a processor can always be found. A graphics card cannot be shared like that: all four are taken, so the new pod waits for a card that only an old one could give back, and the old one waits for the new one. Both wait for ever.
+
+```yaml
+strategy:
+  rollingUpdate:
+    maxSurge: 0        # nobody in addition
+    maxUnavailable: 1  # one may be missing
+```
+
+**What does it cost?** During the update only one of two pods answers. With `Recreate` it would be none for a while. Whoever cannot afford either needs a fifth and sixth card, and that is a question of money, not of YAML.
+
+**How do you see it?** `kubectl describe pod` of the waiting pod says `Insufficient nvidia.com/gpu`. So the YAML is fine, there is simply none left.
+'''
+hints = [
+  "What does `kubectl -n {{dir}} describe pod` say about the pod that is waiting?",
+  "Count: how many cards do three pods need?",
+  "The two fields are called `maxSurge` and `maxUnavailable`, under `spec.strategy.rollingUpdate`.",
+]
+
+[params]
+dir = { choice = ["translator", "painter", "narrator"] }
+
+[[check]]
+name = "Both pods run the new version"
+points = 4
+why = "`MODEL_VERSION` must be 2 in both."
+kind = "script"
+run = '''kubectl -n {{dir}} rollout status deployment model --timeout=60s >/dev/null 2>&1
+kubectl -n {{dir}} get pods -l app=model -o json | jq -r '[.items[] | select(.status.phase == "Running" and .metadata.deletionTimestamp == null) | .spec.containers[0].env[0].value] | join(" ")''''
+equals = "2 2"
+
+[[check]]
+name = "An update needs no additional card"
+points = 3
+why = "No pod in addition, and not all of them away at once."
+kind = "script"
+run = '''kubectl -n {{dir}} get deployment model -o json | jq -r '.spec.strategy | if .type == "Recreate" then "all at once" else "\(.rollingUpdate.maxSurge) more" end''''
+equals = "0 more"
+
+[[check]]
+name = "Size and cards are as before"
+points = 1
+why = "Two replicas with two cards each."
+kind = "script"
+run = '''kubectl -n {{dir}} get deployment model -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].resources.limits.nvidia\.com/gpu}''''
+equals = "2 2"
+
+[[doc]]
+label = "Kubernetes: rolling update"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment"
+
+[[doc]]
+label = "Kubernetes: schedule GPUs"
+url = "https://kubernetes.io/docs/tasks/manage-gpu/scheduling-gpus/"
+
+[translation.ru]
+title = "Обновление ждёт карту"
+notes = [
+  "Все четыре карты заняты. Лишний под никогда не запустится, значит, сначала один должен уйти",
+]
+context = "Вы отвечаете за машины, на которых работают модели."
+question = '''
+Новая версия модели висит уже час. В пространстве имён `{{dir}}` работает Deployment `model`: два пода, по две видеокарты на каждый, а карт на узле четыре. Третий под в `Pending`.
+
+Доведите выкладку до конца, `MODEL_VERSION` 2 в обоих подах, и сделайте так, чтобы и следующая прошла сама.
+
+- Остаются две реплики и по две карты на каждую.
+- Во время обновления один из двух подов всегда должен отвечать.
+
+Видеокарты здесь только записаны на узле, чтобы можно было учиться и без них. Планировщику всё равно.
+'''
+explanation = '''
+При обычных настройках Deployment **сначала** запускает новый под и только потом останавливает старый. С веб-сервером этого никто не заметит: полпроцессора всегда найдётся. С видеокартой так не выйдет. Все четыре заняты, новый под ждёт карту, которую может отдать только старый, а старый ждёт нового. И так вечно.
+
+```yaml
+strategy:
+  rollingUpdate:
+    maxSurge: 0        # никого сверх нормы
+    maxUnavailable: 1  # одного может не быть
+```
+
+**Чем платим?** Во время обновления отвечает один под из двух. С `Recreate` какое-то время не отвечал бы ни один. Если нельзя ни так ни так, нужны пятая и шестая карты, а это уже вопрос денег, а не YAML.
+
+**Как это увидеть?** `kubectl describe pod` у ждущего пода говорит `Insufficient nvidia.com/gpu`. Значит, с YAML всё в порядке, просто свободных нет.
+'''
+hints = [
+  "Что `kubectl -n {{dir}} describe pod` говорит о поде, который ждёт?",
+  "Посчитайте: сколько карт нужно трём подам?",
+  "Поля называются `maxSurge` и `maxUnavailable`, они в `spec.strategy.rollingUpdate`.",
+]
+checks = [
+  ["В обоих подах новая версия", "`MODEL_VERSION` в обоих должна быть 2."],
+  ["Обновлению не нужна лишняя карта", "Ни одного пода сверх нормы, но и не все сразу."],
+  ["Размер и карты прежние", "Две реплики, по две карты на каждую."],
+]
+
+[translation.uk]
+title = "Оновлення чекає на карту"
+notes = [
+  "Усі чотири карти зайняті. Зайвий под ніколи не запуститься, отже, спершу один має піти",
+]
+context = "Ви відповідаєте за машини, на яких працюють моделі."
+question = '''
+Нова версія моделі висить уже годину. У просторі імен `{{dir}}` працює Deployment `model`: два поди, по дві відеокарти на кожен, а карт на вузлі чотири. Третій под у `Pending`.
+
+Доведіть викладку до кінця, `MODEL_VERSION` 2 в обох подах, і зробіть так, щоб і наступна пройшла сама.
+
+- Лишаються дві репліки і по дві карти на кожну.
+- Під час оновлення один із двох подів завжди має відповідати.
+
+Відеокарти тут лише записані на вузлі, щоб можна було вчитися й без них. Планувальнику однаково.
+'''
+explanation = '''
+За звичайних налаштувань Deployment **спершу** запускає новий под і лише потім зупиняє старий. З вебсервером цього ніхто не помітить: пів процесора завжди знайдеться. З відеокартою так не вийде. Усі чотири зайняті, новий под чекає на карту, яку може віддати лише старий, а старий чекає на нового. І так вічно.
+
+```yaml
+strategy:
+  rollingUpdate:
+    maxSurge: 0        # нікого понад норму
+    maxUnavailable: 1  # одного може не бути
+```
+
+**Чим платимо?** Під час оновлення відповідає один под із двох. З `Recreate` якийсь час не відповідав би жоден. Якщо не можна ні так, ні так, потрібні п’ята й шоста карти, а це вже питання грошей, а не YAML.
+
+**Як це побачити?** `kubectl describe pod` у пода, що чекає, каже `Insufficient nvidia.com/gpu`. Отже, з YAML усе гаразд, просто вільних немає.
+'''
+hints = [
+  "Що `kubectl -n {{dir}} describe pod` каже про под, який чекає?",
+  "Порахуйте: скільки карт потрібно трьом подам?",
+  "Поля називаються `maxSurge` і `maxUnavailable`, вони в `spec.strategy.rollingUpdate`.",
+]
+checks = [
+  ["В обох подах нова версія", "`MODEL_VERSION` в обох має бути 2."],
+  ["Оновленню не потрібна зайва карта", "Жодного пода понад норму, але й не всі одразу."],
+  ["Розмір і карти ті самі", "Дві репліки, по дві карти на кожну."],
+]

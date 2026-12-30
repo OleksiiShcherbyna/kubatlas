@@ -518,6 +518,54 @@ static GAUGES: Ladder = Ladder {
     ],
 };
 
+/// The computing hall: from the one who carries the boxes to the conductor of them all.
+static HALL: Ladder = Ladder {
+    steps: [0, 8, 16, 28, 40, 54, 70, 84],
+    square: 2.6,
+    rungs: [
+        // A box on a trolley.
+        Rung(
+            ["Carrier", "Вантажник", "Грузчик"],
+            "M 3 4 L 6 4 L 6 17 L 20 17 M 9 6 L 19 6 L 19 14 L 9 14 Z O 8.5 20 1.8 O 17.5 20 1.8",
+        ),
+        // A cable with its plug.
+        Rung(
+            ["Cable hand", "Монтер", "Монтёр"],
+            "M 8 3 L 8 8 M 16 3 L 16 8 M 5.5 8 L 18.5 8 L 18.5 11 Q 18.5 16 12 16 Q 5.5 16 5.5 11 Z M 12 16 L 12 21.5",
+        ),
+        // A fan.
+        Rung(
+            ["Cooler", "Холодильник", "Холодильщик"],
+            "O 12 12 9 O 12 12 2 M 12 10 Q 16 8 14 4.5 M 13.8 13 Q 13.6 17.4 17.6 17.4 M 10.2 13 Q 6 11.4 4.8 15",
+        ),
+        // A ticket out of the machine.
+        Rung(
+            ["Doorkeeper", "Розпорядник", "Распорядитель"],
+            "M 5 3 L 19 3 L 19 21 L 16.7 19 L 14.3 21 L 12 19 L 9.7 21 L 7.3 19 L 5 21 Z M 9 8 L 15 8 M 9 12 L 15 12",
+        ),
+        // A graphics card.
+        Rung(
+            ["Card master", "Майстер карт", "Мастер карт"],
+            "M 3 6 L 21 6 L 21 17 L 3 17 Z O 9 11.5 3.4 M 15 9 L 18.5 9 M 15 12 L 18.5 12 M 6 17 L 6 20 M 9 17 L 9 20 M 12 17 L 12 20",
+        ),
+        // Three layers of points that are joined.
+        Rung(
+            ["Trainer", "Тренер", "Тренер"],
+            "O 4.5 7 1.8 O 4.5 17 1.8 O 12 4.5 1.8 O 12 12 1.8 O 12 19.5 1.8 O 19.5 12 1.8 M 6.2 6.4 L 10.3 5 M 6 8 L 10.5 11 M 6 16 L 10.5 13 M 6.2 17.6 L 10.3 19 M 13.2 5.8 L 18.2 10.6 M 13.8 12 L 17.7 12 M 13.2 18.2 L 18.2 13.4",
+        ),
+        // A balance.
+        Rung(
+            ["Bookkeeper of tokens", "Скарбник", "Казначей"],
+            "M 12 3 L 12 20 M 7 20 L 17 20 M 4 7 L 20 7 M 4 7 L 1.5 13 L 6.5 13 Z M 20 7 L 17.5 13 L 22.5 13 Z",
+        ),
+        // A conductor's baton and its movement.
+        Rung(
+            ["Conductor", "Диригент", "Дирижёр"],
+            "M 4 20 L 14 8 M 3 17.5 L 6.5 21 M 14 8 Q 20 9 20 4 M 16 13 Q 21.5 13 21.5 8",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
@@ -528,6 +576,7 @@ pub fn ladder(subject: &str) -> &'static Ladder {
         "cicd" => &OFFICE,
         "terraform" => &SITE,
         "observability" => &GAUGES,
+        "ai" => &HALL,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -781,7 +830,9 @@ mod tests {
 
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
-        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES] {
+        for ladder in [
+            &CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES, &HALL,
+        ] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));
             for rung in &ladder.rungs {

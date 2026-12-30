@@ -134,6 +134,27 @@ repoServer:
 KUBATLAS_END
 helm install argocd argo-cd-10.21.1.tgz -n argocd --create-namespace -f argo-values.yaml \
   --wait --timeout 7m >/dev/null
+# Usually the server makes this project, and that one is left out here.
+kubectl apply -f - >/dev/null <<'KUBATLAS_END'
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: default, namespace: argocd}
+spec:
+  sourceRepos: ['*']
+  destinations: [{namespace: '*', server: '*'}]
+  clusterResourceWhitelist: [{group: '*', kind: '*'}]
+KUBATLAS_END
+"#;
+
+const KUEUE: &str = r#"
+fetch kueue-0.21.2.tgz 1f3f3af5671175f1dabdf2ddea0c2eb505d0fd2eaccbd1d49a3882a38fcb3a94 \
+  https://github.com/kubernetes-sigs/kueue/releases/download/v0.21.2/kueue-0.21.2.tgz
+helm install kueue kueue-0.21.2.tgz -n kueue-system --create-namespace \
+  --set controllerManager.manager.image.repository=registry.k8s.io/kueue/kueue \
+  --set controllerManager.manager.image.tag=v0.21.2 \
+  --set controllerManager.manager.image.pullPolicy=IfNotPresent \
+  --set controllerManager.manager.resources.requests.cpu=20m \
+  --set controllerManager.manager.resources.requests.memory=64Mi --wait --timeout 7m >/dev/null
 "#;
 
 /// It takes the place of the usual network, so Kubernetes has to be started without that one, and
@@ -184,6 +205,7 @@ pub(crate) fn ready(extra: Extra) -> Option<String> {
         Extra::Grafana => GRAFANA,
         Extra::Cilium => CILIUM,
         Extra::Argo => ARGO,
+        Extra::Kueue => KUEUE,
         Extra::Docker | Extra::Go | Extra::Tofu => return None,
     };
     Some([BASE, own].concat())

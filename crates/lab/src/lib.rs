@@ -62,13 +62,15 @@ pub enum Extra {
     Cilium,
     /// Brings into the cluster what stands in git.
     Argo,
+    /// Lines up work that has to wait for its turn.
+    Kueue,
     /// Makes what is described in files.
     Tofu,
 }
 
 impl Extra {
     /// Those that run in the cluster itself.
-    pub const TOOLS: [Self; 8] = [
+    pub const TOOLS: [Self; 9] = [
         Self::Istio,
         Self::Kyverno,
         Self::CertManager,
@@ -77,6 +79,7 @@ impl Extra {
         Self::Grafana,
         Self::Cilium,
         Self::Argo,
+        Self::Kueue,
     ];
 
     /// Its own name, the same in every language.
@@ -93,6 +96,7 @@ impl Extra {
             Self::Grafana => "Grafana",
             Self::Cilium => "Cilium",
             Self::Argo => "Argo CD",
+            Self::Kueue => "Kueue",
             Self::Tofu => "OpenTofu",
         }
     }

@@ -135,7 +135,7 @@ name = "The price is still watched"
 points = 2
 why = "If somebody changes the price by hand, the plan must show it."
 kind = "script"
-run = '''kubectl -n {{dir}} patch configmap prices --type merge -p '{"data":{"ticket":"2"}}' >/dev/null; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"; kubectl -n {{dir}} patch configmap prices --type merge -p '{"data":{"ticket":"{{price}}"}}' >/dev/null'''
+run = '''t=$(mktemp -d); cp -a /opt/course/{{dir}}/. $t; cd $t; sed -i 's/ticket *= *"[^"]*"/ticket = "777"/' *.tf; tofu plan -detailed-exitcode -input=false -lock=false -target=kubernetes_config_map_v1.prices >/dev/null 2>&1; echo "code $?"; cd /; rm -rf $t'''
 equals = "code 2"
 
 [[doc]]

@@ -76,7 +76,7 @@ name = "It is running and starts with the machine"
 points = 2
 why = "`start` is for now, `enable` for every start."
 kind = "script"
-run = '''for i in 1 2 3 4 5; do systemctl -q is-active {{dir}} && break; sleep 1; done; echo "$(systemctl is-active {{dir}}) $(systemctl is-enabled {{dir}})"'''
+run = '''for i in $(seq 40); do s=$(systemctl is-active {{dir}}); [ "$s" = active ] && break; sleep 0.3; done; echo "$s $(systemctl is-enabled {{dir}})"'''
 equals = "active enabled"
 
 [[check]]

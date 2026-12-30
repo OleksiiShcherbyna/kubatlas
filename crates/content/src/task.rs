@@ -100,6 +100,8 @@ pub enum Need {
     Cilium,
     /// Argo CD, brings into the cluster what stands in git.
     Argo,
+    /// Kueue, lines up work that has to wait for its turn.
+    Kueue,
     /// OpenTofu, makes what is described in files.
     Tofu,
 }

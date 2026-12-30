@@ -1,0 +1,270 @@
+id = "ai-the-model-comes-anew-every-time"
+title = "The model comes anew every time"
+topics = [
+  "ai/serving/models",
+]
+level = "medium"
+minutes = 11
+context = "You look after the machines on which the models run."
+question = '''
+Each time the pod of `model` in the namespace `{{dir}}` starts, an init container fetches the file of the model from the Service `hub`. Here that is 4 MB. At work it is 40 GB, and each restart takes twenty minutes in which a graphics card stands there and waits.
+
+1. The file lies on a PersistentVolumeClaim `models` (200Mi) and is fetched only if it is not there yet.
+2. If a download breaks off, half a file must not be taken for a whole one: fetch it under another name and rename it when it is complete.
+3. The container `serve` still finds it under `/models/tiny-7b.bin`, but may only read there.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: hub}
+data:
+  serve: |
+    while read -r line; do line=${line%?}; case "$line" in "GET "*) echo "$line" >&2;; esac; [ "$line" ] || break; done
+    printf 'HTTP/1.1 200 OK\r\nContent-Length: 4000000\r\nConnection: close\r\n\r\n'; head -c 4000000 /dev/zero | tr '\0' w
+---
+apiVersion: v1
+kind: Service
+metadata: {name: hub}
+spec: {selector: {app: hub}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: hub}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: hub}}
+  template:
+    metadata: {labels: {app: hub}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: hub
+        image: busybox:1.37
+        command: [sh, -c, "exec nc -lk -p 8080 -e sh /www/serve"]
+        volumeMounts: [{name: www, mountPath: /www}]
+      volumes: [{name: www, configMap: {name: hub}}]
+YAML
+kubectl -n {{dir}} rollout status deployment hub --timeout=90s
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: model}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: model}}
+  template:
+    metadata: {labels: {app: model}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      initContainers:
+      - name: fetch
+        image: busybox:1.37
+        command: [sh, -c]
+        args:
+        - wget -q -O /models/tiny-7b.bin http://hub/tiny-7b.bin
+        volumeMounts: [{name: models, mountPath: /models}]
+      containers:
+      - name: serve
+        image: busybox:1.37
+        command: [sh, -c, "test -s /models/tiny-7b.bin && echo loaded && exec sleep infinity"]
+        volumeMounts: [{name: models, mountPath: /models}]
+      volumes:
+      - name: models
+        emptyDir: {}
+YAML
+kubectl -n {{dir}} rollout status deployment model --timeout=90s
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# A shelf that stays when the pod goes
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: models}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 200Mi}}
+YAML
+
+# Fetch only what is not there, first under another name: half a file must not look like a whole one
+cat > /tmp/patch.yaml <<'YAML'
+spec:
+  template:
+    spec:
+      initContainers:
+      - name: fetch
+        args:
+        - |
+          set -e
+          f=/models/tiny-7b.bin
+          [ -s $f ] && { echo "already there"; exit 0; }
+          wget -q -O $f.part http://hub/tiny-7b.bin
+          mv $f.part $f
+      containers:
+      - name: serve
+        volumeMounts: [{name: models, mountPath: /models, readOnly: true}]
+      volumes:
+      - name: models
+        emptyDir: null
+        persistentVolumeClaim: {claimName: models}
+YAML
+kubectl -n {{dir}} patch deployment model --patch-file /tmp/patch.yaml
+kubectl -n {{dir}} rollout status deployment model --timeout=120s
+'''
+explanation = '''
+`emptyDir` lives as long as the pod. With each new pod the folder is empty, and everything begins again. A claim (PVC) belongs to nobody in particular: the pod goes, the disk stays.
+
+**Why the other name?** `wget` creates the file at once and fills it slowly. If the pod is killed in between, a file of 12 of 40 GB lies there, and "is it there?" says yes. The program then dies with a strange message about a broken header, again and again. `mv` within one disk happens in one step: the name exists only when the file is whole. Even better is a checksum beside it.
+
+**Read only,** because a program that answers strangers should not be able to change its own model.
+
+**There are other ways, each with its price:**
+
+| Way | Good for | Price |
+|---|---|---|
+| PVC `ReadWriteOnce` | one node | each node has its own |
+| PVC `ReadOnlyMany` | many pods | needs storage that can do it |
+| Volume of the kind `image` | a model as an image, the node keeps it | very large images take their time |
+| Straight out of object storage | no disk at all | the loader must be able to do it |
+'''
+hints = [
+  "Three changes: the claim, the volume in the Deployment, the command of the init container.",
+  "In shell: `[ -s /models/tiny-7b.bin ] || { wget -O ….part … && mv ….part …; }`.",
+  "Look at who has fetched: `kubectl -n {{dir}} logs deployment/hub`.",
+]
+
+[params]
+dir = { choice = ["oracle", "sibyl", "augur"] }
+
+[[check]]
+name = "A new pod does not fetch the model again"
+points = 5
+why = "The check deletes the pod and counts the requests at the hub."
+kind = "script"
+run = '''n() { kubectl -n {{dir}} logs deployment/hub 2>/dev/null | grep -c "GET /tiny"; }
+kubectl -n {{dir}} rollout status deployment model --timeout=60s >/dev/null 2>&1 || { echo "the model does not run"; exit; }
+a=$(n); kubectl -n {{dir}} delete pod -l app=model --wait=true >/dev/null 2>&1
+kubectl -n {{dir}} rollout status deployment model --timeout=60s >/dev/null 2>&1 || { echo "does not come back"; exit; }
+[ "$(n)" = "$a" ] && [ "$a" -ge 1 ] && echo "not fetched again" || echo "fetched again"'''
+equals = "not fetched again"
+
+[[check]]
+name = "The model is served from the claim, read only"
+points = 2
+why = "At the same place, `/models`."
+kind = "script"
+run = '''kubectl -n {{dir}} get deployment model -o json | jq -r '.spec.template.spec as $p | ($p.volumes[] | select(.persistentVolumeClaim) | .name) as $v
+  | $p.containers[] | select(.name == "serve") | .volumeMounts[] | select(.name == $v) | "\(.mountPath) \(if .readOnly then "read only" else "writable" end)"''''
+equals = "/models read only"
+
+[[check]]
+name = "Half a file cannot be mistaken for a whole one"
+points = 2
+why = "First another name, then rename."
+kind = "script"
+run = '''kubectl -n {{dir}} get deployment model -o json | jq -r '[.spec.template.spec.initContainers[] | (.command // []) + (.args // []) | join(" ")] | join(" ")' > /tmp/fetch-{{dir}}
+grep -Eq '(mv|ln|rename) ' /tmp/fetch-{{dir}} && echo "whole or not at all" || echo "half a file may stay"; rm -f /tmp/fetch-{{dir}}'''
+equals = "whole or not at all"
+
+[[doc]]
+label = "Kubernetes: persistent volumes"
+url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+
+[[doc]]
+label = "Kubernetes: init containers"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/"
+
+[[doc]]
+label = "Kubernetes: image volumes"
+url = "https://kubernetes.io/docs/concepts/storage/volumes/#image"
+
+[translation.ru]
+title = "Модель каждый раз едет заново"
+notes = [
+  "Полка, которая остаётся, когда под уходит",
+  "Качаем, только если файла нет, и сначала под другим именем: половина файла не должна сойти за целый",
+]
+context = "Вы отвечаете за машины, на которых работают модели."
+question = '''
+При каждом запуске пода `model` в пространстве имён `{{dir}}` init-контейнер скачивает файл модели с Service `hub`. Здесь это 4 МБ. На работе это 40 ГБ, и каждый перезапуск занимает двадцать минут, а видеокарта стоит и ждёт.
+
+1. Файл лежит на PersistentVolumeClaim `models` (200Mi) и скачивается, только если его там ещё нет.
+2. Если скачивание оборвалось, половину файла нельзя принять за целый: качайте под другим именем и переименуйте, когда он готов.
+3. Контейнер `serve` по-прежнему находит его в `/models/tiny-7b.bin`, но может там только читать.
+'''
+explanation = '''
+`emptyDir` живёт столько же, сколько под. У каждого нового пода папка пуста, и всё начинается сначала. PVC не привязан к поду: под ушёл, диск остался.
+
+**Зачем другое имя?** `wget` создаёт файл сразу, а наполняет медленно. Если под убили посередине, на диске лежит 12 ГБ из 40, а на вопрос «есть ли файл?» ответ «да». Потом программа раз за разом падает со странным сообщением о битом заголовке. `mv` в пределах одного диска происходит за один шаг: имя появляется, только когда файл целый. Ещё лучше рядом положить контрольную сумму.
+
+**Только чтение** потому, что программа, которая отвечает чужим людям, не должна иметь возможности подменить собственную модель.
+
+**Есть и другие пути, у каждого своя цена:**
+
+| Путь | Для чего хорош | Цена |
+|---|---|---|
+| PVC `ReadWriteOnce` | один узел | у каждого узла своя копия |
+| PVC `ReadOnlyMany` | много подов | нужно хранилище, которое это умеет |
+| Том вида `image` | модель как образ, узел его хранит | очень большие образы едут долго |
+| Прямо из объектного хранилища | диск не нужен совсем | это должен уметь загрузчик |
+'''
+hints = [
+  "Изменений три: сам PVC, том в Deployment и команда init-контейнера.",
+  "На языке оболочки: `[ -s /models/tiny-7b.bin ] || { wget -O ….part … && mv ….part …; }`.",
+  "Кто качал, видно тут: `kubectl -n {{dir}} logs deployment/hub`.",
+]
+checks = [
+  ["Новый под не качает модель снова", "Проверка удаляет под и считает запросы к hub."],
+  ["Модель берётся с PVC, только на чтение", "На том же месте, `/models`."],
+  ["Половину файла нельзя принять за целый", "Сначала другое имя, потом переименовать."],
+]
+
+[translation.uk]
+title = "Модель щоразу їде заново"
+notes = [
+  "Полиця, яка лишається, коли под іде",
+  "Завантажуємо, лише якщо файлу немає, і спершу під іншим іменем: половина файлу не має зійти за цілий",
+]
+context = "Ви відповідаєте за машини, на яких працюють моделі."
+question = '''
+За кожного запуску пода `model` у просторі імен `{{dir}}` init-контейнер завантажує файл моделі із Service `hub`. Тут це 4 МБ. На роботі це 40 ГБ, і кожен перезапуск триває двадцять хвилин, а відеокарта стоїть і чекає.
+
+1. Файл лежить на PersistentVolumeClaim `models` (200Mi) і завантажується, лише якщо його там ще немає.
+2. Якщо завантаження обірвалося, половину файлу не можна прийняти за цілий: завантажуйте під іншим іменем і перейменуйте, коли він готовий.
+3. Контейнер `serve` так само знаходить його в `/models/tiny-7b.bin`, але може там лише читати.
+'''
+explanation = '''
+`emptyDir` живе стільки ж, скільки под. У кожного нового пода тека порожня, і все починається спочатку. PVC не прив’язаний до пода: под пішов, диск лишився.
+
+**Навіщо інше ім’я?** `wget` створює файл одразу, а наповнює повільно. Якщо под убили посередині, на диску лежить 12 ГБ із 40, а на питання «чи є файл?» відповідь «так». Потім програма раз за разом падає з дивним повідомленням про битий заголовок. `mv` у межах одного диска відбувається за один крок: ім’я з’являється, лише коли файл цілий. Ще краще поруч покласти контрольну суму.
+
+**Лише читання** тому, що програма, яка відповідає чужим людям, не повинна мати змоги підмінити власну модель.
+
+**Є й інші шляхи, у кожного своя ціна:**
+
+| Шлях | Для чого добрий | Ціна |
+|---|---|---|
+| PVC `ReadWriteOnce` | один вузол | у кожного вузла своя копія |
+| PVC `ReadOnlyMany` | багато подів | потрібне сховище, яке це вміє |
+| Том виду `image` | модель як образ, вузол його зберігає | дуже великі образи їдуть довго |
+| Просто з об’єктного сховища | диск не потрібен зовсім | це має вміти завантажувач |
+'''
+hints = [
+  "Змін три: сам PVC, том у Deployment і команда init-контейнера.",
+  "Мовою оболонки: `[ -s /models/tiny-7b.bin ] || { wget -O ….part … && mv ….part …; }`.",
+  "Хто завантажував, видно тут: `kubectl -n {{dir}} logs deployment/hub`.",
+]
+checks = [
+  ["Новий под не завантажує модель знову", "Перевірка видаляє под і рахує запити до hub."],
+  ["Модель береться з PVC, лише для читання", "На тому самому місці, `/models`."],
+  ["Половину файлу не можна прийняти за цілий", "Спершу інше ім’я, потім перейменувати."],
+]

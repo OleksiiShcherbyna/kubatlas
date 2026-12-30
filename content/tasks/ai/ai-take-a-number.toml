@@ -1,0 +1,285 @@
+id = "ai-take-a-number"
+title = "Take a number"
+topics = [
+  "ai/queue/kueue",
+]
+level = "medium"
+minutes = 12
+needs = ["kueue"]
+question = '''
+In `/opt/course/{{dir}}/trainings.yaml` stand three trainings, the Jobs `red`, `green` and `blue`, for the namespace `{{dir}}`. If all are started together, they take the resources from each other. **Kueue** is installed and is to line them up.
+
+1. Create a ResourceFlavor and a ClusterQueue, both called `{{dir}}`. The queue has `200m` of `cpu` and is open to the namespace `{{dir}}`.
+2. Create in the namespace a LocalQueue `work` that leads to it.
+3. Start the three Jobs through this queue. Each wants `100m`: two must run, and the third waits until one has finished.
+
+Processor time stands here for graphics cards: with `nvidia.com/gpu` you would write exactly the same.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+for i in $(seq 40); do kubectl apply --dry-run=server -f - >/dev/null 2>&1 <<YAML && break
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata: {name: ready}
+YAML
+sleep 2; done
+
+kubectl create namespace {{dir}}
+for j in warm-up; do kubectl -n {{dir}} apply -f - <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: $j
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sh, -c, "exit 0"]
+        resources: {requests: {cpu: 100m}}
+YAML
+done
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/trainings.yaml <<'YAML'
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: red
+  namespace: {{dir}}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sleep, "36000"]
+        resources: {requests: {cpu: 100m}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: green
+  namespace: {{dir}}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sleep, "36000"]
+        resources: {requests: {cpu: 100m}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: blue
+  namespace: {{dir}}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: train
+        image: busybox:1.37
+        command: [sleep, "36000"]
+        resources: {requests: {cpu: 100m}}
+YAML
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete jobs --all -n {{dir}} --ignore-not-found --timeout=20s
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+kubectl delete clusterqueues,resourceflavors --all --timeout=20s --ignore-not-found || true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# How much may be used at the same time, and the door through which the namespace gets at it
+kubectl apply -f - <<'YAML'
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata: {name: {{dir}}}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata: {name: {{dir}}}
+spec:
+  namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{dir}}}}
+  resourceGroups:
+  - coveredResources: [cpu]
+    flavors:
+    - name: {{dir}}
+      resources: [{name: cpu, nominalQuota: "200m"}]
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata: {name: work, namespace: {{dir}}}
+spec: {clusterQueue: {{dir}}}
+YAML
+
+# Whoever belongs into the queue says so with a label
+sed -i 's/^  namespace: .*/&\n  labels: {kueue.x-k8s.io\/queue-name: work}/' /opt/course/{{dir}}/trainings.yaml
+kubectl apply -f /opt/course/{{dir}}/trainings.yaml
+for i in $(seq 30); do [ "$(kubectl -n {{dir}} get workloads -o json | jq '[.items[] | select(any(.status.conditions[]?; .type == "Admitted" and .status == "True"))] | length')" = 2 ] && break; sleep 1; done
+'''
+explanation = '''
+**Without a queue** Kubernetes starts what fits, by chance. If training A gets five of its eight pods and training B the other three places, both wait for the rest and neither works. Kueue decides beforehand about the **whole** job: everything or nothing.
+
+**Three objects, three questions:**
+
+- `ResourceFlavor`: **which kind** of machine? For example one flavour with A100 and one with cheap cards.
+- `ClusterQueue`: **how much** of it may be used at the same time? This belongs to those who look after the cluster.
+- `LocalQueue`: the door in the namespace of a team. The team only has to know its name.
+
+**How does it hold a Job back?** Kueue sets `spec.suspend: true`, and a suspended Job has no pods. When its turn comes, Kueue sets it to `false`. A waiting Job therefore costs nothing and does not fill the cluster with `Pending` pods either.
+
+```
+kubectl -n {{dir}} get workloads
+```
+
+For each Job there is one `Workload`. In `describe` stands why it waits: `insufficient unused quota`.
+
+**The label has to be there** when the Job is created. A Job without it runs straight past the queue. In a shared cluster you make it compulsory, with `manageJobsWithoutQueueName`.
+'''
+hints = [
+  "The objects have the version `kueue.x-k8s.io/v1beta2`. `kubectl explain clusterqueue.spec.resourceGroups` helps.",
+  "The label is called `kueue.x-k8s.io/queue-name` and stands on the Job, not on its pods.",
+  "`kubectl -n {{dir}} get workloads` shows who has been let in.",
+]
+
+[params]
+dir = { choice = ["studio", "academy", "institute"] }
+
+[[check]]
+name = "Two trainings run, the third waits"
+points = 4
+why = "`suspend` shows who has not been let in yet."
+kind = "script"
+run = '''for i in $(seq 25); do a=$(kubectl -n {{dir}} get jobs red green blue -o json 2>/dev/null | jq -r '"\([.items[] | select(.spec.suspend != true)] | length) run, \([.items[] | select(.spec.suspend == true)] | length) wait"'); [ "$a" = "2 run, 1 wait" ] && break; sleep 2; done; echo "$a"'''
+equals = "2 run, 1 wait"
+
+[[check]]
+name = "The queue has the right size"
+points = 3
+why = "`200m` of processor time in the ClusterQueue."
+kind = "script"
+run = '''kubectl get clusterqueue {{dir}} -o json 2>/dev/null | jq -r '[.spec.resourceGroups[].flavors[].resources[] | select(.name == "cpu") | .nominalQuota] | join(" ")''''
+equals = "200m"
+
+[[check]]
+name = "All three go through the door of the team"
+points = 2
+why = "LocalQueue `work`, and the label on each Job."
+kind = "script"
+run = '''kubectl -n {{dir}} get localqueue work -o jsonpath='{.spec.clusterQueue}'; kubectl -n {{dir}} get jobs red green blue -o json 2>/dev/null | jq -r '" " + ([.items[].metadata.labels["kueue.x-k8s.io/queue-name"] // "none"] | unique | join(" "))''''
+equals = "{{dir}} work"
+
+[[doc]]
+label = "Kueue: ClusterQueue"
+url = "https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/"
+
+[[doc]]
+label = "Kueue: LocalQueue"
+url = "https://kueue.sigs.k8s.io/docs/concepts/local_queue/"
+
+[[doc]]
+label = "Kueue: run a Job"
+url = "https://kueue.sigs.k8s.io/docs/tasks/run/jobs/"
+
+[translation.ru]
+title = "Возьмите талончик"
+notes = [
+  "Сколько можно занять одновременно и дверь, через которую пространство имён туда попадает",
+  "Кто стоит в очереди, говорит об этом меткой",
+]
+question = '''
+В `/opt/course/{{dir}}/trainings.yaml` записаны три обучения, Job `red`, `green` и `blue`, для пространства имён `{{dir}}`. Если запустить все сразу, они будут отнимать ресурсы друг у друга. **Kueue** уже установлен и должен поставить их в очередь.
+
+1. Создайте ResourceFlavor и ClusterQueue, оба с именем `{{dir}}`. У очереди `200m` `cpu`, и открыта она для пространства имён `{{dir}}`.
+2. Создайте в этом пространстве LocalQueue `work`, которая в неё ведёт.
+3. Запустите три Job через эту очередь. Каждой нужно `100m`: две должны работать, а третья ждать, пока одна не закончит.
+
+Процессорное время здесь вместо видеокарт: с `nvidia.com/gpu` вы написали бы то же самое.
+'''
+explanation = '''
+**Без очереди** Kubernetes запускает то, что влезло, как повезёт. Если обучение A получит пять подов из восьми, а обучение B займёт остальные три места, оба ждут недостающих и никто не работает. Kueue решает заранее и про **всю** работу целиком: всё или ничего.
+
+**Три объекта, три вопроса:**
+
+- `ResourceFlavor`: **какие** машины? Например, один с A100, другой с картами подешевле.
+- `ClusterQueue`: **сколько** можно занять одновременно? Это дело тех, кто отвечает за кластер.
+- `LocalQueue`: дверь в пространстве имён команды. Команде достаточно знать её имя.
+
+**Как он придерживает Job?** Ставит `spec.suspend: true`, а у приостановленной Job подов нет. Когда подходит её черёд, ставит `false`. Поэтому ждущая работа ничего не стоит и не засоряет кластер подами в `Pending`.
+
+```
+kubectl -n {{dir}} get workloads
+```
+
+На каждую Job есть один `Workload`. В `describe` написано, чего он ждёт: `insufficient unused quota`.
+
+**Метка нужна уже при создании** Job. Без неё Job проходит мимо очереди. В общем кластере её делают обязательной, это `manageJobsWithoutQueueName`.
+'''
+hints = [
+  "Версия объектов `kueue.x-k8s.io/v1beta2`. Поможет `kubectl explain clusterqueue.spec.resourceGroups`.",
+  "Метка называется `kueue.x-k8s.io/queue-name`, и её место на Job, а не на подах.",
+  "`kubectl -n {{dir}} get workloads` покажет, кого впустили.",
+]
+checks = [
+  ["Два обучения идут, третье ждёт", "По `suspend` видно, кого ещё не впустили."],
+  ["У очереди верный размер", "`200m` процессорного времени в ClusterQueue."],
+  ["Все три идут через дверь команды", "LocalQueue `work` и метка на каждой Job."],
+]
+
+[translation.uk]
+title = "Візьміть талончик"
+notes = [
+  "Скільки можна зайняти одночасно і двері, через які простір імен туди потрапляє",
+  "Хто стоїть у черзі, каже про це міткою",
+]
+question = '''
+У `/opt/course/{{dir}}/trainings.yaml` записано три навчання, Job `red`, `green` і `blue`, для простору імен `{{dir}}`. Якщо запустити всі одразу, вони відбиратимуть ресурси одне в одного. **Kueue** вже встановлений і має поставити їх у чергу.
+
+1. Створіть ResourceFlavor і ClusterQueue, обидва з іменем `{{dir}}`. У черги `200m` `cpu`, і відкрита вона для простору імен `{{dir}}`.
+2. Створіть у цьому просторі LocalQueue `work`, яка в неї веде.
+3. Запустіть три Job через цю чергу. Кожній потрібно `100m`: дві мають працювати, а третя чекати, доки одна не закінчить.
+
+Процесорний час тут замість відеокарт: з `nvidia.com/gpu` ви написали б те саме.
+'''
+explanation = '''
+**Без черги** Kubernetes запускає те, що влізло, як пощастить. Якщо навчання A отримає п’ять подів із восьми, а навчання B займе решту три місця, обидва чекають на відсутніх і ніхто не працює. Kueue вирішує заздалегідь і про **всю** роботу цілком: усе або нічого.
+
+**Три об’єкти, три питання:**
+
+- `ResourceFlavor`: **які** машини? Наприклад, один з A100, інший із дешевшими картами.
+- `ClusterQueue`: **скільки** можна зайняти одночасно? Це справа тих, хто відповідає за кластер.
+- `LocalQueue`: двері в просторі імен команди. Команді досить знати її ім’я.
+
+**Як він притримує Job?** Ставить `spec.suspend: true`, а в призупиненої Job подів немає. Коли надходить її черга, ставить `false`. Тому робота, що чекає, нічого не коштує і не засмічує кластер подами в `Pending`.
+
+```
+kubectl -n {{dir}} get workloads
+```
+
+На кожну Job є один `Workload`. У `describe` написано, чого він чекає: `insufficient unused quota`.
+
+**Мітка потрібна вже під час створення** Job. Без неї Job проходить повз чергу. У спільному кластері її роблять обов’язковою, це `manageJobsWithoutQueueName`.
+'''
+hints = [
+  "Версія об’єктів `kueue.x-k8s.io/v1beta2`. Допоможе `kubectl explain clusterqueue.spec.resourceGroups`.",
+  "Мітка називається `kueue.x-k8s.io/queue-name`, і її місце на Job, а не на подах.",
+  "`kubectl -n {{dir}} get workloads` покаже, кого впустили.",
+]
+checks = [
+  ["Два навчання йдуть, третє чекає", "За `suspend` видно, кого ще не впустили."],
+  ["У черги правильний розмір", "`200m` процесорного часу в ClusterQueue."],
+  ["Усі три йдуть через двері команди", "LocalQueue `work` і мітка на кожній Job."],
+]
