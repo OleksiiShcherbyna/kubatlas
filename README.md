@@ -124,7 +124,7 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
-<td valign="top"><b>Commands from memory</b><br>103 short ones for <code>kubectl</code>, <code>docker</code> and <code>go</code>, each a key that takes on colour as you learn it. In peace, by topic, or ten against the clock, without a cluster.</td>
+<td valign="top"><b>Commands from memory</b><br>190 short ones for <code>kubectl</code>, <code>docker</code>, <code>git</code>, <code>helm</code>, <code>go</code> and Linux, each a key that takes on colour as you learn it. In peace, by topic, or ten against the clock, without a cluster.</td>
 </tr>
 </table>
 
@@ -319,7 +319,7 @@ What it means to run models when the cards are dear and there are too few of the
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | 15 | 12 | 12 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
 | Lessons with code | 13 | | | | | | | 43 | 54 | | | | | | | | 13 | | |
-| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | | 26 | 24 | | | | | | | | | | |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Many tasks count for more than one exam: there are 302 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 302 on a live machine: the checks must fail before the solution and pass after it.
