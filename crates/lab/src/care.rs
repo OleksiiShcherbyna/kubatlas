@@ -157,7 +157,8 @@ impl<H: Host> Lab<H> {
              for f in {files}; do [ ! -d {KEPT}$f ] || cp -a {KEPT}$f/. $f/; done\n\
              systemctl start k3s\n\
              for i in $(seq 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 1; done\n\
-             kubectl -n kube-system delete pod --all --force --grace-period=0 >/dev/null 2>&1\n\
+             kubectl -n kube-system delete pod --all --grace-period=1 --timeout=60s >/dev/null 2>&1 || true\n\
+             for i in $(seq 60); do kubectl -n kube-system wait pod -l k8s-app=kube-dns --for=condition=Ready --timeout=5s >/dev/null 2>&1 && break; sleep 1; done\n\
              for i in $(seq 90); do {NAMES} && break; sleep 1; done\n"
         );
         self.must(&script, Duration::from_secs(180))?;
