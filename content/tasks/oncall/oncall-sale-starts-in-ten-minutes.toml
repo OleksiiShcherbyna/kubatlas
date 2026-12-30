@@ -1,0 +1,241 @@
+id = "oncall-sale-starts-in-ten-minutes"
+title = "The sale starts in ten minutes"
+topics = [
+  "oncall/programs/releases-go-wrong",
+  "oncall/platform/room-on-the-cluster",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Deployment `shop` should run with 3 replicas and a discount of {{off}} percent. The change has been applied but has no effect. The cluster has one node."
+question = '''
+23:50. At midnight the big sale begins: `{{off}}` percent off. The colleague says: "I have changed everything and asked for three replicas." But the shop still shows a discount of 0.
+
+In the namespace `{{ns}}` look at why the change to the Deployment `shop` does not get through. There is more than one reason. The cluster has a single node, and there will not be another one tonight.
+
+1. The Deployment `shop` must have `3` ready replicas, all of the new version.
+2. The Service `shop` must answer at `/cgi-bin/price` with `discount {{off}} percent`.
+3. The rollout must not be paused any more.
+4. The pods must have a readiness probe that asks the shop itself. The advertising service `banner` has been switched off for good.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: page}
+data:
+  price: |
+    #!/bin/sh
+    echo "Content-Type: text/plain"
+    echo
+    echo "discount $DISCOUNT percent"
+---
+apiVersion: v1
+kind: Service
+metadata: {name: shop}
+spec:
+  selector: {app: shop}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: shop}}
+  template:
+    metadata: {labels: {app: shop}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        env: [{name: DISCOUNT, value: "0"}]
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        volumeMounts: [{name: page, mountPath: /www/cgi-bin}]
+      volumes: [{name: page, configMap: {name: page, defaultMode: 0755}}]
+YAML
+kubectl -n {{ns}} rollout status deployment shop --timeout=120s
+kubectl -n {{ns}} rollout pause deployment shop
+kubectl -n {{ns}} patch deployment shop --type=json -p '[
+  {"op": "replace", "path": "/spec/replicas", "value": 3},
+  {"op": "replace", "path": "/spec/template/spec/containers/0/env/0/value", "value": "{{off}}"},
+  {"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe",
+   "value": {"exec": {"command": ["wget", "-qO-", "-T", "1", "http://banner:8080"]}, "periodSeconds": 3, "timeoutSeconds": 2}},
+  {"op": "add", "path": "/spec/template/spec/affinity", "value": {"podAntiAffinity": {
+    "requiredDuringSchedulingIgnoredDuringExecution": [
+      {"labelSelector": {"matchLabels": {"app": "shop"}}, "topologyKey": "kubernetes.io/hostname"}]}}}
+]'
+'''
+solution = '''
+# The Deployment is paused: whatever was changed since then waits.
+kubectl -n {{ns}} rollout resume deployment shop
+
+# "Never two on one node" cannot be kept on a single node. A wish does it as well.
+kubectl -n {{ns}} patch deployment shop --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/affinity", "value": {"podAntiAffinity": {
+    "preferredDuringSchedulingIgnoredDuringExecution": [{"weight": 100, "podAffinityTerm":
+      {"labelSelector": {"matchLabels": {"app": "shop"}}, "topologyKey": "kubernetes.io/hostname"}}]}}}
+]'
+
+# Whether the shop is ready must not depend on the advertising: it asks itself.
+kubectl -n {{ns}} patch deployment shop --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe",
+   "value": {"httpGet": {"path": "/cgi-bin/price", "port": 8080}, "periodSeconds": 3}}
+]'
+kubectl -n {{ns}} rollout status deployment shop --timeout=150s
+'''
+explanation = '''
+**What the customer saw:** the shop worked, but with the old price. For a sale that is an outage too.
+
+**What was broken:**
+
+- The rollout was paused (`paused: true`). That is handy for collecting several changes. But until `kubectl rollout resume` none of them takes effect.
+- `podAntiAffinity` with `required…` forbids two pods of the shop on one node. With one node there is a place for one pod, the others stay in `Pending`. `preferred…` is a wish: spread out if you can.
+- The readiness probe asked for the advertising, `http://banner:8080`. That service has been switched off, and so no shop was ever ready.
+
+**Why it took long:** as long as the rollout is paused, there are neither new pods nor events. All is quiet, and that is easily taken for "all is well".
+
+**So that it does not happen again:** a probe asks its **own** program only. If it asks a neighbour, the failure of a trifle brings everything down. And end every release with `kubectl rollout status`.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe deployment shop` shows the conditions. What does `Progressing` say?",
+  "After resuming, new pods come. Look at the events of those in `Pending`: what is said about anti-affinity?",
+  "Whoever is scheduled still does not become ready. Whom does the readiness probe ask, and does that service still exist?",
+]
+
+[params]
+ns = { choice = ["sale", "outlet", "bargains"] }
+off = { choice = ["30", "40", "50"] }
+
+[[check]]
+name = "Three pods of the new version are ready"
+points = 4
+why = "Three things in turn: resume the rollout, soften the rule about the nodes, and mend the readiness probe."
+kind = "ready"
+resource = "deployment/shop"
+namespace = "{{ns}}"
+replicas = "3"
+
+[[check]]
+name = "The new discount is shown"
+points = 3
+why = "The new version must be answering, not the old pod."
+kind = "http"
+service = "shop"
+namespace = "{{ns}}"
+port = "80"
+path = "/cgi-bin/price"
+contains = "discount {{off}} percent"
+
+[[check]]
+name = "The rollout goes on by itself"
+points = 1
+why = "While a Deployment is paused no change to it takes effect."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment shop -o jsonpath='{.spec.paused}' | grep -q true && echo paused || echo runs'''
+equals = "runs"
+
+[[check]]
+name = "The shop asks itself"
+points = 2
+why = "A readiness probe that depends on a neighbour takes the shop down together with it."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment shop -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}' | grep -v banner | grep -Eq "httpGet|tcpSocket|exec" && echo own || echo no'''
+equals = "own"
+
+[[doc]]
+label = "Pausing and resuming a rollout"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pausing-and-resuming-a-deployment"
+
+[[doc]]
+label = "Inter-pod affinity and anti-affinity"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity"
+
+[translation.ru]
+title = "Распродажа через десять минут"
+notes = [
+  "Deployment стоит на паузе: всё, что изменили с тех пор, ждёт.",
+  "«Никогда не ставить два на один узел» на единственном узле не выполнить. Хватит и пожелания.",
+  "Готовность магазина не должна зависеть от рекламы: пусть он проверяет себя сам.",
+]
+context = "В пространстве имён `{{ns}}` Deployment `shop` должен работать в 3 репликах со скидкой {{off}} процентов. Изменение применено, но не действует. В кластере один узел."
+question = '''
+23:50. В полночь начинается большая распродажа: скидка `{{off}}` процентов. Коллега говорит: «Я всё поменял и попросил три реплики». Но магазин по-прежнему показывает скидку 0.
+
+Разберитесь, почему в пространстве имён `{{ns}}` изменение Deployment `shop` не доходит до покупателей. Причин не одна. В кластере единственный узел, и другого сегодня не будет.
+
+1. У Deployment `shop` должно быть `3` готовые реплики, и все новой версии.
+2. Service `shop` должен отвечать по пути `/cgi-bin/price` строкой `discount {{off}} percent`.
+3. Выкладка больше не должна стоять на паузе.
+4. У подов должна быть проверка готовности, которая обращается к самому магазину. Рекламный сервис `banner` отключён навсегда.
+'''
+explanation = '''
+**Что видел покупатель:** магазин работал, но со старой ценой. Для распродажи это тоже авария.
+
+**Что было сломано:**
+
+- Выкладка стояла на паузе (`paused: true`). Это удобно, когда нужно собрать несколько изменений. Но до `kubectl rollout resume` ни одно из них не действует.
+- `podAntiAffinity` с `required…` запрещает двум подам магазина стоять на одном узле. На единственном узле хватает места одному, остальные остаются в `Pending`. `preferred…` это пожелание: разойдитесь, если можете.
+- Проверка готовности обращалась к рекламе, `http://banner:8080`. Этот сервис отключён, и магазин никогда не становился готовым.
+
+**Почему искать пришлось долго:** пока выкладка на паузе, нет ни новых подов, ни событий. Тихо, и это легко принять за «всё хорошо».
+
+**Чтобы это не повторилось:** проверка обращается только к **своей** программе. Если она спрашивает соседа, из-за мелочи упадёт всё. И заканчивайте каждую выкладку командой `kubectl rollout status`.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe deployment shop` покажет условия. Что написано в `Progressing`?",
+  "После снятия с паузы появятся новые поды. Посмотрите события тех, что в `Pending`: что там сказано про anti-affinity?",
+  "Те, кому нашлось место, всё равно не становятся готовыми. К кому обращается проверка готовности и существует ли ещё этот сервис?",
+]
+checks = [
+  ["Три пода новой версии готовы", "Нужны три вещи по очереди: снять с паузы, смягчить правило про узлы и починить проверку готовности."],
+  ["Показана новая скидка", "Отвечать должна новая версия, а не старый под."],
+  ["Выкладка идёт сама", "Пока Deployment на паузе, изменения в нём не действуют."],
+  ["Магазин проверяет себя сам", "Если проверка готовности зависит от соседа, вместе с ним упадёт и магазин."],
+]
+
+[translation.uk]
+title = "Розпродаж за десять хвилин"
+notes = [
+  "Deployment стоїть на паузі: усе, що змінили відтоді, чекає.",
+  "«Ніколи не ставити два на один вузол» на єдиному вузлі не виконати. Вистачить і побажання.",
+  "Готовність крамниці не має залежати від реклами: нехай вона перевіряє себе сама.",
+]
+context = "У просторі імен `{{ns}}` Deployment `shop` має працювати у 3 репліках зі знижкою {{off}} відсотків. Зміну застосовано, але вона не діє. У кластері один вузол."
+question = '''
+23:50. Опівночі починається великий розпродаж: знижка `{{off}}` відсотків. Колега каже: «Я все змінив і попросив три репліки». Але крамниця й далі показує знижку 0.
+
+З’ясуйте, чому в просторі імен `{{ns}}` зміна Deployment `shop` не доходить до покупців. Причин не одна. У кластері єдиний вузол, і іншого сьогодні не буде.
+
+1. Deployment `shop` повинен мати `3` готові репліки, і всі нової версії.
+2. Service `shop` має відповідати за шляхом `/cgi-bin/price` рядком `discount {{off}} percent`.
+3. Викладка більше не має стояти на паузі.
+4. Поди повинні мати перевірку готовності, яка звертається до самої крамниці. Рекламний сервіс `banner` вимкнено назавжди.
+'''
+explanation = '''
+**Що бачив покупець:** крамниця працювала, але зі старою ціною. Для розпродажу це теж аварія.
+
+**Що було зламано:**
+
+- Викладка стояла на паузі (`paused: true`). Це зручно, коли треба зібрати кілька змін. Але до `kubectl rollout resume` жодна з них не діє.
+- `podAntiAffinity` з `required…` забороняє двом подам крамниці стояти на одному вузлі. На єдиному вузлі є місце для одного, решта лишається в `Pending`. `preferred…` це побажання: розійдіться, якщо можете.
+- Перевірка готовності зверталася до реклами, `http://banner:8080`. Цей сервіс вимкнено, і крамниця ніколи не ставала готовою.
+
+**Чому шукати довелося довго:** поки викладка на паузі, немає ні нових подів, ні подій. Тихо, і це легко сприйняти як «усе добре».
+
+**Щоб це не повторилося:** перевірка звертається лише до **своєї** програми. Якщо вона питає сусіда, через дрібницю впаде все. І завершуйте кожну викладку командою `kubectl rollout status`.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe deployment shop` покаже умови. Що написано в `Progressing`?",
+  "Після зняття з паузи з’являться нові поди. Подивіться події тих, що в `Pending`: що там сказано про anti-affinity?",
+  "Ті, кому знайшлося місце, все одно не стають готовими. До кого звертається перевірка готовності й чи існує ще цей сервіс?",
+]
+checks = [
+  ["Три поди нової версії готові", "Потрібні три речі по черзі: зняти з паузи, пом’якшити правило про вузли та полагодити перевірку готовності."],
+  ["Показано нову знижку", "Відповідати має нова версія, а не старий под."],
+  ["Викладка йде сама", "Поки Deployment на паузі, зміни в ньому не діють."],
+  ["Крамниця перевіряє себе сама", "Якщо перевірка готовності залежить від сусіда, разом із ним впаде й крамниця."],
+]

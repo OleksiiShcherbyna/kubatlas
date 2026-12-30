@@ -70,6 +70,8 @@ enum Kind {
     Ship,
     /// The rooms of a gopher under the ground.
     Burrow,
+    /// Houses at night. Where all is well again there is light.
+    Night,
 }
 
 impl Kind {
@@ -82,6 +84,7 @@ impl Kind {
             "kcsa" => Self::Shields,
             "docker" => Self::Ship,
             "go" => Self::Burrow,
+            "oncall" => Self::Night,
             _ => Self::Comb,
         }
     }
@@ -391,6 +394,18 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(14.0, 46.0, below), &g)
         }
+        Kind::Night => {
+            let g = Grid {
+                shape: [0.8, 1.5],
+                rows: 3,
+                tallest: 40.0,
+                rim: 12.0,
+                between: 26.0,
+                upward: true,
+                ..base
+            };
+            grid(counts, room(20.0, 34.0, below), &g)
+        }
         Kind::Net => net(counts, size),
         Kind::Clouds => filled(kind, counts, room(8.0, 8.0, below)),
         Kind::Shields => filled(kind, counts, room(8.0, 6.0, 6.0)),
@@ -484,7 +499,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
         }
     };
     let outline = match kind {
-        Kind::Racks | Kind::Towers => block(at, 2.0),
+        Kind::Racks | Kind::Towers | Kind::Night => block(at, 2.0),
         Kind::Ship => block(at, 1.5),
         Kind::Comb => {
             let r = w / 3.0_f32.sqrt();
@@ -540,6 +555,13 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             for i in [0, 2, 4] {
                 frame.stroke(&rod(middle, corner(i)), thin);
             }
+        }
+        Kind::Night => {
+            // The bars of a window.
+            let bar = line(detail(0.35), 1.2);
+            let (left, top) = (Point::new(at.x, middle.y), Point::new(middle.x, at.y));
+            frame.stroke(&rod(left, left + Vector::new(w, 0.0)), bar);
+            frame.stroke(&rod(top, top + Vector::new(0.0, h)), bar);
         }
         Kind::Net => frame.fill(&Path::circle(middle, w * 0.14), detail(0.8)),
         _ => {}
@@ -700,6 +722,26 @@ impl<Message> Scene<Message> {
                     frame.stroke(&way, line(faint(0.09), 12.0));
                 }
             }
+            Kind::Night => {
+                // The street, the moon and a few stars.
+                let y = first.body.y + first.body.height;
+                let street = Path::line(Point::new(0.0, y), Point::new(frame.width(), y));
+                frame.stroke(&street, soft(faint(0.28), 2.0));
+                let moon = Point::new(frame.width() - 34.0, 24.0);
+                frame.fill(&Path::circle(moon, 12.0), faint(0.24));
+                let bite = Path::circle(moon + Vector::new(5.0, -4.0), 10.5);
+                frame.fill(&bite, self.ground.scale_alpha(seen));
+                for [x, y] in [
+                    [0.06, 20.0],
+                    [0.2, 9.0],
+                    [0.37, 24.0],
+                    [0.58, 11.0],
+                    [0.8, 19.0],
+                ] {
+                    let star = Point::new(frame.width() * x, y);
+                    frame.fill(&Path::circle(star, 1.6), faint(0.3));
+                }
+            }
             _ => {}
         }
         for (i, zone) in zones.iter().enumerate() {
@@ -796,6 +838,19 @@ impl<Message> Scene<Message> {
                         self.ground,
                         if whole { 1.0 } else { 0.0 },
                     );
+                }
+                Kind::Night => {
+                    let eaves = b.y - 1.0;
+                    let roof = [
+                        Point::new(b.x - 5.0, eaves),
+                        Point::new(b.center_x(), eaves - 18.0),
+                        Point::new(b.x + b.width + 5.0, eaves),
+                    ];
+                    frame.fill(
+                        &shape(roof),
+                        edge.scale_alpha(if whole { 0.9 } else { 0.4 }),
+                    );
+                    frame.fill(&Path::rectangle(b.position(), b.size()), wash);
                 }
                 Kind::Comb | Kind::Ship => {}
             }
@@ -1093,7 +1148,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 10] = [
+        let courses: [(&str, &[usize]); 12] = [
+            ("oncall", &[3, 4, 3]),
+            ("oncall", &[9, 12, 10]),
             ("cka", &[18, 24, 29, 5, 19]),
             ("ckad", &[19, 8, 14, 20, 14]),
             ("cks", &[15, 18, 12, 22, 13, 20]),

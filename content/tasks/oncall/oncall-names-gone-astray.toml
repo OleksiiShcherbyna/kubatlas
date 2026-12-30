@@ -1,0 +1,280 @@
+id = "oncall-names-gone-astray"
+title = "Names gone astray"
+topics = [
+  "oncall/traffic/names-are-not-found",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Deployment `desk` cannot reach the Services `billing` and `rates` by name. `rates` leads to a Service of the same name in the namespace `{{ns}}-bank`."
+question = '''
+11:05. The travel desk can neither write an invoice nor see the exchange rate. Both neighbours are well: whoever asks them by their address gets an answer. Only the names no longer lead there.
+
+In the namespace `{{ns}}` the Deployment `desk` asks for `http://billing:8080` and `http://rates:8080`. The Service `rates` only passes the name on, to the Service `rates` in the namespace `{{ns}}-bank`.
+
+1. From the pod of `desk`, `http://billing:8080` must answer with `invoice ready`.
+2. From the pod of `desk`, `http://rates:8080` must answer with the exchange rate.
+3. The Service `desk` must show both at `/cgi-bin/trip`.
+4. The Service `rates` must keep the type `ExternalName`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create namespace {{ns}}-bank
+kubectl -n {{ns}}-bank apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: page}
+data: {index.html: "1 EUR = 1.08 USD\n"}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: rates, labels: {app: rates}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: rates
+    image: busybox:1.37
+    command: [httpd, -f, -p, "8080", -h, /www]
+    volumeMounts: [{name: page, mountPath: /www}]
+  volumes: [{name: page, configMap: {name: page}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rates}
+spec:
+  selector: {app: rates}
+  ports: [{port: 8080}]
+YAML
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: billing-page}
+data: {index.html: "invoice ready\n"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: desk-page}
+data:
+  trip: |
+    #!/bin/sh
+    echo "Content-Type: text/plain"
+    echo
+    wget -qO- -T 2 http://billing:8080 2>/dev/null || echo "billing not found"
+    wget -qO- -T 2 http://rates:8080 2>/dev/null || echo "rates not found"
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: billing, labels: {app: billing}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: billing
+    image: busybox:1.37
+    command: [httpd, -f, -p, "8080", -h, /www]
+    volumeMounts: [{name: page, mountPath: /www}]
+  volumes: [{name: page, configMap: {name: billing-page}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: billing}
+spec:
+  selector: {app: billing}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rates}
+spec:
+  type: ExternalName
+  externalName: rates.bank.svc.cluster.local
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: desk}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: desk}}
+  template:
+    metadata: {labels: {app: desk}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      dnsPolicy: Default
+      hostAliases: [{ip: 192.0.2.17, hostnames: [billing]}]
+      containers:
+      - name: desk
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        volumeMounts: [{name: page, mountPath: /www/cgi-bin}]
+      volumes: [{name: page, configMap: {name: desk-page, defaultMode: 0755}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: desk}
+spec:
+  selector: {app: desk}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+kubectl -n {{ns}} rollout status deployment desk --timeout=120s
+'''
+solution = '''
+# An old line in /etc/hosts of the pod sends "billing" to an address that is long gone.
+kubectl -n {{ns}} patch deployment desk --type=json -p '[
+  {"op": "remove", "path": "/spec/template/spec/hostAliases"}
+]'
+
+# With dnsPolicy Default the pod asks the DNS of the node, which knows no Services.
+kubectl -n {{ns}} patch deployment desk -p '{"spec":{"template":{"spec":{"dnsPolicy":"ClusterFirst"}}}}'
+
+# "rates" points into the namespace bank, but it is called {{ns}}-bank.
+kubectl -n {{ns}} patch service rates -p '{"spec":{"externalName":"rates.{{ns}}-bank.svc.cluster.local"}}'
+kubectl -n {{ns}} rollout status deployment desk --timeout=120s
+'''
+explanation = '''
+**What the customer saw:** "billing not found" and "rates not found", though both were working.
+
+**What was broken:** three places that decide where a name leads.
+
+- `hostAliases` writes lines into the file `/etc/hosts` of the pod. That file is asked **before** DNS. The line for `billing` led to an address that is long gone.
+- `dnsPolicy: Default` sounds right but is not what is usual: the pod then asks the DNS of the **node**, which knows no Services. The usual value is `ClusterFirst`.
+- The Service `rates` of the type `ExternalName` pointed into the namespace `bank`. It is called `{{ns}}-bank`.
+
+**Why it took long:** a wrong line in `/etc/hosts` cannot be seen in `nslookup`, because it asks DNS only. So look at the file too.
+
+**So that it does not happen again:** no addresses by hand in `hostAliases`. A Service has a name so that nobody needs to know its address.
+'''
+hints = [
+  "Look with the eyes of the pod: `kubectl -n {{ns}} exec deploy/desk -- cat /etc/hosts /etc/resolv.conf`.",
+  "In `resolv.conf` there should be the address of the cluster DNS and the ending `svc.cluster.local`. What does `dnsPolicy` say in the Deployment?",
+  "`kubectl -n {{ns}} get service rates -o yaml`: does the namespace in `externalName` exist?",
+]
+
+[params]
+ns = { choice = ["travel", "tours", "voyage"] }
+
+[[check]]
+name = "The desk reaches billing"
+points = 3
+why = "`/etc/hosts` in the pod comes before DNS, and DNS has to be that of the cluster."
+kind = "script"
+run = '''for i in 1 2 3 4 5; do timeout 8 kubectl -n {{ns}} exec deploy/desk -- wget -qO- -T 4 http://billing:8080 2>/dev/null && exit; sleep 1; done'''
+contains = ["invoice ready"]
+
+[[check]]
+name = "The desk reaches the rates"
+points = 3
+why = "`externalName` must name the Service together with the namespace it really stands in."
+kind = "script"
+run = '''for i in 1 2 3 4 5; do timeout 8 kubectl -n {{ns}} exec deploy/desk -- wget -qO- -T 4 http://rates:8080 2>/dev/null && exit; sleep 2; done'''
+contains = ["1.08"]
+
+[[check]]
+name = "The travel desk shows both"
+points = 3
+why = "The desk asks both neighbours by their names, as before."
+kind = "script"
+run = '''ip=$(kubectl -n {{ns}} get svc desk -o jsonpath="{.spec.clusterIP}"); for i in 1 2 3 4 5; do out=$(curl -s -m 8 http://$ip/cgi-bin/trip); echo "$out" | grep -q invoice && echo "$out" | grep -q 1.08 && { echo both; exit; }; sleep 1; done; echo no'''
+equals = "both"
+
+[[check]]
+name = "rates still only passes the name on"
+points = 1
+why = "The type was right, only the name it leads to was wrong."
+kind = "field"
+resource = "service/rates"
+namespace = "{{ns}}"
+path = "{.spec.type}"
+equals = "ExternalName"
+
+[[doc]]
+label = "DNS for Services and Pods"
+url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
+
+[[doc]]
+label = "Entries in /etc/hosts"
+url = "https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/"
+
+[translation.ru]
+title = "Имена ведут не туда"
+notes = [
+  "Старая строка в /etc/hosts пода отправляет «billing» по адресу, которого давно нет.",
+  "С dnsPolicy Default под спрашивает DNS узла, а тот не знает никаких Service.",
+  "«rates» указывает на пространство имён bank, а называется оно {{ns}}-bank.",
+]
+context = "В пространстве имён `{{ns}}` Deployment `desk` не может обратиться по имени к Service `billing` и `rates`. `rates` ведёт к одноимённому Service в пространстве имён `{{ns}}-bank`."
+question = '''
+11:05. Турбюро не может ни выписать счёт, ни посмотреть курс валют. С обоими соседями всё хорошо: по адресу они отвечают. Только имена к ним больше не ведут.
+
+В пространстве имён `{{ns}}` Deployment `desk` обращается к `http://billing:8080` и `http://rates:8080`. Service `rates` лишь передаёт имя дальше, к Service `rates` в пространстве имён `{{ns}}-bank`.
+
+1. Из пода `desk` адрес `http://billing:8080` должен отвечать `invoice ready`.
+2. Из пода `desk` адрес `http://rates:8080` должен показывать курс валют.
+3. Service `desk` должен показывать и то и другое по пути `/cgi-bin/trip`.
+4. Service `rates` должен остаться с типом `ExternalName`.
+'''
+explanation = '''
+**Что видел клиент:** «billing not found» и «rates not found», хотя оба работали.
+
+**Что было сломано:** три места, которые решают, куда ведёт имя.
+
+- `hostAliases` дописывает строки в файл `/etc/hosts` пода. Этот файл читают **раньше**, чем обращаются к DNS. Строка для `billing` вела по адресу, которого давно нет.
+- `dnsPolicy: Default` звучит правильно, но это не обычное значение: под спрашивает DNS **узла**, а тот не знает никаких Service. Обычное значение `ClusterFirst`.
+- Service `rates` с типом `ExternalName` указывал на пространство имён `bank`. Называется оно `{{ns}}-bank`.
+
+**Почему искать пришлось долго:** неверную строку из `/etc/hosts` не видно в `nslookup`, он спрашивает только DNS. Поэтому заглядывайте и в файл.
+
+**Чтобы это не повторилось:** никаких адресов вручную в `hostAliases`. У Service есть имя как раз для того, чтобы никому не нужно было знать адрес.
+'''
+hints = [
+  "Посмотрите глазами пода: `kubectl -n {{ns}} exec deploy/desk -- cat /etc/hosts /etc/resolv.conf`.",
+  "В `resolv.conf` должны быть адрес DNS кластера и окончание `svc.cluster.local`. Что стоит в `dnsPolicy` у Deployment?",
+  "`kubectl -n {{ns}} get service rates -o yaml`: существует ли пространство имён из `externalName`?",
+]
+checks = [
+  ["desk достаёт до billing", "Файл `/etc/hosts` в поде читается раньше DNS, а сам DNS должен быть от кластера."],
+  ["desk достаёт до rates", "В `externalName` должно стоять имя Service вместе с тем пространством имён, где он действительно находится."],
+  ["Турбюро показывает и то и другое", "desk, как и раньше, обращается к обоим соседям по именам."],
+  ["rates по-прежнему только передаёт имя", "Тип был правильный, неверным было лишь имя, к которому он ведёт."],
+]
+
+[translation.uk]
+title = "Імена ведуть не туди"
+notes = [
+  "Старий рядок у /etc/hosts пода надсилає «billing» на адресу, якої давно немає.",
+  "Із dnsPolicy Default под питає DNS вузла, а той не знає жодних Service.",
+  "«rates» указує на простір імен bank, а називається він {{ns}}-bank.",
+]
+context = "У просторі імен `{{ns}}` Deployment `desk` не може звернутися за ім’ям до Service `billing` і `rates`. `rates` веде до однойменного Service у просторі імен `{{ns}}-bank`."
+question = '''
+11:05. Турбюро не може ні виписати рахунок, ні подивитися курс валют. З обома сусідами все добре: за адресою вони відповідають. Лише імена до них більше не ведуть.
+
+У просторі імен `{{ns}}` Deployment `desk` звертається до `http://billing:8080` і `http://rates:8080`. Service `rates` лише передає ім’я далі, до Service `rates` у просторі імен `{{ns}}-bank`.
+
+1. З пода `desk` адреса `http://billing:8080` має відповідати `invoice ready`.
+2. З пода `desk` адреса `http://rates:8080` має показувати курс валют.
+3. Service `desk` має показувати і те й інше за шляхом `/cgi-bin/trip`.
+4. Service `rates` має лишитися з типом `ExternalName`.
+'''
+explanation = '''
+**Що бачив клієнт:** «billing not found» і «rates not found», хоча обидва працювали.
+
+**Що було зламано:** три місця, які вирішують, куди веде ім’я.
+
+- `hostAliases` дописує рядки у файл `/etc/hosts` пода. Цей файл читають **раніше**, ніж звертаються до DNS. Рядок для `billing` вів на адресу, якої давно немає.
+- `dnsPolicy: Default` звучить правильно, але це не звичайне значення: под питає DNS **вузла**, а той не знає жодних Service. Звичайне значення `ClusterFirst`.
+- Service `rates` із типом `ExternalName` указував на простір імен `bank`. Називається він `{{ns}}-bank`.
+
+**Чому шукати довелося довго:** неправильного рядка з `/etc/hosts` не видно в `nslookup`, він питає лише DNS. Тому зазирайте й у файл.
+
+**Щоб це не повторилося:** жодних адрес вручну в `hostAliases`. Service має ім’я саме для того, щоб нікому не треба було знати адресу.
+'''
+hints = [
+  "Подивіться очима пода: `kubectl -n {{ns}} exec deploy/desk -- cat /etc/hosts /etc/resolv.conf`.",
+  "У `resolv.conf` мають бути адреса DNS кластера й закінчення `svc.cluster.local`. Що стоїть у `dnsPolicy` в Deployment?",
+  "`kubectl -n {{ns}} get service rates -o yaml`: чи існує простір імен із `externalName`?",
+]
+checks = [
+  ["desk дістається до billing", "Файл `/etc/hosts` у поді читається раніше за DNS, а сам DNS має бути від кластера."],
+  ["desk дістається до rates", "У `externalName` має стояти ім’я Service разом із тим простором імен, де він справді розташований."],
+  ["Турбюро показує і те й інше", "desk, як і раніше, звертається до обох сусідів за іменами."],
+  ["rates і далі лише передає ім’я", "Тип був правильний, хибним було лише ім’я, до якого він веде."],
+]

@@ -761,7 +761,7 @@ impl App {
     /// The sign over the pages: what is learned, the pages, and at the right how it stands.
     fn sign(&self, wide: f32) -> View<'_> {
         let (c, w) = (self.colors().sign(), self.words());
-        let course = self.current_exam().map_or("", |e| e.short.as_str());
+        let course = self.current_exam().map_or("", |e| e.label(self.language));
         let mut pages = Vec::new();
         let taught = self.lessons_here().next().is_some();
         if taught {
@@ -928,7 +928,9 @@ impl App {
         let (all, solved) = self.standing(&exam.id);
         let line = column![
             row![
-                strong(&exam.short, BODY).color(c.text).width(Fill),
+                strong(exam.label(self.language), BODY)
+                    .color(c.text)
+                    .width(Fill),
                 small(format!("{solved} / {all}"), c.soft)
             ]
             .align_y(Center),
@@ -1007,7 +1009,7 @@ impl App {
         let c = self.colors().sign();
         let sitting = self.sitting.as_ref();
         let exam = sitting.and_then(|s| self.curriculum.exam(&s.exam));
-        let short = exam.map_or("", |e| e.short.as_str());
+        let short = exam.map_or("", |e| e.label(self.language));
         let running = sitting.filter(|s| matches!(s.phase, Phase::Running | Phase::Asking));
         let called = running.and_then(|s| kubatlas_exam::called_out(&s.clock, self.now));
         // In place of the name, so that nothing below it moves or is covered.

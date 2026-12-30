@@ -116,7 +116,7 @@ impl App {
         let version = small(self.freshness(exam), c.faint);
         let count = strong(format!("{solved} / {all}"), theme::LARGE);
         let title = row![
-            loud(&exam.short, theme::HUGE).line_height(1.0),
+            loud(exam.label(self.language), theme::HUGE).line_height(1.0),
             space::horizontal(),
             count
         ]
@@ -145,7 +145,7 @@ impl App {
         let (all, solved) = self.standing(&exam.id);
         let (next, buttons) = self.onward(exam, false);
         let title = column![
-            loud(&exam.short, theme::TITLE).line_height(1.1),
+            loud(exam.label(self.language), theme::TITLE).line_height(1.1),
             small(format!("{solved} / {all}"), self.colors().soft)
         ];
         row![

@@ -51,7 +51,8 @@ impl App {
     /// The lessons of the course that is chosen.
     pub fn lessons_here(&self) -> impl Iterator<Item = (usize, &Lesson)> {
         let all = self.lessons.iter().enumerate();
-        all.filter(|(_, l)| l.exam == self.exam)
+        let lent = self.current_exam().and_then(|e| e.lessons.as_ref());
+        all.filter(move |(_, l)| l.exam == *lent.unwrap_or(&self.exam))
     }
 
     /// The lessons that show what a task asks for.

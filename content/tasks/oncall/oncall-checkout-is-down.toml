@@ -1,0 +1,251 @@
+id = "oncall-checkout-is-down"
+title = "The checkout is down"
+topics = [
+  "oncall/traffic/requests-do-not-arrive",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Service `till` should answer at `/cgi-bin/pay` and pass the request on to the Service `orders`. Payments fail."
+question = '''
+02:14. The phone rings: nobody can pay. The day shift "only tidied up a little" before going home.
+
+In the namespace `{{ns}}` a payment goes this way: Service `till`, pods `till`, Service `orders`, pods `orders`. More than one thing on it is broken.
+
+1. The Service `till` must lead to both of its pods.
+2. All pods of the Deployment `orders` must be ready.
+3. A request to `http://till/cgi-bin/pay` must be answered with `payment accepted`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: till-config}
+data: {ORDERS: "order:80"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: till-page}
+data:
+  pay: |
+    #!/bin/sh
+    echo "Content-Type: text/plain"
+    echo
+    wget -qO- -T 3 "http://$ORDERS/accept" 2>/dev/null || echo "checkout failed: no answer from $ORDERS"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: orders-page}
+data: {accept: "payment accepted\n"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: till}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: till}}
+  template:
+    metadata: {labels: {app: till}}
+    spec:
+      containers:
+      - name: till
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        envFrom: [{configMapRef: {name: till-config}}]
+        ports: [{containerPort: 8080}]
+        volumeMounts: [{name: page, mountPath: /www/cgi-bin}]
+      volumes: [{name: page, configMap: {name: till-page, defaultMode: 0755}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: orders}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: orders}}
+  template:
+    metadata: {labels: {app: orders}}
+    spec:
+      containers:
+      - name: orders
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        ports: [{containerPort: 8080}]
+        readinessProbe: {tcpSocket: {port: 8081}, periodSeconds: 3}
+        volumeMounts: [{name: page, mountPath: /www}]
+      volumes: [{name: page, configMap: {name: orders-page}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: till}
+spec:
+  selector: {app: till-v1}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: orders}
+spec:
+  selector: {app: orders}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+kubectl -n {{ns}} rollout status deployment till --timeout=120s
+'''
+solution = '''
+# The Service of the till looks for a label that no pod has.
+kubectl -n {{ns}} patch service till -p '{"spec":{"selector":{"app":"till"}}}'
+
+# The pods of orders are asked at port 8081, but listen on 8080, so they never become ready.
+kubectl -n {{ns}} patch deployment orders --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/tcpSocket/port", "value": 8080}
+]'
+
+# The till asks for "order", while the Service is called "orders".
+kubectl -n {{ns}} patch configmap till-config -p '{"data":{"ORDERS":"orders:80"}}'
+
+# A running program does not notice a new value of a variable: it needs new pods.
+kubectl -n {{ns}} rollout restart deployment till
+kubectl -n {{ns}} rollout status deployment till --timeout=120s
+kubectl -n {{ns}} rollout status deployment orders --timeout=120s
+'''
+explanation = '''
+**What the customer saw:** no payment went through.
+
+**What was broken:**
+
+- The Service `till` looked for the label `app: till-v1`. No pod has it, so a request ended at the door.
+- The readiness probe of `orders` knocked at port `8081`. The program listens on `8080`. A pod that is not ready gets no requests from its Service, although it runs.
+- The ConfigMap named the neighbour `order`. There is no such Service, so the name was not found.
+
+**Why it took long:** each fault hid the next one. As long as the first door is shut, nobody sees that the second is shut too. So go along the way of the request and test each piece by itself.
+
+**So that it does not happen again:** after a change ask the program itself, from the outside, whether a payment goes through. Green pods say nothing about that. And remember: variables from a ConfigMap are read only when a container starts.
+'''
+hints = [
+  "Go along the way of the request, piece by piece. `kubectl -n {{ns}} get endpointslices` shows at once which Service leads nowhere.",
+  "Pods of `orders` run, but are they ready? `kubectl -n {{ns}} describe pod -l app=orders` says at the end why not.",
+  "What does the till call its neighbour? Look into the ConfigMap `till-config`, compare it with the names of the Services, and give the till new pods afterwards.",
+]
+
+[params]
+ns = { choice = ["checkout", "cashier", "payments"] }
+
+[[check]]
+name = "The Service till leads to both pods"
+points = 3
+why = "The selector of a Service must match the labels of the pods."
+kind = "script"
+run = '''kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name=till -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.targetRef.name}{"\n"}{end}' | sort -u | grep -c .'''
+equals = "2"
+
+[[check]]
+name = "The pods of orders are ready"
+points = 3
+why = "The readiness probe must ask the port the program listens on. Until it succeeds, the Service leaves the pod out."
+kind = "ready"
+resource = "deployment/orders"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "A payment goes through"
+points = 4
+why = "The till must know the right name of its neighbour. After a change of the ConfigMap the pods have to be started anew."
+kind = "http"
+service = "till"
+namespace = "{{ns}}"
+port = "80"
+path = "/cgi-bin/pay"
+contains = "payment accepted"
+
+[[doc]]
+label = "Debug Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[[doc]]
+label = "Liveness, readiness and startup probes"
+url = "https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/"
+
+[translation.ru]
+title = "Касса не работает"
+notes = [
+  "Service кассы ищет метку, которой нет ни у одного пода.",
+  "Поды orders проверяют на порту 8081, а слушают они 8080, поэтому никогда не становятся готовыми.",
+  "Касса обращается к «order», а Service называется «orders».",
+  "Работающая программа не заметит новое значение переменной: нужны новые поды.",
+]
+context = "В пространстве имён `{{ns}}` Service `till` должен отвечать по пути `/cgi-bin/pay` и передавать запрос в Service `orders`. Оплата не проходит."
+question = '''
+02:14. Звонит телефон: никто не может заплатить. Дневная смена перед уходом «просто немного прибралась».
+
+В пространстве имён `{{ns}}` платёж идёт так: Service `till`, поды `till`, Service `orders`, поды `orders`. Сломано на этом пути не одно место.
+
+1. Service `till` должен вести к обоим своим подам.
+2. Все поды Deployment `orders` должны быть готовы.
+3. На запрос `http://till/cgi-bin/pay` должен приходить ответ `payment accepted`.
+'''
+explanation = '''
+**Что видел покупатель:** не проходил ни один платёж.
+
+**Что было сломано:**
+
+- Service `till` искал метку `app: till-v1`. Такой нет ни у одного пода, и запрос останавливался прямо у входа.
+- Проверка готовности `orders` стучалась в порт `8081`. Программа слушает `8080`. Под, который не готов, запросов от Service не получает, хотя и работает.
+- В ConfigMap сосед был назван `order`. Такого Service нет, и имя не находилось.
+
+**Почему искать пришлось долго:** каждая поломка прятала следующую. Пока закрыта первая дверь, никто не видит, что закрыта и вторая. Поэтому идите по пути запроса и проверяйте каждый участок отдельно.
+
+**Чтобы это не повторилось:** после любого изменения проверьте снаружи, проходит ли платёж. Зелёные поды об этом ничего не говорят. И помните: переменные из ConfigMap читаются только при запуске контейнера.
+'''
+hints = [
+  "Идите по пути запроса, участок за участком. `kubectl -n {{ns}} get endpointslices` сразу покажет, какой Service никуда не ведёт.",
+  "Поды `orders` запущены, но готовы ли они? Причину назовёт конец вывода `kubectl -n {{ns}} describe pod -l app=orders`.",
+  "Как касса называет своего соседа? Загляните в ConfigMap `till-config`, сравните с именами Service, а потом дайте кассе новые поды.",
+]
+checks = [
+  ["Service till ведёт к обоим подам", "Селектор Service должен совпадать с метками подов."],
+  ["Поды orders готовы", "Проверка готовности должна обращаться к тому порту, который слушает программа. Пока она не проходит, Service обходит под стороной."],
+  ["Платёж проходит", "Касса должна знать правильное имя соседа. После изменения ConfigMap поды нужно запустить заново."],
+]
+
+[translation.uk]
+title = "Каса не працює"
+notes = [
+  "Service каси шукає мітку, якої немає в жодного пода.",
+  "Поди orders перевіряють на порту 8081, а слухають вони 8080, тож ніколи не стають готовими.",
+  "Каса звертається до «order», а Service називається «orders».",
+  "Запущена програма не помітить нового значення змінної: потрібні нові поди.",
+]
+context = "У просторі імен `{{ns}}` Service `till` має відповідати за шляхом `/cgi-bin/pay` і передавати запит до Service `orders`. Оплата не проходить."
+question = '''
+02:14. Дзвонить телефон: ніхто не може заплатити. Денна зміна перед виходом «просто трохи прибрала».
+
+У просторі імен `{{ns}}` платіж іде так: Service `till`, поди `till`, Service `orders`, поди `orders`. Зламано на цьому шляху не одне місце.
+
+1. Service `till` має вести до обох своїх подів.
+2. Усі поди Deployment `orders` мають бути готові.
+3. На запит `http://till/cgi-bin/pay` має приходити відповідь `payment accepted`.
+'''
+explanation = '''
+**Що бачив покупець:** не проходив жоден платіж.
+
+**Що було зламано:**
+
+- Service `till` шукав мітку `app: till-v1`. Її немає в жодного пода, і запит зупинявся просто на вході.
+- Перевірка готовності `orders` стукала в порт `8081`. Програма слухає `8080`. Под, який не готовий, запитів від Service не отримує, хоча й працює.
+- У ConfigMap сусіда названо `order`. Такого Service немає, тож ім’я не знаходилося.
+
+**Чому шукати довелося довго:** кожна поломка ховала наступну. Поки зачинені перші двері, ніхто не бачить, що зачинені й другі. Тому йдіть шляхом запиту й перевіряйте кожну ділянку окремо.
+
+**Щоб це не повторилося:** після будь-якої зміни перевірте ззовні, чи проходить платіж. Зелені поди про це нічого не кажуть. І пам’ятайте: змінні з ConfigMap читаються лише під час запуску контейнера.
+'''
+hints = [
+  "Ідіть шляхом запиту, ділянка за ділянкою. `kubectl -n {{ns}} get endpointslices` одразу покаже, який Service нікуди не веде.",
+  "Поди `orders` запущені, але чи готові вони? Причину назве кінець виводу `kubectl -n {{ns}} describe pod -l app=orders`.",
+  "Як каса називає свого сусіда? Зазирніть у ConfigMap `till-config`, порівняйте з іменами Service, а потім дайте касі нові поди.",
+]
+checks = [
+  ["Service till веде до обох подів", "Селектор Service має збігатися з мітками подів."],
+  ["Поди orders готові", "Перевірка готовності має звертатися до того порту, який слухає програма. Поки вона не проходить, Service оминає под."],
+  ["Платіж проходить", "Каса має знати правильне ім’я сусіда. Після зміни ConfigMap поди треба запустити заново."],
+]

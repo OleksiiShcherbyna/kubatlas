@@ -93,7 +93,8 @@ impl App {
                     ExamKind::Tasks => w.by_hand,
                     ExamKind::Questions => w.by_questions,
                 };
-                let words = column![strong(&exam.short, LARGE), small(how, c.soft)].spacing(TIGHT);
+                let words = column![strong(exam.label(self.language), LARGE), small(how, c.soft)]
+                    .spacing(TIGHT);
                 line = line.push(
                     smooth::press(c, look, words)
                         .padding([GAP, ROOM])

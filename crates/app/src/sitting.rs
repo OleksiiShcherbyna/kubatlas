@@ -47,7 +47,7 @@ impl App {
 
     fn exam_head<'a>(&'a self, exam: &'a Exam, count: usize, minutes: u32) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let name = format!("{} {}", self.exam_word(), exam.short);
+        let name = format!("{} {}", self.exam_word(), exam.label(self.language));
         // A name that says no more than the title is left out.
         let full = (exam.name != exam.short).then(|| text(&exam.name).size(BODY).color(c.soft));
         let title = column![loud(name, theme::HUGE)].push(full).spacing(TIGHT);
@@ -72,7 +72,7 @@ impl App {
         let hands_on = exam.kind == ExamKind::Tasks;
         let coming = matches!(self.lab_state, LabState::Busy(_)) || self.installing;
         let (note, ready) = match self.lab_state {
-            _ if exam.own => (w.own_exam_text, true),
+            _ if exam.own && !hands_on => (w.own_exam_text, true),
             _ if !hands_on => (w.exam_text, true),
             _ if coming => (w.waiting, false),
             LabState::Running => (w.exam_text, true),
@@ -83,7 +83,11 @@ impl App {
         };
         let begin = (ready && !self.busy).then_some(Message::Begin);
         let button = press_with(c, Look::Primary, Icon::Start, w.exam_start, begin);
-        let harder = self.progress.settings.harder;
+        // Where all tasks are equally hard there is nothing to choose.
+        let mut levels = self.library.of(&exam.id).map(|t| t.level);
+        let first = levels.next();
+        let alike = levels.all(|l| Some(l) == first);
+        let harder = self.progress.settings.harder && !alike;
         let measure = segments(
             c,
             Some(usize::from(harder)),
@@ -97,7 +101,11 @@ impl App {
         } else {
             note
         };
-        let mut words = column![title, facts, measure, button, small(note, c.soft)].spacing(ROOM);
+        let mut words = column![title, facts]
+            .push((!alike).then_some(measure))
+            .push(button)
+            .push(small(note, c.soft))
+            .spacing(ROOM);
         if count < exam.length {
             words = words.push(small(w.exam_short, c.soft));
         }

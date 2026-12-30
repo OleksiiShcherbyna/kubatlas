@@ -19,7 +19,7 @@ use crate::words;
 impl App {
     pub fn videos_page(&self) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
-        let short = self.current_exam().map_or("", |e| e.short.as_str());
+        let short = self.current_exam().map_or("", |e| e.label(self.language));
         let head = column![
             loud(format!("{}: {short}", w.videos), TITLE),
             text(w.videos_why).size(BODY).color(c.soft),

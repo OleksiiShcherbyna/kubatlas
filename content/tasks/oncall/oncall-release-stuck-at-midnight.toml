@@ -1,0 +1,228 @@
+id = "oncall-release-stuck-at-midnight"
+title = "The release that hangs since midnight"
+topics = [
+  "oncall/programs/releases-go-wrong",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the rollout of version 2 of the Deployment `catalog` does not finish. Version 1 still answers."
+question = '''
+00:07. Version 2 of the catalogue was to be out by midnight. The rollout hangs, and the newsletter with the new prices goes out in the morning. Rolling back is not an option.
+
+The Deployment `catalog` in the namespace `{{ns}}` has more than one fault. Version 1 goes on answering, so no customer has noticed yet.
+
+1. Bring the release to its end: `2` ready replicas, all of them of version 2.
+2. The Service `catalog` must answer at `/cgi-bin/list` with `version 2` and the currency from the ConfigMap `catalog-config`.
+3. Do not change the ConfigMap `catalog-config`: other programs read it too.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+release() { kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: catalog}
+spec:
+  replicas: 2
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app: catalog}}
+  template:
+    metadata: {labels: {app: catalog}}
+    spec:
+      containers:
+      - name: catalog
+        image: busybox:$2
+        command: [httpd, -f, -p, "8080", -h, /www]
+        env:
+        - {name: VERSION, value: "$1"}
+        - {name: CURRENCY, valueFrom: {configMapKeyRef: {name: catalog-config, key: $3}}}
+        resources: {requests: {cpu: "$4", memory: 16Mi}}
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        volumeMounts: [{name: page, mountPath: /www/cgi-bin}]
+      volumes: [{name: page, configMap: {name: catalog-page, defaultMode: 0755}}]
+YAML
+}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: catalog-config}
+data: {currency: {{currency}}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: catalog-page}
+data:
+  list: |
+    #!/bin/sh
+    echo "Content-Type: text/plain"
+    echo
+    echo "version $VERSION, prices in $CURRENCY"
+---
+apiVersion: v1
+kind: Service
+metadata: {name: catalog}
+spec:
+  selector: {app: catalog}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+release 1 1.37 currency 20m
+kubectl -n {{ns}} rollout status deployment catalog --timeout=120s
+release 2 1.73 currency_code 64
+'''
+solution = '''
+# The new pod waits in Pending: no node has 64 cores. 20m were meant, as before.
+kubectl -n {{ns}} set resources deployment catalog --requests=cpu=20m,memory=16Mi
+
+# There is no image busybox:1.73, two digits have changed places.
+kubectl -n {{ns}} set image deployment catalog catalog=busybox:1.37
+
+# The key in the ConfigMap is called "currency", not "currency_code".
+kubectl -n {{ns}} patch deployment catalog --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/env/1/valueFrom/configMapKeyRef/key", "value": "currency"}
+]'
+
+# Now the release goes through to the end.
+kubectl -n {{ns}} rollout status deployment catalog --timeout=120s
+'''
+explanation = '''
+**What the customer saw:** nothing. `maxUnavailable: 0` keeps the old pods until a new one is ready. That is how a rollout should be set up.
+
+**What was broken:** three things in the new version, and a pod gets to know them one after the other.
+
+- `requests.cpu: 64` asks for 64 whole cores. No node has them, the pod stays in `Pending`. It was to be `20m`, that is 0.02 of a core.
+- There is no image `busybox:1.73`: `ErrImagePull`, then `ImagePullBackOff`.
+- The key `currency_code` is not in the ConfigMap: `CreateContainerConfigError`.
+
+**Why it took long:** first a place is looked for, then the image is fetched, then the container is put together. Only the fault at the front can be seen. After each repair look again at the events of the **new** pod.
+
+**So that it does not happen again:** let the release script end with `kubectl rollout status --timeout=2m`. It fails when the rollout hangs, and somebody hears of it at once rather than at midnight.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods` shows an old pair that runs and one new pod that does not. Ask the new one: `kubectl -n {{ns}} describe pod NAME`, the events are at the end.",
+  "After each repair a new pod with a new name appears, perhaps with the next fault. Look at its events again.",
+  "Three places in the template: `resources.requests.cpu`, `image`, and the `key` under `configMapKeyRef`.",
+]
+
+[params]
+ns = { choice = ["catalog", "library", "bookshop"] }
+currency = { choice = ["EUR", "PLN", "CZK"] }
+
+[[check]]
+name = "The rollout is finished"
+points = 4
+why = "All replicas have to be of the new version and ready. The events of the newest pod tell what holds it up."
+kind = "ready"
+resource = "deployment/catalog"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "Version 2 answers with the right currency"
+points = 4
+why = "The request must be answered by the new version, and the variable must come from a key the ConfigMap has."
+kind = "http"
+service = "catalog"
+namespace = "{{ns}}"
+port = "80"
+path = "/cgi-bin/list"
+contains = "version 2, prices in {{currency}}"
+
+[[check]]
+name = "The ConfigMap was left alone"
+points = 1
+why = "Other programs read this ConfigMap. The fault is in the Deployment."
+kind = "script"
+run = '''kubectl -n {{ns}} get configmap catalog-config -o jsonpath='{.data}''''
+equals = '{"currency":"{{currency}}"}'
+
+[[doc]]
+label = "Deployments"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+
+[[doc]]
+label = "Debug Pods"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/"
+
+[translation.ru]
+title = "Релиз завис с полуночи"
+notes = [
+  "Новый под ждёт в Pending: узла с 64 ядрами нет. Имелось в виду 20m, как раньше.",
+  "Образа busybox:1.73 не существует, две цифры поменялись местами.",
+  "Ключ в ConfigMap называется «currency», а не «currency_code».",
+  "Теперь выкладка доходит до конца.",
+]
+context = "В пространстве имён `{{ns}}` не завершается выкладка версии 2 Deployment `catalog`. Версия 1 пока отвечает."
+question = '''
+00:07. Версия 2 каталога должна была выйти к полуночи. Выкладка висит, а утром уходит рассылка с новыми ценами. Откатиться нельзя.
+
+В Deployment `catalog` в пространстве имён `{{ns}}` не одна ошибка. Версия 1 продолжает отвечать, поэтому покупатели пока ничего не заметили.
+
+1. Доведите релиз до конца: `2` готовые реплики, и все версии 2.
+2. Service `catalog` должен отвечать по пути `/cgi-bin/list` строкой с `version 2` и валютой из ConfigMap `catalog-config`.
+3. ConfigMap `catalog-config` не меняйте: его читают и другие программы.
+'''
+explanation = '''
+**Что видел покупатель:** ничего. `maxUnavailable: 0` держит старые поды, пока новый не будет готов. Так и стоит настраивать выкладку.
+
+**Что было сломано:** три места в новой версии, и под узнаёт о них по очереди.
+
+- `requests.cpu: 64` просит 64 целых ядра. Такого узла нет, под остаётся в `Pending`. Имелось в виду `20m`, то есть 0,02 ядра.
+- Образа `busybox:1.73` не существует: сначала `ErrImagePull`, потом `ImagePullBackOff`.
+- Ключа `currency_code` в ConfigMap нет: `CreateContainerConfigError`.
+
+**Почему искать пришлось долго:** сначала поду ищут место, потом скачивают образ, потом собирают контейнер. Видна только самая первая ошибка. После каждой правки снова смотрите события **нового** пода.
+
+**Чтобы это не повторилось:** пусть скрипт выкладки заканчивается командой `kubectl rollout status --timeout=2m`. Она завершится ошибкой, если выкладка зависла, и об этом узнают сразу, а не в полночь.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods` покажет старую пару, которая работает, и новый под, который не работает. Спросите новый: `kubectl -n {{ns}} describe pod NAME`, события в самом конце.",
+  "После каждой правки появляется новый под с новым именем, возможно, уже со следующей ошибкой. Снова посмотрите его события.",
+  "Три места в шаблоне: `resources.requests.cpu`, `image` и `key` внутри `configMapKeyRef`.",
+]
+checks = [
+  ["Выкладка завершена", "Все реплики должны быть новой версии и готовы. Что мешает, расскажут события самого нового пода."],
+  ["Версия 2 отвечает с правильной валютой", "Отвечать должна новая версия, а переменная должна браться из ключа, который есть в ConfigMap."],
+  ["ConfigMap не тронут", "Этот ConfigMap читают и другие программы. Ошибка в Deployment."],
+]
+
+[translation.uk]
+title = "Реліз завис із півночі"
+notes = [
+  "Новий под чекає в Pending: вузла із 64 ядрами немає. Малося на увазі 20m, як раніше.",
+  "Образу busybox:1.73 не існує, дві цифри помінялися місцями.",
+  "Ключ у ConfigMap називається «currency», а не «currency_code».",
+  "Тепер викладка доходить до кінця.",
+]
+context = "У просторі імен `{{ns}}` не завершується викладка версії 2 Deployment `catalog`. Версія 1 поки що відповідає."
+question = '''
+00:07. Версія 2 каталогу мала вийти до півночі. Викладка висить, а вранці йде розсилка з новими цінами. Відкотитися не можна.
+
+У Deployment `catalog` у просторі імен `{{ns}}` не одна помилка. Версія 1 і далі відповідає, тож покупці поки нічого не помітили.
+
+1. Доведіть реліз до кінця: `2` готові репліки, і всі версії 2.
+2. Service `catalog` має відповідати за шляхом `/cgi-bin/list` рядком із `version 2` і валютою з ConfigMap `catalog-config`.
+3. ConfigMap `catalog-config` не змінюйте: його читають і інші програми.
+'''
+explanation = '''
+**Що бачив покупець:** нічого. `maxUnavailable: 0` тримає старі поди, поки новий не буде готовий. Так і варто налаштовувати викладку.
+
+**Що було зламано:** три місця в новій версії, і под дізнається про них по черзі.
+
+- `requests.cpu: 64` просить 64 цілих ядра. Такого вузла немає, под лишається в `Pending`. Малося на увазі `20m`, тобто 0,02 ядра.
+- Образу `busybox:1.73` не існує: спершу `ErrImagePull`, потім `ImagePullBackOff`.
+- Ключа `currency_code` у ConfigMap немає: `CreateContainerConfigError`.
+
+**Чому шукати довелося довго:** спершу поду шукають місце, потім завантажують образ, потім збирають контейнер. Видно лише найпершу помилку. Після кожного виправлення знову дивіться події **нового** пода.
+
+**Щоб це не повторилося:** нехай скрипт викладки закінчується командою `kubectl rollout status --timeout=2m`. Вона завершиться помилкою, якщо викладка зависла, і про це дізнаються одразу, а не опівночі.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods` покаже стару пару, яка працює, і новий под, який не працює. Запитайте новий: `kubectl -n {{ns}} describe pod NAME`, події в самому кінці.",
+  "Після кожного виправлення з’являється новий под із новим ім’ям, можливо, уже з наступною помилкою. Знову подивіться його події.",
+  "Три місця в шаблоні: `resources.requests.cpu`, `image` і `key` усередині `configMapKeyRef`.",
+]
+checks = [
+  ["Викладку завершено", "Усі репліки мають бути нової версії та готові. Що заважає, розкажуть події найновішого пода."],
+  ["Версія 2 відповідає з правильною валютою", "Відповідати має нова версія, а змінна має братися з ключа, який є в ConfigMap."],
+  ["ConfigMap не змінено", "Цей ConfigMap читають і інші програми. Помилка в Deployment."],
+]

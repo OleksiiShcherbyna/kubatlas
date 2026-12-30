@@ -394,7 +394,11 @@ mod tests {
                 }
             }
             println!("{}: {hard:?}, {} different", exam.id, seen.len());
-            assert!(hard[1] > hard[0], "{}", exam.id);
+            let mut levels = library.of(&exam.id).map(|t| t.level);
+            let first = levels.next();
+            // Where all tasks are equally hard there is nothing to choose.
+            let alike = levels.all(|l| Some(l) == first);
+            assert!(alike || hard[1] > hard[0], "{}", exam.id);
             assert!(seen.len() > exam.length, "{}", exam.id);
         }
     }

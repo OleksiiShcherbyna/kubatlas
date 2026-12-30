@@ -1,0 +1,241 @@
+id = "oncall-database-that-will-not-start"
+title = "The database that will not start"
+topics = [
+  "oncall/programs/settings-and-data",
+  "oncall/programs/pods-do-not-start",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the StatefulSet `db` does not start. It belongs to the headless Service `db` and the Secret `db-login`. It holds no data yet."
+question = '''
+06:30. The practice opens at seven, and the patient files are not to be reached. During the night the database was moved to this cluster, and it has not started once here. So there is no data in it yet that could be lost.
+
+In the namespace `{{ns}}` there are the StatefulSet `db`, the headless Service `db` and the Secret `db-login`.
+
+1. The claim `data-db-0` must be bound. Use the class `local-path`.
+2. The StatefulSet `db` must have `1` ready replica.
+3. The pod must answer under its own name: `http://db-0.db.{{ns}}.svc.cluster.local:8080`.
+4. Do not change the Secret `db-login`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Secret
+metadata: {name: db-login}
+stringData: {password: willow-42}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db}
+spec:
+  clusterIP: None
+  selector: {app: db}
+  ports: [{port: 8080}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db}
+spec:
+  serviceName: database
+  replicas: 1
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: db
+        image: busybox:1.37
+        command: [sh, -c, 'test -n "$PASSWORD" && echo "patients: 1204" > /data/index.html && exec httpd -f -p 8080 -h /data']
+        env:
+        - {name: PASSWORD, valueFrom: {secretKeyRef: {name: db-password, key: password}}}
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+  - metadata: {name: data}
+    spec:
+      accessModes: [ReadWriteOnce]
+      storageClassName: fast-ssd
+      resources: {requests: {storage: 50Mi}}
+YAML
+'''
+solution = '''
+# Most fields of a StatefulSet cannot be changed. Keep it as a file and make it anew.
+kubectl -n {{ns}} get statefulset db -o yaml > /tmp/db.yaml
+
+# There is no class fast-ssd, the lab has local-path; the headless Service is called db; the Secret is db-login.
+sed -i -e 's/storageClassName: fast-ssd/storageClassName: local-path/' \
+  -e 's/serviceName: database/serviceName: db/' \
+  -e 's/name: db-password/name: db-login/' /tmp/db.yaml
+
+# The old claim still asks for the class that does not exist, and it holds no data: away with it.
+kubectl -n {{ns}} delete statefulset db
+kubectl -n {{ns}} delete pvc data-db-0
+
+# Now everything comes up anew.
+sed -i -e '/resourceVersion:/d' -e '/^  uid:/d' /tmp/db.yaml
+kubectl -n {{ns}} apply -f /tmp/db.yaml
+kubectl -n {{ns}} rollout status statefulset db --timeout=150s
+'''
+explanation = '''
+**What one saw:** the pod `db-0` in `Pending`, and nothing more.
+
+**What was broken:**
+
+- The claim asked for the class `fast-ssd`. It existed in the old cluster, not in this one. Without a volume the pod does not start.
+- The pod wanted the Secret `db-password`, which is called `db-login` here.
+- `serviceName: database` names a Service that does not exist. The pod runs all the same, but it does not get its own name `db-0.db…`.
+
+**Why it took long:** `serviceName` and `volumeClaimTemplates` of a StatefulSet cannot be changed afterwards. It has to be deleted and made anew. Its claims **stay** when it is deleted, on purpose, so that no data is lost. Here the old claim had to go as well, or the new pod would have taken it again.
+
+**Careful:** deleting a claim usually deletes the data too. Here we knew that it was empty. If there is data, make a copy first.
+
+**So that it does not happen again:** before a move, compare what the manifests expect with what the new cluster has: `kubectl get storageclass,secret,service`.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pvc` and `kubectl get storageclass`: does the class the claim asks for exist?",
+  "`serviceName` and `volumeClaimTemplates` cannot be changed in place. Save the StatefulSet as a file, delete it together with its empty claim, correct the file and apply it.",
+  "Three names in the file are wrong: `storageClassName`, `serviceName`, and the Secret under `secretKeyRef`.",
+]
+
+[params]
+ns = { choice = ["clinic", "surgery", "pharmacy"] }
+
+[[check]]
+name = "The claim has got its volume"
+points = 3
+why = "It must ask for a class the cluster has. An old claim keeps its old class and has to be made anew."
+kind = "field"
+resource = "pvc/data-db-0"
+namespace = "{{ns}}"
+path = "{.status.phase}"
+equals = "Bound"
+
+[[check]]
+name = "The database is ready"
+points = 3
+why = "After the volume the pod needs its Secret. The events of `db-0` name the one that is missing."
+kind = "ready"
+resource = "statefulset/db"
+namespace = "{{ns}}"
+replicas = "1"
+
+[[check]]
+name = "The pod answers under its own name"
+points = 3
+why = "A pod of a StatefulSet only gets a name of its own if `serviceName` names the headless Service."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do timeout 6 kubectl -n {{ns}} exec db-0 -- wget -qO- -T 3 http://db-0.db.{{ns}}.svc.cluster.local:8080 2>/dev/null && exit; sleep 2; done'''
+contains = ["patients: 1204"]
+
+[[check]]
+name = "The Secret was left alone"
+points = 1
+why = "The password is right. The StatefulSet must ask for the Secret that is there."
+kind = "field"
+resource = "secret/db-login"
+namespace = "{{ns}}"
+path = "{.data.password}"
+equals = "d2lsbG93LTQy"
+
+[[doc]]
+label = "StatefulSets"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/"
+
+[[doc]]
+label = "Storage Classes"
+url = "https://kubernetes.io/docs/concepts/storage/storage-classes/"
+
+[translation.ru]
+title = "База, которая не запускается"
+notes = [
+  "Большинство полей StatefulSet менять нельзя. Сохраните его в файл и создайте заново.",
+  "Класса fast-ssd нет, в стенде есть local-path; headless Service называется db; Secret называется db-login.",
+  "Старая заявка всё ещё просит несуществующий класс, и данных в ней нет: её убираем.",
+  "Теперь всё запускается заново.",
+]
+context = "В пространстве имён `{{ns}}` не запускается StatefulSet `db`. К нему относятся headless Service `db` и Secret `db-login`. Данных в нём ещё нет."
+question = '''
+06:30. Клиника открывается в семь, а карты пациентов недоступны. Ночью базу перенесли в этот кластер, и здесь она не запустилась ни разу. Значит, данных, которые можно потерять, в ней ещё нет.
+
+В пространстве имён `{{ns}}` есть StatefulSet `db`, headless Service `db` и Secret `db-login`.
+
+1. Заявка `data-db-0` должна получить том. Используйте класс `local-path`.
+2. У StatefulSet `db` должна быть `1` готовая реплика.
+3. Под должен отвечать по собственному имени: `http://db-0.db.{{ns}}.svc.cluster.local:8080`.
+4. Secret `db-login` не меняйте.
+'''
+explanation = '''
+**Что было видно:** под `db-0` в состоянии `Pending`, и больше ничего.
+
+**Что было сломано:**
+
+- Заявка просила класс `fast-ssd`. Он был в старом кластере, а в этом его нет. Без тома под не запустится.
+- Под искал Secret `db-password`, а здесь он называется `db-login`.
+- `serviceName: database` указывает на Service, которого нет. Под при этом работает, но собственного имени `db-0.db…` не получает.
+
+**Почему искать пришлось долго:** `serviceName` и `volumeClaimTemplates` у StatefulSet потом изменить нельзя. Его нужно удалить и создать заново. Заявки при этом **остаются**, и это сделано нарочно, чтобы не потерять данные. Здесь пришлось убрать и старую заявку, иначе новый под взял бы её снова.
+
+**Осторожно:** вместе с заявкой обычно удаляются и данные. Здесь мы знали, что она пустая. Если данные есть, сначала сделайте копию.
+
+**Чтобы это не повторилось:** перед переездом сравните, чего ждут манифесты и что есть в новом кластере: `kubectl get storageclass,secret,service`.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pvc` и `kubectl get storageclass`: существует ли класс, который просит заявка?",
+  "`serviceName` и `volumeClaimTemplates` на месте не изменить. Сохраните StatefulSet в файл, удалите его вместе с пустой заявкой, исправьте файл и примените.",
+  "В файле неверны три имени: `storageClassName`, `serviceName` и имя Secret внутри `secretKeyRef`.",
+]
+checks = [
+  ["Заявка получила том", "Она должна просить класс, который есть в кластере. Старая заявка сохраняет старый класс, её нужно создать заново."],
+  ["База готова", "После тома поду нужен Secret. Какого не хватает, скажут события `db-0`."],
+  ["Под отвечает по собственному имени", "Под из StatefulSet получает своё имя, только если `serviceName` указывает на headless Service."],
+  ["Secret не тронут", "Пароль верный. StatefulSet должен обращаться к тому Secret, который есть."],
+]
+
+[translation.uk]
+title = "База, яка не запускається"
+notes = [
+  "Більшість полів StatefulSet змінювати не можна. Збережіть його у файл і створіть заново.",
+  "Класу fast-ssd немає, у стенді є local-path; headless Service називається db; Secret називається db-login.",
+  "Стара заявка все ще просить неіснуючий клас, і даних у ній немає: її прибираємо.",
+  "Тепер усе запускається заново.",
+]
+context = "У просторі імен `{{ns}}` не запускається StatefulSet `db`. До нього належать headless Service `db` і Secret `db-login`. Даних у ньому ще немає."
+question = '''
+06:30. Клініка відчиняється о сьомій, а картки пацієнтів недоступні. Уночі базу перенесли до цього кластера, і тут вона не запустилася жодного разу. Отже, даних, які можна втратити, у ній ще немає.
+
+У просторі імен `{{ns}}` є StatefulSet `db`, headless Service `db` і Secret `db-login`.
+
+1. Заявка `data-db-0` має отримати том. Використайте клас `local-path`.
+2. StatefulSet `db` повинен мати `1` готову репліку.
+3. Под має відповідати за власним ім’ям: `http://db-0.db.{{ns}}.svc.cluster.local:8080`.
+4. Secret `db-login` не змінюйте.
+'''
+explanation = '''
+**Що було видно:** под `db-0` у стані `Pending`, і більше нічого.
+
+**Що було зламано:**
+
+- Заявка просила клас `fast-ssd`. Він був у старому кластері, а в цьому його немає. Без тому под не запуститься.
+- Под шукав Secret `db-password`, а тут він називається `db-login`.
+- `serviceName: database` указує на Service, якого немає. Под при цьому працює, але власного імені `db-0.db…` не отримує.
+
+**Чому шукати довелося довго:** `serviceName` і `volumeClaimTemplates` у StatefulSet потім змінити не можна. Його треба видалити й створити заново. Заявки при цьому **лишаються**, і це зроблено навмисно, щоб не втратити дані. Тут довелося прибрати й стару заявку, інакше новий под узяв би її знову.
+
+**Обережно:** разом із заявкою зазвичай видаляються й дані. Тут ми знали, що вона порожня. Якщо дані є, спершу зробіть копію.
+
+**Щоб це не повторилося:** перед переїздом порівняйте, чого чекають маніфести і що є в новому кластері: `kubectl get storageclass,secret,service`.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pvc` і `kubectl get storageclass`: чи існує клас, який просить заявка?",
+  "`serviceName` і `volumeClaimTemplates` на місці не змінити. Збережіть StatefulSet у файл, видаліть його разом із порожньою заявкою, виправте файл і застосуйте.",
+  "У файлі неправильні три імені: `storageClassName`, `serviceName` та ім’я Secret усередині `secretKeyRef`.",
+]
+checks = [
+  ["Заявка отримала том", "Вона має просити клас, який є в кластері. Стара заявка зберігає старий клас, її треба створити заново."],
+  ["База готова", "Після тому поду потрібен Secret. Якого бракує, скажуть події `db-0`."],
+  ["Под відповідає за власним ім’ям", "Под зі StatefulSet отримує своє ім’я, лише якщо `serviceName` указує на headless Service."],
+  ["Secret не змінено", "Пароль правильний. StatefulSet має звертатися до того Secret, який є."],
+]

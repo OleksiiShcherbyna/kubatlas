@@ -1,0 +1,246 @@
+id = "oncall-no-room-for-the-shop"
+title = "No room for the shop"
+topics = [
+  "oncall/platform/room-on-the-cluster",
+  "oncall/programs/pods-do-not-start",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Deployment `shop` has no running pods. The namespace has a ResourceQuota `budget`; the Deployment `load-test` belongs to a finished test."
+question = '''
+07:55. The shop opens in five minutes. The Deployment `shop` in the namespace `{{ns}}` is there, but it has not a single pod.
+
+The namespace has a budget, the ResourceQuota `budget`. Yesterday a load test ran there too, the Deployment `load-test`. It is over, its pods are not needed any more.
+
+1. The Deployment `shop` must have `2` ready replicas.
+2. The Service `shop` must answer with `the shop is open`.
+3. Do not change the ResourceQuota `budget`.
+4. Do not give the nodes any labels: they belong to another team.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: budget}
+spec: {hard: {pods: "4", requests.cpu: 500m}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: load-test}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: load-test}}
+  template:
+    metadata: {labels: {app: load-test}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: load
+        image: busybox:1.37
+        command: [sleep, "86400"]
+        resources: {requests: {cpu: 20m}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: page}
+data: {index.html: "the shop is open\n"}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: shop}
+spec:
+  selector: {app: shop}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+kubectl -n {{ns}} rollout status deployment load-test --timeout=120s
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shop}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: shop}}
+  template:
+    metadata: {labels: {app: shop}}
+    spec:
+      nodeSelector: {disk: ssd}
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        volumeMounts: [{name: page, mountPath: /www}]
+      volumes: [{name: page, configMap: {name: page}}]
+YAML
+'''
+solution = '''
+# The quota counts cpu, so every pod has to say how much it needs.
+kubectl -n {{ns}} set resources deployment shop --requests=cpu=50m
+
+# Three pods of a finished test take up the places.
+kubectl -n {{ns}} scale deployment load-test --replicas=0
+
+# No node has the label disk=ssd.
+kubectl -n {{ns}} patch deployment shop --type=json -p '[
+  {"op": "remove", "path": "/spec/template/spec/nodeSelector"}
+]'
+
+# A ReplicaSet that was refused tries again only after a pause; new pods come at once.
+kubectl -n {{ns}} rollout restart deployment shop
+kubectl -n {{ns}} rollout status deployment shop --timeout=120s
+'''
+explanation = '''
+**What the customer saw:** a shut door. The Deployment was there, and not one pod.
+
+**What was broken:**
+
+- The quota counts `requests.cpu`. In such a namespace every container has to say how much it wants. Without that the pod is refused and is not even created.
+- The quota allows 4 pods, and 3 places were taken by the forgotten `load-test`. Only one was left for a shop that needs two.
+- `nodeSelector: disk: ssd` asks for a node with this label. There is none, so the pods would stay in `Pending`.
+
+**Why it took long:** when a pod is not created at all, there is nothing to run `describe pod` on. The reason stands one step higher, in the events of the **ReplicaSet**.
+
+**So that it does not happen again:** a LimitRange gives a value to those who forget the requests. And a test should take away after itself what it has brought.
+'''
+hints = [
+  "There are no pods to ask. Ask whoever is to create them: `kubectl -n {{ns}} describe replicaset -l app=shop`.",
+  "`kubectl -n {{ns}} describe resourcequota budget` shows how much is used up. Who has taken the places?",
+  "Once the pods are there and stay in `Pending`, compare their `nodeSelector` with `kubectl get nodes --show-labels`.",
+]
+
+[params]
+ns = { choice = ["flowers", "bakery", "toys"] }
+
+[[check]]
+name = "The shop has two ready pods"
+points = 4
+why = "Three things are in the way: requests that are missing, places that are taken, and a node that does not exist."
+kind = "ready"
+resource = "deployment/shop"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "The shop answers"
+points = 3
+why = "The Service leads to the pods as soon as they are ready."
+kind = "http"
+service = "shop"
+namespace = "{{ns}}"
+port = "80"
+contains = "the shop is open"
+
+[[check]]
+name = "The budget was left alone"
+points = 2
+why = "A higher quota would work, but others count on it. There is enough room when what nobody needs goes."
+kind = "field"
+resource = "resourcequota/budget"
+namespace = "{{ns}}"
+path = "{.spec.hard.pods}/{.spec.hard.requests\\.cpu}"
+equals = "4/500m"
+
+[[check]]
+name = "The nodes were left alone"
+points = 1
+why = "A label on the node would help too, but the nodes belong to another team."
+kind = "script"
+run = "kubectl get nodes -l disk=ssd -o name | wc -l | tr -d ' '"
+equals = "0"
+
+[[doc]]
+label = "Resource Quotas"
+url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
+
+[[doc]]
+label = "Assigning Pods to Nodes"
+url = "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/"
+
+[translation.ru]
+title = "Магазину не хватило места"
+notes = [
+  "Квота считает процессор, поэтому каждый под должен сказать, сколько ему нужно.",
+  "Места заняли три пода завершённого теста.",
+  "Узла с меткой disk=ssd нет.",
+  "ReplicaSet после отказа повторяет попытку только через паузу; новые поды появятся сразу.",
+]
+context = "В пространстве имён `{{ns}}` у Deployment `shop` нет работающих подов. Там действует ResourceQuota `budget`; Deployment `load-test` остался от завершённого теста."
+question = '''
+07:55. Магазин открывается через пять минут. Deployment `shop` в пространстве имён `{{ns}}` есть, но у него нет ни одного пода.
+
+У пространства имён есть бюджет, ResourceQuota `budget`. Вчера там же шёл нагрузочный тест, Deployment `load-test`. Он закончен, его поды больше не нужны.
+
+1. У Deployment `shop` должно быть `2` готовые реплики.
+2. Service `shop` должен отвечать `the shop is open`.
+3. ResourceQuota `budget` не меняйте.
+4. Не ставьте метки на узлы: они принадлежат другой команде.
+'''
+explanation = '''
+**Что видел покупатель:** закрытую дверь. Deployment есть, а подов ни одного.
+
+**Что было сломано:**
+
+- Квота считает `requests.cpu`. В таком пространстве имён каждый контейнер обязан указать, сколько ему нужно. Иначе под отклоняют, и он даже не создаётся.
+- Квота разрешает 4 пода, а 3 места занимал забытый `load-test`. Магазину, которому нужно два, оставалось одно.
+- `nodeSelector: disk: ssd` требует узел с такой меткой. Его нет, и поды остались бы в `Pending`.
+
+**Почему искать пришлось долго:** если под вообще не создан, для `describe pod` ничего нет. Причина записана ступенью выше, в событиях **ReplicaSet**.
+
+**Чтобы это не повторилось:** LimitRange подставит значение тем, кто забыл указать запросы. А тест должен убирать за собой всё, что принёс.
+'''
+hints = [
+  "Подов нет, спрашивать некого. Спросите того, кто должен их создать: `kubectl -n {{ns}} describe replicaset -l app=shop`.",
+  "`kubectl -n {{ns}} describe resourcequota budget` покажет, сколько уже занято. Кто занял места?",
+  "Когда поды появятся и останутся в `Pending`, сравните их `nodeSelector` с выводом `kubectl get nodes --show-labels`.",
+]
+checks = [
+  ["У магазина два готовых пода", "Мешают три вещи: не указаны запросы, заняты места и нужен узел, которого нет."],
+  ["Магазин отвечает", "Service поведёт к подам, как только они будут готовы."],
+  ["Бюджет не тронут", "Квота побольше тоже помогла бы, но на неё рассчитывают другие. Места хватит, если убрать ненужное."],
+  ["Узлы не тронуты", "Метка на узле тоже помогла бы, но узлы принадлежат другой команде."],
+]
+
+[translation.uk]
+title = "Крамниці забракло місця"
+notes = [
+  "Квота рахує процесор, тому кожен под має сказати, скільки йому потрібно.",
+  "Місця зайняли три поди завершеного тесту.",
+  "Вузла з міткою disk=ssd немає.",
+  "ReplicaSet після відмови повторює спробу лише після паузи; нові поди з’являться одразу.",
+]
+context = "У просторі імен `{{ns}}` у Deployment `shop` немає запущених подів. Там діє ResourceQuota `budget`; Deployment `load-test` лишився від завершеного тесту."
+question = '''
+07:55. Крамниця відчиняється за п’ять хвилин. Deployment `shop` у просторі імен `{{ns}}` є, але в нього немає жодного пода.
+
+Простір імен має бюджет, ResourceQuota `budget`. Учора там само йшов навантажувальний тест, Deployment `load-test`. Його завершено, його поди більше не потрібні.
+
+1. Deployment `shop` повинен мати `2` готові репліки.
+2. Service `shop` має відповідати `the shop is open`.
+3. ResourceQuota `budget` не змінюйте.
+4. Не ставте мітки на вузли: вони належать іншій команді.
+'''
+explanation = '''
+**Що бачив покупець:** зачинені двері. Deployment є, а подів жодного.
+
+**Що було зламано:**
+
+- Квота рахує `requests.cpu`. У такому просторі імен кожен контейнер мусить указати, скільки йому потрібно. Інакше под відхиляють, і він навіть не створюється.
+- Квота дозволяє 4 поди, а 3 місця займав забутий `load-test`. Крамниці, якій потрібно два, лишалося одне.
+- `nodeSelector: disk: ssd` вимагає вузол із такою міткою. Його немає, і поди лишилися б у `Pending`.
+
+**Чому шукати довелося довго:** якщо под узагалі не створено, для `describe pod` нічого немає. Причину записано щаблем вище, у подіях **ReplicaSet**.
+
+**Щоб це не повторилося:** LimitRange підставить значення тим, хто забув указати запити. А тест має прибирати за собою все, що приніс.
+'''
+hints = [
+  "Подів немає, питати нікого. Запитайте того, хто має їх створити: `kubectl -n {{ns}} describe replicaset -l app=shop`.",
+  "`kubectl -n {{ns}} describe resourcequota budget` покаже, скільки вже зайнято. Хто зайняв місця?",
+  "Коли поди з’являться й лишаться в `Pending`, порівняйте їхній `nodeSelector` з виводом `kubectl get nodes --show-labels`.",
+]
+checks = [
+  ["Крамниця має два готові поди", "Заважають три речі: не вказано запити, зайняті місця й потрібен вузол, якого немає."],
+  ["Крамниця відповідає", "Service поведе до подів, щойно вони будуть готові."],
+  ["Бюджет не змінено", "Більша квота теж допомогла б, але на неї розраховують інші. Місця вистачить, якщо прибрати непотрібне."],
+  ["Вузли не змінено", "Мітка на вузлі теж допомогла б, але вузли належать іншій команді."],
+]

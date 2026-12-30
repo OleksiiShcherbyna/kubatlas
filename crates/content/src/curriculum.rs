@@ -93,6 +93,9 @@ pub struct Exam {
     pub subject: String,
     /// `CKA`.
     pub short: String,
+    /// What it is called in other languages, by language code, where that is not a name.
+    #[serde(default)]
+    pub called: BTreeMap<String, String>,
     /// The full name.
     pub name: String,
     /// Tasks or questions.
@@ -106,6 +109,9 @@ pub struct Exam {
     /// A course of our own: nobody holds an exam in it, and the weights are ours.
     #[serde(default)]
     pub own: bool,
+    /// The exam whose lessons are read here too.
+    #[serde(default)]
+    pub lessons: Option<String>,
     /// The year and the month when the material was last checked: `2026-12`.
     pub checked: String,
     /// The version the exam runs, where it has one.
@@ -154,6 +160,14 @@ impl Domain {
         self.translation
             .get(language.code())
             .map_or(self.name.as_str(), String::as_str)
+    }
+}
+
+impl Exam {
+    /// What it is called on a button and over a page.
+    #[must_use]
+    pub fn label(&self, language: Language) -> &str {
+        self.called.get(language.code()).unwrap_or(&self.short)
     }
 }
 

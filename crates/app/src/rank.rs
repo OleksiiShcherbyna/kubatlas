@@ -174,10 +174,59 @@ static BURROW: Ladder = Ladder {
     ],
 };
 
+/// Those who are called at night when something is down.
+static WATCH: Ladder = Ladder {
+    steps: [0, 5, 10, 20, 30, 40, 50, 60],
+    square: 2.6,
+    rungs: [
+        // A telephone.
+        Rung(
+            ["On call", "Черговий", "Дежурный"],
+            "M 7 2.5 L 17 2.5 L 17 21.5 L 7 21.5 Z M 7 6 L 17 6 M 7 17.5 L 17 17.5 M 11 19.5 L 13 19.5",
+        ),
+        // A torch and its light.
+        Rung(
+            ["First on the spot", "Перший на місці", "Первый на месте"],
+            "M 3 9.5 L 11 9.5 L 11 14.5 L 3 14.5 Z M 11 9.5 L 14 7.5 L 14 16.5 L 11 14.5 M 17 12 L 21.5 12 M 16.8 8 L 20.5 5.5 M 16.8 16 L 20.5 18.5",
+        ),
+        // Traces that lead somewhere.
+        Rung(
+            ["Tracker", "Слідопит", "Следопыт"],
+            "O 5 18.5 1.8 O 10 13 1.8 O 14.5 9.5 1.8 O 19 4.8 1.8 M 6.3 17 L 8.7 14.4 M 11.5 12 L 13 10.7 M 15.8 8.2 L 17.7 6.2",
+        ),
+        // A spanner.
+        Rung(
+            ["Repairer", "Ремонтник", "Ремонтник"],
+            "M 15.5 3 Q 10.5 4.5 12 10 L 3.5 18.5 L 5.8 20.8 L 14.3 12.3 Q 19.5 13.5 21 8.5 L 17.8 10 L 14.3 6.3 Z",
+        ),
+        // A cross in a circle.
+        Rung(
+            ["Rescuer", "Рятувальник", "Спасатель"],
+            "O 12 12 9 M 10 6.5 L 14 6.5 L 14 10 L 17.5 10 L 17.5 14 L 14 14 L 14 17.5 L 10 17.5 L 10 14 L 6.5 14 L 6.5 10 L 10 10 Z",
+        ),
+        // A line that goes wild and calms down.
+        Rung(
+            ["Head of the shift", "Начальник зміни", "Начальник смены"],
+            "M 2 12 L 6 12 L 8.5 4.5 L 12.5 19.5 L 15.5 9 L 17 12 L 22 12",
+        ),
+        // A book with what was learned.
+        Rung(
+            ["Investigator", "Слідчий", "Следователь"],
+            "M 12 6 Q 8 3.5 3 4.5 L 3 18.5 Q 8 17.5 12 20 Q 16 17.5 21 18.5 L 21 4.5 Q 16 3.5 12 6 Z M 12 6 L 12 20",
+        ),
+        // A lighthouse.
+        Rung(
+            ["Keeper of the peace", "Хранитель спокою", "Хранитель покоя"],
+            "M 9.5 9 L 14.5 9 L 16.5 21 L 7.5 21 Z M 9.5 5 L 14.5 5 L 14.5 9 L 9.5 9 Z M 9.5 5 L 12 2.5 L 14.5 5 M 17.5 7 L 22 7 M 2 7 L 6.5 7 M 8.8 14 L 15.2 14",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
         "docker" => &PORT,
+        "oncall" => &WATCH,
         "go" => &BURROW,
         _ => &CLUSTER,
     }

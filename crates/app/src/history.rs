@@ -42,7 +42,7 @@ impl App {
             for exam in part {
                 let (all, done) = self.standing(&exam.id);
                 let name = row![
-                    strong(&exam.short, BODY).width(Fill),
+                    strong(exam.label(self.language), BODY).width(Fill),
                     small(format!("{done} / {all}"), c.soft),
                 ]
                 .align_y(Center);
@@ -79,7 +79,7 @@ impl App {
         let Some(exam) = self.current_exam() else {
             return column![].into();
         };
-        let mut list = column![strong(&exam.short, BODY)].spacing(GAP);
+        let mut list = column![strong(exam.label(self.language), BODY)].spacing(GAP);
         for (i, domain) in exam.domains.iter().enumerate() {
             let tasks = self.tasks_of(exam, domain);
             let done = tasks.iter().filter(|t| self.progress.solved(&t.id)).count();
@@ -166,7 +166,7 @@ impl App {
         }
         let names = kinds.iter().map(|e| {
             let go = Message::ExamFor(e.id.clone());
-            (e.short.as_str(), go)
+            (e.label(self.language), go)
         });
         let here = kinds.iter().position(|e| e.id == *shown);
         let head = (kinds.len() > 1).then(|| tabs(c, here, names));

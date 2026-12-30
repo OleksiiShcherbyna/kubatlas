@@ -1,0 +1,241 @@
+id = "oncall-falls-over-every-minute"
+title = "It falls over every minute"
+topics = [
+  "oncall/programs/pods-do-not-start",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the pod of the Deployment `seats` starts again and again. The program needs about 24 MB in memory and half a minute to start."
+question = '''
+19:20. The concert begins at eight, and nobody can choose a seat. The pod of `seats` starts, falls over and starts again. The counter of restarts grows.
+
+The program itself is right. When it starts it loads about 24 MB into the volume `/cache` and then sorts for about 25 seconds. Look at how the Deployment `seats` in the namespace `{{ns}}` treats it.
+
+1. The Deployment `seats` must have `1` ready replica that does not restart.
+2. The Service `seats` must answer with `42 seats left`.
+3. A liveness probe and a memory limit must still be there, but with values that fit.
+4. Do not change the ConfigMap `start`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: start}
+data:
+  start.sh: |
+    #!/bin/sh
+    echo "loading 24 MB of seats"
+    dd if=/dev/zero of=/cache/seats bs=1M count=24 2>/dev/null || exit 1
+    echo "sorting, this takes 25 seconds"
+    sleep 25
+    mkdir -p /tmp/www && echo "42 seats left" > /tmp/www/index.html
+    echo "open"
+    exec httpd -f -p 8080 -h /tmp/www
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: seats}
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 900
+  selector: {matchLabels: {app: seats}}
+  template:
+    metadata: {labels: {app: seats}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: seats
+        image: busybox:1.37
+        command: [sh, /start/start.sh]
+        resources: {requests: {cpu: 10m, memory: 8Mi}, limits: {memory: 16Mi}}
+        livenessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 3, failureThreshold: 3}
+        readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 3}
+        volumeMounts:
+        - {name: start, mountPath: /start}
+        - {name: cache, mountPath: /cache}
+      volumes:
+      - {name: start, configMap: {name: start}}
+      - {name: cache, emptyDir: {medium: Memory}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: seats}
+spec:
+  selector: {app: seats}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+'''
+solution = '''
+# OOMKilled: the program loads 24 MB into a volume in memory, and that counts towards its limit of 16 MB.
+kubectl -n {{ns}} set resources deployment seats --requests=memory=64Mi --limits=memory=64Mi
+
+# It needs half a minute to start, but after 9 seconds it is taken for dead. A startup probe gives it time.
+kubectl -n {{ns}} patch deployment seats --type=json -p '[
+  {"op": "add", "path": "/spec/template/spec/containers/0/startupProbe",
+   "value": {"httpGet": {"path": "/", "port": 8080}, "periodSeconds": 3, "failureThreshold": 40}}
+]'
+
+# There is no page /healthz, so the pod would never be ready.
+kubectl -n {{ns}} patch deployment seats --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path", "value": "/"}
+]'
+kubectl -n {{ns}} rollout status deployment seats --timeout=150s
+'''
+explanation = '''
+**What the customer saw:** sometimes nothing, sometimes nothing for longer: `CrashLoopBackOff` makes the pause between two tries longer and longer.
+
+**What was broken:**
+
+- The limit of `16Mi` was too small. The volume `/cache` lies in memory (`medium: Memory`), and what is in it counts towards the memory of the container. 24 MB do not fit in: `OOMKilled`, exit code `137`.
+- The liveness probe asked every 3 seconds and gave up after 3 failures. The program needs 25 seconds to start and was killed after 9.
+- The readiness probe asked for the page `/healthz`, which does not exist.
+
+**Three probes, three questions:** startup asks "has it started yet?", and until then the other two keep quiet. Liveness asks "is it still alive?", and restarts it if not. Readiness asks "may it get requests?", and restarts nothing.
+
+**Why it took long:** the first cause killed the pod before the second could show. The last death is told by `kubectl describe pod` under `Last State`, and what the program said by `kubectl logs --previous`.
+
+**So that it does not happen again:** do not cure a slow start by making the liveness probe more patient. Then it would also notice a real hang much later. That is what the startup probe is for.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pod -l app=seats`, the lines `Last State`, `Reason` and `Exit Code`. Who killed the container?",
+  "After the memory it is killed again, this time by a probe. How long does it take to start, and how long is it given?",
+  "The startup probe: `periodSeconds` times `failureThreshold` is the time it is given. And then see which page the readiness probe asks for.",
+]
+
+[params]
+ns = { choice = ["tickets", "seats", "boxoffice"] }
+
+[[check]]
+name = "The seats are ready"
+points = 3
+why = "Three things in turn: enough memory, enough time to start, and a readiness probe that asks for a page that exists."
+kind = "ready"
+resource = "deployment/seats"
+namespace = "{{ns}}"
+replicas = "1"
+
+[[check]]
+name = "The pod does not restart"
+points = 3
+why = "If the counter still grows, `Last State` in `kubectl describe pod` tells the reason."
+kind = "script"
+run = '''kubectl -n {{ns}} get pods -l app=seats --field-selector=status.phase=Running -o jsonpath='{range .items[?(@.status.containerStatuses[0].ready==true)]}{.status.containerStatuses[0].restartCount}{"\n"}{end}' | sort -n | tail -1'''
+equals = "0"
+
+[[check]]
+name = "The seats can be seen"
+points = 3
+why = "The Service sends requests only to pods that are ready."
+kind = "http"
+service = "seats"
+namespace = "{{ns}}"
+port = "80"
+contains = "42 seats left"
+
+[[check]]
+name = "Probe and limit are still there"
+points = 1
+why = "Without a liveness probe a program that hangs is never noticed, and without a limit it can take all the memory of the node."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment seats -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.httpGet.port}/{.spec.template.spec.containers[0].resources.limits.memory}' | grep -Eq "^8080/[0-9]+" && echo both'''
+equals = "both"
+
+[[doc]]
+label = "Configure probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[[doc]]
+label = "Assign memory resources"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/"
+
+[translation.ru]
+title = "Падает каждую минуту"
+notes = [
+  "OOMKilled: программа загружает 24 МБ в том, который лежит в памяти, и он входит в её предел 16 МБ.",
+  "На запуск нужно полминуты, а уже через 9 секунд её считают мёртвой. Проверка запуска даст ей время.",
+  "Страницы /healthz нет, поэтому под никогда не стал бы готовым.",
+]
+context = "В пространстве имён `{{ns}}` под Deployment `seats` запускается снова и снова. Программе нужно около 24 МБ в памяти и полминуты на запуск."
+question = '''
+19:20. Концерт в восемь, а места выбрать нельзя. Под `seats` запускается, падает и запускается снова. Счётчик перезапусков растёт.
+
+С самой программой всё в порядке. При запуске она загружает около 24 МБ в том `/cache`, а потом примерно 25 секунд сортирует. Посмотрите, как с ней обращается Deployment `seats` в пространстве имён `{{ns}}`.
+
+1. У Deployment `seats` должна быть `1` готовая реплика, которая не перезапускается.
+2. Service `seats` должен отвечать `42 seats left`.
+3. Проверка liveness и предел памяти должны остаться, но с подходящими значениями.
+4. ConfigMap `start` не меняйте.
+'''
+explanation = '''
+**Что видел покупатель:** то ничего, то ничего ещё дольше: при `CrashLoopBackOff` паузы между попытками растут.
+
+**Что было сломано:**
+
+- Предел `16Mi` был слишком мал. Том `/cache` лежит в памяти (`medium: Memory`), и всё, что в нём, считается памятью контейнера. 24 МБ туда не помещаются: `OOMKilled`, код выхода `137`.
+- Проверка liveness спрашивала каждые 3 секунды и сдавалась после 3 неудач. Программе нужно 25 секунд, а её останавливали через 9.
+- Проверка readiness запрашивала страницу `/healthz`, которой нет.
+
+**Три проверки, три вопроса:** startup спрашивает «уже запустилась?», и до этого две другие молчат. Liveness спрашивает «ещё жива?» и, если нет, перезапускает. Readiness спрашивает «можно присылать запросы?» и ничего не перезапускает.
+
+**Почему искать пришлось долго:** первая причина останавливала под раньше, чем успевала проявиться вторая. О последнем падении расскажет `kubectl describe pod` в строке `Last State`, а что успела сказать программа, покажет `kubectl logs --previous`.
+
+**Чтобы это не повторилось:** не лечите медленный запуск терпеливой проверкой liveness. Тогда и настоящее зависание заметят намного позже. Для запуска есть проверка startup.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pod -l app=seats`, строки `Last State`, `Reason` и `Exit Code`. Кто остановил контейнер?",
+  "После памяти его останавливают снова, теперь уже проверка. Сколько длится запуск и сколько на него дают?",
+  "Проверка startup: `periodSeconds`, умноженное на `failureThreshold`, и есть отпущенное время. А потом посмотрите, какую страницу запрашивает readiness.",
+]
+checks = [
+  ["seats готов", "Нужны три вещи по очереди: достаточно памяти, достаточно времени на запуск и проверка readiness, которая обращается к существующей странице."],
+  ["Под не перезапускается", "Если счётчик всё ещё растёт, причину назовёт `Last State` в `kubectl describe pod`."],
+  ["Места видны", "Service отправляет запросы только готовым подам."],
+  ["Проверка и предел на месте", "Без liveness никто не заметит зависшую программу, а без предела она может занять всю память узла."],
+]
+
+[translation.uk]
+title = "Падає щохвилини"
+notes = [
+  "OOMKilled: програма завантажує 24 МБ у том, який лежить у пам’яті, і він входить до її межі 16 МБ.",
+  "На запуск потрібно пів хвилини, а вже за 9 секунд її вважають мертвою. Перевірка запуску дасть їй час.",
+  "Сторінки /healthz немає, тож под ніколи не став би готовим.",
+]
+context = "У просторі імен `{{ns}}` под Deployment `seats` запускається знову й знову. Програмі потрібно близько 24 МБ у пам’яті та пів хвилини на запуск."
+question = '''
+19:20. Концерт о восьмій, а місця вибрати не можна. Под `seats` запускається, падає і запускається знову. Лічильник перезапусків росте.
+
+Із самою програмою все гаразд. Під час запуску вона завантажує близько 24 МБ у том `/cache`, а потім приблизно 25 секунд сортує. Подивіться, як із нею поводиться Deployment `seats` у просторі імен `{{ns}}`.
+
+1. Deployment `seats` повинен мати `1` готову репліку, яка не перезапускається.
+2. Service `seats` має відповідати `42 seats left`.
+3. Перевірка liveness і межа пам’яті мають лишитися, але з відповідними значеннями.
+4. ConfigMap `start` не змінюйте.
+'''
+explanation = '''
+**Що бачив покупець:** то нічого, то нічого ще довше: за `CrashLoopBackOff` паузи між спробами ростуть.
+
+**Що було зламано:**
+
+- Межа `16Mi` була замала. Том `/cache` лежить у пам’яті (`medium: Memory`), і все, що в ньому, вважається пам’яттю контейнера. 24 МБ туди не вміщаються: `OOMKilled`, код виходу `137`.
+- Перевірка liveness питала кожні 3 секунди й здавалася після 3 невдач. Програмі потрібно 25 секунд, а її зупиняли за 9.
+- Перевірка readiness запитувала сторінку `/healthz`, якої немає.
+
+**Три перевірки, три запитання:** startup питає «вже запустилася?», і доти дві інші мовчать. Liveness питає «ще жива?» і, якщо ні, перезапускає. Readiness питає «можна надсилати запити?» і нічого не перезапускає.
+
+**Чому шукати довелося довго:** перша причина зупиняла под раніше, ніж устигала проявитися друга. Про останнє падіння розкаже `kubectl describe pod` у рядку `Last State`, а що встигла сказати програма, покаже `kubectl logs --previous`.
+
+**Щоб це не повторилося:** не лікуйте повільний запуск терплячою перевіркою liveness. Тоді й справжнє зависання помітять набагато пізніше. Для запуску є перевірка startup.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pod -l app=seats`, рядки `Last State`, `Reason` і `Exit Code`. Хто зупинив контейнер?",
+  "Після пам’яті його зупиняють знову, тепер уже перевірка. Скільки триває запуск і скільки на нього дають?",
+  "Перевірка startup: `periodSeconds`, помножене на `failureThreshold`, і є відведений час. А потім подивіться, яку сторінку запитує readiness.",
+]
+checks = [
+  ["seats готовий", "Потрібні три речі по черзі: досить пам’яті, досить часу на запуск і перевірка readiness, яка звертається до наявної сторінки."],
+  ["Под не перезапускається", "Якщо лічильник і далі росте, причину назве `Last State` у `kubectl describe pod`."],
+  ["Місця видно", "Service надсилає запити лише готовим подам."],
+  ["Перевірка й межа на місці", "Без liveness ніхто не помітить завислу програму, а без межі вона може зайняти всю пам’ять вузла."],
+]

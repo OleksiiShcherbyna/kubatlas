@@ -1,0 +1,236 @@
+id = "oncall-report-nobody-received"
+title = "The report nobody received"
+topics = [
+  "oncall/platform/jobs-and-schedules",
+  "oncall/platform/rights-and-accounts",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the CronJob `night-report` has not run for weeks. It uses the Secret `mail` and the ServiceAccount `reporter`."
+question = '''
+09:00. The head of the department asks where the nightly report is. It turns out that nobody has received one for weeks, and nothing was red anywhere.
+
+In the namespace `{{ns}}` the CronJob `night-report` is to send it. It uses the Secret `mail` and the ServiceAccount `reporter`.
+
+1. The CronJob must run every night at 03:00.
+2. A Job made from the CronJob must finish and write `report sent` into its log.
+3. The ServiceAccount `reporter` must be allowed to `list` the pods of the namespace `{{ns}}`, and must not get any right to delete them.
+4. Do not change the Secret `mail`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount reporter
+kubectl -n {{ns}} create secret generic mail --from-literal=token=pigeon-7
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: reader}
+rules: [{apiGroups: [""], resources: [pods], verbs: [get, list]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: reporter-reads}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: reader}
+subjects: [{kind: ServiceAccount, name: reporter, namespace: default}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: night-report}
+spec:
+  schedule: "0 3 31 2 *"
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: reporter
+          restartPolicy: Never
+          containers:
+          - name: report
+            image: busybox:1.37
+            command: [sh, -c, 'test "$MAIL_TOKEN" = pigeon-7 && echo "report sent"']
+            env:
+            - {name: MAIL_TOKEN, valueFrom: {secretKeyRef: {name: mail, key: password}}}
+YAML
+'''
+solution = '''
+# The CronJob was suspended, and the 31st of February never comes.
+kubectl -n {{ns}} patch cronjob night-report -p '{"spec":{"suspend":false,"schedule":"0 3 * * *"}}'
+
+# The Secret has the key "token", not "password".
+kubectl -n {{ns}} patch cronjob night-report --type=json -p '[
+  {"op": "replace", "path": "/spec/jobTemplate/spec/template/spec/containers/0/env/0/valueFrom/secretKeyRef/key", "value": "token"}
+]'
+
+# The rights went to a "reporter" in the namespace default, whom nobody knows.
+kubectl -n {{ns}} patch rolebinding reporter-reads --type=json -p '[
+  {"op": "replace", "path": "/subjects/0/namespace", "value": "{{ns}}"}
+]'
+
+# Do not wait for the night: start a Job from the CronJob by hand.
+kubectl -n {{ns}} create job trial --from=cronjob/night-report
+kubectl -n {{ns}} wait --for=condition=complete job/trial --timeout=60s
+kubectl -n {{ns}} logs job/trial
+'''
+explanation = '''
+**What one saw:** nothing at all. What does not run writes no errors either, and that is the treacherous thing about jobs at night.
+
+**What was broken:**
+
+- `suspend: true` stopped the CronJob. Somebody paused it and forgot about it.
+- The schedule `0 3 31 2 *` means: at 03:00 on 31 February. The fields are minute, hour, day, month, day of the week. Every night is `0 3 * * *`.
+- The pod wanted the key `password` from the Secret, which has only `token`. The container would never have started.
+- The RoleBinding gave the rights to a `reporter` in the namespace `default`. A ServiceAccount is known by its name **and** its namespace.
+
+**Why it took long:** the faults lie in different objects, and the first two keep the rest from ever showing.
+
+**So that it does not happen again:** do not wait for the night, but try it at once with `kubectl create job --from=cronjob/…`. And watch for silence: an alarm should go off when no report has come for a day.
+'''
+hints = [
+  "`kubectl -n {{ns}} get cronjob` shows three things at once: the schedule, whether it is suspended, and when it last ran.",
+  "Do not wait until 03:00: `kubectl -n {{ns}} create job trial --from=cronjob/night-report`, then look at the events of its pod.",
+  "`kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:reporter` says no. Look at the `subjects` of the RoleBinding.",
+]
+
+[params]
+ns = { choice = ["reports", "statistics", "bureau"] }
+
+[[check]]
+name = "It runs every night at 03:00"
+points = 3
+why = "The CronJob must not be suspended, and the five fields must read: minute 0, hour 3, any day, any month, any day of the week."
+kind = "field"
+resource = "cronjob/night-report"
+namespace = "{{ns}}"
+path = "{.spec.schedule}/{.spec.suspend}"
+equals = "0 3 * * */false"
+
+[[check]]
+name = "A Job from it sends the report"
+points = 4
+why = "The pod needs a key that is really in the Secret `mail`. The events of the pod name the one that is missing."
+kind = "script"
+run = '''j=check-$RANDOM; kubectl -n {{ns}} create job $j --from=cronjob/night-report >/dev/null; for i in $(seq 25); do kubectl -n {{ns}} logs job/$j 2>/dev/null | grep "report sent" && break; sleep 1; done; kubectl -n {{ns}} delete job $j --wait=false >/dev/null'''
+equals = "report sent"
+
+[[check]]
+name = "The reporter may list pods"
+points = 2
+why = "The RoleBinding must name the ServiceAccount in its own namespace."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:reporter"
+verb = "list"
+resource = "pods"
+namespace = "{{ns}}"
+allowed = true
+
+[[check]]
+name = "It may not delete anything"
+points = 1
+why = "Reading is enough for a report. Do not give more than is asked for."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:reporter"
+verb = "delete"
+resource = "pods"
+namespace = "{{ns}}"
+allowed = false
+
+[[doc]]
+label = "CronJob"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[translation.ru]
+title = "Отчёт, который никто не получил"
+notes = [
+  "CronJob был приостановлен, а 31 февраля не наступает никогда.",
+  "В Secret есть ключ «token», а не «password».",
+  "Права достались «reporter» из пространства имён default, которого никто не знает.",
+  "Не ждите ночи: запустите Job из CronJob вручную.",
+]
+context = "В пространстве имён `{{ns}}` CronJob `night-report` не запускается уже несколько недель. Он использует Secret `mail` и ServiceAccount `reporter`."
+question = '''
+09:00. Начальник отдела спрашивает, где ночной отчёт. Оказывается, его никто не получал уже несколько недель, и нигде ничего не горело красным.
+
+В пространстве имён `{{ns}}` отчёт должен отправлять CronJob `night-report`. Он использует Secret `mail` и ServiceAccount `reporter`.
+
+1. CronJob должен запускаться каждую ночь в 03:00.
+2. Job, созданный из этого CronJob, должен завершиться и записать в журнал `report sent`.
+3. ServiceAccount `reporter` должен иметь право `list` на поды в пространстве имён `{{ns}}` и не должен получить право их удалять.
+4. Secret `mail` не меняйте.
+'''
+explanation = '''
+**Что было видно:** ничего. То, что не запускается, и ошибок не пишет. Этим ночные задания и коварны.
+
+**Что было сломано:**
+
+- `suspend: true` останавливал CronJob. Кто-то поставил его на паузу и забыл.
+- Расписание `0 3 31 2 *` означает 03:00 31 февраля. Поля идут так: минута, час, день, месяц, день недели. Каждая ночь записывается как `0 3 * * *`.
+- Под просил у Secret ключ `password`, а там есть только `token`. Контейнер так и не запустился бы.
+- RoleBinding выдал права `reporter` из пространства имён `default`. ServiceAccount определяется именем **и** пространством имён.
+
+**Почему искать пришлось долго:** ошибки лежат в разных объектах, и первые две не дают проявиться остальным.
+
+**Чтобы это не повторилось:** не ждите ночи, а сразу попробуйте `kubectl create job --from=cronjob/…`. И следите за тишиной: если отчёта не было сутки, должен срабатывать сигнал.
+'''
+hints = [
+  "`kubectl -n {{ns}} get cronjob` сразу покажет три вещи: расписание, стоит ли он на паузе и когда запускался в последний раз.",
+  "Не ждите 03:00: `kubectl -n {{ns}} create job trial --from=cronjob/night-report`, а потом посмотрите события его пода.",
+  "`kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:reporter` отвечает «нет». Посмотрите на `subjects` в RoleBinding.",
+]
+checks = [
+  ["Запускается каждую ночь в 03:00", "CronJob не должен стоять на паузе, а пять полей должны означать: минута 0, час 3, любой день, любой месяц, любой день недели."],
+  ["Job из него отправляет отчёт", "Поду нужен ключ, который действительно есть в Secret `mail`. Какого не хватает, скажут события пода."],
+  ["reporter может смотреть список подов", "RoleBinding должен указывать на ServiceAccount в его собственном пространстве имён."],
+  ["Удалять ему ничего нельзя", "Для отчёта достаточно чтения. Не выдавайте больше, чем просят."],
+]
+
+[translation.uk]
+title = "Звіт, якого ніхто не отримав"
+notes = [
+  "CronJob було призупинено, а 31 лютого не настає ніколи.",
+  "У Secret є ключ «token», а не «password».",
+  "Права дісталися «reporter» із простору імен default, якого ніхто не знає.",
+  "Не чекайте ночі: запустіть Job із CronJob вручну.",
+]
+context = "У просторі імен `{{ns}}` CronJob `night-report` не запускається вже кілька тижнів. Він використовує Secret `mail` і ServiceAccount `reporter`."
+question = '''
+09:00. Начальник відділу питає, де нічний звіт. Виявляється, його ніхто не отримував уже кілька тижнів, і ніде нічого не світилося червоним.
+
+У просторі імен `{{ns}}` звіт має надсилати CronJob `night-report`. Він використовує Secret `mail` і ServiceAccount `reporter`.
+
+1. CronJob має запускатися щоночі о 03:00.
+2. Job, створений із цього CronJob, має завершитися й записати в журнал `report sent`.
+3. ServiceAccount `reporter` повинен мати право `list` на поди в просторі імен `{{ns}}` і не повинен отримати право їх видаляти.
+4. Secret `mail` не змінюйте.
+'''
+explanation = '''
+**Що було видно:** нічого. Те, що не запускається, і помилок не пише. Цим нічні завдання й підступні.
+
+**Що було зламано:**
+
+- `suspend: true` зупиняв CronJob. Хтось поставив його на паузу й забув.
+- Розклад `0 3 31 2 *` означає 03:00 31 лютого. Поля йдуть так: хвилина, година, день, місяць, день тижня. Кожна ніч записується як `0 3 * * *`.
+- Под просив у Secret ключ `password`, а там є лише `token`. Контейнер так і не запустився б.
+- RoleBinding видав права `reporter` із простору імен `default`. ServiceAccount визначається іменем **і** простором імен.
+
+**Чому шукати довелося довго:** помилки лежать у різних об’єктах, і перші дві не дають проявитися решті.
+
+**Щоб це не повторилося:** не чекайте ночі, а одразу спробуйте `kubectl create job --from=cronjob/…`. І стежте за тишею: якщо звіту не було добу, має спрацьовувати сигнал.
+'''
+hints = [
+  "`kubectl -n {{ns}} get cronjob` одразу покаже три речі: розклад, чи стоїть він на паузі та коли запускався востаннє.",
+  "Не чекайте 03:00: `kubectl -n {{ns}} create job trial --from=cronjob/night-report`, а потім подивіться події його пода.",
+  "`kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:reporter` відповідає «ні». Подивіться на `subjects` у RoleBinding.",
+]
+checks = [
+  ["Запускається щоночі о 03:00", "CronJob не має стояти на паузі, а п’ять полів мають означати: хвилина 0, година 3, будь-який день, будь-який місяць, будь-який день тижня."],
+  ["Job із нього надсилає звіт", "Поду потрібен ключ, який справді є в Secret `mail`. Якого бракує, скажуть події пода."],
+  ["reporter може дивитися список подів", "RoleBinding має вказувати на ServiceAccount у його власному просторі імен."],
+  ["Видаляти йому нічого не можна", "Для звіту достатньо читання. Не видавайте більше, ніж просять."],
+]

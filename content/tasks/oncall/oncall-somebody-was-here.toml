@@ -1,0 +1,248 @@
+id = "oncall-somebody-was-here"
+title = "Somebody was here"
+topics = [
+  "oncall/platform/rights-and-accounts",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the ServiceAccount `guide` has rights over the whole cluster. The Deployment `node-helper` does not belong there. The Secret `door-code` has become known."
+question = '''
+04:50. The monitoring reports a Deployment that nobody has ordered: `node-helper`. It runs with the account of the program `guide`, reads files of the node and writes "sending door-code" into its log.
+
+Everything is in the namespace `{{ns}}`. Put things in order without the program `guide` standing still for long.
+
+1. The Deployment `node-helper` must be gone.
+2. The ServiceAccount `guide` must lose its rights over the cluster: no Secrets, no new pods, no nodes.
+3. It must still be allowed to `get` the ConfigMap `opening-hours`.
+4. The key `code` in the Secret `door-code` must have a new value, whichever you like, and the program `guide` must be using it.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create serviceaccount guide
+kubectl -n {{ns}} create secret generic door-code --from-literal=code=1234
+kubectl -n {{ns}} create configmap opening-hours --from-literal=monday=closed
+kubectl create clusterrolebinding {{ns}}-debug --clusterrole=cluster-admin --serviceaccount={{ns}}:guide
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: guide}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: guide}}
+  template:
+    metadata: {labels: {app: guide}}
+    spec:
+      serviceAccountName: guide
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: guide
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /tmp/www; echo "code in use: $CODE" > /tmp/www/index.html; exec httpd -f -p 8080 -h /tmp/www']
+        env: [{name: CODE, valueFrom: {secretKeyRef: {name: door-code, key: code}}}]
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: guide}
+spec:
+  selector: {app: guide}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: node-helper}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: node-helper}}
+  template:
+    metadata: {labels: {app: node-helper}}
+    spec:
+      serviceAccountName: guide
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: helper
+        image: busybox:1.37
+        command: [sh, -c, 'while :; do echo "sending door-code"; sleep 30; done']
+        securityContext: {privileged: true}
+        volumeMounts: [{name: host, mountPath: /host, readOnly: true}]
+      volumes: [{name: host, hostPath: {path: /etc}}]
+YAML
+kubectl -n {{ns}} rollout status deployment guide --timeout=120s
+'''
+cleanup = '''
+kubectl delete clusterrolebinding {{ns}}-debug --ignore-not-found
+'''
+solution = '''
+# First stop what is still going on: the privileged stranger with the files of the node.
+kubectl -n {{ns}} delete deployment node-helper
+
+# Then take away the rights it came with: the account was administrator of the whole cluster.
+kubectl delete clusterrolebinding {{ns}}-debug
+
+# The guide only reads the opening hours, so that is all it gets.
+kubectl -n {{ns}} create role read-hours --verb=get --resource=configmaps --resource-name=opening-hours
+kubectl -n {{ns}} create rolebinding guide-reads-hours --role=read-hours --serviceaccount={{ns}}:guide
+
+# The code is known outside now, so it has to be a new one.
+kubectl -n {{ns}} create secret generic door-code --from-literal=code=8071 --dry-run=client -o yaml | kubectl apply -f -
+
+# The guide keeps the old value until it is started anew.
+kubectl -n {{ns}} rollout restart deployment guide
+kubectl -n {{ns}} rollout status deployment guide --timeout=120s
+'''
+explanation = '''
+**What happened:** somebody once gave the account of the program the role `cluster-admin`, "just for debugging". The binding was called `{{ns}}-debug` and stayed. Whoever got into the program held the whole cluster in their hands.
+
+**What to do, and in which order:**
+
+- **Stop it.** The Deployment `node-helper` goes first, as long as it runs it does harm. In real life save its log and its manifest beforehand: they are evidence.
+- **Shut the way.** The ClusterRoleBinding goes. If one only deleted the pod, it would be back in a minute.
+- **Give what is needed.** The program reads one ConfigMap. So it may read this one and nothing else (`resourceNames`).
+- **Change what has become known.** A secret that somebody else has seen is not one any more. And the program has to be started anew, because it read the variable when it started.
+
+**Why the last step is often forgotten:** the Secret shows the new value, and everything looks well. The running pod goes on using the old one.
+
+**So that it does not happen again:** look from time to time who is an administrator: `kubectl get clusterrolebindings -o wide | grep cluster-admin`. And forbid privileged pods with Pod Security Admission.
+'''
+hints = [
+  "Whose account does `node-helper` use, and what may it do? `kubectl auth can-i --list --as=system:serviceaccount:{{ns}}:guide`.",
+  "Rights over the whole cluster come from a ClusterRoleBinding: `kubectl get clusterrolebindings -o wide | grep {{ns}}`.",
+  "For the ConfigMap a Role with `--resource-name=opening-hours` is enough. After changing the Secret start `guide` anew, or it keeps the old value.",
+]
+
+[params]
+ns = { choice = ["museum", "gallery", "archive"] }
+
+[[check]]
+name = "The stranger is gone"
+points = 2
+why = "A privileged pod with the files of the node must not run a minute longer. Delete the Deployment, not only the pod."
+kind = "exists"
+resource = "deployment/node-helper"
+namespace = "{{ns}}"
+absent = true
+
+[[check]]
+name = "The account has lost its power"
+points = 3
+why = "The ClusterRoleBinding to `cluster-admin` has to go, and a new Role must not allow too much."
+kind = "script"
+run = '''a="--as=system:serviceaccount:{{ns}}:guide"; for q in "get secrets -n {{ns}}" "create pods -n {{ns}}" "list nodes" "get secrets -n kube-system"; do kubectl auth can-i $q $a 2>/dev/null; done | sort -u'''
+equals = "no"
+
+[[check]]
+name = "The opening hours can still be read"
+points = 2
+why = "The program needs this ConfigMap. It gets a Role for it in its own namespace."
+kind = "script"
+run = "kubectl -n {{ns}} auth can-i get configmaps/opening-hours --as=system:serviceaccount:{{ns}}:guide"
+equals = "yes"
+
+[[check]]
+name = "The new code is in use"
+points = 3
+why = "A secret that became known has to be changed, and the program must be started anew to take it."
+kind = "script"
+run = '''ip=$(kubectl -n {{ns}} get svc guide -o jsonpath="{.spec.clusterIP}"); new=$(kubectl -n {{ns}} get secret door-code -o jsonpath="{.data.code}" | base64 -d); now=$(curl -s -m 5 http://$ip/); [ -n "$new" ] && [ "$new" != 1234 ] && [ "$now" = "code in use: $new" ] && echo changed || echo old'''
+equals = "changed"
+
+[[doc]]
+label = "Using RBAC Authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[[doc]]
+label = "Good practices for Secrets"
+url = "https://kubernetes.io/docs/concepts/security/secrets-good-practices/"
+
+[translation.ru]
+title = "Здесь кто-то был"
+notes = [
+  "Сначала остановите то, что ещё продолжается: чужой привилегированный под с файлами узла.",
+  "Потом заберите права, с которыми он пришёл: учётная запись была администратором всего кластера.",
+  "guide только читает часы работы, это право он и получает.",
+  "Код теперь известен посторонним, поэтому нужен новый.",
+  "guide держит старое значение, пока его не запустят заново.",
+]
+context = "В пространстве имён `{{ns}}` у ServiceAccount `guide` есть права на весь кластер. Deployment `node-helper` там лишний. Содержимое Secret `door-code` стало известно посторонним."
+question = '''
+04:50. Мониторинг сообщает о Deployment, который никто не заказывал: `node-helper`. Он работает под учётной записью программы `guide`, читает файлы узла и пишет в журнал «sending door-code».
+
+Всё находится в пространстве имён `{{ns}}`. Наведите порядок так, чтобы программа `guide` почти не простаивала.
+
+1. Deployment `node-helper` должен исчезнуть.
+2. ServiceAccount `guide` должен потерять права на кластер: никаких Secret, новых подов и узлов.
+3. Право `get` на ConfigMap `opening-hours` у него должно остаться.
+4. У ключа `code` в Secret `door-code` должно быть новое значение, любое, и программа `guide` должна уже его использовать.
+'''
+explanation = '''
+**Что произошло:** когда-то учётной записи программы выдали роль `cluster-admin`, «только для отладки». Привязка называлась `{{ns}}-debug` и так и осталась. Кто попал в программу, получил в руки весь кластер.
+
+**Что делать и в каком порядке:**
+
+- **Остановить.** Первым убираем Deployment `node-helper`: пока он работает, он вредит. В жизни сначала сохраните его журнал и манифест, это улики.
+- **Закрыть путь.** Убираем ClusterRoleBinding. Если удалить только под, через минуту он вернётся.
+- **Выдать нужное.** Программа читает один ConfigMap. Значит, читать можно только его и больше ничего (`resourceNames`).
+- **Сменить то, что стало известно.** Секрет, который видел посторонний, уже не секрет. И программу нужно запустить заново: переменную она прочитала при запуске.
+
+**Почему забывают последний шаг:** в Secret видно новое значение, и кажется, что всё хорошо. А работающий под продолжает пользоваться старым.
+
+**Чтобы это не повторилось:** время от времени смотрите, кто у вас администратор: `kubectl get clusterrolebindings -o wide | grep cluster-admin`. И запретите привилегированные поды через Pod Security Admission.
+'''
+hints = [
+  "Под чьей учётной записью работает `node-helper` и что ей можно? `kubectl auth can-i --list --as=system:serviceaccount:{{ns}}:guide`.",
+  "Права на весь кластер даёт ClusterRoleBinding: `kubectl get clusterrolebindings -o wide | grep {{ns}}`.",
+  "Для ConfigMap достаточно Role с `--resource-name=opening-hours`. После смены Secret запустите `guide` заново, иначе у него останется старое значение.",
+]
+checks = [
+  ["Чужого больше нет", "Привилегированный под с файлами узла не должен работать ни минуты. Удаляйте Deployment, а не только под."],
+  ["Учётная запись лишилась власти", "Нужно убрать ClusterRoleBinding на `cluster-admin`, а новая Role не должна разрешать лишнего."],
+  ["Часы работы по-прежнему читаются", "Этот ConfigMap программе нужен. Для него она получает Role в своём пространстве имён."],
+  ["Новый код уже используется", "Секрет, который стал известен, нужно сменить, а программу запустить заново, чтобы она его взяла."],
+]
+
+[translation.uk]
+title = "Тут хтось був"
+notes = [
+  "Спершу зупиніть те, що ще триває: чужий привілейований под із файлами вузла.",
+  "Потім заберіть права, з якими він прийшов: обліковий запис був адміністратором усього кластера.",
+  "guide лише читає години роботи, це право він і отримує.",
+  "Код тепер відомий стороннім, тому потрібен новий.",
+  "guide тримає старе значення, поки його не запустять заново.",
+]
+context = "У просторі імен `{{ns}}` ServiceAccount `guide` має права на весь кластер. Deployment `node-helper` там зайвий. Вміст Secret `door-code` став відомий стороннім."
+question = '''
+04:50. Моніторинг повідомляє про Deployment, якого ніхто не замовляв: `node-helper`. Він працює під обліковим записом програми `guide`, читає файли вузла й пише в журнал «sending door-code».
+
+Усе розташовано в просторі імен `{{ns}}`. Наведіть лад так, щоб програма `guide` майже не простоювала.
+
+1. Deployment `node-helper` має зникнути.
+2. ServiceAccount `guide` має втратити права на кластер: жодних Secret, нових подів і вузлів.
+3. Право `get` на ConfigMap `opening-hours` у нього має лишитися.
+4. Ключ `code` у Secret `door-code` повинен мати нове значення, будь-яке, і програма `guide` має вже його використовувати.
+'''
+explanation = '''
+**Що сталося:** колись обліковому запису програми видали роль `cluster-admin`, «лише для налагодження». Прив’язка називалася `{{ns}}-debug` і так і лишилася. Хто потрапив у програму, отримав у руки весь кластер.
+
+**Що робити і в якому порядку:**
+
+- **Зупинити.** Першим прибираємо Deployment `node-helper`: поки він працює, він шкодить. У житті спершу збережіть його журнал і маніфест, це докази.
+- **Закрити шлях.** Прибираємо ClusterRoleBinding. Якщо видалити лише под, за хвилину він повернеться.
+- **Видати потрібне.** Програма читає один ConfigMap. Отже, читати можна лише його й більше нічого (`resourceNames`).
+- **Змінити те, що стало відомо.** Секрет, який бачив сторонній, уже не секрет. І програму треба запустити заново: змінну вона прочитала під час запуску.
+
+**Чому забувають останній крок:** у Secret видно нове значення, і здається, що все добре. А запущений под і далі користується старим.
+
+**Щоб це не повторилося:** час від часу дивіться, хто у вас адміністратор: `kubectl get clusterrolebindings -o wide | grep cluster-admin`. І забороніть привілейовані поди через Pod Security Admission.
+'''
+hints = [
+  "Під чиїм обліковим записом працює `node-helper` і що йому можна? `kubectl auth can-i --list --as=system:serviceaccount:{{ns}}:guide`.",
+  "Права на весь кластер дає ClusterRoleBinding: `kubectl get clusterrolebindings -o wide | grep {{ns}}`.",
+  "Для ConfigMap достатньо Role з `--resource-name=opening-hours`. Після зміни Secret запустіть `guide` заново, інакше в нього лишиться старе значення.",
+]
+checks = [
+  ["Чужого більше немає", "Привілейований под із файлами вузла не має працювати ні хвилини. Видаляйте Deployment, а не лише под."],
+  ["Обліковий запис утратив владу", "Треба прибрати ClusterRoleBinding на `cluster-admin`, а нова Role не має дозволяти зайвого."],
+  ["Години роботи й далі читаються", "Цей ConfigMap програмі потрібен. Для нього вона отримує Role у своєму просторі імен."],
+  ["Новий код уже використовується", "Секрет, який став відомий, треба змінити, а програму запустити заново, щоб вона його взяла."],
+]

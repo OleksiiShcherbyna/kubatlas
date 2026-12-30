@@ -1,0 +1,266 @@
+id = "oncall-silence-after-the-audit"
+title = "Silence after the audit"
+topics = [
+  "oncall/traffic/policies-in-the-way",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` all traffic is forbidden by the NetworkPolicy `default-deny`; three more policies should let the pod `desk` reach the Service `books`. It cannot."
+question = '''
+18:40. In the afternoon the auditors had the network closed: everything is forbidden that is not allowed. Since then the pod `desk` hears nothing from the Service `books`.
+
+The namespace `{{ns}}` has four NetworkPolicies. `default-deny` is right. The other three, `allow-dns`, `desk-out` and `books-in`, were written in a hurry.
+
+1. The pod `desk` must be able to find names through DNS.
+2. The pod `desk` must reach the Service `books` at port `80`.
+3. The pod `visitor` must not reach `books`, neither before nor after.
+4. Leave `default-deny` as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: page}
+data: {index.html: "the books are open\n"}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: books, labels: {app: books}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+  - name: books
+    image: busybox:1.37
+    command: [httpd, -f, -p, "8080", -h, /www]
+    volumeMounts: [{name: page, mountPath: /www}]
+  volumes: [{name: page, configMap: {name: page}}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: desk, labels: {app: desk}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: desk, image: busybox:1.37, command: [sleep, "86400"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: visitor, labels: {app: visitor}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers: [{name: visitor, image: busybox:1.37, command: [sleep, "86400"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: books}
+spec:
+  selector: {app: books}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: [{ports: [{port: 53, protocol: TCP}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: desk-out}
+spec:
+  podSelector: {matchLabels: {app: desk}}
+  policyTypes: [Egress]
+  egress:
+  - to: [{podSelector: {matchLabels: {app: books}}}]
+    ports: [{port: 80, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: books-in}
+spec:
+  podSelector: {matchLabels: {app: books}}
+  policyTypes: [Ingress]
+  ingress:
+  - from: [{podSelector: {matchLabels: {app: front-desk}}}]
+    ports: [{port: 8080, protocol: TCP}]
+YAML
+kubectl -n {{ns}} wait pod --all --for=condition=Ready --timeout=120s
+'''
+solution = '''
+# Names are asked for over UDP, but only TCP was allowed.
+kubectl -n {{ns}} patch networkpolicy allow-dns --type=json -p '[
+  {"op": "add", "path": "/spec/egress/0/ports/-", "value": {"port": 53, "protocol": "UDP"}}
+]'
+
+# A policy sees the port of the pod, 8080, not the port of the Service.
+kubectl -n {{ns}} patch networkpolicy desk-out --type=json -p '[
+  {"op": "replace", "path": "/spec/egress/0/ports/0/port", "value": 8080}
+]'
+
+# The books let in "front-desk", but the pod has the label "desk".
+kubectl -n {{ns}} patch networkpolicy books-in --type=json -p '[
+  {"op": "replace", "path": "/spec/ingress/0/from/0/podSelector/matchLabels/app", "value": "desk"}
+]'
+'''
+explanation = '''
+**What one saw:** requests from `desk` ended after a long silence. Silence rather than "refused" speaks of a policy in the way.
+
+**What was broken:**
+
+- `allow-dns` allowed port 53 for TCP only. Names are asked for over **UDP**, and over TCP only when an answer is long. Without names nothing else can even begin.
+- `desk-out` allowed port `80`. That is the port of the Service. By the time a policy looks at a packet, the Service has already passed it on to the pod, so what counts is the port of the **pod**: `8080`.
+- `books-in` let in pods with the label `app: front-desk`. There are none, the pod has `app: desk`.
+
+**Why it took long:** a connection needs two permits: the sender has to be let out **and** the receiver has to let in. If one of them is missing, it looks the same as if both were.
+
+**So that it does not happen again:** test each policy at once, in both directions: whoever may gets through, whoever may not does not.
+'''
+hints = [
+  "Start with the name: `kubectl -n {{ns}} exec desk -- nslookup books`. Which protocol does DNS use?",
+  "Then without the name: `kubectl -n {{ns}} exec desk -- wget -qO- -T 3 http://POD-IP:8080`. Is this port allowed by `desk-out`?",
+  "Compare the label in `books-in` with the output of `kubectl -n {{ns}} get pods --show-labels`.",
+]
+
+[params]
+ns = { choice = ["ledger", "accounts", "audit"] }
+
+[[check]]
+name = "The desk finds names"
+points = 3
+why = "DNS uses UDP at port 53, and TCP for long answers. Both have to be allowed."
+kind = "script"
+run = '''for i in 1 2 3 4 5; do timeout 6 kubectl -n {{ns}} exec desk -- nslookup books.{{ns}}.svc.cluster.local >/dev/null 2>&1 && { echo found; exit; }; sleep 1; done; echo no'''
+equals = "found"
+
+[[check]]
+name = "The desk reaches the books"
+points = 4
+why = "Two permits are needed: `desk-out` must let it out to the port of the pod, and `books-in` must let in its label."
+kind = "traffic"
+from = "desk"
+namespace = "{{ns}}"
+host = "books"
+port = "80"
+allowed = true
+
+[[check]]
+name = "The visitor does not reach the books"
+points = 2
+why = "Only the desk was to be let in. An opening for everybody undoes the work of the auditors."
+kind = "traffic"
+from = "visitor"
+namespace = "{{ns}}"
+host = "books"
+port = "80"
+allowed = false
+
+[[check]]
+name = "Everything else is still forbidden"
+points = 1
+why = "`default-deny` must go on applying to all pods and to both directions."
+kind = "field"
+resource = "networkpolicy/default-deny"
+namespace = "{{ns}}"
+path = "{.spec.podSelector}{.spec.policyTypes}"
+equals = '{}["Ingress","Egress"]'
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[[doc]]
+label = "DNS for Services and Pods"
+url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
+
+[translation.ru]
+title = "Тишина после аудита"
+notes = [
+  "Имена спрашивают по UDP, а разрешён был только TCP.",
+  "Политика видит порт пода, 8080, а не порт Service.",
+  "books пропускает «front-desk», а у пода метка «desk».",
+]
+context = "В пространстве имён `{{ns}}` весь трафик запрещён политикой NetworkPolicy `default-deny`; ещё три политики должны пропускать под `desk` к Service `books`. Доступа нет."
+question = '''
+18:40. Днём по требованию аудиторов сеть закрыли: запрещено всё, что не разрешено. С тех пор под `desk` не может достучаться до Service `books`.
+
+В пространстве имён `{{ns}}` четыре NetworkPolicy. С `default-deny` всё в порядке. Остальные три, `allow-dns`, `desk-out` и `books-in`, писали в спешке.
+
+1. Под `desk` должен находить имена через DNS.
+2. Под `desk` должен доставать до Service `books` на порту `80`.
+3. Под `visitor` не должен доставать до `books` ни сейчас, ни потом.
+4. Политику `default-deny` не меняйте.
+'''
+explanation = '''
+**Что было видно:** запросы от `desk` долго молчали и обрывались. Тишина вместо «отказано» говорит о том, что мешает политика.
+
+**Что было сломано:**
+
+- `allow-dns` разрешала порт 53 только для TCP. Имена спрашивают по **UDP**, а по TCP только когда ответ длинный. Без имён не начнётся и всё остальное.
+- `desk-out` разрешала порт `80`. Это порт Service. К моменту, когда пакет видит политика, Service уже направил его к поду, поэтому важен порт **пода**: `8080`.
+- `books-in` пропускала поды с меткой `app: front-desk`. Таких нет, у пода метка `app: desk`.
+
+**Почему искать пришлось долго:** соединению нужны два разрешения: отправителя должны выпустить **и** получатель должен впустить. Не хватает одного или обоих, со стороны это выглядит одинаково.
+
+**Чтобы это не повторилось:** проверяйте каждую политику сразу и в обе стороны: кому можно, тот проходит, кому нельзя, тот нет.
+'''
+hints = [
+  "Начните с имени: `kubectl -n {{ns}} exec desk -- nslookup books`. По какому протоколу работает DNS?",
+  "Потом без имени: `kubectl -n {{ns}} exec desk -- wget -qO- -T 3 http://POD-IP:8080`. Разрешён ли этот порт в `desk-out`?",
+  "Сравните метку в `books-in` с выводом `kubectl -n {{ns}} get pods --show-labels`.",
+]
+checks = [
+  ["Под desk находит имена", "DNS работает по UDP на порту 53, а для длинных ответов по TCP. Разрешить нужно оба."],
+  ["Под desk достаёт до books", "Нужны два разрешения: `desk-out` должна выпускать к порту пода, а `books-in` впускать его метку."],
+  ["Под visitor не достаёт до books", "Впустить нужно было только desk. Проход для всех сводит работу аудиторов на нет."],
+  ["Всё остальное по-прежнему запрещено", "`default-deny` должна и дальше действовать на все поды и в обе стороны."],
+]
+
+[translation.uk]
+title = "Тиша після аудиту"
+notes = [
+  "Імена запитують через UDP, а дозволено було лише TCP.",
+  "Політика бачить порт пода, 8080, а не порт Service.",
+  "books пропускає «front-desk», а в пода мітка «desk».",
+]
+context = "У просторі імен `{{ns}}` увесь трафік заборонено політикою NetworkPolicy `default-deny`; ще три політики мають пропускати под `desk` до Service `books`. Доступу немає."
+question = '''
+18:40. Удень на вимогу аудиторів мережу закрили: заборонено все, що не дозволено. Відтоді под `desk` не може достукатися до Service `books`.
+
+У просторі імен `{{ns}}` чотири NetworkPolicy. З `default-deny` усе гаразд. Решту три, `allow-dns`, `desk-out` і `books-in`, писали поспіхом.
+
+1. Под `desk` має знаходити імена через DNS.
+2. Под `desk` має діставатися до Service `books` на порту `80`.
+3. Под `visitor` не має діставатися до `books` ні зараз, ні потім.
+4. Політику `default-deny` не змінюйте.
+'''
+explanation = '''
+**Що було видно:** запити від `desk` довго мовчали й обривалися. Тиша замість «відмовлено» говорить про те, що заважає політика.
+
+**Що було зламано:**
+
+- `allow-dns` дозволяла порт 53 лише для TCP. Імена запитують через **UDP**, а через TCP лише тоді, коли відповідь довга. Без імен не почнеться й усе інше.
+- `desk-out` дозволяла порт `80`. Це порт Service. Коли пакет бачить політика, Service уже спрямував його до пода, тому важливий порт **пода**: `8080`.
+- `books-in` пропускала поди з міткою `app: front-desk`. Таких немає, у пода мітка `app: desk`.
+
+**Чому шукати довелося довго:** з’єднанню потрібні два дозволи: відправника мають випустити **і** одержувач має впустити. Бракує одного чи обох, збоку це виглядає однаково.
+
+**Щоб це не повторилося:** перевіряйте кожну політику одразу і в обидва боки: кому можна, той проходить, кому не можна, той ні.
+'''
+hints = [
+  "Почніть з імені: `kubectl -n {{ns}} exec desk -- nslookup books`. За яким протоколом працює DNS?",
+  "Потім без імені: `kubectl -n {{ns}} exec desk -- wget -qO- -T 3 http://POD-IP:8080`. Чи дозволено цей порт у `desk-out`?",
+  "Порівняйте мітку в `books-in` з виводом `kubectl -n {{ns}} get pods --show-labels`.",
+]
+checks = [
+  ["Под desk знаходить імена", "DNS працює через UDP на порту 53, а для довгих відповідей через TCP. Дозволити треба обидва."],
+  ["Под desk дістається до books", "Потрібні два дозволи: `desk-out` має випускати до порту пода, а `books-in` впускати його мітку."],
+  ["Под visitor не дістається до books", "Впустити треба було лише desk. Прохід для всіх зводить роботу аудиторів нанівець."],
+  ["Усе інше й далі заборонено", "`default-deny` має й далі діяти на всі поди та в обидва боки."],
+]
