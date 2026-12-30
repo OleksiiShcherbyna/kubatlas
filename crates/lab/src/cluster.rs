@@ -282,7 +282,13 @@ fn removal(first: &Inventory, now: &Inventory) -> Vec<String> {
     let hurry = (!spaces.is_empty()).then(|| {
         let all = spaces.join(" ");
         format!(
-            "kubectl delete namespace --ignore-not-found --wait=false {all} >/dev/null\n\
+            // Whoever answers for a part of the API goes with its namespace. As long as that part is
+            // still announced, Kubernetes cannot say what a namespace holds and removes none.
+            "kubectl get apiservices --no-headers -o \
+             custom-columns=N:.metadata.name,S:.spec.service.namespace | \
+             while read -r a s; do for n in {all}; do [ \"$s\" != $n ] || \
+             kubectl delete apiservice $a >/dev/null; done; done\n\
+             kubectl delete namespace --ignore-not-found --wait=false {all} >/dev/null\n\
              for n in {all}; do kubectl -n $n delete pods --all --force --grace-period=0 \
              --wait=false >/dev/null 2>&1 || true; done"
         )

@@ -74,7 +74,7 @@ const ENGLISH: Words = Words {
         ),
         (
             "Real tools",
-            "Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD, OpenTofu and OpenTelemetry.",
+            "Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD, Kueue, OpenTofu and OpenTelemetry.",
         ),
         (
             "Your progress",
@@ -128,7 +128,7 @@ const RUSSIAN: Words = Words {
         ),
         (
             "Настоящие инструменты",
-            "Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD, OpenTofu и OpenTelemetry.",
+            "Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD, Kueue, OpenTofu и OpenTelemetry.",
         ),
         (
             "Ваш прогресс",
@@ -182,7 +182,7 @@ const UKRAINIAN: Words = Words {
         ),
         (
             "Справжні інструменти",
-            "Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD, OpenTofu і OpenTelemetry.",
+            "Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD, Kueue, OpenTofu і OpenTelemetry.",
         ),
         (
             "Ваш прогрес",

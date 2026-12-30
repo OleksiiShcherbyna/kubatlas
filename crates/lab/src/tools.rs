@@ -134,6 +134,8 @@ repoServer:
 KUBATLAS_END
 helm install argocd argo-cd-10.21.1.tgz -n argocd --create-namespace -f argo-values.yaml \
   --wait --timeout 7m >/dev/null
+# It has done its work, and it would only go away by itself in the middle of a task.
+kubectl -n argocd delete job argocd-redis-secret-init --ignore-not-found >/dev/null
 # Usually the server makes this project, and that one is left out here.
 kubectl apply -f - >/dev/null <<'KUBATLAS_END'
 apiVersion: argoproj.io/v1alpha1

@@ -120,9 +120,13 @@ chmod -R a+rwX /opt/course/{{dir}}
 '''
 cleanup = '''
 kubectl delete jobs --all -n {{dir}}-day --ignore-not-found --timeout=20s
+kubectl wait workloads --all -n {{dir}}-day --for=delete --timeout=20s 2>/dev/null || true
 kubectl delete jobs --all -n {{dir}}-night --ignore-not-found --timeout=20s
+kubectl wait workloads --all -n {{dir}}-night --for=delete --timeout=20s 2>/dev/null || true
 kubectl delete namespace -l loan={{dir}} --wait=false
-kubectl delete clusterqueues,resourceflavors --all --timeout=20s --ignore-not-found || true
+kubectl delete clusterqueues,resourceflavors --all --wait=false --ignore-not-found || true
+sleep 2
+for q in $(kubectl get clusterqueues,resourceflavors -o name 2>/dev/null); do kubectl patch $q --type merge -p '{"metadata":{"finalizers":null}}' >/dev/null 2>&1 || true; done
 rm -rf /opt/course/{{dir}}
 '''
 solution = '''
