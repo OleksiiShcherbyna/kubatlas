@@ -439,7 +439,6 @@ struct Chart {
 }
 
 /// Something on its way to its place.
-#[derive(Default)]
 struct Moving {
     x: Glide<f32>,
     y: Glide<f32>,
@@ -448,10 +447,21 @@ struct Moving {
     area: Glide<Color>,
 }
 
+impl Default for Moving {
+    /// Where it stands and its colours are simply there; it grows out of nothing.
+    fn default() -> Self {
+        Self {
+            x: Glide::default(),
+            y: Glide::default(),
+            grown: Glide::at(0.0),
+            edge: Glide::default(),
+            area: Glide::default(),
+        }
+    }
+}
+
 impl Moving {
     fn step(&mut self, at: Point, colors: [Color; 2], now: std::time::Instant) -> bool {
-        self.grown
-            .step(0.0_f32.max(self.grown.get(0.0)), now, GROWING);
         let moves = [
             self.grown.step(1.0, now, GROWING),
             self.x.step(at.x, now, GROWING),
@@ -1096,6 +1106,21 @@ mod tests {
                 assert_eq!(plan.links.len(), 1);
             }
         }
+    }
+
+    #[test]
+    fn what_is_new_grows_to_its_full_size() {
+        let mut one = Moving::default();
+        let start = std::time::Instant::now();
+        let colors = [theme::DARK.text, theme::DARK.ground];
+        let mut last = -1.0;
+        for ms in (0..=GROWING.as_millis() as u64 + 40).step_by(20) {
+            let now = start + std::time::Duration::from_millis(ms);
+            one.step(Point::new(5.0, 5.0), colors, now);
+            assert!(one.grown.get(0.0) >= last, "it shrank at {ms}");
+            last = one.grown.get(0.0);
+        }
+        assert!((last - 1.0).abs() < f32::EPSILON, "stuck at {last}");
     }
 
     #[test]

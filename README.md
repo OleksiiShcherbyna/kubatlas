@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/pages/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
+  <img src="docs/pages/start.webp" width="940" alt="A Service leads nowhere: the map shows where the way ends, two commands repair it, and the check finds everything right">
 </p>
 
 <p align="center">
@@ -116,6 +116,10 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 </table>
 
 ## A picture, not a list
+
+<p align="center">
+  <img src="docs/pages/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
+</p>
 
 Every course has a picture of what it is about, and every task is a piece of it. The CKA is a row of racks with servers, the CKAD a comb of pods, the CKS a wall with its towers, the CKNE a network, the KCNA clouds, the KCSA shields, Docker a ship with containers, and Go the burrow of a gopher. What you have solved gets its colour, so one look tells you where you stand. Point at a piece to read its name, press it to open the task. Press the number of a topic to see it alone. **Continue** takes you to the next task.
 

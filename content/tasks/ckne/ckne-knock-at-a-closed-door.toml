@@ -51,7 +51,7 @@ solution = '''
 cd /opt/course/{{dir}}
 # Only the beginnings (SYN) and the refusals (RST) are of interest, or the good calls drown everything.
 ip=$(kubectl -n {{ns}} get pod -l app={{app}} -o jsonpath='{.items[0].status.podIP}')
-sudo timeout 6 tcpdump -lni any "host $ip and tcp[tcpflags] & (tcp-syn|tcp-rst) != 0" > seen.txt
+sudo tcpdump -lni any -c 60 "host $ip and tcp[tcpflags] & (tcp-syn|tcp-rst) != 0" > seen.txt
 head -20 seen.txt
 
 # `Flags [R.]` is the answer "nobody listens here". It goes from the port that was wanted to the one who asked.
@@ -77,7 +77,7 @@ explanation = '''
 
 This one difference saves half the search: a refusal leads to the program, silence to the network.
 
-What was typed: `-n` leaves the addresses as numbers, `-i any` listens on all interfaces, `-l` writes every line at once. The filter keeps out everything else.
+What was typed: `-n` leaves the addresses as numbers, `-i any` listens on all interfaces, `-c 60` stops after sixty packets, `-l` writes every line at once. The filter keeps out everything else.
 
 **At the exam:** if the image of a pod has no tools, you do not need them there. On the node you see the packets of all its pods, and `kubectl get pods -o wide` tells to whom an address belongs.
 '''
@@ -157,7 +157,7 @@ explanation = '''
 
 Одна эта разница сокращает поиск вдвое: отказ ведёт к программе, тишина ведёт к сети.
 
-Что было в команде: `-n` оставляет адреса числами, `-i any` слушает все интерфейсы, `-l` выводит каждую строку сразу. Фильтр убирает всё лишнее.
+Что было в команде: `-n` оставляет адреса числами, `-i any` слушает все интерфейсы, `-c 60` останавливается после шестидесяти пакетов, `-l` выводит каждую строку сразу. Фильтр убирает всё лишнее.
 
 **На экзамене:** если в образе пода нет инструментов, они там и не нужны. На узле видны пакеты всех его подов, а `kubectl get pods -o wide` подскажет, чей это адрес.
 '''
@@ -203,7 +203,7 @@ explanation = '''
 
 Сама ця різниця скорочує пошук удвічі: відмова веде до програми, тиша веде до мережі.
 
-Що було в команді: `-n` лишає адреси числами, `-i any` слухає всі інтерфейси, `-l` виводить кожен рядок одразу. Фільтр прибирає все зайве.
+Що було в команді: `-n` лишає адреси числами, `-i any` слухає всі інтерфейси, `-c 60` зупиняється після шістдесяти пакетів, `-l` виводить кожен рядок одразу. Фільтр прибирає все зайве.
 
 **На іспиті:** якщо в образі пода немає інструментів, вони там і не потрібні. На вузлі видно пакети всіх його подів, а `kubectl get pods -o wide` підкаже, чия це адреса.
 '''

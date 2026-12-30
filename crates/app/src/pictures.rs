@@ -997,6 +997,138 @@ fn frames_of_what_moves() {
     }
 }
 
+/// The little film at the top of the README, frame by frame: a Service that leads nowhere, how it
+/// is repaired, and the check. `FILM=folder`; the frames are named after the milliseconds.
+#[test]
+#[ignore = "writes many files; run by hand"]
+fn the_film() {
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, mouse, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    const PROMPT: &str = "\x1b[32mubuntu@controlplane\x1b[0m:\x1b[34m~\x1b[0m$ ";
+    const BETWEEN: u64 = 80;
+    enum Do {
+        Type(&'static str),
+        Print(&'static str),
+        Say(Message),
+        See(&'static str),
+        Pass,
+    }
+    let Ok(out) = std::env::var("FILM") else {
+        return;
+    };
+    crate::load_font();
+    crate::smooth::keep_still(false);
+    let id = || "cka-quiet-storefront".to_owned();
+    let mut play = Vec::new();
+    let mut at = 1200;
+    let mut then = |wait: u64, what: Do| {
+        play.push((at, what));
+        at += wait;
+    };
+    let mut typed = |line: &'static str| {
+        for (i, _) in line.char_indices() {
+            then(45, Do::Type(&line[i..=i]));
+        }
+        then(250, Do::Type(""));
+    };
+    typed("k -n bazaar describe service counter | grep Selector");
+    then(
+        1700,
+        Do::Print("\r\nSelector:          app=counter,tier=\x1b[31mfrontend\x1b[0m\r\n"),
+    );
+    let mut typed = |line: &'static str| {
+        for (i, _) in line.char_indices() {
+            then(45, Do::Type(&line[i..=i]));
+        }
+        then(250, Do::Type(""));
+    };
+    typed("k -n bazaar edit service counter");
+    then(600, Do::Print("\r\nservice/counter edited\r\n"));
+    then(1700, Do::See("web"));
+    then(900, Do::Say(Message::Check));
+    then(3600, Do::Pass);
+    let end = at;
+
+    let size = Size::new(1400.0, 880.0);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
+    let mut app = fresh();
+    app.dark = false;
+    app.lab_state = LabState::Running;
+    let storefront = app.library.get("cka-quiet-storefront").expect("it").clone();
+    drop(app.update(Message::Open(id())));
+    // With the names that the terminal and the map show.
+    app.work = Some(Work::new(&storefront, &Seed("atlas".into()), app.language));
+    drop(app.update(Message::Start));
+    drop(app.update(Message::Prepared(id(), Ok(()))));
+    terminal_with(&mut app, "stty raw -echo; cat");
+    app.sight = Some(sight("frontend", "8080", false));
+    let write = |app: &mut App, text: &str| {
+        let terminal = app.terminal.as_mut().expect("a terminal");
+        let input = term_ui::Message::Input(text.as_bytes().to_vec());
+        drop(terminal.update(crate::shell::Message::Event(input)));
+        std::thread::sleep(Duration::from_millis(25));
+        drop(terminal.update(crate::shell::Message::Redraw(1)));
+    };
+    write(&mut app, PROMPT);
+    let mut cache = Cache::default();
+    let cursor = mouse::Cursor::Unavailable;
+    // What changes sets the clock to now, so the film is as slow as the real thing.
+    let start = Instant::now() + Duration::from_millis(700);
+    let mut play = play.into_iter().peekable();
+    for ms in (0..end).step_by(BETWEEN as usize) {
+        while let Some((_, what)) = play.next_if(|(at, _)| *at <= ms) {
+            match what {
+                Do::Type(text) => write(&mut app, text),
+                Do::Print(text) => write(&mut app, &format!("{text}{PROMPT}")),
+                Do::Say(message) => drop(app.update(message)),
+                Do::See(tier) => {
+                    drop(app.update(Message::Seen(Ok(sight(tier, "8080", false)))));
+                }
+                Do::Pass => {
+                    let checks = &app.work.as_ref().expect("open").task.checks;
+                    let outcomes = checks.iter().map(|check| Outcome {
+                        name: check.name.clone(),
+                        points: check.points,
+                        verdict: Verdict::Passed,
+                    });
+                    let report = Report {
+                        outcomes: outcomes.collect(),
+                    };
+                    drop(app.update(Message::Checked(id(), Ok(report))));
+                    app.cheer = false;
+                }
+            }
+        }
+        let now = start + Duration::from_millis(ms);
+        while Instant::now() < now {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if ms % 1000 < BETWEEN {
+            drop(app.update(Message::Tick));
+        }
+        app.frame = Instant::now();
+        let kept = std::mem::take(&mut cache);
+        let mut ui = UserInterface::build(app.view(), size, kept, &mut renderer);
+        let frame = Event::Window(window::Event::RedrawRequested(app.frame));
+        let _ = ui.update(
+            &[frame],
+            cursor,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+        let text_color = app.colors().text;
+        let style = iced::advanced::renderer::Style { text_color };
+        let theme = crate::theme::theme(app.dark);
+        ui.draw(&mut renderer, &theme, &style, cursor);
+        cache = ui.into_cache();
+        let picture = renderer.screenshot(iced::Size::new(1400, 880), 1.0, app.colors().ground);
+        std::fs::write(format!("{out}/{ms:05}.rgba"), &picture).expect("write");
+    }
+}
+
 /// Every state of the window with something to press in it.
 fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
     let on = LabState::Running;
@@ -1282,6 +1414,87 @@ fn every_button_can_be_pressed() {
     ] {
         assert!(seen.contains(wanted), "{wanted} is missing: {seen:#?}");
     }
+}
+
+/// Whatever glides, grows or fades has to arrive: some seconds later every page looks as it does
+/// for those who want no motion. The pictures are all taken without motion, so nobody would see
+/// that a part of a page never comes.
+#[test]
+fn all_motion_ends_where_it_should() {
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, mouse, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    let size = Size::new(1400.0, 880.0);
+    // What goes round and round never arrives.
+    let turning = ["installing", "leaving"];
+    let all = states();
+    let part = |mine: usize| {
+        let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+        let made = iced_test::futures::futures::executor::block_on(made);
+        let mut renderer = made.expect("renderer");
+        let mut wrong = Vec::new();
+        for (nth, (name, lab, messages)) in states().into_iter().enumerate() {
+            if nth % 4 != mine || turning.contains(&name) {
+                continue;
+            }
+            let mut app = fresh();
+            app.lab_state = lab;
+            for message in messages {
+                drop(app.update(message));
+            }
+            if name == "working" {
+                // The map stands above a terminal.
+                with_a_fresh_terminal(&mut app);
+                app.sight = Some(sight("frontend", "8080", true));
+                assert!(app.mapped());
+            }
+            let mut last = |still: bool| {
+                crate::smooth::keep_still(still);
+                let mut cache = Cache::default();
+                let start = Instant::now();
+                for step in 0..=30_u64 {
+                    let now = start + Duration::from_millis(step * 130);
+                    app.frame = now;
+                    let mut ui = UserInterface::build(app.view(), size, cache, &mut renderer);
+                    let frame = Event::Window(window::Event::RedrawRequested(now));
+                    let _ = ui.update(
+                        &[frame],
+                        mouse::Cursor::Unavailable,
+                        &mut renderer,
+                        &mut clipboard::Null,
+                        &mut Vec::new(),
+                    );
+                    let text_color = app.colors().text;
+                    let style = iced::advanced::renderer::Style { text_color };
+                    let theme = crate::theme::theme(app.dark);
+                    let nowhere = mouse::Cursor::Unavailable;
+                    if step == 30 {
+                        ui.draw(&mut renderer, &theme, &style, nowhere);
+                    }
+                    cache = ui.into_cache();
+                }
+                renderer.screenshot(iced::Size::new(1400, 880), 1.0, app.colors().ground)
+            };
+            let (moved, stood) = (last(false), last(true));
+            let far = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 24;
+            let differ = moved.iter().zip(&stood).filter(|x| far(*x)).count();
+            if differ > 60 {
+                wrong.push(format!("{name}: {differ}"));
+                if let Ok(out) = std::env::var("FRAMES") {
+                    std::fs::write(format!("{out}/{name}-moved.rgba"), &moved).expect("write");
+                    std::fs::write(format!("{out}/{name}-stood.rgba"), &stood).expect("write");
+                }
+            }
+        }
+        wrong
+    };
+    assert!(all.iter().any(|(name, ..)| turning.contains(name)));
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let parts: Vec<_> = (0..4).map(|i| scope.spawn(move || part(i))).collect();
+        let done = parts.into_iter().map(|p| p.join().expect("a part"));
+        done.flatten().collect()
+    });
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Changes one thing for another and looks at every frame between: none of them may be darker or
