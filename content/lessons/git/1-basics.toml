@@ -1,0 +1,609 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-first-commit"
+domain = "basics"
+for = ["git/basics/index"]
+en = 'The first commit'
+uk = 'Перший коміт'
+ru = 'Первый коммит'
+docs = [
+    { label = "git commit", url = "https://git-scm.com/docs/git-commit" },
+    { label = "Recording changes", url = "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository" },
+]
+
+[[lesson.part]]
+en = '''
+You know the folder with `report.doc`, `report-new.doc` and `report-new-final.doc`. Nobody can say what differs, or which one is right.
+
+Git solves exactly that. It keeps **one** file, and remembers beside it how it looked at each moment you chose. Such a moment is called a **commit**. Think of save points in a game: you play on without fear, because you can go back.'''
+uk = '''
+Ви знаєте таку теку: `report.doc`, `report-new.doc` і `report-new-final.doc`. Ніхто не скаже, чим вони різняться і котрий правильний.
+
+Саме це й розв’язує Git. Він тримає **один** файл, а поруч пам’ятає, який вигляд той мав у кожну мить, яку ви вибрали. Така мить зветься **комітом**. Це як збереження у грі: далі граєте без страху, бо можна повернутися.'''
+ru = '''
+Вы знаете такую папку: `report.doc`, `report-new.doc` и `report-new-final.doc`. Никто не скажет, чем они отличаются и какой из них верный.
+
+Именно это и решает Git. Он держит **один** файл, а рядом помнит, как тот выглядел в каждый момент, который вы выбрали. Такой момент называется **коммитом**. Это как сохранение в игре: дальше играете без страха, ведь можно вернуться.'''
+
+[[lesson.part]]
+en = '''
+`git init` turns the folder you are in into a repository. All the memory lies in a hidden folder `.git` inside. Delete it, and the files stay but the past is gone.
+
+`-b main` names the first branch. The two lines after it say who you are: this name stands in every commit. On your own computer you write `git config --global` once, and it counts for all repositories.'''
+uk = '''
+`git init` робить із поточної теки репозиторій. Уся пам’ять лежить у прихованій теці `.git` усередині. Видаліть її, і файли залишаться, а минуле зникне.
+
+`-b main` дає назву першій гілці. Два рядки далі кажуть, хто ви: це ім’я стоїть у кожному коміті. На своєму комп’ютері досить один раз написати `git config --global`, і воно діє для всіх репозиторіїв.'''
+ru = '''
+`git init` делает из текущей папки репозиторий. Вся память лежит в скрытой папке `.git` внутри. Удалите её, и файлы останутся, а прошлое исчезнет.
+
+`-b main` даёт имя первой ветке. Две строки дальше говорят, кто вы: это имя стоит в каждом коммите. На своём компьютере достаточно один раз написать `git config --global`, и оно действует для всех репозиториев.'''
+run = '''
+git init -b main
+git config user.name Anna
+git config user.email anna@example.com'''
+prints = '''
+Initialized empty Git repository in …/.git/'''
+
+[[lesson.part]]
+en = '''
+Now a file. `git status` is the command to type whenever you are not sure: it changes nothing and says what is going on.
+
+**Untracked** means: Git sees the file, but does not watch it yet. It takes nothing without being asked.'''
+uk = '''
+Тепер файл. `git status` набирайте щоразу, коли не певні: команда нічого не змінює й каже, що відбувається.
+
+**Untracked** означає: Git бачить файл, але ще не стежить за ним. Без прохання він нічого не бере.'''
+ru = '''
+Теперь файл. `git status` набирайте всякий раз, когда не уверены: команда ничего не меняет и говорит, что происходит.
+
+**Untracked** значит: Git видит файл, но ещё не следит за ним. Без просьбы он ничего не берёт.'''
+run = '''
+echo "port = 80" > shop.conf
+git status'''
+prints = '''
+On branch main
+
+No commits yet
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	shop.conf
+
+nothing added to commit but untracked files present (use "git add" to track)'''
+
+[[lesson.part]]
+en = '''
+A commit takes two steps, like sending a parcel. `git add` puts the file **into the box**. `git commit` **closes the box** and writes on it what is inside.
+
+`-m` is the label. Write what the change does, so that you understand it in half a year: "Shop listens on port 80", not "fix".'''
+uk = '''
+Коміт робиться у два кроки, як посилка. `git add` кладе файл **у коробку**. `git commit` **закриває коробку** й підписує, що всередині.
+
+`-m` це підпис. Пишіть, що робить зміна, щоб зрозуміти це за пів року: "Shop listens on port 80", а не "fix".'''
+ru = '''
+Коммит делается в два шага, как посылка. `git add` кладёт файл **в коробку**. `git commit` **закрывает коробку** и подписывает, что внутри.
+
+`-m` это подпись. Пишите, что делает изменение, чтобы понять это через полгода: "Shop listens on port 80", а не "fix".'''
+run = '''
+git add shop.conf
+git commit -m "Shop listens on port 80"'''
+prints = '''
+[main (root-commit) …] Shop listens on port 80
+ 1 file changed, 1 insertion(+)
+ create mode 100644 shop.conf'''
+
+[[lesson.part]]
+en = '''
+Change the file and close a second box. `git log --oneline` shows all boxes, the newest at the top. The short sign at the left is the **name** of the commit. Yours will be another one.
+
+`git show` opens the last box: a line with `-` is gone, a line with `+` is new.'''
+uk = '''
+Змініть файл і закрийте другу коробку. `git log --oneline` показує всі коробки, найновіша вгорі. Короткий знак ліворуч це **назва** коміту. У вас вона буде інша.
+
+`git show` відкриває останню коробку: рядка з `-` уже немає, рядок із `+` новий.'''
+ru = '''
+Измените файл и закройте вторую коробку. `git log --oneline` показывает все коробки, самая новая вверху. Короткий знак слева это **имя** коммита. У вас оно будет другим.
+
+`git show` открывает последнюю коробку: строки с `-` больше нет, строка с `+` новая.'''
+run = '''
+echo "port = 8080" > shop.conf
+git add shop.conf
+git commit -q -m "Shop moves to port 8080"
+git log --oneline
+git show'''
+prints = '''
+… Shop moves to port 8080
+… Shop listens on port 80
+commit …
+Author: Anna <anna@example.com>
+Date: …
+
+    Shop moves to port 8080
+
+diff --git a/shop.conf b/shop.conf
+index … 100644
+--- a/shop.conf
++++ b/shop.conf
+@@ -1 +1 @@
+-port = 80
++port = 8080'''
+
+[[lesson.try]]
+en = 'Add a file `README.md` with the line `Our shop` and commit it.'
+uk = 'Додайте файл `README.md` з рядком `Our shop` і закомітьте його.'
+ru = 'Добавьте файл `README.md` со строкой `Our shop` и закоммитьте его.'
+run = '''
+echo "Our shop" > README.md
+git add README.md
+git commit -m "Say what this is"'''
+prints = '''
+[main …] Say what this is
+ 1 file changed, 1 insertion(+)
+ create mode 100644 README.md'''
+
+[[lesson.try]]
+en = 'How did `shop.conf` look one commit before the last change to it? Print the file without changing anything.'
+uk = 'Який вигляд мав `shop.conf` до останньої зміни? Виведіть файл, нічого не змінюючи.'
+ru = 'Как выглядел `shop.conf` до последнего изменения? Выведите файл, ничего не меняя.'
+run = '''
+git show HEAD~2:shop.conf'''
+prints = '''
+port = 80'''
+
+[[lesson]]
+id = "git-three-places"
+domain = "basics"
+for = ["git/basics/index"]
+en = 'Three places: folder, index, commit'
+uk = 'Три місця: тека, індекс, коміт'
+ru = 'Три места: папка, индекс, коммит'
+docs = [
+    { label = "git diff", url = "https://git-scm.com/docs/git-diff" },
+    { label = "git restore", url = "https://git-scm.com/docs/git-restore" },
+    { label = "gitignore", url = "https://git-scm.com/docs/gitignore" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@folder Folder / your editor -> *@parcel Index / the open box -> @warehouse Commit / the closed box''', uk = '''
+@folder Тека / ваш редактор -> *@parcel Індекс / відкрита коробка -> @warehouse Коміт / закрита коробка''', ru = '''
+@folder Папка / ваш редактор -> *@parcel Индекс / открытая коробка -> @warehouse Коммит / закрытая коробка''' }
+en = '''
+Most of the trouble with Git comes from one thing: a file lives in **three places** at once.
+
+- The **folder**: what you see in the editor.
+- The **index**: the open box. What lies in it goes into the next commit.
+- The **commit**: the closed box. It never changes again.'''
+uk = '''
+Більшість клопоту з Git походить від одного: файл живе у **трьох місцях** водночас.
+
+- **Тека**: те, що ви бачите в редакторі.
+- **Індекс**: відкрита коробка. Що в ній лежить, те піде в наступний коміт.
+- **Коміт**: закрита коробка. Вона вже ніколи не зміниться.'''
+ru = '''
+Большинство хлопот с Git происходит от одного: файл живёт в **трёх местах** одновременно.
+
+- **Папка**: то, что вы видите в редакторе.
+- **Индекс**: открытая коробка. Что в ней лежит, то попадёт в следующий коммит.
+- **Коммит**: закрытая коробка. Она больше никогда не изменится.'''
+
+[[lesson.part]]
+en = '''
+Let the three differ. We commit `price = 10`, put `price = 20` into the box, and then write `price = 30` without a new `add`.
+
+`git diff` compares the **folder with the box**. `git diff --staged` compares the **box with the last commit**. So the commit would take 20, although your editor shows 30. That is the usual reason for "but I changed it!".'''
+uk = '''
+Нехай ці три різняться. Комітимо `price = 10`, кладемо в коробку `price = 20`, а тоді пишемо `price = 30` без нового `add`.
+
+`git diff` порівнює **теку з коробкою**. `git diff --staged` порівнює **коробку з останнім комітом**. Тож у коміт піде 20, хоча редактор показує 30. Звідси звичне "але ж я змінив!".'''
+ru = '''
+Пусть эти три различаются. Коммитим `price = 10`, кладём в коробку `price = 20`, а потом пишем `price = 30` без нового `add`.
+
+`git diff` сравнивает **папку с коробкой**. `git diff --staged` сравнивает **коробку с последним коммитом**. Значит, в коммит попадёт 20, хотя редактор показывает 30. Отсюда привычное "но я же изменил!".'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo "price = 10" > shop.conf
+git add shop.conf
+git commit -q -m "First price"
+echo "price = 20" > shop.conf
+git add shop.conf
+echo "price = 30" > shop.conf
+git diff
+echo "== staged"
+git diff --staged'''
+prints = '''
+diff --git a/shop.conf b/shop.conf
+index … 100644
+--- a/shop.conf
++++ b/shop.conf
+@@ -1 +1 @@
+-price = 20
++price = 30
+== staged
+diff --git a/shop.conf b/shop.conf
+index … 100644
+--- a/shop.conf
++++ b/shop.conf
+@@ -1 +1 @@
+-price = 10
++price = 20'''
+
+[[lesson.part]]
+en = '''
+In the short form the same is seen in two columns: the left `M` is the box, the right `M` is the folder.
+
+`git restore --staged` takes the file out of the box again. Your work in the folder is not touched.
+
+Beware of its short sister: `git restore shop.conf` without `--staged` throws away what you wrote in the folder. Git has never seen it, so nobody can bring it back.'''
+uk = '''
+У короткій формі те саме видно у двох стовпцях: ліва `M` це коробка, права `M` це тека.
+
+`git restore --staged` дістає файл із коробки. Вашої роботи в теці він не чіпає.
+
+Стережіться його короткої сестри: `git restore shop.conf` без `--staged` викидає те, що ви написали в теці. Git цього ніколи не бачив, тож повернути нікому.'''
+ru = '''
+В короткой форме то же самое видно в двух столбцах: левая `M` это коробка, правая `M` это папка.
+
+`git restore --staged` достаёт файл из коробки. Вашу работу в папке он не трогает.
+
+Берегитесь его короткой сестры: `git restore shop.conf` без `--staged` выбрасывает то, что вы написали в папке. Git этого никогда не видел, так что вернуть некому.'''
+run = '''
+git status --short
+git restore --staged shop.conf
+git status --short
+cat shop.conf'''
+prints = '''
+MM shop.conf
+ M shop.conf
+price = 30'''
+
+[[lesson.part]]
+en = '''
+Some files should never go into a box: passwords, logs, what a build makes. Their names stand in `.gitignore`.
+
+But it only works for files Git does not know **yet**. If `app.log` was committed once, Git goes on watching it. `git rm --cached` makes it forget the file, and leaves it in your folder.'''
+uk = '''
+Деякі файли ніколи не мають потрапити в коробку: паролі, журнали, результати збирання. Їхні назви стоять у `.gitignore`.
+
+Та це діє лише для файлів, яких Git **ще** не знає. Якщо `app.log` колись закомітили, Git стежить за ним далі. `git rm --cached` змушує його забути файл, а у вашій теці той залишається.'''
+ru = '''
+Некоторые файлы никогда не должны попасть в коробку: пароли, журналы, результаты сборки. Их имена стоят в `.gitignore`.
+
+Но это действует только для файлов, которых Git **ещё** не знает. Если `app.log` когда-то закоммитили, Git следит за ним дальше. `git rm --cached` заставляет его забыть файл, а в вашей папке тот остаётся.'''
+run = '''
+echo "started" > app.log
+git add app.log
+git commit -q -m "Oops, a log"
+echo "app.log" > .gitignore
+echo "again" >> app.log
+git status --short app.log
+git rm --cached app.log
+git add .gitignore
+git commit -q -m "Logs stay out"
+ls app.log
+git status --short'''
+prints = '''
+ M app.log
+rm 'app.log'
+app.log
+ M shop.conf'''
+
+[[lesson.try]]
+en = 'Commit the price 30 that is in the folder.'
+uk = 'Закомітьте ціну 30, яка є в теці.'
+ru = 'Закоммитьте цену 30, которая есть в папке.'
+run = '''
+git add shop.conf
+git commit -m "Price goes up"'''
+prints = '''
+[main …] Price goes up
+ 1 file changed, 1 insertion(+), 1 deletion(-)'''
+
+[[lesson.try]]
+en = 'A new file `notes.txt` should be ignored. Do it, and ask Git which rule ignores it.'
+uk = 'Новий файл `notes.txt` треба ігнорувати. Зробіть це й запитайте Git, яке правило його ігнорує.'
+ru = 'Новый файл `notes.txt` надо игнорировать. Сделайте это и спросите Git, какое правило его игнорирует.'
+run = '''
+touch notes.txt
+echo "notes.txt" >> .gitignore
+git check-ignore -v notes.txt'''
+prints = '''
+.gitignore:2:notes.txt	notes.txt'''
+
+[[lesson]]
+id = "git-what-a-commit-is"
+domain = "basics"
+for = ["git/basics/objects"]
+en = 'What a commit and a branch really are'
+uk = 'Чим насправді є коміт і гілка'
+ru = 'Чем на самом деле являются коммит и ветка'
+docs = [
+    { label = "Git objects", url = "https://git-scm.com/book/en/v2/Git-Internals-Git-Objects" },
+    { label = "git cat-file", url = "https://git-scm.com/docs/git-cat-file" },
+]
+
+[[lesson.part]]
+en = '''
+Look inside once, and Git stops being magic. A commit is a small text with four things: **which files** (tree), **which commit came before** (parent), **who**, and **why**.
+
+`git cat-file -p` prints it. `HEAD` means "where I am now".'''
+uk = '''
+Загляньте всередину один раз, і Git перестане бути магією. Коміт це невеликий текст із чотирьох речей: **які файли** (tree), **який коміт був перед ним** (parent), **хто** і **навіщо**.
+
+`git cat-file -p` його друкує. `HEAD` означає "де я зараз".'''
+ru = '''
+Загляните внутрь один раз, и Git перестанет быть магией. Коммит это небольшой текст из четырёх вещей: **какие файлы** (tree), **какой коммит был перед ним** (parent), **кто** и **зачем**.
+
+`git cat-file -p` его печатает. `HEAD` значит "где я сейчас".'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo one > a.txt
+git add a.txt
+git commit -q -m "One"
+echo two > a.txt
+git commit -q -a -m "Two"
+git cat-file -p HEAD'''
+prints = '''
+tree …
+parent …
+author …
+committer …
+
+Two'''
+
+[[lesson.part]]
+picture = { en = '''
+@parcel One -> @parcel Two -> *@parcel Three''', uk = '''
+@parcel One -> @parcel Two -> *@parcel Three''', ru = '''
+@parcel One -> @parcel Two -> *@parcel Three''' }
+en = '''
+The name of a commit is computed from this text, all of it. Change one letter, and it is **another** commit with another name.
+
+So nothing is ever changed in Git. "Changing" a commit means writing a new one beside it. The old one stays for a while. Remember this: it is why nearly everything can be rescued.
+
+And each commit knows the one before it. This chain is the history.'''
+uk = '''
+Назву коміту обчислюють з усього цього тексту. Змініть одну літеру, і це вже **інший** коміт з іншою назвою.
+
+Тож у Git ніколи нічого не змінюють. "Змінити" коміт означає написати поруч новий. Старий іще якийсь час лежить. Запам’ятайте це: саме тому врятувати можна майже все.
+
+А кожен коміт знає того, хто був перед ним. Цей ланцюжок і є історією.'''
+ru = '''
+Имя коммита вычисляется из всего этого текста. Измените одну букву, и это уже **другой** коммит с другим именем.
+
+Поэтому в Git никогда ничего не меняют. "Изменить" коммит значит написать рядом новый. Старый ещё какое-то время лежит. Запомните это: именно поэтому спасти можно почти всё.
+
+А каждый коммит знает того, кто был перед ним. Эта цепочка и есть история.'''
+
+[[lesson.part]]
+en = '''
+And a branch? A **note with the name of one commit**, nothing more. Making a branch copies no files, so it costs nothing. With each commit the note moves on by itself.
+
+Here `main` and `fix` first name the same commit. After one more commit only `fix` has moved. `--decorate` shows the notes in brackets; in a terminal Git does so by itself.'''
+uk = '''
+А гілка? Це **папірець із назвою одного коміту**, і більше нічого. Створення гілки не копіює файлів, тож нічого не коштує. З кожним комітом папірець пересувається сам.
+
+Тут `main` і `fix` спершу вказують на той самий коміт. Після ще одного коміту пересунулася лише `fix`. `--decorate` показує папірці в дужках; у терміналі Git робить це й сам.'''
+ru = '''
+А ветка? Это **бумажка с именем одного коммита**, и больше ничего. Создание ветки не копирует файлов, поэтому ничего не стоит. С каждым коммитом бумажка передвигается сама.
+
+Здесь `main` и `fix` сначала указывают на один и тот же коммит. После ещё одного коммита передвинулась только `fix`. `--decorate` показывает бумажки в скобках; в терминале Git делает это и сам.'''
+run = '''
+git switch -q -c fix
+git log --oneline --decorate
+echo three > a.txt
+git commit -q -a -m "Three"
+echo "== after the commit"
+git log --oneline --decorate'''
+prints = '''
+… (HEAD -> fix, main) Two
+… One
+== after the commit
+… (HEAD -> fix) Three
+… (main) Two
+… One'''
+
+[[lesson.part]]
+en = '''
+`HEAD` normally names a **branch**. If you go to a bare commit, it names the commit itself: "detached HEAD". It sounds like an accident and is only a visit to the past.
+
+There is one danger: what you commit there belongs to no branch. Want to keep it? Give it a branch with `git switch -c` before you leave.'''
+uk = '''
+Зазвичай `HEAD` вказує на **гілку**. Якщо перейти просто на коміт, він вказує на сам коміт: "detached HEAD". Звучить як аварія, а це лише візит у минуле.
+
+Небезпека одна: те, що ви там закомітите, не належить жодній гілці. Хочете зберегти? Дайте йому гілку через `git switch -c`, перш ніж піти.'''
+ru = '''
+Обычно `HEAD` указывает на **ветку**. Если перейти просто на коммит, он указывает на сам коммит: "detached HEAD". Звучит как авария, а это лишь визит в прошлое.
+
+Опасность одна: то, что вы там закоммитите, не принадлежит ни одной ветке. Хотите сохранить? Дайте ему ветку через `git switch -c`, прежде чем уйти.'''
+run = '''
+git switch -q --detach HEAD~1
+cat a.txt
+git status
+git switch -q -
+git status'''
+prints = '''
+two
+HEAD detached at …
+nothing to commit, working tree clean
+On branch fix
+nothing to commit, working tree clean'''
+
+[[lesson.try]]
+en = 'On which commit does `main` stand? Show only this one, without leaving `fix`.'
+uk = 'На якому коміті стоїть `main`? Покажіть лише його, не залишаючи `fix`.'
+ru = 'На каком коммите стоит `main`? Покажите только его, не покидая `fix`.'
+run = '''
+git log --oneline --decorate -1 main'''
+prints = '''
+… (main) Two'''
+
+[[lesson.try]]
+en = 'Make a branch `old` at the first commit without leaving `fix`.'
+uk = 'Створіть гілку `old` на першому коміті, не залишаючи `fix`.'
+ru = 'Создайте ветку `old` на первом коммите, не покидая `fix`.'
+run = '''
+git branch old HEAD~2
+git log --oneline --decorate'''
+prints = '''
+… (HEAD -> fix) Three
+… (main) Two
+… (old) One'''
+
+[[lesson]]
+id = "git-branches"
+domain = "basics"
+for = ["git/basics/objects", "git/together/merge"]
+en = 'Branches, and how they come together'
+uk = 'Гілки, і як вони сходяться'
+ru = 'Ветки, и как они сходятся'
+docs = [
+    { label = "Basic branching and merging", url = "https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging" },
+    { label = "git merge", url = "https://git-scm.com/docs/git-merge" },
+]
+
+[[lesson.part]]
+en = '''
+A branch is a second desk. On `main` stands what works. You try the new thing at the other desk, and `main` does not notice until you bring it over.
+
+`git switch -c blue` makes the branch and goes there. Look at `ls`: the file is only there while you are on its branch. Git changes your folder with each switch.'''
+uk = '''
+Гілка це другий стіл. На `main` лежить те, що працює. Нове ви пробуєте за іншим столом, і `main` нічого не помічає, доки ви його не принесете.
+
+`git switch -c blue` створює гілку й переходить на неї. Погляньте на `ls`: файл є лише доти, доки ви на його гілці. З кожним переходом Git змінює вашу теку.'''
+ru = '''
+Ветка это второй стол. На `main` лежит то, что работает. Новое вы пробуете за другим столом, и `main` ничего не замечает, пока вы его не принесёте.
+
+`git switch -c blue` создаёт ветку и переходит на неё. Взгляните на `ls`: файл есть только пока вы на его ветке. С каждым переходом Git меняет вашу папку.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo shop > shop.txt
+git add .
+git commit -q -m "Shop"
+git switch -c blue
+echo blue > colour.txt
+git add .
+git commit -q -m "Colour is blue"
+ls
+git switch main
+ls'''
+prints = '''
+Switched to a new branch 'blue'
+colour.txt
+shop.txt
+Switched to branch 'main'
+shop.txt'''
+
+[[lesson.part]]
+en = '''
+Bring it over: stand where it should **go**, and name what should **come**. Nothing has happened on `main` meanwhile, so Git only moves the note forward: **fast-forward**. No new commit is needed.'''
+uk = '''
+Приносимо: станьте туди, **куди** має прийти, і назвіть те, **що** має прийти. На `main` тим часом нічого не сталося, тож Git лише пересуває папірець уперед: **fast-forward**. Новий коміт не потрібен.'''
+ru = '''
+Приносим: встаньте туда, **куда** должно прийти, и назовите то, **что** должно прийти. На `main` тем временем ничего не произошло, поэтому Git только передвигает бумажку вперёд: **fast-forward**. Новый коммит не нужен.'''
+run = '''
+git merge blue
+git log --oneline'''
+prints = '''
+Updating …
+Fast-forward
+ colour.txt | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 colour.txt
+… Colour is blue
+… Shop'''
+
+[[lesson.part]]
+en = '''
+And if both sides went on? Then Git makes a **merge commit**. It has two parents, and the graph shows two lines that meet.
+
+`--no-edit` takes the ready message instead of opening the editor.'''
+uk = '''
+А якщо пішли далі обидві? Тоді Git робить **коміт злиття**. У нього двоє батьків, і граф показує дві лінії, що сходяться.
+
+`--no-edit` бере готове повідомлення, не відкриваючи редактора.'''
+ru = '''
+А если дальше ушли обе? Тогда Git делает **коммит слияния**. У него двое родителей, и граф показывает две линии, которые сходятся.
+
+`--no-edit` берёт готовое сообщение, не открывая редактор.'''
+run = '''
+git switch -q -c price
+echo 10 > price.txt
+git add .
+git commit -q -m "A price"
+git switch -q main
+echo open > hours.txt
+git add .
+git commit -q -m "Opening hours"
+git merge --no-edit price
+git log --oneline --graph'''
+prints = '''
+Merge made by the 'ort' strategy.
+ price.txt | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 price.txt
+*   … Merge branch 'price'
+|\
+| * … A price
+* | … Opening hours
+|/
+* … Colour is blue
+* … Shop'''
+
+[[lesson.part]]
+en = '''
+Used branches are thrown away: only the note goes, the commits are in `main`. `-d` is careful and refuses if something is not merged yet. Capital `-D` does not ask, so read twice before you type it.'''
+uk = '''
+Використані гілки викидають: зникає лише папірець, а коміти вже в `main`. `-d` обережний і відмовляє, якщо щось іще не злито. Велика `-D` не питає, тож прочитайте двічі, перш ніж набирати.'''
+ru = '''
+Использованные ветки выбрасывают: исчезает только бумажка, а коммиты уже в `main`. `-d` осторожен и отказывает, если что-то ещё не слито. Большая `-D` не спрашивает, поэтому прочтите дважды, прежде чем набирать.'''
+run = '''
+git branch -d blue price
+git switch -q -c idea
+echo maybe > idea.txt
+git add .
+git commit -q -m "An idea"
+git switch -q main
+git branch -d idea'''
+prints = '''
+Deleted branch blue (was …).
+Deleted branch price (was …).
+error: the branch 'idea' is not fully merged
+…'''
+
+[[lesson.try]]
+en = 'Merge `idea`, but so that a merge commit is made although it is not needed.'
+uk = 'Злийте `idea`, але так, щоб коміт злиття був, хоч він і не потрібен.'
+ru = 'Слейте `idea`, но так, чтобы коммит слияния был, хотя он и не нужен.'
+run = '''
+git merge --no-ff --no-edit idea
+git log --oneline --graph -3'''
+prints = '''
+Merge made by the 'ort' strategy.
+ idea.txt | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 idea.txt
+*   … Merge branch 'idea'
+|\
+| * … An idea
+|/
+*   … Merge branch 'price'
+|\'''
+
+[[lesson.try]]
+en = 'Which branches are already merged into `main`?'
+uk = 'Які гілки вже злито в `main`?'
+ru = 'Какие ветки уже слиты в `main`?'
+run = '''
+git branch --merged main'''
+prints = '''
+  idea
+* main'''

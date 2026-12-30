@@ -1,0 +1,301 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-tidy"
+domain = "history"
+for = ["git/history/rewrite"]
+en = 'Tidy up before others see it'
+uk = 'Навести лад, поки інші не бачать'
+ru = 'Навести порядок, пока другие не видят'
+docs = [
+    { label = "Rewriting history", url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" },
+    { label = "git rebase", url = "https://git-scm.com/docs/git-rebase" },
+]
+
+[[lesson.part]]
+en = '''
+While working nobody writes neat commits: "wip", "oops", "now really". That is fine, as long as they stay with you. Before you show them, you tidy up, as you would a desk before a guest comes.
+
+**One rule:** tidy only what you have **not pushed yet**. Each tidied commit is a new one with a new name. Whoever has the old ones would suddenly own a different past.'''
+uk = '''
+Під час роботи ніхто не пише охайних комітів: "wip", "oops", "now really". Це нормально, доки вони лише у вас. Перш ніж показати, наводять лад, як на столі перед гостями.
+
+**Одне правило:** наводьте лад лише в тому, чого ви **ще не надіслали**. Кожен прибраний коміт це новий коміт з новою назвою. У того, хто має старі, раптом виявиться інше минуле.'''
+ru = '''
+Во время работы никто не пишет аккуратных коммитов: "wip", "oops", "now really". Это нормально, пока они только у вас. Прежде чем показать, наводят порядок, как на столе перед гостями.
+
+**Одно правило:** наводите порядок только в том, что вы **ещё не отправили**. Каждый прибранный коммит это новый коммит с новым именем. У того, у кого есть старые, вдруг окажется другое прошлое.'''
+
+[[lesson.part]]
+en = '''
+The most frequent case: you have committed and notice at once that something is missing. `--amend` opens the last box, puts in what is staged and closes it again. `--no-edit` keeps the label.
+
+The number of commits stays the same. The name of the last one is another.'''
+uk = '''
+Найчастіший випадок: ви закомітили й одразу помітили, що чогось бракує. `--amend` відкриває останню коробку, докладає те, що в індексі, і знову закриває. `--no-edit` залишає підпис.
+
+Комітів стільки ж. Назва в останнього інша.'''
+ru = '''
+Самый частый случай: вы закоммитили и сразу заметили, что чего-то не хватает. `--amend` открывает последнюю коробку, докладывает то, что в индексе, и снова закрывает. `--no-edit` оставляет подпись.
+
+Коммитов столько же. Имя у последнего другое.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo shop > shop.txt
+git add .
+git commit -q -m "Shop"
+echo 10 > price.txt
+git add price.txt
+git commit -q -m "Prices"
+echo 12 > price-big.txt
+git add price-big.txt
+git commit -q --amend --no-edit
+git log --oneline --stat'''
+prints = '''
+… Prices
+ price-big.txt | 1 +
+ price.txt     | 1 +
+ 2 files changed, 2 insertions(+)
+… Shop
+ shop.txt | 1 +
+ 1 file changed, 1 insertion(+)'''
+
+[[lesson.part]]
+en = '''
+Several "wip" that should be one? `git reset --soft HEAD~3` takes back the last three commits but **leaves everything in the box**. Then you close it once, with a good label.
+
+`HEAD~3` reads as "three before the present one".'''
+uk = '''
+Кілька "wip", які мають бути одним комітом? `git reset --soft HEAD~3` скасовує три останні коміти, але **залишає все в коробці**. Тоді ви закриваєте її один раз, з гарним підписом.
+
+`HEAD~3` читається як "на три раніше від поточного".'''
+ru = '''
+Несколько "wip", которые должны быть одним коммитом? `git reset --soft HEAD~3` отменяет три последних коммита, но **оставляет всё в коробке**. Потом вы закрываете её один раз, с хорошей подписью.
+
+`HEAD~3` читается как "на три раньше текущего".'''
+run = '''
+for i in 1 2 3; do echo $i >> cart.txt; git add cart.txt; git commit -q -m "wip $i"; done
+git log --oneline
+git reset --soft HEAD~3
+git status --short
+git commit -q -m "A cart"
+echo "== tidy"
+git log --oneline'''
+prints = '''
+… wip 3
+… wip 2
+… wip 1
+… Prices
+… Shop
+A  cart.txt
+== tidy
+… A cart
+… Prices
+… Shop'''
+
+[[lesson.part]]
+en = '''
+And if the mistake sits further back? `git commit --fixup` makes a small commit that says for which one it is meant. `git rebase --autosquash` then puts it exactly there.
+
+`:/Prices` means "the last commit whose label contains Prices", so you need not copy names. With `-i` an editor opens with the list, where you can also drop, join, rename and reorder: `pick`, `drop`, `squash`, `reword`. For this example `GIT_SEQUENCE_EDITOR=true` accepts the list as it is.'''
+uk = '''
+А якщо помилка далі в минулому? `git commit --fixup` робить маленький коміт, який каже, для кого він. А `git rebase --autosquash` ставить його саме туди.
+
+`:/Prices` означає "останній коміт, у підписі якого є Prices", тож назву копіювати не треба. З `-i` відкривається редактор зі списком, де можна також викидати, з’єднувати, перейменовувати й переставляти: `pick`, `drop`, `squash`, `reword`. У цьому прикладі `GIT_SEQUENCE_EDITOR=true` приймає список таким, як він є.'''
+ru = '''
+А если ошибка дальше в прошлом? `git commit --fixup` делает маленький коммит, который говорит, для кого он. А `git rebase --autosquash` ставит его именно туда.
+
+`:/Prices` значит "последний коммит, в подписи которого есть Prices", так что имя копировать не нужно. С `-i` открывается редактор со списком, где можно ещё выбрасывать, соединять, переименовывать и переставлять: `pick`, `drop`, `squash`, `reword`. В этом примере `GIT_SEQUENCE_EDITOR=true` принимает список таким, какой он есть.'''
+run = '''
+echo 11 > price.txt
+git add price.txt
+git commit -q --fixup ":/Prices"
+git log --oneline
+GIT_SEQUENCE_EDITOR=true git rebase -q -i --autosquash --root
+echo "== tidy"
+git log --oneline
+git show HEAD~1:price.txt'''
+prints = '''
+… fixup! Prices
+… A cart
+… Prices
+… Shop
+== tidy
+… A cart
+… Prices
+… Shop
+11'''
+
+[[lesson.try]]
+en = 'The label of the last commit should read `A cart for the shop`.'
+uk = 'Підпис останнього коміту має бути `A cart for the shop`.'
+ru = 'Подпись последнего коммита должна быть `A cart for the shop`.'
+run = '''
+git commit -q --amend -m "A cart for the shop"
+git log --oneline'''
+prints = '''
+… A cart for the shop
+… Prices
+… Shop'''
+
+[[lesson.try]]
+en = 'Join the last two commits into one with the label `Prices and a cart`.'
+uk = 'З’єднайте два останні коміти в один із підписом `Prices and a cart`.'
+ru = 'Соедините два последних коммита в один с подписью `Prices and a cart`.'
+run = '''
+git reset --soft HEAD~2
+git commit -q -m "Prices and a cart"
+git log --oneline'''
+prints = '''
+… Prices and a cart
+… Shop'''
+
+[[lesson]]
+id = "git-take-back"
+domain = "history"
+for = ["git/history/rewrite", "git/basics/index"]
+en = 'Taking back: restore, reset or revert'
+uk = 'Скасувати: restore, reset чи revert'
+ru = 'Отменить: restore, reset или revert'
+docs = [
+    { label = "git revert", url = "https://git-scm.com/docs/git-revert" },
+    { label = "git reset", url = "https://git-scm.com/docs/git-reset" },
+]
+
+[[lesson.part]]
+en = '''
+Three commands sound alike. The question is always the same: **where** is the mistake?
+
+- Only in the folder: `git restore file`.
+- In a commit that only **you** have: `git reset`.
+- In a commit that **others** have too: `git revert`.'''
+uk = '''
+Три команди звучать подібно. Питання завжди одне: **де** помилка?
+
+- Лише в теці: `git restore file`.
+- У коміті, який є лише у **вас**: `git reset`.
+- У коміті, який є і в **інших**: `git revert`.'''
+ru = '''
+Три команды звучат похоже. Вопрос всегда один: **где** ошибка?
+
+- Только в папке: `git restore file`.
+- В коммите, который есть только у **вас**: `git reset`.
+- В коммите, который есть и у **других**: `git revert`.'''
+
+[[lesson.part]]
+en = '''
+`revert` leaves the past alone. It writes a **new** commit that does the opposite. In bookkeeping nobody uses an eraser either: a wrong entry is balanced by a second one.
+
+Here the middle commit was wrong, and the one after it stays.'''
+uk = '''
+`revert` не чіпає минулого. Він пише **новий** коміт, який робить протилежне. У бухгалтерії теж ніхто не користується гумкою: хибний запис врівноважують другим.
+
+Тут помилковим був середній коміт, а той, що після нього, залишається.'''
+ru = '''
+`revert` не трогает прошлое. Он пишет **новый** коммит, который делает обратное. В бухгалтерии тоже никто не пользуется ластиком: ошибочную запись уравнивают второй.
+
+Здесь ошибочным был средний коммит, а тот, что после него, остаётся.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo 10 > price.txt
+git add .
+git commit -q -m "Price 10"
+echo 1000 > price.txt
+git commit -q -a -m "Price 1000"
+echo open > hours.txt
+git add .
+git commit -q -m "Hours"
+git revert --no-edit HEAD~1
+cat price.txt
+git log --oneline'''
+prints = '''
+[main …] Revert "Price 1000"
+ Date: …
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+10
+… Revert "Price 1000"
+… Hours
+… Price 1000
+… Price 10'''
+
+[[lesson.part]]
+en = '''
+`reset` moves the note of the branch back, as if the commits had never been. The three kinds differ only in what becomes of your work:
+
+- `--soft`: it stays in the box.
+- `--mixed`, or nothing said: it stays in the folder.
+- `--hard`: it is gone from the folder too.
+
+Here the default: the commit is gone, the file is still there, only no longer in the box.'''
+uk = '''
+`reset` пересуває папірець гілки назад, ніби комітів і не було. Три види різняться лише тим, що стане з вашою роботою:
+
+- `--soft`: залишається в коробці.
+- `--mixed`, або якщо нічого не сказати: залишається в теці.
+- `--hard`: зникає і з теки.
+
+Тут звичайний варіант: коміту немає, файл на місці, лише вже не в коробці.'''
+ru = '''
+`reset` передвигает бумажку ветки назад, будто коммитов и не было. Три вида отличаются только тем, что станет с вашей работой:
+
+- `--soft`: остаётся в коробке.
+- `--mixed`, или если ничего не сказать: остаётся в папке.
+- `--hard`: исчезает и из папки.
+
+Здесь обычный вариант: коммита нет, файл на месте, только уже не в коробке.'''
+run = '''
+echo test > try.txt
+git add .
+git commit -q -m "Only a try"
+git reset HEAD~1
+git status --short
+git log --oneline -1'''
+prints = '''
+?? try.txt
+… Revert "Price 1000"'''
+
+[[lesson.part]]
+en = '''
+The folder only: `git restore` brings a file back as it was in the last commit. With `--source` it takes it out of **any** commit. That is often all you want: not the whole past, only this one file as it was then.'''
+uk = '''
+Лише тека: `git restore` повертає файл таким, яким він був в останньому коміті. З `--source` бере його з **будь-якого** коміту. Часто потрібно саме це: не все минуле, а один файл, яким він був тоді.'''
+ru = '''
+Только папка: `git restore` возвращает файл таким, каким он был в последнем коммите. С `--source` берёт его из **любого** коммита. Часто нужно именно это: не всё прошлое, а один файл, каким он был тогда.'''
+run = '''
+echo nonsense > price.txt
+git restore price.txt
+cat price.txt
+git restore --source HEAD~2 price.txt
+cat price.txt'''
+prints = '''
+10
+1000'''
+
+[[lesson.try]]
+en = 'Bring `price.txt` back to the state of the last commit.'
+uk = 'Поверніть `price.txt` до стану останнього коміту.'
+ru = 'Верните `price.txt` к состоянию последнего коммита.'
+run = '''
+git restore price.txt
+cat price.txt'''
+prints = '''
+10'''
+
+[[lesson.try]]
+en = 'Others already have the commit `Hours`. Undo it in a way that disturbs nobody.'
+uk = 'Коміт `Hours` вже є в інших. Скасуйте його так, щоб нікому не завадити.'
+ru = 'Коммит `Hours` уже есть у других. Отмените его так, чтобы никому не помешать.'
+run = '''
+git revert --no-edit ":/^Hours"
+ls'''
+prints = '''
+[main …] Revert "Hours"
+ Date: …
+ 1 file changed, 1 deletion(-)
+ delete mode 100644 hours.txt
+price.txt
+try.txt'''

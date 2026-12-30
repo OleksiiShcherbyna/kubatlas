@@ -32,7 +32,7 @@ For those who write tasks:
   lint                        what is wrong with the tasks, what is not covered
   verify [PREFIX]             solve every task and see that the checks agree
   drills [subject]            see that kubectl or docker knows every answer of the short commands
-  lessons [go|docker|cka]     run every example of the lessons and see that it prints what is said
+  lessons [go|docker|cka|git] run every example of the lessons and see that it prints what is said
   installer                   fetch the installer of Multipass and say where it lies
   state                       whether Multipass answers, and whether there is a lab
   exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster

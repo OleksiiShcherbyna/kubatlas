@@ -272,6 +272,7 @@ impl App {
         let about = match lesson.exam.as_str() {
             "docker" => w.lessons_docker,
             "go" => w.lessons_why,
+            "git" => w.lessons_git,
             _ => w.lessons_kube,
         };
         let why = first.then(|| text(about).size(BODY).color(c.soft));

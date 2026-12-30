@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>121 lessons</b> with <b>231 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -285,7 +285,7 @@ What a system says about itself, and how to ask it. 7 practical tasks with a rea
   <img src="docs/pages/git.png" width="940" alt="The course Git: four trees on one ground, and in each a fruit for every task">
 </p>
 
-Not the first ten commands, but the evenings on which something has gone wrong. 8 practical tasks: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the one commit out of forty that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release. And 15 questions about what git really stores and how a team works with it.
+11 lessons lead from the first commit to a release: what a branch really is, how a conflict is answered, how to find what seems gone. Then the evenings on which something has gone wrong. 8 practical tasks: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the one commit out of forty that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release. And 15 questions about what git really stores and how a team works with it.
 
 ## Helm and Kustomize
 
@@ -318,7 +318,7 @@ What it means to run models when the cards are dear and there are too few of the
 | Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 8 | 8 | 8 | 6 | 24 | 12 | 12 |
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | 15 | 12 | 12 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 13 | | | | | | | 43 | 54 | | | | | | | | 13 | | |
+| Lessons with code | 13 |  |  |  |  |  |  | 43 | 54 |  |  |  | 11 |  |  |  | 13 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 

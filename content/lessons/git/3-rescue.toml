@@ -1,0 +1,270 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-rescue"
+domain = "rescue"
+for = ["git/rescue/reflog"]
+en = 'It is gone. Is it?'
+uk = 'Усе зникло. Чи ні?'
+ru = 'Всё пропало. Или нет?'
+docs = [
+    { label = "git reflog", url = "https://git-scm.com/docs/git-reflog" },
+    { label = "Data recovery", url = "https://git-scm.com/book/en/v2/Git-Internals-Maintenance-and-Data-Recovery" },
+]
+
+[[lesson.part]]
+en = '''
+A `reset --hard` too many, a branch deleted too soon. Breathe. Git changes nothing and throws nothing away at once: a commit without a name lies about for weeks more, 30 days at least with the usual settings. You only have to find **what it is called**.
+
+And there is a diary for that. `git reflog` writes down each place where `HEAD` has been.'''
+uk = '''
+Зайвий `reset --hard`, зарано видалена гілка. Видихніть. Git нічого не змінює і нічого не викидає одразу: коміт без назви лежить іще тижнями, за звичних налаштувань щонайменше 30 днів. Треба лише дізнатися, **як він зветься**.
+
+Для цього є щоденник. `git reflog` записує кожне місце, де побував `HEAD`.'''
+ru = '''
+Лишний `reset --hard`, слишком рано удалённая ветка. Выдохните. Git ничего не меняет и ничего не выбрасывает сразу: коммит без имени лежит ещё неделями, при обычных настройках не меньше 30 дней. Надо только узнать, **как он называется**.
+
+Для этого есть дневник. `git reflog` записывает каждое место, где побывал `HEAD`.'''
+
+[[lesson.part]]
+en = '''
+The accident: two commits are swept away, and the log knows nothing of them.
+
+The diary does. Read it from the top: the newest first. `HEAD@{1}` means "where I was one step ago".'''
+uk = '''
+Аварія: два коміти зметено, і журнал про них нічого не знає.
+
+А щоденник знає. Читайте згори: спершу найновіше. `HEAD@{1}` означає "де я був один крок тому".'''
+ru = '''
+Авария: два коммита сметены, и журнал о них ничего не знает.
+
+А дневник знает. Читайте сверху: сначала самое новое. `HEAD@{1}` значит "где я был один шаг назад".'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+for i in 1 2 3; do echo $i >> work.txt; git add .; git commit -q -m "Day $i"; done
+git reset -q --hard HEAD~2
+git log --oneline
+echo "== the diary"
+git reflog'''
+prints = '''
+… Day 1
+== the diary
+… HEAD@{0}: reset: moving to HEAD~2
+… HEAD@{1}: commit: Day 3
+… HEAD@{2}: commit: Day 2
+… HEAD@{3}: commit (initial): Day 1'''
+
+[[lesson.part]]
+en = '''
+Back again: put the branch on the place where it was.
+
+If you are not sure, do not use `reset` but a new branch: `git branch rescue HEAD@{1}`. It changes nothing else, and you can look in peace.'''
+uk = '''
+Назад: ставимо гілку на місце, де вона була.
+
+Якщо не певні, візьміть не `reset`, а нову гілку: `git branch rescue HEAD@{1}`. Вона більше нічого не змінює, і можна спокійно подивитися.'''
+ru = '''
+Обратно: ставим ветку на место, где она была.
+
+Если не уверены, возьмите не `reset`, а новую ветку: `git branch rescue HEAD@{1}`. Она больше ничего не меняет, и можно спокойно посмотреть.'''
+run = '''
+git reset -q --hard "HEAD@{1}"
+git log --oneline'''
+prints = '''
+… Day 3
+… Day 2
+… Day 1'''
+
+[[lesson.part]]
+en = '''
+A deleted branch is the same: only the note is gone. You were on it once, so the diary has the commit. Look for its label, and give the commit a branch again.
+
+`git cherry-pick` is the third way: it copies **one** commit to where you stand.'''
+uk = '''
+З видаленою гілкою те саме: зник лише папірець. Ви на ній колись були, тож коміт у щоденнику є. Знайдіть його за підписом і дайте йому гілку знову.
+
+`git cherry-pick` це третій шлях: він копіює **один** коміт туди, де ви стоїте.'''
+ru = '''
+С удалённой веткой то же самое: пропала только бумажка. Вы на ней когда-то были, значит, коммит в дневнике есть. Найдите его по подписи и снова дайте ему ветку.
+
+`git cherry-pick` это третий путь: он копирует **один** коммит туда, где вы стоите.'''
+run = '''
+git switch -q -c gift
+echo ribbon > gift.txt
+git add .
+git commit -q -m "Gift wrapping"
+git switch -q main
+git branch -q -D gift
+git reflog | grep Gift
+git branch gift "HEAD@{1}"
+git log --oneline -1 gift'''
+prints = '''
+… HEAD@{1}: commit: Gift wrapping
+… Gift wrapping'''
+
+[[lesson.part]]
+en = '''
+What can **not** be rescued: what never was in a commit or at least in the box. So commit often, also half-finished things. Tidying up later is easy, bringing back what never was is not.'''
+uk = '''
+Чого врятувати **не** можна: того, що ніколи не було в коміті чи бодай у коробці. Тому комітьте часто, навіть недороблене. Прибрати потім легко, а повернути те, чого не було, ні.'''
+ru = '''
+Чего спасти **нельзя**: того, что никогда не было в коммите или хотя бы в коробке. Поэтому коммитьте часто, даже недоделанное. Прибрать потом легко, а вернуть то, чего не было, нет.'''
+
+[[lesson.try]]
+en = 'Copy the commit from `gift` to `main` without merging the branch.'
+uk = 'Скопіюйте коміт із `gift` на `main`, не зливаючи гілки.'
+ru = 'Скопируйте коммит из `gift` на `main`, не сливая ветку.'
+run = '''
+git cherry-pick gift
+git log --oneline'''
+prints = '''
+[main …] Gift wrapping
+ Date: …
+ 1 file changed, 1 insertion(+)
+ create mode 100644 gift.txt
+… Gift wrapping
+… Day 3
+… Day 2
+… Day 1'''
+
+[[lesson.try]]
+en = 'Throw the last commit away with `reset --hard`, and bring it back.'
+uk = 'Викиньте останній коміт через `reset --hard` і поверніть його.'
+ru = 'Выбросьте последний коммит через `reset --hard` и верните его.'
+run = '''
+git reset -q --hard HEAD~1
+ls
+git reset -q --hard "HEAD@{1}"
+ls'''
+prints = '''
+work.txt
+gift.txt
+work.txt'''
+
+[[lesson]]
+id = "git-find"
+domain = "rescue"
+for = ["git/rescue/bisect"]
+en = 'Who broke it, and when'
+uk = 'Хто це зламав і коли'
+ru = 'Кто это сломал и когда'
+docs = [
+    { label = "git bisect", url = "https://git-scm.com/docs/git-bisect" },
+    { label = "git log", url = "https://git-scm.com/docs/git-log" },
+    { label = "git blame", url = "https://git-scm.com/docs/git-blame" },
+]
+
+[[lesson.part]]
+en = '''
+Yesterday it worked, today it does not, and there are many commits between. Do not read them all: ask.
+
+First the detective with a word. `git log -S` finds commits in which the **number of times a word occurs** has changed. So it finds who brought it in and who took it out.'''
+uk = '''
+Учора працювало, сьогодні ні, а між ними багато комітів. Не читайте всі, а запитайте.
+
+Спершу детектив зі словом. `git log -S` знаходить коміти, де змінилася **кількість входжень слова**. Тобто знаходить, хто його приніс і хто прибрав.'''
+ru = '''
+Вчера работало, сегодня нет, а между ними много коммитов. Не читайте все, а спросите.
+
+Сначала детектив со словом. `git log -S` находит коммиты, где изменилось **число вхождений слова**. То есть находит, кто его принёс и кто убрал.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+printf 'port = 80\ntimeout = 30\n' > shop.conf
+git add .
+git commit -q -m "Settings"
+for i in 1 2 3; do echo "line $i" >> notes.txt; git add .; git commit -q -m "Notes $i"; done
+printf 'port = 80\n' > shop.conf
+git commit -q -a -m "Clean up"
+for i in 4 5 6; do echo "line $i" >> notes.txt; git commit -q -a -m "Notes $i"; done
+git log --oneline -S timeout'''
+prints = '''
+… Clean up
+… Settings'''
+
+[[lesson.part]]
+en = '''
+Then the one with a line. `git blame` says for each line of a file which commit wrote it last. The name sounds unkind, the question behind it is only: whom can I ask?'''
+uk = '''
+Потім детектив із рядком. `git blame` каже для кожного рядка файлу, який коміт писав його останнім. Назва недобра, а питання за нею просте: кого можна запитати?'''
+ru = '''
+Потом детектив со строкой. `git blame` говорит для каждой строки файла, какой коммит писал её последним. Название недоброе, а вопрос за ним простой: кого можно спросить?'''
+run = '''
+git blame -L 2,4 notes.txt'''
+prints = '''
+… (Anna … 2) line 2
+… (Anna … 3) line 3
+… (Anna … 4) line 4'''
+
+[[lesson.part]]
+en = '''
+And if you know no word and no line, only "it is broken"? Then halve. Think of a number between 1 and 1000: with "higher" and "lower" ten questions are enough. `git bisect` plays this with commits.
+
+You say one bad and one good commit, and a command that knows the difference: exit code 0 is good, anything else is bad. The rest Git does alone.
+
+Here the check is `grep`: is the timeout still in the settings?'''
+uk = '''
+А якщо ви не знаєте ні слова, ні рядка, лише "зламано"? Тоді ділимо навпіл. Загадайте число від 1 до 1000: з відповідями "більше" й "менше" вистачить десяти питань. `git bisect` грає так із комітами.
+
+Ви називаєте один поганий і один добрий коміт та команду, яка бачить різницю: код 0 це добре, будь-який інший погано. Решту Git робить сам.
+
+Тут перевірка це `grep`: чи є ще timeout у налаштуваннях?'''
+ru = '''
+А если вы не знаете ни слова, ни строки, только "сломано"? Тогда делим пополам. Загадайте число от 1 до 1000: с ответами "больше" и "меньше" хватит десяти вопросов. `git bisect` играет так с коммитами.
+
+Вы называете один плохой и один хороший коммит и команду, которая видит разницу: код 0 это хорошо, любой другой плохо. Остальное Git делает сам.
+
+Здесь проверка это `grep`: есть ли ещё timeout в настройках?'''
+run = '''
+git bisect start HEAD HEAD~7
+git bisect run grep -q timeout shop.conf
+git bisect reset'''
+prints = '''
+…
+… is the first … commit
+commit …
+Author: Anna <anna@example.com>
+Date: …
+
+    Clean up
+…'''
+
+[[lesson.part]]
+en = '''
+By hand it goes the same way: `git bisect start`, then `bad` and `good`, and after each try again `git bisect good` or `git bisect bad`. In the end always `git bisect reset`, or you stay somewhere in the middle of the past.
+
+It works best when each commit is small and runs by itself. That is the true reward for tidy commits.'''
+uk = '''
+Вручну так само: `git bisect start`, далі `bad` і `good`, а після кожної спроби знову `git bisect good` або `git bisect bad`. Наприкінці завжди `git bisect reset`, інакше залишитеся десь посеред минулого.
+
+Найкраще це працює, коли кожен коміт малий і працює сам по собі. Ось справжня нагорода за охайні коміти.'''
+ru = '''
+Вручную так же: `git bisect start`, дальше `bad` и `good`, а после каждой попытки снова `git bisect good` или `git bisect bad`. В конце всегда `git bisect reset`, иначе останетесь где-то посреди прошлого.
+
+Лучше всего это работает, когда каждый коммит маленький и работает сам по себе. Вот настоящая награда за аккуратные коммиты.'''
+
+[[lesson.try]]
+en = 'Which commit brought `line 5` into `notes.txt`?'
+uk = 'Який коміт приніс `line 5` у `notes.txt`?'
+ru = 'Какой коммит принёс `line 5` в `notes.txt`?'
+run = '''
+git log --oneline -S "line 5" -- notes.txt'''
+prints = '''
+… Notes 5'''
+
+[[lesson.try]]
+en = 'Bring the timeout back with a new commit that undoes `Clean up`.'
+uk = 'Поверніть timeout новим комітом, який скасує `Clean up`.'
+ru = 'Верните timeout новым коммитом, который отменит `Clean up`.'
+run = '''
+git revert --no-edit ":/Clean up"
+cat shop.conf'''
+prints = '''
+[main …] Revert "Clean up"
+ Date: …
+ 1 file changed, 1 insertion(+)
+port = 80
+timeout = 30'''

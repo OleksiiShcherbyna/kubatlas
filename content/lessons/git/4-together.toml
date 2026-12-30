@@ -1,0 +1,444 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-conflicts"
+domain = "together"
+for = ["git/together/merge"]
+en = 'A conflict is a question, not an accident'
+uk = 'Конфлікт це питання, а не аварія'
+ru = 'Конфликт это вопрос, а не авария'
+docs = [
+    { label = "Basic merge conflicts", url = "https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging" },
+    { label = "git merge", url = "https://git-scm.com/docs/git-merge" },
+]
+
+[[lesson.part]]
+en = '''
+Git merges nearly everything alone. It stops only when both sides have changed **the same place** in different ways. Then it cannot know which one is meant, and asks you.
+
+Two people have changed one line: here the price is 12, there it is 15.'''
+uk = '''
+Майже все Git зливає сам. Він зупиняється лише тоді, коли обидві сторони змінили **те саме місце** по-різному. Тоді він не може знати, що мається на увазі, і питає вас.
+
+Двоє змінили один рядок: тут ціна 12, там 15.'''
+ru = '''
+Почти всё Git сливает сам. Он останавливается только тогда, когда обе стороны изменили **одно и то же место** по-разному. Тогда он не может знать, что имеется в виду, и спрашивает вас.
+
+Двое изменили одну строку: здесь цена 12, там 15.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+printf 'name = shop\nprice = 10\n' > shop.conf
+git add .
+git commit -q -m "Start"
+git switch -q -c summer
+printf 'name = shop\nprice = 15\n' > shop.conf
+git commit -q -a -m "Summer price"
+git switch -q main
+printf 'name = shop\nprice = 12\n' > shop.conf
+git commit -q -a -m "New price"
+git merge summer
+git status --short'''
+prints = '''
+Auto-merging shop.conf
+CONFLICT (content): Merge conflict in shop.conf
+Automatic merge failed; fix conflicts and then commit the result.
+UU shop.conf'''
+
+[[lesson.part]]
+en = '''
+Open the file. Between `<<<<<<<` and `=======` stands **yours**, between `=======` and `>>>>>>>` **theirs**. The third part between them, what it was **before**, helps the most: it shows who changed what. Ask for it with `--conflict=diff3`.'''
+uk = '''
+Відкрийте файл. Між `<<<<<<<` і `=======` стоїть **ваше**, між `=======` і `>>>>>>>` **чуже**. Найбільше допомагає третя частина між ними, тобто те, що було **раніше**: видно, хто що змінив. Попросіть її через `--conflict=diff3`.'''
+ru = '''
+Откройте файл. Между `<<<<<<<` и `=======` стоит **ваше**, между `=======` и `>>>>>>>` **чужое**. Больше всего помогает третья часть между ними, то есть то, что было **раньше**: видно, кто что изменил. Попросите её через `--conflict=diff3`.'''
+run = '''
+git checkout --conflict=diff3 shop.conf
+cat shop.conf'''
+prints = '''
+Recreated 1 merge conflict
+name = shop
+<<<<<<< HEAD
+price = 12
+||||||| …
+price = 10
+=======
+price = 15
+>>>>>>> summer'''
+
+[[lesson.part]]
+en = '''
+Now decide. Not "mine or theirs", but **what is right?** Perhaps neither. Write the file as it should be, with no marks left, then `git add` says "answered" and `git commit` closes the merge.
+
+`grep` before that is a good habit: a forgotten `<<<<<<<` has stopped many a server.'''
+uk = '''
+Тепер вирішуйте. Не "моє чи чуже", а **що правильно?** Можливо, ні те, ні інше. Напишіть файл таким, яким він має бути, без позначок, тоді `git add` каже "відповідь дано", а `git commit` завершує злиття.
+
+`grep` перед цим це добра звичка: забутий `<<<<<<<` зупинив не один сервер.'''
+ru = '''
+Теперь решайте. Не "моё или чужое", а **что правильно?** Возможно, ни то ни другое. Напишите файл таким, каким он должен быть, без пометок, тогда `git add` говорит "ответ дан", а `git commit` завершает слияние.
+
+`grep` перед этим это хорошая привычка: забытый `<<<<<<<` остановил не один сервер.'''
+run = '''
+printf 'name = shop\nprice = 15\nprice_winter = 12\n' > shop.conf
+grep -n '<<<<<<<' shop.conf || echo "no marks left"
+git add shop.conf
+git commit --no-edit
+git log --oneline --graph'''
+prints = '''
+no marks left
+[main …] Merge branch 'summer'
+*   … Merge branch 'summer'
+|\
+| * … Summer price
+* | … New price
+|/
+* … Start'''
+
+[[lesson.part]]
+en = '''
+You need not answer at once. `git merge --abort` puts everything back as it was before the merge. Nothing is broken, nobody noticed anything: breathe, ask your colleague, and begin again.'''
+uk = '''
+Відповідати одразу не обов’язково. `git merge --abort` повертає все, як було до злиття. Нічого не зламано, ніхто нічого не помітив: видихніть, запитайте колегу й почніть знову.'''
+ru = '''
+Отвечать сразу не обязательно. `git merge --abort` возвращает всё, как было до слияния. Ничего не сломано, никто ничего не заметил: выдохните, спросите коллегу и начните снова.'''
+run = '''
+git switch -q summer
+printf 'name = shop\nprice = 99\n' > shop.conf
+git commit -q -a -m "Too much"
+git switch -q main
+git merge summer
+git merge --abort
+git status --short
+tail -1 shop.conf'''
+prints = '''
+Auto-merging shop.conf
+CONFLICT (content): Merge conflict in shop.conf
+Automatic merge failed; fix conflicts and then commit the result.
+price_winter = 12'''
+
+[[lesson.try]]
+en = 'Merge `summer` once more, and take their file whole.'
+uk = 'Злийте `summer` ще раз і візьміть їхній файл цілком.'
+ru = 'Слейте `summer` ещё раз и возьмите их файл целиком.'
+run = '''
+git merge -q summer
+git checkout --theirs shop.conf
+git add shop.conf
+git commit -q --no-edit
+cat shop.conf'''
+prints = '''
+Auto-merging shop.conf
+CONFLICT (content): Merge conflict in shop.conf
+Automatic merge failed; fix conflicts and then commit the result.
+Updated 1 path from the index
+name = shop
+price = 99'''
+
+[[lesson]]
+id = "git-remote"
+domain = "together"
+for = ["git/together/remote"]
+en = 'Fetching and pushing'
+uk = 'Отримувати й надсилати'
+ru = 'Забирать и отправлять'
+docs = [
+    { label = "Working with remotes", url = "https://git-scm.com/book/en/v2/Git-Basics-Working-with-Remotes" },
+    { label = "git push", url = "https://git-scm.com/docs/git-push" },
+    { label = "git fetch", url = "https://git-scm.com/docs/git-fetch" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@computer Anna / her own copy -> *@server origin / server.git -> @computer Ben / his own copy''', uk = '''
+@computer Анна / своя копія -> *@server origin / server.git -> @computer Бен / своя копія''', ru = '''
+@computer Анна / своя копия -> *@server origin / server.git -> @computer Бен / своя копия''' }
+en = '''
+GitHub is not magic either: it is a repository on another computer, without an editor in front of it. We build one in a folder, `server.git`, and two people who work with it: Anna and Ben.
+
+`git clone` copies everything, the whole history too. The address it came from is called `origin` from then on.'''
+uk = '''
+GitHub теж не магія: це репозиторій на іншому комп’ютері, лише без редактора перед ним. Збудуємо такий у теці `server.git` і двох людей, які з ним працюють: Анну й Бена.
+
+`git clone` копіює все, разом з усією історією. Адреса, звідки він узяв, відтоді зветься `origin`.'''
+ru = '''
+GitHub тоже не магия: это репозиторий на другом компьютере, только без редактора перед ним. Построим такой в папке `server.git` и двух людей, которые с ним работают: Анну и Бена.
+
+`git clone` копирует всё, вместе со всей историей. Адрес, откуда он взял, с тех пор называется `origin`.'''
+run = '''
+git init -q --bare -b main server.git
+git clone -q server.git anna
+git clone -q server.git ben
+git -C anna config user.name Anna
+git -C anna config user.email anna@example.com
+git -C ben config user.name Ben
+git -C ben config user.email ben@example.com
+cd anna
+echo shop > shop.txt
+git add .
+git commit -q -m "Shop"
+git push -u origin main'''
+prints = '''
+warning: You appear to have cloned an empty repository.
+warning: You appear to have cloned an empty repository.
+To …/server.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.'''
+
+[[lesson.part]]
+en = '''
+`-u` remembers where the branch goes. From then on `git push` alone is enough.
+
+Now Ben. There are **two** steps: `git fetch` only brings the news and lays it beside your work, under the name `origin/main`. Nothing of yours changes. `git merge` puts it in. `git pull` does both at once. When in doubt, take `fetch` and look first.'''
+uk = '''
+`-u` запам’ятовує, куди йде гілка. Відтоді досить самого `git push`.
+
+Тепер Бен. Кроків **два**: `git fetch` лише приносить новини й кладе їх поруч із вашою роботою, під назвою `origin/main`. У вас нічого не змінюється. `git merge` вливає їх. `git pull` робить обидва разом. Якщо сумніваєтеся, беріть `fetch` і спершу подивіться.'''
+ru = '''
+`-u` запоминает, куда идёт ветка. С тех пор достаточно одного `git push`.
+
+Теперь Бен. Шагов **два**: `git fetch` только приносит новости и кладёт их рядом с вашей работой, под именем `origin/main`. У вас ничего не меняется. `git merge` вливает их. `git pull` делает оба сразу. Если сомневаетесь, берите `fetch` и сначала посмотрите.'''
+run = '''
+cd ben
+git fetch -q
+ls
+git log --oneline origin/main
+git merge -q origin/main
+ls'''
+prints = '''
+… Shop
+shop.txt'''
+
+[[lesson.part]]
+en = '''
+And here is the message everybody meets one day. Both have worked, Anna was faster, and Ben is turned away: `rejected`, `fetch first`.
+
+This is protection, not malice: if Ben got through, Anna's commit would be gone from the server.'''
+uk = '''
+А ось повідомлення, яке колись бачить кожен. Працювали обоє, Анна встигла раніше, і Бена не пускають: `rejected`, `fetch first`.
+
+Це захист, а не злий намір: якби Бен пройшов, коміт Анни зник би із сервера.'''
+ru = '''
+А вот сообщение, которое однажды видит каждый. Работали оба, Анна успела раньше, и Бена не пускают: `rejected`, `fetch first`.
+
+Это защита, а не злой умысел: если бы Бен прошёл, коммит Анны пропал бы с сервера.'''
+run = '''
+(cd anna; echo 10 > price.txt; git add .; git commit -q -m "Price"; git push -q)
+cd ben
+echo open > hours.txt
+git add .
+git commit -q -m "Hours"
+git push'''
+prints = '''
+To …/server.git
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs to '…/server.git'
+…'''
+
+[[lesson.part]]
+en = '''
+So get Anna's work first, then push. `--rebase` puts your commits **on top** of hers: the history stays one straight line. Without it Git makes a merge commit. Both are right, a team agrees on one.'''
+uk = '''
+Тож спершу заберіть роботу Анни, потім надсилайте. `--rebase` ставить ваші коміти **поверх** її: історія залишається прямою лінією. Без нього Git зробить коміт злиття. Правильно і так, і так, команда домовляється про одне.'''
+ru = '''
+Значит, сначала заберите работу Анны, потом отправляйте. `--rebase` ставит ваши коммиты **поверх** её: история остаётся прямой линией. Без него Git сделает коммит слияния. Правильно и так, и так, команда договаривается об одном.'''
+run = '''
+cd ben
+git pull -q --rebase
+git push -q
+git log --oneline --decorate'''
+prints = '''
+… (HEAD -> main, origin/main, origin/HEAD) Hours
+… Price
+… Shop'''
+
+[[lesson.part]]
+en = '''
+`--force` knocks the door down: the server takes what you have, whatever was there before. You need it only after tidying a branch that is **yours alone**.
+
+Even then take `--force-with-lease`: it pushes only if the server still looks as you saw it last. Here Anna has not looked since Ben pushed, so she is stopped, and Ben's work is safe.'''
+uk = '''
+`--force` вибиває двері: сервер бере те, що у вас, хоч би що там було. Потрібен він лише після наведення ладу в гілці, яка **тільки ваша**.
+
+І навіть тоді беріть `--force-with-lease`: він надсилає, лише якщо сервер досі такий, яким ви його бачили востаннє. Тут Анна не дивилася відтоді, як надіслав Бен, тож її зупинено, і робота Бена ціла.'''
+ru = '''
+`--force` выбивает дверь: сервер берёт то, что у вас, что бы там ни было. Нужен он только после наведения порядка в ветке, которая **только ваша**.
+
+И даже тогда берите `--force-with-lease`: он отправляет, только если сервер всё ещё такой, каким вы его видели в последний раз. Здесь Анна не смотрела с тех пор, как отправил Бен, поэтому её остановили, и работа Бена цела.'''
+run = '''
+cd anna
+git commit -q --amend -m "The price"
+git push --force-with-lease'''
+prints = '''
+To …/server.git
+ ! [rejected]        main -> main (stale info)
+error: failed to push some refs to '…/server.git''''
+
+[[lesson.try]]
+en = 'Anna wants to know what is new on the server, without changing her own files.'
+uk = 'Анна хоче знати, що нового на сервері, не змінюючи своїх файлів.'
+ru = 'Анна хочет знать, что нового на сервере, не меняя своих файлов.'
+run = '''
+cd anna
+git fetch -q
+git log --oneline main..origin/main'''
+prints = '''
+… Hours
+… Price'''
+
+[[lesson.try]]
+en = 'Ben makes a branch `sale` and puts it on the server.'
+uk = 'Бен створює гілку `sale` і кладе її на сервер.'
+ru = 'Бен создаёт ветку `sale` и кладёт её на сервер.'
+run = '''
+cd ben
+git switch -q -c sale
+git push -q -u origin sale
+git branch -r'''
+prints = '''
+  origin/HEAD -> origin/main
+  origin/main
+  origin/sale'''
+
+[[lesson]]
+id = "git-release"
+domain = "together"
+for = ["git/together/release", "git/together/remote"]
+en = 'A release, and a repair in between'
+uk = 'Реліз і термінова латка'
+ru = 'Релиз и срочная починка'
+docs = [
+    { label = "Tagging", url = "https://git-scm.com/book/en/v2/Git-Basics-Tagging" },
+    { label = "git stash", url = "https://git-scm.com/docs/git-stash" },
+    { label = "git worktree", url = "https://git-scm.com/docs/git-worktree" },
+]
+
+[[lesson.part]]
+en = '''
+A branch moves with each commit. A **tag** stays: it says "this was version 1.0". `-a` makes one with a date, a name and a text of its own; take it for releases.
+
+Never move a tag that others have. They would have the same version with different contents. If something is wrong, there is a 1.0.1.'''
+uk = '''
+Гілка пересувається з кожним комітом. **Тег** стоїть на місці: він каже "це була версія 1.0". `-a` створює тег із власною датою, ім’ям і текстом; беріть його для релізів.
+
+Ніколи не пересувайте тег, який уже є в інших. У них буде та сама версія з іншим умістом. Якщо щось не так, на те є 1.0.1.'''
+ru = '''
+Ветка передвигается с каждым коммитом. **Тег** стоит на месте: он говорит "это была версия 1.0". `-a` создаёт тег со своей датой, именем и текстом; берите его для релизов.
+
+Никогда не передвигайте тег, который уже есть у других. У них будет та же версия с другим содержимым. Если что-то не так, на то есть 1.0.1.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo 10 > price.txt
+git add .
+git commit -q -m "Price"
+git tag -a v1.0.0 -m "First release"
+echo new > menu.txt
+git add .
+git commit -q -m "Half a menu"
+git tag
+git describe'''
+prints = '''
+v1.0.0
+v1.0.0-1-g…'''
+
+[[lesson.part]]
+en = '''
+`git describe` reads: one commit after `v1.0.0`, and `g` before the name of the commit. Programs like to print this as their version.
+
+`git push` does **not** send tags along. Each needs its own word: `git push origin v1.0.0`.'''
+uk = '''
+`git describe` читається так: один коміт після `v1.0.0`, а `g` стоїть перед назвою коміту. Програми охоче друкують це як свою версію.
+
+`git push` теги **не** надсилає. Для кожного треба сказати окремо: `git push origin v1.0.0`.'''
+ru = '''
+`git describe` читается так: один коммит после `v1.0.0`, а `g` стоит перед именем коммита. Программы охотно печатают это как свою версию.
+
+`git push` теги **не** отправляет. Для каждого нужно сказать отдельно: `git push origin v1.0.0`.'''
+
+[[lesson.part]]
+en = '''
+Friday evening: the released price is wrong, and your folder is full of unfinished work. `git stash -u` lays it all in a drawer, new files (`-u`) too. The folder is clean.
+
+The repair starts at the **tag**, not at `main`: customers have 1.0.0 and not your half menu.'''
+uk = '''
+П’ятниця, вечір: у випущеній версії хибна ціна, а у вашій теці повно недоробленого. `git stash -u` кладе все в шухляду, разом із новими файлами (`-u`). Тека чиста.
+
+Латку починаємо з **тегу**, а не з `main`: у клієнтів 1.0.0, а не ваше пів меню.'''
+ru = '''
+Пятница, вечер: в выпущенной версии неверная цена, а в вашей папке полно недоделанного. `git stash -u` кладёт всё в ящик, вместе с новыми файлами (`-u`). Папка чистая.
+
+Починку начинаем с **тега**, а не с `main`: у клиентов 1.0.0, а не ваше полменю.'''
+run = '''
+echo soup >> menu.txt
+echo ideas > ideas.txt
+git stash -u
+git status --short
+git switch -q -c repair v1.0.0
+echo 12 > price.txt
+git commit -q -a -m "Right price"
+git tag -a v1.0.1 -m "Right price"
+git describe'''
+prints = '''
+Saved working directory and index state WIP on main: … Half a menu
+v1.0.1'''
+
+[[lesson.part]]
+en = '''
+Two things must not be forgotten. The repair has to come into `main` too, or the next release brings the mistake back. And your drawer is still full: `git stash pop` takes the work out again.'''
+uk = '''
+Дві речі не можна забути. Латка має потрапити і в `main`, інакше наступний реліз поверне помилку. І ваша шухляда досі повна: `git stash pop` дістає роботу назад.'''
+ru = '''
+Две вещи нельзя забыть. Починка должна попасть и в `main`, иначе следующий релиз вернёт ошибку. И ваш ящик всё ещё полон: `git stash pop` достаёт работу обратно.'''
+run = '''
+git switch -q main
+git merge -q --no-edit repair
+cat price.txt
+git stash pop -q
+git status --short'''
+prints = '''
+12
+ M menu.txt
+?? ideas.txt'''
+
+[[lesson.part]]
+en = '''
+If that happens often, take a second folder instead of the drawer. `git worktree add` checks out another branch beside yours, from the same repository. Each has its own files, and you need not put anything away.'''
+uk = '''
+Якщо таке буває часто, замість шухляди візьміть другу теку. `git worktree add` розгортає іншу гілку поруч із вашою, з того самого репозиторію. У кожної свої файли, і нічого не треба ховати.'''
+ru = '''
+Если такое бывает часто, вместо ящика возьмите вторую папку. `git worktree add` разворачивает другую ветку рядом с вашей, из того же репозитория. У каждой свои файлы, и ничего не нужно убирать.'''
+run = '''
+git worktree add -q ../repair-desk repair
+ls ../repair-desk
+git worktree remove ../repair-desk
+git worktree list'''
+prints = '''
+price.txt
+… … [main]'''
+
+[[lesson.try]]
+en = 'What has changed between the two releases?'
+uk = 'Що змінилося між двома релізами?'
+ru = 'Что изменилось между двумя релизами?'
+run = '''
+git diff v1.0.0 v1.0.1'''
+prints = '''
+diff --git a/price.txt b/price.txt
+index … 100644
+--- a/price.txt
++++ b/price.txt
+@@ -1 +1 @@
+-10
++12'''
+
+[[lesson.try]]
+en = 'Print the price as it was in version 1.0.0, without switching.'
+uk = 'Виведіть ціну, якою вона була у версії 1.0.0, не перемикаючись.'
+ru = 'Выведите цену, какой она была в версии 1.0.0, не переключаясь.'
+run = '''
+git show v1.0.0:price.txt'''
+prints = '''
+10'''
