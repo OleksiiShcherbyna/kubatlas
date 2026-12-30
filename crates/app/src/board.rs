@@ -20,7 +20,7 @@ use iced::{
 };
 use kubatlas_content::Language;
 use kubatlas_content::lesson::Tree;
-use kubatlas_tree::{Flag, Mark, Oops, Plan, Repo, Said, Shelf, Sort, Target, Told};
+use kubatlas_tree::{Act, Flag, Mark, Oops, Plan, Repo, Said, Shelf, Sort, Target, Todo, Told};
 
 use crate::app::{App, Message};
 use crate::icon::{Icon, icon};
@@ -256,10 +256,18 @@ impl Board {
         (Scene::of(repo, c, language, space), space.size)
     }
 
+    /// The commands of a step that change something. One that only looks counts until it was typed.
+    fn way<'a>(&self, step: &'a kubatlas_content::lesson::Step) -> Vec<&'a String> {
+        let seen = |line: &String| self.story.iter().any(|(typed, _)| typed == line);
+        let looks = |line: &String| line.starts_with("git blame") && seen(line);
+        let all = step.way.iter();
+        all.filter(|l| *l != "./test.sh" && !looks(l)).collect()
+    }
+
     /// The next command, as long as nobody left the known way.
     fn due(&self) -> Option<&str> {
         let step = self.tree.steps.get(self.step).filter(|_| !self.done)?;
-        let way: Vec<&String> = step.way.iter().filter(|l| *l != "./test.sh").collect();
+        let way = self.way(step);
         let gone = self.back.iter().map(|(_, line)| line);
         let on_it = gone.zip(&way).all(|(a, b)| a == *b);
         way.get(self.back.len())
@@ -279,7 +287,7 @@ impl Board {
             return;
         };
         self.picked = None;
-        let way: Vec<&String> = step.way.iter().filter(|l| *l != "./test.sh").collect();
+        let way = self.way(step);
         let gone = self.back.iter().map(|(_, line)| line);
         let on_it = gone.clone().zip(&way).all(|(a, b)| a == *b);
         if !on_it || self.back.len() >= way.len() {
@@ -442,6 +450,8 @@ struct Way {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Need {
     files: usize,
+    /// Somewhere work is put aside, so there is a drawer from the beginning.
+    drawer: bool,
     tree: Size,
     server: Size,
 }
@@ -458,6 +468,7 @@ impl Need {
         };
         Self {
             files: papers(repo).map_or(0, |all| names(&all).len().max(1)),
+            drawer: !repo.stash.is_empty(),
             tree: size(&plan),
             server: server.as_ref().map_or(Size::ZERO, size),
         }
@@ -467,6 +478,7 @@ impl Need {
         let most = |a: Size, b: Size| Size::new(a.width.max(b.width), a.height.max(b.height));
         Self {
             files: self.files.max(other.files),
+            drawer: self.drawer || other.drawer,
             tree: most(self.tree, other.tree),
             server: most(self.server, other.server),
         }
@@ -481,15 +493,23 @@ impl Need {
     }
 }
 
-/// The three places of the files, if this tree has any.
-fn papers(repo: &Repo) -> Option<[Shelf; 3]> {
+/// The three places of the files, if this tree has any, and what was put aside last.
+fn papers(repo: &Repo) -> Option<[Shelf; 4]> {
     let files = repo.files.as_ref()?;
     let last = repo.commits.get(repo.at());
     let last = last.map(|l| l.files.clone()).unwrap_or_default();
-    Some([files.folder.clone(), files.index.clone(), last])
+    let aside = repo.stash.first().map(|s| &s.puts);
+    let aside = aside.into_iter().flatten();
+    let aside = aside.filter_map(|(name, put)| Some((name.clone(), put.now.clone()?)));
+    Some([
+        files.folder.clone(),
+        files.index.clone(),
+        last,
+        aside.collect(),
+    ])
 }
 
-fn names(shelves: &[Shelf; 3]) -> std::collections::BTreeSet<String> {
+fn names(shelves: &[Shelf; 4]) -> std::collections::BTreeSet<String> {
     shelves.iter().flat_map(|s| s.keys().cloned()).collect()
 }
 
@@ -534,7 +554,8 @@ impl Space {
         let files = if need.files == 0 {
             0.0
         } else {
-            3.0 * SHELF + 2.0 * WAY + 2.0 * GAP
+            let many = if need.drawer { 4.0 } else { 3.0 };
+            many * SHELF + (many - 1.0) * WAY + 2.0 * GAP
         };
         let (tree, server) = (need.tree, need.server);
         let two = server.height > 0.0;
@@ -574,7 +595,7 @@ struct Room {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
-    /// The first, second or third place for files.
+    /// The first, second or third place for files, and the drawer.
     Holder(usize),
     /// Ground with a tree on it. It begins at this height.
     Land(f32),
@@ -710,7 +731,7 @@ impl Scene {
     fn shelves(
         &mut self,
         repo: &Repo,
-        shelves: &[Shelf; 3],
+        shelves: &[Shelf; 4],
         c: Colors,
         language: Language,
         space: Space,
@@ -733,15 +754,31 @@ impl Scene {
                 say(["Last commit", "Останній коміт", "Последний коммит"]),
                 say(["is kept", "уже збережено", "уже сохранено"]),
             ),
+            (
+                say(["Drawer (stash)", "Шухляда (stash)", "Ящик (stash)"]),
+                match repo.stash.len() {
+                    0 | 1 => say(["put aside", "відкладене", "отложенное"]),
+                    many => say([
+                        "{n} in it, the newest",
+                        "тут {n}, видно найновіше",
+                        "здесь {n}, видно новое",
+                    ])
+                    .replace("{n}", &many.to_string()),
+                },
+            ),
         ];
+        let drawer = space.need.drawer;
+        let many = if drawer { 4.0 } else { 3.0 };
         let papers = (PAPER + NEAR) * space.need.files as f32;
-        let one = (space.size.width - 2.0 * WAY - 4.0 * GAP) / 3.0;
+        let one = (space.size.width - (many - 1.0) * WAY - 4.0 * GAP) / many;
         let one = one.clamp(SHELF, WIDEST);
-        let whole = 3.0 * one + 2.0 * WAY;
+        let whole = many * one + (many - 1.0) * WAY;
         let left = (space.size.width - whole) / 2.0;
         let top = EDGE + TITLE;
         let size = Size::new(one, papers + LIP);
-        let corner = |nth: usize| Point::new(left + (one + WAY) * nth as f32, top);
+        // The drawer stands at the left of the folder.
+        let column = |nth: usize| if drawer { (nth + 1) % 4 } else { nth };
+        let corner = |nth: usize| Point::new(left + (one + WAY) * column(nth) as f32, top);
         let sheet = one - 2.0 * GAP;
         let slot = |nth: usize, line: usize| {
             let down = (PAPER + NEAR) * line as f32;
@@ -752,7 +789,8 @@ impl Scene {
             Point::new(left - GAP, top + size.height),
             Size::new(whole + 2.0 * GAP, PLANK),
         ));
-        for (nth, (name, note)) in words.into_iter().enumerate() {
+        let count = if drawer { 4 } else { 3 };
+        for (nth, (name, note)) in words.into_iter().enumerate().take(count) {
             self.rooms.push(Room {
                 area: Rectangle::new(corner(nth), size),
                 name,
@@ -773,25 +811,34 @@ impl Scene {
                 let ends = (Point::new(x + 12.0, y), Point::new(x + WAY - 12.0, y));
                 self.arrows.push((ends.0, ends.1, (*command).into()));
             }
+            if nth == 3 {
+                let x = corner(nth).x + one;
+                let y = top + PAPER / 2.0 + 6.0;
+                let ends = (Point::new(x + 12.0, y), Point::new(x + WAY - 12.0, y));
+                self.arrows.push((ends.1, ends.0, "stash".into()));
+            }
         }
         let open = repo.clash.as_ref().map(|c| &c.files);
         for (line, file) in names(shelves).iter().enumerate() {
             let past = repo.commits.iter().filter_map(|it| it.files.get(file));
-            let now = [2, 1, 0].into_iter().filter_map(|i| shelves[i].get(file));
+            let now = [2, 1, 0, 3]
+                .into_iter()
+                .filter_map(|i| shelves[i].get(file));
             let mut texts: Vec<&String> = Vec::new();
             for text in past.chain(now) {
                 if !texts.contains(&text) {
                     texts.push(text);
                 }
             }
-            for (nth, shelf) in shelves.iter().enumerate() {
+            for (nth, shelf) in shelves.iter().enumerate().take(count) {
                 let Some(text) = shelf.get(file) else {
                     continue;
                 };
                 let tone = texts.iter().position(|t| *t == text).unwrap_or(0);
                 let key = |place: usize| format!("f{place}:{file}:{text}");
                 let from = match nth {
-                    0 => vec![key(1), key(2)],
+                    0 => vec![key(3), key(1), key(2)],
+                    3 => vec![key(0)],
                     1 => vec![key(0), key(2)],
                     _ => vec![key(1)],
                 };
@@ -1195,6 +1242,13 @@ impl Chart<'_> {
             } => {
                 let round = (ROUND * garden::pop(share)).max(1.0) + 3.5 * lift;
                 garden::apple(frame, at, round, [edge, area], *lost, &t);
+                // Several were melted into one.
+                if *sort == Sort::Joined {
+                    for x in [-7.0, 0.0, 7.0] {
+                        let dot = Path::circle(at + Vector::new(x, 13.0), 2.0);
+                        frame.fill(&dot, fade(c.on_accent));
+                    }
+                }
                 // Two boughs come together in it.
                 if *sort == Sort::Merge {
                     frame.stroke(&Path::circle(at, round * 0.74), line(edge, 1.2));
@@ -2028,6 +2082,37 @@ fn told(repo: &Repo, what: &Told, language: Language) -> String {
             "У {a} есть ответ. Теперь слияние завершит коммит.",
         ])
         .replace("{a}", file),
+        Told::Listed => say([
+            "The list is open, the oldest commit on top. Say what is to become of each, then save.",
+            "Список відкрито, найстаріший коміт угорі. Скажіть, що зробити з кожним, і збережіть.",
+            "Список открыт, самый старый коммит сверху. Скажите, что сделать с каждым, и сохраните.",
+        ]),
+        Told::Stashed(_) => say([
+            "Your work lies in the drawer, the folder is clean. git stash pop brings it back.",
+            "Ваша робота в шухляді, тека чиста. Повернути її: git stash pop.",
+            "Ваша работа в ящике, папка чистая. Вернуть её: git stash pop.",
+        ]),
+        Told::Unstashed { kept: false } => say([
+            "Your work is back in the folder, and the drawer has one thing less.",
+            "Ваша робота знову в теці, а в шухляді на одну річ менше.",
+            "Ваша работа снова в папке, а в ящике на одну вещь меньше.",
+        ]),
+        Told::Unstashed { kept: true } => say([
+            "Your work is back in the folder. A copy still lies in the drawer.",
+            "Ваша робота знову в теці. Копія ще лежить у шухляді.",
+            "Ваша работа снова в папке. Копия ещё лежит в ящике.",
+        ]),
+        Told::Dropped => say([
+            "Thrown away. It is not in the drawer any more.",
+            "Викинуто. У шухляді цього більше немає.",
+            "Выброшено. В ящике этого больше нет.",
+        ]),
+        Told::Squashed(from) => say([
+            "All the work of {a} is here, but not one of its commits. Now make one of your own.",
+            "Уся робота з {a} тут, але жодного її коміту. Тепер зробіть один свій.",
+            "Вся работа из {a} здесь, но ни одного её коммита. Теперь сделайте один свой.",
+        ])
+        .replace("{a}", from),
         Told::Aborted => say([
             "The merge is called off. Everything is as it was before.",
             "Злиття скасовано. Усе так, як було до нього.",
@@ -2113,9 +2198,40 @@ fn oops(what: &Oops, language: Language) -> String {
             "Вы не на ветке. Сначала перейдите на неё: git switch main.",
         ]),
         Oops::MidMerge => say([
-            "A merge is waiting for your answer. Finish it with a commit, or call it off: git merge --abort.",
-            "Злиття чекає на вашу відповідь. Завершіть його комітом або скасуйте: git merge --abort.",
-            "Слияние ждёт вашего ответа. Завершите его коммитом или отмените: git merge --abort.",
+            "Git is still waiting for your answer. Finish that first or call it off: the commands are beside me.",
+            "Git ще чекає на вашу відповідь. Спершу завершіть це або скасуйте: команди поруч зі мною.",
+            "Git ещё ждёт вашего ответа. Сначала завершите это или отмените: команды рядом со мной.",
+        ]),
+        Oops::InTheWay(it) => say([
+            "{a} has changes that are not saved, and they would be lost. Commit them or put them aside: git stash.",
+            "У {a} є незбережені зміни, і вони б загубилися. Закомітьте їх або відкладіть: git stash.",
+            "В {a} есть несохранённые изменения, и они бы пропали. Закоммитьте их или отложите: git stash.",
+        ])
+        .replace("{a}", it),
+        Oops::NothingToStash => say([
+            "Nothing has changed, so there is nothing to put aside. New files go along only with -u.",
+            "Нічого не змінено, тож відкладати нічого. Нові файли йдуть лише з -u.",
+            "Ничего не изменено, откладывать нечего. Новые файлы идут только с -u.",
+        ]),
+        Oops::NoStash => say([
+            "The drawer is empty.",
+            "Шухляда порожня.",
+            "Ящик пустой.",
+        ]),
+        Oops::NothingWaits => say([
+            "There is nothing to go on with here.",
+            "Тут немає чого продовжувати.",
+            "Здесь нечего продолжать.",
+        ]),
+        Oops::NothingAbove => say([
+            "The first line has nothing above it to melt into. It has to stay pick.",
+            "Над першим рядком нічого немає, йому ні з чим злитися. Він має лишитися pick.",
+            "Над первой строкой ничего нет, ей не с чем слиться. Она должна остаться pick.",
+        ]),
+        Oops::Editing => say([
+            "The list is open. Here only its own words work: pick, squash, fixup, drop, up, down. Save with :wq, leave with :q!",
+            "Список відкрито. Тут діють лише його слова: pick, squash, fixup, drop, up, down. Зберегти: :wq, вийти: :q!",
+            "Список открыт. Здесь действуют только его слова: pick, squash, fixup, drop, up, down. Сохранить: :wq, выйти: :q!",
         ]),
         Oops::MarksLeft(it) => say([
             "{a} still has both answers in it. Decide first. The real Git would take it like this, marks and all.",

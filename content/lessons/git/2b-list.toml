@@ -1,0 +1,213 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-rebase-list"
+domain = "history"
+for = ["git/history/rewrite"]
+en = 'A list of your commits'
+uk = 'Список ваших комітів'
+ru = 'Список ваших коммитов'
+docs = [
+    { label = "git rebase: interactive mode", url = "https://git-scm.com/docs/git-rebase#_interactive_mode" },
+    { label = "Rewriting history", url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History" },
+]
+
+[[lesson.part]]
+en = '''
+`git rebase -i` gives you your last commits as a **list in a text editor**. You change the list, save it, and Git makes the commits anew exactly as it says.
+
+The oldest one is on top. In `git log` it is the other way round, and that is where most mistakes come from.'''
+uk = '''
+`git rebase -i` дає вам останні коміти **списком у текстовому редакторі**. Ви змінюєте список, зберігаєте, і Git робить коміти наново саме так, як там написано.
+
+Найстаріший стоїть угорі. У `git log` навпаки, і більшість помилок саме через це.'''
+ru = '''
+`git rebase -i` даёт вам последние коммиты **списком в текстовом редакторе**. Вы меняете список, сохраняете, и Git делает коммиты заново точно так, как там написано.
+
+Самый старый стоит сверху. В `git log` наоборот, и большинство ошибок именно из-за этого.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+for i in shop cart oops till; do echo $i > $i; git add $i; git commit -q -m $i; done
+# instead of an editor: only show the list
+GIT_SEQUENCE_EDITOR="grep -v ^#" git rebase -i HEAD~3 2>/dev/null | sed -n "s/# //;/pick/p"'''
+prints = '''
+pick … cart
+pick … oops
+pick … till'''
+
+[[lesson.part]]
+en = '''
+In front of each commit stands a word, and you put another one there:
+
+- `pick` leaves it as it is
+- `squash` melts it into the one above, and both messages stay
+- `fixup` does the same and throws its message away
+- `reword` stops so that you can write a better message
+- `drop` throws the commit out
+
+To change the order you move the lines.'''
+uk = '''
+Перед кожним комітом стоїть слово, і ви ставите інше:
+
+- `pick` лишає як є
+- `squash` вливає його у верхній, обидва підписи лишаються
+- `fixup` робить те саме й викидає його підпис
+- `reword` зупиняється, щоб ви написали кращий підпис
+- `drop` викидає коміт
+
+Щоб змінити порядок, переставляють рядки.'''
+ru = '''
+Перед каждым коммитом стоит слово, и вы ставите другое:
+
+- `pick` оставляет как есть
+- `squash` вливает его в верхний, обе подписи остаются
+- `fixup` делает то же самое и выбрасывает его подпись
+- `reword` останавливается, чтобы вы написали подпись получше
+- `drop` выбрасывает коммит
+
+Чтобы изменить порядок, переставляют строки.'''
+run = '''
+# the line of oops gets another word
+GIT_SEQUENCE_EDITOR="sed -i.bak 's/^pick \(.*oops\)/fixup \1/'" git rebase -q -i HEAD~3
+git log --oneline
+git show --stat --format=%s HEAD~1'''
+prints = '''
+… till
+… cart
+… shop
+cart
+
+ cart | 1 +
+ oops | 1 +
+ 2 files changed, 2 insertions(+)'''
+
+[[lesson.part]]
+en = '''
+Something went wrong? As long as the list is open, delete all its lines and save: nothing happens. Afterwards `git reflog` still knows where the branch stood, and `git reset --hard` brings it back.
+
+**Only for commits that nobody else has yet.** The new ones have new names.'''
+uk = '''
+Щось пішло не так? Доки список відкрито, видаліть усі рядки й збережіть: нічого не станеться. А потім `git reflog` ще пам’ятає, де стояла гілка, і `git reset --hard` її поверне.
+
+**Лише для комітів, яких ще ні в кого немає.** У нових нові назви.'''
+ru = '''
+Что-то пошло не так? Пока список открыт, удалите все строки и сохраните: ничего не произойдёт. А потом `git reflog` ещё помнит, где стояла ветка, и `git reset --hard` её вернёт.
+
+**Только для коммитов, которых ещё ни у кого нет.** У новых новые имена.'''
+run = '''
+git reset -q --hard ORIG_HEAD
+git log --oneline'''
+prints = '''
+… till
+… oops
+… cart
+… shop'''
+
+[[lesson.try]]
+en = 'Throw the commit `oops` out with a list, all in one line.'
+uk = 'Викиньте коміт `oops` через список, усе одним рядком.'
+ru = 'Выбросьте коммит `oops` через список, всё одной строкой.'
+run = '''
+GIT_SEQUENCE_EDITOR="sed -i.bak '/ oops$/s/^pick/drop/'" git rebase -q -i HEAD~3
+git log --oneline'''
+prints = '''
+… till
+… cart
+… shop'''
+
+[[lesson]]
+id = "git-squash-merge"
+domain = "history"
+for = ["git/history/rewrite", "git/together/merge"]
+en = 'A whole branch as one commit'
+uk = 'Ціла гілка одним комітом'
+ru = 'Целая ветка одним коммитом'
+docs = [
+    { label = "git merge --squash", url = "https://git-scm.com/docs/git-merge#Documentation/git-merge.txt---squash" },
+]
+
+[[lesson.part]]
+en = '''
+Somebody worked on a branch for three days and made twelve commits, half of them called "wip". For `main` only the result counts.
+
+`git merge --squash` takes **all the work** of the branch and lays it into the index. It makes no commit: that is up to you, with one good message.'''
+uk = '''
+Хтось три дні працював на гілці й зробив дванадцять комітів, половина з них "wip". Для `main` важливий лише результат.
+
+`git merge --squash` бере **всю роботу** гілки й кладе її в індекс. Коміту не робить: він за вами, з одним гарним підписом.'''
+ru = '''
+Кто-то три дня работал на ветке и сделал двенадцать коммитов, половина из них "wip". Для `main` важен только результат.
+
+`git merge --squash` берёт **всю работу** ветки и кладёт её в индекс. Коммита не делает: он за вами, с одной хорошей подписью.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo open > shop.conf
+git add .
+git commit -q -m "The shop opens"
+git switch -q -c cart
+for i in 1 2 3; do echo $i >> cart.txt; git add .; git commit -q -m "wip $i"; done
+git switch -q main
+git merge --squash cart
+git status --short'''
+prints = '''
+Updating …
+Fast-forward
+Squash commit -- not updating HEAD
+ cart.txt | 3 +++
+ 1 file changed, 3 insertions(+)
+ create mode 100644 cart.txt
+A  cart.txt'''
+
+[[lesson.part]]
+en = '''
+Now the one commit. It has **one parent** only: `main` does not know that it came from `cart`.'''
+uk = '''
+Тепер один коміт. У нього лише **один предок**: `main` не знає, що все це прийшло з `cart`.'''
+ru = '''
+Теперь один коммит. У него только **один предок**: `main` не знает, что всё это пришло из `cart`.'''
+run = '''
+git commit -q -m "A cart"
+git log --oneline --graph --all'''
+prints = '''
+* … wip 3
+* … wip 2
+* … wip 1
+| * … A cart
+|/
+* … The shop opens'''
+
+[[lesson.part]]
+en = '''
+That is why Git warns when you tidy up. For it, the commits of `cart` are nowhere else. You know better: their contents are in `main`. So here `-D` is right.
+
+Do not go on working on such a branch. Its old commits would come along once more and quarrel with themselves.'''
+uk = '''
+Тому Git попереджає, коли ви прибираєте. Для нього комітів із `cart` більше ніде немає. Ви знаєте краще: їхній вміст уже в `main`. Отже, тут `-D` доречний.
+
+На такій гілці далі не працюйте. Її старі коміти прийдуть ще раз і посперечаються самі з собою.'''
+ru = '''
+Поэтому Git предупреждает, когда вы прибираете. Для него коммитов из `cart` больше нигде нет. Вы знаете лучше: их содержимое уже в `main`. Значит, здесь `-D` уместен.
+
+На такой ветке дальше не работайте. Её старые коммиты придут ещё раз и поспорят сами с собой.'''
+run = '''
+git branch -d cart
+git branch -D cart'''
+prints = '''
+error: the branch 'cart' is not fully merged
+…
+Deleted branch cart (was …).'''
+
+[[lesson.try]]
+en = 'Is there anything of `cart` missing in `main`? Print the file from the last commit.'
+uk = 'Чи не бракує чогось із `cart` у `main`? Виведіть файл з останнього коміту.'
+ru = 'Не пропало ли что-то из `cart` в `main`? Выведите файл из последнего коммита.'
+run = '''
+git show HEAD:cart.txt'''
+prints = '''
+1
+2
+3'''

@@ -27,7 +27,7 @@ fn every_step_of_every_tree_can_be_done() {
             let before = repo.clone();
             for (nth, line) in step.way.iter().enumerate() {
                 // Nothing is done too early, so nobody is praised half way.
-                let test = line == "./test.sh";
+                let test = line == "./test.sh" || line.starts_with("git blame");
                 repo.run(line)
                     .unwrap_or_else(|e: Oops| panic!("{id}: {line}: {e:?}"));
                 let done = nth + 1 == step.way.len();
@@ -39,7 +39,7 @@ fn every_step_of_every_tree_can_be_done() {
             assert!(!repo.like(&before), "{id}: {:?} changes nothing", step.way);
         }
     }
-    assert_eq!(count, 11 + 23);
+    assert_eq!(count, 15 + 30);
 }
 
 fn goal(before: &Repo, way: &[String]) -> Repo {

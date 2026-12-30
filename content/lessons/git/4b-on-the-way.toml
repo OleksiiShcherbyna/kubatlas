@@ -1,0 +1,135 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-conflict-on-the-way"
+domain = "together"
+for = ["git/together/merge"]
+en = 'A conflict in the middle of a rebase'
+uk = 'Конфлікт посеред rebase'
+ru = 'Конфликт посреди rebase'
+docs = [
+    { label = "git rebase", url = "https://git-scm.com/docs/git-rebase" },
+    { label = "git cherry-pick", url = "https://git-scm.com/docs/git-cherry-pick" },
+]
+
+[[lesson.part]]
+en = '''
+A rebase makes your commits anew, one after another. If one of them does not fit, Git **stops in the middle** and waits for you. Nothing is broken.
+
+The message says everything: what is in conflict and how to go on.'''
+uk = '''
+Rebase робить ваші коміти наново, один за одним. Якщо якийсь не лягає, Git **зупиняється посередині** й чекає на вас. Нічого не зламано.
+
+Повідомлення каже все: де конфлікт і як іти далі.'''
+ru = '''
+Rebase делает ваши коммиты заново, один за другим. Если какой-то не ложится, Git **останавливается посередине** и ждёт вас. Ничего не сломано.
+
+Сообщение говорит всё: где конфликт и как идти дальше.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo "open 9" > board.txt
+git add .
+git commit -q -m "The board"
+git switch -q -c hours
+echo "open 8" > board.txt
+git commit -q -a -m "Open earlier"
+git switch -q main
+echo "open 10" > board.txt
+git commit -q -a -m "Open later"
+git switch -q hours
+git rebase main 2>/dev/null
+git status --short
+cat board.txt'''
+prints = '''
+Auto-merging board.txt
+CONFLICT (content): Merge conflict in board.txt
+UU board.txt
+<<<<<<< HEAD
+open 10
+=======
+open 8
+>>>>>>> … (Open earlier)'''
+
+[[lesson.part]]
+en = '''
+**Careful, the sides are swapped.** In a rebase you stand on `main`, and your own commit is what comes in. So `--ours` is `main`, and `--theirs` is **you**.
+
+Decide, lay the file into the index, go on. No `git commit`: Git makes the commit itself.'''
+uk = '''
+**Обережно, сторони помінялися.** Під час rebase ви стоїте на `main`, а ваш власний коміт приходить іззовні. Тож `--ours` це `main`, а `--theirs` це **ви**.
+
+Вирішіть, покладіть файл в індекс, ідіть далі. Без `git commit`: коміт Git зробить сам.'''
+ru = '''
+**Осторожно, стороны поменялись.** Во время rebase вы стоите на `main`, а ваш собственный коммит приходит извне. Поэтому `--ours` это `main`, а `--theirs` это **вы**.
+
+Решите, положите файл в индекс, идите дальше. Без `git commit`: коммит Git сделает сам.'''
+run = '''
+git checkout --theirs board.txt
+git add board.txt
+GIT_EDITOR=true git rebase --continue >/dev/null 2>&1
+git log --oneline
+cat board.txt'''
+prints = '''
+Updated 1 path from the index
+… Open earlier
+… Open later
+… The board
+open 8'''
+
+[[lesson.part]]
+en = '''
+Three ways out of a stop:
+
+- `--continue`: I have decided, go on
+- `--skip`: leave this commit out
+- `--abort`: everything as it was before
+
+`git cherry-pick` has the same three. `--abort` is no defeat: look calmly, then start again.'''
+uk = '''
+Три виходи із зупинки:
+
+- `--continue`: рішення є, далі
+- `--skip`: пропустити цей коміт
+- `--abort`: усе як було до того
+
+У `git cherry-pick` ті самі три. `--abort` не поразка: спокійно подивіться й почніть знову.'''
+ru = '''
+Три выхода из остановки:
+
+- `--continue`: решено, дальше
+- `--skip`: пропустить этот коммит
+- `--abort`: всё как было до этого
+
+У `git cherry-pick` те же три. `--abort` не поражение: спокойно посмотрите и начните снова.'''
+run = '''
+git switch -q -c soup main~1
+echo "open 9, soup 4" > board.txt
+git commit -q -a -m "Soup"
+git switch -q hours
+git cherry-pick soup >/dev/null 2>&1
+git status --short
+git cherry-pick --abort
+git status --short
+git log --oneline'''
+prints = '''
+UU board.txt
+… Open earlier
+… Open later
+… The board'''
+
+[[lesson.try]]
+en = 'Set `soup` behind `main`, stop at the conflict and leave everything as it was.'
+uk = 'Поставте `soup` після `main`, зупиніться на конфлікті й поверніть усе як було.'
+ru = 'Поставьте `soup` после `main`, остановитесь на конфликте и верните всё как было.'
+run = '''
+git switch -q soup
+git rebase main >/dev/null 2>&1
+git status --short
+git rebase --abort
+git log --oneline'''
+prints = '''
+UU board.txt
+… Soup
+… The board'''

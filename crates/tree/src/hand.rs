@@ -1,7 +1,7 @@
 //! What a hand can do on the board. Whatever is pressed or carried somewhere becomes the command
 //! that Git has for it, so that nobody plays past the commands.
 
-use crate::model::{Head, Repo};
+use crate::model::{Act, Head, Repo, Todo, Way};
 
 /// Something on the board that can be pressed, and mostly be carried too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,7 +14,7 @@ pub enum Target {
     Head,
     /// A branch of the server, or the server itself with an empty name.
     Server(String),
-    /// A file in the folder (0), in the index (1) or in the last commit (2).
+    /// A file in the folder (0), in the index (1), in the last commit (2) or put aside (3).
     Paper {
         place: usize,
         name: String,
@@ -65,6 +65,12 @@ impl Repo {
     #[must_use]
     pub fn offers(&self, what: &Target, goal: &Self) -> Vec<String> {
         let mut all: Vec<String> = Vec::new();
+        if let Some(todo) = &self.todo {
+            if let Target::Commit(at) = what {
+                self.for_line(todo, *at, &mut all);
+            }
+            return all;
+        }
         let on_branch = matches!(self.head, Head::Branch(_));
         match what {
             Target::Commit(at) if *at == self.at() => {
@@ -83,6 +89,7 @@ impl Repo {
                 if past {
                     all.push(format!("git revert {word}"));
                     if on_branch {
+                        all.push(format!("git rebase -i {word}"));
                         all.push(format!("git reset --soft {word}"));
                     }
                 } else {
@@ -114,6 +121,7 @@ impl Repo {
             Target::Branch(name) => {
                 all.push(format!("git switch {name}"));
                 all.push(format!("git merge {name}"));
+                all.push(format!("git merge --squash {name}"));
                 all.push(format!("git rebase {name}"));
                 // Where this branch began on top of that one, only its own commits are wanted.
                 let (here, there) = (self.at(), self.branches.get(name).copied());
@@ -192,18 +200,52 @@ impl Repo {
                     all.push("git diff".into());
                     all.push(format!("git restore {name}"));
                 }
+                if clash.is_none() {
+                    let strange = known.is_some_and(|f| f.strange().contains_key(name));
+                    all.push(if strange { "git stash -u" } else { "git stash" }.into());
+                }
                 all.push(format!("cat {name}"));
             }
             1 => {
-                all.push("git commit -m 'My work'".into());
+                let way = clash.map(|c| &c.way);
+                if !matches!(way, Some(Way::Rebase(..))) {
+                    all.push("git commit -m 'My work'".into());
+                }
                 all.push("git diff --staged".into());
                 all.push(format!("git restore --staged {name}"));
                 all.push(format!("git rm --cached {name}"));
             }
-            _ => all.push("git log --oneline".into()),
+            2 => {
+                all.push(format!("git blame {name}"));
+                all.push("git log --oneline".into());
+            }
+            _ if clash.is_some() => {}
+            _ => {
+                all.push("git stash pop".into());
+                all.push("git stash apply".into());
+                all.push("git stash list".into());
+                all.push("git stash drop".into());
+            }
         }
-        if clash.is_some() {
-            all.push("git merge --abort".into());
+        all.extend(clash.and_then(|c| c.abort()).map(str::to_owned));
+    }
+
+    /// What a line of the open list can become, and where it can go.
+    fn for_line(&self, todo: &Todo, at: usize, all: &mut Vec<String>) {
+        let Some(nth) = todo.lines.iter().position(|(_, of)| *of == at) else {
+            return;
+        };
+        let name = self.name(at);
+        for act in Act::ALL {
+            if todo.lines.get(nth).is_some_and(|(a, _)| *a != act) {
+                all.push(format!("{} {name}", act.word()));
+            }
+        }
+        if nth > 0 {
+            all.push(format!("up {name}"));
+        }
+        if nth + 1 < todo.lines.len() {
+            all.push(format!("down {name}"));
         }
     }
 
@@ -211,12 +253,18 @@ impl Repo {
     #[must_use]
     pub fn at_hand(&self, goal: &Self) -> Vec<String> {
         let mut all: Vec<String> = Vec::new();
+        if self.todo.is_some() {
+            return vec![":wq".into(), ":q!".into()];
+        }
         if let Some(clash) = &self.clash {
             for name in clash.files.keys() {
                 all.push(format!("git add {name}"));
             }
-            all.push("git commit".into());
-            all.push("git merge --abort".into());
+            all.extend(clash.further().map(str::to_owned));
+            if let Way::Rebase(..) = clash.way {
+                all.push("git rebase --skip".into());
+            }
+            all.extend(clash.abort().map(str::to_owned));
             return all;
         }
         if self.broken.is_some() {
@@ -235,6 +283,13 @@ impl Repo {
             all.push("git status".into());
             all.push("git add .".into());
             all.push("git commit -m 'My work'".into());
+            if self.unsaved().is_some() {
+                all.push("git stash".into());
+            }
+            if !self.stash.is_empty() {
+                all.push("git stash pop".into());
+                all.push("git stash drop".into());
+            }
         } else {
             all.push("git commit".into());
         }
@@ -254,6 +309,19 @@ impl Repo {
     /// The command for carrying one thing onto another, if Git has one.
     #[must_use]
     pub fn carried(&self, what: &Target, onto: &Target) -> Option<String> {
+        if let Some(todo) = &self.todo {
+            // Onto the one before it: melt together. Further back: move there.
+            let (Target::Commit(a), Target::Commit(b)) = (what, onto) else {
+                return None;
+            };
+            let place = |at: &usize| todo.lines.iter().position(|(_, of)| of == at);
+            let (from, to) = (place(a)?, place(b)?);
+            return match from.checked_sub(to)? {
+                0 => None,
+                1 => Some(format!("squash {}", self.name(*a))),
+                _ => Some(format!("up {}", self.name(*a))),
+            };
+        }
         let here = |name: &str| self.head == Head::Branch(name.to_owned());
         // What stands for the place where one is.
         let home = match onto {
@@ -301,6 +369,8 @@ impl Repo {
                 (1, 2) => Some("git commit -m 'My work'".into()),
                 (1, 0) => Some(format!("git restore {name}")),
                 (2, 1) => Some(format!("git restore --staged {name}")),
+                (0, 3) => Some("git stash".into()),
+                (3, 0) => Some("git stash pop".into()),
                 _ => None,
             },
             _ => None,
@@ -325,6 +395,13 @@ impl Repo {
                 let names: Vec<String> = s.keys().cloned().collect();
                 names
             });
+            if let Some(stash) = self.stash.first() {
+                let kept = stash.puts.iter().filter(|(_, put)| put.now.is_some());
+                all.extend(kept.map(|(name, _)| Target::Paper {
+                    place: 3,
+                    name: name.clone(),
+                }));
+            }
             for (place, names) in shelves.into_iter().enumerate() {
                 all.extend(names.into_iter().map(|name| Target::Paper { place, name }));
             }

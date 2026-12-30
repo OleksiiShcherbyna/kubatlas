@@ -509,6 +509,33 @@ pub fn holder(frame: &mut Frame, area: Rectangle, lip: f32, nth: usize, c: Color
             );
             frame.fill(&rim, t.wood);
         }
+        // A drawer that is pulled out, with its knob.
+        3 => {
+            let back = Path::rounded_rectangle(
+                Point::new(left, top - 6.0),
+                Size::new(area.width, area.height + 6.0),
+                4.0.into(),
+            );
+            frame.fill(&back, t.bark.scale_alpha(0.35));
+            frame.fill(
+                &Path::rectangle(
+                    Point::new(left + 5.0, top - 1.0),
+                    Size::new(area.width - 10.0, area.height - lip),
+                ),
+                t.plank,
+            );
+            frame.stroke(&back, edge);
+            let face = Path::rounded_rectangle(
+                Point::new(left - 6.0, front - 1.0),
+                Size::new(area.width + 12.0, lip + 1.0),
+                4.0.into(),
+            );
+            frame.fill(&face, c.ground.between(t.wood, 0.62));
+            frame.stroke(&face, edge);
+            let knob = Point::new(area.center_x(), front + lip / 2.0);
+            frame.fill(&Path::circle(knob, 5.5), t.wood);
+            frame.fill(&Path::circle(knob - Vector::new(1.6, 1.6), 1.6), t.plank);
+        }
         _ => {
             let back = Path::rectangle(
                 Point::new(left, top - 4.0),

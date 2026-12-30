@@ -11,6 +11,8 @@ pub enum Sort {
     Copy,
     Revert,
     Merge,
+    /// Several became one.
+    Joined,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,6 +217,7 @@ fn place(repo: &Repo, shown: &BTreeSet<usize>, alive: &BTreeSet<usize>) -> Vec<N
             message: it.message.clone(),
             sort: match it.kind {
                 Kind::Own => Sort::Plain,
+                Kind::Squash(_) | Kind::Join { .. } => Sort::Joined,
                 Kind::Copy(_) | Kind::Amend(_) => Sort::Copy,
                 Kind::Revert(_) => Sort::Revert,
                 Kind::Merge => Sort::Merge,
@@ -229,7 +232,11 @@ fn place(repo: &Repo, shown: &BTreeSet<usize>, alive: &BTreeSet<usize>) -> Vec<N
                 .and_then(|s| s.marks.get(commit).copied()),
             parents: it.parents.clone(),
             origin: match it.kind {
-                Kind::Copy(of) | Kind::Amend(of) | Kind::Revert(of) => Some(of),
+                Kind::Copy(of)
+                | Kind::Amend(of)
+                | Kind::Revert(of)
+                | Kind::Squash(of)
+                | Kind::Join { last: of, .. } => Some(of),
                 _ => None,
             },
         })

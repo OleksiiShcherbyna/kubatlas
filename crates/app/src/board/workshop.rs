@@ -64,10 +64,94 @@ fn about(line: &str, language: Language) -> &'static str {
     let has = |part: &str| line.contains(part);
     let all = match line.split(' ').nth(1).unwrap_or_default() {
         _ if line.starts_with("echo") => ["writes into the file", "записує у файл", "пишет в файл"],
+        _ if line.starts_with("pick") => ["stays as it is", "лишається як є", "остаётся как есть"],
+        _ if line.starts_with("squash") => [
+            "melts into the one above, both messages stay",
+            "зливається з верхнім, обидва підписи лишаються",
+            "сливается с верхним, обе подписи остаются",
+        ],
+        _ if line.starts_with("fixup") => [
+            "melts into the one above, its message goes",
+            "зливається з верхнім, його підпис зникає",
+            "сливается с верхним, его подпись исчезает",
+        ],
+        _ if line.starts_with("drop") => ["is thrown out", "викидається", "выбрасывается"],
+        _ if line.starts_with("up ") => ["one line up", "на рядок вище", "на строку выше"],
+        _ if line.starts_with("down ") => ["one line down", "на рядок нижче", "на строку ниже"],
+        _ if line.ends_with(":wq") => [
+            "saves the list, and Git sets to work",
+            "зберігає список, і Git береться до роботи",
+            "сохраняет список, и Git берётся за работу",
+        ],
+        _ if line.ends_with(":q!") => [
+            "closes the list, nothing happens",
+            "закриває список, нічого не станеться",
+            "закрывает список, ничего не произойдёт",
+        ],
+        _ if line.contains("--continue") => [
+            "the answer is given, go on",
+            "відповідь дано, далі",
+            "ответ дан, дальше",
+        ],
+        _ if line.contains("--skip") => [
+            "leaves this commit out",
+            "пропускає цей коміт",
+            "пропускает этот коммит",
+        ],
+        _ if line.contains("--abort") => [
+            "everything as it was before",
+            "усе як було до цього",
+            "всё как было до этого",
+        ],
         _ if line.starts_with("cat") => ["shows the file", "показує файл", "показывает файл"],
         _ if line.starts_with("./test") => {
             ["does it work here?", "чи тут працює?", "работает ли здесь?"]
         }
+        "stash" if has("pop") => [
+            "out of the drawer into the folder",
+            "із шухляди назад у теку",
+            "из ящика обратно в папку",
+        ],
+        "stash" if has("apply") => [
+            "back into the folder, a copy stays",
+            "назад у теку, копія лишається",
+            "обратно в папку, копия остаётся",
+        ],
+        "stash" if has("drop") => [
+            "throws the newest away for good",
+            "викидає найновіше назавжди",
+            "выбрасывает самое новое навсегда",
+        ],
+        "stash" if has("list") => [
+            "what lies in the drawer",
+            "що лежить у шухляді",
+            "что лежит в ящике",
+        ],
+        "stash" if has("-u") => [
+            "into the drawer, new files too",
+            "у шухляду, і нові файли теж",
+            "в ящик, и новые файлы тоже",
+        ],
+        "stash" => [
+            "puts unfinished work into the drawer",
+            "ховає недороблене в шухляду",
+            "прячет недоделанное в ящик",
+        ],
+        "blame" => [
+            "who wrote which line",
+            "хто написав який рядок",
+            "кто написал какую строку",
+        ],
+        "merge" if has("--squash") => [
+            "the work of all its commits, for one of yours",
+            "робота всіх її комітів для одного вашого",
+            "работа всех её коммитов для одного вашего",
+        ],
+        "rebase" if has(" -i ") => [
+            "opens a list of the commits after it",
+            "відкриває список комітів після нього",
+            "открывает список коммитов после него",
+        ],
         "commit" if has("--amend") => [
             "closes the last commit anew",
             "закриває останній коміт наново",
@@ -103,11 +187,6 @@ fn about(line: &str, language: Language) -> &'static str {
             "one more sign, you stay here",
             "ще одна табличка, ви лишаєтеся тут",
             "ещё одна табличка, вы остаётесь здесь",
-        ],
-        "merge" if has("--abort") => [
-            "back to before the merge",
-            "назад, до злиття",
-            "назад, до слияния",
         ],
         "merge" => [
             "brings that work to you",
@@ -443,6 +522,7 @@ impl App {
             icon(Icon::Terminal, dark.soft, 16.0),
             small(w.tree_shell, dark.soft).width(Fill),
         ]
+        .push(board.repo.todo.as_ref().map(|_| self.saving()))
         .push(help.map(|()| tool(Icon::Hint, w.tree_hint, Event::Show)))
         .push(changed.map(|()| tool(Icon::Back, w.tree_undo, Event::Undo)))
         .push(changed.map(|()| tool(Icon::Again, w.tree_again, Event::Again)))
@@ -450,8 +530,13 @@ impl App {
         .height(28)
         .align_y(Center);
         let edge = container(space()).width(Fill).height(1);
-        let words = container(column![story, line].spacing(TIGHT))
-            .padding(padding::horizontal(ROOM).top(NEAR).bottom(NEAR));
+        let words: View<'_> = match &board.repo.todo {
+            Some(todo) => column![self.list_of(board, todo), line]
+                .spacing(TIGHT)
+                .into(),
+            None => column![story, line].spacing(TIGHT).into(),
+        };
+        let words = container(words).padding(padding::horizontal(ROOM).top(NEAR).bottom(NEAR));
         container(column![
             container(head).padding(padding::left(ROOM).right(NEAR).top(TIGHT).bottom(TIGHT)),
             edge.style(theme::plain(dark.line)),
@@ -461,6 +546,107 @@ impl App {
         .height(Fill)
         .style(theme::inlay(self.colors(), theme::TERMINAL))
         .into()
+    }
+
+    /// The two ways out of the open list.
+    fn saving(&self) -> View<'_> {
+        let (dark, w) = (theme::DARK, self.words());
+        let finish = |look, line: &'static str, words: &'static str| {
+            let name = row![
+                code(
+                    line,
+                    if look == Look::Primary {
+                        dark.on_accent
+                    } else {
+                        dark.text
+                    }
+                ),
+                small(
+                    words,
+                    if look == Look::Primary {
+                        dark.on_accent
+                    } else {
+                        dark.soft
+                    }
+                )
+            ];
+            smooth::press(dark, look, name.spacing(NEAR).align_y(Center))
+                .padding([2.0, GAP])
+                .on_press(send(Event::Do(line.into())))
+        };
+        row![
+            finish(Look::Primary, ":wq", w.tree_list_save),
+            finish(Look::Quiet, ":q!", w.tree_list_leave),
+        ]
+        .spacing(NEAR)
+        .into()
+    }
+
+    /// The open list of a rebase: the lines of the editor, with everything to press.
+    fn list_of<'a>(&'a self, board: &'a Board, todo: &'a Todo) -> View<'a> {
+        let (dark, language) = (theme::DARK, self.language);
+        let mut lines = column![].spacing(1);
+        let last = todo.lines.len().saturating_sub(1);
+        for (nth, (act, at)) in todo.lines.iter().enumerate() {
+            let name = board.repo.name(*at);
+            let go = |which, word: &str, can: bool| {
+                let line = format!("{word} {name}");
+                let words = about(&line, language);
+                let ink = if can { dark.soft } else { dark.line };
+                let arrow = smooth::press(dark, Look::Quiet, icon(which, ink, 15.0))
+                    .padding(5)
+                    .on_press(can.then(|| send(Event::Do(line))));
+                explained(dark, arrow, words, Position::Top)
+            };
+            let mut acts = row![].spacing(2).align_y(Center);
+            for one in Act::ALL {
+                let on = one == *act;
+                let line = format!("{} {name}", one.word());
+                let words = about(&line, language);
+                let (look, ink) = match one {
+                    _ if !on => (Look::Quiet, dark.soft),
+                    Act::Drop => (Look::Picked, dark.bad),
+                    _ => (Look::Picked, dark.text),
+                };
+                let chip = smooth::press(dark, look, code(one.word(), ink).size(SMALL))
+                    .padding([2.0, NEAR])
+                    .on_press((!on).then(|| send(Event::Do(line))));
+                acts = acts.push(explained(dark, chip, words, Position::Top));
+            }
+            let ink = if *act == Act::Drop {
+                dark.mark
+            } else {
+                dark.text
+            };
+            // What melts into the line above stands a little further in.
+            let melts = matches!(act, Act::Squash | Act::Fixup);
+            let sign = melts.then(|| code("↳", dark.soft));
+            let message = board.repo.commits.get(*at).map_or("", |c| &c.message);
+            let own = row![].push(sign).push(code(name.clone(), ink));
+            let own = own.push(code(
+                message.to_owned(),
+                if *act == Act::Drop {
+                    dark.mark
+                } else {
+                    dark.soft
+                },
+            ));
+            lines = lines.push(
+                row![
+                    go(Icon::Up, "up", nth > 0),
+                    go(Icon::Down, "down", nth < last),
+                    acts,
+                    container(own.spacing(NEAR)).width(Fill).clip(true),
+                ]
+                .spacing(TIGHT)
+                .align_y(Center),
+            );
+        }
+        let list = scrollable(container(lines).width(Fill).padding(padding::right(GAP)))
+            .direction(crate::view::narrow())
+            .style(theme::scroll(dark))
+            .height(Fill);
+        list.into()
     }
 
     /// The tree, what can be done, and the goal.
@@ -750,5 +936,35 @@ impl App {
         let y = area.center_y() * lie.scale + lie.at.y - 30.0;
         let y = y.min(place.height - tall - NEAR).max(NEAR);
         pin(opaque(card)).x(x).y(y).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever sees a command on a card also reads what it does.
+    #[test]
+    fn every_command_that_is_offered_is_explained() {
+        let lessons = kubatlas_content::Lesson::built_in().into_iter();
+        let lessons = lessons.filter_map(|l| l.tree);
+        let mut silent = std::collections::BTreeSet::new();
+        for tree in lessons.chain(Tree::of_tasks()) {
+            let mut board = Board::new(&tree, Language::English).expect("a board");
+            for _ in 0..60 {
+                let here = &board.repo;
+                let targets = here.targets();
+                let cards = targets.iter().flat_map(|t| here.offers(t, &board.goal));
+                for line in cards.chain(here.at_hand(&board.goal)) {
+                    if about(&line, Language::English).is_empty() {
+                        silent.insert(line);
+                    }
+                }
+                board.next(Language::English);
+                board.show();
+                board.enter();
+            }
+        }
+        assert!(silent.is_empty(), "{silent:#?}");
     }
 }

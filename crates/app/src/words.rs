@@ -28,6 +28,8 @@ words! {
     tree_begin: "Press the coloured command, or type it.", "Натисніть кольорову команду або надрукуйте її.", "Нажмите цветную команду или напечатайте её.";
     tree_shell: "Terminal", "Термінал", "Терминал";
     tree_hint: "Hint", "Підказка", "Подсказка";
+    tree_list_save: "save and begin", "зберегти й почати", "сохранить и начать";
+    tree_list_leave: "leave it", "вийти", "выйти";
     tree_hide: "Hide", "Сховати", "Скрыть";
     tree_touch: "Press anything here or carry it: a commit, a sign, HEAD, a file. Or type.", "Натискайте й перетягуйте що завгодно: коміт, табличку, HEAD, файл. Або друкуйте.", "Нажимайте и перетаскивайте что угодно: коммит, табличку, HEAD, файл. Или печатайте.";
     tree_undo: "Undo", "Скасувати", "Отменить";

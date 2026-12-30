@@ -43,7 +43,7 @@ fn changes(from: &Shelf, to: &Shelf) -> BTreeMap<String, Change> {
 
 impl Files {
     /// Whether `.gitignore` names it.
-    fn ignored(&self, name: &str) -> bool {
+    pub(crate) fn ignored(&self, name: &str) -> bool {
         let rules = self.folder.get(".gitignore");
         rules.is_some_and(|r| {
             r.lines().any(|rule| {

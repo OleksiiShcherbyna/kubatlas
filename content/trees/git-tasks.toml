@@ -322,3 +322,91 @@ en = "`v2.0.0` is out, and only now you found the error. The repair is `C3`. Do 
 uk = "`v2.0.0` уже випущено, і аж тепер ви знайшли помилку. Правка лежить у `C3`. Не пересувайте тег: хто його має, лишиться зі старим і нічого не помітить. Дайте правці власний номер, `v2.0.1`, і надішліть `main`."
 ru = "`v2.0.0` уже выпущен, и только теперь вы нашли ошибку. Починка лежит в `C3`. Не передвигайте тег: у кого он есть, останется со старым и ничего не заметит. Дайте починке собственный номер, `v2.0.1`, и отправьте `main`."
 way = ["git tag v2.0.1", "git push"]
+
+[[tree]]
+task = "git-the-list-of-commits"
+start = ["git commit -m 'A cart'", "git commit -m 'Password in the code'", "git commit -m 'The till'"]
+
+[[tree.step]]
+en = "In `C3` somebody wrote a password into the code. Nothing has been pushed yet. Take that one commit out of the history and keep the other two."
+uk = "У `C3` хтось записав у код пароль. Ще нічого не надіслано. Приберіть з історії саме цей коміт, а два інші залиште."
+ru = "В `C3` кто-то записал в код пароль. Ещё ничего не отправлено. Уберите из истории именно этот коммит, а два других оставьте."
+way = ["git rebase -i C1", "drop C3", ":wq"]
+
+[[tree]]
+task = "git-the-repair-goes-home"
+start = ["git commit -m 'The till'", "git commit -m 'Prices'", "git commit -m 'Repair the till'"]
+
+[[tree.step]]
+en = "`C4` repairs what `C2` broke, but the prices stand between them. Let the repair melt into `C2`, so that only two clean commits are left."
+uk = "`C4` лагодить те, що зламав `C2`, але між ними стоять ціни. Влийте правку в `C2`, щоб лишилося два чисті коміти."
+ru = "`C4` чинит то, что сломал `C2`, но между ними стоят цены. Влейте починку в `C2`, чтобы осталось два чистых коммита."
+way = ["git rebase -i C1", "up C4", "fixup C4", ":wq"]
+
+[[tree]]
+task = "git-twelve-into-one"
+start = ["git switch -c cart", "git commit -m 'wip'", "git commit -m 'wip again'", "git commit -m 'works now'", "git switch main", "git commit -m 'Opening hours'"]
+
+[[tree.step]]
+en = "The branch `cart` is ready, but nobody wants its three `wip` in `main`. Bring all of its work there as one single commit."
+uk = "Гілка `cart` готова, але її три `wip` нікому не потрібні в `main`. Принесіть туди всю її роботу одним комітом."
+ru = "Ветка `cart` готова, но её три `wip` никому не нужны в `main`. Принесите туда всю её работу одним коммитом."
+way = ["git merge --squash cart", "git commit -m 'A cart'"]
+
+[[tree.step]]
+en = "The branch is no longer needed. Take its sign away. Git will object: think about why."
+uk = "Гілка більше не потрібна. Приберіть її табличку. Git заперечуватиме: подумайте чому."
+ru = "Ветка больше не нужна. Уберите её табличку. Git будет возражать: подумайте почему."
+way = ["git branch -D cart"]
+
+[[tree]]
+task = "git-two-in-the-drawer"
+start = ["files", "echo 'price: 10' > shop.conf", "echo 'open 9' > hours.txt", "git add .", "git commit -m 'The shop opens'", "echo 'price: 12' > shop.conf", "git stash -m 'New price'", "echo 'open 7' > hours.txt", "git stash -m 'Too early'"]
+
+[[tree.step]]
+en = "Two things lie in the drawer. The newest, the early hours, nobody wants: throw it away."
+uk = "У шухляді лежать дві речі. Найновіша, ранній початок, нікому не потрібна: викиньте її."
+ru = "В ящике лежат две вещи. Самая новая, раннее открытие, никому не нужна: выбросьте её."
+way = ["git stash drop"]
+
+[[tree.step]]
+en = "Take the new price out and make a commit of it."
+uk = "Дістаньте нову ціну й зробіть із неї коміт."
+ru = "Достаньте новую цену и сделайте из неё коммит."
+way = ["git stash pop", "git add shop.conf", "git commit -m 'New price'"]
+
+[[tree]]
+task = "git-stopped-half-way"
+start = ["files", "echo 'open 9' > board.txt", "git add .", "git commit -m 'The board'", "git switch -c hours", "echo 'open 8' > board.txt", "git commit -am 'Open earlier'", "echo 'soup 4' > menu.txt", "git add .", "git commit -m 'A menu'", "git switch main", "echo 'open 9, closed on Mondays' > board.txt", "git commit -am 'Mondays'", "git switch hours", "git rebase main"]
+
+[[tree.step]]
+en = "A colleague began a rebase of `hours` and went to lunch: `HEAD` hangs in the air. Both are right. Write `open 8, closed on Mondays` into `board.txt` and bring the rebase to its end."
+uk = "Колега почав rebase гілки `hours` і пішов обідати: `HEAD` висить у повітрі. Мають рацію обидва. Запишіть у `board.txt` рядок `open 8, closed on Mondays` і доведіть rebase до кінця."
+ru = "Коллега начал rebase ветки `hours` и ушёл обедать: `HEAD` висит в воздухе. Правы оба. Запишите в `board.txt` строку `open 8, closed on Mondays` и доведите rebase до конца."
+way = ["echo 'open 8, closed on Mondays' > board.txt", "git add board.txt", "git rebase --continue"]
+
+[[tree]]
+task = "git-the-wrong-cherry"
+start = ["files", "echo 'price: 10' > shop.conf", "git add .", "git commit -m 'The shop opens'", "git switch -c ideas", "echo 'price: 1' > shop.conf", "git commit -am 'Everything for one'", "echo 'phone: 112' > phone.txt", "git add .", "git commit -m 'A phone'", "git switch main", "echo 'price: 12' > shop.conf", "git commit -am 'Dearer'", "git cherry-pick C2"]
+
+[[tree.step]]
+en = "You wanted the phone from `ideas` and took the wrong commit: now Git asks about prices. Go back to before it."
+uk = "Вам потрібен був телефон з `ideas`, а взяли ви не той коміт: тепер Git питає про ціни. Поверніться до того, що було."
+ru = "Вам нужен был телефон из `ideas`, а взяли вы не тот коммит: теперь Git спрашивает о ценах. Вернитесь к тому, что было."
+way = ["git cherry-pick --abort"]
+
+[[tree.step]]
+en = "Now bring the right one: only the phone."
+uk = "А тепер візьміть потрібний: лише телефон."
+ru = "А теперь возьмите нужный: только телефон."
+way = ["git cherry-pick C3"]
+
+[[tree]]
+task = "git-who-wrote-this-line"
+start = ["files", "echo 'open 9' > board.txt", "git add .", "git commit -m 'Small things'", "echo 'soup 99' >> board.txt", "git commit -am 'More small things'", "echo 'phone: 112' > phone.txt", "git add .", "git commit -m 'Other small things'"]
+
+[[tree.step]]
+en = "Since when does the soup cost 99? The messages do not help. Ask Git who wrote that line of `board.txt`, and put the tag `found` onto that commit."
+uk = "Відколи суп коштує 99? Підписи не допоможуть. Запитайте Git, хто написав цей рядок у `board.txt`, і поставте на той коміт тег `found`."
+ru = "С каких пор суп стоит 99? Подписи не помогут. Спросите Git, кто написал эту строку в `board.txt`, и поставьте на тот коммит тег `found`."
+way = ["git blame board.txt", "git tag found C2"]

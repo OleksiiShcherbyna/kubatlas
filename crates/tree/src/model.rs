@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::files::Files;
+use crate::replay::Journey;
 
 /// How a commit came to be. Two trees are alike if this and the parents are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -17,6 +18,71 @@ pub enum Kind {
     /// Closes another one anew.
     Amend(usize),
     Merge,
+    /// The work of a whole branch in one commit: `git merge --squash`.
+    Squash(usize),
+    /// Several commits made into one, by a list. Named by the last of them.
+    Join {
+        last: usize,
+        count: usize,
+    },
+}
+
+/// What a line of `git rebase -i` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Act {
+    Pick,
+    /// Melts into the one above it, and both messages stay.
+    Squash,
+    /// The same, and its message goes.
+    Fixup,
+    Drop,
+}
+
+impl Act {
+    pub const ALL: [Self; 4] = [Self::Pick, Self::Squash, Self::Fixup, Self::Drop];
+
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Pick => "pick",
+            Self::Squash => "squash",
+            Self::Fixup => "fixup",
+            Self::Drop => "drop",
+        }
+    }
+}
+
+/// The open list of `git rebase -i`, the oldest commit first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Todo {
+    pub onto: usize,
+    pub word: String,
+    pub lines: Vec<(Act, usize)>,
+}
+
+/// A file that was put aside: what it was, what it became, and whether Git knew it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Put {
+    pub was: Option<String>,
+    pub now: Option<String>,
+    pub known: bool,
+}
+
+/// Work that is not finished, out of the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stash {
+    pub words: String,
+    pub puts: BTreeMap<String, Put>,
+}
+
+/// What was going on when both sides had changed the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Way {
+    Merge,
+    Squash,
+    Rebase(Act, Journey),
+    Pick { rest: Vec<usize>, from: usize },
+    Stash,
 }
 
 /// Where somebody stands.
@@ -55,10 +121,11 @@ pub struct Search {
     pub found: Option<usize>,
 }
 
-/// A merge that waits for an answer: both sides have changed the same.
+/// Git waits for an answer: both sides have changed the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clash {
-    /// The commit that is merged, and the word it was called by.
+    pub way: Way,
+    /// The commit that is merged or copied, and the word it was called by.
     pub with: usize,
     pub word: String,
     /// The files that are still open: what stood in ours and in theirs.
@@ -84,6 +151,11 @@ pub struct Repo {
     pub files: Option<Files>,
     pub search: Option<Search>,
     pub clash: Option<Clash>,
+    pub todo: Option<Todo>,
+    /// The newest first.
+    pub stash: Vec<Stash>,
+    /// The branch whose work waits in the index for one commit.
+    pub squash: Option<(usize, String)>,
     /// The commit that broke the program, for a search.
     pub broken: Option<usize>,
     /// The branch before this one, for `git switch -`.
@@ -111,6 +183,9 @@ impl Default for Repo {
             files: None,
             search: None,
             clash: None,
+            todo: None,
+            stash: Vec::new(),
+            squash: None,
             broken: None,
             before: None,
         }
@@ -190,6 +265,8 @@ impl Repo {
                 Kind::Revert(it) => (2_u8, of(it)).hash(&mut hash),
                 Kind::Amend(it) => (3_u8, of(it)).hash(&mut hash),
                 Kind::Merge => 4_u8.hash(&mut hash),
+                Kind::Squash(it) => (5_u8, of(it)).hash(&mut hash),
+                Kind::Join { last, count } => (6_u8, of(last), count).hash(&mut hash),
             }
             for parent in &commit.parents {
                 self.shape(*parent).hash(&mut hash);
@@ -225,6 +302,16 @@ impl Repo {
         let server = |of: &Self| of.server.as_ref().map(|s| names(s, of));
         let found = |of: &Self| of.search.as_ref().map(|s| s.found);
         let open = |of: &Self| of.clash.as_ref().map(|c| c.files.clone());
+        let list = |of: &Self| {
+            let lines = of.todo.as_ref().map(|t| &t.lines);
+            lines.map(|l| {
+                l.iter()
+                    .map(|(a, at)| (*a, of.shape(*at)))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let aside = |of: &Self| of.stash.iter().map(|s| s.puts.clone()).collect::<Vec<_>>();
+        let waits = |of: &Self| of.squash.as_ref().map(|(at, _)| of.shape(*at));
         names(&self.branches, self) == names(&other.branches, other)
             && names(&self.remotes, self) == names(&other.remotes, other)
             && names(&self.tags, self) == names(&other.tags, other)
@@ -232,6 +319,9 @@ impl Repo {
             && server(self) == server(other)
             && found(self) == found(other)
             && open(self) == open(other)
+            && list(self) == list(other)
+            && aside(self) == aside(other)
+            && waits(self) == waits(other)
             && self.files == other.files
     }
 

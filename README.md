@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>294 practical tasks</b> on a live machine · <b>23</b> on a living Git tree · <b>493 questions</b> · <b>145 lessons</b> with <b>275 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>493 questions</b> · <b>149 lessons</b> with <b>280 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -285,7 +285,9 @@ What a system says about itself, and how to ask it. 7 practical tasks with a rea
   <img src="docs/pages/git.png" width="940" alt="The course Git: four trees on one ground, and in each a fruit for every task">
 </p>
 
-The whole course is **done on a living tree**, not with answers to tick. 11 lessons lead from the first commit to a release, 23 tasks follow, and the final test draws ten of them and gives no hints. History grows as an apple tree: every commit is an apple, branch names hang on it as signs, and `HEAD` is a bird that flies to where you are. Files lie in a folder, a basket (the index) and a sealed crate (the last commit), and what was thrown away is only an outline. Beside it stands the goal, with a ring around what is still missing, and below a wide terminal for real commands. Press a commit, a branch, `HEAD` or a file, and you see what can be done with it, each command with a word about what it does. Carry a branch onto another one and Kubatlas shows the command before you let go. Or type. At once boughs grow, papers fly from the folder to the basket, a rebase copies apples to another bough, a conflict turns the file red. Any way to the same tree counts, every move can be taken back, and it needs no cluster and no internet.
+The whole course is **done on a living tree**, not with answers to tick. 15 lessons lead from the first commit to a release, 30 tasks follow, and the final test draws ten of them and gives no hints. History grows as an apple tree: every commit is an apple, branch names hang on it as signs, and `HEAD` is a bird that flies to where you are. Files lie in a folder, a basket (the index) and a sealed crate (the last commit), and what was thrown away is only an outline. Beside it stands the goal, with a ring around what is still missing, and below a wide terminal for real commands. Press a commit, a branch, `HEAD` or a file, and you see what can be done with it, each command with a word about what it does. Carry a branch onto another one and Kubatlas shows the command before you let go. Or type. At once boughs grow, papers fly from the folder to the basket, a rebase copies apples to another bough, a conflict turns the file red. Any way to the same tree counts, every move can be taken back, and it needs no cluster and no internet.
+
+Unfinished work goes into a drawer (`git stash`). `git rebase -i` opens its list in the terminal, and there every line can be moved, melted into the one above or thrown out with the mouse. A rebase that stops at a conflict waits for `--continue`, `--skip` or `--abort`, as the real one does.
 
 The tasks are evenings on which something has gone wrong: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the commit that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release.
 
@@ -321,7 +323,7 @@ What it means to run models when the cards are dear and there are too few of the
 
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | CI/CD | Terraform | Observability | Git | Helm | PostgreSQL | AI in K8s | On call | Check the AI | Tools |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 23 | 8 | 8 | 6 | 24 | 12 | 12 |
+| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 30 | 8 | 8 | 6 | 24 | 12 | 12 |
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 12 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
 | Lessons with code | 13 |  |  |  |  |  | 13 | 43 | 54 |  |  |  | 11 |  |  |  | 13 |  |  |

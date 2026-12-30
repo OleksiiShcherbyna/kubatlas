@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::files::Shelf;
-use crate::model::{Clash, Commit, Head, Kind, Mark, Repo, Search};
+use crate::files::{Files, Shelf};
+use crate::model::{Act, Clash, Commit, Head, Kind, Mark, Repo, Search, Way};
+use crate::replay::{Journey, three};
 
 /// What happened, for the one sentence under the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,15 @@ pub enum Told {
     Settled(String),
     /// The merge was called off.
     Aborted,
+    /// The list of a rebase is open.
+    Listed,
+    Stashed(usize),
+    Unstashed {
+        kept: bool,
+    },
+    Dropped,
+    /// The work of this branch lies in the index.
+    Squashed(String),
 }
 
 /// Why nothing happened.
@@ -85,6 +95,16 @@ pub enum Oops {
     NoSearch,
     /// There is no branch to push from.
     NoBranch,
+    /// Work that is not saved would be lost.
+    InTheWay(String),
+    NothingToStash,
+    NoStash,
+    /// There is nothing to go on with.
+    NothingWaits,
+    /// The first line of the list has nothing above it to melt into.
+    NothingAbove,
+    /// The list is open and takes only its own words.
+    Editing,
     /// A merge waits for an answer first.
     MidMerge,
     /// The marks of the conflict are still in the file.
@@ -102,14 +122,14 @@ pub struct Said {
 }
 
 impl Said {
-    fn told(what: Told) -> Self {
+    pub(crate) fn told(what: Told) -> Self {
         Self {
             lines: Vec::new(),
             told: vec![what],
         }
     }
 
-    fn lines(lines: Vec<String>) -> Self {
+    pub(crate) fn lines(lines: Vec<String>) -> Self {
         Self {
             lines,
             told: Vec::new(),
@@ -117,7 +137,7 @@ impl Said {
     }
 }
 
-type Answer = Result<Said, Oops>;
+pub(crate) type Answer = Result<Said, Oops>;
 
 /// Splits a line as a shell does, without the quotes.
 fn split(line: &str) -> Vec<String> {
@@ -160,10 +180,10 @@ fn split(line: &str) -> Vec<String> {
 }
 
 /// The words of a command, sorted into flags, values and the rest.
-struct Words<'a> {
+pub(crate) struct Words<'a> {
     flags: BTreeSet<&'a str>,
-    message: Option<&'a str>,
-    rest: Vec<&'a str>,
+    pub(crate) message: Option<&'a str>,
+    pub(crate) rest: Vec<&'a str>,
 }
 
 impl<'a> Words<'a> {
@@ -192,12 +212,12 @@ impl<'a> Words<'a> {
         out
     }
 
-    fn has(&self, any: &[&str]) -> bool {
+    pub(crate) fn has(&self, any: &[&str]) -> bool {
         any.iter().any(|f| self.flags.contains(f))
     }
 
     /// A flag that is not known here would be silently wrong.
-    fn only(&self, known: &[&str]) -> Result<(), Oops> {
+    pub(crate) fn only(&self, known: &[&str]) -> Result<(), Oops> {
         match self.flags.iter().find(|f| !known.contains(f)) {
             Some(other) => Err(Oops::Unknown((*other).to_owned())),
             None => Ok(()),
@@ -261,6 +281,9 @@ impl Repo {
         let Some((program, rest)) = words.split_first() else {
             return Ok(Said::default());
         };
+        if self.todo.is_some() {
+            return self.edit(&words);
+        }
         if program != "git" {
             return self
                 .shell(program, rest)
@@ -272,12 +295,30 @@ impl Repo {
         let w = Words::read(rest);
         if self.clash.is_some() {
             match verb.as_str() {
-                "merge" if w.has(&["--abort"]) => return Ok(self.call_off()),
+                "merge" | "rebase" | "cherry-pick" if w.has(&["--abort"]) => {
+                    let own = self.clash.as_ref().and_then(Clash::abort);
+                    if own != Some(format!("git {verb} --abort").as_str()) {
+                        return Err(Oops::MidMerge);
+                    }
+                    return Ok(self.call_off());
+                }
+                "rebase" | "cherry-pick" if w.has(&["--continue"]) => return self.go_on(verb),
+                "rebase" | "cherry-pick" if w.has(&["--skip"]) => return self.skip(verb),
                 "checkout" if w.has(&["--ours", "--theirs"]) => return self.take_side(&w),
-                "switch" | "checkout" | "merge" | "rebase" | "cherry-pick" | "revert" | "pull" => {
+                "switch" | "checkout" | "merge" | "rebase" | "cherry-pick" | "revert" | "pull"
+                | "stash" => {
                     return Err(Oops::MidMerge);
                 }
-                "reset" => self.clash = None,
+                "reset" => {
+                    if self
+                        .clash
+                        .as_ref()
+                        .is_some_and(|c| !matches!(c.way, Way::Merge | Way::Stash))
+                    {
+                        return Err(Oops::MidMerge);
+                    }
+                    self.clash = None;
+                }
                 _ => {}
             }
         }
@@ -303,6 +344,8 @@ impl Repo {
             "add" => self.add(&w),
             "restore" => self.restore(&w),
             "rm" => self.forget(&w),
+            "stash" => self.stash(&w),
+            "blame" => self.blame(&w),
             "diff" => {
                 w.only(&["--staged", "--cached"])?;
                 let last = self.last();
@@ -362,18 +405,24 @@ impl Repo {
     }
 
     /// The files of the commit one stands on.
-    fn last(&self) -> Shelf {
+    pub(crate) fn last(&self) -> Shelf {
         self.commits
             .get(self.at())
             .map(|c| c.files.clone())
             .unwrap_or_default()
     }
 
-    fn message(&self, at: usize) -> &str {
+    pub(crate) fn message(&self, at: usize) -> &str {
         self.commits.get(at).map_or("", |c| &c.message)
     }
 
-    fn write(&mut self, parents: Vec<usize>, kind: Kind, message: &str, files: Shelf) -> usize {
+    pub(crate) fn write(
+        &mut self,
+        parents: Vec<usize>,
+        kind: Kind,
+        message: &str,
+        files: Shelf,
+    ) -> usize {
         let on = match &self.head {
             Head::Branch(name) => name.clone(),
             Head::Commit(_) => String::new(),
@@ -390,7 +439,7 @@ impl Repo {
     }
 
     /// Moves `HEAD`, and the branch it is on, and writes it into the diary.
-    fn go(&mut self, to: usize, why: String) {
+    pub(crate) fn go(&mut self, to: usize, why: String) {
         match &self.head {
             Head::Branch(name) => {
                 self.branches.insert(name.clone(), to);
@@ -445,13 +494,16 @@ impl Repo {
             self.go(new, format!("commit (amend): {message}"));
             return Ok(Said::told(Told::Amended { old: here, new }));
         }
-        let message = w.message.unwrap_or("work");
+        let squash = self.squash.take();
+        let own = squash.as_ref().map(|(_, word)| format!("All of {word}"));
+        let message = w.message.or(own.as_deref()).unwrap_or("work");
+        let kind = squash.map_or(Kind::Own, |(of, _)| Kind::Squash(of));
         let parents = if self.commits.is_empty() {
             Vec::new()
         } else {
             vec![here]
         };
-        let at = self.write(parents, Kind::Own, message, files);
+        let at = self.write(parents, kind, message, files);
         self.go(at, format!("commit: {message}"));
         let on = match &self.head {
             Head::Branch(name) => Some(name.clone()),
@@ -464,7 +516,7 @@ impl Repo {
         })
     }
 
-    fn at_word(&self, word: &str) -> Result<usize, Oops> {
+    pub(crate) fn at_word(&self, word: &str) -> Result<usize, Oops> {
         self.find(word).ok_or_else(|| Oops::NoSuch(word.to_owned()))
     }
 
@@ -517,15 +569,6 @@ impl Repo {
         let mut known = create.to_vec();
         known.extend(["--detach", "-d"]);
         w.only(&known)?;
-        if self
-            .files
-            .as_ref()
-            .is_some_and(|f| !f.status(&self.last()).is_empty())
-            && old
-        {
-            // `git checkout file` means something else, and is left to `restore`.
-            return Err(Oops::Unknown("git checkout".into()));
-        }
         let from = self.head.clone();
         let mut said = Said::default();
         let [name, rest @ ..] = w.rest.as_slice() else {
@@ -580,24 +623,68 @@ impl Repo {
             was(&from, self),
             was(&self.head, self)
         );
-        self.diary.push((self.at(), why));
+        let to = self.at();
+        let there = std::mem::replace(&mut self.head, from.clone());
+        let files = self.take_along(to)?;
+        self.head = there;
+        self.files = files;
+        self.diary.push((to, why));
         self.before = Some(from);
-        self.lay_out();
         said.told.push(told);
         Ok(said)
     }
 
     /// The folder shows the commit one stands on.
-    fn lay_out(&mut self) {
+    pub(crate) fn lay_out(&mut self) {
         let last = self.last();
         if let Some(files) = &mut self.files {
-            files.folder.clone_from(&last);
+            // What Git does not know it does not touch.
+            files.folder = files.strange();
+            files.folder.extend(last.clone());
             files.index = last;
         }
     }
 
+    /// What is not saved goes along to another commit, unless that one has the file otherwise.
+    fn take_along(&mut self, to: usize) -> Result<Option<Files>, Oops> {
+        let Some(files) = &self.files else {
+            return Ok(None);
+        };
+        let (last, there) = (self.last(), self.shelf_of(Some(to)));
+        let mut out = Files {
+            folder: there.clone(),
+            index: there.clone(),
+        };
+        let names: BTreeSet<&String> = files
+            .folder
+            .keys()
+            .chain(files.index.keys())
+            .chain(last.keys())
+            .collect();
+        for name in names {
+            let (was, laid, now) = (
+                last.get(name),
+                files.index.get(name),
+                files.folder.get(name),
+            );
+            if was == laid && laid == now {
+                continue;
+            }
+            if there.get(name) != was {
+                return Err(Oops::InTheWay(name.clone()));
+            }
+            for (shelf, text) in [(&mut out.index, laid), (&mut out.folder, now)] {
+                match text {
+                    Some(text) => shelf.insert(name.clone(), text.clone()),
+                    None => shelf.remove(name),
+                };
+            }
+        }
+        Ok(Some(out))
+    }
+
     fn merge(&mut self, w: &Words) -> Answer {
-        w.only(&["--no-ff", "--no-edit", "--ff-only"])?;
+        w.only(&["--no-ff", "--no-edit", "--ff-only", "--squash"])?;
         let [word] = w.rest.as_slice() else {
             return Err(Oops::Needs("git merge fix"));
         };
@@ -608,6 +695,10 @@ impl Repo {
                 told: vec![Told::UpToDate],
             });
         }
+        if w.has(&["--squash"]) {
+            return self.squash_in(there, word);
+        }
+        self.tidy()?;
         if self.past(there).contains(&here) && !w.has(&["--no-ff"]) {
             let by = self.past(there).difference(&self.past(here)).count();
             self.go(there, format!("merge {word}: Fast-forward"));
@@ -623,7 +714,7 @@ impl Repo {
         }
         let (files, open) = self.both(here, there);
         if !open.is_empty() {
-            return Ok(self.ask(there, word, files, open));
+            return Ok(self.ask(there, word, files, open, Way::Merge));
         }
         let message = format!("Merge branch '{word}'");
         let at = self.write(vec![here, there], Kind::Merge, &message, files);
@@ -643,42 +734,22 @@ impl Repo {
 
     /// The files of both sides together, and those that both have changed in different ways.
     fn both(&self, ours: usize, theirs: usize) -> (Shelf, BTreeMap<String, (String, String)>) {
-        let of = |at: Option<usize>| {
-            let commit = at.and_then(|at| self.commits.get(at));
-            commit.map(|c| c.files.clone()).unwrap_or_default()
-        };
-        let (base, own, other) = (
-            of(self.common(ours, theirs)),
-            of(Some(ours)),
-            of(Some(theirs)),
-        );
-        let (mut files, mut open) = (own.clone(), BTreeMap::new());
-        let names: BTreeSet<&String> = base.keys().chain(other.keys()).collect();
-        for name in names {
-            let (was, mine, new) = (base.get(name), own.get(name), other.get(name));
-            if mine == new || new == was {
-                continue;
-            }
-            if mine != was {
-                let text = |t: Option<&String>| t.cloned().unwrap_or_default();
-                open.insert(name.clone(), (text(mine), text(new)));
-                continue;
-            }
-            match new {
-                Some(text) => files.insert(name.clone(), text.clone()),
-                None => files.remove(name),
-            };
-        }
-        (files, open)
+        let base = self.shelf_of(self.common(ours, theirs));
+        three(
+            &base,
+            &self.shelf_of(Some(ours)),
+            &self.shelf_of(Some(theirs)),
+        )
     }
 
     /// Git stops and asks: the marks stand in the folder.
-    fn ask(
+    pub(crate) fn ask(
         &mut self,
         with: usize,
         word: &str,
         merged: Shelf,
         open: BTreeMap<String, (String, String)>,
+        way: Way,
     ) -> Said {
         let mut said = Said::default();
         if let Some(files) = &mut self.files {
@@ -692,20 +763,24 @@ impl Repo {
                 said.told.push(Told::Clashed(name.clone()));
             }
         }
-        let end = "Automatic merge failed; fix conflicts and then commit the result.";
-        said.lines.push(end.into());
+        let end = match &way {
+            Way::Merge | Way::Squash => {
+                "Automatic merge failed; fix conflicts and then commit the result."
+            }
+            Way::Rebase(..) => "Resolve all conflicts, then run git rebase --continue",
+            Way::Pick { .. } => "After resolving the conflicts, run git cherry-pick --continue",
+            Way::Stash => "",
+        };
+        if !end.is_empty() {
+            said.lines.push(end.into());
+        }
         self.clash = Some(Clash {
+            way,
             with,
             word: word.to_owned(),
             files: open,
         });
         said
-    }
-
-    fn call_off(&mut self) -> Said {
-        self.clash = None;
-        self.lay_out();
-        Said::told(Told::Aborted)
     }
 
     /// One of the two whole: `git checkout --ours shop.conf`.
@@ -727,26 +802,15 @@ impl Repo {
     }
 
     /// The commits of one side that the other does not have, the oldest first, without merges.
-    fn own(&self, side: usize, other: usize) -> Vec<usize> {
+    pub(crate) fn own(&self, side: usize, other: usize) -> Vec<usize> {
         let other = self.past(other);
         let own = self.past(side).into_iter().filter(|at| !other.contains(at));
         let single = |at: &usize| self.commits.get(*at).is_some_and(|c| c.parents.len() < 2);
         own.filter(single).collect()
     }
 
-    fn copy(&mut self, of: usize, onto: usize) -> usize {
-        let message = self.message(of).to_owned();
-        let files = self.commits.get(of).map(|c| c.files.clone());
-        self.write(
-            vec![onto],
-            Kind::Copy(of),
-            &message,
-            files.unwrap_or_default(),
-        )
-    }
-
     fn rebase(&mut self, w: &Words) -> Answer {
-        w.only(&["--onto"])?;
+        w.only(&["--onto", "-i", "--interactive"])?;
         if w.has(&["--onto"]) {
             // Only what the second one does not have goes onto the first.
             let [onto, without, rest @ ..] = w.rest.as_slice() else {
@@ -756,12 +820,15 @@ impl Repo {
                 self.obey(&format!("git switch {branch}"))?;
             }
             let (at, without) = (self.at_word(onto)?, self.at_word(without)?);
-            return Ok(self.set_onto(at, without, onto));
+            return self.set_onto(at, without, onto);
         }
         let [word] = w.rest.as_slice() else {
             return Err(Oops::Needs("git rebase main"));
         };
         let onto = self.at_word(word)?;
+        if w.has(&["-i", "--interactive"]) {
+            return self.plan_rebase(onto, word);
+        }
         self.rebase_onto(onto, word)
     }
 
@@ -773,51 +840,25 @@ impl Repo {
                 told: vec![Told::UpToDate],
             });
         }
-        Ok(self.set_onto(onto, onto, word))
+        self.set_onto(onto, onto, word)
     }
 
     /// Copies what is here and not in `without`, one after another, onto `onto`.
-    fn set_onto(&mut self, onto: usize, without: usize, word: &str) -> Said {
-        let here = self.at();
-        let mut at = onto;
-        let own = self.own(here, without);
-        for of in &own {
-            at = self.copy(*of, at);
-        }
-        self.go(at, format!("rebase (finish): onto {word}"));
-        self.lay_out();
-        let told = if own.is_empty() {
-            let by = self.past(onto).difference(&self.past(here)).count();
-            let branch = word.to_owned();
-            Told::Forward { branch, by }
-        } else {
-            Told::Copied {
-                count: own.len(),
-                onto,
-            }
+    fn set_onto(&mut self, onto: usize, without: usize, word: &str) -> Answer {
+        self.tidy()?;
+        let was = self.at();
+        let own = self.own(was, without);
+        let way = Journey {
+            rest: own.into_iter().map(|of| (Act::Pick, of)).collect(),
+            from: self.head.clone(),
+            was,
+            onto,
+            word: word.to_owned(),
+            fresh: false,
+            made: 0,
         };
-        Said {
-            lines: vec!["Successfully rebased and updated.".into()],
-            told: vec![told],
-        }
-    }
-
-    fn cherry_pick(&mut self, w: &Words) -> Answer {
-        w.only(&["-x"])?;
-        if w.rest.is_empty() {
-            return Err(Oops::Needs("git cherry-pick C2"));
-        }
-        let onto = self.at();
-        for word in &w.rest {
-            let of = self.at_word(word)?;
-            let here = self.at();
-            let at = self.copy(of, here);
-            let message = self.message(of).to_owned();
-            self.go(at, format!("cherry-pick: {message}"));
-        }
-        self.lay_out();
-        let count = w.rest.len();
-        Ok(Said::told(Told::Copied { count, onto }))
+        self.head = Head::Commit(onto);
+        self.travel(way)
     }
 
     fn reset(&mut self, w: &Words) -> Answer {
@@ -1239,6 +1280,10 @@ impl Repo {
                 clash.files.remove(name);
             }
             if !names.is_empty() {
+                // What was put aside has come back, nothing else waits.
+                if clash.way == Way::Stash && clash.files.is_empty() {
+                    self.clash = None;
+                }
                 return Ok(Said::told(Told::Settled(names.join(", "))));
             }
         }

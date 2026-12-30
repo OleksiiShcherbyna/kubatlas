@@ -7,10 +7,12 @@ mod files;
 mod hand;
 mod model;
 mod plan;
+mod replay;
 mod run;
 
 pub use files::{Files, Shelf};
 pub use hand::Target;
-pub use model::{Clash, Commit, Head, Kind, Mark, Repo};
+pub use model::{Act, Clash, Commit, Head, Kind, Mark, Put, Repo, Stash, Todo, Way};
 pub use plan::{Flag, Node, Plan, Sort};
+pub use replay::Journey;
 pub use run::{Oops, Said, Told};

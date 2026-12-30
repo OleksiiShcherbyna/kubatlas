@@ -1,0 +1,129 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons git`.
+
+[[lesson]]
+id = "git-stash"
+domain = "rescue"
+for = ["git/rescue/reflog"]
+en = 'Put it aside for a moment'
+uk = 'Відкласти на хвилинку'
+ru = 'Отложить на минутку'
+docs = [
+    { label = "git stash", url = "https://git-scm.com/docs/git-stash" },
+    { label = "Stashing and cleaning", url = "https://git-scm.com/book/en/v2/Git-Tools-Stashing-and-Cleaning" },
+]
+
+[[lesson.part]]
+en = '''
+You are in the middle of something, and somebody calls: the shop is down. Your files are half done and not worth a commit.
+
+`git stash` puts everything that has changed into a **drawer** and makes the folder clean again.'''
+uk = '''
+Ви саме посеред роботи, і тут дзвонять: крамниця лежить. Файли недороблені, комітити їх рано.
+
+`git stash` кладе все змінене в **шухляду** і знову робить теку чистою.'''
+ru = '''
+Вы как раз посреди работы, и тут звонят: магазин лежит. Файлы недоделаны, коммитить их рано.
+
+`git stash` кладёт всё изменённое в **ящик** и снова делает папку чистой.'''
+run = '''
+git init -q -b main
+git config user.name Anna
+git config user.email anna@example.com
+echo "price: 10" > shop.conf
+git add .
+git commit -q -m "The shop opens"
+echo "price: 2" > shop.conf
+git status --short
+git stash
+git status --short
+cat shop.conf'''
+prints = '''
+ M shop.conf
+Saved working directory and index state WIP on main: … The shop opens
+price: 10'''
+
+[[lesson.part]]
+en = '''
+Now repair what is on fire. Then `git stash pop` takes the work **out of the drawer** and back into the folder.
+
+`git stash list` shows what lies in it. The newest is `stash@{0}`.'''
+uk = '''
+Тепер лагодьте те, що горить. Потім `git stash pop` дістає роботу **з шухляди** назад у теку.
+
+`git stash list` показує, що там лежить. Найновіше це `stash@{0}`.'''
+ru = '''
+Теперь чините то, что горит. Потом `git stash pop` достаёт работу **из ящика** обратно в папку.
+
+`git stash list` показывает, что там лежит. Самое новое это `stash@{0}`.'''
+run = '''
+git stash list
+echo "phone: 112" > phone.txt
+git add phone.txt
+git commit -q -m "The phone works"
+git stash pop -q
+git status --short
+cat shop.conf'''
+prints = '''
+stash@{0}: WIP on main: … The shop opens
+ M shop.conf
+price: 2'''
+
+[[lesson.part]]
+en = '''
+Two things people stumble over:
+
+- **New files stay outside.** Git does not know them yet. With `-u` they go along.
+- **The drawer has no labels.** After a week nobody knows what "WIP on main" was. Write one: `-m`.
+
+And the drawer is for minutes, not for weeks. What takes longer belongs on a branch.'''
+uk = '''
+Дві речі, на яких спотикаються:
+
+- **Нові файли лишаються.** Git їх ще не знає. З `-u` вони підуть разом.
+- **Шухляда без підписів.** За тиждень ніхто не згадає, що таке "WIP on main". Підпишіть: `-m`.
+
+І шухляда для хвилин, а не для тижнів. Що триває довше, тому місце на гілці.'''
+ru = '''
+Две вещи, на которых спотыкаются:
+
+- **Новые файлы остаются.** Git их ещё не знает. С `-u` они пойдут вместе.
+- **Ящик без подписей.** Через неделю никто не вспомнит, что такое "WIP on main". Подпишите: `-m`.
+
+И ящик для минут, а не для недель. Что длится дольше, тому место на ветке.'''
+run = '''
+echo idea > new.txt
+git stash -u -q -m "Cheaper prices, half done"
+git stash list
+ls'''
+prints = '''
+stash@{0}: On main: Cheaper prices, half done
+phone.txt
+shop.conf'''
+
+[[lesson.try]]
+en = 'What exactly lies in the drawer? Show the change without taking it out.'
+uk = 'Що саме лежить у шухляді? Покажіть зміну, не дістаючи її.'
+ru = 'Что именно лежит в ящике? Покажите изменение, не доставая его.'
+run = '''
+git stash show -p'''
+prints = '''
+diff --git a/shop.conf b/shop.conf
+index … 100644
+--- a/shop.conf
++++ b/shop.conf
+@@ -1 +1 @@
+-price: 10
++price: 2'''
+
+[[lesson.try]]
+en = 'Take it back, but leave a copy in the drawer.'
+uk = 'Поверніть усе, але копію залиште в шухляді.'
+ru = 'Верните всё, но копию оставьте в ящике.'
+run = '''
+git stash apply -q
+git status --short
+git stash list'''
+prints = '''
+ M shop.conf
+?? new.txt
+stash@{0}: On main: Cheaper prices, half done'''
