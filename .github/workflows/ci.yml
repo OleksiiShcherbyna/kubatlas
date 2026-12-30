@@ -81,6 +81,12 @@ jobs:
           sudo apt-get purge -y -q 'docker-*' containerd.io >/dev/null
           sudo rm -rf /etc/docker /var/lib/docker /var/lib/containerd /usr/libexec/docker/cli-plugins /usr/local/lib/docker
           hash -r; ! command -v docker
+      # The button for those who will be without the internet: both come, and Docker sleeps.
+      - if: matrix.tasks == 'docker-'
+        run: |
+          target/debug/kubatlas-cli fetch --here
+          command -v docker; /usr/local/bin/go version
+          ! systemctl is-active docker
       - run: target/debug/kubatlas-cli verify ${{ matrix.tasks }} --here
       - if: matrix.tasks == 'cka-'
         run: target/debug/kubatlas-cli drills kubernetes --here
@@ -126,7 +132,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exam: [cka one, cka two, ckad one, cks one, ckne one]
+        exam: [cka one, cka two, cka harder, ckad one, cks one, cks harder, ckne one]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

@@ -1,0 +1,222 @@
+id = "ckne-name-nobody-knows"
+title = "The name nobody knows"
+topics = ["ckne/observability/auditing-traffic-with-logs", "ckne/service-networking-and-dns/troubleshooting-service-network-traffic", "cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "medium"
+minutes = 7
+context = """
+A log of CoreDNS lies in `/opt/course/{{dir}}/dns.log`. One pod in the namespace `{{ns}}` asks for a name that does not exist.
+"""
+question = '''
+"The DNS is broken", say the people of the namespace `{{ns}}`. CoreDNS has kept a log for a while: `/opt/course/{{dir}}/dns.log`. Each line holds the address of the one who asked, the name in quotation marks and the answer: `NOERROR` or `NXDOMAIN`, which means "there is no such name".
+
+Take care: many `NXDOMAIN` are quite normal, for a pod tries several endings before it finds a name. Look for the one who found **nothing with any ending**.
+
+Write into the same folder:
+
+1. `client.txt`: the IP address of this client.
+2. `name.txt`: the name as its program asks for it, without any ending and without a dot behind it.
+
+Then repair the Deployment to which the address belongs. The name stands in its variable `ORDERS_HOST`, and the Service that it means exists.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment orders --image=busybox:1.37 -- sh -c 'echo served > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
+kubectl -n {{ns}} expose deployment orders --name={{service}} --port=80 --target-port=8080
+for one in web cart mailer; do
+  host={{service}}; [ $one = {{guilty}} ] && host={{typo}}
+  kubectl -n {{ns}} create deployment $one --image=busybox:1.37 -- sh -c 'trap exit TERM; while :; do sleep 1; done'
+  kubectl -n {{ns}} set env deployment/$one ORDERS_HOST=$host >/dev/null
+done
+for one in orders web cart mailer; do kubectl -n {{ns}} rollout status deployment $one --timeout=120s; done
+address() { kubectl -n {{ns}} get pods -l app=$1 --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].status.podIP}'; }
+python3 - $(address web) $(address cart) $(address mailer) > /opt/course/{{dir}}/dns.log <<'PY'
+import random, sys
+who = dict(zip(["web", "cart", "mailer"], sys.argv[1:]))
+ends = [".{{ns}}.svc.cluster.local.", ".svc.cluster.local.", ".cluster.local.", "."]
+draw = random.Random("{{ns}}{{guilty}}")
+known = {"{{service}}.{{ns}}.svc.cluster.local.", "api.partner.example.", "mail.partner.example."}
+def ask(ip, name):
+    for end in ends:
+        full = name + end
+        there = full in known
+        for kind in ("A", "AAAA"):
+            answer = "NOERROR qr,aa,rd" if there else "NXDOMAIN qr,aa,rd"
+            print(f'[INFO] {ip}:{draw.randint(30000, 60000)} - {draw.randint(1, 65000)} "{kind} IN {full} udp {len(full) + 17} false 512" {answer} {draw.randint(90, 160)} 0.000{draw.randint(100, 999)}s')
+        if there: return
+for _ in range(60):
+    one = draw.choice(["web", "cart", "mailer"])
+    if one == "{{guilty}}" and draw.random() < 0.25: ask(who[one], "{{typo}}")
+    elif one != "{{guilty}}" and draw.random() < 0.4: ask(who[one], "{{service}}")
+    else: ask(who[one], draw.choice(["api.partner.example", "mail.partner.example"]))
+ask(who["{{guilty}}"], "{{typo}}")
+ask(who["web"], "api.partner.example")
+PY
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# All three get many "no such name". Counting them does not help.
+grep NXDOMAIN dns.log | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | sort | uniq -c
+
+# The last try is the name without an ending. Whoever gets a "no" there too has found nothing.
+grep NXDOMAIN dns.log | grep -v 'cluster\.local\.' | tail -1 | tee last.txt
+grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' last.txt | head -1 > client.txt
+sed -E 's/.* IN ([^ ]*)\. .*/\1/' last.txt > name.txt
+cat client.txt name.txt
+
+# Whose address is it, and what is the Service really called?
+kubectl -n {{ns}} get pods -o wide | grep -w "$(cat client.txt)"
+kubectl -n {{ns}} get services
+kubectl -n {{ns}} set env deployment/{{guilty}} ORDERS_HOST={{service}}
+kubectl -n {{ns}} rollout status deployment/{{guilty}} --timeout=60s
+'''
+explanation = '''
+`NXDOMAIN` means "there is no such name", and in a cluster that is an everyday answer. A pod that wants `api.partner.example` first tries `api.partner.example.{{ns}}.svc.cluster.local`, then two more endings, and each time it hears "no" until the name itself succeeds. So the number of `NXDOMAIN` says little.
+
+What counts is the **last** try. If the name without an ending also gets a "no", then the program has found nothing at all. Here that was a mistake in writing: `{{typo}}` instead of `{{service}}`.
+
+In a real cluster this log is off, because it writes a line for each query. It is turned on for a while with the word `log` in the Corefile, in the ConfigMap `coredns` of the namespace `kube-system`; afterwards `kubectl -n kube-system logs deploy/coredns` shows the lines.
+
+Other answers to know: `SERVFAIL` means that CoreDNS could not ask further, mostly because the server behind it does not answer. If there is no line at all, the query never arrived: then look at the NetworkPolicy, which also has to let port 53 through.
+
+**At the exam:** before you suspect the DNS, compare the name in the program with `kubectl get services`, letter by letter.
+'''
+hints = [
+  "Leave out what ends with `cluster.local.`: `grep NXDOMAIN dns.log | grep -v 'cluster\\.local\\.'`.",
+  "`kubectl -n {{ns}} get pods -o wide` tells to whom the address belongs.",
+  "Compare `ORDERS_HOST` with `kubectl -n {{ns}} get services`.",
+]
+
+[params]
+ns = { choice = ["warehouse", "bookshop", "greengrocer"] }
+dir = { choice = ["phonebook", "directory", "switchboard"] }
+guilty = { choice = ["web", "cart", "mailer"] }
+service = { choice = ["orders", "orders-api"] }
+typo = { choice = ["oders", "order-service", "ordres"] }
+
+[[check]]
+name = "The client is found"
+points = 3
+why = "Not the one with the most `NXDOMAIN` is wanted, but the one whose name fails without an ending too."
+kind = "script"
+run = '''
+want=$(grep NXDOMAIN /opt/course/{{dir}}/dns.log | grep ' IN {{typo}}\. ' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | sort -u)
+[ -n "$want" ] && [ "$(xargs < /opt/course/{{dir}}/client.txt)" = "$want" ] && echo right
+'''
+equals = "right"
+
+[[check]]
+name = "The name is found"
+points = 2
+why = "The program asks for a short name. Everything after it, from `.{{ns}}` on, was added by the pod."
+kind = "script"
+run = '[ "$(xargs < /opt/course/{{dir}}/name.txt)" = {{typo}} ] && echo right'
+equals = "right"
+
+[[check]]
+name = "All programs reach the orders"
+points = 3
+why = "`http://$ORDERS_HOST` has to answer from `web`, `cart` and `mailer`. Correct the variable, do not make a second Service."
+kind = "script"
+run = '''
+[ "$(kubectl -n {{ns}} get services --no-headers | wc -l)" = 1 ] || exit 0
+for one in web cart mailer; do
+  kubectl -n {{ns}} exec deploy/$one -- sh -c 'wget -q -T 5 -O- http://$ORDERS_HOST'
+done | xargs
+'''
+equals = "served served served"
+
+[[doc]]
+label = "Debugging DNS Resolution"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/"
+
+[translation.ru]
+title = "Имя, которого никто не знает"
+context = """
+Журнал CoreDNS лежит в `/opt/course/{{dir}}/dns.log`. Один под в пространстве имён `{{ns}}` запрашивает имя, которого нет.
+"""
+question = '''
+«DNS сломался», говорят в пространстве имён `{{ns}}`. CoreDNS какое-то время вёл журнал: `/opt/course/{{dir}}/dns.log`. В каждой строке есть адрес того, кто спрашивал, имя в кавычках и ответ: `NOERROR` или `NXDOMAIN`, то есть «такого имени нет».
+
+Осторожно: много `NXDOMAIN` это обычное дело, ведь под пробует несколько окончаний, пока не найдёт имя. Ищите того, кто не нашёл **ничего ни с одним окончанием**.
+
+Запишите в ту же папку:
+
+1. `client.txt`: IP-адрес этого клиента.
+2. `name.txt`: имя, как его спрашивает сама программа, без окончаний и без точки в конце.
+
+Затем почините Deployment, которому принадлежит этот адрес. Имя стоит в его переменной `ORDERS_HOST`, а нужный Service существует.
+'''
+notes = [
+  "Много ответов «нет такого имени» получают все трое. Подсчёт не помогает.",
+  "Последняя попытка - это имя без окончания. Кто и там услышал «нет», тот не нашёл ничего.",
+  "Чей это адрес и как на самом деле называется Service?",
+]
+explanation = '''
+`NXDOMAIN` значит «такого имени нет», и в кластере это будничный ответ. Под, которому нужен `api.partner.example`, сначала пробует `api.partner.example.{{ns}}.svc.cluster.local`, потом ещё два окончания, и каждый раз слышит «нет», пока не сработает само имя. Поэтому число `NXDOMAIN` мало о чём говорит.
+
+Важна **последняя** попытка. Если и на имя без окончания пришло «нет», программа не нашла совсем ничего. Здесь это была описка: `{{typo}}` вместо `{{service}}`.
+
+В настоящем кластере этот журнал выключен, ведь он пишет строку на каждый запрос. Его включают на время словом `log` в Corefile, в ConfigMap `coredns` пространства имён `kube-system`; после этого строки покажет `kubectl -n kube-system logs deploy/coredns`.
+
+Какие ещё бывают ответы: `SERVFAIL` значит, что CoreDNS не смог спросить дальше, чаще всего потому, что не отвечает сервер за ним. А если строки нет вовсе, запрос не дошёл: тогда смотрите на NetworkPolicy, она должна пропускать и порт 53.
+
+**На экзамене:** прежде чем подозревать DNS, сравните имя в программе с `kubectl get services`, буква за буквой.
+'''
+hints = [
+  "Отбросьте всё, что кончается на `cluster.local.`: `grep NXDOMAIN dns.log | grep -v 'cluster\\.local\\.'`.",
+  "`kubectl -n {{ns}} get pods -o wide` подскажет, чей это адрес.",
+  "Сравните `ORDERS_HOST` с `kubectl -n {{ns}} get services`.",
+]
+checks = [
+  ["Клиент найден", "Нужен не тот, у кого больше всего `NXDOMAIN`, а тот, чьё имя не находится и без окончания."],
+  ["Имя найдено", "Программа спрашивает короткое имя. Всё, что после него, начиная с `.{{ns}}`, добавил под."],
+  ["Все программы видят заказы", "`http://$ORDERS_HOST` должен отвечать из `web`, `cart` и `mailer`. Исправьте переменную, второй Service не нужен."],
+]
+
+[translation.uk]
+title = "Ім’я, якого ніхто не знає"
+context = """
+Журнал CoreDNS лежить у `/opt/course/{{dir}}/dns.log`. Один под у просторі імен `{{ns}}` запитує ім’я, якого немає.
+"""
+question = '''
+«DNS зламався», кажуть у просторі імен `{{ns}}`. CoreDNS якийсь час вів журнал: `/opt/course/{{dir}}/dns.log`. У кожному рядку є адреса того, хто питав, ім’я в лапках і відповідь: `NOERROR` або `NXDOMAIN`, тобто «такого імені немає».
+
+Обережно: багато `NXDOMAIN` це звична річ, адже под пробує кілька закінчень, доки не знайде ім’я. Шукайте того, хто не знайшов **нічого з жодним закінченням**.
+
+Запишіть у ту саму теку:
+
+1. `client.txt`: IP-адресу цього клієнта.
+2. `name.txt`: ім’я, як його питає сама програма, без закінчень і без крапки наприкінці.
+
+Потім полагодьте Deployment, якому належить ця адреса. Ім’я стоїть у його змінній `ORDERS_HOST`, а потрібний Service існує.
+'''
+notes = [
+  "Багато відповідей «немає такого імені» отримують усі троє. Підрахунок не допомагає.",
+  "Остання спроба - це ім’я без закінчення. Хто й там почув «немає», той не знайшов нічого.",
+  "Чия це адреса і як насправді називається Service?",
+]
+explanation = '''
+`NXDOMAIN` означає «такого імені немає», і в кластері це буденна відповідь. Под, якому потрібен `api.partner.example`, спершу пробує `api.partner.example.{{ns}}.svc.cluster.local`, потім ще два закінчення, і щоразу чує «немає», доки не спрацює саме ім’я. Тому кількість `NXDOMAIN` мало про що говорить.
+
+Важлива **остання** спроба. Якщо й на ім’я без закінчення прийшло «немає», програма не знайшла зовсім нічого. Тут це була описка: `{{typo}}` замість `{{service}}`.
+
+У справжньому кластері цей журнал вимкнений, адже він пише рядок на кожен запит. Його вмикають на час словом `log` у Corefile, у ConfigMap `coredns` простору імен `kube-system`; після цього рядки покаже `kubectl -n kube-system logs deploy/coredns`.
+
+Які ще бувають відповіді: `SERVFAIL` означає, що CoreDNS не зміг спитати далі, найчастіше тому, що не відповідає сервер за ним. А якщо рядка немає взагалі, запит не дійшов: тоді дивіться на NetworkPolicy, вона має пропускати й порт 53.
+
+**На іспиті:** перш ніж підозрювати DNS, порівняйте ім’я в програмі з `kubectl get services`, літера за літерою.
+'''
+hints = [
+  "Відкиньте все, що закінчується на `cluster.local.`: `grep NXDOMAIN dns.log | grep -v 'cluster\\.local\\.'`.",
+  "`kubectl -n {{ns}} get pods -o wide` підкаже, чия це адреса.",
+  "Порівняйте `ORDERS_HOST` з `kubectl -n {{ns}} get services`.",
+]
+checks = [
+  ["Клієнта знайдено", "Потрібен не той, у кого найбільше `NXDOMAIN`, а той, чиє ім’я не знаходиться й без закінчення."],
+  ["Ім’я знайдено", "Програма питає коротке ім’я. Усе, що після нього, починаючи з `.{{ns}}`, додав под."],
+  ["Усі програми бачать замовлення", "`http://$ORDERS_HOST` має відповідати з `web`, `cart` і `mailer`. Виправте змінну, другий Service не потрібен."],
+]

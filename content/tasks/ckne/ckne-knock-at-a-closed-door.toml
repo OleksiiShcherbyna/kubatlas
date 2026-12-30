@@ -1,0 +1,219 @@
+id = "ckne-knock-at-a-closed-door"
+title = "A knock at a closed door"
+topics = ["ckne/core-infrastructure-and-cni/using-linux-tools-for-packet-level-issues", "ckne/core-infrastructure-and-cni/troubleshooting-pod-connectivity", "cka/troubleshooting/troubleshoot-services-and-networking"]
+level = "hard"
+minutes = 9
+context = """
+Four Deployments in the namespace `{{ns}}` call the pod of `{{app}}` once a second. One of them never gets through and writes no log.
+"""
+question = '''
+Four shops in the namespace `{{ns}}` ask the pod of `{{app}}` once a second: `bakery`, `florist`, `grocer` and `tailor`. One of them has not had an answer for days, and nobody noticed: its program keeps quiet about it. The packets do not.
+
+Watch on the node with `sudo tcpdump` what arrives at the pod of `{{app}}`, and write into `/opt/course/{{dir}}`:
+
+1. `who.txt`: the name of the Deployment that does not get through.
+2. `port.txt`: the port it tries to reach.
+3. `answer.txt`: the word `refused` if an answer to its first packet comes back, or `dropped` if nothing comes back at all.
+
+Then repair that Deployment: the port stands in its variable `PORT`. Do not change `{{app}}`.
+'''
+setup = '''
+set -e
+command -v tcpdump >/dev/null || { echo 'tcpdump is missing' >&2; exit 1; }
+mkdir -p /opt/course/{{dir}}; chmod -R a+rwX /opt/course/{{dir}}
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sh -c 'echo open > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
+kubectl -n {{ns}} create service clusterip {{app}} --clusterip=None
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+for shop in bakery florist grocer tailor; do
+  port=8080; [ $shop = {{guilty}} ] && port={{wrong}}
+  kubectl apply -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: $shop, namespace: {{ns}}, labels: {app: $shop} }
+spec:
+  selector: {matchLabels: {app: $shop} }
+  template:
+    metadata: {labels: {app: $shop} }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: shop
+          image: busybox:1.37
+          env: [{name: PORT, value: "$port"}]
+          command: [sh, -c, 'while :; do wget -q -T 2 -O /dev/null http://{{app}}:\$PORT 2>/dev/null; sleep 1; done']
+YAML
+done
+for shop in bakery florist grocer tailor; do kubectl -n {{ns}} rollout status deployment $shop --timeout=120s; done
+'''
+cleanup = "rm -rf /opt/course/{{dir}}"
+solution = '''
+cd /opt/course/{{dir}}
+# Only the beginnings (SYN) and the refusals (RST) are of interest, or the good calls drown everything.
+ip=$(kubectl -n {{ns}} get pod -l app={{app}} -o jsonpath='{.items[0].status.podIP}')
+sudo timeout 6 tcpdump -lni any "host $ip and tcp[tcpflags] & (tcp-syn|tcp-rst) != 0" > seen.txt
+head -20 seen.txt
+
+# `Flags [R.]` is the answer "nobody listens here". It goes from the port that was wanted to the one who asked.
+grep 'Flags \[R' seen.txt | grep " $ip\." | head -1 | sed -E 's/.* IP ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\.([0-9]+) > ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\..*/\2 \3/' > hit.txt
+cut -d' ' -f1 hit.txt > port.txt
+echo refused > answer.txt
+
+# To whom does the address belong?
+kubectl -n {{ns}} get pods -o custom-columns='IP:.status.podIP,APP:.metadata.labels.app' --no-headers | grep -w "$(cut -d' ' -f2 hit.txt)" | tr -s ' ' | cut -d' ' -f2 > who.txt
+cat who.txt port.txt answer.txt
+
+# The others show the right port.
+kubectl -n {{ns}} set env deployment --all --list | grep PORT
+kubectl -n {{ns}} set env deployment/$(cat who.txt) PORT=8080
+kubectl -n {{ns}} rollout status deployment/$(cat who.txt) --timeout=60s
+'''
+explanation = '''
+`tcpdump` shows each packet that passes the node. A TCP connection begins with three of them, and their flags tell nearly everything:
+
+- `[S]`, then `[S.]`, then `[.]`: the door opens, both sides talk.
+- `[S]`, then `[R.]`: the packet arrived, but no program listens on this port. The machine says so at once, and the caller reads "connection refused". So the network is in order: look at the port.
+- `[S]`, again `[S]`, again `[S]`: nobody answers. The packet or its answer was lost on the way, mostly because of a NetworkPolicy, a firewall or a wrong route. The caller waits until its time is up.
+
+This one difference saves half the search: a refusal leads to the program, silence to the network.
+
+What was typed: `-n` leaves the addresses as numbers, `-i any` listens on all interfaces, `-l` writes every line at once. The filter keeps out everything else.
+
+**At the exam:** if the image of a pod has no tools, you do not need them there. On the node you see the packets of all its pods, and `kubectl get pods -o wide` tells to whom an address belongs.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o wide` shows the addresses. Then `sudo tcpdump -ni any host` with that of `{{app}}`.",
+  "Look only at the beginnings and the refusals: `'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'`.",
+  "In a line with `Flags [R.]` the wanted port stands at the end of the first address, and the one who asked is the second.",
+]
+
+[params]
+ns = { choice = ["marketplace", "arcade", "high-street"] }
+app = { choice = ["till", "cellar", "scales"] }
+dir = { choice = ["knock", "eavesdrop", "night-watch"] }
+guilty = { choice = ["bakery", "florist", "grocer", "tailor"] }
+wrong = { choice = ["8081", "8808", "9080"] }
+
+[[check]]
+name = "The one who does not get through is found"
+points = 3
+why = "Find the line with `Flags [R.]`: the second address is that of the caller. `kubectl get pods -o wide` tells whose it is."
+kind = "script"
+run = '[ "$(xargs < /opt/course/{{dir}}/who.txt)" = {{guilty}} ] && echo right'
+equals = "right"
+
+[[check]]
+name = "Port and answer are right"
+points = 2
+why = "The wanted port is the last number of the address with a dot before it. A packet with `[R.]` that comes back is a refusal, silence would be a loss."
+kind = "script"
+run = '[ "$(xargs < /opt/course/{{dir}}/port.txt)" = {{wrong}} ] && [ "$(xargs < /opt/course/{{dir}}/answer.txt)" = refused ] && echo right'
+equals = "right"
+
+[[check]]
+name = "All four get through"
+points = 3
+why = "In each of the four Deployments the address made of `{{app}}` and its own variable `PORT` has to answer. `{{app}}` still listens on 8080."
+kind = "script"
+run = '''
+for shop in bakery florist grocer tailor; do
+  kubectl -n {{ns}} exec deploy/$shop -- sh -c 'wget -q -T 3 -O- http://{{app}}:$PORT'
+done | xargs
+'''
+equals = "open open open open"
+
+[[doc]]
+label = "Debug Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[translation.ru]
+title = "Стук в закрытую дверь"
+context = """
+Четыре Deployment в пространстве имён `{{ns}}` раз в секунду обращаются к поду `{{app}}`. Один из них никогда не получает ответа и ничего не пишет в журнал.
+"""
+question = '''
+Четыре лавки в пространстве имён `{{ns}}` раз в секунду спрашивают под `{{app}}`: `bakery`, `florist`, `grocer` и `tailor`. Одна из них уже несколько дней не получает ответа, и никто этого не заметил: её программа об этом молчит. А пакеты не молчат.
+
+Посмотрите на узле с помощью `sudo tcpdump`, что приходит к поду `{{app}}`, и запишите в `/opt/course/{{dir}}`:
+
+1. `who.txt`: имя Deployment, который не может достучаться.
+2. `port.txt`: порт, к которому он обращается.
+3. `answer.txt`: слово `refused`, если на его первый пакет приходит ответ, или `dropped`, если не приходит совсем ничего.
+
+Затем почините этот Deployment: порт стоит в его переменной `PORT`. Сам `{{app}}` не меняйте.
+'''
+notes = [
+  "Нужны только начала соединений (SYN) и отказы (RST), иначе всё утонет в удачных обращениях.",
+  "`Flags [R.]` - это ответ «здесь никто не слушает». Он идёт от порта, который хотели открыть, к тому, кто спрашивал.",
+  "Чей это адрес?",
+  "Верный порт видно у остальных.",
+]
+explanation = '''
+`tcpdump` показывает каждый пакет, который проходит через узел. Соединение TCP начинается с трёх пакетов, и их флаги говорят почти всё:
+
+- `[S]`, затем `[S.]`, затем `[.]`: дверь открылась, обе стороны разговаривают.
+- `[S]`, затем `[R.]`: пакет дошёл, но на этом порту не слушает ни одна программа. Машина говорит об этом сразу, а клиент читает «connection refused». Значит, сеть в порядке, смотрите на порт.
+- `[S]`, снова `[S]`, снова `[S]`: никто не отвечает. Пакет или ответ на него потерялся в пути, чаще всего из-за NetworkPolicy, файрвола или неверного маршрута. Клиент ждёт, пока не выйдет время.
+
+Одна эта разница сокращает поиск вдвое: отказ ведёт к программе, тишина ведёт к сети.
+
+Что было в команде: `-n` оставляет адреса числами, `-i any` слушает все интерфейсы, `-l` выводит каждую строку сразу. Фильтр убирает всё лишнее.
+
+**На экзамене:** если в образе пода нет инструментов, они там и не нужны. На узле видны пакеты всех его подов, а `kubectl get pods -o wide` подскажет, чей это адрес.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o wide` покажет адреса. Дальше `sudo tcpdump -ni any host` с адресом `{{app}}`.",
+  "Смотрите только на начала и отказы: `'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'`.",
+  "В строке с `Flags [R.]` нужный порт стоит в конце первого адреса, а спрашивал второй.",
+]
+checks = [
+  ["Найден тот, кто не может достучаться", "Найдите строку с `Flags [R.]`: второй адрес принадлежит клиенту. `kubectl get pods -o wide` скажет, чей он."],
+  ["Порт и ответ верны", "Порт - это последнее число адреса, после точки. Если вернулся пакет с `[R.]`, это отказ, а потерей была бы тишина."],
+  ["Все четверо достучались", "В каждом из четырёх Deployment должен отвечать адрес из `{{app}}` и его собственной переменной `PORT`. `{{app}}` по-прежнему слушает 8080."],
+]
+
+[translation.uk]
+title = "Стук у зачинені двері"
+context = """
+Чотири Deployment у просторі імен `{{ns}}` раз на секунду звертаються до пода `{{app}}`. Один із них ніколи не отримує відповіді й нічого не пише в журнал.
+"""
+question = '''
+Чотири крамниці в просторі імен `{{ns}}` раз на секунду питають под `{{app}}`: `bakery`, `florist`, `grocer` і `tailor`. Одна з них уже кілька днів не отримує відповіді, і ніхто цього не помітив: її програма про це мовчить. А пакети не мовчать.
+
+Подивіться на вузлі за допомогою `sudo tcpdump`, що приходить до пода `{{app}}`, і запишіть у `/opt/course/{{dir}}`:
+
+1. `who.txt`: ім’я Deployment, який не може достукатися.
+2. `port.txt`: порт, до якого він звертається.
+3. `answer.txt`: слово `refused`, якщо на його перший пакет приходить відповідь, або `dropped`, якщо не приходить зовсім нічого.
+
+Потім полагодьте цей Deployment: порт стоїть у його змінній `PORT`. Сам `{{app}}` не змінюйте.
+'''
+notes = [
+  "Потрібні лише початки з’єднань (SYN) і відмови (RST), інакше все потоне у вдалих зверненнях.",
+  "`Flags [R.]` - це відповідь «тут ніхто не слухає». Вона йде від порту, який хотіли відкрити, до того, хто питав.",
+  "Чия це адреса?",
+  "Правильний порт видно в решти.",
+]
+explanation = '''
+`tcpdump` показує кожен пакет, що проходить через вузол. З’єднання TCP починається з трьох пакетів, і їхні прапорці кажуть майже все:
+
+- `[S]`, потім `[S.]`, потім `[.]`: двері відчинилися, обидві сторони розмовляють.
+- `[S]`, потім `[R.]`: пакет дійшов, але на цьому порту не слухає жодна програма. Машина каже про це одразу, а клієнт читає «connection refused». Отже, мережа в порядку, дивіться на порт.
+- `[S]`, знову `[S]`, знову `[S]`: ніхто не відповідає. Пакет або відповідь на нього загубилися дорогою, найчастіше через NetworkPolicy, файрвол чи хибний маршрут. Клієнт чекає, доки не вийде час.
+
+Сама ця різниця скорочує пошук удвічі: відмова веде до програми, тиша веде до мережі.
+
+Що було в команді: `-n` лишає адреси числами, `-i any` слухає всі інтерфейси, `-l` виводить кожен рядок одразу. Фільтр прибирає все зайве.
+
+**На іспиті:** якщо в образі пода немає інструментів, вони там і не потрібні. На вузлі видно пакети всіх його подів, а `kubectl get pods -o wide` підкаже, чия це адреса.
+'''
+hints = [
+  "`kubectl -n {{ns}} get pods -o wide` покаже адреси. Далі `sudo tcpdump -ni any host` з адресою `{{app}}`.",
+  "Дивіться лише на початки й відмови: `'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'`.",
+  "У рядку з `Flags [R.]` потрібний порт стоїть наприкінці першої адреси, а питала друга.",
+]
+checks = [
+  ["Знайдено того, хто не може достукатися", "Знайдіть рядок із `Flags [R.]`: друга адреса належить клієнтові. `kubectl get pods -o wide` скаже, чия вона."],
+  ["Порт і відповідь правильні", "Порт - це останнє число адреси, після крапки. Якщо повернувся пакет із `[R.]`, це відмова, а втратою була б тиша."],
+  ["Усі четверо достукалися", "У кожному з чотирьох Deployment має відповідати адреса з `{{app}}` і його власної змінної `PORT`. `{{app}}` і далі слухає 8080."],
+]

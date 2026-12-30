@@ -14,7 +14,7 @@ use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, WIDE};
 use crate::view::{
     MARGIN, View, bullet, dot, explained, loud, page, press, press_with, ring, rule, scrolling,
-    section, small, strong, text,
+    section, segments, small, strong, text,
 };
 use crate::words;
 
@@ -83,7 +83,21 @@ impl App {
         };
         let begin = (ready && !self.busy).then_some(Message::Begin);
         let button = press_with(c, Look::Primary, Icon::Start, w.exam_start, begin);
-        let mut words = column![title, facts, button, small(note, c.soft)].spacing(ROOM);
+        let harder = self.progress.settings.harder;
+        let measure = segments(
+            c,
+            Some(usize::from(harder)),
+            [
+                (w.exam_usual, Message::Harder(false)),
+                (w.exam_harder, Message::Harder(true)),
+            ],
+        );
+        let note = if harder && ready {
+            w.exam_harder_text
+        } else {
+            note
+        };
+        let mut words = column![title, facts, measure, button, small(note, c.soft)].spacing(ROOM);
         if count < exam.length {
             words = words.push(small(w.exam_short, c.soft));
         }

@@ -207,6 +207,10 @@ words! {
     own_exam_text: "No hints, no solutions, and the clock is running. The questions are drawn at random from all topics.", "Без підказок і розв’язків, а годинник іде. Питання випадають випадково з усіх тем.", "Без подсказок и решений, а часы идут. Вопросы выпадают случайно из всех тем.";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";
     good_to_know: "Good to know", "Варто знати", "Полезно знать";
+    exam_usual: "As on the day", "Як на іспиті", "Как на экзамене";
+    exam_harder: "Harder", "Складніше", "Сложнее";
+    exam_harder_text: "Tasks with several things to find out come first, the easy ones hardly at all. The time stays the same: whoever manages this has something to spare on the day.", "Спершу беруться завдання, де треба знайти кілька речей, легких майже немає. Час той самий: хто впорається тут, матиме запас на іспиті.", "Сначала берутся задания, где надо найти несколько вещей, лёгких почти нет. Время то же: кто справится здесь, у того будет запас на экзамене.";
+    exam_called: "{n} minutes are left", "Залишилося {n} хвилин", "Осталось {n} минут";
     exam_short: "There are fewer finished tasks than at the real exam for now, so there is less time too.", "Готових завдань поки менше, ніж на справжньому іспиті, тому й часу менше.", "Готовых заданий пока меньше, чем на настоящем экзамене, поэтому и времени меньше.";
     exam_none: "There are no finished tasks for this exam yet.", "Для цього іспиту ще немає готових завдань.", "Для этого экзамена ещё нет готовых заданий.";
     exam_start: "Begin", "Почати", "Начать";
@@ -273,6 +277,12 @@ words! {
     delete_lab: "Delete the cluster", "Видалити кластер", "Удалить кластер";
     delete_lab_why: "Frees the disk. The next task creates a new one.", "Звільнить диск. Наступне завдання створить новий.", "Освободит диск. Следующее задание создаст новый.";
     closing: "When the window is closed", "Коли вікно закривається", "Когда окно закрывается";
+    ahead: "Without internet", "Без інтернету", "Без интернета";
+    ahead_why: "Some tasks need Docker or Go, which come with the first of them. Fetch both now and later nothing needs the internet. About 200 MB.", "Деяким завданням потрібні Docker або Go, вони завантажуються з першим із них. Завантажте обидва зараз, і далі інтернет не знадобиться. Близько 200 МБ.", "Некоторым заданиям нужны Docker или Go, они скачиваются с первым из них. Скачайте оба сейчас, и дальше интернет не понадобится. Около 200 МБ.";
+    ahead_off: "The cluster has to be on for this.", "Для цього кластер має працювати.", "Для этого кластер должен работать.";
+    ahead_get: "Fetch", "Завантажити", "Скачать";
+    ahead_coming: "Fetching", "Завантажується", "Скачивается";
+    ahead_there: "All there", "Усе є", "Всё есть";
     closing_why: "A cluster that goes on needs memory, but the next task is ready at once.", "Кластер, що працює, займає пам’ять, зате наступне завдання готове одразу.", "Работающий кластер занимает память, зато следующее задание готово сразу.";
     close_ask: "Ask", "Питати", "Спрашивать";
     close_stop: "Turn off", "Вимикати", "Выключать";

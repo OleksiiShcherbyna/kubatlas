@@ -12,7 +12,7 @@ use kubatlas_content::{
     Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Need, Seed, Subject,
     Task as Exercise, Translation,
 };
-use kubatlas_exam::{Clock, Points, Score, draw, namespaces, score, sit};
+use kubatlas_exam::{Clock, Measure, Points, Score, draw, namespaces, score, sit};
 use kubatlas_grader::{Report, grade, grade_before, grade_telling};
 #[cfg(test)]
 use kubatlas_lab::Local as Machine;
@@ -96,6 +96,14 @@ pub enum LabState {
     Leaving,
     /// It is being deleted.
     Going,
+}
+
+/// Docker and Go for the tasks about them, fetched before they are asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stock {
+    Unknown,
+    Coming,
+    There,
 }
 
 /// What goes on by itself as soon as the lab is there.
@@ -456,6 +464,8 @@ pub struct App {
     pub notice: Option<String>,
     /// The cluster is being prepared or looked at; two at once would disturb each other.
     pub busy: bool,
+    /// What tasks need besides the cluster is being fetched, or is there.
+    pub stock: Stock,
     pub now: u64,
     pub frame: Instant,
     pub updates: Update,
@@ -645,6 +655,7 @@ pub enum Message {
     Scale(u16),
     TerminalSize(u16),
     Calm(bool),
+    Harder(bool),
     Quiet(bool),
     /// Asks whether that is meant, or takes the question back.
     Ask(Option<Sure>),
@@ -671,6 +682,9 @@ pub enum Message {
     LabStep(Step),
     LabReady(Result<(), String>),
     LabStop,
+    /// Fetches what some tasks need, before they need it.
+    Stock,
+    Stocked(Result<(), String>),
     LabLook,
     /// Opens or closes the card about the lab.
     LabCard,
@@ -909,6 +923,7 @@ impl App {
             sitting: None,
             notice: None,
             busy: false,
+            stock: Stock::Unknown,
             now: seconds(),
             frame: now,
             updates: Update::Unknown,
@@ -1021,7 +1036,7 @@ impl App {
     /// The tasks an exam would have now, and its minutes.
     pub fn exam_plan(&self) -> Option<(usize, u32)> {
         let exam = self.current_exam()?;
-        let count = draw(&self.library, exam, &Seed("plan".into())).len();
+        let count = draw(&self.library, exam, &Seed("plan".into()), Measure::Usual).len();
         Some((count, minutes_for(exam, count)))
     }
 
@@ -1540,6 +1555,7 @@ impl App {
             Message::Scale(_)
             | Message::TerminalSize(_)
             | Message::Calm(_)
+            | Message::Harder(_)
             | Message::Quiet(_)
             | Message::Ask(_)
             | Message::Do(_) => return self.update_settings(message),
@@ -1622,6 +1638,8 @@ impl App {
             | Message::LabStep(_)
             | Message::LabReady(_)
             | Message::LabStop
+            | Message::Stock
+            | Message::Stocked(_)
             | Message::LabLook => return self.update_lab(message),
             Message::Begin
             | Message::ExamReady(_)
@@ -1734,6 +1752,7 @@ impl App {
         match message {
             Message::Scale(percent) => settings.scale = percent,
             Message::Quiet(quiet) => settings.quiet = quiet,
+            Message::Harder(harder) => settings.harder = harder,
             Message::Calm(calm) => {
                 settings.calm = calm;
                 crate::smooth::keep_still(calm);
@@ -1766,6 +1785,7 @@ impl App {
                 self.terminal = None;
                 self.forget_the_cluster();
                 self.lab_state = LabState::Going;
+                self.stock = Stock::Unknown;
                 let lab = Arc::clone(&self.lab);
                 let w = self.words();
                 return on_thread(move |tell| {
@@ -1908,6 +1928,28 @@ impl App {
                 self.tired = true;
                 self.then = None;
                 return self.update_lab(Message::LabLook);
+            }
+            Message::Stock if self.lab_state == LabState::Running && !self.busy => {
+                self.stock = Stock::Coming;
+                // No task is prepared meanwhile, for it might want the same.
+                self.busy = true;
+                let lab = Arc::clone(&self.lab);
+                let w = self.words();
+                return on_thread(move |tell| {
+                    let done = lab.fetch(&[Extra::Docker, Extra::Go]);
+                    say(tell, Message::Stocked(done.map_err(|e| w.trouble(&e))));
+                });
+            }
+            Message::Stocked(done) => {
+                self.busy = false;
+                self.stock = if done.is_ok() {
+                    Stock::There
+                } else {
+                    Stock::Unknown
+                };
+                if let Err(e) = done {
+                    self.notice = Some(e);
+                }
             }
             Message::LabStop => {
                 self.terminal = None;
@@ -2317,7 +2359,12 @@ impl App {
             return Task::none();
         };
         let seed = Seed::fresh();
-        let works: Vec<Work> = sit(&self.library, exam, &seed)
+        let measure = if self.progress.settings.harder {
+            Measure::Harder
+        } else {
+            Measure::Usual
+        };
+        let works: Vec<Work> = sit(&self.library, exam, &seed, measure)
             .into_iter()
             .map(|t| Work::of(t, self.language))
             .collect();
@@ -3044,6 +3091,21 @@ mod tests {
             tasks
         };
         assert_ne!(sit(), sit(), "drawn at random every time");
+    }
+
+    #[test]
+    fn what_tasks_need_can_be_fetched_ahead() {
+        let mut app = app();
+        send(&mut app, Message::Stock);
+        assert!(app.stock == Stock::Unknown && !app.busy, "no cluster yet");
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::Stock);
+        assert!(app.stock == Stock::Coming && app.busy);
+        send(&mut app, Message::Stocked(Err("no internet".into())));
+        assert!(app.stock == Stock::Unknown && !app.busy && app.notice.is_some());
+        send(&mut app, Message::Stock);
+        send(&mut app, Message::Stocked(Ok(())));
+        assert!(app.stock == Stock::There && !app.busy);
     }
 
     #[test]

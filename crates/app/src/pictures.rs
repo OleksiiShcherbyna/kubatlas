@@ -378,6 +378,11 @@ fn pictures(code: &str, language: Language, dark: bool) {
         with_a_fresh_terminal(&mut app);
         page(&mut app, &name("sitting"));
         sizes(&mut app, &name("sitting"));
+        let sitting = app.sitting.as_ref().expect("begun");
+        let near = sitting.clock.started + sitting.clock.seconds - 30 * 60;
+        let now = std::mem::replace(&mut app.now, near);
+        page(&mut app, &name("called"));
+        app.now = now;
         drop(app.update(Message::Books));
         page(&mut app, &name("books"));
         drop(app.update(Message::Books));
@@ -1224,6 +1229,7 @@ fn every_button_can_be_pressed() {
         "picked: Answer",
         "answered: Next",
         "exam: Begin",
+        "exam: Harder",
         "exam courses: ExamFor",
         "exam off: Begin",
         "ready: Clock",

@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use kubatlas_content::{Curriculum, Drill, Kind, Lesson, Library, Need, Seed, Task};
+use kubatlas_exam::Measure;
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
 use kubatlas_lab::{Extra, Host, Lab, Local, Multipass, Step, Supply};
 
@@ -18,6 +19,7 @@ Kubatlas: practice for the Kubernetes exams
   shell                       open a terminal in the lab
   check TASK [SEED]           check the solution
   solution TASK [SEED]        show how it is solved
+  fetch                       gets Docker and Go now, for tasks without the internet
   look                        what is in the cluster, and where a way ends
   down                        switch the lab off
   remove --yes                delete the lab
@@ -336,7 +338,12 @@ fn fits(wanted: &str, said: &str) -> bool {
 fn exam<H: Host>(lab: &Lab<H>, id: &str, seed: &Seed) -> Outcome {
     let (library, curriculum) = (library()?, Curriculum::official());
     let exam = curriculum.exam(id).ok_or("which exam?")?;
-    let tasks = kubatlas_exam::sit(&library, exam, seed);
+    let measure = if seed.0.starts_with("harder") {
+        Measure::Harder
+    } else {
+        Measure::Usual
+    };
+    let tasks = kubatlas_exam::sit(&library, exam, seed, measure);
     let mut bad = Vec::new();
     lab.reset()?;
     let mut ready = Vec::new();
@@ -439,6 +446,14 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
             let report = grade(&lab, &find(one, two)?, Duration::from_secs(20))?;
             print_report(&report);
             return Ok(report.passed());
+        }
+        "fetch" => {
+            let start = Instant::now();
+            lab.fetch(&[Extra::Docker, Extra::Go])?;
+            println!(
+                "Docker and Go are there after {} s.",
+                start.elapsed().as_secs()
+            );
         }
         "look" => {
             for place in lab.look()?.places {

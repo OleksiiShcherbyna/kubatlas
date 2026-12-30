@@ -18,11 +18,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/chapters/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
+  <img src="docs/pages/practice.png" width="940" alt="The cluster of the CKA: a rack for each topic, a blade for each task, and the list below">
 </p>
 
 <p align="center">
-  <b>171 practical tasks</b> on a live machine · <b>358 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>175 practical tasks</b> on a live machine · <b>358 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -79,7 +79,7 @@ Virtualization must be switched on in the firmware, as it is on nearly every com
 | Pick a task and press **Start**. The cluster comes up by itself, the task is prepared in it, and the terminal opens. | Work beside the task, the way you like: `kubectl edit`, a manifest, a patch. | Press **Check**. Kubatlas looks at the cluster and shows, point by point, what works and what does not. |
 
 <p align="center">
-  <img src="docs/chapters/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
+  <img src="docs/pages/check.png" width="940" alt="The result of a check on the left, the terminal on the right">
 </p>
 
 It does not compare your answer with a text. The Service has to answer, the network policy has to block, the robot must no longer read secrets. Where something is missing you see what was expected, what was found and where to look.
@@ -87,7 +87,7 @@ It does not compare your answer with a text. The Service has to answer, the netw
 ### You see what you build
 
 <p align="center">
-  <img src="docs/chapters/map.png" width="940" alt="The live map above the terminal: an Ingress, two Services and three Deployments with their pods, and a line that ends in a cross">
+  <img src="docs/pages/map.png" width="940" alt="The live map above the terminal: an Ingress, two Services and three Deployments with their pods, and a line that ends in a cross">
 </p>
 
 Above the terminal stands a live map of your cluster: what lets requests in, which Service they reach and which pods answer. A pod appears as you create it, turns yellow while it starts and red when it fails. Where a Service finds nobody, the line ends in a cross. Press anything on the map and the command that describes it is written into the terminal for you.
@@ -106,8 +106,8 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/chapters/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
-<td width="50%"><img src="docs/chapters/commands.png" alt="A command to type from memory, and all commands as keys below"></td>
+<td width="50%"><img src="docs/pages/calendar.png" alt="Choosing the day of the exam in a calendar"></td>
+<td width="50%"><img src="docs/pages/commands.png" alt="A command to type from memory, and all commands as keys below"></td>
 </tr>
 <tr>
 <td valign="top"><b>A plan with a date</b><br>Missed a day? The rest is spread anew.</td>
@@ -122,23 +122,25 @@ Every course has a picture of what it is about, and every task is a piece of it.
 Every solved task brings points, one for each minute it is worth, and they carry you from newcomer to helmsman, which is what the Greek word Kubernetes means. Docker and Go have ranks of their own, from loader to head of the port and from beginner to gopher. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns an award: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
 <p align="center">
-  <img src="docs/chapters/solved.png" width="940" alt="A solved task: a new rank and a new award">
+  <img src="docs/pages/solved.png" width="940" alt="A solved task: a new rank and a new award">
 </p>
 
 <p align="center">
-  <img src="docs/chapters/progress.png" width="940" alt="The journal with rank, points and awards, and how all exams stand">
+  <img src="docs/pages/progress.png" width="940" alt="The journal with rank, points and awards, and how all exams stand">
 </p>
 
 ## The practice exam is an exam
 
-Tasks are drawn at random every time, by the official weights. They are prepared in a clean cluster, and **you** start the clock, on a fresh terminal. No hints, no solutions, no names that remind you of something practised, only numbers. What you do there stays apart from your practice.
+Tasks are drawn at random every time, by the official weights. They are prepared in a clean cluster, and **you** start the clock, on a fresh terminal. No hints, no solutions, no names that remind you of something practised, only numbers. What you do there stays apart from your practice. As on the day itself, the time is called out when 30, 15 and 5 minutes are left.
+
+Whoever wants something to spare picks **Harder**: tasks with several things to find out come first, easy ones hardly at all, and the time stays the same.
 
 The terminal opens on `base`, as at the real exam, where `kubectl` is not at hand. Every task names its host: `ssh cka-04` leads there, `sudo -i` makes you root, `exit` brings you back, and from one host to another there is no way. All hosts are your one machine, so what you practise is the habit. **Documentation** lists only the sites that the Linux Foundation [allows for this exam](https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed).
 
 <table>
 <tr>
-<td width="50%"><img src="docs/chapters/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
-<td width="50%"><img src="docs/chapters/score.png" alt="The score of a practice exam"></td>
+<td width="50%"><img src="docs/pages/sitting.png" alt="The time that is left, the numbers of the tasks, a task and the terminal"></td>
+<td width="50%"><img src="docs/pages/score.png" alt="The score of a practice exam"></td>
 </tr>
 <tr>
 <td valign="top"><b>During the exam</b><br>Time, numbers, the host of the task, a flag for later. Nothing else.</td>
@@ -153,13 +155,13 @@ The questions are worded as dryly as there: what is wrong, in which namespace, w
 **How to find a fault** is a course of its own in the CKA: 13 lessons that break something small, read the message and mend it. `Pending`, `ImagePullBackOff`, `CrashLoopBackOff`, `OOMKilled`, a Service that does not answer, a name that is not found, a volume that does not come, `Forbidden`. After it you know where to look first, and why.
 
 <p align="center">
-  <img src="docs/chapters/fault.png" width="940" alt="A lesson about OOMKilled: the reason in plain words, and a small Deployment that is killed for want of memory">
+  <img src="docs/pages/fault.png" width="940" alt="A lesson about OOMKilled: the reason in plain words, and a small Deployment that is killed for want of memory">
 </p>
 
 <table>
 <tr>
-<td width="50%"><img src="docs/chapters/solution.png" alt="A solution in steps, with coloured code"></td>
-<td width="50%"><img src="docs/chapters/question.png" alt="A question with its explanation"></td>
+<td width="50%"><img src="docs/pages/solution.png" alt="A solution in steps, with coloured code"></td>
+<td width="50%"><img src="docs/pages/question.png" alt="A question with its explanation"></td>
 </tr>
 <tr>
 <td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal.</td>
@@ -173,8 +175,8 @@ The questions are worded as dryly as there: what is wrong, in which namespace, w
 
 <table>
 <tr>
-<td width="50%"><img src="docs/chapters/lesson.png" alt="A lesson about the Dockerfile: words, the file and what it prints"></td>
-<td width="50%"><img src="docs/chapters/beside.png" alt="The lesson beside the task that needs it"></td>
+<td width="50%"><img src="docs/pages/lesson.png" alt="A lesson about the Dockerfile: words, the file and what it prints"></td>
+<td width="50%"><img src="docs/pages/beside.png" alt="The lesson beside the task that needs it"></td>
 </tr>
 <tr>
 <td valign="top"><b>Lessons from the first line on</b><br>54 for Go, 43 for Docker and 13 for Kubernetes, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
@@ -185,7 +187,7 @@ The questions are worded as dryly as there: what is wrong, in which namespace, w
 ## Docker
 
 <p align="center">
-  <img src="docs/chapters/docker.png" width="940" alt="The Docker course: a ship with its containers, practice first">
+  <img src="docs/pages/docker.png" width="940" alt="The Docker course: a ship with its containers, practice first">
 </p>
 
 A course of its own with its own picture: images, containers, networking, storage, Compose, security, and what goes on under the hood. 43 lessons in plain words, with real programs (nginx, Python, Node, PostgreSQL, Redis) and 82 exercises whose answers wait behind a button, lead from `docker run` over fast and small images to namespaces, cgroups, supply chains and a service built from nothing. Then 15 practical tasks with a real Docker, 43 questions out of everyday work and a test at the end. The practice: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
@@ -193,23 +195,23 @@ A course of its own with its own picture: images, containers, networking, storag
 ## Go
 
 <p align="center">
-  <img src="docs/chapters/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
+  <img src="docs/pages/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
-From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 30 practical tasks and 24 questions. Five of the tasks are one project: a pier that rents out boats, from the book of bookings over the file and the web to a program that stops politely. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
+From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 54 lessons for Go 1.27, each explained line by line and with exercises to try (102 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, show how work is done at work (the test first, caches, rate limits and circuit breakers, passwords and signed tickets, metrics), and end with a whole program in five steps. With them 30 practical tasks and 24 questions. Five of the tasks are one project: a pier that rents out boats, from the book of bookings over the file and the web to a program that stops politely. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that. Whoever is going to be offline gets Docker and Go beforehand with one button in the settings.
 
 ## What is in it
 
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 71 | 57 | 54 | 28 | | | 15 | 18 |
+| Practical tasks | 75 | 58 | 54 | 32 | | | 15 | 30 |
 | Questions | some | some | some | | 148 | 143 | 43 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test |
 | Lessons with code | | | | | | | 43 | 54 |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 171 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 171 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 175 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 175 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 
@@ -221,8 +223,8 @@ A small Linux server with Kubernetes 1.37. Break it as much as you like: nothing
 
 <table>
 <tr>
-<td width="50%"><img src="docs/chapters/cluster.png" alt="The cluster is being created"></td>
-<td width="50%"><img src="docs/chapters/languages.png" alt="A task in Ukrainian"></td>
+<td width="50%"><img src="docs/pages/cluster.png" alt="The cluster is being created"></td>
+<td width="50%"><img src="docs/pages/languages.png" alt="A task in Ukrainian"></td>
 </tr>
 <tr>
 <td valign="top"><b>Made while you watch</b><br>A few minutes, once.</td>

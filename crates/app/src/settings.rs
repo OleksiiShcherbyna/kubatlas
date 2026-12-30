@@ -5,8 +5,9 @@ use iced::{Center, Fill};
 use kubatlas_content::Language;
 use kubatlas_store::Closing;
 
-use crate::app::{App, LabState, Message, Sure, Update};
+use crate::app::{App, LabState, Message, Stock, Sure, Update};
 use crate::bench::keys;
+use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
 use crate::view::{
@@ -209,11 +210,28 @@ impl App {
         let chosen = self.progress.settings.closing;
         let closed = closing.iter().position(|(_, c)| *c == chosen);
         let closing = closing.map(|(name, closing)| (name, Message::Closing(closing)));
+        let on = self.lab_state == LabState::Running;
+        let ahead: View<'_> = match self.stock {
+            Stock::There => row![
+                icon(Icon::Check, c.signs[0].ink, 18.0),
+                text(w.ahead_there).size(BODY).color(c.signs[0].ink)
+            ]
+            .spacing(NEAR)
+            .align_y(Center)
+            .into(),
+            Stock::Coming => press(c, Look::Plain, w.ahead_coming, None),
+            Stock::Unknown => {
+                let get = (on && !self.busy).then_some(Message::Stock);
+                press(c, Look::Plain, w.ahead_get, get)
+            }
+        };
+        let ahead_why = if on { w.ahead_why } else { w.ahead_off };
         let there = matches!(self.lab_state, LabState::Stopped | LabState::Running);
         vec![
             small(w.lab_why, c.soft).into(),
             self.line(state, files, press(c, Look::Plain, name, message)),
             self.line(w.closing, w.closing_why, segments(c, closed, closing)),
+            self.line(w.ahead, ahead_why, ahead),
             rule(c),
             self.dangerous(
                 w.delete_lab,

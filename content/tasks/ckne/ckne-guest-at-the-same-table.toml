@@ -1,0 +1,187 @@
+id = "ckne-guest-at-the-same-table"
+title = "The guest at the same table"
+topics = ["ckne/service-networking-and-dns/configuring-l4-services", "ckne/service-networking-and-dns/configuring-pod-endpoint-availability", "cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints"]
+level = "medium"
+minutes = 6
+context = """
+The Service `{{app}}` in the namespace `{{ns}}` leads to three pods which keep the sessions of their clients in memory. Clients lose their session as soon as another pod answers.
+"""
+question = '''
+A restaurant in which the waiter forgets you as soon as you turn your head: the program `{{app}}` in the namespace `{{ns}}` runs in three pods, and each one remembers only its own guests. The Service sends every request to another pod.
+
+1. Change the Service `{{app}}` so that requests of one client always reach the same pod. This holds until the client has been silent for `{{seconds}}` seconds.
+2. Create a second Service `{{app}}-near` for the same pods, port `80`. It leads a client only to pods on its **own node**, never across the network.
+
+Do not touch the Deployments. From the pod of the Deployment `guest` you can try it out: every pod answers with its own name.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 --replicas=3 -- sh -c 'hostname > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
+kubectl -n {{ns}} expose deployment {{app}} --port=80 --target-port=8080
+kubectl -n {{ns}} create deployment guest --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+kubectl -n {{ns}} rollout status deployment guest --timeout=120s
+'''
+solution = '''
+# Each answer comes from another pod.
+kubectl -n {{ns}} exec deploy/guest -- sh -c 'for i in 1 2 3 4 5 6; do wget -qO- http://{{app}}; done'
+
+# `ClientIP` ties a client to a pod by its address. The time counts from its last request.
+kubectl -n {{ns}} patch service {{app}} -p '{"spec":{"sessionAffinity":"ClientIP","sessionAffinityConfig":{"clientIP":{"timeoutSeconds":{{seconds}}}}}}'
+
+# The second Service has the same selector and one line more.
+kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{app}}-near
+spec:
+  selector:
+    app: {{app}}
+  internalTrafficPolicy: Local
+  ports:
+    - port: 80
+      targetPort: 8080
+YAML
+
+# Now it is always the same name.
+sleep 3
+kubectl -n {{ns}} exec deploy/guest -- sh -c 'for i in 1 2 3 4 5 6; do wget -qO- http://{{app}}; done'
+'''
+explanation = '''
+A Service picks a pod anew for every connection. For most programs that is right. A program that keeps something about its client in memory needs the same pod again.
+
+`sessionAffinity: ClientIP` makes the node remember: this client address was with that pod. The memory lasts `timeoutSeconds` after the last request, three hours if nothing is said. What it recognises is only the **address**. If many people come through one common gateway, they all look like one client and end up in the same pod. And if the pod goes away, so does the session. It is better to keep sessions outside, in a database.
+
+`internalTrafficPolicy: Local` is another question: not "the same pod", but "a pod on my node". That saves the way through the network. The price: if there is no ready pod on the node, the request fails, although others are free elsewhere. A softer way is `trafficDistribution: PreferSameNode`: near if possible, otherwise further away.
+
+**At the exam:** `kubectl explain service.spec` shows all these fields. Look for `sessionAffinity`, `internalTrafficPolicy`, `externalTrafficPolicy`.
+'''
+hints = [
+  "`kubectl explain service.spec | less` and look for `sessionAffinity`.",
+  "The time stands in `sessionAffinityConfig.clientIP.timeoutSeconds`.",
+  "For the second Service: `internalTrafficPolicy: Local`.",
+]
+
+[params]
+ns = { choice = ["bistro", "canteen", "trattoria"] }
+app = { choice = ["waiter", "kitchen", "counter"] }
+seconds = { choice = ["600", "900", "1800"] }
+
+[[check]]
+name = "One client always reaches the same pod"
+points = 3
+why = "Twelve requests from the pod `guest` were answered by several pods. The field is called `sessionAffinity`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/guest -- sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do wget -T 3 -qO- http://{{app}} || echo none; done' > /tmp/{{ns}}-seen
+[ "$(sort -u /tmp/{{ns}}-seen | wc -l)" = 1 ] && ! grep -q none /tmp/{{ns}}-seen && echo same
+rm -f /tmp/{{ns}}-seen
+'''
+equals = "same"
+
+[[check]]
+name = "The Service remembers a client for the right time"
+points = 2
+why = "It has to be `{{seconds}}` seconds, in `sessionAffinityConfig.clientIP.timeoutSeconds`. Without it, it is three hours."
+kind = "script"
+run = "kubectl -n {{ns}} get service {{app}} -o jsonpath='{.spec.sessionAffinityConfig.clientIP.timeoutSeconds}'"
+equals = "{{seconds}}"
+
+[[check]]
+name = "The second Service stays on the node"
+points = 3
+why = "`{{app}}-near` needs `internalTrafficPolicy: Local`, the selector of the same pods, port 80 and the target port 8080."
+kind = "script"
+run = '''
+[ "$(kubectl -n {{ns}} get service {{app}}-near -o jsonpath='{.spec.internalTrafficPolicy}')" = Local ] || exit 0
+kubectl -n {{ns}} exec deploy/guest -- wget -T 3 -qO- http://{{app}}-near | grep -q '^{{app}}-' && echo near
+'''
+equals = "near"
+
+[[doc]]
+label = "Session affinity"
+url = "https://kubernetes.io/docs/reference/networking/virtual-ips/#session-affinity"
+
+[[doc]]
+label = "Service Internal Traffic Policy"
+url = "https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/"
+
+[translation.ru]
+title = "Гость за тем же столом"
+context = """
+Service `{{app}}` в пространстве имён `{{ns}}` ведёт к трём подам, которые держат сессии клиентов в памяти. Клиент теряет сессию, как только ему отвечает другой под.
+"""
+question = '''
+Ресторан, где официант забывает вас, стоит только отвернуться: программа `{{app}}` в пространстве имён `{{ns}}` работает в трёх подах, и каждый помнит только своих гостей. А Service отправляет каждый запрос в новый под.
+
+1. Измените Service `{{app}}` так, чтобы запросы одного клиента всегда попадали в один и тот же под. Это действует, пока клиент не промолчит `{{seconds}}` секунд.
+2. Создайте второй Service `{{app}}-near` для тех же подов, порт `80`. Он ведёт клиента только к подам на **его же узле**, никогда через сеть.
+
+Deployment не трогайте. Проверить можно из пода Deployment `guest`: каждый под отвечает своим именем.
+'''
+notes = [
+  "Каждый раз отвечает новый под.",
+  "`ClientIP` привязывает клиента к поду по адресу. Время считается от последнего запроса.",
+  "У второго Service тот же селектор и на одну строку больше.",
+  "Теперь имя всегда одно.",
+]
+explanation = '''
+Service выбирает под заново для каждого соединения. Большинству программ так и надо. Но если программа держит в памяти что-то о своём клиенте, ей нужен тот же под.
+
+С `sessionAffinity: ClientIP` узел запоминает: этот адрес клиента был у того пода. Память держится `timeoutSeconds` после последнего запроса, а если ничего не указать, три часа. Узнаёт он только **адрес**. Если много людей приходит через один общий шлюз, все они выглядят как один клиент и попадают в один под. А исчезнет под, исчезнет и сессия. Лучше хранить сессии снаружи, в базе данных.
+
+`internalTrafficPolicy: Local` отвечает на другой вопрос: не «тот же под», а «под на моём узле». Это экономит дорогу по сети. Цена такая: если на узле нет готового пода, запрос не пройдёт, хотя в других местах поды свободны. Есть путь помягче, `trafficDistribution: PreferSameNode`: по возможности рядом, иначе дальше.
+
+**На экзамене:** `kubectl explain service.spec` показывает все эти поля. Ищите `sessionAffinity`, `internalTrafficPolicy`, `externalTrafficPolicy`.
+'''
+hints = [
+  "`kubectl explain service.spec | less`, ищите там `sessionAffinity`.",
+  "Время стоит в `sessionAffinityConfig.clientIP.timeoutSeconds`.",
+  "Для второго Service: `internalTrafficPolicy: Local`.",
+]
+checks = [
+  ["Клиент всегда попадает в один под", "На двенадцать запросов из пода `guest` ответили разные поды. Поле называется `sessionAffinity`."],
+  ["Service помнит клиента нужное время", "Должно быть `{{seconds}}` секунд, в `sessionAffinityConfig.clientIP.timeoutSeconds`. Без этого будет три часа."],
+  ["Второй Service не выходит за узел", "Для `{{app}}-near` нужны `internalTrafficPolicy: Local`, селектор тех же подов, порт 80 и целевой порт 8080."],
+]
+
+[translation.uk]
+title = "Гість за тим самим столом"
+context = """
+Service `{{app}}` у просторі імен `{{ns}}` веде до трьох подів, які тримають сесії клієнтів у пам’яті. Клієнт втрачає сесію, щойно йому відповідає інший под.
+"""
+question = '''
+Ресторан, де офіціант забуває вас, варто лише відвернутися: програма `{{app}}` у просторі імен `{{ns}}` працює в трьох подах, і кожен пам’ятає лише своїх гостей. А Service надсилає кожен запит до нового пода.
+
+1. Змініть Service `{{app}}` так, щоб запити одного клієнта завжди потрапляли до того самого пода. Це діє, доки клієнт не промовчить `{{seconds}}` секунд.
+2. Створіть другий Service `{{app}}-near` для тих самих подів, порт `80`. Він веде клієнта лише до подів на **його ж вузлі**, ніколи через мережу.
+
+Deployment не чіпайте. Перевірити можна з пода Deployment `guest`: кожен под відповідає своїм іменем.
+'''
+notes = [
+  "Щоразу відповідає новий под.",
+  "`ClientIP` прив’язує клієнта до пода за адресою. Час рахується від останнього запиту.",
+  "Другий Service має той самий селектор і на один рядок більше.",
+  "Тепер ім’я завжди одне.",
+]
+explanation = '''
+Service обирає под заново для кожного з’єднання. Більшості програм так і треба. Але якщо програма тримає в пам’яті щось про свого клієнта, їй потрібен той самий под.
+
+З `sessionAffinity: ClientIP` вузол запам’ятовує: ця адреса клієнта була в того пода. Пам’ять тримається `timeoutSeconds` після останнього запиту, а якщо нічого не вказати, три години. Упізнає він лише **адресу**. Якщо багато людей приходить через один спільний шлюз, усі вони виглядають як один клієнт і потрапляють до одного пода. А зникне под, зникне й сесія. Краще зберігати сесії зовні, у базі даних.
+
+`internalTrafficPolicy: Local` відповідає на інше питання: не «той самий под», а «под на моєму вузлі». Це заощаджує дорогу мережею. Ціна така: якщо на вузлі немає готового пода, запит не пройде, хоча деінде поди вільні. Є м’якший шлях, `trafficDistribution: PreferSameNode`: за змоги поруч, інакше далі.
+
+**На іспиті:** `kubectl explain service.spec` показує всі ці поля. Шукайте `sessionAffinity`, `internalTrafficPolicy`, `externalTrafficPolicy`.
+'''
+hints = [
+  "`kubectl explain service.spec | less`, шукайте там `sessionAffinity`.",
+  "Час стоїть у `sessionAffinityConfig.clientIP.timeoutSeconds`.",
+  "Для другого Service: `internalTrafficPolicy: Local`.",
+]
+checks = [
+  ["Клієнт завжди потрапляє до одного пода", "На дванадцять запитів із пода `guest` відповіли різні поди. Поле називається `sessionAffinity`."],
+  ["Service пам’ятає клієнта потрібний час", "Має бути `{{seconds}}` секунд, у `sessionAffinityConfig.clientIP.timeoutSeconds`. Без цього буде три години."],
+  ["Другий Service не виходить за вузол", "Для `{{app}}-near` потрібні `internalTrafficPolicy: Local`, селектор тих самих подів, порт 80 і цільовий порт 8080."],
+]

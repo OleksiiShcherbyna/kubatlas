@@ -415,6 +415,12 @@ impl<'a> markdown::Viewer<'a, Message> for Prose {
                 });
                 continue;
             }
+            // Signs that stand alone, as in `0 2 * * *`, would run together.
+            let gap = if crate::code::sparse(&span.text) {
+                theme::TERM
+            } else {
+                theme::STRONG
+            };
             for (kind, words) in crate::code::inline(&span.text) {
                 // The gap between two letters of code is wide. That of the text holds a command
                 // together.
@@ -427,7 +433,7 @@ impl<'a> markdown::Viewer<'a, Message> for Prose {
                         spans.push(word.color(kind.color(self.0)));
                     }
                     if word.len() < part.len() {
-                        spans.push(iced::widget::span(" ").font(theme::STRONG));
+                        spans.push(iced::widget::span(" ").font(gap));
                     }
                 }
             }
@@ -1002,7 +1008,26 @@ impl App {
         let sitting = self.sitting.as_ref();
         let exam = sitting.and_then(|s| self.curriculum.exam(&s.exam));
         let short = exam.map_or("", |e| e.short.as_str());
-        let name = strong(format!("{} {short}", self.exam_word()), BODY).color(c.text);
+        let running = sitting.filter(|s| matches!(s.phase, Phase::Running | Phase::Asking));
+        let called = running.and_then(|s| kubatlas_exam::called_out(&s.clock, self.now));
+        // In place of the name, so that nothing below it moves or is covered.
+        let name: View<'_> = if let Some(minutes) = called {
+            let tone = c.signs[1];
+            let words = self.words().exam_called;
+            let words = words.replace("{n}", &minutes.to_string());
+            let line = row![
+                icon(Icon::Exam, tone.ink, 18.0),
+                strong(words, BODY).color(tone.ink)
+            ];
+            container(line.spacing(NEAR).align_y(Center))
+                .padding([6, 14])
+                .style(theme::field(tone.wash, theme::RADIUS))
+                .into()
+        } else {
+            strong(format!("{} {short}", self.exam_word()), BODY)
+                .color(c.text)
+                .into()
+        };
         let mut right = row![].spacing(2).align_y(Center);
         if exam.is_some_and(|e| !e.docs.is_empty()) {
             let look = if self.books {

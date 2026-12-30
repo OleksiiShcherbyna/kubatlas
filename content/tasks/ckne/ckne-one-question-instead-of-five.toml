@@ -1,0 +1,191 @@
+id = "ckne-one-question-instead-of-five"
+title = "One question instead of five"
+topics = ["ckne/service-networking-and-dns/customizing-coredns-for-services", "ckne/core-infrastructure-and-cni/troubleshooting-pod-connectivity", "cka/services-networking/understand-and-use-coredns"]
+level = "medium"
+minutes = 6
+context = """
+The Deployment `{{app}}` in the namespace `{{ns}}` mostly calls addresses outside the cluster. For each of them its pods send several useless DNS queries first.
+"""
+question = '''
+The program `{{app}}` in the namespace `{{ns}}` calls `api.partner.example` all day long. Before each call it asks CoreDNS for `api.partner.example.{{ns}}.svc.cluster.local`, then for `api.partner.example.svc.cluster.local` and so on, and only at the very end for the name that was meant.
+
+Change how the pods of the Deployment `{{app}}` look up names. They stay with the DNS of the cluster:
+
+1. A name with **two** dots or more is asked for as it stands, at once.
+2. Short names are also looked for in the domain `{{zone}}`, besides those of the cluster.
+3. An answer is waited for `{{wait}}` seconds, not five.
+
+`http://db` and `http://db.{{ns}}` still have to work from these pods.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment db --image=busybox:1.37 -- sh -c 'echo here > /tmp/index.html; exec httpd -f -p 8080 -h /tmp'
+kubectl -n {{ns}} expose deployment db --port=80 --target-port=8080
+kubectl -n {{ns}} create deployment {{app}} --image=busybox:1.37 -- sh -c 'trap exit TERM; while :; do sleep 1; done'
+kubectl -n {{ns}} rollout status deployment db --timeout=120s
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+'''
+solution = '''
+# `ndots:5` is the reason: a name with fewer than five dots goes through the whole list `search` first.
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /etc/resolv.conf
+
+# `dnsConfig` is added to what the cluster gives. An option with the same name replaces the old one.
+kubectl -n {{ns}} patch deployment {{app}} -p '{"spec":{"template":{"spec":{"dnsConfig":{"searches":["{{zone}}"],"options":[{"name":"ndots","value":"2"},{"name":"timeout","value":"{{wait}}"}]}}}}}'
+kubectl -n {{ns}} rollout status deployment {{app}} --timeout=120s
+
+# The new pod has the new file, and the short names go on working.
+kubectl -n {{ns}} exec deploy/{{app}} -- cat /etc/resolv.conf
+kubectl -n {{ns}} exec deploy/{{app}} -- wget -qO- http://db.{{ns}}
+'''
+explanation = '''
+Every pod gets a file `/etc/resolv.conf`. Two lines in it decide how a name is looked up:
+
+- `search` is a list of endings that are tried one after the other. Thanks to it the short `db` is enough.
+- `ndots:5` says from how many dots on a name counts as complete. `api.partner.example` has only two, so it is taken for a short one, and all endings are tried before the name itself.
+
+Each try is one query for IPv4 and one for IPv6. With four endings that makes ten queries instead of two, for every single call. With much traffic to the outside that is a burden for CoreDNS and time lost in each request.
+
+With `ndots:2` the name goes out at once. `db` has no dot and `db.{{ns}}` has one, so the list still helps them. But `db.{{ns}}.svc` has two dots: it is now asked for as it stands first, and only after a "no" comes the list.
+
+There is a way without any settings too: a dot at the end, `api.partner.example.`, says that the name is complete.
+
+**At the exam:** `dnsPolicy` says where the settings come from, `dnsConfig` adds to them. With `dnsPolicy: None` nothing of the cluster is left, and you have to write down everything yourself.
+'''
+hints = [
+  "Look into `/etc/resolv.conf` of a pod: `kubectl -n {{ns}} exec deploy/{{app}} -- cat /etc/resolv.conf`.",
+  "`kubectl explain pod.spec.dnsConfig` has two of the fields you need: `searches` and `options`.",
+  "The options are called `ndots` and `timeout`, and their values are text: `\"2\"`.",
+]
+
+[params]
+ns = { choice = ["exchange", "customs", "embassy"] }
+app = { choice = ["courier", "broker", "envoy-desk"] }
+zone = { choice = ["corp.example", "office.example", "branch.example"] }
+wait = { choice = ["1", "2", "3"] }
+
+[[check]]
+name = "Names with two dots are asked for at once, short ones still work"
+points = 3
+why = "In `/etc/resolv.conf` of the running pod `ndots:2` has to stand, and `http://db.{{ns}}` has to answer. Set it in `dnsConfig.options`, and leave `dnsPolicy` as it is."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- sh -c 'grep -qE "ndots:2( |$)" /etc/resolv.conf && wget -T 5 -qO- http://db && wget -T 5 -qO- http://db.{{ns}}' | xargs
+'''
+equals = "here here"
+
+[[check]]
+name = "Short names are looked for in the other domain too"
+points = 2
+why = "The line `search` in the pod has to hold `{{zone}}` and `svc.cluster.local`. The field is `dnsConfig.searches`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- grep '^search' /etc/resolv.conf | grep -w 'svc.cluster.local' | grep -qw '{{zone}}' && echo both
+'''
+equals = "both"
+
+[[check]]
+name = "An answer is not waited for so long"
+points = 1
+why = "The option is called `timeout`, and its value is `{{wait}}`."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/{{app}} -- grep -qE 'timeout:{{wait}}( |$)' /etc/resolv.conf && echo short
+'''
+equals = "short"
+
+[[doc]]
+label = "Pod's DNS Config"
+url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config"
+
+[translation.ru]
+title = "Один вопрос вместо пяти"
+context = """
+Deployment `{{app}}` в пространстве имён `{{ns}}` обращается в основном к адресам вне кластера. Перед каждым обращением его поды посылают несколько лишних запросов DNS.
+"""
+question = '''
+Программа `{{app}}` в пространстве имён `{{ns}}` целый день обращается к `api.partner.example`. Перед каждым обращением она спрашивает у CoreDNS `api.partner.example.{{ns}}.svc.cluster.local`, потом `api.partner.example.svc.cluster.local` и так далее, и только в самом конце то имя, которое нужно.
+
+Измените, как поды Deployment `{{app}}` ищут имена. Они по-прежнему работают с DNS кластера:
+
+1. Имя, в котором **две** точки или больше, спрашивается сразу как есть.
+2. Короткие имена ищутся ещё и в домене `{{zone}}`, кроме доменов кластера.
+3. Ответа ждут `{{wait}}` с, а не пять.
+
+`http://db` и `http://db.{{ns}}` из этих подов должны работать, как раньше.
+'''
+notes = [
+  "Причина в `ndots:5`: имя, где меньше пяти точек, сначала проходит весь список `search`.",
+  "`dnsConfig` добавляется к тому, что даёт кластер. Параметр с тем же именем заменяет старый.",
+  "В новом поде новый файл, а короткие имена работают и дальше.",
+]
+explanation = '''
+Каждый под получает файл `/etc/resolv.conf`. Две строки в нём решают, как ищется имя:
+
+- `search` - список окончаний, которые пробуются по очереди. Благодаря ему хватает короткого `db`.
+- `ndots:5` говорит, с какого числа точек имя считается полным. В `api.partner.example` их всего две, поэтому оно принимается за короткое, и сначала пробуются все окончания, а уже потом само имя.
+
+Каждая попытка - это запрос для IPv4 и запрос для IPv6. При четырёх окончаниях выходит десять запросов вместо двух, и так при каждом обращении. Когда трафика наружу много, это нагрузка на CoreDNS и потерянное время в каждом запросе.
+
+С `ndots:2` имя уходит сразу. В `db` точек нет, в `db.{{ns}}` одна, поэтому список им по-прежнему помогает. А вот в `db.{{ns}}.svc` точек уже две: теперь оно сначала спрашивается как есть, и только после ответа «нет» идёт список.
+
+Есть путь и вовсе без настроек: точка в конце, `api.partner.example.`, говорит, что имя полное.
+
+**На экзамене:** `dnsPolicy` говорит, откуда берутся настройки, `dnsConfig` добавляет к ним своё. При `dnsPolicy: None` от кластера не остаётся ничего, и всё надо написать самим.
+'''
+hints = [
+  "Загляните в `/etc/resolv.conf` пода: `kubectl -n {{ns}} exec deploy/{{app}} -- cat /etc/resolv.conf`.",
+  "В `kubectl explain pod.spec.dnsConfig` есть два нужных поля: `searches` и `options`.",
+  "Параметры называются `ndots` и `timeout`, а их значения записаны как текст: `\"2\"`.",
+]
+checks = [
+  ["Имена с двумя точками спрашиваются сразу, короткие работают", "В `/etc/resolv.conf` работающего пода должно стоять `ndots:2`, и `http://db.{{ns}}` должен отвечать. Задайте это в `dnsConfig.options`, а `dnsPolicy` оставьте как есть."],
+  ["Короткие имена ищутся и в другом домене", "В строке `search` пода должны быть `{{zone}}` и `svc.cluster.local`. Поле называется `dnsConfig.searches`."],
+  ["Ответа ждут не так долго", "Параметр называется `timeout`, его значение `{{wait}}`."],
+]
+
+[translation.uk]
+title = "Одне запитання замість п’яти"
+context = """
+Deployment `{{app}}` у просторі імен `{{ns}}` звертається переважно до адрес поза кластером. Перед кожним зверненням його поди надсилають кілька зайвих запитів DNS.
+"""
+question = '''
+Програма `{{app}}` у просторі імен `{{ns}}` цілий день звертається до `api.partner.example`. Перед кожним зверненням вона питає в CoreDNS `api.partner.example.{{ns}}.svc.cluster.local`, потім `api.partner.example.svc.cluster.local` і так далі, і лише наприкінці те ім’я, яке потрібне.
+
+Змініть, як поди Deployment `{{app}}` шукають імена. Вони й далі працюють із DNS кластера:
+
+1. Ім’я, у якому **дві** крапки або більше, запитується одразу як є.
+2. Короткі імена шукаються ще й у домені `{{zone}}`, крім доменів кластера.
+3. На відповідь чекають `{{wait}}` с, а не п’ять.
+
+`http://db` і `http://db.{{ns}}` із цих подів мають працювати, як раніше.
+'''
+notes = [
+  "Причина в `ndots:5`: ім’я, де менше ніж п’ять крапок, спершу проходить увесь список `search`.",
+  "`dnsConfig` додається до того, що дає кластер. Параметр із тим самим іменем замінює старий.",
+  "У новому поді новий файл, а короткі імена працюють і далі.",
+]
+explanation = '''
+Кожен под отримує файл `/etc/resolv.conf`. Два рядки в ньому вирішують, як шукається ім’я:
+
+- `search` - список закінчень, які пробуються по черзі. Завдяки йому вистачає короткого `db`.
+- `ndots:5` каже, від якої кількості крапок ім’я вважається повним. У `api.partner.example` їх лише дві, тому воно сприймається як коротке, і спершу пробуються всі закінчення, а вже потім саме ім’я.
+
+Кожна спроба - це запит для IPv4 і запит для IPv6. За чотирьох закінчень виходить десять запитів замість двох, і так під час кожного звернення. Коли трафіку назовні багато, це навантаження на CoreDNS і втрачений час у кожному запиті.
+
+З `ndots:2` ім’я йде одразу. У `db` крапок немає, у `db.{{ns}}` одна, тому список їм і далі допомагає. А от у `db.{{ns}}.svc` крапок уже дві: тепер воно спершу запитується як є, і лише після відповіді «ні» йде список.
+
+Є шлях і зовсім без налаштувань: крапка наприкінці, `api.partner.example.`, каже, що ім’я повне.
+
+**На іспиті:** `dnsPolicy` каже, звідки беруться налаштування, `dnsConfig` додає до них своє. З `dnsPolicy: None` від кластера не лишається нічого, і все треба написати самим.
+'''
+hints = [
+  "Зазирніть у `/etc/resolv.conf` пода: `kubectl -n {{ns}} exec deploy/{{app}} -- cat /etc/resolv.conf`.",
+  "У `kubectl explain pod.spec.dnsConfig` є два потрібні поля: `searches` і `options`.",
+  "Параметри називаються `ndots` і `timeout`, а їхні значення записані як текст: `\"2\"`.",
+]
+checks = [
+  ["Імена з двома крапками запитуються одразу, короткі працюють", "У `/etc/resolv.conf` робочого пода має стояти `ndots:2`, і `http://db.{{ns}}` має відповідати. Задайте це в `dnsConfig.options`, а `dnsPolicy` лишіть як є."],
+  ["Короткі імена шукаються і в іншому домені", "У рядку `search` пода мають бути `{{zone}}` і `svc.cluster.local`. Поле називається `dnsConfig.searches`."],
+  ["На відповідь чекають не так довго", "Параметр називається `timeout`, його значення `{{wait}}`."],
+]

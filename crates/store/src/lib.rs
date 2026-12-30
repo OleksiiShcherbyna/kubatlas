@@ -174,6 +174,8 @@ pub struct Settings {
     pub closing: Closing,
     /// The live map stands above the terminal.
     pub map: bool,
+    /// Practice exams are drawn from the harder tasks first.
+    pub harder: bool,
 }
 
 impl Default for Settings {
@@ -190,6 +192,7 @@ impl Default for Settings {
             welcomed: false,
             closing: Closing::Ask,
             map: true,
+            harder: false,
         }
     }
 }

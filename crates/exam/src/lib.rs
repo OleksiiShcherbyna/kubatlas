@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use kubatlas_content::{Exam, ExamKind, Kind, Library, Seed, Task};
+use kubatlas_content::{Exam, ExamKind, Kind, Level, Library, Seed, Task};
 use serde::{Deserialize, Serialize};
 
 /// What a setup makes under a name that only one task in a cluster can have.
@@ -53,11 +53,21 @@ fn fixed_places(task: &Task) -> BTreeSet<String> {
     all
 }
 
+/// How demanding the tasks of a practice exam are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Measure {
+    /// As they come, like on the day itself.
+    #[default]
+    Usual,
+    /// Tasks with several things to find out come first, those of one step last.
+    Harder,
+}
+
 /// Draws the tasks of a practice exam with their names and numbers, so that no two of them get
 /// into each other's way in one cluster.
 #[must_use]
-pub fn sit(library: &Library, exam: &Exam, seed: &Seed) -> Vec<Task> {
-    let drawn = draw(library, exam, seed);
+pub fn sit(library: &Library, exam: &Exam, seed: &Seed, measure: Measure) -> Vec<Task> {
+    let drawn = draw(library, exam, seed, measure);
     let mut taken: BTreeSet<String> = drawn.iter().flat_map(|t| fixed_places(t)).collect();
     drawn
         .into_iter()
@@ -87,7 +97,13 @@ pub fn sit(library: &Library, exam: &Exam, seed: &Seed) -> Vec<Task> {
 /// Draws the tasks of a practice exam: the same seed gives the same exam, and the domains get as
 /// many tasks as their official weights ask for. Fewer come back only when all are used up.
 #[must_use]
-pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task> {
+pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed, measure: Measure) -> Vec<&'a Task> {
+    let turn = |task: &Task| match (measure, task.level) {
+        (Measure::Usual, _) | (_, Level::Medium) => seed.number(&task.id),
+        // Early, but not always the same ones.
+        (_, Level::Hard) => seed.number(&task.id) / 4,
+        (_, Level::Easy) => u64::MAX,
+    };
     let wanted = match exam.kind {
         ExamKind::Tasks => Kind::Task,
         ExamKind::Questions => Kind::Question,
@@ -107,7 +123,7 @@ pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed) -> Vec<&'a Task>
                         && t.topics.iter().any(|topic| topic.starts_with(&place))
                 })
                 .collect();
-            pool.sort_by_key(|t| (seed.number(&t.id), &t.id));
+            pool.sort_by_key(|t| (turn(t), &t.id));
             pool
         })
         .collect();
@@ -188,6 +204,17 @@ impl Clock {
     pub fn over(&self, now: u64) -> bool {
         self.left(now).is_zero()
     }
+}
+
+/// The minutes that are left when they are to be called out, as at the real exam: at 30, 15 and
+/// 5, for some seconds. An exam that is not much longer than that does not begin with it.
+#[must_use]
+pub fn called_out(clock: &Clock, now: u64) -> Option<u64> {
+    let left = clock.left(now).as_secs();
+    [30, 15, 5].into_iter().find(|minutes| {
+        let at = minutes * 60;
+        clock.seconds > at + 60 && left <= at && left + 15 > at
+    })
 }
 
 /// `1:59:03` or `04:10`.
@@ -314,7 +341,7 @@ mod tests {
         let exam = all.exam("cka").unwrap();
         let library = full(exam);
         let ids = |seed: &str| -> Vec<String> {
-            draw(&library, exam, &Seed(seed.into()))
+            draw(&library, exam, &Seed(seed.into()), Measure::Usual)
                 .iter()
                 .map(|t| t.id.clone())
                 .collect()
@@ -341,9 +368,34 @@ mod tests {
                 .filter(|t| t.kind() == kind && t.needs.is_empty() && !t.alone)
                 .count();
             for seed in 0..20 {
-                let drawn = draw(&library, exam, &Seed(seed.to_string()));
-                assert_eq!(drawn.len(), exam.length.min(there), "{}", exam.id);
+                for measure in [Measure::Usual, Measure::Harder] {
+                    let drawn = draw(&library, exam, &Seed(seed.to_string()), measure);
+                    assert_eq!(drawn.len(), exam.length.min(there), "{}", exam.id);
+                }
             }
+        }
+    }
+
+    #[test]
+    fn a_harder_exam_is_harder_and_still_changes() {
+        let library = Library::built_in().unwrap();
+        for exam in &Curriculum::official().exams {
+            let mut hard = [0, 0];
+            let mut seen = BTreeSet::new();
+            for seed in 0..30 {
+                let seed = Seed(seed.to_string());
+                for (i, measure) in [Measure::Usual, Measure::Harder].into_iter().enumerate() {
+                    let drawn = draw(&library, exam, &seed, measure);
+                    let of = |level| drawn.iter().filter(|t| t.level == level).count();
+                    hard[i] += of(Level::Hard);
+                    if i == 1 {
+                        seen.extend(drawn.iter().map(|t| t.id.clone()));
+                    }
+                }
+            }
+            println!("{}: {hard:?}, {} different", exam.id, seen.len());
+            assert!(hard[1] > hard[0], "{}", exam.id);
+            assert!(seen.len() > exam.length, "{}", exam.id);
         }
     }
 
@@ -352,7 +404,8 @@ mod tests {
         let library = Library::built_in().unwrap();
         for exam in &Curriculum::official().exams {
             for seed in 0..60 {
-                let tasks = sit(&library, exam, &Seed(seed.to_string()));
+                let measure = [Measure::Usual, Measure::Harder][seed % 2];
+                let tasks = sit(&library, exam, &Seed(seed.to_string()), measure);
                 let mut taken = BTreeMap::new();
                 for task in &tasks {
                     assert!(!task.alone);
@@ -378,6 +431,26 @@ mod tests {
         assert_eq!(c.left(10).as_secs(), 60);
         assert_eq!(clock_face(Duration::from_secs(7143)), "1:59:03");
         assert_eq!(clock_face(Duration::from_secs(250)), "04:10");
+    }
+
+    #[test]
+    fn the_last_half_hour_is_called_out() {
+        let c = Clock {
+            started: 0,
+            seconds: 7200,
+        };
+        let said = |left: u64| called_out(&c, 7200 - left);
+        assert_eq!(said(1801), None);
+        assert_eq!(
+            (said(1800), said(1786), said(1785)),
+            (Some(30), Some(30), None)
+        );
+        assert_eq!((said(900), said(300), said(0)), (Some(15), Some(5), None));
+        let short = Clock {
+            started: 0,
+            seconds: 1800,
+        };
+        assert_eq!(called_out(&short, 0), None);
     }
 
     #[test]

@@ -236,6 +236,12 @@ pub fn inline(code: &str) -> Vec<(Kind, String)> {
     out
 }
 
+/// Two words of one letter each stand side by side, as in the times of a CronJob.
+pub fn sparse(code: &str) -> bool {
+    let words: Vec<&str> = code.split_whitespace().collect();
+    words.windows(2).any(|two| two.iter().all(|w| w.len() == 1))
+}
+
 /// As many letters as a line of a solution has at most, if there is a flag to end it before.
 const WIDE: usize = 58;
 
@@ -641,6 +647,12 @@ mod tests {
                 assert_eq!(again, whole(&code), "{}", task.id);
             }
         }
+    }
+
+    #[test]
+    fn the_times_of_a_cron_job_keep_their_gaps() {
+        assert!(sparse("0 2 * * *") && sparse("*/5 * * * *"));
+        assert!(!sparse("kubectl get pods -A") && !sparse("a: 1") && !sparse("exit 1"));
     }
 
     #[test]

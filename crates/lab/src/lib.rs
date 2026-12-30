@@ -298,18 +298,40 @@ impl<H: Host> Lab<H> {
         self.reset()?;
         for extra in extras {
             let (ready, gone) = match extra {
-                Extra::Docker => (docker::READY, docker::GONE),
-                Extra::Go => (go::READY, ""),
+                Extra::Docker => ([docker::GET, docker::READY].concat(), docker::GONE),
+                Extra::Go => (go::READY.to_owned(), ""),
             };
             if !gone.is_empty() {
                 self.remember(gone)?;
             }
-            let out = self.exec(ready, Duration::from_secs(600))?;
-            if out.code != 0 {
-                return Err(Error::Fetch(extra.name(), out.last_words()));
-            }
+            self.get(*extra, &ready)?;
         }
         self.add(setup, cleanup)
+    }
+
+    /// Fetches what some tasks need now, so that later they do without the internet. What is
+    /// there already, and perhaps in use, is left as it is.
+    ///
+    /// # Errors
+    /// Something cannot be fetched.
+    pub fn fetch(&self, extras: &[Extra]) -> Result<()> {
+        for extra in extras {
+            let script = match extra {
+                Extra::Docker => [docker::GET, docker::REST].concat(),
+                Extra::Go => go::READY.to_owned(),
+            };
+            self.get(*extra, &script)?;
+        }
+        Ok(())
+    }
+
+    fn get(&self, extra: Extra, script: &str) -> Result<()> {
+        let out = self.exec(script, Duration::from_secs(600))?;
+        if out.code == 0 {
+            Ok(())
+        } else {
+            Err(Error::Fetch(extra.name(), out.last_words()))
+        }
     }
 
     /// The program that opens a shell for the learner.
