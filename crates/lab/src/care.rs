@@ -8,6 +8,8 @@ use crate::{Host, Lab, Result};
 /// Where the kept moment lies. A new task takes it away.
 pub(crate) const KEPT: &str = "/var/lib/kubatlas-kept";
 const DB: &str = "/var/lib/rancher/k3s/server/db";
+/// Whether the DNS of the cluster takes questions, by the way every pod asks it.
+const NAMES: &str = "timeout 3 bash -c '</dev/tcp/10.43.0.10/53' 2>/dev/null";
 /// The volumes of the tasks and the files they work with.
 const FILES: [&str; 2] = ["/var/lib/rancher/k3s/storage", "/opt/course"];
 
@@ -83,7 +85,7 @@ right() { local d=$(( $(date +%s) - NOW - SECONDS + BEGAN )); [ ${d#-} -lt 60 ];
 free() { [ "$(df --output=avail -k / | tail -1)" -gt 900000 ]; }
 room() { [ "$(awk '/MemAvailable/ {print $2}' /proc/meminfo)" -gt 250000 ]; }
 node() { kubectl get --raw=/readyz --request-timeout=4s && [ "$(kubectl get nodes --request-timeout=4s -o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].status}')" = True ]; }
-names() { [ "$(kubectl -n kube-system get deployment coredns --request-timeout=4s -o jsonpath='{.status.availableReplicas}')" -ge 1 ]; }
+names() { [ "$(kubectl -n kube-system get deployment coredns --request-timeout=4s -o jsonpath='{.status.availableReplicas}')" -ge 1 ] && timeout 3 bash -c '</dev/tcp/10.43.0.10/53'; }
 image() { k3s crictl inspecti docker.io/library/busybox:1.37; }
 BEGAN=$SECONDS
 care clock right 'date -s "@$((NOW + SECONDS - BEGAN))"; systemctl restart systemd-timesyncd'
@@ -155,7 +157,8 @@ impl<H: Host> Lab<H> {
              for f in {files}; do [ ! -d {KEPT}$f ] || cp -a {KEPT}$f/. $f/; done\n\
              systemctl start k3s\n\
              for i in $(seq 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 1; done\n\
-             kubectl -n kube-system delete pod --all --force --grace-period=0 --wait=false >/dev/null 2>&1\n"
+             kubectl -n kube-system delete pod --all --force --grace-period=0 >/dev/null 2>&1\n\
+             for i in $(seq 90); do {NAMES} && break; sleep 1; done\n"
         );
         self.must(&script, Duration::from_secs(180))?;
         self.settle()

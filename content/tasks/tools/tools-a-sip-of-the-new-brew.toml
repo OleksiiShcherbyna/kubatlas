@@ -1,0 +1,213 @@
+id = "tools-a-sip-of-the-new-brew"
+title = "A sip of the new brew"
+topics = [
+  "tools/mesh/istio-traffic",
+]
+level = "hard"
+minutes = 12
+needs = ["istio"]
+question = '''
+In the namespace `{{ns}}` two versions stand behind the Service `web`: `web-v1` and `web-v2`, one pod each. Now every second guest gets the new one. That is too bold. The namespace is in the Istio mesh.
+
+1. `90` percent of the requests to `web` must go to version `v1` and `10` percent to `v2`.
+2. Whoever sends the header `x-taster: yes` must always get `v2`.
+3. The number of pods stays as it is.
+
+Try it from the pod `guest`: `kubectl -n {{ns}} exec guest -c c -- wget -qO- http://web`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl label namespace {{ns}} istio-injection=enabled
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web-v1}
+spec:
+  selector: {matchLabels: {app: web, version: v1}}
+  template:
+    metadata: {labels: {app: web, version: v1}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo "old brew" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web-v2}
+spec:
+  selector: {matchLabels: {app: web, version: v2}}
+  template:
+    metadata: {labels: {app: web, version: v2}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo "new brew" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+spec: {selector: {app: web}, ports: [{name: http, port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: guest, namespace: {{ns}}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [sleep, infinity]}]}
+YAML
+kubectl -n {{ns}} rollout status deployment web-v1 --timeout=120s
+kubectl -n {{ns}} rollout status deployment web-v2 --timeout=120s
+kubectl -n {{ns}} wait pod/guest --for=condition=Ready --timeout=90s
+'''
+solution = '''
+# Say which pods belong to which version
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata: {name: web}
+spec:
+  host: web
+  subsets:
+  - {name: v1, labels: {version: v1}}
+  - {name: v2, labels: {version: v2}}
+YAML
+
+# First the guests who ask for the new one, then everybody else in shares
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata: {name: web}
+spec:
+  hosts: [web]
+  http:
+  - match: [{headers: {x-taster: {exact: "yes"}}}]
+    route:
+    - destination: {host: web, subset: v2}
+  - route:
+    - destination: {host: web, subset: v1}
+      weight: 90
+    - destination: {host: web, subset: v2}
+      weight: 10
+YAML
+'''
+explanation = '''
+A Service of Kubernetes cannot count in percent: it gives each pod the same share. To send a tenth to the new version one would need nine old pods for each new one. The mesh separates the two questions: how many pods there are, and who gets which request.
+
+- `DestinationRule` is the list of names: which pods are `v1` and which are `v2`. It decides nothing by itself.
+- `VirtualService` is the signpost. Its rules are read **from top to bottom, and the first that fits wins**. So the rule with the header must stand above the one with the shares.
+
+That is how a new version is let out carefully: first your own people with the header, then a tenth of the guests, then half, then all. If something goes wrong, one number takes it all back.
+'''
+hints = [
+  "Two resources are needed: `DestinationRule` names the versions as `subsets`, `VirtualService` hands out the requests.",
+  "The pods carry the labels `version: v1` and `version: v2`. The shares are called `weight` and make 100 together.",
+  "The rules in `http` are read from top to bottom. Where does the one with `match` on `headers` have to stand?",
+]
+
+[params]
+ns = { choice = ["brewery", "teahouse", "roastery"] }
+
+[[check]]
+name = "About a tenth gets the new version"
+points = 4
+why = "Eighty requests are counted. The shares are decided by the weights in the VirtualService."
+kind = "script"
+run = '''kubectl -n {{ns}} exec guest -c c -- sh -c 'for i in $(seq 80); do wget -qO- -T 3 http://web; done' 2>/dev/null | sort | uniq -c | awk '/old/ {o=$1} /new/ {n=$1} END {print (o+n == 80 && n >= 1 && n <= 22) ? "about a tenth" : "old " o+0 ", new " n+0}' '''
+equals = "about a tenth"
+
+[[check]]
+name = "Tasters always get the new one"
+points = 3
+why = "The rule with the header must stand above the one with the shares."
+kind = "script"
+run = '''kubectl -n {{ns}} exec guest -c c -- sh -c 'for i in $(seq 15); do wget -qO- -T 3 --header "x-taster: yes" http://web; done' 2>/dev/null | sort | uniq -c | xargs'''
+equals = "15 new brew"
+
+[[check]]
+name = "The number of pods is the same"
+points = 1
+why = "The mesh divides requests without needing more pods."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment web-v1 web-v2 -o jsonpath='{.items[*].spec.replicas}' '''
+equals = "1 1"
+
+[[doc]]
+label = "Traffic Shifting"
+url = "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/"
+
+[[doc]]
+label = "Virtual Service"
+url = "https://istio.io/latest/docs/reference/config/networking/virtual-service/"
+
+[translation.ru]
+title = "Глоток нового сорта"
+notes = [
+  "Скажите, какие поды к какой версии относятся",
+  "Сначала те, кто просит новую версию, потом все остальные по долям",
+]
+question = '''
+В пространстве имён `{{ns}}` за Service `web` стоят две версии: `web-v1` и `web-v2`, по одному поду. Сейчас новую получает каждый второй гость. Это слишком смело. Пространство имён входит в сетку Istio.
+
+1. `90` процентов запросов к `web` должны идти к версии `v1`, а `10` процентов к `v2`.
+2. Кто присылает заголовок `x-taster: yes`, всегда должен получать `v2`.
+3. Число подов остаётся прежним.
+
+Проверять удобно из пода `guest`: `kubectl -n {{ns}} exec guest -c c -- wget -qO- http://web`.
+'''
+explanation = '''
+Обычный Service считать в процентах не умеет: каждому поду он даёт равную долю. Чтобы отправить на новую версию десятую часть, пришлось бы держать девять старых подов на один новый. Сетка разделяет два вопроса: сколько подов работает и кому достаётся запрос.
+
+- `DestinationRule` это список имён: какие поды `v1`, а какие `v2`. Сам он ничего не решает.
+- `VirtualService` это указатель на дороге. Его правила читаются **сверху вниз, и побеждает первое подходящее**. Поэтому правило с заголовком стоит выше правила с долями.
+
+Так новую версию выпускают осторожно: сначала свои люди с заголовком, потом десятая часть гостей, потом половина, потом все. Если что-то пошло не так, одно число возвращает всё назад.
+'''
+hints = [
+  "Нужны два ресурса: `DestinationRule` называет версии в `subsets`, а `VirtualService` раздаёт запросы.",
+  "На подах есть метки `version: v1` и `version: v2`. Доли называются `weight` и вместе дают 100.",
+  "Правила в `http` читаются сверху вниз. Где должно стоять то, в котором `match` по `headers`?",
+]
+checks = [
+  ["Новую версию получает примерно десятая часть", "Считаются восемьдесят запросов. Доли задаёт weight в VirtualService."],
+  ["Дегустаторы всегда получают новую", "Правило с заголовком должно стоять выше правила с долями."],
+  ["Число подов прежнее", "Сетка делит запросы и без лишних подов."],
+]
+
+[translation.uk]
+title = "Ковток нового сорту"
+notes = [
+  "Скажіть, які поди до якої версії належать",
+  "Спершу ті, хто просить нову версію, потім усі інші за частками",
+]
+question = '''
+У просторі імен `{{ns}}` за Service `web` стоять дві версії: `web-v1` і `web-v2`, по одному поду. Зараз нову отримує кожен другий гість. Це надто сміливо. Простір імен входить до сітки Istio.
+
+1. `90` відсотків запитів до `web` мають іти до версії `v1`, а `10` відсотків до `v2`.
+2. Хто надсилає заголовок `x-taster: yes`, завжди має отримувати `v2`.
+3. Кількість подів лишається такою самою.
+
+Перевіряти зручно з пода `guest`: `kubectl -n {{ns}} exec guest -c c -- wget -qO- http://web`.
+'''
+explanation = '''
+Звичайний Service рахувати у відсотках не вміє: кожному поду він дає рівну частку. Щоб відправити на нову версію десяту частину, довелося б тримати дев’ять старих подів на один новий. Сітка розділяє два питання: скільки подів працює і кому дістається запит.
+
+- `DestinationRule` це список імен: які поди `v1`, а які `v2`. Сам він нічого не вирішує.
+- `VirtualService` це дороговказ. Його правила читаються **згори вниз, і перемагає перше, що підходить**. Тому правило із заголовком стоїть вище за правило з частками.
+
+Так нову версію випускають обережно: спершу свої люди із заголовком, потім десята частина гостей, потім половина, потім усі. Якщо щось пішло не так, одне число повертає все назад.
+'''
+hints = [
+  "Потрібні два ресурси: `DestinationRule` називає версії в `subsets`, а `VirtualService` роздає запити.",
+  "На подах є мітки `version: v1` і `version: v2`. Частки називаються `weight` і разом дають 100.",
+  "Правила в `http` читаються згори вниз. Де має стояти те, у якому `match` за `headers`?",
+]
+checks = [
+  ["Нову версію отримує приблизно десята частина", "Рахуються вісімдесят запитів. Частки задає weight у VirtualService."],
+  ["Дегустатори завжди отримують нову", "Правило із заголовком має стояти вище за правило з частками."],
+  ["Кількість подів та сама", "Сітка ділить запити й без зайвих подів."],
+]

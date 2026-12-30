@@ -1,0 +1,203 @@
+id = "tools-read-but-do-not-touch"
+title = "Read, but do not touch"
+topics = [
+  "tools/mesh/cilium-policy",
+]
+level = "hard"
+minutes = 12
+needs = ["cilium"]
+question = '''
+In this cluster Cilium looks after the network. In the namespace `{{ns}}` the Service `catalogue` has two pages: `/books` for the readers and `/admin`, which holds more than it should.
+
+A NetworkPolicy of Kubernetes knows only who and which port. Write a `CiliumNetworkPolicy` that looks further:
+
+1. Pods with the label `role: reader` may send `GET /books` to the pods `app: catalogue`. The program listens at the port `8080`.
+2. Everything else, also `/admin`, is refused to them with `403`.
+3. All others, for instance the pod `stranger`, do not get through at all.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: pages}
+data: {books: "four hundred books\n", admin: "the keys of the house\n"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: catalogue}
+spec:
+  selector: {matchLabels: {app: catalogue}}
+  template:
+    metadata: {labels: {app: catalogue}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        volumeMounts: [{name: pages, mountPath: /www}]
+      volumes: [{name: pages, configMap: {name: pages}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: catalogue}
+spec: {selector: {app: catalogue}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: reader, labels: {role: reader}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [sleep, infinity]}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: stranger, labels: {role: stranger}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [sleep, infinity]}]}
+YAML
+kubectl -n {{ns}} rollout status deployment catalogue --timeout=90s
+kubectl -n {{ns}} wait pod/reader pod/stranger --for=condition=Ready --timeout=60s
+'''
+solution = '''
+# Who, at which port, and what may be asked there
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: catalogue}
+spec:
+  endpointSelector: {matchLabels: {app: catalogue}}
+  ingress:
+  - fromEndpoints: [{matchLabels: {role: reader}}]
+    toPorts:
+    - ports: [{port: "8080", protocol: TCP}]
+      rules:
+        http: [{method: GET, path: "/books"}]
+YAML
+sleep 5
+'''
+explanation = '''
+An ordinary NetworkPolicy is a doorman who looks at the pass and the door: who are you, to which port? What is said behind the door he does not hear. For him `/books` and `/admin` are the same.
+
+Cilium can listen: with `rules.http` it reads the request itself, method and path. That gives **two kinds of no**:
+
+- The reader gets through to the proxy of Cilium and hears there: `403`, not allowed. That is an answer, at once.
+- The stranger is dropped below, at the network. No answer comes at all, only silence until the time runs out.
+
+Remember this difference: when you search for a fault, `403` says "a rule for the content", silence says "a rule for the network".
+
+The port in the policy is that of the **pod** (`8080`), not that of the Service (`80`): the rule stands at the pod.
+'''
+hints = [
+  "Begin as with an ordinary policy: `endpointSelector` for whom, `ingress.fromEndpoints` from whom, `toPorts.ports` to which port.",
+  "Is it the port of the Service or that of the pod? The rule stands at the pod.",
+  "Beside `ports` there can be `rules: {http: [{method: ..., path: ...}]}`.",
+]
+
+[params]
+ns = { choice = ["library", "bookshop", "reading-room"] }
+
+[[check]]
+name = "Readers can read"
+points = 3
+why = "The label, the port of the pod, the method and the path must all fit."
+kind = "script"
+run = '''for i in 1 2 3 4 5; do timeout 6 kubectl -n {{ns}} exec reader -- wget -qO- -T 3 http://catalogue/books 2>/dev/null && kubectl -n {{ns}} get ciliumnetworkpolicy -o name && exit; sleep 2; done  '''
+contains = ["four hundred books", "ciliumnetworkpolicy"]
+
+[[check]]
+name = "The other page is refused with 403"
+points = 4
+why = "Only a rule for the content can tell two pages apart."
+kind = "script"
+run = '''timeout 6 kubectl -n {{ns}} exec reader -- wget -O- -T 3 http://catalogue/admin 2>&1  '''
+contains = ["403"]
+
+[[check]]
+name = "Strangers get no answer"
+points = 3
+why = "Whoever is not named does not get through."
+kind = "script"
+run = '''timeout 6 kubectl -n {{ns}} exec stranger -- wget -qO- -T 3 http://catalogue/books 2>/dev/null | grep . || echo "no answer"  '''
+equals = "no answer"
+
+[[doc]]
+label = "Layer 7 policies"
+url = "https://docs.cilium.io/en/stable/security/policy/language/#layer-7-examples"
+
+[[doc]]
+label = "Network policy"
+url = "https://docs.cilium.io/en/stable/network/kubernetes/policy/"
+
+[translation.ru]
+title = "Читать можно, трогать нельзя"
+notes = [
+  "Кто, на какой порт и о чём там можно спрашивать",
+]
+question = '''
+В этом кластере за сеть отвечает Cilium. В пространстве имён `{{ns}}` у Service `catalogue` две страницы: `/books` для читателей и `/admin`, где лежит лишнее.
+
+NetworkPolicy из Kubernetes знает только, кто пришёл и на какой порт. Напишите `CiliumNetworkPolicy`, которая смотрит глубже:
+
+1. Поды с меткой `role: reader` могут отправлять `GET /books` подам `app: catalogue`. Программа слушает порт `8080`.
+2. Во всём остальном, и в `/admin` тоже, им отказывают с кодом `403`.
+3. Остальные, например под `stranger`, не проходят совсем.
+'''
+explanation = '''
+Обычная NetworkPolicy это швейцар, который смотрит на пропуск и на дверь: кто вы и на какой порт? Что говорят за дверью, он не слышит. Для него `/books` и `/admin` одно и то же.
+
+Cilium умеет слушать: с `rules.http` он читает сам запрос, метод и путь. Отсюда **два разных «нет»**:
+
+- Читатель доходит до прокси Cilium и там слышит: `403`, нельзя. Это ответ, и приходит он сразу.
+- Чужого отбрасывают ниже, на уровне сети. Ответа нет вообще, только тишина, пока не выйдет время.
+
+Запомните разницу. Когда ищете поломку, `403` значит «правило по содержанию», а тишина «правило по сети».
+
+Порт в политике это порт **пода** (`8080`), а не Service (`80`): правило стоит у пода.
+'''
+hints = [
+  "Начните как с обычной политики: `endpointSelector` для кого, `ingress.fromEndpoints` от кого, `toPorts.ports` на какой порт.",
+  "Это порт Service или порт пода? Правило стоит у пода.",
+  "Рядом с `ports` может стоять `rules: {http: [{method: ..., path: ...}]}`.",
+]
+checks = [
+  ["Читатели могут читать", "Должно сойтись всё: метка, порт пода, метод и путь."],
+  ["На другую страницу ответ 403", "Отличить две страницы может только правило по содержанию."],
+  ["Чужие ответа не получают", "Кто не назван, тот не проходит."],
+]
+
+[translation.uk]
+title = "Читати можна, чіпати не можна"
+notes = [
+  "Хто, на який порт і про що там можна питати",
+]
+question = '''
+У цьому кластері за мережу відповідає Cilium. У просторі імен `{{ns}}` Service `catalogue` має дві сторінки: `/books` для читачів і `/admin`, де лежить зайве.
+
+NetworkPolicy з Kubernetes знає лише, хто прийшов і на який порт. Напишіть `CiliumNetworkPolicy`, яка дивиться глибше:
+
+1. Поди з міткою `role: reader` можуть надсилати `GET /books` подам `app: catalogue`. Програма слухає порт `8080`.
+2. В усьому іншому, і в `/admin` теж, їм відмовляють із кодом `403`.
+3. Решта, наприклад под `stranger`, не проходять зовсім.
+'''
+explanation = '''
+Звичайна NetworkPolicy це швейцар, який дивиться на перепустку й на двері: хто ви і на який порт? Що кажуть за дверима, він не чує. Для нього `/books` і `/admin` те саме.
+
+Cilium уміє слухати: з `rules.http` він читає сам запит, метод і шлях. Звідси **два різні «ні»**:
+
+- Читач доходить до проксі Cilium і там чує: `403`, не можна. Це відповідь, і приходить вона одразу.
+- Чужого відкидають нижче, на рівні мережі. Відповіді немає взагалі, лише тиша, поки не вийде час.
+
+Запам’ятайте різницю. Коли шукаєте поломку, `403` означає «правило за змістом», а тиша «правило за мережею».
+
+Порт у політиці це порт **пода** (`8080`), а не Service (`80`): правило стоїть біля пода.
+'''
+hints = [
+  "Почніть як зі звичайної політики: `endpointSelector` для кого, `ingress.fromEndpoints` від кого, `toPorts.ports` на який порт.",
+  "Це порт Service чи порт пода? Правило стоїть біля пода.",
+  "Поруч із `ports` може стояти `rules: {http: [{method: ..., path: ...}]}`.",
+]
+checks = [
+  ["Читачі можуть читати", "Має зійтися все: мітка, порт пода, метод і шлях."],
+  ["На іншу сторінку відповідь 403", "Розрізнити дві сторінки може лише правило за змістом."],
+  ["Чужі відповіді не отримують", "Хто не названий, той не проходить."],
+]

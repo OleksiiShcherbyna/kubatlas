@@ -76,6 +76,21 @@ pub enum Need {
     Docker,
     /// The Go toolchain.
     Go,
+    /// Istio, a service mesh.
+    Istio,
+    /// Kyverno, policies for what comes into the cluster.
+    Kyverno,
+    /// cert-manager, certificates that renew themselves.
+    #[serde(rename = "cert-manager")]
+    CertManager,
+    /// Falco, watches what programs do.
+    Falco,
+    /// Prometheus, collects measurements.
+    Prometheus,
+    /// Grafana, shows them.
+    Grafana,
+    /// Cilium, the network of the cluster.
+    Cilium,
 }
 
 /// How hard a task is.

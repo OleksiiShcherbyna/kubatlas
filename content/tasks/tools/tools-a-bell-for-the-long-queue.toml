@@ -1,0 +1,194 @@
+id = "tools-a-bell-for-the-long-queue"
+title = "A bell for the long queue"
+topics = [
+  "tools/measure/prometheus-alert",
+]
+level = "hard"
+minutes = 12
+needs = ["prometheus"]
+question = '''
+In the namespace `{{ns}}` the Deployment `kitchen` reports the number `orders_waiting`, and Prometheus collects it. Nobody looks at it all day, so a bell is to ring.
+
+1. Write an alerting rule `LongQueue`: more than `{{most}}` orders are waiting, for at least `20s`.
+2. It carries the label `severity: page`.
+3. Load it into Prometheus. There are too many orders now, so the alert must be `firing` after a short while.
+
+The settings of Prometheus are in the ConfigMap `prometheus-server` in the namespace `monitoring`, the alerting rules under the key `alerting_rules.yml`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  metrics: |
+    # HELP orders_waiting Orders that nobody has begun yet.
+    # TYPE orders_waiting gauge
+    orders_waiting 57
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kitchen}
+spec:
+  selector: {matchLabels: {app: kitchen}}
+  template:
+    metadata:
+      labels: {app: kitchen}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: kitchen
+        image: busybox:1.37
+        command: [httpd, -f, -p, "9102", -h, /www]
+        ports: [{containerPort: 9102}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{ns}} rollout status deployment kitchen --timeout=90s
+'''
+solution = '''
+# The rule: what must not be, for how long, and what is said then
+cat > /tmp/alerts.yaml <<'YAML'
+groups:
+- name: kitchen
+  rules:
+  - alert: LongQueue
+    expr: orders_waiting > {{most}}
+    for: 20s
+    labels: {severity: page}
+    annotations: {summary: "{{ $value }} orders are waiting in {{ $labels.namespace }}"}
+YAML
+
+# Prometheus reads it from its ConfigMap; the other files in there stay
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/alerts.yaml '.data["alerting_rules.yml"] = $rules' | kubectl replace -f -
+
+# The change would arrive by itself within a minute or two; a new pod reads it at once
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+'''
+explanation = '''
+A rule is a question that Prometheus asks itself again and again. As long as the answer is empty, all is well. If something comes back, the alert is `pending`, and when it stays so for the whole time of `for`, it becomes `firing`.
+
+**Why `for`?** A number may jump for a moment. Whoever is woken by every jump soon switches the bell off. A longer time means: something is really wrong.
+
+**What deserves a bell?** What people feel: orders that wait, pages that do not open. A busy processor alone wakes nobody up: perhaps it just works well.
+
+Here the bell only rings inside Prometheus. The one who sends mails and messages is another program, the **Alertmanager**: it gathers what belongs together, and keeps silent while something is known already. It is left out here to save memory.
+'''
+hints = [
+  "`kubectl -n monitoring get configmap prometheus-server -o yaml` shows all files. The rules go under `alerting_rules.yml`, beginning with `groups:`.",
+  "A rule has the fields `alert`, `expr`, `for`, `labels`. Test the expression first: `/api/v1/query?query=orders_waiting`.",
+  "Restart `prometheus-server` to load it at once. `/api/v1/rules` and `/api/v1/alerts` show what it knows.",
+]
+
+[params]
+ns = { choice = ["bakery", "butchery", "grocery"] }
+most = { choice = ["20", "30", "40"] }
+
+[[check]]
+name = "Prometheus knows the rule"
+points = 3
+why = "It stands in alerting_rules.yml, and Prometheus has read it."
+kind = "script"
+run = '''q() { curl -s -m 5 "http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')/api/v1/$1"; }; for i in $(seq 10); do q rules | jq -r '.data.groups[].rules[] | select(.name == "LongQueue") | .query' 2>/dev/null | grep . && exit; sleep 3; done; echo none  '''
+contains = ["orders_waiting", "{{most}}"]
+
+[[check]]
+name = "The bell rings"
+points = 4
+why = "The number is above the limit for longer than the time you set."
+kind = "script"
+run = '''q() { curl -s -m 5 "http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')/api/v1/$1"; }; for i in $(seq 25); do q alerts | jq -r '.data.alerts[] | select(.labels.alertname == "LongQueue") | .state' 2>/dev/null | grep -x firing && exit; sleep 3; done; echo silent  '''
+equals = "firing"
+
+[[check]]
+name = "It waits a little and is marked right"
+points = 2
+why = "The time keeps out short jumps, the label says who is woken."
+kind = "script"
+run = '''q() { curl -s -m 5 "http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')/api/v1/$1"; }; for i in $(seq 10); do q rules | jq -r '.data.groups[].rules[] | select(.name == "LongQueue") | "\(.duration) \(.labels.severity)"' 2>/dev/null | grep . && exit; sleep 3; done; echo none  '''
+equals = "20 page"
+
+[[doc]]
+label = "Alerting rules"
+url = "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/"
+
+[[doc]]
+label = "Alerting practices"
+url = "https://prometheus.io/docs/practices/alerting/"
+
+[translation.ru]
+title = "Звонок для длинной очереди"
+notes = [
+  "Правило: чего быть не должно, как долго и что тогда сказать",
+  "Prometheus читает его из своего ConfigMap; остальные файлы там остаются",
+  "Изменение дошло бы само за минуту или две; новый под читает его сразу",
+]
+question = '''
+В пространстве имён `{{ns}}` Deployment `kitchen` сообщает число `orders_waiting`, и Prometheus его собирает. Весь день на него никто не смотрит, поэтому нужен звонок.
+
+1. Напишите правило тревоги `LongQueue`: ждёт больше `{{most}}` заказов, не меньше `20s` подряд.
+2. На нём должна быть метка `severity: page`.
+3. Загрузите его в Prometheus. Заказов сейчас слишком много, поэтому скоро тревога должна стать `firing`.
+
+Настройки Prometheus лежат в ConfigMap `prometheus-server` в пространстве имён `monitoring`, правила тревог под ключом `alerting_rules.yml`.
+'''
+explanation = '''
+Правило это вопрос, который Prometheus снова и снова задаёт сам себе. Пока ответ пуст, всё хорошо. Если что-то вернулось, тревога `pending`, а когда так остаётся всё время из `for`, она становится `firing`.
+
+**Зачем `for`?** Число может подскочить на миг. Кого будит каждый скачок, тот скоро отключит звонок. Время подольше значит: что-то действительно не так.
+
+**Что достойно звонка?** То, что чувствуют люди: заказы, которые ждут, страницы, которые не открываются. Занятый процессор сам по себе никого не будит: возможно, он просто хорошо работает.
+
+Здесь звонок звучит только внутри Prometheus. Письма и сообщения рассылает другая программа, **Alertmanager**: она собирает вместе то, что связано, и молчит о том, что уже известно. Чтобы сберечь память, здесь её нет.
+'''
+hints = [
+  "Все файлы покажет `kubectl -n monitoring get configmap prometheus-server -o yaml`. Место правил под `alerting_rules.yml`, начинаются они с `groups:`.",
+  "У правила есть поля `alert`, `expr`, `for`, `labels`. Сначала проверьте выражение: `/api/v1/query?query=orders_waiting`.",
+  "Чтобы загрузить сразу, перезапустите `prometheus-server`. Что он знает, покажут `/api/v1/rules` и `/api/v1/alerts`.",
+]
+checks = [
+  ["Prometheus знает правило", "Оно лежит в alerting_rules.yml, и Prometheus его прочёл."],
+  ["Звонок звенит", "Число выше предела дольше, чем вы указали."],
+  ["Он немного ждёт и помечен верно", "Время отсеивает короткие скачки, метка говорит, кого будить."],
+]
+
+[translation.uk]
+title = "Дзвінок для довгої черги"
+notes = [
+  "Правило: чого не має бути, як довго і що тоді сказати",
+  "Prometheus читає його зі свого ConfigMap; інші файли там лишаються",
+  "Зміна дійшла б сама за хвилину чи дві; новий под читає її одразу",
+]
+question = '''
+У просторі імен `{{ns}}` Deployment `kitchen` повідомляє число `orders_waiting`, і Prometheus його збирає. Цілий день на нього ніхто не дивиться, тому потрібен дзвінок.
+
+1. Напишіть правило тривоги `LongQueue`: чекає більше ніж `{{most}}` замовлень, не менше `20s` поспіль.
+2. На ньому має бути мітка `severity: page`.
+3. Завантажте його в Prometheus. Замовлень зараз забагато, тому скоро тривога має стати `firing`.
+
+Налаштування Prometheus лежать у ConfigMap `prometheus-server` у просторі імен `monitoring`, правила тривог під ключем `alerting_rules.yml`.
+'''
+explanation = '''
+Правило це питання, яке Prometheus знову й знову ставить сам собі. Поки відповідь порожня, усе добре. Якщо щось повернулося, тривога `pending`, а коли так лишається весь час із `for`, вона стає `firing`.
+
+**Навіщо `for`?** Число може підскочити на мить. Кого будить кожен стрибок, той скоро вимкне дзвінок. Довший час означає: щось справді не так.
+
+**Що варте дзвінка?** Те, що відчувають люди: замовлення, які чекають, сторінки, які не відкриваються. Зайнятий процесор сам по собі нікого не будить: можливо, він просто добре працює.
+
+Тут дзвінок лунає лише всередині Prometheus. Листи й повідомлення розсилає інша програма, **Alertmanager**: вона збирає разом те, що пов’язане, і мовчить про те, що вже відомо. Щоб зберегти пам’ять, тут її немає.
+'''
+hints = [
+  "Усі файли покаже `kubectl -n monitoring get configmap prometheus-server -o yaml`. Місце правил під `alerting_rules.yml`, починаються вони з `groups:`.",
+  "Правило має поля `alert`, `expr`, `for`, `labels`. Спершу перевірте вираз: `/api/v1/query?query=orders_waiting`.",
+  "Щоб завантажити одразу, перезапустіть `prometheus-server`. Що він знає, покажуть `/api/v1/rules` і `/api/v1/alerts`.",
+]
+checks = [
+  ["Prometheus знає правило", "Воно лежить в alerting_rules.yml, і Prometheus його прочитав."],
+  ["Дзвінок лунає", "Число вище за межу довше, ніж ви вказали."],
+  ["Він трохи чекає й позначений правильно", "Час відсіює короткі стрибки, мітка каже, кого будити."],
+]

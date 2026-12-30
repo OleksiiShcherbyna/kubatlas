@@ -72,6 +72,8 @@ enum Kind {
     Burrow,
     /// Houses at night. Where all is well again there is light.
     Night,
+    /// Chests with drawers for tools.
+    Chests,
 }
 
 impl Kind {
@@ -85,6 +87,7 @@ impl Kind {
             "docker" => Self::Ship,
             "go" => Self::Burrow,
             "oncall" => Self::Night,
+            "tools" => Self::Chests,
             _ => Self::Comb,
         }
     }
@@ -411,6 +414,18 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(20.0, 34.0, below), &g)
         }
+        Kind::Chests => {
+            let g = Grid {
+                shape: [2.2, 3.6],
+                rows: 5,
+                tallest: 25.0,
+                rim: 9.0,
+                between: 26.0,
+                upward: true,
+                ..base
+            };
+            grid(counts, room(16.0, 26.0, below + 8.0), &g)
+        }
         Kind::Net => net(counts, size),
         Kind::Clouds => filled(kind, counts, room(8.0, 8.0, below)),
         Kind::Shields => filled(kind, counts, room(8.0, 6.0, 6.0)),
@@ -504,7 +519,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
         }
     };
     let outline = match kind {
-        Kind::Racks | Kind::Towers | Kind::Night => block(at, 2.0),
+        Kind::Racks | Kind::Towers | Kind::Night | Kind::Chests => block(at, 2.0),
         Kind::Ship => block(at, 1.5),
         Kind::Comb => {
             let r = w / 3.0_f32.sqrt();
@@ -569,6 +584,16 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             frame.stroke(&rod(top, top + Vector::new(0.0, h)), bar);
         }
         Kind::Net => frame.fill(&Path::circle(middle, w * 0.14), detail(0.8)),
+        Kind::Chests => {
+            // The handle of a drawer.
+            let half = (w * 0.13).clamp(3.0, 9.0);
+            let y = middle.y - h * 0.06;
+            let grip = rod(
+                Point::new(middle.x - half, y),
+                Point::new(middle.x + half, y),
+            );
+            frame.stroke(&grip, soft(detail(0.7), 2.4));
+        }
         _ => {}
     }
 }
@@ -747,6 +772,13 @@ impl<Message> Scene<Message> {
                     frame.fill(&Path::circle(star, 1.6), faint(0.3));
                 }
             }
+            Kind::Chests => {
+                // The bench they stand on.
+                let y = first.body.y + first.body.height + 6.0;
+                let (left, right) = (first.body.x - 30.0, last.body.x + last.body.width + 30.0);
+                let top = Path::line(Point::new(left, y), Point::new(right, y));
+                frame.stroke(&top, soft(faint(0.28), 4.0));
+            }
             _ => {}
         }
         for (i, zone) in zones.iter().enumerate() {
@@ -856,6 +888,26 @@ impl<Message> Scene<Message> {
                         edge.scale_alpha(if whole { 0.9 } else { 0.4 }),
                     );
                     frame.fill(&Path::rectangle(b.position(), b.size()), wash);
+                }
+                Kind::Chests => {
+                    // The lid with its handle; whoever has emptied the chest sees it shine.
+                    let half = (b.width * 0.16).clamp(10.0, 26.0);
+                    let (x, y) = (b.center_x(), b.y - 7.0);
+                    let handle = Path::new(|p| {
+                        p.move_to(Point::new(x - half, y));
+                        p.line_to(Point::new(x - half, y - 9.0));
+                        p.line_to(Point::new(x + half, y - 9.0));
+                        p.line_to(Point::new(x + half, y));
+                    });
+                    frame.stroke(&handle, soft(edge, 3.0));
+                    let lid =
+                        Path::rectangle(Point::new(b.x - 3.0, y), Size::new(b.width + 6.0, 7.0));
+                    frame.fill(&lid, edge.scale_alpha(if whole { 0.9 } else { 0.4 }));
+                    frame.fill(&Path::rectangle(b.position(), b.size()), wash);
+                    for foot in [b.x + 6.0, b.x + b.width - 12.0] {
+                        let at = Point::new(foot, b.y + b.height);
+                        frame.fill(&Path::rectangle(at, Size::new(6.0, 4.0)), edge);
+                    }
                 }
                 Kind::Comb | Kind::Ship => {}
             }
@@ -1153,8 +1205,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 14] = [
+        let courses: [(&str, &[usize]); 15] = [
             ("oncall", &[0, 0, 0]),
+            ("tools", &[6, 4, 4, 4, 6]),
             ("cka", &[0, 2]),
             ("oncall", &[3, 4, 3]),
             ("oncall", &[9, 12, 10]),

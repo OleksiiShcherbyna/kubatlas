@@ -222,11 +222,64 @@ static WATCH: Ladder = Ladder {
     ],
 };
 
+/// Those who know the tools beside Kubernetes.
+static SHOP: Ladder = Ladder {
+    steps: [0, 8, 18, 30, 45, 62, 80, 100],
+    square: 3.2,
+    rungs: [
+        // A hammer.
+        Rung(
+            ["Helper", "Помічник", "Помощник"],
+            "M 5 4 L 16 4 L 16 9 L 5 9 Z M 9 9 L 9 21 L 12.5 21 L 12.5 9 M 16 5 L 20 7.5 L 16 8.5",
+        ),
+        // A screwdriver.
+        Rung(
+            ["Apprentice", "Учень майстра", "Ученик мастера"],
+            "M 13.5 3.5 L 20.5 10.5 L 16.5 13 L 11 7.5 Z M 13 10 L 5 18 L 3.5 20.5 L 6 19 L 14 11",
+        ),
+        // A nut.
+        Rung(
+            ["Fitter", "Слюсар", "Слесарь"],
+            "M 12 2.5 L 20.2 7.2 L 20.2 16.8 L 12 21.5 L 3.8 16.8 L 3.8 7.2 Z O 12 12 4",
+        ),
+        // A ruler.
+        Rung(
+            ["Measurer", "Вимірювач", "Измеритель"],
+            "M 3 15.5 L 15.5 3 L 21 8.5 L 8.5 21 Z M 7 11.5 L 9 13.5 M 10 8.5 L 13 11.5 M 13 5.5 L 15 7.5",
+        ),
+        // A cogwheel.
+        Rung(
+            ["Mechanic", "Механік", "Механик"],
+            "O 12 12 6 O 12 12 2.2 M 12 2.5 L 12 6 M 12 18 L 12 21.5 M 2.5 12 L 6 12 M 18 12 L 21.5 12 M 5.3 5.3 L 7.8 7.8 M 16.2 16.2 L 18.7 18.7 M 5.3 18.7 L 7.8 16.2 M 16.2 7.8 L 18.7 5.3",
+        ),
+        // A pair of compasses.
+        Rung(
+            ["Designer", "Конструктор", "Конструктор"],
+            "O 12 5 2 M 11 6.8 L 5 21 M 13 6.8 L 19 21 M 7.5 15 Q 12 18 16.5 15",
+        ),
+        // A chest for tools.
+        Rung(
+            ["Toolmaker", "Інструментальник", "Инструментальщик"],
+            "M 3 9 L 21 9 L 21 20 L 3 20 Z M 8 9 L 8 5 L 16 5 L 16 9 M 3 14 L 10 14 M 14 14 L 21 14 M 10 12.5 L 14 12.5 L 14 16 L 10 16 Z",
+        ),
+        // An anvil.
+        Rung(
+            [
+                "Master of the workshop",
+                "Господар майстерні",
+                "Хозяин мастерской",
+            ],
+            "M 2.5 6 L 21.5 6 L 21.5 9 Q 15 10 14.5 14 L 17.5 18.5 L 6.5 18.5 L 9.5 14 Q 9 10.5 2.5 6 Z",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
         "docker" => &PORT,
         "oncall" => &WATCH,
+        "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
     }

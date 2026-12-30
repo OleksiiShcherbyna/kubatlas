@@ -1,0 +1,158 @@
+id = "tools-the-guard-who-only-writes"
+title = "The guard who only writes"
+topics = [
+  "tools/rules/kyverno-repair",
+]
+level = "medium"
+minutes = 8
+needs = ["kyverno"]
+question = '''
+In the namespace `{{ns}}` no container may run `privileged`: such a container can do on the node whatever it likes. The Kyverno policy `no-privileged` was to see to that. It exists, it reports no error, and yet everybody gets in.
+
+Repair the policy:
+
+1. A pod with `privileged: true` is refused in `{{ns}}`.
+2. A pod with `privileged: false` gets in.
+3. The label of the namespace is right. Leave it as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl label namespace {{ns}} zone=guarded
+kubectl apply -f - <<'YAML'
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: no-privileged}
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {zone: guard}}
+    resourceRules:
+    - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+  validations:
+  - expression: "object.spec.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == true)"
+    message: "Privileged containers are not allowed here"
+YAML
+kubectl wait validatingpolicy/no-privileged --for=jsonpath='{.status.conditionStatus.ready}'=true --timeout=60s
+'''
+solution = '''
+# The label is called guarded, a refusal is Deny, and privileged must be false
+kubectl patch validatingpolicy no-privileged --type=json -p '[
+  {"op": "replace", "path": "/spec/validationActions", "value": ["Deny"]},
+  {"op": "replace", "path": "/spec/matchConstraints/namespaceSelector/matchLabels/zone", "value": "guarded"},
+  {"op": "replace", "path": "/spec/validations/0/expression", "value": "object.spec.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == false)"}
+]'
+'''
+explanation = '''
+Three small mistakes, and each alone would have been enough:
+
+- The policy looked for namespaces with `zone: guard`, but the label is `zone: guarded`. So nobody ever came to its desk. A selector that finds nothing is **not an error** for Kubernetes.
+- `Audit` writes down and lets in. Only `Deny` refuses.
+- The question stood upside down: `privileged == true` asks for the very thing it was to forbid.
+
+**What follows from that:** a rule is finished when you have seen it refuse. Send it one thing that must not pass and one that must, both with `--dry-run=server`. That takes a minute, and nobody rests on a guard who is asleep.
+'''
+hints = [
+  "Look at the policy from top to bottom: `kubectl get validatingpolicy no-privileged -o yaml`. Whom does it look at?",
+  "`Audit` or `Deny`: which of them turns somebody away?",
+  "Read the expression aloud: for which pods is it true?",
+]
+
+[params]
+ns = { choice = ["museum", "gallery", "archive"] }
+
+[[check]]
+name = "A privileged pod is refused"
+points = 4
+why = "All three mistakes have to go: whom, what and with what result."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6 7 8; do kubectl -n {{ns}} run probe --image=busybox:1.37 --privileged --dry-run=server 2>&1 | grep -q denied && { echo denied; exit; }; sleep 2; done; echo "let in"  '''
+equals = "denied"
+
+[[check]]
+name = "An ordinary pod gets in"
+points = 3
+why = "The expression must be true for what is allowed."
+kind = "script"
+run = '''kubectl -n {{ns}} run probe --image=busybox:1.37 --dry-run=server --overrides='{"spec":{"containers":[{"name":"probe","image":"busybox:1.37","securityContext":{"privileged":false}}]}}' >/dev/null 2>&1 && kubectl get validatingpolicy no-privileged -o jsonpath='{.spec.validationActions[0]}' || echo refused  '''
+equals = "Deny"
+
+[[check]]
+name = "The label is as it was"
+points = 1
+why = "The mistake was in the policy, not in the namespace."
+kind = "script"
+run = '''kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.zone}'   '''
+equals = "guarded"
+
+[[doc]]
+label = "ValidatingPolicy"
+url = "https://kyverno.io/docs/policy-types/validating-policy/"
+
+[translation.ru]
+title = "Охранник, который только записывает"
+notes = [
+  "Метка называется guarded, отказывает Deny, а privileged должно быть false",
+]
+question = '''
+В пространстве имён `{{ns}}` ни один контейнер не должен работать с `privileged`: такой контейнер может делать на узле что угодно. Следить за этим должна была политика Kyverno `no-privileged`. Она есть, ошибок не показывает, и всё же пускает всех.
+
+Почините политику:
+
+1. Поду с `privileged: true` в `{{ns}}` отказано.
+2. Под с `privileged: false` проходит.
+3. Метка пространства имён правильная. Её не меняйте.
+'''
+explanation = '''
+Три маленькие ошибки, и хватило бы любой из них:
+
+- Политика искала пространства с меткой `zone: guard`, а метка называется `zone: guarded`. К стойке просто никто не подходил. Селектор, который ничего не нашёл, для Kubernetes **не ошибка**.
+- `Audit` записывает и пропускает. Отказывает только `Deny`.
+- Вопрос стоял вверх ногами: `privileged == true` требует именно того, что нужно запретить.
+
+**Что из этого следует:** правило готово, когда вы увидели, как оно отказало. Отправьте ему то, что пройти не должно, и то, что должно, оба раза с `--dry-run=server`. Это минута, зато никто не надеется на спящего охранника.
+'''
+hints = [
+  "Прочтите политику сверху вниз: `kubectl get validatingpolicy no-privileged -o yaml`. На кого она смотрит?",
+  "`Audit` или `Deny`: кто из них разворачивает на входе?",
+  "Прочтите выражение вслух: для каких подов оно истинно?",
+]
+checks = [
+  ["Привилегированному поду отказано", "Исправить нужно все три ошибки: на кого смотрим, что спрашиваем и что потом."],
+  ["Обычный под проходит", "Для разрешённого выражение должно быть истинным."],
+  ["Метка прежняя", "Ошибка была в политике, а не в пространстве имён."],
+]
+
+[translation.uk]
+title = "Охоронець, який лише записує"
+notes = [
+  "Мітка називається guarded, відмовляє Deny, а privileged має бути false",
+]
+question = '''
+У просторі імен `{{ns}}` жоден контейнер не має працювати з `privileged`: такий контейнер може робити на вузлі що завгодно. Стежити за цим мала політика Kyverno `no-privileged`. Вона є, помилок не показує, і все ж пускає всіх.
+
+Полагодьте політику:
+
+1. Поду з `privileged: true` у `{{ns}}` відмовлено.
+2. Под з `privileged: false` проходить.
+3. Мітка простору імен правильна. Її не змінюйте.
+'''
+explanation = '''
+Три маленькі помилки, і вистачило б будь-якої з них:
+
+- Політика шукала простори з міткою `zone: guard`, а мітка називається `zone: guarded`. До стійки просто ніхто не підходив. Селектор, який нічого не знайшов, для Kubernetes **не помилка**.
+- `Audit` записує і пропускає. Відмовляє лише `Deny`.
+- Питання стояло догори дриґом: `privileged == true` вимагає саме того, що треба заборонити.
+
+**Що з цього випливає:** правило готове, коли ви побачили, як воно відмовило. Надішліть йому те, що пройти не має, і те, що має, обидва рази з `--dry-run=server`. Це хвилина, зате ніхто не покладається на сонного охоронця.
+'''
+hints = [
+  "Прочитайте політику згори вниз: `kubectl get validatingpolicy no-privileged -o yaml`. На кого вона дивиться?",
+  "`Audit` чи `Deny`: хто з них розвертає на вході?",
+  "Прочитайте вираз уголос: для яких подів він істинний?",
+]
+checks = [
+  ["Привілейованому поду відмовлено", "Виправити треба всі три помилки: на кого дивимося, що питаємо і що потім."],
+  ["Звичайний под проходить", "Для дозволеного вираз має бути істинним."],
+  ["Мітка та сама", "Помилка була в політиці, а не в просторі імен."],
+]

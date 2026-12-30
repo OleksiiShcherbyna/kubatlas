@@ -1,0 +1,152 @@
+id = "tools-the-paper-that-never-comes"
+title = "The paper that never comes"
+topics = [
+  "tools/certificates/cert-manager-repair",
+]
+level = "medium"
+minutes = 8
+needs = ["cert-manager"]
+question = '''
+In the namespace `{{ns}}` the Certificate `visa` was ordered from cert-manager. It should lie in the Secret `visa-tls`, but the Secret does not come. cert-manager itself runs, and the ClusterIssuer `stamp-office` is in order.
+
+1. Find out what the order is waiting for.
+2. Repair it, so that `visa` becomes `Ready`.
+3. The issuer stays as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: stamp-office}
+spec: {selfSigned: {}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: visa, namespace: {{ns}}}
+spec:
+  secretName: visa-tls
+  dnsNames: [visa.{{ns}}.svc]
+  duration: 24h
+  renewBefore: 8h
+  issuerRef: {name: stamp-office}
+YAML
+'''
+solution = '''
+# Certificate, request, issuer: the last in the row says what is missing
+kubectl -n {{ns}} describe certificaterequest | tail -5
+
+# Without a kind an Issuer of this namespace is meant, but it is a ClusterIssuer
+kubectl -n {{ns}} patch certificate visa --type=merge -p '{"spec":{"issuerRef":{"kind":"ClusterIssuer"}}}'
+kubectl -n {{ns}} wait certificate/visa --for=condition=Ready --timeout=90s
+'''
+explanation = '''
+An order goes through several hands, and each leaves an object behind: `Certificate`, then `CertificateRequest`, then the issuer. (With Let's Encrypt there are `Order` and `Challenge` as well.) The `Certificate` says only "not ready yet". **The reason stands at the last object of the row.** So go along it with `kubectl describe`.
+
+Here it said that no Issuer `stamp-office` was found. There is one of that name, but it is a **ClusterIssuer**. If `kind` is missing in `issuerRef`, cert-manager looks for an `Issuer` in the namespace of the certificate.
+
+You will meet the same trap at RBAC: `Role` and `ClusterRole` are two kinds as well, and a reference to the wrong one leads nowhere, without an error when it is written.
+'''
+hints = [
+  "`kubectl -n {{ns}} get certificate,certificaterequest` shows how far the order has come.",
+  "`kubectl -n {{ns}} describe certificaterequest`: what do the last lines say?",
+  "Compare `issuerRef` of the certificate with `kubectl get issuer,clusterissuer -A`. The name is right. What is missing?",
+]
+
+[params]
+ns = { choice = ["embassy", "consulate", "ministry"] }
+
+[[check]]
+name = "The certificate is ready"
+points = 4
+why = "The issuer must be found: by name and by kind."
+kind = "script"
+run = '''kubectl -n {{ns}} wait certificate/visa --for=condition=Ready --timeout=20s >/dev/null 2>&1; kubectl -n {{ns}} get certificate visa -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'   '''
+equals = "True"
+
+[[check]]
+name = "The Secret holds the right certificate"
+points = 3
+why = "It must bear the name that was ordered."
+kind = "script"
+run = '''kubectl -n {{ns}} get secret visa-tls -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -o 'visa.{{ns}}.svc'   '''
+equals = "visa.{{ns}}.svc"
+
+[[check]]
+name = "The issuer is still there"
+points = 1
+why = "The mistake was in the order, not in the office."
+kind = "script"
+run = '''kubectl get clusterissuer stamp-office -o name  '''
+contains = ["stamp-office"]
+
+[[doc]]
+label = "Troubleshooting"
+url = "https://cert-manager.io/docs/troubleshooting/"
+
+[[doc]]
+label = "Issuer"
+url = "https://cert-manager.io/docs/concepts/issuer/"
+
+[translation.ru]
+title = "Бумага, которая не приходит"
+notes = [
+  "Сертификат, запрос, издатель: последний в цепочке скажет, чего не хватает",
+  "Без kind ищется Issuer этого же пространства имён, а у нас ClusterIssuer",
+]
+question = '''
+В пространстве имён `{{ns}}` у cert-manager заказан Certificate `visa`. Он должен лежать в Secret `visa-tls`, но Secret не появляется. Сам cert-manager работает, ClusterIssuer `stamp-office` в порядке.
+
+1. Узнайте, чего ждёт заказ.
+2. Почините его, чтобы `visa` стал `Ready`.
+3. Издателя не меняйте.
+'''
+explanation = '''
+Заказ проходит через несколько рук, и каждая оставляет объект: `Certificate`, затем `CertificateRequest`, затем издатель. (С Let's Encrypt добавятся `Order` и `Challenge`.) Сам `Certificate` скажет только «пока не готов». **Причина записана у последнего объекта в цепочке.** Поэтому идите по ней с `kubectl describe`.
+
+Здесь было сказано, что Issuer `stamp-office` не найден. Такое имя есть, но это **ClusterIssuer**. Если в `issuerRef` нет `kind`, cert-manager ищет `Issuer` в пространстве имён сертификата.
+
+Та же ловушка есть в RBAC: `Role` и `ClusterRole` тоже два разных вида, и ссылка не на тот никуда не ведёт, хотя при записи ошибки не будет.
+'''
+hints = [
+  "`kubectl -n {{ns}} get certificate,certificaterequest` покажет, докуда дошёл заказ.",
+  "`kubectl -n {{ns}} describe certificaterequest`: что говорят последние строки?",
+  "Сравните `issuerRef` сертификата с `kubectl get issuer,clusterissuer -A`. Имя верное. Чего не хватает?",
+]
+checks = [
+  ["Сертификат готов", "Издателя нужно найти: по имени и по виду."],
+  ["В Secret лежит нужный сертификат", "На нём должно быть имя, которое заказывали."],
+  ["Издатель на месте", "Ошибка была в заказе, а не в конторе."],
+]
+
+[translation.uk]
+title = "Папір, який не приходить"
+notes = [
+  "Сертифікат, запит, видавець: останній у ланцюжку скаже, чого бракує",
+  "Без kind шукається Issuer цього ж простору імен, а в нас ClusterIssuer",
+]
+question = '''
+У просторі імен `{{ns}}` у cert-manager замовлено Certificate `visa`. Він має лежати в Secret `visa-tls`, але Secret не з’являється. Сам cert-manager працює, ClusterIssuer `stamp-office` у порядку.
+
+1. Дізнайтеся, чого чекає замовлення.
+2. Полагодьте його, щоб `visa` став `Ready`.
+3. Видавця не змінюйте.
+'''
+explanation = '''
+Замовлення проходить через кілька рук, і кожна лишає об’єкт: `Certificate`, потім `CertificateRequest`, потім видавець. (З Let's Encrypt додадуться `Order` і `Challenge`.) Сам `Certificate` скаже лише «поки не готовий». **Причину записано в останнього об’єкта ланцюжка.** Тому йдіть ним із `kubectl describe`.
+
+Тут було сказано, що Issuer `stamp-office` не знайдено. Така назва є, але це **ClusterIssuer**. Якщо в `issuerRef` немає `kind`, cert-manager шукає `Issuer` у просторі імен сертифіката.
+
+Та сама пастка є в RBAC: `Role` і `ClusterRole` теж два різні види, і посилання не на той нікуди не веде, хоча під час запису помилки не буде.
+'''
+hints = [
+  "`kubectl -n {{ns}} get certificate,certificaterequest` покаже, докуди дійшло замовлення.",
+  "`kubectl -n {{ns}} describe certificaterequest`: що кажуть останні рядки?",
+  "Порівняйте `issuerRef` сертифіката з `kubectl get issuer,clusterissuer -A`. Назва правильна. Чого бракує?",
+]
+checks = [
+  ["Сертифікат готовий", "Видавця треба знайти: за назвою і за видом."],
+  ["У Secret лежить потрібний сертифікат", "На ньому має бути ім’я, яке замовляли."],
+  ["Видавець на місці", "Помилка була в замовленні, а не в конторі."],
+]

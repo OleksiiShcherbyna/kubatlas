@@ -1,0 +1,198 @@
+id = "tools-only-with-a-passport"
+title = "Only with a passport"
+topics = [
+  "tools/mesh/istio-security",
+]
+level = "medium"
+minutes = 10
+needs = ["istio"]
+question = '''
+Istio runs in the cluster, but the namespace `{{ns}}` does not belong to the mesh yet. Everybody can ask its Service `web`, even the pod `passer-by` from the namespace `street`.
+
+1. Take the namespace `{{ns}}` into the mesh. The pods of the Deployment `web` must get their proxy.
+2. See to it that all of `{{ns}}` accepts only mutual TLS.
+3. Make a pod `client` in `{{ns}}` from the image `busybox:1.37` that sleeps. It must get an answer from `http://web`, and `passer-by` must not.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl create namespace street
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  selector: {matchLabels: {app: web, version: v1}}
+  template:
+    metadata: {labels: {app: web, version: v1}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo "the safe is open" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+spec: {selector: {app: web}, ports: [{name: http, port: 80, targetPort: 8080}]}
+YAML
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: passer-by, namespace: street}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [sleep, infinity]}]}
+YAML
+kubectl -n {{ns}} rollout status deployment web --timeout=120s
+kubectl -n street wait pod/passer-by --for=condition=Ready --timeout=60s
+'''
+solution = '''
+# New pods in this namespace get a proxy beside the program
+kubectl label namespace {{ns}} istio-injection=enabled
+
+# The pods that are there already have none: they have to be made anew
+kubectl -n {{ns}} rollout restart deployment web
+kubectl -n {{ns}} rollout status deployment web
+
+# From now on only those who show a certificate are let in
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: default}
+spec: {mtls: {mode: STRICT}}
+YAML
+
+# A client with a proxy of its own gets in
+kubectl -n {{ns}} run client --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} wait pod/client --for=condition=Ready --timeout=90s
+'''
+explanation = '''
+Think of a house where everybody wears a pass. Istio puts a small program, the **proxy**, beside each program. All requests go through it. The proxies show one another their certificates and encrypt what they say. The programs themselves know nothing of that.
+
+- The label `istio-injection=enabled` says: new pods here get a proxy. It does not change pods that run already, so they have to be made anew.
+- Without further words the mesh is polite: it takes requests with a certificate **and** without one. That helps while moving in, but protects nobody.
+- `PeerAuthentication` with `STRICT` ends that. Whoever comes without a certificate gets no answer.
+
+`istioctl analyze -n {{ns}}` finds the usual mistakes, for instance pods without a proxy.
+'''
+hints = [
+  "A label on the namespace switches the proxies on. Which pods get them: old ones or new ones?",
+  "`kubectl -n {{ns}} rollout restart deployment web`, then look with `kubectl -n {{ns}} get pods`: `2/2` means that the proxy is there.",
+  "The resource is called `PeerAuthentication`, group `security.istio.io/v1`. With the name `default` and without a selector it is valid for the whole namespace.",
+]
+
+[params]
+ns = { choice = ["bank", "vault", "treasury"] }
+
+[[check]]
+name = "The pods of web have a proxy"
+points = 2
+why = "The label works only for new pods."
+kind = "script"
+run = '''kubectl -n {{ns}} get pods -l app=web -o json | grep -c '"name": "istio-proxy"' | awk '{print ($1 > 0) ? "yes" : "no"}'  '''
+equals = "yes"
+
+[[check]]
+name = "Only mutual TLS is accepted"
+points = 2
+why = "Without STRICT the mesh also takes requests without a certificate."
+kind = "script"
+run = '''kubectl -n {{ns}} get peerauthentication -o jsonpath='{.items[*].spec.mtls.mode}' '''
+equals = "STRICT"
+
+[[check]]
+name = "The passer-by is refused"
+points = 3
+why = "A pod outside the mesh has no certificate to show."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do timeout 5 kubectl -n street exec passer-by -- wget -qO- -T 3 http://web.{{ns}} >/dev/null 2>&1 || { echo refused; exit; }; sleep 2; done; echo "let in"'''
+equals = "refused"
+
+[[check]]
+name = "The client in the mesh gets an answer"
+points = 3
+why = "A lock that keeps everybody out is no use."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do timeout 5 kubectl -n {{ns}} exec client -c client -- wget -qO- -T 3 http://web 2>/dev/null && exit; sleep 2; done'''
+contains = ["the safe is open"]
+
+[[doc]]
+label = "Mutual TLS Migration"
+url = "https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/"
+
+[[doc]]
+label = "Sidecar injection"
+url = "https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/"
+
+[translation.ru]
+title = "Только по паспорту"
+notes = [
+  "Новые поды в этом пространстве имён получат прокси рядом с программой",
+  "У подов, которые уже есть, прокси нет: их нужно создать заново",
+  "Теперь пускают только тех, кто показал сертификат",
+  "Клиент со своим прокси проходит",
+]
+question = '''
+Istio в кластере уже работает, но пространство имён `{{ns}}` в сетку ещё не входит. Его Service `web` отвечает кому угодно, даже поду `passer-by` из пространства имён `street`.
+
+1. Введите `{{ns}}` в сетку. Поды Deployment `web` должны получить прокси.
+2. Сделайте так, чтобы всё пространство `{{ns}}` принимало только взаимный TLS.
+3. Создайте в `{{ns}}` под `client` из образа `busybox:1.37`, который просто спит. Он должен получать ответ от `http://web`, а `passer-by` не должен.
+'''
+explanation = '''
+Представьте здание, где у каждого есть пропуск. Рядом с каждой программой Istio ставит маленькую программу, **прокси**. Все запросы идут через неё. Прокси показывают друг другу сертификаты и шифруют разговор. Сами программы об этом не знают.
+
+- Метка `istio-injection=enabled` говорит: новые поды здесь получают прокси. Уже работающих подов она не касается, поэтому их создают заново.
+- Сначала сетка вежлива: принимает запросы и с сертификатом, **и** без него. На время переезда это удобно, но никого не защищает.
+- `PeerAuthentication` с режимом `STRICT` это прекращает. Кто пришёл без сертификата, ответа не получит.
+
+`istioctl analyze -n {{ns}}` находит обычные ошибки, например поды без прокси.
+'''
+hints = [
+  "Прокси включает метка на пространстве имён. Какие поды его получат: старые или новые?",
+  "`kubectl -n {{ns}} rollout restart deployment web`, затем посмотрите `kubectl -n {{ns}} get pods`: `2/2` значит, что прокси на месте.",
+  "Ресурс называется `PeerAuthentication`, группа `security.istio.io/v1`. С именем `default` и без селектора он действует на всё пространство имён.",
+]
+checks = [
+  ["У подов web есть прокси", "Метка действует только на новые поды."],
+  ["Принимается только взаимный TLS", "Без STRICT сетка пускает и тех, кто пришёл без сертификата."],
+  ["Прохожему отказано", "У пода вне сетки нет сертификата, который можно показать."],
+  ["Клиент из сетки получает ответ", "От замка, который не пускает никого, пользы нет."],
+]
+
+[translation.uk]
+title = "Лише з паспортом"
+notes = [
+  "Нові поди в цьому просторі імен отримають проксі поруч із програмою",
+  "Поди, які вже є, проксі не мають: їх треба створити заново",
+  "Відтепер пускають лише тих, хто показав сертифікат",
+  "Клієнт із власним проксі проходить",
+]
+question = '''
+Istio в кластері вже працює, але простір імен `{{ns}}` до сітки ще не входить. Його Service `web` відповідає будь-кому, навіть поду `passer-by` з простору імен `street`.
+
+1. Введіть `{{ns}}` до сітки. Поди Deployment `web` мають отримати проксі.
+2. Зробіть так, щоб увесь простір `{{ns}}` приймав лише взаємний TLS.
+3. Створіть у `{{ns}}` под `client` з образу `busybox:1.37`, який просто спить. Він має отримувати відповідь від `http://web`, а `passer-by` не має.
+'''
+explanation = '''
+Уявіть будівлю, де кожен має перепустку. Поруч із кожною програмою Istio ставить маленьку програму, **проксі**. Усі запити йдуть через неї. Проксі показують одне одному сертифікати й шифрують розмову. Самі програми про це не знають.
+
+- Мітка `istio-injection=enabled` каже: нові поди тут отримують проксі. Подів, які вже працюють, вона не стосується, тому їх створюють заново.
+- Спершу сітка ввічлива: приймає запити і з сертифікатом, **і** без нього. На час переїзду це зручно, але нікого не захищає.
+- `PeerAuthentication` з режимом `STRICT` це припиняє. Хто прийшов без сертифіката, відповіді не отримає.
+
+`istioctl analyze -n {{ns}}` знаходить звичайні помилки, наприклад поди без проксі.
+'''
+hints = [
+  "Проксі вмикає мітка на просторі імен. Які поди його отримають: старі чи нові?",
+  "`kubectl -n {{ns}} rollout restart deployment web`, потім подивіться `kubectl -n {{ns}} get pods`: `2/2` означає, що проксі на місці.",
+  "Ресурс називається `PeerAuthentication`, група `security.istio.io/v1`. З назвою `default` і без селектора він діє на весь простір імен.",
+]
+checks = [
+  ["Поди web мають проксі", "Мітка діє лише на нові поди."],
+  ["Приймається лише взаємний TLS", "Без STRICT сітка пускає й тих, хто прийшов без сертифіката."],
+  ["Перехожому відмовлено", "Под поза сіткою не має сертифіката, який можна показати."],
+  ["Клієнт із сітки отримує відповідь", "Від замка, який не пускає нікого, користі немає."],
+]

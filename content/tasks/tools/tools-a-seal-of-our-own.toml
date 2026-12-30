@@ -1,0 +1,186 @@
+id = "tools-a-seal-of-our-own"
+title = "A seal of our own"
+topics = [
+  "tools/certificates/cert-manager-issue",
+]
+level = "hard"
+minutes = 12
+needs = ["cert-manager"]
+question = '''
+Until now somebody made the certificates by hand and forgot to renew them. cert-manager is to do it. The ClusterIssuer `self-signed` is there already.
+
+Build in the namespace `{{ns}}`:
+
+1. A Certificate `house-ca` that is an authority (`isCA`), signed by `self-signed`, in the Secret `house-ca`.
+2. An Issuer `house` that signs with this Secret.
+3. A Certificate `site` for the name `{{host}}`, signed by `house`, in the Secret `site-tls`. It is valid for `48h` and is renewed `24h` before the end.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl apply -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: self-signed}
+spec: {selfSigned: {}}
+YAML
+'''
+solution = '''
+# The authority of the house: a certificate that may sign others
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: house-ca}
+spec:
+  isCA: true
+  commonName: House CA
+  secretName: house-ca
+  issuerRef: {name: self-signed, kind: ClusterIssuer}
+YAML
+kubectl -n {{ns}} wait certificate/house-ca --for=condition=Ready --timeout=60s
+
+# An issuer that signs with it, and the certificate for the site
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: house}
+spec: {ca: {secretName: house-ca}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: site}
+spec:
+  secretName: site-tls
+  dnsNames: [{{host}}]
+  duration: 48h
+  renewBefore: 24h
+  issuerRef: {name: house, kind: Issuer}
+YAML
+kubectl -n {{ns}} wait certificate/site --for=condition=Ready --timeout=60s
+'''
+explanation = '''
+Think of a seal. Whoever knows the seal of the house trusts every letter that bears it. So the browser has to know one thing only, the authority, and not every single certificate.
+
+- `self-signed` makes a certificate that vouches for itself. For the authority of the house that is right: somebody has to be the first.
+- `isCA: true` permits this certificate to **sign others**. Without it no program would believe its signature.
+- The Issuer `house` holds the seal. `site` is a letter that bears it.
+
+Then the real gain: cert-manager watches the time and renews by itself. `renewBefore` leaves room, so that there is a whole day left if something goes wrong at the first try.
+
+A **ClusterIssuer** works for all namespaces, an **Issuer** only for its own.
+'''
+hints = [
+  "Three objects, one after the other: Certificate, Issuer, Certificate. `kubectl explain certificate.spec` names the fields.",
+  "`issuerRef` needs `name` **and** `kind`: for the first one `ClusterIssuer`, for the second one `Issuer`.",
+  "`kubectl -n {{ns}} describe certificate site` says at the end what it is waiting for.",
+]
+
+[params]
+ns = { choice = ["notary", "registry", "chancery"] }
+host = { choice = ["shop.local", "till.local", "desk.local"] }
+
+[[check]]
+name = "The authority may sign others"
+points = 3
+why = "Without isCA its signature is worth nothing."
+kind = "script"
+run = '''kubectl -n {{ns}} get secret house-ca -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -ext basicConstraints 2>/dev/null | grep -o CA:TRUE  '''
+equals = "CA:TRUE"
+
+[[check]]
+name = "The certificate of the site is signed by the house"
+points = 4
+why = "It must bear the right name and the signature of house-ca."
+kind = "script"
+run = '''d=$(mktemp -d); for f in ca tls; do kubectl -n {{ns}} get secret site-tls -o jsonpath="{.data.$f\.crt}" 2>/dev/null | base64 -d > $d/$f; done; kubectl -n {{ns}} get secret house-ca -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d > $d/house; openssl verify -CAfile $d/house -verify_hostname {{host}} $d/tls 2>/dev/null | grep -o OK; rm -rf $d  '''
+equals = "OK"
+
+[[check]]
+name = "It is renewed in time"
+points = 2
+why = "A day in reserve is enough to repair what fails."
+kind = "script"
+run = '''kubectl -n {{ns}} get certificate site -o jsonpath='{.spec.duration}/{.spec.renewBefore}'   '''
+contains = ["48h", "24h"]
+
+[[doc]]
+label = "CA issuer"
+url = "https://cert-manager.io/docs/configuration/ca/"
+
+[[doc]]
+label = "Certificate resource"
+url = "https://cert-manager.io/docs/usage/certificate/"
+
+[translation.ru]
+title = "Своя печать"
+notes = [
+  "Центр доверия дома: сертификат, которому можно подписывать другие",
+  "Издатель, который подписывает им, и сертификат для сайта",
+]
+question = '''
+До сих пор сертификаты делали руками и забывали продлевать. Теперь этим займётся cert-manager. ClusterIssuer `self-signed` уже есть.
+
+Постройте в пространстве имён `{{ns}}`:
+
+1. Certificate `house-ca`: это центр сертификации (`isCA`), подписан `self-signed`, лежит в Secret `house-ca`.
+2. Issuer `house`, который подписывает с помощью этого Secret.
+3. Certificate `site` на имя `{{host}}`, подписан `house`, лежит в Secret `site-tls`. Действует `48h` и продлевается за `24h` до конца.
+'''
+explanation = '''
+Представьте печать. Кто знает печать дома, доверяет любому письму с ней. Поэтому браузеру достаточно знать одно, центр сертификации, а не каждый отдельный сертификат.
+
+- `self-signed` делает сертификат, который ручается сам за себя. Для своего центра это верно: кто-то должен быть первым.
+- `isCA: true` разрешает этому сертификату **подписывать другие**. Без этого его подписи никто не поверит.
+- Issuer `house` держит печать. `site` это письмо с её оттиском.
+
+И главная польза: cert-manager следит за сроком и продлевает сам. `renewBefore` оставляет запас: если с первого раза не получится, впереди ещё целые сутки.
+
+**ClusterIssuer** работает для всех пространств имён, **Issuer** только для своего.
+'''
+hints = [
+  "Три объекта по очереди: Certificate, Issuer, Certificate. Поля назовёт `kubectl explain certificate.spec`.",
+  "В `issuerRef` нужны `name` **и** `kind`: у первого `ClusterIssuer`, у второго `Issuer`.",
+  "`kubectl -n {{ns}} describe certificate site` в конце говорит, чего ждёт.",
+]
+checks = [
+  ["Центр может подписывать другие", "Без isCA его подпись ничего не стоит."],
+  ["Сертификат сайта подписан домом", "На нём должно быть верное имя и подпись house-ca."],
+  ["Он продлевается вовремя", "Суток в запасе хватит, чтобы починить неудачу."],
+]
+
+[translation.uk]
+title = "Власна печатка"
+notes = [
+  "Центр довіри дому: сертифікат, якому можна підписувати інші",
+  "Видавець, який підписує ним, і сертифікат для сайту",
+]
+question = '''
+Досі сертифікати робили руками й забували подовжувати. Тепер цим займеться cert-manager. ClusterIssuer `self-signed` уже є.
+
+Побудуйте в просторі імен `{{ns}}`:
+
+1. Certificate `house-ca`: це центр сертифікації (`isCA`), підписаний `self-signed`, лежить у Secret `house-ca`.
+2. Issuer `house`, який підписує за допомогою цього Secret.
+3. Certificate `site` на ім’я `{{host}}`, підписаний `house`, лежить у Secret `site-tls`. Діє `48h` і подовжується за `24h` до кінця.
+'''
+explanation = '''
+Уявіть печатку. Хто знає печатку дому, довіряє будь-якому листу з нею. Тому браузеру досить знати одне, центр сертифікації, а не кожен окремий сертифікат.
+
+- `self-signed` робить сертифікат, який ручається сам за себе. Для свого центру це правильно: хтось має бути першим.
+- `isCA: true` дозволяє цьому сертифікату **підписувати інші**. Без цього його підпису ніхто не повірить.
+- Issuer `house` тримає печатку. `site` це лист із її відбитком.
+
+І головна користь: cert-manager стежить за терміном і подовжує сам. `renewBefore` лишає запас: якщо з першого разу не вийде, попереду ще ціла доба.
+
+**ClusterIssuer** працює для всіх просторів імен, **Issuer** лише для свого.
+'''
+hints = [
+  "Три об’єкти по черзі: Certificate, Issuer, Certificate. Поля назве `kubectl explain certificate.spec`.",
+  "В `issuerRef` потрібні `name` **і** `kind`: у першого `ClusterIssuer`, у другого `Issuer`.",
+  "`kubectl -n {{ns}} describe certificate site` наприкінці каже, чого чекає.",
+]
+checks = [
+  ["Центр може підписувати інші", "Без isCA його підпис нічого не вартий."],
+  ["Сертифікат сайту підписаний домом", "На ньому має бути правильне ім’я й підпис house-ca."],
+  ["Він подовжується вчасно", "Доби в запасі вистачить, щоб полагодити невдачу."],
+]

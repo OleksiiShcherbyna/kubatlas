@@ -14,6 +14,7 @@ mod multipass;
 mod run;
 mod sight;
 mod supply;
+mod tools;
 
 use std::time::Duration;
 
@@ -42,15 +43,47 @@ pub enum Extra {
     Docker,
     /// The Go toolchain.
     Go,
+    /// A service mesh.
+    Istio,
+    /// Policies for what comes into the cluster.
+    Kyverno,
+    /// Certificates that renew themselves.
+    CertManager,
+    /// Watches what programs do.
+    Falco,
+    /// Collects measurements.
+    Prometheus,
+    /// Shows them.
+    Grafana,
+    /// The network of the cluster, instead of the usual one.
+    Cilium,
 }
 
 impl Extra {
+    /// Those that run in the cluster itself.
+    pub const TOOLS: [Self; 7] = [
+        Self::Istio,
+        Self::Kyverno,
+        Self::CertManager,
+        Self::Falco,
+        Self::Prometheus,
+        Self::Grafana,
+        Self::Cilium,
+    ];
+
     /// Its own name, the same in every language.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Docker => "Docker",
             Self::Go => "Go",
+            Self::Istio => "Istio",
+            Self::Kyverno => "Kyverno",
+            Self::CertManager => "cert-manager",
+            Self::Falco => "Falco",
+            Self::Prometheus => "Prometheus",
+            Self::Grafana => "Grafana",
+            Self::Cilium => "Cilium",
         }
     }
 }
@@ -304,6 +337,8 @@ impl<H: Host> Lab<H> {
             let (ready, gone) = match extra {
                 Extra::Docker => ([docker::GET, docker::READY].concat(), docker::GONE),
                 Extra::Go => (go::READY.to_owned(), ""),
+                Extra::Cilium => (tools::ready(*extra).unwrap_or_default(), tools::CILIUM_GONE),
+                tool => (tools::ready(*tool).unwrap_or_default(), ""),
             };
             if !gone.is_empty() {
                 self.remember(gone)?;
@@ -323,6 +358,8 @@ impl<H: Host> Lab<H> {
             let script = match extra {
                 Extra::Docker => [docker::GET, docker::REST].concat(),
                 Extra::Go => go::READY.to_owned(),
+                // These live in the cluster, which is made clean for every task.
+                _ => continue,
             };
             self.get(*extra, &script)?;
         }

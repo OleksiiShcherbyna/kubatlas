@@ -468,6 +468,13 @@ pub fn extra(need: &Need) -> Extra {
     match need {
         Need::Docker => Extra::Docker,
         Need::Go => Extra::Go,
+        Need::Istio => Extra::Istio,
+        Need::Kyverno => Extra::Kyverno,
+        Need::CertManager => Extra::CertManager,
+        Need::Falco => Extra::Falco,
+        Need::Prometheus => Extra::Prometheus,
+        Need::Grafana => Extra::Grafana,
+        Need::Cilium => Extra::Cilium,
     }
 }
 

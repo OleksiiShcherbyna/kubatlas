@@ -1,0 +1,153 @@
+id = "tools-a-window-onto-the-numbers"
+title = "A window onto the numbers"
+topics = [
+  "tools/measure/grafana",
+]
+level = "medium"
+minutes = 10
+needs = ["prometheus", "grafana"]
+question = '''
+In the namespace `monitoring` run Prometheus and Grafana, but they do not know one another yet. The user of Grafana is called `admin`, the password lies in the Secret `grafana` under `admin-password`.
+
+1. Add Prometheus to Grafana as a data source with the name `{{name}}`. It answers inside the cluster at the Service `prometheus-server`, port `80`.
+2. The data source must work: Grafana has to reach it.
+3. Make a dashboard with a panel that shows `node_memory_MemAvailable_bytes`.
+
+You can do this with `curl` and the API, or in the browser. For the browser start `kubectl -n monitoring port-forward --address 0.0.0.0 service/grafana 3000:80` and open port `3000` at the address of the machine, which `hostname -I` names first.
+'''
+setup = '''
+set -e
+kubectl -n monitoring get service grafana prometheus-server >/dev/null
+'''
+solution = '''
+# The login lies in a Secret
+password=$(kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d)
+grafana=http://$(kubectl -n monitoring get service grafana -o jsonpath='{.spec.clusterIP}')
+
+# Where the numbers come from: Grafana asks from inside the cluster, so the name of the Service is enough
+curl -s -u "admin:$password" -H 'Content-Type: application/json' "$grafana/api/datasources" -d '{
+  "name": "{{name}}", "uid": "numbers", "type": "prometheus", "access": "proxy", "isDefault": true,
+  "url": "http://prometheus-server.monitoring.svc"}'
+
+# A dashboard with one picture
+curl -s -u "admin:$password" -H 'Content-Type: application/json' "$grafana/api/dashboards/db" -d '{
+  "dashboard": {"title": "{{name}} overview", "panels": [{
+    "type": "timeseries", "title": "Free memory", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 9},
+    "datasource": {"type": "prometheus", "uid": "numbers"},
+    "targets": [{"refId": "A", "expr": "node_memory_MemAvailable_bytes"}]}]}}'
+'''
+explanation = '''
+The two share the work. **Prometheus collects and keeps** numbers, but draws only simply. **Grafana draws** beautifully, but keeps nothing: for every picture it asks Prometheus anew.
+
+The usual mistake is the address. `localhost` would be the pod of Grafana itself. Grafana asks **from inside the cluster**, so the name of the Service is right: `http://prometheus-server.monitoring.svc`. `"access": "proxy"` says just that: the server asks, not your browser.
+
+What is clicked together by hand is gone when the pod is made anew, for this Grafana has no volume. For lasting use one puts data sources and dashboards into the values of the Helm chart (`datasources`, `dashboards`). Then they lie in Git and come back by themselves.
+'''
+hints = [
+  "The password: `kubectl -n monitoring get secret grafana -o jsonpath=\"{.data.admin-password}\" | base64 -d`.",
+  "Which address does Grafana need? It asks from inside its own pod, so `localhost` leads nowhere.",
+  "With the API: `POST /api/datasources`, then `POST /api/dashboards/db` with `{\"dashboard\": {\"title\": ..., \"panels\": [...]}}`.",
+]
+
+[params]
+name = { choice = ["Lighthouse", "Harbour", "Lookout"] }
+
+[[check]]
+name = "The data source is there"
+points = 3
+why = "Without it Grafana has nothing to draw."
+kind = "script"
+run = '''g() { curl -s -m 6 -u admin:lighthouse "http://$(kubectl -n monitoring get service grafana -o jsonpath='{.spec.clusterIP}')$1"; }; g /api/datasources | jq -r '.[] | select(.type == "prometheus") | .name' | head -1  '''
+equals = "{{name}}"
+
+[[check]]
+name = "Grafana reaches Prometheus"
+points = 4
+why = "The address must be right as seen from the pod of Grafana."
+kind = "script"
+run = '''g() { curl -s -m 6 -u admin:lighthouse "http://$(kubectl -n monitoring get service grafana -o jsonpath='{.spec.clusterIP}')$1"; }; uid=$(g /api/datasources | jq -r '.[] | select(.type == "prometheus") | .uid' | head -1); g "/api/datasources/uid/$uid/health" | jq -r .status  '''
+equals = "OK"
+
+[[check]]
+name = "A panel shows the free memory"
+points = 3
+why = "The question to Prometheus stands in the panel under expr."
+kind = "script"
+run = '''g() { curl -s -m 6 -u admin:lighthouse "http://$(kubectl -n monitoring get service grafana -o jsonpath='{.spec.clusterIP}')$1"; }; for u in $(g '/api/search?type=dash-db' | jq -r '.[].uid'); do g "/api/dashboards/uid/$u" | jq -r '.dashboard.panels[]?.targets[]?.expr'; done | grep -o node_memory_MemAvailable_bytes | head -1  '''
+equals = "node_memory_MemAvailable_bytes"
+
+[[doc]]
+label = "Prometheus data source"
+url = "https://grafana.com/docs/grafana/latest/datasources/prometheus/"
+
+[[doc]]
+label = "Data source HTTP API"
+url = "https://grafana.com/docs/grafana/latest/developers/http_api/data_source/"
+
+[translation.ru]
+title = "Окно к числам"
+notes = [
+  "Пароль лежит в Secret",
+  "Откуда берутся числа: Grafana спрашивает изнутри кластера, поэтому хватает имени Service",
+  "Панель с одним графиком",
+]
+question = '''
+В пространстве имён `monitoring` работают Prometheus и Grafana, но друг о друге они ещё не знают. Пользователя Grafana зовут `admin`, пароль лежит в Secret `grafana` под ключом `admin-password`.
+
+1. Добавьте в Grafana источник данных Prometheus с именем `{{name}}`. Внутри кластера он отвечает через Service `prometheus-server`, порт `80`.
+2. Источник должен работать: Grafana до него достучалась.
+3. Создайте дашборд с панелью, которая показывает `node_memory_MemAvailable_bytes`.
+
+Это можно сделать через `curl` и API или в браузере. Для браузера запустите `kubectl -n monitoring port-forward --address 0.0.0.0 service/grafana 3000:80` и откройте порт `3000` по адресу машины, который первым назовёт `hostname -I`.
+'''
+explanation = '''
+Они делят работу. **Prometheus собирает и хранит** числа, но рисует скромно. **Grafana рисует** красиво, но ничего не хранит: для каждой картинки заново спрашивает Prometheus.
+
+Обычная ошибка в адресе. `localhost` это был бы под самой Grafana. Она спрашивает **изнутри кластера**, поэтому верно имя Service: `http://prometheus-server.monitoring.svc`. Именно это говорит `"access": "proxy"`: спрашивает сервер, а не ваш браузер.
+
+Собранное руками пропадёт, когда под создадут заново: у этой Grafana нет тома. Для постоянной работы источники и дашборды пишут в значения Helm (`datasources`, `dashboards`). Тогда они лежат в Git и возвращаются сами.
+'''
+hints = [
+  "Пароль: `kubectl -n monitoring get secret grafana -o jsonpath=\"{.data.admin-password}\" | base64 -d`.",
+  "Какой адрес нужен Grafana? Она спрашивает из своего пода, поэтому `localhost` никуда не ведёт.",
+  "Через API: `POST /api/datasources`, затем `POST /api/dashboards/db` с телом `{\"dashboard\": {\"title\": ..., \"panels\": [...]}}`.",
+]
+checks = [
+  ["Источник данных есть", "Без него Grafana нечего рисовать."],
+  ["Grafana достучалась до Prometheus", "Адрес должен быть верным, если смотреть из пода Grafana."],
+  ["Панель показывает свободную память", "Вопрос к Prometheus стоит в панели, в поле expr."],
+]
+
+[translation.uk]
+title = "Вікно до чисел"
+notes = [
+  "Пароль лежить у Secret",
+  "Звідки беруться числа: Grafana питає зсередини кластера, тому вистачає назви Service",
+  "Дашборд з одним графіком",
+]
+question = '''
+У просторі імен `monitoring` працюють Prometheus і Grafana, але одне про одного вони ще не знають. Користувача Grafana звуть `admin`, пароль лежить у Secret `grafana` під ключем `admin-password`.
+
+1. Додайте в Grafana джерело даних Prometheus з назвою `{{name}}`. Усередині кластера воно відповідає через Service `prometheus-server`, порт `80`.
+2. Джерело має працювати: Grafana до нього достукалася.
+3. Створіть дашборд із панеллю, яка показує `node_memory_MemAvailable_bytes`.
+
+Це можна зробити через `curl` і API або в браузері. Для браузера запустіть `kubectl -n monitoring port-forward --address 0.0.0.0 service/grafana 3000:80` і відкрийте порт `3000` за адресою машини, яку першою назве `hostname -I`.
+'''
+explanation = '''
+Вони ділять роботу. **Prometheus збирає і зберігає** числа, але малює скромно. **Grafana малює** гарно, але нічого не зберігає: для кожної картинки наново питає Prometheus.
+
+Звичайна помилка в адресі. `localhost` це був би под самої Grafana. Вона питає **зсередини кластера**, тому правильною є назва Service: `http://prometheus-server.monitoring.svc`. Саме це каже `"access": "proxy"`: питає сервер, а не ваш браузер.
+
+Зібране руками зникне, коли под створять заново: ця Grafana не має тому. Для постійної роботи джерела й дашборди пишуть у значення Helm (`datasources`, `dashboards`). Тоді вони лежать у Git і повертаються самі.
+'''
+hints = [
+  "Пароль: `kubectl -n monitoring get secret grafana -o jsonpath=\"{.data.admin-password}\" | base64 -d`.",
+  "Яка адреса потрібна Grafana? Вона питає зі свого пода, тому `localhost` нікуди не веде.",
+  "Через API: `POST /api/datasources`, потім `POST /api/dashboards/db` з тілом `{\"dashboard\": {\"title\": ..., \"panels\": [...]}}`.",
+]
+checks = [
+  ["Джерело даних є", "Без нього Grafana нема чого малювати."],
+  ["Grafana достукалася до Prometheus", "Адреса має бути правильною, якщо дивитися з пода Grafana."],
+  ["Панель показує вільну пам’ять", "Питання до Prometheus стоїть у панелі, у полі expr."],
+]

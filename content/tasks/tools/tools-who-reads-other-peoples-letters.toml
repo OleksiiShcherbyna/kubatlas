@@ -1,0 +1,154 @@
+id = "tools-who-reads-other-peoples-letters"
+title = "Who reads other people's letters"
+topics = [
+  "tools/watch/falco-find",
+]
+level = "medium"
+minutes = 8
+needs = ["falco"]
+question = '''
+Falco runs in the cluster and watches which files programs open. In the namespace `{{ns}}` work three Deployments: `sorter`, `stamper` and `weigher`. One of them reads `/etc/shadow`, the file with the passwords, again and again.
+
+1. Find out with the help of Falco which one it is, and write the name of its Deployment into the file `/opt/course/reader`.
+2. Scale this Deployment to `0`. Do not delete it: somebody wants to look into it later.
+3. The other two go on working.
+
+Falco runs in the namespace `falco` as a DaemonSet.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+for app in sorter stamper weigher; do
+  loop='while true; do cat /etc/hostname >/dev/null; sleep 4; done'
+  if [ $app = {{bad}} ]; then loop='while true; do cat /etc/shadow >/dev/null; sleep 4; done'; fi
+  kubectl -n {{ns}} create deployment $app --image=busybox:1.37 -- sh -c "$loop"
+done
+for app in sorter stamper weigher; do kubectl -n {{ns}} rollout status deployment $app --timeout=90s; done
+mkdir -p /opt/course && chmod 777 /opt/course
+'''
+solution = '''
+# Falco writes down whoever opens a file with secrets, with pod and namespace
+kubectl -n falco logs daemonset/falco -c falco --tail=300 | grep /etc/shadow | tail -3
+
+# The name of the pod leads to its Deployment
+echo {{bad}} > /opt/course/reader
+
+# Stop it, but keep it, so that it can be looked into
+kubectl -n {{ns}} scale deployment {{bad}} --replicas=0
+'''
+explanation = '''
+From the outside all three look alike: green, no restarts, no errors. `kubectl logs` of the program shows nothing either, for a thief does not write a diary. Falco sits elsewhere: **at the kernel**. No program can open a file without asking the kernel, so none can hide it from Falco.
+
+A line of Falco always has the same parts: the time, how serious it is, what happened, and then who it was: `proc`, `container`, `k8s_pod_name`, `k8s_ns_name`.
+
+Why scale to `0` and not delete? The attack ends at once, but the settings, the image and the traces remain. Whoever deletes first can only guess afterwards. If you want to look into the running container, cut it off with a NetworkPolicy instead.
+'''
+hints = [
+  "`kubectl -n falco logs daemonset/falco -c falco` shows what Falco has noticed.",
+  "Look for the lines with `/etc/shadow`. The name of the pod stands in `k8s_pod_name`.",
+  "The name of a pod begins with the name of its Deployment. Then: `kubectl scale deployment ... --replicas=0`.",
+]
+
+[params]
+ns = { choice = ["post-office", "dispatch", "courier"] }
+bad = { choice = ["sorter", "stamper", "weigher"] }
+
+[[check]]
+name = "The right one is named"
+points = 4
+why = "Falco writes the name of the pod into every line."
+kind = "script"
+run = '''xargs < /opt/course/reader  '''
+equals = "{{bad}}"
+
+[[check]]
+name = "It is stopped"
+points = 3
+why = "Its Deployment must have no pods any more."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment {{bad}} -o jsonpath='{.spec.replicas}'   '''
+equals = "0"
+
+[[check]]
+name = "The other two go on working"
+points = 2
+why = "Whoever stops everything has ended the attack, and the work as well."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployments -o jsonpath='{.items[*].spec.replicas}' | tr ' ' '\n' | sort | xargs; [ "$(kubectl -n {{ns}} get deployment {{bad}} -o jsonpath='{.spec.replicas}')" = 0 ] || echo "the reader still runs"  '''
+equals = "0 1 1"
+
+[[doc]]
+label = "Default rules"
+url = "https://falco.org/docs/reference/rules/default-rules/"
+
+[[doc]]
+label = "Falco output fields"
+url = "https://falco.org/docs/reference/rules/supported-fields/"
+
+[translation.ru]
+title = "Кто читает чужие письма"
+notes = [
+  "Falco записывает каждого, кто открыл файл с секретами, вместе с подом и пространством имён",
+  "Имя пода ведёт к его Deployment",
+  "Остановите, но сохраните, чтобы можно было разобраться",
+]
+question = '''
+В кластере работает Falco и следит, какие файлы открывают программы. В пространстве имён `{{ns}}` три Deployment: `sorter`, `stamper` и `weigher`. Один из них снова и снова читает `/etc/shadow`, файл с паролями.
+
+1. Узнайте с помощью Falco, кто это, и запишите имя его Deployment в файл `/opt/course/reader`.
+2. Уменьшите этот Deployment до `0`. Не удаляйте: его ещё будут изучать.
+3. Два других продолжают работать.
+
+Falco работает в пространстве имён `falco` как DaemonSet.
+'''
+explanation = '''
+Снаружи все трое одинаковы: зелёные, без перезапусков и ошибок. `kubectl logs` программы тоже молчит: вор не ведёт дневник. Falco сидит в другом месте: **у ядра**. Ни одна программа не откроет файл, не попросив ядро, и спрятаться от Falco не может.
+
+В строке Falco всегда одни и те же части: время, насколько это серьёзно, что случилось и кто это был: `proc`, `container`, `k8s_pod_name`, `k8s_ns_name`.
+
+Почему `0`, а не удаление? Атака прекращается сразу, а настройки, образ и следы остаются. Кто сначала удалил, потом может только гадать. Если нужно заглянуть в работающий контейнер, отрежьте его через NetworkPolicy.
+'''
+hints = [
+  "Что заметил Falco, покажет `kubectl -n falco logs daemonset/falco -c falco`.",
+  "Ищите строки с `/etc/shadow`. Имя пода стоит в `k8s_pod_name`.",
+  "Имя пода начинается с имени его Deployment. Затем: `kubectl scale deployment ... --replicas=0`.",
+]
+checks = [
+  ["Назван тот, кто нужно", "Имя пода Falco пишет в каждой строке."],
+  ["Он остановлен", "У его Deployment больше не должно быть подов."],
+  ["Два других работают", "Кто остановил всё, прекратил атаку, а заодно и работу."],
+]
+
+[translation.uk]
+title = "Хто читає чужі листи"
+notes = [
+  "Falco записує кожного, хто відкрив файл із секретами, разом із подом і простором імен",
+  "Ім’я пода веде до його Deployment",
+  "Зупиніть, але збережіть, щоб можна було розібратися",
+]
+question = '''
+У кластері працює Falco і стежить, які файли відкривають програми. У просторі імен `{{ns}}` три Deployment: `sorter`, `stamper` і `weigher`. Один із них знову й знову читає `/etc/shadow`, файл із паролями.
+
+1. Дізнайтеся за допомогою Falco, хто це, і запишіть назву його Deployment у файл `/opt/course/reader`.
+2. Зменште цей Deployment до `0`. Не видаляйте: його ще вивчатимуть.
+3. Два інші працюють далі.
+
+Falco працює в просторі імен `falco` як DaemonSet.
+'''
+explanation = '''
+Ззовні всі троє однакові: зелені, без перезапусків і помилок. `kubectl logs` програми теж мовчить: злодій не веде щоденника. Falco сидить в іншому місці: **біля ядра**. Жодна програма не відкриє файл, не попросивши ядро, і сховатися від Falco не може.
+
+У рядку Falco завжди ті самі частини: час, наскільки це серйозно, що сталося і хто це був: `proc`, `container`, `k8s_pod_name`, `k8s_ns_name`.
+
+Чому `0`, а не видалення? Атака припиняється одразу, а налаштування, образ і сліди лишаються. Хто спершу видалив, потім може лише гадати. Якщо треба зазирнути в запущений контейнер, відріжте його через NetworkPolicy.
+'''
+hints = [
+  "Що помітив Falco, покаже `kubectl -n falco logs daemonset/falco -c falco`.",
+  "Шукайте рядки з `/etc/shadow`. Ім’я пода стоїть у `k8s_pod_name`.",
+  "Ім’я пода починається з назви його Deployment. Потім: `kubectl scale deployment ... --replicas=0`.",
+]
+checks = [
+  ["Названо того, кого треба", "Ім’я пода Falco пише в кожному рядку."],
+  ["Його зупинено", "Його Deployment більше не має мати подів."],
+  ["Два інші працюють", "Хто зупинив усе, припинив атаку, а заразом і роботу."],
+]

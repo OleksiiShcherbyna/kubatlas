@@ -1,0 +1,177 @@
+id = "tools-no-luggage-without-a-label"
+title = "No luggage without a label"
+topics = [
+  "tools/rules/kyverno-validate",
+]
+level = "medium"
+minutes = 10
+needs = ["kyverno"]
+question = '''
+Kyverno runs in the cluster. In the namespace `{{ns}}` nobody knows any more whose pods are whose. Write a `ValidatingPolicy` that turns pods away at the entrance, only in the namespace `{{ns}}`:
+
+1. A pod without the label `{{label}}` is refused.
+2. A pod whose image has the tag `latest`, or none at all, is refused.
+3. Everything else gets in as before, and other namespaces notice nothing.
+
+Try it without making a pod: `kubectl -n {{ns}} run t --image=busybox --dry-run=server`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment lounge --image=busybox:1.37 -- sleep infinity
+kubectl create namespace elsewhere
+'''
+solution = '''
+# The expression must be true, or the pod is turned away
+kubectl apply -f - <<'YAML'
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: luggage}
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}}}
+    resourceRules:
+    - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+  validations:
+  - expression: "has(object.metadata.labels) && '{{label}}' in object.metadata.labels"
+    message: "Every pod needs the label {{label}}"
+  - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+    message: "Name a version, not latest"
+YAML
+kubectl wait validatingpolicy/luggage --for=jsonpath='{.status.conditionStatus.ready}'=true --timeout=60s
+'''
+explanation = '''
+Kyverno stands at the entrance of the API like the desk at an airport. Before an object is stored, the API server asks: may this one in?
+
+- `matchConstraints` says **who comes to the desk**: which kind of object, in which namespaces.
+- `validations` says **what must be true**. Each line is a question in CEL, the same small language that Kubernetes itself uses. If the answer is `false`, the pod is refused with your `message`.
+- `validationActions` says what follows: `Deny` refuses, `Audit` only notes it down.
+
+An image without a tag means `latest` too. That is why the second question first looks for a colon.
+
+**In real life** one begins with `Audit`, reads for a week what would have been refused, and only then switches to `Deny`. The pods that are there already are not touched: the desk checks only those who come in.
+'''
+hints = [
+  "The kind is `ValidatingPolicy`, the group `policies.kyverno.io/v1`. `kubectl explain validatingpolicy.spec` shows the fields.",
+  "Every namespace carries the label `kubernetes.io/metadata.name` with its own name. `namespaceSelector` can ask for it.",
+  "Two expressions: `\"{{label}}\" in object.metadata.labels` and `object.spec.containers.all(c, ...)` with `c.image.endsWith(\":latest\")`.",
+]
+
+[params]
+ns = { choice = ["airport", "harbour", "station"] }
+label = { choice = ["team", "owner", "unit"] }
+
+[[check]]
+name = "A pod without the label is refused"
+points = 3
+why = "The policy must deny, not only note it down."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do kubectl -n {{ns}} run probe --image=busybox:1.37 --dry-run=server 2>&1 | grep -q denied && { echo denied; exit; }; sleep 2; done; echo "let in"  '''
+equals = "denied"
+
+[[check]]
+name = "The tag latest is refused"
+points = 3
+why = "Behind latest there is another program every week."
+kind = "script"
+run = '''for i in 1 2 3; do kubectl -n {{ns}} run probe --image=busybox:latest --labels={{label}}=a --dry-run=server 2>&1 | grep -q denied && { echo denied; exit; }; sleep 2; done; echo "let in"  '''
+equals = "denied"
+
+[[check]]
+name = "A pod in order gets in"
+points = 2
+why = "A rule that refuses everything stops the work."
+kind = "script"
+run = '''kubectl -n {{ns}} run probe --image=busybox:1.37 --labels={{label}}=a --dry-run=server >/dev/null 2>&1 && kubectl get validatingpolicy -o name | grep -q . && echo "let in" || echo no  '''
+equals = "let in"
+
+[[check]]
+name = "Other namespaces notice nothing"
+points = 1
+why = "A rule should be valid only where it was agreed on."
+kind = "script"
+run = '''kubectl -n elsewhere run probe --image=busybox --dry-run=server >/dev/null 2>&1 && kubectl get validatingpolicy -o name | grep -q . && echo "let in" || echo no  '''
+equals = "let in"
+
+[[doc]]
+label = "ValidatingPolicy"
+url = "https://kyverno.io/docs/policy-types/validating-policy/"
+
+[[doc]]
+label = "CEL in Kubernetes"
+url = "https://kubernetes.io/docs/reference/using-api/cel/"
+
+[translation.ru]
+title = "Багаж без бирки не принимаем"
+notes = [
+  "Выражение должно быть истинным, иначе поду откажут",
+]
+question = '''
+В кластере работает Kyverno. В пространстве имён `{{ns}}` уже никто не помнит, где чьи поды. Напишите `ValidatingPolicy`, которая отказывает подам на входе, и только в пространстве `{{ns}}`:
+
+1. Поду без метки `{{label}}` отказано.
+2. Поду, у которого тег образа `latest` или тега нет совсем, отказано.
+3. Все остальные проходят как прежде, а другие пространства имён ничего не замечают.
+
+Проверить можно, не создавая под: `kubectl -n {{ns}} run t --image=busybox --dry-run=server`.
+'''
+explanation = '''
+Kyverno стоит на входе в API, как стойка в аэропорту. Прежде чем сохранить объект, сервер API спрашивает: этого пускать?
+
+- `matchConstraints` говорит, **кто подходит к стойке**: какой вид объектов и из каких пространств имён.
+- `validations` говорит, **что должно быть верно**. Каждая строка это вопрос на языке CEL, том же, которым пользуется сам Kubernetes. Если ответ `false`, поду откажут и покажут ваше `message`.
+- `validationActions` говорит, что дальше: `Deny` отказывает, `Audit` только записывает.
+
+Образ без тега тоже означает `latest`. Поэтому второй вопрос сначала ищет двоеточие.
+
+**В жизни** начинают с `Audit`, неделю читают, кому бы отказали, и только потом включают `Deny`. Поды, которые уже есть, никто не тронет: стойка проверяет только входящих.
+'''
+hints = [
+  "Вид ресурса `ValidatingPolicy`, группа `policies.kyverno.io/v1`. Поля покажет `kubectl explain validatingpolicy.spec`.",
+  "У каждого пространства имён есть метка `kubernetes.io/metadata.name` с его именем. По ней и выбирает `namespaceSelector`.",
+  "Два выражения: `\"{{label}}\" in object.metadata.labels` и `object.spec.containers.all(c, ...)` с `c.image.endsWith(\":latest\")`.",
+]
+checks = [
+  ["Поду без метки отказано", "Политика должна отказывать, а не только записывать."],
+  ["Тегу latest отказано", "За latest каждую неделю стоит другая программа."],
+  ["Правильный под проходит", "Правило, которое отказывает всем, останавливает работу."],
+  ["Другие пространства ничего не замечают", "Правило должно действовать только там, где о нём договорились."],
+]
+
+[translation.uk]
+title = "Багаж без бирки не приймаємо"
+notes = [
+  "Вираз має бути істинним, інакше поду відмовлять",
+]
+question = '''
+У кластері працює Kyverno. У просторі імен `{{ns}}` уже ніхто не пам’ятає, де чиї поди. Напишіть `ValidatingPolicy`, яка відмовляє подам на вході, і лише в просторі `{{ns}}`:
+
+1. Поду без мітки `{{label}}` відмовлено.
+2. Поду, у якого тег образу `latest` або тега немає зовсім, відмовлено.
+3. Усі інші проходять як раніше, а інші простори імен нічого не помічають.
+
+Перевірити можна, не створюючи под: `kubectl -n {{ns}} run t --image=busybox --dry-run=server`.
+'''
+explanation = '''
+Kyverno стоїть на вході до API, як стійка в аеропорту. Перш ніж зберегти об’єкт, сервер API питає: цього пускати?
+
+- `matchConstraints` каже, **хто підходить до стійки**: який вид об’єктів і з яких просторів імен.
+- `validations` каже, **що має бути правдою**. Кожен рядок це питання мовою CEL, тією самою, якою користується сам Kubernetes. Якщо відповідь `false`, поду відмовлять і покажуть ваше `message`.
+- `validationActions` каже, що далі: `Deny` відмовляє, `Audit` лише записує.
+
+Образ без тега теж означає `latest`. Тому друге питання спершу шукає двокрапку.
+
+**У житті** починають з `Audit`, тиждень читають, кому б відмовили, і лише потім вмикають `Deny`. Подів, які вже є, ніхто не зачепить: стійка перевіряє лише тих, хто входить.
+'''
+hints = [
+  "Вид ресурсу `ValidatingPolicy`, група `policies.kyverno.io/v1`. Поля покаже `kubectl explain validatingpolicy.spec`.",
+  "Кожен простір імен має мітку `kubernetes.io/metadata.name` зі своєю назвою. За нею й вибирає `namespaceSelector`.",
+  "Два вирази: `\"{{label}}\" in object.metadata.labels` і `object.spec.containers.all(c, ...)` з `c.image.endsWith(\":latest\")`.",
+]
+checks = [
+  ["Поду без мітки відмовлено", "Політика має відмовляти, а не лише записувати."],
+  ["Тегу latest відмовлено", "За latest щотижня стоїть інша програма."],
+  ["Правильний под проходить", "Правило, яке відмовляє всім, зупиняє роботу."],
+  ["Інші простори нічого не помічають", "Правило має діяти лише там, де про нього домовилися."],
+]

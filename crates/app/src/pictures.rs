@@ -358,6 +358,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
             ("kcna", None),
             ("docker", None),
             ("oncall", None),
+            ("tools", None),
             ("go", None),
             ("kcsa", Some("kubernetes-threat-model")),
         ] {

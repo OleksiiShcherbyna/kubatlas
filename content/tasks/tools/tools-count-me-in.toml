@@ -1,0 +1,185 @@
+id = "tools-count-me-in"
+title = "Count me in"
+topics = [
+  "tools/measure/prometheus-scrape",
+]
+level = "medium"
+minutes = 8
+needs = ["prometheus"]
+question = '''
+Prometheus runs in the namespace `monitoring`. The pods of the Deployment `kitchen` in the namespace `{{ns}}` show their numbers at the port `9102` under `/metrics`, but Prometheus does not ask them.
+
+This Prometheus asks every pod that carries the annotations `prometheus.io/scrape: "true"` and `prometheus.io/port`.
+
+1. See to it that Prometheus collects the numbers of `kitchen`, also after the next release.
+2. Ask Prometheus for the value of `orders_waiting` and write the number into `/opt/course/waiting`.
+
+Prometheus answers at the Service `prometheus-server`: `/api/v1/query?query=...`
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  metrics: |
+    # HELP orders_waiting Orders that nobody has begun yet.
+    # TYPE orders_waiting gauge
+    orders_waiting {{n}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kitchen}
+spec:
+  selector: {matchLabels: {app: kitchen}}
+  template:
+    metadata:
+      labels: {app: kitchen}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: kitchen
+        image: busybox:1.37
+        command: [httpd, -f, -p, "9102", -h, /www]
+        ports: [{containerPort: 9102}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{ns}} rollout status deployment kitchen --timeout=90s
+mkdir -p /opt/course && chmod 777 /opt/course
+'''
+solution = '''
+# Prometheus looks for these notes on the pods, so they belong into the template
+kubectl -n {{ns}} patch deployment kitchen -p '{"spec":{"template":{"metadata":{"annotations":{"prometheus.io/scrape":"true","prometheus.io/port":"9102"}}}}}'
+kubectl -n {{ns}} rollout status deployment kitchen
+
+# Every ten seconds it asks all pods, so wait a little, then ask for the number
+prometheus=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 40); do
+  curl -s "$prometheus/api/v1/query?query=orders_waiting" | jq -r '.data.result[0].value[1] // empty' > /opt/course/waiting
+  [ -s /opt/course/waiting ] && break; sleep 3
+done
+'''
+explanation = '''
+Most programs that watch others wait to be sent something. Prometheus does it the other way round: it **goes to everybody itself**, every ten seconds here, and reads a page of plain text. The program only has to show its numbers.
+
+How does it know where to go? It asks the API of Kubernetes for all pods and keeps those with the right annotations. That is no law of Kubernetes but an agreement in the settings of this Prometheus. With the Prometheus Operator the same is said with a `ServiceMonitor`.
+
+Two traps:
+
+- The annotation belongs into the **template of the pod**. On the Deployment itself Prometheus does not see it, and written on the pod by hand it is gone with the next release.
+- `true` and `9102` need quotation marks: annotations are always text.
+
+`/api/v1/targets` shows whom Prometheus asks, and why it did not work with somebody.
+'''
+hints = [
+  "Look at the numbers first: `kubectl -n {{ns}} exec deploy/kitchen -- wget -qO- http://localhost:9102/metrics`.",
+  "The annotations belong under `spec.template.metadata.annotations` of the Deployment.",
+  "Give Prometheus half a minute. Then: `curl \"http://<IP of the service>/api/v1/query?query=orders_waiting\"`.",
+]
+
+[params]
+ns = { choice = ["canteen", "bistro", "diner"] }
+n = { choice = ["17", "23", "42"] }
+
+[[check]]
+name = "Prometheus knows the number"
+points = 5
+why = "It must find the pod by its annotations and reach the port."
+kind = "script"
+run = '''q() { curl -s -m 5 "http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')/api/v1/$1"; }; for i in $(seq 12); do q 'query?query=orders_waiting%7Bnamespace%3D%22{{ns}}%22%7D' | grep -o '"{{n}}"' | head -1 | grep . && exit; sleep 3; done; echo nothing  '''
+equals = '"{{n}}"'
+
+[[check]]
+name = "The number is in the file"
+points = 2
+why = "It stands at the end of the answer, under value."
+kind = "script"
+run = '''xargs < /opt/course/waiting  '''
+equals = "{{n}}"
+
+[[doc]]
+label = "Configuration: kubernetes_sd_config"
+url = "https://prometheus.io/docs/prometheus/latest/configuration/configuration/#kubernetes_sd_config"
+
+[[doc]]
+label = "Querying basics"
+url = "https://prometheus.io/docs/prometheus/latest/querying/basics/"
+
+[translation.ru]
+title = "Посчитайте и меня"
+notes = [
+  "Эти пометки Prometheus ищет на подах, поэтому их место в шаблоне",
+  "Все поды он опрашивает раз в десять секунд, поэтому немного подождите и спросите число",
+]
+question = '''
+Prometheus работает в пространстве имён `monitoring`. Поды Deployment `kitchen` в пространстве `{{ns}}` показывают свои числа на порту `9102` по пути `/metrics`, но Prometheus их не спрашивает.
+
+Этот Prometheus опрашивает каждый под с аннотациями `prometheus.io/scrape: "true"` и `prometheus.io/port`.
+
+1. Сделайте так, чтобы Prometheus собирал числа `kitchen`, и после следующей выкладки тоже.
+2. Спросите у Prometheus значение `orders_waiting` и запишите число в `/opt/course/waiting`.
+
+Prometheus отвечает через Service `prometheus-server`: `/api/v1/query?query=...`
+'''
+explanation = '''
+Большинство систем наблюдения ждут, пока им что-то пришлют. Prometheus делает наоборот: **сам обходит всех**, здесь раз в десять секунд, и читает страницу обычного текста. Программе достаточно показать свои числа.
+
+Откуда он знает, куда идти? Спрашивает у API Kubernetes все поды и оставляет те, у которых нужные аннотации. Это не закон Kubernetes, а договорённость в настройках этого Prometheus. С Prometheus Operator то же самое говорит `ServiceMonitor`.
+
+Две ловушки:
+
+- Место аннотации в **шаблоне пода**. На самом Deployment Prometheus её не увидит, а написанная на поде руками пропадёт при следующей выкладке.
+- `true` и `9102` нужны в кавычках: аннотация это всегда текст.
+
+`/api/v1/targets` показывает, кого Prometheus опрашивает и почему с кем-то не вышло.
+'''
+hints = [
+  "Сначала посмотрите на числа: `kubectl -n {{ns}} exec deploy/kitchen -- wget -qO- http://localhost:9102/metrics`.",
+  "Место аннотаций в Deployment: `spec.template.metadata.annotations`.",
+  "Дайте Prometheus полминуты. Затем: `curl \"http://<IP сервиса>/api/v1/query?query=orders_waiting\"`.",
+]
+checks = [
+  ["Prometheus знает это число", "Он должен найти под по аннотациям и достучаться до порта."],
+  ["Число записано в файл", "Оно стоит в конце ответа, в поле value."],
+]
+
+[translation.uk]
+title = "Порахуйте й мене"
+notes = [
+  "Ці позначки Prometheus шукає на подах, тому їхнє місце в шаблоні",
+  "Усі поди він опитує раз на десять секунд, тож трохи зачекайте й спитайте число",
+]
+question = '''
+Prometheus працює в просторі імен `monitoring`. Поди Deployment `kitchen` у просторі `{{ns}}` показують свої числа на порту `9102` за шляхом `/metrics`, але Prometheus їх не питає.
+
+Цей Prometheus опитує кожен под з анотаціями `prometheus.io/scrape: "true"` і `prometheus.io/port`.
+
+1. Зробіть так, щоб Prometheus збирав числа `kitchen`, і після наступної викладки теж.
+2. Спитайте в Prometheus значення `orders_waiting` і запишіть число в `/opt/course/waiting`.
+
+Prometheus відповідає через Service `prometheus-server`: `/api/v1/query?query=...`
+'''
+explanation = '''
+Більшість систем спостереження чекають, поки їм щось надішлють. Prometheus робить навпаки: **сам обходить усіх**, тут раз на десять секунд, і читає сторінку звичайного тексту. Програмі досить показати свої числа.
+
+Звідки він знає, куди йти? Питає в API Kubernetes усі поди й лишає ті, що мають потрібні анотації. Це не закон Kubernetes, а домовленість у налаштуваннях цього Prometheus. З Prometheus Operator те саме каже `ServiceMonitor`.
+
+Дві пастки:
+
+- Місце анотації в **шаблоні пода**. На самому Deployment Prometheus її не побачить, а написана на поді руками зникне з наступною викладкою.
+- `true` і `9102` потрібні в лапках: анотація це завжди текст.
+
+`/api/v1/targets` показує, кого Prometheus опитує і чому з кимось не вийшло.
+'''
+hints = [
+  "Спершу подивіться на числа: `kubectl -n {{ns}} exec deploy/kitchen -- wget -qO- http://localhost:9102/metrics`.",
+  "Місце анотацій у Deployment: `spec.template.metadata.annotations`.",
+  "Дайте Prometheus пів хвилини. Потім: `curl \"http://<IP сервісу>/api/v1/query?query=orders_waiting\"`.",
+]
+checks = [
+  ["Prometheus знає це число", "Він має знайти под за анотаціями й достукатися до порту."],
+  ["Число записано у файл", "Воно стоїть наприкінці відповіді, у полі value."],
+]

@@ -1,0 +1,167 @@
+id = "tools-an-alarm-you-wrote-yourself"
+title = "An alarm you wrote yourself"
+topics = [
+  "tools/watch/falco-rule",
+]
+level = "hard"
+minutes = 12
+needs = ["falco"]
+question = '''
+Nobody in your team needs the program `{{prog}}` in a container. An intruder does. Teach Falco to notice it.
+
+Falco reads your rules from the ConfigMap `falco-rules` in the namespace `falco`, key `own.yaml`. It is as good as empty now.
+
+1. Write a rule with the priority `WARNING` for every start of `{{prog}}` in a container.
+2. The message must begin with `STRANGE TOOL` and contain the namespace as `ns=...`.
+3. Load the rule and try it in the Deployment `bench` in the namespace `{{ns}}`. Other programs must not raise the alarm.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment bench --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment bench --timeout=90s
+'''
+solution = '''
+# The condition says when, the output says what is written down
+cat > /tmp/own.yaml <<'YAML'
+- rule: Strange tool in a container
+  desc: Somebody started a network tool in a container
+  condition: evt.type in (execve, execveat) and container.id != host and proc.name = "{{prog}}"
+  output: "STRANGE TOOL command=%proc.cmdline pod=%k8s.pod.name ns=%k8s.ns.name"
+  priority: WARNING
+  tags: [own]
+YAML
+
+# Falco reads its rules from this ConfigMap
+kubectl -n falco create configmap falco-rules --from-file=own.yaml=/tmp/own.yaml --dry-run=client -o yaml | kubectl -n falco apply -f - 2>/dev/null
+
+# New rules are read at the start
+kubectl -n falco rollout restart daemonset falco
+kubectl -n falco rollout status daemonset falco --timeout=150s
+'''
+explanation = '''
+A rule of Falco answers four questions:
+
+- **When?** `condition`. The kernel reports thousands of events a second, the condition picks. `evt.type in (execve, execveat)` is the start of a program, `container.id != host` leaves out the node itself, `proc.name` is the program.
+- **What is written down?** `output`. Words with `%` are filled in: `%proc.cmdline`, `%k8s.pod.name`, `%k8s.ns.name`. Write down what you would ask at three in the morning.
+- **How serious is it?** `priority`.
+- **Why does the rule exist?** `desc`, for whoever finds it in a year.
+
+If the condition is too wide, there is an alarm at every step, and after a week nobody reads them any more. A good rule is quiet until something really happens. So test both: that it speaks, and that it is silent.
+'''
+hints = [
+  "Begin with `kubectl -n falco get configmap falco-rules -o yaml`. A rule is an entry of a list with `rule`, `desc`, `condition`, `output`, `priority`.",
+  "The start of a program: `evt.type in (execve, execveat)`. In a container only: `container.id != host`. Which program: `proc.name`.",
+  "After a change restart the DaemonSet. If it does not come up, its log names the line with the mistake.",
+]
+
+[params]
+ns = { choice = ["laboratory", "workshop", "studio"] }
+prog = { choice = ["nc", "telnet", "ftpget"] }
+
+[[check]]
+name = "The rule is in the ConfigMap"
+points = 3
+why = "Falco reads own.yaml from it."
+kind = "script"
+run = '''kubectl -n falco get configmap falco-rules -o jsonpath='{.data.own\.yaml}' | grep -c '^- rule:' | awk '{print ($1 > 0) ? "yes" : "no"}'   '''
+equals = "yes"
+
+[[check]]
+name = "The start of the program is reported"
+points = 5
+why = "The message needs the agreed beginning and the namespace."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do kubectl -n {{ns}} exec deploy/bench -- timeout 1 {{prog}} -h >/dev/null 2>&1; sleep 2; kubectl -n falco logs daemonset/falco -c falco --since=60s 2>/dev/null | grep "STRANGE TOOL" | grep -o "ns={{ns}}" | head -1 | grep . && exit; done; echo silent  '''
+equals = "ns={{ns}}"
+
+[[check]]
+name = "Falco runs and does not cry wolf"
+points = 2
+why = "An ordinary command must not raise the alarm."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/bench -- ls / >/dev/null; sleep 2; kubectl get pods -n falco -o jsonpath='{.items[*].status.containerStatuses[*].ready}' | tr ' ' '\n' | sort -u | xargs; kubectl -n falco logs daemonset/falco -c falco --since=60s 2>/dev/null | grep "STRANGE TOOL" | grep -c "command=ls"  '''
+contains = ["true", "0"]
+lacks = ["false"]
+
+[[doc]]
+label = "Rules"
+url = "https://falco.org/docs/concepts/rules/"
+
+[[doc]]
+label = "Supported fields"
+url = "https://falco.org/docs/reference/rules/supported-fields/"
+
+[translation.ru]
+title = "Сигнализация, которую написали вы"
+notes = [
+  "condition говорит, когда, а output, что записать",
+  "Falco читает свои правила из этого ConfigMap",
+  "Новые правила читаются при запуске",
+]
+question = '''
+Программа `{{prog}}` в контейнере никому из вашей команды не нужна. Взломщику нужна. Научите Falco её замечать.
+
+Ваши правила Falco читает из ConfigMap `falco-rules` в пространстве имён `falco`, ключ `own.yaml`. Сейчас там почти пусто.
+
+1. Напишите правило с приоритетом `WARNING` на каждый запуск `{{prog}}` в контейнере.
+2. Сообщение должно начинаться с `STRANGE TOOL` и содержать пространство имён в виде `ns=...`.
+3. Загрузите правило и проверьте его в Deployment `bench` в пространстве имён `{{ns}}`. На другие программы тревоги быть не должно.
+'''
+explanation = '''
+Правило Falco отвечает на четыре вопроса:
+
+- **Когда?** `condition`. Ядро сообщает о тысячах событий в секунду, условие выбирает. `evt.type in (execve, execveat)` это запуск программы, `container.id != host` исключает сам узел, `proc.name` это имя программы.
+- **Что записать?** `output`. Слова с `%` подставятся: `%proc.cmdline`, `%k8s.pod.name`, `%k8s.ns.name`. Пишите то, о чём сами спросили бы в три часа ночи.
+- **Насколько это серьёзно?** `priority`.
+- **Зачем это правило?** `desc`, для того, кто найдёт его через год.
+
+Если условие слишком широкое, тревога звучит на каждом шагу, и через неделю её никто не читает. Хорошее правило молчит, пока ничего не случилось. Поэтому проверяйте оба случая: что оно говорит и что оно молчит.
+'''
+hints = [
+  "Начните с `kubectl -n falco get configmap falco-rules -o yaml`. Правило это элемент списка с полями `rule`, `desc`, `condition`, `output`, `priority`.",
+  "Запуск программы: `evt.type in (execve, execveat)`. Только в контейнере: `container.id != host`. Какая программа: `proc.name`.",
+  "После изменения перезапустите DaemonSet. Если он не поднимается, его журнал назовёт строку с ошибкой.",
+]
+checks = [
+  ["Правило лежит в ConfigMap", "Falco читает оттуда own.yaml."],
+  ["О запуске программы сообщают", "В сообщении нужны условленное начало и пространство имён."],
+  ["Falco работает и не поднимает ложных тревог", "Обычная команда тревоги вызывать не должна."],
+]
+
+[translation.uk]
+title = "Сигналізація, яку написали ви"
+notes = [
+  "condition каже, коли, а output, що записати",
+  "Falco читає свої правила з цього ConfigMap",
+  "Нові правила читаються під час запуску",
+]
+question = '''
+Програма `{{prog}}` у контейнері нікому з вашої команди не потрібна. Зламникові потрібна. Навчіть Falco її помічати.
+
+Ваші правила Falco читає з ConfigMap `falco-rules` у просторі імен `falco`, ключ `own.yaml`. Зараз там майже порожньо.
+
+1. Напишіть правило з пріоритетом `WARNING` на кожен запуск `{{prog}}` у контейнері.
+2. Повідомлення має починатися з `STRANGE TOOL` і містити простір імен у вигляді `ns=...`.
+3. Завантажте правило й перевірте його в Deployment `bench` у просторі імен `{{ns}}`. На інші програми тривоги бути не повинно.
+'''
+explanation = '''
+Правило Falco відповідає на чотири питання:
+
+- **Коли?** `condition`. Ядро повідомляє про тисячі подій за секунду, умова вибирає. `evt.type in (execve, execveat)` це запуск програми, `container.id != host` виключає сам вузол, `proc.name` це назва програми.
+- **Що записати?** `output`. Слова з `%` підставляться: `%proc.cmdline`, `%k8s.pod.name`, `%k8s.ns.name`. Пишіть те, про що самі спитали б о третій ночі.
+- **Наскільки це серйозно?** `priority`.
+- **Навіщо це правило?** `desc`, для того, хто знайде його через рік.
+
+Якщо умова надто широка, тривога лунає на кожному кроці, і за тиждень її ніхто не читає. Хороше правило мовчить, поки нічого не сталося. Тому перевіряйте обидва випадки: що воно говорить і що воно мовчить.
+'''
+hints = [
+  "Почніть з `kubectl -n falco get configmap falco-rules -o yaml`. Правило це елемент списку з полями `rule`, `desc`, `condition`, `output`, `priority`.",
+  "Запуск програми: `evt.type in (execve, execveat)`. Лише в контейнері: `container.id != host`. Яка програма: `proc.name`.",
+  "Після зміни перезапустіть DaemonSet. Якщо він не піднімається, його журнал назве рядок із помилкою.",
+]
+checks = [
+  ["Правило лежить у ConfigMap", "Falco читає звідти own.yaml."],
+  ["Про запуск програми повідомляють", "У повідомленні потрібні домовлений початок і простір імен."],
+  ["Falco працює й не здіймає хибних тривог", "Звичайна команда тривоги викликати не має."],
+]
