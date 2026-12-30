@@ -8,7 +8,7 @@
   <b>Learn Kubernetes, Docker and Go by doing, on a real Linux machine inside your computer.</b><br>
   Exams: CKA · CKAD · CKS · CKNE · KCNA · KCSA<br>
   Courses from the first line on: Docker · Go<br>
-  And for work: On call (incidents) · Tools (Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana)
+  And for work: On call (incidents) · Check the AI (find the mistake in its answer) · Tools (Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana)
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>218 practical tasks</b> on a live machine · <b>382 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>233 practical tasks</b> on a live machine · <b>400 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -196,9 +196,19 @@ After an exam **Mistakes again** puts together what did not work, with other nam
   <img src="docs/pages/oncall.png" width="940" alt="The course On call: houses at night, one window for each incident">
 </p>
 
-The exam says what to do. At work the phone rings, and somebody says "it does not work". 20 incidents begin like that: a shop that sells nothing, a release that hangs since midnight, a backup that never was, a namespace that will not go away, every third answer wrong. Several things are broken at once, and one hides the other. Afterwards you read what the customers saw, what was broken, why it took long, and how it does not happen again.
+The exam says what to do. At work the phone rings, and somebody says "it does not work". 23 incidents begin like that: a shop that sells nothing, a release that hangs since midnight, a backup that never was, a namespace that will not go away, every third answer wrong. Several things are broken at once, and one hides the other. Sometimes nothing is red at all, and only the logs of two programs or a curve in Prometheus know the reason. Afterwards you read what the customers saw, what was broken, why it took long, and how it does not happen again.
 
 And there is the **surprise**: one of twelve faults is drawn, another one each time, and nobody tells you which.
+
+And once a week there is the **incident of the week**. The other courses have a **task of the day** instead: a few minutes, chosen for you, the same one until midnight.
+
+## Check the AI
+
+<p align="center">
+  <img src="docs/pages/review.png" width="940" alt="The course Check the AI: folders on a desk, one sheet for each answer to be checked">
+</p>
+
+An assistant writes the file in ten seconds. Whether it is right, somebody has to see. Here you get answers that look good and have one mistake: a rule that lets everybody in, a password that stays in a layer of the image, a loop that swallows a wrong price, a plan that deletes the database. 12 of them you correct on a live machine (Kubernetes, Docker, Go), 18 are questions (Terraform, GitHub Actions, Dockerfile, Compose, shell, Go). Afterwards you read why such mistakes happen and how to find them next time. No AI runs in Kubatlas for that: the answers come with the program, and every build proves that the wrong one fails and the right one passes.
 
 ## Tools
 
@@ -239,16 +249,16 @@ From the first `go mod init` to a service you could run at work: basics, types a
 
 ## What is in it
 
-| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go | On call | Tools |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 75 | 68 | 54 | 32 | | | 15 | 30 | 21 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 43 | 24 | | 24 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test |
-| Lessons with code | 13 | | | | | | 43 | 54 | 13 | |
-| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 | | |
-| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go | On call | Check the AI | Tools |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 75 | 68 | 54 | 32 | | | 15 | 30 | 24 | 12 | 12 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 43 | 24 | | 18 | 24 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test |
+| Lessons with code | 13 | | | | | | 43 | 54 | 13 | | |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 | | | |
+| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 218 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 218 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 233 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 233 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 

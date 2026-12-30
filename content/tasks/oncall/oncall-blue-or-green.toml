@@ -1,0 +1,251 @@
+id = "oncall-blue-or-green"
+title = "Blue or green?"
+topics = [
+  "oncall/seen/numbers",
+]
+level = "medium"
+minutes = 12
+needs = ["prometheus"]
+question = '''
+10:40. Since this morning the search finds nothing now and then. Two versions of it are running side by side, `blue` and `green`, with two pods each. "It is the one with 96,000 errors," says somebody and already has a finger on the button. You ask for one minute.
+
+Both are in the namespace `{{ns}}`. The programs write no logs, but Prometheus (Service `prometheus-server` in the namespace `monitoring`) collects two counters from them: `search_requests_total` and `search_failed_total`, each with the label `color`.
+
+1. Find out which version fails **now**, and write its name (`blue` or `green`) into `/opt/course/{{ns}}/guilty`.
+2. Take this version out: none of its pods may be left.
+3. The other version must carry the whole load, with four ready pods.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+if [ {{bad}} = blue ]; then b=0 bs=3 g=48210 gs=0; else b=48210 bs=0 g=0 gs=3; fi
+kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: v1
+kind: Service
+metadata: {name: search}
+spec: {selector: {part: search}, ports: [{port: 80, targetPort: 9102}]}
+YAML
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  answer: |
+    while read -r line; do [ "${line%?}" ] || break; done
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nConnection: close\r\n\r\n'
+    cat /tmp/metrics
+  count: |
+    n=$((FAILED * 9)); f=$FAILED
+    while true; do
+      n=$((n + 10)); f=$((f + STEP))
+      { echo '# TYPE search_requests_total counter'
+        echo "search_requests_total{color=\"$COLOR\"} $n"
+        echo '# TYPE search_failed_total counter'
+        echo "search_failed_total{color=\"$COLOR\"} $f"; } > /tmp/next
+      mv /tmp/next /tmp/metrics; sleep 2
+    done
+YAML
+kubectl -n {{ns}} apply -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: blue}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: blue}}
+  template:
+    metadata:
+      labels: {app: blue, part: search}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: blue
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: COLOR, value: blue}, {name: FAILED, value: "$b"}, {name: STEP, value: "$bs"}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: green}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: green}}
+  template:
+    metadata:
+      labels: {app: green, part: search}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: green
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: COLOR, value: green}, {name: FAILED, value: "$g"}, {name: STEP, value: "$gs"}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{ns}} rollout status deployment blue --timeout=90s
+kubectl -n {{ns}} rollout status deployment green --timeout=90s
+p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 40); do
+  [ "$(curl -s -G "$p/api/v1/query" --data-urlencode 'query=rate(search_requests_total{namespace="{{ns}}"}[1m])' | jq '.data.result | length')" = 4 ] && break; sleep 3
+done
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+ask() { curl -s -G "$p/api/v1/query" --data-urlencode "query=$1" | jq -r '.data.result[] | "\(.metric.color) \(.value[1])"'; }
+
+# The sum since the start tells of old times. It points at the wrong one
+ask 'sum by (color) (search_failed_total{namespace="{{ns}}"})'
+
+# What fails now, as a share of all requests
+ask 'sum by (color) (rate(search_failed_total{namespace="{{ns}}"}[1m])) / sum by (color) (rate(search_requests_total{namespace="{{ns}}"}[1m]))' | tee /tmp/share
+bad=$(sort -k2 -g -r /tmp/share | head -1 | cut -d' ' -f1)
+echo "$bad" > /opt/course/{{ns}}/guilty
+
+# First enough hands on the good side, then take the bad one out
+good=$([ "$bad" = blue ] && echo green || echo blue)
+kubectl -n {{ns}} scale deployment "$good" --replicas=4
+kubectl -n {{ns}} rollout status deployment "$good" --timeout=90s
+kubectl -n {{ns}} scale deployment "$bad" --replicas=0
+'''
+explanation = '''
+**What the customers saw:** about every seventh search failed. The one or the other pod answers, so it came and went.
+
+**What was broken:** one version, and not the one with the large number. A counter only grows. 96,000 errors tell that there was a bad day some time, not that today is one.
+
+**The question that helps:** `rate(…[1m])` tells how fast a counter grows now. Divided by the requests it becomes a share: 0.3 means that three of ten fail. `sum by (color)` puts the pods of one version together.
+
+**Why it took long:** the average over both versions was only 15 percent, and nobody had split it. When a number looks half bad, ask whom it consists of: by version, by node, by country.
+
+**So that it does not happen again:** show shares and not sums on the wall, split by version. And the order counts: first the good one gets more pods, then the bad one goes. The other way round two pods carry everything for a while.
+'''
+hints = [
+  "The address: `kubectl -n monitoring get service prometheus-server`. Ask with `curl -G http://ADDRESS/api/v1/query --data-urlencode 'query=search_failed_total'`, and `jq` makes it readable.",
+  "A counter only grows. How fast it grows **now** is told by `rate(search_failed_total[1m])`.",
+  "As a share for each version: `sum by (color) (rate(search_failed_total[1m])) / sum by (color) (rate(search_requests_total[1m]))`.",
+]
+
+[params]
+ns = { choice = ["library", "maps", "timetable"] }
+bad = { choice = ["blue", "green"] }
+
+[[check]]
+name = "The guilty one is named"
+points = 4
+why = "The large sum is from old times. What counts is how fast it grows now."
+kind = "script"
+run = '''xargs < /opt/course/{{ns}}/guilty'''
+equals = "{{bad}}"
+
+[[check]]
+name = "The other one has four ready pods"
+points = 3
+why = "`kubectl scale`, and wait until they are ready."
+kind = "script"
+run = '''
+good=$([ {{bad}} = blue ] && echo green || echo blue)
+for i in $(seq 10); do n=$(kubectl -n {{ns}} get deployment $good -o jsonpath='{.status.readyReplicas}'); [ "$n" = 4 ] && break; sleep 2; done; echo $n
+'''
+equals = "4"
+
+[[check]]
+name = "The guilty one is out"
+points = 2
+why = "As long as one of its pods is left, some searches fail."
+kind = "script"
+run = '''
+for i in $(seq 10); do n=$(kubectl -n {{ns}} get pods -l app={{bad}} -o name | wc -l | tr -d ' '); [ "$n" = 0 ] && break; sleep 2; done; echo $n
+'''
+equals = "0"
+
+[[doc]]
+label = "rate()"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/#rate"
+
+[[doc]]
+label = "Query examples"
+url = "https://prometheus.io/docs/prometheus/latest/querying/examples/"
+
+[translation.ru]
+title = "Синий или зелёный?"
+notes = [
+  "Сумма с самого запуска говорит о старых временах. Она показывает не на того",
+  "Что ломается сейчас, как доля от всех запросов",
+  "Сначала добавляем рук хорошей версии, потом убираем плохую",
+]
+question = '''
+10:40. С утра поиск то и дело ничего не находит. Рядом работают две его версии, `blue` и `green`, у каждой по два пода. «Это та, у которой 96 000 ошибок», говорит кто-то и уже держит палец на кнопке. Вы просите одну минуту.
+
+Обе живут в пространстве имён `{{ns}}`. Журналов программы не пишут, но Prometheus (Service `prometheus-server` в пространстве имён `monitoring`) собирает с них два счётчика: `search_requests_total` и `search_failed_total`, у обоих есть метка `color`.
+
+1. Выясните, какая версия ошибается **сейчас**, и запишите её имя (`blue` или `green`) в `/opt/course/{{ns}}/guilty`.
+2. Уберите эту версию: ни одного её пода остаться не должно.
+3. Другая версия берёт на себя всю нагрузку, у неё четыре готовых пода.
+'''
+explanation = '''
+**Что видели покупатели:** не удавался примерно каждый седьмой поиск. Отвечает то один под, то другой, поэтому ошибка то была, то нет.
+
+**Что было сломано:** одна версия, и не та, у которой большое число. Счётчик только растёт. 96 000 ошибок говорят, что когда-то был плохой день, а не что он сегодня.
+
+**Какой вопрос помогает:** `rate(…[1m])` говорит, как быстро счётчик растёт сейчас. Если поделить на запросы, получится доля: 0.3 значит, что из десяти не удаются три. `sum by (color)` складывает поды одной версии вместе.
+
+**Почему искать пришлось долго:** в среднем по обеим версиям ошибок было всего 15 процентов, и никто это число не разделил. Если число выглядит наполовину плохим, спросите, из кого оно состоит: по версиям, по узлам, по странам.
+
+**Чтобы это не повторилось:** на стене должны висеть доли, а не суммы, и отдельно по версиям. Важен и порядок: сначала поды добавляют хорошей версии, потом убирают плохую. Наоборот вышло бы, что какое-то время всё держат два пода.
+'''
+hints = [
+  "Адрес: `kubectl -n monitoring get service prometheus-server`. Спрашивайте так: `curl -G http://АДРЕС/api/v1/query --data-urlencode 'query=search_failed_total'`, а читать ответ поможет `jq`.",
+  "Счётчик только растёт. Как быстро он растёт **сейчас**, скажет `rate(search_failed_total[1m])`.",
+  "Доля для каждой версии: `sum by (color) (rate(search_failed_total[1m])) / sum by (color) (rate(search_requests_total[1m]))`.",
+]
+checks = [
+  ["Виновник назван", "Большая сумма осталась от старых времён. Важно, как быстро она растёт сейчас."],
+  ["У другой версии четыре готовых пода", "`kubectl scale`, и дождитесь, пока они будут готовы."],
+  ["Виновника больше нет", "Пока остаётся хоть один его под, часть поисков не удаётся."],
+]
+
+[translation.uk]
+title = "Синій чи зелений?"
+notes = [
+  "Сума від самого запуску говорить про старі часи. Вона показує не на того",
+  "Що ламається зараз, як частка від усіх запитів",
+  "Спершу додаємо рук добрій версії, потім прибираємо погану",
+]
+question = '''
+10:40. Від ранку пошук раз у раз нічого не знаходить. Поруч працюють дві його версії, `blue` і `green`, у кожної по два поди. «Це та, у якої 96 000 помилок», каже хтось і вже тримає палець на кнопці. Ви просите одну хвилину.
+
+Обидві живуть у просторі імен `{{ns}}`. Журналів програми не пишуть, але Prometheus (Service `prometheus-server` у просторі імен `monitoring`) збирає з них два лічильники: `search_requests_total` і `search_failed_total`, обидва мають мітку `color`.
+
+1. З’ясуйте, яка версія помиляється **зараз**, і запишіть її ім’я (`blue` або `green`) у `/opt/course/{{ns}}/guilty`.
+2. Приберіть цю версію: жодного її пода лишитися не повинно.
+3. Інша версія бере на себе все навантаження, у неї чотири готові поди.
+'''
+explanation = '''
+**Що бачили покупці:** не вдавався приблизно кожен сьомий пошук. Відповідає то один под, то інший, тож помилка то була, то ні.
+
+**Що було зламано:** одна версія, і не та, у якої велике число. Лічильник лише росте. 96 000 помилок кажуть, що колись був поганий день, а не що він сьогодні.
+
+**Яке запитання допомагає:** `rate(…[1m])` каже, як швидко лічильник росте зараз. Якщо поділити на запити, вийде частка: 0.3 означає, що з десяти не вдаються три. `sum by (color)` складає поди однієї версії разом.
+
+**Чому шукати довелося довго:** у середньому по обох версіях помилок було лише 15 відсотків, і ніхто це число не розділив. Якщо число виглядає наполовину поганим, спитайте, з кого воно складається: за версіями, за вузлами, за країнами.
+
+**Щоб це не повторилося:** на стіні мають висіти частки, а не суми, і окремо за версіями. Важливий і порядок: спершу поди додають добрій версії, потім прибирають погану. Навпаки вийшло б, що якийсь час усе тримають два поди.
+'''
+hints = [
+  "Адреса: `kubectl -n monitoring get service prometheus-server`. Питайте так: `curl -G http://АДРЕСА/api/v1/query --data-urlencode 'query=search_failed_total'`, а читати відповідь допоможе `jq`.",
+  "Лічильник лише росте. Як швидко він росте **зараз**, скаже `rate(search_failed_total[1m])`.",
+  "Частка для кожної версії: `sum by (color) (rate(search_failed_total[1m])) / sum by (color) (rate(search_requests_total[1m]))`.",
+]
+checks = [
+  ["Винуватця названо", "Велика сума лишилася від старих часів. Важливо, як швидко вона росте зараз."],
+  ["Інша версія має чотири готові поди", "`kubectl scale`, і дочекайтеся, доки вони будуть готові."],
+  ["Винуватця більше немає", "Доки лишається хоч один його под, частина пошуків не вдається."],
+]

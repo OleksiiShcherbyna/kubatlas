@@ -309,6 +309,8 @@ words! {
     not_ours: "There is already a server named kubatlas that this program did not create, so it was left alone.", "Сервер із назвою kubatlas уже існує, але створила його не ця програма, тому вона його не чіпає.", "Сервер с именем kubatlas уже есть, но создан не этой программой, поэтому она его не трогает.";
     lab_inside: "It takes 3 GB of memory and up to 15 GB of disk space. Everything else came with the program: no internet needed.", "Потрібно 3 ГБ пам’яті й до 15 ГБ на диску. Усе інше вже є в програмі, інтернет не потрібен.", "Нужно 3 ГБ памяти и до 15 ГБ на диске. Всё остальное уже есть в программе, интернет не нужен.";
     lab_wait: "The installer of Multipass opens in a window of its own. Finish it there. Kubatlas is watching and will go on by itself.", "Встановлення Multipass відкриється в окремому вікні. Завершіть його там. Kubatlas стежить і продовжить сам.", "Установка Multipass откроется в отдельном окне. Завершите её там. Kubatlas следит и продолжит сам.";
+    of_the_day: "Task of the day", "Завдання дня", "Задание дня";
+    of_the_week: "Incident of the week", "Інцидент тижня", "Инцидент недели";
     random_task: "Random task", "Випадкове завдання", "Случайное задание";
     random_question: "Random question", "Випадкове питання", "Случайный вопрос";
     keys: "Keys: 1 to 9 pick an answer, Enter confirms", "Клавіші: від 1 до 9 обирають відповідь, Enter підтверджує", "Клавиши: от 1 до 9 выбирают ответ, Enter подтверждает";

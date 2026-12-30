@@ -1,0 +1,263 @@
+id = "oncall-the-order-that-vanishes"
+title = "The order that sometimes vanishes"
+topics = [
+  "oncall/seen/logs",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Deployment `shop` sends orders to the Deployment `payment`. Some of the payments are refused. The right rates are in `/opt/course/{{ns}}/bank.txt`."
+question = '''
+16:05. "Two of ten orders never arrive," says the bookkeeping. Nothing is red: all pods run, nobody restarted anything. There is only what the programs write.
+
+In the namespace `{{ns}}` the Deployment `shop` sends its orders to the Deployment `payment`, which has two pods. Each order carries a `trace`, and both programs write it down. The bank sends its rates in `/opt/course/{{ns}}/bank.txt`.
+
+1. Find out in the logs which currencies are refused, and write them into `/opt/course/{{ns}}/currencies`.
+2. Repair it so that a payment in every currency of the bank is taken by every pod of `payment`.
+3. A currency that the bank does not know must still be refused.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/bank.txt <<'L'
+CHF 0.93
+EUR 1.00
+GBP 0.86
+JPY 171.4
+USD 1.17
+L
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rates}
+data:
+  today: |
+    CFH 0.93
+    EUR 1.00
+    GBP 0.86
+    JYP 171.4
+    USD 1.17
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: programs}
+data:
+  pay: |
+    #!/bin/sh
+    c=${QUERY_STRING#*currency=}; c=${c%%&*}
+    t=${QUERY_STRING#*trace=}; t=${t%%&*}
+    printf 'Content-Type: text/plain\r\n\r\n'
+    if grep -q "^$c [0-9.]*$" /rates/today; then
+      echo paid
+      echo "$(date +%T) info trace=$t booked" > /proc/1/fd/1
+    else
+      echo refused
+      echo "$(date +%T) info trace=$t no line for $c in /rates/today, nothing booked" > /proc/1/fd/1
+    fi
+  shop: |
+    n=0
+    while true; do
+      for c in EUR USD EUR CHF EUR GBP USD EUR JPY EUR; do
+        n=$((n + 1)); t=$(cut -c1-8 /proc/sys/kernel/random/uuid)
+        a=$(wget -qO- -T 2 "http://payment/cgi-bin/pay?currency=$c&trace=$t")
+        if [ "$a" = paid ]; then echo "$(date +%T) info order=$n trace=$t done"
+        else echo "$(date +%T) error order=$n trace=$t the payment was not taken, order dropped"; fi
+        sleep 1
+      done
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: payment}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: payment}}
+  template:
+    metadata: {labels: {app: payment}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: payment
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        volumeMounts: [{name: programs, mountPath: /www/cgi-bin}, {name: rates, mountPath: /rates}]
+      volumes:
+      - {name: programs, configMap: {name: programs, defaultMode: 0755}}
+      - {name: rates, configMap: {name: rates}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: payment}
+spec: {selector: {app: payment}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n {{ns}} rollout status deployment payment --timeout=90s
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shop}
+spec:
+  selector: {matchLabels: {app: shop}}
+  template:
+    metadata: {labels: {app: shop}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: shop
+        image: busybox:1.37
+        command: [sh, /programs/shop]
+        volumeMounts: [{name: programs, mountPath: /programs}]
+      volumes: [{name: programs, configMap: {name: programs}}]
+YAML
+kubectl -n {{ns}} rollout status deployment shop --timeout=90s
+for i in $(seq 40); do [ "$(kubectl -n {{ns}} logs deploy/shop | grep -c ' error ')" -ge 2 ] && break; sleep 1; done
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# The shop only says that something went wrong, but it names the trace of the order
+trace=$(kubectl -n {{ns}} logs deploy/shop | grep ' error ' | tail -1 | sed 's/.*trace=\([^ ]*\).*/\1/')
+
+# With the trace the other program can be asked, in all its pods
+kubectl -n {{ns}} logs -l app=payment --tail=-1 --prefix | grep "$trace"
+
+# One line is one case. Which ones are there in all?
+kubectl -n {{ns}} logs -l app=payment --tail=-1 | grep -o 'no line for [A-Z]*' | sort | uniq -c
+echo CHF JPY > /opt/course/{{ns}}/currencies
+
+# The list was typed by hand. Take that of the bank, and start the pods anew to read it at once
+kubectl -n {{ns}} create configmap rates --from-file=today=/opt/course/{{ns}}/bank.txt --dry-run=client -o yaml | kubectl -n {{ns}} replace -f -
+kubectl -n {{ns}} rollout restart deployment payment
+kubectl -n {{ns}} rollout status deployment payment --timeout=90s
+'''
+explanation = '''
+**What the customers saw:** a friendly page and no parcel. Those who paid in euros noticed nothing, and that was nearly everybody.
+
+**What was broken:** somebody had typed the rates into the ConfigMap by hand. `CFH` instead of `CHF`, and `JYP` instead of `JPY`. Whoever mends the first one and goes home gets the second call at night.
+
+**Why it took long:** the shop cried `error`, but did not know why. The payment knew why, but wrote `info`. Searching for "error" over there finds nothing. The **trace** joins the two: a number that travels with the order through all programs. With `logs -l app=payment --prefix` you search all pods at once and see which one answered.
+
+**So that it does not happen again:** the file of the bank goes into the ConfigMap as it is, nobody types it. A refused payment is written as an error. And after a find, count: `sort | uniq -c` shows whether it was one case or two.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs deploy/shop | grep error` shows orders that were lost, each with its trace.",
+  "Look for this trace in the payment, in **both** pods: `kubectl -n {{ns}} logs -l app=payment --tail=-1 --prefix | grep THE-TRACE`.",
+  "Is it always the same currency? Then compare the ConfigMap `rates` with `bank.txt`, letter by letter. A changed ConfigMap needs a while to reach the pods; a restart brings it at once.",
+]
+
+[params]
+ns = { choice = ["souvenirs", "stamps", "postcards"] }
+
+[[check]]
+name = "The refused currencies are named"
+points = 3
+why = "There are two. One line of the log is one case, not all of them."
+kind = "script"
+run = '''tr -cs 'A-Za-z' '\n' < /opt/course/{{ns}}/currencies | grep . | sort -u | xargs'''
+equals = "CHF JPY"
+
+[[check]]
+name = "Every currency is taken, by every pod"
+points = 4
+why = "Fifteen payments, three in each currency. Pods that still have the old list need a restart."
+kind = "script"
+run = '''
+timeout 40 kubectl -n {{ns}} exec deploy/shop -- sh -c 'for i in 1 2 3; do for c in EUR USD GBP CHF JPY; do wget -qO- -T 3 "http://payment/cgi-bin/pay?currency=$c&trace=check"; done; done' 2>/dev/null | sort | uniq -c | xargs
+'''
+equals = "15 paid"
+
+[[check]]
+name = "An unknown currency is still refused"
+points = 2
+why = "Letting everything through would be no repair."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/shop -- wget -qO- -T 3 'http://payment/cgi-bin/pay?currency=XXX&trace=check'
+'''
+equals = "refused"
+
+[[doc]]
+label = "Logging architecture"
+url = "https://kubernetes.io/docs/concepts/cluster-administration/logging/"
+
+[[doc]]
+label = "kubectl logs"
+url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/"
+
+[translation.ru]
+title = "Заказ, который иногда пропадает"
+notes = [
+  "Магазин знает только, что что-то пошло не так, зато называет trace заказа",
+  "С этим trace можно спросить другую программу, во всех её подах сразу",
+  "Одна строка это один случай. А какие вообще есть?",
+  "Список набирали руками. Берём список банка и перезапускаем поды, чтобы они прочли его сразу",
+]
+context = "В пространстве имён `{{ns}}` Deployment `shop` отправляет заказы в Deployment `payment`. Часть платежей отклоняется. Верные курсы лежат в `/opt/course/{{ns}}/bank.txt`."
+question = '''
+16:05. «Два заказа из десяти не доходят», говорит бухгалтерия. Красного нигде нет: все поды работают, никто ничего не перезапускал. Есть только то, что пишут сами программы.
+
+В пространстве имён `{{ns}}` Deployment `shop` отправляет заказы в Deployment `payment`, у которого два пода. У каждого заказа есть `trace`, и обе программы его записывают. Курсы банк присылает в `/opt/course/{{ns}}/bank.txt`.
+
+1. Выясните по журналам, какие валюты отклоняются, и запишите их в `/opt/course/{{ns}}/currencies`.
+2. Исправьте так, чтобы платёж в любой валюте банка принимал каждый под `payment`.
+3. Валюта, которой банк не знает, по-прежнему отклоняется.
+'''
+explanation = '''
+**Что видели покупатели:** приветливую страницу и никакой посылки. Кто платил в евро, ничего не заметил, а таких было большинство.
+
+**Что было сломано:** кто-то набрал курсы в ConfigMap руками. `CFH` вместо `CHF` и `JYP` вместо `JPY`. Кто починит первое и уйдёт домой, получит второй звонок ночью.
+
+**Почему искать пришлось долго:** магазин кричал `error`, но причины не знал. Оплата причину знала, но писала `info`. Поиск слова «error» там ничего не даёт. Связывает их **trace**, номер, который идёт с заказом через все программы. `logs -l app=payment --prefix` ищет сразу во всех подах и показывает, какой ответил.
+
+**Чтобы это не повторилось:** файл банка попадает в ConfigMap как есть, никто его не перепечатывает. Отклонённый платёж пишется как ошибка. А когда причина нашлась, посчитайте: `sort | uniq -c` покажет, один это был случай или два.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs deploy/shop | grep error` покажет пропавшие заказы, у каждого есть trace.",
+  "Поищите этот trace в оплате, в **обоих** подах: `kubectl -n {{ns}} logs -l app=payment --tail=-1 --prefix | grep ВАШ-TRACE`.",
+  "Всегда ли это одна и та же валюта? Сравните ConfigMap `rates` с `bank.txt`, буква за буквой. Изменённый ConfigMap доходит до подов не сразу, а после перезапуска он там сразу.",
+]
+checks = [
+  ["Отклонённые валюты названы", "Их две. Одна строка журнала это один случай, а не все."],
+  ["Любую валюту принимает каждый под", "Пятнадцать платежей, по три в каждой валюте. Поды со старым списком надо перезапустить."],
+  ["Незнакомая валюта по-прежнему отклоняется", "Пропускать всё подряд это не починка."],
+]
+
+[translation.uk]
+title = "Замовлення, яке іноді зникає"
+notes = [
+  "Крамниця знає лише, що щось пішло не так, зате називає trace замовлення",
+  "З цим trace можна спитати іншу програму, в усіх її подах одразу",
+  "Один рядок це один випадок. А які взагалі є?",
+  "Список набирали руками. Беремо список банку й перезапускаємо поди, щоб вони прочитали його одразу",
+]
+context = "У просторі імен `{{ns}}` Deployment `shop` надсилає замовлення до Deployment `payment`. Частина платежів відхиляється. Правильні курси лежать у `/opt/course/{{ns}}/bank.txt`."
+question = '''
+16:05. «Два замовлення з десяти не доходять», каже бухгалтерія. Червоного ніде немає: усі поди працюють, ніхто нічого не перезапускав. Є лише те, що пишуть самі програми.
+
+У просторі імен `{{ns}}` Deployment `shop` надсилає замовлення до Deployment `payment`, який має два поди. Кожне замовлення має `trace`, і обидві програми його записують. Курси банк надсилає в `/opt/course/{{ns}}/bank.txt`.
+
+1. З’ясуйте за журналами, які валюти відхиляються, і запишіть їх у `/opt/course/{{ns}}/currencies`.
+2. Виправте так, щоб платіж у будь-якій валюті банку приймав кожен под `payment`.
+3. Валюта, якої банк не знає, і далі відхиляється.
+'''
+explanation = '''
+**Що бачили покупці:** привітну сторінку й жодної посилки. Хто платив у євро, нічого не помітив, а таких була більшість.
+
+**Що було зламано:** хтось набрав курси в ConfigMap руками. `CFH` замість `CHF` і `JYP` замість `JPY`. Хто полагодить перше й піде додому, отримає другий дзвінок уночі.
+
+**Чому шукати довелося довго:** крамниця кричала `error`, але причини не знала. Оплата причину знала, але писала `info`. Пошук слова «error» там нічого не дає. Поєднує їх **trace**, номер, який іде із замовленням через усі програми. `logs -l app=payment --prefix` шукає одразу в усіх подах і показує, який відповів.
+
+**Щоб це не повторилося:** файл банку потрапляє в ConfigMap як є, ніхто його не передруковує. Відхилений платіж пишеться як помилка. А коли причина знайшлася, порахуйте: `sort | uniq -c` покаже, один це був випадок чи два.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs deploy/shop | grep error` покаже зниклі замовлення, кожне має trace.",
+  "Пошукайте цей trace в оплаті, в **обох** подах: `kubectl -n {{ns}} logs -l app=payment --tail=-1 --prefix | grep ВАШ-TRACE`.",
+  "Чи завжди це та сама валюта? Порівняйте ConfigMap `rates` з `bank.txt`, літера за літерою. Змінений ConfigMap доходить до подів не одразу, а після перезапуску він там одразу.",
+]
+checks = [
+  ["Відхилені валюти названо", "Їх дві. Один рядок журналу це один випадок, а не всі."],
+  ["Будь-яку валюту приймає кожен под", "П’ятнадцять платежів, по три в кожній валюті. Поди зі старим списком треба перезапустити."],
+  ["Незнайома валюта і далі відхиляється", "Пропускати все підряд це не ремонт."],
+]

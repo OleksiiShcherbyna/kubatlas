@@ -2,9 +2,10 @@
 
 use iced::widget::{column, container, row, scrollable, space, stack, text_input, tooltip};
 use iced::{Center, Fill, Size, padding};
-use kubatlas_content::{Domain, Exam, ExamKind, Kind, Level, Task as Exercise};
+use kubatlas_content::{Domain, Exam, ExamKind, Kind, Level, Seed, Task as Exercise};
 
 use crate::app::{App, Filter, LIST, MARKED, Message};
+use crate::date;
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, Mark, choice, meter};
 use crate::theme::{self, BODY, GAP, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
@@ -119,7 +120,7 @@ impl App {
             // Long names give way, the count never breaks in two.
             loud(
                 exam.label(self.language),
-                if exam.label(self.language).chars().count() > 10 {
+                if exam.label(self.language).chars().count() > 8 {
                     theme::TITLE
                 } else {
                     theme::HUGE
@@ -141,6 +142,9 @@ impl App {
             .push(container(meter(share, c.line, c.text, 4.0)).padding(padding::top(TIGHT)))
             .spacing(NEAR);
         let (next, buttons) = self.onward(exam, true);
+        let buttons = column![buttons]
+            .push(self.fresh_line(exam).filter(|_| !low))
+            .spacing(NEAR);
         let top = column![head].push(next).push(buttons).spacing(20);
         let top = container(top).padding(padding::all(WIDE).bottom(ROOM));
         column![top, container(rule(c)).padding([0.0, WIDE]),]
@@ -148,6 +152,76 @@ impl App {
             .push((!low).then(|| container(rule(c)).padding([0.0, WIDE])))
             .push(self.topics(exam))
             .into()
+    }
+
+    /// Whether a course has an incident of the week in place of a small task for each day.
+    fn weekly(exam: &Exam) -> bool {
+        exam.id == "oncall"
+    }
+
+    /// The first moment of the present day or week, as the clock on the wall has it.
+    fn since(&self, exam: &Exam) -> u64 {
+        let today = date::today(self.now);
+        if Self::weekly(exam) {
+            today.saturating_sub(date::weekday(today as i64) as u64)
+        } else {
+            today
+        }
+    }
+
+    /// The task of the day, or the incident of the week. It is the same one from morning to
+    /// evening, also when it is solved, and the same for everybody who has solved nothing yet.
+    pub fn of_the_day<'a>(&'a self, exam: &'a Exam) -> Option<&'a Exercise> {
+        let since = self.since(exam);
+        let seed = Seed(since.to_string());
+        let before = |t: &&Exercise| {
+            let record = self.progress.tasks.get(&t.id);
+            record.is_some_and(|r| r.solved > 0 && date::today(r.solved) < since)
+        };
+        let all: Vec<&Exercise> = self.library.of(&exam.id).collect();
+        // Five minutes a day. Where hardly anything is that short, the shorter half will do.
+        let mut minutes: Vec<u32> = all.iter().map(|t| t.minutes).collect();
+        minutes.sort_unstable();
+        let most = if Self::weekly(exam) {
+            u32::MAX
+        } else {
+            (*minutes.get(minutes.len() / 2)?).max(5)
+        };
+        let short = |t: &&Exercise| t.minutes <= most;
+        // What was solved before stands behind all that was not.
+        all.into_iter()
+            .filter(short)
+            .min_by_key(|t| (before(t), seed.number(&t.id)))
+    }
+
+    /// It in one line, with a tick when it is done.
+    fn fresh_line<'a>(&'a self, exam: &'a Exam) -> Option<View<'a>> {
+        let (c, w) = (self.colors(), self.words());
+        let task = self.of_the_day(exam)?;
+        let done = self.progress.tasks.get(&task.id);
+        let done = done.is_some_and(|r| date::today(r.solved) >= self.since(exam));
+        let name = if Self::weekly(exam) {
+            w.of_the_week
+        } else {
+            w.of_the_day
+        };
+        let state: View<'a> = if done {
+            icon(Icon::Right, c.good, 18.0)
+        } else {
+            small(format!("{} {}", task.minutes, w.minutes), c.soft).into()
+        };
+        let line = row![
+            icon(Icon::Calendar, c.soft, 18.0),
+            text(name).size(theme::LABEL).width(Fill),
+            state
+        ]
+        .spacing(10)
+        .align_y(Center);
+        let line = smooth::press(c, Look::Quiet, line)
+            .padding([8, 10])
+            .width(Fill)
+            .on_press(Message::Open(task.id.clone()));
+        Some(line.into())
     }
 
     /// The same in one line, for a narrow window.

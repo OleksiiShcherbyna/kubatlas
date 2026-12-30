@@ -1,0 +1,263 @@
+id = "oncall-the-bell-that-never-stops"
+title = "The bell that never stops"
+topics = [
+  "oncall/seen/numbers",
+]
+level = "hard"
+minutes = 14
+needs = ["prometheus"]
+question = '''
+03:15. The alert `SheetsTorn` rings again, for the hall `mill`. The machine there was repaired on Monday and has not torn a sheet since. It rings all the same, for the fourth night. By now everybody has muted it, and so nobody noticed that since midnight the hall `press` has really been tearing one sheet after the other.
+
+Both halls are in the namespace `{{ns}}` and report the counter `sheets_torn_total` with the label `hall`. The rule is in the ConfigMap `prometheus-server` in the namespace `monitoring`, under the key `alerting_rules.yml`.
+
+1. Correct the rule `SheetsTorn`: it rings for a hall in which sheets are being torn **now**, and is silent for one in which this is over.
+2. It must hold for every hall, also for one that is added tomorrow. So do not name any hall in it.
+3. It rings only when this lasts for at least 10 seconds, and keeps the label `severity: page`.
+
+In the end it must be `firing` for `press`, and only for that.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  answer: |
+    while read -r line; do [ "${line%?}" ] || break; done
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nConnection: close\r\n\r\n'
+    cat /tmp/metrics
+  count: |
+    f=$FAILED
+    while true; do
+      { echo '# TYPE sheets_torn_total counter'
+        echo "sheets_torn_total{hall=\"$HALL\"} $f"; } > /tmp/next
+      mv /tmp/next /tmp/metrics; f=$((f + STEP)); sleep 2
+    done
+YAML
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mill}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mill}}
+  template:
+    metadata:
+      labels: {app: mill}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: mill
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: HALL, value: mill}, {name: FAILED, value: "812"}, {name: STEP, value: "0"}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: press}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: press}}
+  template:
+    metadata:
+      labels: {app: press}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: press
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: HALL, value: press}, {name: FAILED, value: "101"}, {name: STEP, value: "3"}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{ns}} rollout status deployment mill --timeout=90s
+kubectl -n {{ns}} rollout status deployment press --timeout=90s
+cat > /tmp/rules.yaml <<'YAML'
+groups:
+- name: halls
+  rules:
+  - alert: SheetsTorn
+    expr: sheets_torn_total > 100
+    labels: {severity: page}
+YAML
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/rules.yaml '.data["alerting_rules.yml"] = $rules' | kubectl replace -f -
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 40); do
+  [ "$(curl -s "$p/api/v1/alerts" | jq '[.data.alerts[]? | select(.labels.namespace == "{{ns}}" and .state == "firing")] | length')" = 2 ] && break; sleep 3
+done
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+kubectl -n monitoring get configmap prometheus-server -o json | jq '.data["alerting_rules.yml"] = "{}\n"' | kubectl replace -f - || true
+kubectl -n monitoring rollout restart deployment prometheus-server || true
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# A counter never comes down again. Ask how fast it grows: torn sheets for each second
+cat > /tmp/rules.yaml <<'YAML'
+groups:
+- name: halls
+  rules:
+  - alert: SheetsTorn
+    expr: rate(sheets_torn_total[1m]) > 0.5
+    for: 20s
+    labels: {severity: page}
+YAML
+
+# Prometheus reads it from its ConfigMap, a new pod does so at once
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/rules.yaml '.data["alerting_rules.yml"] = $rules' | kubectl replace -f -
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+'''
+explanation = '''
+**What people saw:** four nights of false alarm. In the fifth, a real one in the same sound.
+
+**What was broken:** `sheets_torn_total > 100`. The name ends in `_total`, so it is a counter, and a counter never comes down again. Once above 100, the bell rings until the program is started anew. It asked "has there **ever** been trouble?" instead of "is there trouble?".
+
+**The repair:** `rate(sheets_torn_total[1m]) > 0.5`, more than one torn sheet in two seconds. The window should hold several measurements: here one arrives every 10 seconds, so a minute has six of them. `for` keeps out the short jump.
+
+**Why it took long:** the alert was right on the first day, when there really was trouble. Who writes a rule should watch it twice: when it begins to ring, and when it **stops**.
+
+**So that it does not happen again:** a bell that is muted is a fault like any other, and gets repaired the next morning. If nobody has to do anything, it must not wake anybody.
+'''
+hints = [
+  "Look at both: the number with `/api/v1/query?query=sheets_torn_total`, twice within ten seconds. Which hall is still counting?",
+  "The ending `_total` means a counter. How fast it grows is told by `rate(…[1m])`, in pieces for each second.",
+  "`press` tears 3 sheets in 2 seconds, `mill` none. Between 0 and 1.5 lies your limit. After the change restart `prometheus-server`, then `/api/v1/alerts` tells who rings.",
+]
+
+[params]
+ns = { choice = ["paper", "flour", "textile"] }
+
+[[check]]
+name = "It rings for the press, and only there"
+points = 5
+why = "`mill` has an old sum, `press` a growing one. After the change Prometheus has to load the rule."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 30); do
+  a=$(curl -s -m 5 "$p/api/v1/alerts" | jq -r '.data.alerts[]? | select(.labels.alertname == "SheetsTorn" and .labels.namespace == "{{ns}}" and .state == "firing") | .labels.hall' | sort | xargs)
+  [ "$a" = press ] && break; sleep 3
+done; echo "${a:-nobody}"
+'''
+equals = "press"
+
+[[check]]
+name = "The rule asks for growth, and names no hall"
+points = 3
+why = "A hall that is added tomorrow must be watched as well."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+q=$(curl -s -m 5 "$p/api/v1/rules" | jq -r '.data.groups[].rules[] | select(.name == "SheetsTorn") | .query')
+case "$q" in *press*|*mill*) echo "one hall only";; *rate*|*increase*|*delta*) echo growing;; *) echo "the sum";; esac
+'''
+equals = "growing"
+
+[[check]]
+name = "It waits a moment and wakes the right people"
+points = 1
+why = "`for` of at least 10 seconds and `severity: page`."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+curl -s -m 5 "$p/api/v1/rules" | jq -r '.data.groups[].rules[] | select(.name == "SheetsTorn") | "\(.duration >= 10) \(.labels.severity)"'
+'''
+equals = "true page"
+
+[[doc]]
+label = "rate()"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/#rate"
+
+[[doc]]
+label = "Alerting practices"
+url = "https://prometheus.io/docs/practices/alerting/"
+
+[translation.ru]
+title = "Звонок, который не умолкает"
+notes = [
+  "Счётчик никогда не уменьшается. Спрашиваем, как быстро он растёт: порванные листы в секунду",
+  "Prometheus читает правило из своего ConfigMap, новый под делает это сразу",
+]
+question = '''
+03:15. Снова звонит тревога `SheetsTorn`, на цех `mill`. Машину там починили в понедельник, и с тех пор она не порвала ни листа. А звонит всё равно, четвёртую ночь подряд. Звук уже все отключили, поэтому никто и не заметил, что с полуночи цех `press` и правда рвёт лист за листом.
+
+Оба цеха живут в пространстве имён `{{ns}}` и сообщают счётчик `sheets_torn_total` с меткой `hall`. Правило лежит в ConfigMap `prometheus-server` в пространстве имён `monitoring`, под ключом `alerting_rules.yml`.
+
+1. Исправьте правило `SheetsTorn`: оно звонит на цех, где листы рвутся **сейчас**, и молчит о том, где это уже прошло.
+2. Оно годится для любого цеха, и для того, который появится завтра. Поэтому ни один цех в нём не назван.
+3. Оно звонит, только если это длится не меньше 10 секунд, и сохраняет метку `severity: page`.
+
+В итоге тревога должна быть `firing` для `press`, и только для него.
+'''
+explanation = '''
+**Что видели люди:** четыре ночи ложной тревоги. На пятую зазвонила настоящая, с тем же звуком.
+
+**Что было сломано:** `sheets_torn_total > 100`. Имя кончается на `_total`, значит, это счётчик, а счётчик никогда не уменьшается. Перешёл за 100, и звонок звенит, пока программу не перезапустят. Он спрашивал «было ли **когда-нибудь** плохо?» вместо «плохо ли сейчас?».
+
+**Починка:** `rate(sheets_torn_total[1m]) > 0.5`, больше одного порванного листа за две секунды. В окно должно попадать несколько измерений: здесь они приходят раз в 10 секунд, то есть в минуте их шесть. `for` отсеивает короткий скачок.
+
+**Почему искать пришлось долго:** в первый день тревога была права, тогда и правда было плохо. Кто пишет правило, пусть посмотрит на него дважды: когда оно начинает звонить и когда **перестаёт**.
+
+**Чтобы это не повторилось:** звонок, у которого отключили звук, это такая же поломка, и чинят её на следующее же утро. Если никому ничего не надо делать, он никого не должен будить.
+'''
+hints = [
+  "Посмотрите на само число: `/api/v1/query?query=sheets_torn_total`, два раза с перерывом в десять секунд. Какой цех всё ещё считает?",
+  "Окончание `_total` значит счётчик. Как быстро он растёт, скажет `rate(…[1m])`, в штуках за секунду.",
+  "`press` рвёт 3 листа за 2 секунды, `mill` ни одного. Предел лежит между 0 и 1.5. После изменения перезапустите `prometheus-server`, а кто звонит, скажет `/api/v1/alerts`.",
+]
+checks = [
+  ["Звонит на press, и только на него", "У `mill` старая сумма, у `press` растущая. После изменения Prometheus должен загрузить правило."],
+  ["Правило спрашивает о росте и не называет цех", "Цех, который появится завтра, тоже должен быть под присмотром."],
+  ["Немного ждёт и будит кого надо", "`for` не меньше 10 секунд и `severity: page`."],
+]
+
+[translation.uk]
+title = "Дзвінок, який не вмовкає"
+notes = [
+  "Лічильник ніколи не зменшується. Питаємо, як швидко він росте: порвані аркуші за секунду",
+  "Prometheus читає правило зі свого ConfigMap, новий под робить це одразу",
+]
+question = '''
+03:15. Знову дзвонить тривога `SheetsTorn`, на цех `mill`. Машину там полагодили в понеділок, і відтоді вона не порвала жодного аркуша. А дзвонить усе одно, четверту ніч поспіль. Звук уже всі вимкнули, тому ніхто й не помітив, що від опівночі цех `press` справді рве аркуш за аркушем.
+
+Обидва цехи живуть у просторі імен `{{ns}}` і повідомляють лічильник `sheets_torn_total` з міткою `hall`. Правило лежить у ConfigMap `prometheus-server` у просторі імен `monitoring`, під ключем `alerting_rules.yml`.
+
+1. Виправте правило `SheetsTorn`: воно дзвонить на цех, де аркуші рвуться **зараз**, і мовчить про той, де це вже минуло.
+2. Воно годиться для будь-якого цеху, і для того, який з’явиться завтра. Тому жодного цеху в ньому не названо.
+3. Воно дзвонить, лише якщо це триває не менше ніж 10 секунд, і зберігає мітку `severity: page`.
+
+Зрештою тривога має бути `firing` для `press`, і лише для нього.
+'''
+explanation = '''
+**Що бачили люди:** чотири ночі хибної тривоги. На п’яту задзвонила справжня, з тим самим звуком.
+
+**Що було зламано:** `sheets_torn_total > 100`. Ім’я закінчується на `_total`, отже, це лічильник, а лічильник ніколи не зменшується. Перейшов за 100, і дзвінок лунає, доки програму не перезапустять. Він питав «чи було **колись** погано?» замість «чи погано зараз?».
+
+**Ремонт:** `rate(sheets_torn_total[1m]) > 0.5`, більше ніж один порваний аркуш за дві секунди. У вікно має потрапляти кілька вимірювань: тут вони приходять раз на 10 секунд, тобто у хвилині їх шість. `for` відсіює короткий стрибок.
+
+**Чому шукати довелося довго:** першого дня тривога мала рацію, тоді справді було погано. Хто пише правило, хай подивиться на нього двічі: коли воно починає дзвонити і коли **перестає**.
+
+**Щоб це не повторилося:** дзвінок, якому вимкнули звук, це така сама поломка, і лагодять її наступного ж ранку. Якщо нікому нічого не треба робити, він нікого не має будити.
+'''
+hints = [
+  "Подивіться на саме число: `/api/v1/query?query=sheets_torn_total`, двічі з перервою в десять секунд. Який цех досі рахує?",
+  "Закінчення `_total` означає лічильник. Як швидко він росте, скаже `rate(…[1m])`, у штуках за секунду.",
+  "`press` рве 3 аркуші за 2 секунди, `mill` жодного. Межа лежить між 0 і 1.5. Після зміни перезапустіть `prometheus-server`, а хто дзвонить, скаже `/api/v1/alerts`.",
+]
+checks = [
+  ["Дзвонить на press, і лише на нього", "У `mill` стара сума, у `press` та, що росте. Після зміни Prometheus має завантажити правило."],
+  ["Правило питає про зростання і не називає цеху", "Цех, який з’явиться завтра, теж має бути під наглядом."],
+  ["Трохи чекає і будить кого треба", "`for` не менше ніж 10 секунд і `severity: page`."],
+]

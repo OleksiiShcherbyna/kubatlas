@@ -448,6 +448,28 @@ mod tests {
     }
 
     #[test]
+    fn the_task_of_the_day_stays_for_the_day() {
+        let mut app = fresh();
+        for exam in app.curriculum.exams.clone() {
+            let first = app.of_the_day(&exam).expect(&exam.id).id.clone();
+            let mut seen = BTreeSet::from([first.clone()]);
+            for _ in 0..60 {
+                app.now += 86_400;
+                seen.insert(app.of_the_day(&exam).unwrap().id.clone());
+            }
+            // Nine weeks for the incidents, sixty days for the others.
+            let least = if exam.id == "oncall" { 5 } else { 8 };
+            assert!(seen.len() >= least, "{}: {}", exam.id, seen.len());
+        }
+        let exam = app.current_exam().unwrap().clone();
+        let id = app.of_the_day(&exam).unwrap().id.clone();
+        solve(&mut app, std::slice::from_ref(&id));
+        assert_eq!(app.of_the_day(&exam).unwrap().id, id);
+        app.now += 86_400;
+        assert_ne!(app.of_the_day(&exam).unwrap().id, id);
+    }
+
+    #[test]
     fn the_plan_spreads_the_tasks_over_the_days() {
         let mut app = fresh();
         let exam = app.current_exam().unwrap().clone();
