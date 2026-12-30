@@ -1,4 +1,4 @@
-//! Real tools for the cluster: Istio, Kyverno, cert-manager, Falco, Prometheus, Grafana.
+//! Real tools for the cluster: Istio, Kyverno, cert-manager, Falco, Prometheus, Grafana, Argo CD.
 //!
 //! Each comes in one fixed version and is checked against a checksum that is written down here.
 //! Its images are fetched the first time and stay on the machine. A reset takes the tool out of
@@ -109,6 +109,33 @@ helm install grafana grafana-10.5.15.tgz -n monitoring --create-namespace \
   --set adminPassword=lighthouse --wait --timeout 7m >/dev/null
 "#;
 
+/// Only the parts that compare and bring over. The repositories lie on the machine itself, in
+/// `/srv/git`, and are seen under the same path from within: nobody needs an account for them.
+const ARGO: &str = r#"
+fetch argo-cd-10.21.1.tgz 5b36dca3e68b202ee2ff379a1abed760599039d04715e2cf4d3d042e7abfcecc \
+  https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.21.1/argo-cd-10.21.1.tgz
+mkdir -p /srv/git
+cat > argo-values.yaml <<'KUBATLAS_END'
+dex: {enabled: false}
+notifications: {enabled: false}
+applicationSet: {replicas: 0}
+server: {replicas: 0}
+configs:
+  cm: {timeout.reconciliation: 10s, timeout.reconciliation.jitter: 0s}
+controller: {resources: {requests: {cpu: 20m, memory: 128Mi}}}
+repoServer:
+  resources: {requests: {cpu: 20m, memory: 64Mi}}
+  env:
+  - {name: GIT_CONFIG_COUNT, value: "1"}
+  - {name: GIT_CONFIG_KEY_0, value: safe.directory}
+  - {name: GIT_CONFIG_VALUE_0, value: "*"}
+  volumes: [{name: git, hostPath: {path: /srv/git, type: DirectoryOrCreate}}]
+  volumeMounts: [{name: git, mountPath: /srv/git, readOnly: true}]
+KUBATLAS_END
+helm install argocd argo-cd-10.21.1.tgz -n argocd --create-namespace -f argo-values.yaml \
+  --wait --timeout 7m >/dev/null
+"#;
+
 /// It takes the place of the usual network, so Kubernetes has to be started without that one, and
 /// every pod that is there has to be made anew.
 const CILIUM: &str = r#"
@@ -156,6 +183,7 @@ pub(crate) fn ready(extra: Extra) -> Option<String> {
         Extra::Prometheus => PROMETHEUS,
         Extra::Grafana => GRAFANA,
         Extra::Cilium => CILIUM,
+        Extra::Argo => ARGO,
         Extra::Docker | Extra::Go => return None,
     };
     Some([BASE, own].concat())

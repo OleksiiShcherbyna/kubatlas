@@ -1,0 +1,192 @@
+id = "cicd-the-bell-at-the-wrong-door"
+title = "The bell at the wrong door"
+topics = [
+  "cicd/pipeline/workflows",
+]
+level = "easy"
+minutes = 7
+context = "The workflow in `/opt/course/{{dir}}/.github/workflows/ci.yml` never runs, and if it did, it would deploy untested code."
+question = '''
+"We have had tests for half a year," says the team, "and they have never been red." They have never been anything: under Actions the list is empty. The branch of this repository is called `main`.
+
+Mend `/opt/course/{{dir}}/.github/workflows/ci.yml`:
+
+1. The workflow starts at every push to `main` (and to no other branch) and at every pull request into `main`.
+2. The job `deploy` starts only when `test` has gone well.
+3. `deploy` never runs for a pull request, only for `main`.
+
+Leave the names of the jobs and their steps as they are.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir -p /opt/course/{{dir}}/.github/workflows/
+cat > /opt/course/{{dir}}/.github/workflows/ci.yml <<'Y'
+name: {{dir}}
+on:
+  push:
+    branches: [master]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./test.sh
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./deploy.sh
+Y
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# `on` says when, `needs` says after what, `if` says under which condition
+cat > /opt/course/{{dir}}/.github/workflows/ci.yml <<'Y'
+name: {{dir}}
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./test.sh
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./deploy.sh
+Y
+yq '.' /opt/course/{{dir}}/.github/workflows/ci.yml
+'''
+explanation = '''
+**A workflow has three questions to answer.**
+
+- **When?** `on`. The file listened to `master`, and the branch is called `main`. GitHub does not complain about a branch that does not exist: nothing happens, and nothing looks like peace. `pull_request` runs before the merge, `push` to `main` after it.
+- **After what?** `needs`. Without it all jobs start **at the same time**, whatever order they have in the file. The code would have been live before the tests had even found out that they fail.
+- **Under which condition?** `if`. For a pull request `github.ref` is `refs/pull/17/merge`, for a push to main `refs/heads/main`. So one line is enough.
+
+**Tests that have never been red are suspicious.** Break something on purpose once and see whether the bell rings. And let the branch be protected: "Require status checks to pass" in the settings of the repository. Otherwise a red pull request can be merged all the same.
+'''
+hints = [
+  "Compare the name of the branch under `on.push.branches` with the real one.",
+  "`pull_request:` stands beside `push:` under `on`. In the job: `needs: test`.",
+  "The condition in the job `deploy`: `if: github.ref == 'refs/heads/main'`.",
+]
+
+[params]
+dir = { choice = ["bookshop", "florist", "toyshop"] }
+
+[[check]]
+name = "It starts when it should"
+points = 3
+why = "`on` needs `push` with the one branch `main`, and `pull_request`."
+kind = "script"
+run = '''yq -o=json '.' /opt/course/{{dir}}/.github/workflows/ci.yml | jq -r '.on as $on | if ($on|type) != "object" then "no" else [(([$on.push.branches]|flatten) == ["main"]), (($on|has("pull_request")) and (([$on.pull_request.branches? // "main"]|flatten|index("main")) != null))] | all | if . then "yes" else "no" end end''''
+equals = "yes"
+
+[[check]]
+name = "First the tests, then the deployment"
+points = 2
+why = "`deploy` needs `needs: test`. Otherwise both start at the same time."
+kind = "script"
+run = '''yq -o=json '.' /opt/course/{{dir}}/.github/workflows/ci.yml | jq -r '[.jobs.deploy.needs]|flatten|index("test") != null''''
+equals = "true"
+
+[[check]]
+name = "A pull request deploys nothing"
+points = 3
+why = "`deploy` needs an `if` that is true only for `main`."
+kind = "script"
+run = '''yq -o=json '.' /opt/course/{{dir}}/.github/workflows/ci.yml | jq -r '(.jobs.deploy.if // "") | tostring | (test("refs/heads/main|ref_name *== *.main.|event_name *== *.push.|event_name *!= *.pull_request.")) and (test("always|!=.*refs/heads/main|\\|\\|")|not)''''
+equals = "true"
+
+[[doc]]
+label = "GitHub Actions: workflow syntax"
+url = "https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax"
+
+[[doc]]
+label = "GitHub Actions: events"
+url = "https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows"
+
+[translation.ru]
+title = "Звонок не у той двери"
+notes = [
+  "`on` говорит, когда, `needs`, после чего, `if`, при каком условии",
+]
+context = "Workflow в `/opt/course/{{dir}}/.github/workflows/ci.yml` никогда не запускается, а если бы запустился, выкатил бы непроверенный код."
+question = '''
+«Тесты у нас уже полгода, - говорит команда, - и они ни разу не были красными». Они вообще ни разу не были: в разделе Actions список пуст. Ветка этого репозитория называется `main`.
+
+Почините `/opt/course/{{dir}}/.github/workflows/ci.yml`:
+
+1. Workflow запускается при каждом push в `main` (и ни в какую другую ветку) и при каждом pull request в `main`.
+2. Задание `deploy` начинается, только если `test` прошёл успешно.
+3. `deploy` никогда не выполняется для pull request, только для `main`.
+
+Имена заданий и их шаги оставьте как есть.
+'''
+explanation = '''
+**Workflow отвечает на три вопроса.**
+
+- **Когда?** `on`. Файл слушал ветку `master`, а она называется `main`. На ветку, которой нет, GitHub не жалуется: ничего не происходит, и это выглядит как порядок. `pull_request` запускается до слияния, `push` в `main` после него.
+- **После чего?** `needs`. Без него все задания стартуют **одновременно**, в каком бы порядке они ни стояли в файле. Код был бы уже у людей, пока тесты только выясняют, что падают.
+- **При каком условии?** `if`. Для pull request `github.ref` равен `refs/pull/17/merge`, для push в main он равен `refs/heads/main`. Поэтому хватает одной строки.
+
+**Тесты, которые никогда не были красными, подозрительны.** Сломайте однажды что-нибудь нарочно и посмотрите, зазвонит ли звонок. И защитите ветку: «Require status checks to pass» в настройках репозитория. Иначе красный pull request всё равно можно влить.
+'''
+hints = [
+  "Сравните имя ветки в `on.push.branches` с настоящим.",
+  "`pull_request:` стоит рядом с `push:` внутри `on`. В задании: `needs: test`.",
+  "Условие в задании `deploy`: `if: github.ref == 'refs/heads/main'`.",
+]
+checks = [
+  ["Запускается, когда надо", "В `on` нужны `push` с одной веткой `main` и `pull_request`."],
+  ["Сначала тесты, потом выкатка", "Заданию `deploy` нужно `needs: test`. Иначе оба стартуют одновременно."],
+  ["Pull request ничего не выкатывает", "Заданию `deploy` нужно условие `if`, верное только для `main`."],
+]
+
+[translation.uk]
+title = "Дзвінок не біля тих дверей"
+notes = [
+  "`on` каже, коли, `needs`, після чого, `if`, за якої умови",
+]
+context = "Workflow у `/opt/course/{{dir}}/.github/workflows/ci.yml` ніколи не запускається, а якби запустився, викотив би неперевірений код."
+question = '''
+«Тести в нас уже пів року, - каже команда, - і вони жодного разу не були червоними». Вони взагалі жодного разу не були: у розділі Actions список порожній. Гілка цього репозиторію зветься `main`.
+
+Полагодьте `/opt/course/{{dir}}/.github/workflows/ci.yml`:
+
+1. Workflow запускається за кожного push у `main` (і в жодну іншу гілку) і за кожного pull request у `main`.
+2. Завдання `deploy` починається, лише якщо `test` пройшов успішно.
+3. `deploy` ніколи не виконується для pull request, лише для `main`.
+
+Імена завдань і їхні кроки лишіть як є.
+'''
+explanation = '''
+**Workflow відповідає на три запитання.**
+
+- **Коли?** `on`. Файл слухав гілку `master`, а вона зветься `main`. На гілку, якої немає, GitHub не скаржиться: нічого не відбувається, і це схоже на лад. `pull_request` запускається до злиття, `push` у `main` після нього.
+- **Після чого?** `needs`. Без нього всі завдання стартують **одночасно**, хоч у якому порядку вони стоять у файлі. Код був би вже в людей, поки тести лише з’ясовують, що падають.
+- **За якої умови?** `if`. Для pull request `github.ref` дорівнює `refs/pull/17/merge`, для push у main він дорівнює `refs/heads/main`. Тому вистачає одного рядка.
+
+**Тести, які ніколи не були червоними, підозрілі.** Зламайте якось щось навмисно й подивіться, чи задзвонить дзвінок. І захистіть гілку: «Require status checks to pass» у налаштуваннях репозиторію. Інакше червоний pull request усе одно можна злити.
+'''
+hints = [
+  "Порівняйте ім’я гілки в `on.push.branches` зі справжнім.",
+  "`pull_request:` стоїть поруч із `push:` всередині `on`. У завданні: `needs: test`.",
+  "Умова в завданні `deploy`: `if: github.ref == 'refs/heads/main'`.",
+]
+checks = [
+  ["Запускається, коли треба", "В `on` потрібні `push` з однією гілкою `main` і `pull_request`."],
+  ["Спершу тести, потім викатка", "Завданню `deploy` потрібне `needs: test`. Інакше обидва стартують одночасно."],
+  ["Pull request нічого не викочує", "Завданню `deploy` потрібна умова `if`, правдива лише для `main`."],
+]

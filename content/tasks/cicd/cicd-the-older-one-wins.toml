@@ -1,0 +1,46 @@
+id = "cicd-the-older-one-wins"
+title = "The older one wins"
+topics = ["cicd/pipeline/workflows"]
+level = "hard"
+minutes = 2
+question = "Two pushes to `main`, one shortly after the other. What is live at 14:10, and what helps?\n\n```\n14:02 push A  -> deploy starts\n14:03 push B  -> deploy starts\n14:05 deploy B done\n14:07 deploy A done\n```"
+explanation = "Each run knows only its own commit. A took longer, came last and put the older state over the newer one. With `concurrency: {group: deploy-production}` only one run of this group works at a time, and the next one waits. For tests `cancel-in-progress: true` is good as well, it saves minutes. For a deployment better not: an interrupted one can leave half of the work behind."
+
+[[choice]]
+text = "A, the older one. `concurrency` lets only one at a time"
+correct = true
+
+[[choice]]
+text = "B, because GitHub sorts the runs by their commits"
+
+[[choice]]
+text = "Both in part, only `needs` between the runs would help"
+
+[[choice]]
+text = "B, since a newer push always stops an older one"
+
+[[doc]]
+label = "Concurrency"
+url = "https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency"
+
+[translation.ru]
+title = "Побеждает старший"
+question = "Два push в `main`, один вскоре после другого. Что работает в 14:10 и что поможет?\n\n```\n14:02 push A  -> deploy starts\n14:03 push B  -> deploy starts\n14:05 deploy B done\n14:07 deploy A done\n```"
+explanation = "Каждый запуск знает только свой коммит. A шёл дольше, закончил последним и положил старое поверх нового. С `concurrency: {group: deploy-production}` из этой группы одновременно работает только один запуск, следующий ждёт. Для тестов хорош и `cancel-in-progress: true`, он экономит минуты. Для выкатки лучше не надо: прерванная может оставить дело на полпути."
+choices = [
+  "A, более старый. `concurrency` пускает по одному",
+  "B, потому что GitHub упорядочивает запуски по коммитам",
+  "Оба наполовину, помог бы только `needs` между запусками",
+  "B, ведь новый push всегда останавливает старый",
+]
+
+[translation.uk]
+title = "Перемагає старший"
+question = "Два push у `main`, один невдовзі після іншого. Що працює о 14:10 і що допоможе?\n\n```\n14:02 push A  -> deploy starts\n14:03 push B  -> deploy starts\n14:05 deploy B done\n14:07 deploy A done\n```"
+explanation = "Кожен запуск знає лише свій коміт. A йшов довше, закінчив останнім і поклав старе поверх нового. Із `concurrency: {group: deploy-production}` із цієї групи одночасно працює лише один запуск, наступний чекає. Для тестів добрий і `cancel-in-progress: true`, він заощаджує хвилини. Для викатки краще не треба: перервана може лишити справу на півдорозі."
+choices = [
+  "A, старіший. `concurrency` пускає по одному",
+  "B, бо GitHub упорядковує запуски за комітами",
+  "Обидва наполовину, допоміг би лише `needs` між запусками",
+  "B, адже новий push завжди зупиняє старий",
+]

@@ -1,0 +1,256 @@
+id = "cicd-gone-from-git-but-not-from-here"
+title = "Gone from git, but not from here"
+topics = [
+  "cicd/gitops/drift",
+]
+level = "hard"
+minutes = 12
+needs = ["argo"]
+question = '''
+Summer is over, and the banner "Summer sale" was deleted from git a week ago. It still runs. "Just switch on `prune`," somebody advises.
+
+Argo CD runs in the namespace `argocd`, and you work with `kubectl`: an application is an object of the kind `Application`. It is about the application `{{dir}}`. The repository is `/srv/git/{{dir}}.git`, folder `shop`, and your working copy is `/opt/course/{{dir}}/work`.
+
+1. Before you switch anything on: find out **what** Argo CD would delete.
+2. The volume `guestbook` with the entries of all guests must survive. The shop still uses it.
+3. From now on whatever is deleted in git is deleted in the cluster as well, by itself. The Deployment `banner` must be gone.
+4. In the end the application is `Synced`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /srv/git; t=$(mktemp -d); git init -q -b main $t; cd $t
+mkdir -p $(dirname shop/web.yaml); cat > shop/web.yaml <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+        volumeMounts: [{name: book, mountPath: /book}]
+      volumes: [{name: book, persistentVolumeClaim: {claimName: guestbook}}]
+Y
+mkdir -p $(dirname shop/guestbook.yaml); cat > shop/guestbook.yaml <<'Y'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: guestbook}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 50Mi}}}
+Y
+mkdir -p $(dirname shop/banner.yaml); cat > shop/banner.yaml <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: banner}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: banner}}
+  template:
+    metadata: {labels: {app: banner}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: banner
+        image: busybox:1.37
+        command: [sleep, infinity]
+Y
+git add -A; git commit -qm "The shop"
+git clone -q --bare $t /srv/git/{{dir}}.git 2>/dev/null; git --git-dir=/srv/git/{{dir}}.git remote remove origin 2>/dev/null || true
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: shop, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {selfHeal: true}
+Y
+for i in $(seq 90); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = "Synced Healthy" ] && break; sleep 2; done
+kubectl -n {{dir}} rollout status deployment web --timeout=90s
+kubectl -n {{dir}} get pvc guestbook -o jsonpath='{.metadata.uid}' > /srv/git/{{dir}}.git/guestbook-uid
+cd /opt/course/{{dir}}/work; git rm -q shop/banner.yaml shop/guestbook.yaml; git commit -qm "Summer is over: tidy up"; git push -q origin main; cd /
+chmod -R a+rwX /srv/git/{{dir}}.git /opt/course/{{dir}}
+for i in $(seq 40); do [ "$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status}')" = OutOfSync ] && break; sleep 2; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# What would be deleted, if deleting were allowed?
+kubectl -n argocd get application {{dir}} -o json | jq -r '.status.resources[] | select(.requiresPruning) | "\(.kind) \(.name)"'
+
+# The guest book is still in use: first it goes back into git
+cd /opt/course/{{dir}}/work
+git log --oneline --stat -2
+git checkout HEAD~1 -- shop/guestbook.yaml
+git commit -qm "The guest book is still needed" && git push -q origin main
+for i in $(seq 40); do kubectl -n argocd get application {{dir}} -o json | jq -e '[.status.resources[] | select(.requiresPruning) | .kind] == ["Deployment"]' >/dev/null && break; sleep 2; done
+
+# Only now may Argo CD delete
+kubectl -n argocd patch application {{dir}} --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true}}}}'
+kubectl -n {{dir}} wait deployment/banner --for=delete --timeout=90s
+'''
+explanation = '''
+**Argo CD does not delete anything by itself unless you allow it.** It only marks it: `requiresPruning`. This caution is on purpose, because a file removed by mistake would otherwise take a database with it.
+
+And that was the case here: the commit "tidy up" had removed two files, and one of them was a volume in use. With `prune: true` it would have been deleted at once, and with it, as with most storage classes, the data.
+
+**So look first:** `argocd app diff`, or in the object under `status.resources` what has `requiresPruning`. Then bring back into git what has to stay, `git checkout HEAD~1 -- FILE` takes a single file out of an older commit. And only then allow the deleting.
+
+**For things that must never go this way,** write it on the object itself:
+
+```
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+```
+
+Then Argo CD leaves it even when the file or the whole application disappears.
+'''
+hints = [
+  "`kubectl -n argocd get application {{dir}} -o yaml` and look under `status.resources` for `requiresPruning: true`.",
+  "`git log --stat` shows what the last commit removed. `git checkout HEAD~1 -- shop/guestbook.yaml` brings one file back.",
+  "Wait until only `banner` is marked. Then `prune: true` under `spec.syncPolicy.automated`.",
+]
+
+[params]
+dir = { choice = ["pension", "hostel", "inn"] }
+
+[[check]]
+name = "What is gone from git goes here too"
+points = 3
+why = "`prune` must be `true`, and the Deployment `banner` must not exist any more."
+kind = "script"
+run = '''echo "$(kubectl -n argocd get application {{dir}} -o jsonpath='{.spec.syncPolicy.automated.prune}') $(kubectl -n {{dir}} get deployment banner --ignore-not-found | wc -l | xargs)"'''
+equals = "true 0"
+
+[[check]]
+name = "The guest book has survived"
+points = 4
+why = "It must be the same volume as before, not a new and empty one, and not one that waits for its deletion."
+kind = "script"
+run = '''want=$(cat /srv/git/{{dir}}.git/guestbook-uid); kubectl -n {{dir}} get pvc guestbook -o json | jq -r --arg w "$want" 'if .metadata.uid != $w then "a new and empty one" elif .metadata.deletionTimestamp then "about to be deleted" else "the old one" end''''
+equals = "the old one"
+
+[[check]]
+name = "Git and cluster agree"
+points = 2
+why = "`Synced` and `Healthy`, and `shop/guestbook.yaml` stands on `main` again."
+kind = "script"
+run = '''for i in $(seq 15); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = 'Synced Healthy' ] && break; sleep 2; done; echo $s; git --git-dir=/srv/git/{{dir}}.git show main:shop/guestbook.yaml | yq .metadata.name'''
+equals = "Synced Healthy\nguestbook"
+
+[[doc]]
+label = "Argo CD: pruning"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/#automatic-pruning"
+
+[[doc]]
+label = "Argo CD: sync options"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/"
+
+[translation.ru]
+title = "Из git ушло, а отсюда нет"
+notes = [
+  "Что было бы удалено, если бы удалять было можно?",
+  "Гостевая книга ещё нужна: сначала она возвращается в git",
+  "И только теперь Argo CD можно удалять",
+]
+question = '''
+Лето кончилось, и баннер «Летняя распродажа» неделю назад удалили из git. А он всё ещё работает. «Просто включи `prune`», советует кто-то.
+
+Argo CD работает в пространстве имён `argocd`, а вы работаете через `kubectl`: приложение - это объект вида `Application`. Речь о приложении `{{dir}}`. Репозиторий: `/srv/git/{{dir}}.git`, папка `shop`, рабочая копия для вас: `/opt/course/{{dir}}/work`.
+
+1. Прежде чем что-то включать, выясните, **что** Argo CD удалил бы.
+2. Том `guestbook` с записями всех гостей должен уцелеть. Магазин им ещё пользуется.
+3. Отныне всё, что удаляют в git, само удаляется и в кластере. Deployment `banner` должен исчезнуть.
+4. В конце приложение должно быть `Synced`.
+'''
+explanation = '''
+**Сам Argo CD ничего не удаляет, пока вы не разрешите.** Он только ставит отметку: `requiresPruning`. Осторожность нарочная: иначе файл, удалённый по ошибке, унёс бы с собой базу данных.
+
+Так было и здесь: коммит «tidy up» удалил два файла, и одним из них был том, которым пользуются. С `prune: true` его удалили бы сразу, а с ним, как у большинства классов хранения, и данные.
+
+**Поэтому сначала смотрят:** `argocd app diff` или в самом объекте, внутри `status.resources`, у чего стоит `requiresPruning`. Потом возвращают в git то, что должно остаться: `git checkout HEAD~1 -- ФАЙЛ` берёт один файл из прежнего коммита. И только потом разрешают удалять.
+
+**На том, что никогда не должно пропасть таким образом,** пишут это прямо на объекте:
+
+```
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+```
+
+Тогда Argo CD не тронет его, даже если исчезнет файл или всё приложение.
+'''
+hints = [
+  "`kubectl -n argocd get application {{dir}} -o yaml`, внутри `status.resources` ищите `requiresPruning: true`.",
+  "`git log --stat` покажет, что удалил последний коммит. `git checkout HEAD~1 -- shop/guestbook.yaml` вернёт один файл.",
+  "Дождитесь, пока отмечен будет только `banner`. Тогда `prune: true` внутрь `spec.syncPolicy.automated`.",
+]
+checks = [
+  ["Чего нет в git, того нет и здесь", "`prune` должен быть `true`, а Deployment `banner` больше не должен существовать."],
+  ["Гостевая книга уцелела", "Это должен быть тот же том, что и раньше, не новый пустой и не ждущий удаления."],
+  ["Git и кластер согласны", "`Synced` и `Healthy`, а `shop/guestbook.yaml` снова лежит в `main`."],
+]
+
+[translation.uk]
+title = "З git пішло, а звідси ні"
+notes = [
+  "Що було б видалено, якби видаляти було можна?",
+  "Гостьова книга ще потрібна: спершу вона повертається в git",
+  "І лише тепер Argo CD можна видаляти",
+]
+question = '''
+Літо скінчилося, і банер «Літній розпродаж» тиждень тому видалили з git. А він усе ще працює. «Просто увімкни `prune`», радить хтось.
+
+Argo CD працює в просторі імен `argocd`, а ви працюєте через `kubectl`: застосунок - це об’єкт виду `Application`. Йдеться про застосунок `{{dir}}`. Репозиторій: `/srv/git/{{dir}}.git`, тека `shop`, робоча копія для вас: `/opt/course/{{dir}}/work`.
+
+1. Перш ніж щось вмикати, з’ясуйте, **що** Argo CD видалив би.
+2. Том `guestbook` із записами всіх гостей має вціліти. Крамниця ним ще користується.
+3. Відтепер усе, що видаляють у git, саме видаляється і в кластері. Deployment `banner` має зникнути.
+4. Наприкінці застосунок має бути `Synced`.
+'''
+explanation = '''
+**Сам Argo CD нічого не видаляє, доки ви не дозволите.** Він лише ставить позначку: `requiresPruning`. Обережність навмисна: інакше файл, видалений помилково, забрав би із собою базу даних.
+
+Так було й тут: коміт «tidy up» видалив два файли, і одним із них був том, яким користуються. З `prune: true` його видалили б одразу, а з ним, як у більшості класів сховища, і дані.
+
+**Тому спершу дивляться:** `argocd app diff` або в самому об’єкті, всередині `status.resources`, у чого стоїть `requiresPruning`. Потім повертають у git те, що має лишитися: `git checkout HEAD~1 -- ФАЙЛ` бере один файл із попереднього коміту. І лише потім дозволяють видаляти.
+
+**На тому, що ніколи не має зникнути в такий спосіб,** пишуть це просто на об’єкті:
+
+```
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+```
+
+Тоді Argo CD не зачепить його, навіть якщо зникне файл або весь застосунок.
+'''
+hints = [
+  "`kubectl -n argocd get application {{dir}} -o yaml`, всередині `status.resources` шукайте `requiresPruning: true`.",
+  "`git log --stat` покаже, що видалив останній коміт. `git checkout HEAD~1 -- shop/guestbook.yaml` поверне один файл.",
+  "Дочекайтеся, поки позначеним буде лише `banner`. Тоді `prune: true` всередину `spec.syncPolicy.automated`.",
+]
+checks = [
+  ["Чого немає в git, того немає й тут", "`prune` має бути `true`, а Deployment `banner` більше не має існувати."],
+  ["Гостьова книга вціліла", "Це має бути той самий том, що й раніше, не новий порожній і не той, що чекає видалення."],
+  ["Git і кластер згодні", "`Synced` і `Healthy`, а `shop/guestbook.yaml` знову лежить у `main`."],
+]

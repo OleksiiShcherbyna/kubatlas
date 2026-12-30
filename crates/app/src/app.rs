@@ -475,6 +475,7 @@ pub fn extra(need: &Need) -> Extra {
         Need::Prometheus => Extra::Prometheus,
         Need::Grafana => Extra::Grafana,
         Need::Cilium => Extra::Cilium,
+        Need::Argo => Extra::Argo,
     }
 }
 

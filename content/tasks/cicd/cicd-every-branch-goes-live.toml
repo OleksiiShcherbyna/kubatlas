@@ -1,0 +1,227 @@
+id = "cicd-every-branch-goes-live"
+title = "Every branch goes live"
+topics = [
+  "cicd/pipeline/scripts",
+]
+level = "hard"
+minutes = 12
+context = "The hook `/srv/git/{{dir}}.git/hooks/post-receive` puts every pushed branch live without testing it."
+question = '''
+On the website stands "TODO: something funny". Somebody had pushed a branch named `idea` to go on with it at home.
+
+What runs here is the smallest pipeline in the world: a repository on the server, `/srv/git/{{dir}}.git`, and in it the script `hooks/post-receive`. Git calls it after every push, and it unpacks the files into `/opt/course/{{dir}}/live`. A working copy for you is in `/opt/course/{{dir}}/work`.
+
+1. Only the branch `main` may go live.
+2. Before anything goes live, `./test.sh` out of the **pushed** state must succeed. If it fails, everything in `live` stays as it was.
+3. Then make sure that `live` holds what is in `main`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /opt/course/{{dir}}/live /srv/git
+git init -q --bare -b main /srv/git/{{dir}}.git
+t=$(mktemp -d); git init -q -b main $t; cd $t
+printf '#!/bin/bash\n# The page may not be empty and may not contain the word TODO\n[ -s page.txt ] && ! grep -q TODO page.txt\n' > test.sh; chmod 755 test.sh
+echo "Open from nine to five" > page.txt; git add -A; git commit -qm "The first page"; git push -q /srv/git/{{dir}}.git main
+git checkout -q -b idea; echo "TODO: something funny" > page.txt; git commit -qam "Only an idea"
+cat > /srv/git/{{dir}}.git/hooks/post-receive <<'W'
+#!/bin/bash
+# git calls this after every push. On standard input stands one line for each branch: OLD NEW REF
+while read -r old new ref; do
+  rm -rf /opt/course/{{dir}}/live/*
+  git archive "$new" | tar -x -C /opt/course/{{dir}}/live
+  echo "live: $ref"
+done
+W
+chmod 755 /srv/git/{{dir}}.git/hooks/post-receive
+git push -q /srv/git/{{dir}}.git idea 2>/dev/null
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Unpack to one side, test there, and only then change what is live
+cat > /srv/git/{{dir}}.git/hooks/post-receive <<'W'
+#!/bin/bash
+set -euo pipefail
+while read -r old new ref; do
+  [ "$ref" = refs/heads/main ] || continue
+  try=$(mktemp -d)
+  git archive "$new" | tar -x -C "$try"
+  if (cd "$try" && ./test.sh); then
+    rm -rf /opt/course/{{dir}}/live/*
+    cp -r "$try"/. /opt/course/{{dir}}/live/
+    echo "live: $new"
+  else
+    echo "the tests failed, everything stays as it was"
+  fi
+  rm -rf "$try"
+done
+W
+
+# A push to main starts it
+cd /opt/course/{{dir}}/work && git checkout -q main
+echo "Open from eight to six" > page.txt
+git commit -qam "Longer hours" && git push origin main
+cat /opt/course/{{dir}}/live/page.txt
+'''
+explanation = '''
+**GitHub Actions, GitLab CI and Jenkins do nothing else.** An event (a push), a clean folder, a few commands, and at the end a decision. Whoever has built it once by hand is no longer afraid of the big ones.
+
+**What was missing are the two questions of every pipeline:**
+
+1. **Is it meant for this?** The hook receives a line for each branch: `OLD NEW REF`. `REF` is the full name, `refs/heads/main`, not `main`.
+2. **Is it good?** The test must run on exactly the state that was pushed, and in **another** place. If you unpack into `live` first and test then, the broken page has been visible for some seconds already.
+
+`post-receive` comes after the push, so it cannot refuse it any more. `pre-receive` can: if it ends with an error, git rejects the push. On GitHub this is what a protected branch does.
+
+**One thing is still not nice:** between `rm` and `cp` the page is empty for a moment. The usual way out: each version in a folder of its own and one link `live` that is moved over. Then going back is a matter of a second as well.
+'''
+hints = [
+  "The third word of each line is the branch: `[ \"$ref\" = refs/heads/main ] || continue`.",
+  "`try=$(mktemp -d)`, unpack there and test there: `(cd \"$try\" && ./test.sh)`.",
+  "The hook runs only at a push. For the last step make a small change in `work` on `main` and push it.",
+]
+
+[params]
+dir = { choice = ["poster", "menu", "timetable"] }
+
+[[check]]
+name = "Other branches stay outside"
+points = 3
+why = "A push to a branch that is not `main` must leave `live` alone."
+kind = "script"
+run = '''t=$(mktemp -d); cp -r /srv/git/{{dir}}.git $t/r.git; mkdir $t/live; echo before > $t/live/page.txt
+sed -i "s#/opt/course/{{dir}}/live#$t/live#g" $t/r.git/hooks/post-receive
+git clone -q $t/r.git $t/w 2>/dev/null; cd $t/w; git checkout -q main
+save() { echo "$1" > page.txt; git add -A; git commit -qm "$1"; git push -q origin HEAD:$2 >/dev/null 2>&1; }
+git checkout -q -b other; save "from a branch" other; cat $t/live/page.txt; cd /; rm -rf $t'''
+equals = "before"
+
+[[check]]
+name = "What fails does not go live"
+points = 3
+why = "If `test.sh` of the pushed state ends with an error, `live` must stay as it was."
+kind = "script"
+run = '''t=$(mktemp -d); cp -r /srv/git/{{dir}}.git $t/r.git; mkdir $t/live; echo before > $t/live/page.txt
+sed -i "s#/opt/course/{{dir}}/live#$t/live#g" $t/r.git/hooks/post-receive
+git clone -q $t/r.git $t/w 2>/dev/null; cd $t/w; git checkout -q main
+save() { echo "$1" > page.txt; git add -A; git commit -qm "$1"; git push -q origin HEAD:$2 >/dev/null 2>&1; }
+save "TODO tomorrow" main; cat $t/live/page.txt; cd /; rm -rf $t'''
+equals = "before"
+
+[[check]]
+name = "What is good goes live"
+points = 2
+why = "A push to `main` with passing tests must arrive in `live`."
+kind = "script"
+run = '''t=$(mktemp -d); cp -r /srv/git/{{dir}}.git $t/r.git; mkdir $t/live; echo before > $t/live/page.txt
+sed -i "s#/opt/course/{{dir}}/live#$t/live#g" $t/r.git/hooks/post-receive
+git clone -q $t/r.git $t/w 2>/dev/null; cd $t/w; git checkout -q main
+save() { echo "$1" > page.txt; git add -A; git commit -qm "$1"; git push -q origin HEAD:$2 >/dev/null 2>&1; }
+save "good news" main; cat $t/live/page.txt; cd /; rm -rf $t'''
+equals = "good news"
+
+[[check]]
+name = "Now it holds what is in main"
+points = 2
+why = "`live/page.txt` must be the same as in the branch `main`."
+kind = "script"
+run = '''[ "$(cat /opt/course/{{dir}}/live/page.txt)" = "$(git --git-dir=/srv/git/{{dir}}.git show main:page.txt)" ] && ! grep -q TODO /opt/course/{{dir}}/live/page.txt && echo same || echo different'''
+equals = "same"
+
+[[doc]]
+label = "Git: hooks"
+url = "https://git-scm.com/docs/githooks#post-receive"
+
+[[doc]]
+label = "Pro Git: hooks on the server"
+url = "https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks"
+
+[translation.ru]
+title = "Каждая ветка идёт в бой"
+notes = [
+  "Распаковать в стороне, там же проверить и только потом менять то, что видят люди",
+  "Push в main его запускает",
+]
+context = "Хук `/srv/git/{{dir}}.git/hooks/post-receive` выкатывает любую ветку без проверки."
+question = '''
+На сайте написано «TODO: something funny». Кто-то отправил ветку `idea`, чтобы продолжить дома.
+
+Здесь работает самый маленький конвейер на свете: репозиторий на сервере, `/srv/git/{{dir}}.git`, и в нём скрипт `hooks/post-receive`. Git вызывает его после каждого push, и он распаковывает файлы в `/opt/course/{{dir}}/live`. Рабочая копия для вас лежит в `/opt/course/{{dir}}/work`.
+
+1. Выкатываться может только ветка `main`.
+2. Перед выкаткой должен успешно пройти `./test.sh` из **отправленного** состояния. Если он падает, в `live` всё остаётся как было.
+3. Затем добейтесь, чтобы в `live` лежало то, что есть в `main`.
+'''
+explanation = '''
+**GitHub Actions, GitLab CI и Jenkins делают ровно то же самое.** Событие (push), чистая папка, несколько команд и решение в конце. Кто собрал это один раз руками, больших систем уже не боится.
+
+**Не хватало двух вопросов, которые задаёт любой конвейер:**
+
+1. **Для этого ли оно?** Хук получает строку на каждую ветку: `OLD NEW REF`. `REF` - полное имя, `refs/heads/main`, а не `main`.
+2. **Хорошее ли оно?** Проверять надо ровно то состояние, которое отправили, и в **другом** месте. Если сначала распаковать в `live`, а потом проверять, сломанная страница уже провисела несколько секунд.
+
+`post-receive` приходит после push и отказать уже не может. `pre-receive` может: если он завершается с ошибкой, git отклоняет push. На GitHub это делает защищённая ветка.
+
+**Одно всё ещё некрасиво:** между `rm` и `cp` страница на миг пуста. Обычный выход: каждая версия в своей папке и одна ссылка `live`, которую переставляют. Тогда и вернуться назад - дело секунды.
+'''
+hints = [
+  "Третье слово каждой строки - это ветка: `[ \"$ref\" = refs/heads/main ] || continue`.",
+  "`try=$(mktemp -d)`, распаковать туда и там же проверить: `(cd \"$try\" && ./test.sh)`.",
+  "Хук запускается только при push. Для последнего шага сделайте в `work` на `main` маленькую правку и отправьте её.",
+]
+checks = [
+  ["Другие ветки остаются снаружи", "Push в ветку, которая не `main`, не должен трогать `live`."],
+  ["Что падает, то не выкатывается", "Если `test.sh` отправленного состояния завершается с ошибкой, `live` должна остаться прежней."],
+  ["Что хорошо, то выкатывается", "Push в `main` с прошедшими тестами должен дойти до `live`."],
+  ["Сейчас там то, что в main", "`live/page.txt` должен совпадать с файлом в ветке `main`."],
+]
+
+[translation.uk]
+title = "Кожна гілка йде в бій"
+notes = [
+  "Розпакувати збоку, там само перевірити й лише потім змінювати те, що бачать люди",
+  "Push у main його запускає",
+]
+context = "Хук `/srv/git/{{dir}}.git/hooks/post-receive` викочує будь-яку гілку без перевірки."
+question = '''
+На сайті написано «TODO: something funny». Хтось відправив гілку `idea`, щоб продовжити вдома.
+
+Тут працює найменший конвеєр у світі: репозиторій на сервері, `/srv/git/{{dir}}.git`, і в ньому скрипт `hooks/post-receive`. Git викликає його після кожного push, і він розпаковує файли в `/opt/course/{{dir}}/live`. Робоча копія для вас лежить у `/opt/course/{{dir}}/work`.
+
+1. Викочуватися може лише гілка `main`.
+2. Перед викаткою має успішно пройти `./test.sh` із **відправленого** стану. Якщо він падає, у `live` усе лишається як було.
+3. Потім доможіться, щоб у `live` лежало те, що є в `main`.
+'''
+explanation = '''
+**GitHub Actions, GitLab CI і Jenkins роблять рівно те саме.** Подія (push), чиста тека, кілька команд і рішення наприкінці. Хто зібрав це раз руками, великих систем уже не боїться.
+
+**Бракувало двох запитань, які ставить будь-який конвеєр:**
+
+1. **Чи для цього воно?** Хук отримує рядок на кожну гілку: `OLD NEW REF`. `REF` - повне ім’я, `refs/heads/main`, а не `main`.
+2. **Чи добре воно?** Перевіряти треба рівно той стан, який відправили, і в **іншому** місці. Якщо спершу розпакувати в `live`, а потім перевіряти, зламана сторінка вже провисіла кілька секунд.
+
+`post-receive` приходить після push і відмовити вже не може. `pre-receive` може: якщо він завершується з помилкою, git відхиляє push. На GitHub це робить захищена гілка.
+
+**Одне ще негарно:** між `rm` і `cp` сторінка на мить порожня. Звичайний вихід: кожна версія у своїй теці й одне посилання `live`, яке переставляють. Тоді й повернутися назад - справа секунди.
+'''
+hints = [
+  "Третє слово кожного рядка - це гілка: `[ \"$ref\" = refs/heads/main ] || continue`.",
+  "`try=$(mktemp -d)`, розпакувати туди й там само перевірити: `(cd \"$try\" && ./test.sh)`.",
+  "Хук запускається лише за push. Для останнього кроку зробіть у `work` на `main` маленьку правку й відправте її.",
+]
+checks = [
+  ["Інші гілки лишаються зовні", "Push у гілку, яка не `main`, не має чіпати `live`."],
+  ["Що падає, те не викочується", "Якщо `test.sh` відправленого стану завершується з помилкою, `live` має лишитися такою, як була."],
+  ["Що добре, те викочується", "Push у `main` із пройденими тестами має дійти до `live`."],
+  ["Зараз там те, що в main", "`live/page.txt` має збігатися з файлом у гілці `main`."],
+]

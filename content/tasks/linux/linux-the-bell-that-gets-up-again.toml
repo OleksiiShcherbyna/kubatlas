@@ -76,7 +76,7 @@ name = "It is running and starts with the machine"
 points = 2
 why = "`start` is for now, `enable` for every start."
 kind = "script"
-run = '''echo "$(systemctl is-active {{dir}}) $(systemctl is-enabled {{dir}})"'''
+run = '''for i in 1 2 3 4 5; do systemctl -q is-active {{dir}} && break; sleep 1; done; echo "$(systemctl is-active {{dir}}) $(systemctl is-enabled {{dir}})"'''
 equals = "active enabled"
 
 [[check]]
@@ -84,7 +84,7 @@ name = "It does not run as root"
 points = 2
 why = "`User=` in `[Service]`. After the change: daemon-reload and restart."
 kind = "script"
-run = '''ps -o user:20= -p "$(systemctl show -p MainPID --value {{dir}})" | xargs'''
+run = '''for i in 1 2 3 4 5; do u=$(stat -c %U /proc/$(systemctl show -p MainPID --value {{dir}}) 2>/dev/null); [ "$u" = {{dir}} ] && break; sleep 1; done; echo $u'''
 equals = "{{dir}}"
 
 [[check]]

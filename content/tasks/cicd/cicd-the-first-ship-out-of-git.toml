@@ -1,0 +1,201 @@
+id = "cicd-the-first-ship-out-of-git"
+title = "The first ship out of git"
+topics = [
+  "cicd/gitops/applications",
+]
+level = "medium"
+minutes = 10
+needs = ["argo"]
+question = '''
+The shop has always been put into the cluster by hand, by whoever was there. From now on what stands in git shall count, and nobody types `kubectl apply` any more.
+
+Argo CD runs in the namespace `argocd`, and you work with `kubectl`: an application is an object of the kind `Application`. The repository is `file:///srv/git/{{dir}}.git`, branch `main`, and the manifests lie in the folder `shop`.
+
+1. Create the Application `{{dir}}` in the namespace `argocd`, in the project `default`. It brings the folder `shop` into this same cluster (`https://kubernetes.default.svc`), into the namespace `{{dir}}`. This namespace does not exist yet: Argo CD shall create it.
+2. It syncs by itself, deletes what has been deleted in git, and undoes changes made by hand.
+3. In the end the application is `Synced` and `Healthy`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /srv/git; t=$(mktemp -d); git init -q -b main $t; cd $t
+mkdir -p $(dirname shop/web.yaml); cat > shop/web.yaml <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+Y
+mkdir -p $(dirname shop/service.yaml); cat > shop/service.yaml <<'Y'
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+spec: {selector: {app: web}, ports: [{port: 80}]}
+Y
+git add -A; git commit -qm "The shop"
+git clone -q --bare $t /srv/git/{{dir}}.git 2>/dev/null; git --git-dir=/srv/git/{{dir}}.git remote remove origin 2>/dev/null || true
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# One object says from where, to where and how
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: shop, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {prune: true, selfHeal: true}
+Y
+
+# Argo CD looks into git every ten seconds here
+kubectl -n argocd wait application/{{dir}} --for=jsonpath='{.status.sync.status}'=Synced --timeout=90s
+kubectl -n {{dir}} rollout status deployment web --timeout=60s
+'''
+explanation = '''
+**An Application answers three questions:** from where (`source`: repository, folder, branch), to where (`destination`: cluster, namespace) and how (`syncPolicy`).
+
+- `automated` alone means: a new commit is applied by itself. `prune: true` adds: what is gone in git goes in the cluster too. `selfHeal: true` adds: what somebody changed by hand is put back.
+- `CreateNamespace=true` is a sync option. Without it the first sync ends with "namespace not found".
+- The Application itself lives in the namespace `argocd`, its content in the one of `destination`. Mixing up the two is the most frequent first mistake.
+
+**Two words you will read every day:** `Synced` means that the cluster looks like git. `Healthy` means that it also works. An application can be `Synced` and `Degraded`: then what stands in git is broken.
+
+**In ordinary clusters** the repository is an address with `https://` or `git@`, and Argo CD asks it every few minutes. A webhook makes it immediate.
+'''
+hints = [
+  "The skeleton: `apiVersion: argoproj.io/v1alpha1`, `kind: Application`, and `spec` with `project`, `source`, `destination`, `syncPolicy`. `kubectl explain application.spec` helps.",
+  "`syncPolicy` has `automated: {prune: true, selfHeal: true}` and `syncOptions: [CreateNamespace=true]`.",
+  "If it does not get `Synced`: `kubectl -n argocd describe application {{dir}}` and read `Conditions`.",
+]
+
+[params]
+dir = { choice = ["harbour", "lagoon", "marina"] }
+
+[[check]]
+name = "It knows from where and to where"
+points = 3
+why = "Repository, folder `shop`, branch `main`, and as the destination the namespace `{{dir}}`."
+kind = "script"
+run = '''kubectl -n argocd get application {{dir}} -o json | jq -r '[(.spec.source.repoURL|rtrimstr("/")), (.spec.source.path|ltrimstr("./")|rtrimstr("/")), .spec.source.targetRevision, .spec.destination.namespace] | join(" ")''''
+equals = "file:///srv/git/{{dir}}.git shop main {{dir}}"
+
+[[check]]
+name = "It works by itself"
+points = 2
+why = "`automated` with `prune: true` and `selfHeal: true`."
+kind = "script"
+run = '''kubectl -n argocd get application {{dir}} -o json | jq -c '.spec.syncPolicy.automated | [.prune, .selfHeal]''''
+equals = "[true,true]"
+
+[[check]]
+name = "The shop is running"
+points = 3
+why = "The application must be `Synced` and `Healthy`, with two ready pods."
+kind = "script"
+run = '''for i in $(seq 15); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = 'Synced Healthy' ] && break; sleep 2; done; echo $s; kubectl -n {{dir}} get deployment web -o jsonpath='{.status.readyReplicas}''''
+equals = "Synced Healthy\n2"
+
+[[doc]]
+label = "Argo CD: Application"
+url = "https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/"
+
+[[doc]]
+label = "Argo CD: automated sync"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/"
+
+[translation.ru]
+title = "Первый корабль из git"
+notes = [
+  "Один объект говорит, откуда, куда и как",
+  "Здесь Argo CD заглядывает в git каждые десять секунд",
+]
+question = '''
+Магазин всегда выкатывали в кластер руками, кто был под рукой. Отныне считается то, что записано в git, и `kubectl apply` больше никто не набирает.
+
+Argo CD работает в пространстве имён `argocd`, а вы работаете через `kubectl`: приложение - это объект вида `Application`. Репозиторий: `file:///srv/git/{{dir}}.git`, ветка `main`, манифесты лежат в папке `shop`.
+
+1. Создайте Application `{{dir}}` в пространстве имён `argocd`, в проекте `default`. Он приносит папку `shop` в этот же кластер (`https://kubernetes.default.svc`), в пространство имён `{{dir}}`. Его ещё нет: пусть его создаст Argo CD.
+2. Он синхронизируется сам, удаляет то, что удалено в git, и отменяет изменения, сделанные руками.
+3. В конце приложение должно быть `Synced` и `Healthy`.
+'''
+explanation = '''
+**Application отвечает на три вопроса:** откуда (`source`: репозиторий, папка, ветка), куда (`destination`: кластер, пространство имён) и как (`syncPolicy`).
+
+- Просто `automated` значит: новый коммит применяется сам. `prune: true` добавляет: чего больше нет в git, того не будет и в кластере. `selfHeal: true` добавляет: что изменили руками, то вернётся обратно.
+- `CreateNamespace=true` - это параметр синхронизации. Без него первая же закончится ошибкой «namespace not found».
+- Сам Application живёт в пространстве имён `argocd`, а его содержимое в том, что указано в `destination`. Перепутать их - самая частая первая ошибка.
+
+**Два слова, которые вы будете читать каждый день:** `Synced` значит, что кластер выглядит как git. `Healthy` значит, что он ещё и работает. Приложение может быть `Synced` и `Degraded`: тогда сломано то, что записано в git.
+
+**В обычных кластерах** репозиторий - это адрес с `https://` или `git@`, и Argo CD спрашивает его раз в несколько минут. С вебхуком это происходит сразу.
+'''
+hints = [
+  "Каркас: `apiVersion: argoproj.io/v1alpha1`, `kind: Application`, а в `spec` стоят `project`, `source`, `destination`, `syncPolicy`. Поможет `kubectl explain application.spec`.",
+  "В `syncPolicy` стоят `automated: {prune: true, selfHeal: true}` и `syncOptions: [CreateNamespace=true]`.",
+  "Не становится `Synced`? `kubectl -n argocd describe application {{dir}}`, читайте `Conditions`.",
+]
+checks = [
+  ["Он знает, откуда и куда", "Репозиторий, папка `shop`, ветка `main`, а назначение - пространство имён `{{dir}}`."],
+  ["Он работает сам", "`automated` с `prune: true` и `selfHeal: true`."],
+  ["Магазин работает", "Приложение должно быть `Synced` и `Healthy`, с двумя готовыми подами."],
+]
+
+[translation.uk]
+title = "Перший корабель із git"
+notes = [
+  "Один об’єкт каже, звідки, куди і як",
+  "Тут Argo CD зазирає в git кожні десять секунд",
+]
+question = '''
+Крамницю завжди викочували в кластер руками, хто був під рукою. Відтепер рахується те, що записано в git, і `kubectl apply` більше ніхто не набирає.
+
+Argo CD працює в просторі імен `argocd`, а ви працюєте через `kubectl`: застосунок - це об’єкт виду `Application`. Репозиторій: `file:///srv/git/{{dir}}.git`, гілка `main`, маніфести лежать у теці `shop`.
+
+1. Створіть Application `{{dir}}` у просторі імен `argocd`, у проєкті `default`. Він приносить теку `shop` у цей самий кластер (`https://kubernetes.default.svc`), у простір імен `{{dir}}`. Його ще немає: хай його створить Argo CD.
+2. Він синхронізується сам, видаляє те, що видалено в git, і скасовує зміни, зроблені руками.
+3. Наприкінці застосунок має бути `Synced` і `Healthy`.
+'''
+explanation = '''
+**Application відповідає на три запитання:** звідки (`source`: репозиторій, тека, гілка), куди (`destination`: кластер, простір імен) і як (`syncPolicy`).
+
+- Просто `automated` означає: новий коміт застосовується сам. `prune: true` додає: чого більше немає в git, того не буде й у кластері. `selfHeal: true` додає: що змінили руками, те повернеться назад.
+- `CreateNamespace=true` - це параметр синхронізації. Без нього перша ж закінчиться помилкою «namespace not found».
+- Сам Application живе в просторі імен `argocd`, а його вміст у тому, що вказано в `destination`. Переплутати їх - найчастіша перша помилка.
+
+**Два слова, які ви читатимете щодня:** `Synced` означає, що кластер виглядає як git. `Healthy` означає, що він ще й працює. Застосунок може бути `Synced` і `Degraded`: тоді зламано те, що записано в git.
+
+**У звичайних кластерах** репозиторій - це адреса з `https://` або `git@`, і Argo CD питає його раз на кілька хвилин. З вебхуком це відбувається одразу.
+'''
+hints = [
+  "Каркас: `apiVersion: argoproj.io/v1alpha1`, `kind: Application`, а в `spec` стоять `project`, `source`, `destination`, `syncPolicy`. Допоможе `kubectl explain application.spec`.",
+  "У `syncPolicy` стоять `automated: {prune: true, selfHeal: true}` і `syncOptions: [CreateNamespace=true]`.",
+  "Не стає `Synced`? `kubectl -n argocd describe application {{dir}}`, читайте `Conditions`.",
+]
+checks = [
+  ["Він знає, звідки й куди", "Репозиторій, тека `shop`, гілка `main`, а призначення - простір імен `{{dir}}`."],
+  ["Він працює сам", "`automated` із `prune: true` і `selfHeal: true`."],
+  ["Крамниця працює", "Застосунок має бути `Synced` і `Healthy`, із двома готовими подами."],
+]

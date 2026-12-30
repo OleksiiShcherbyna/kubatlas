@@ -1,0 +1,46 @@
+id = "cicd-empty-for-strangers"
+title = "Empty for strangers"
+topics = ["cicd/safety/secrets"]
+level = "medium"
+minutes = 2
+question = "For colleagues the tests pass. For a volunteer who works in a fork, `DB_PASSWORD` is empty and the test fails. What is right?\n\n```\non: pull_request\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v6\n      - run: ./test.sh\n        env:\n          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}\n```"
+explanation = "On purpose: a pull request from a fork brings foreign code, and that code could simply send the secret away. So `pull_request` gives it no secrets and only a token for reading. `pull_request_target` would hand them over, and together with a checkout of the foreign branch that is the best known hole in GitHub Actions. The good way: tests that need no real password, for example a database in a container just for this run."
+
+[[choice]]
+text = "That is protection. The test should do without a real password"
+correct = true
+
+[[choice]]
+text = "Take `pull_request_target`, it is meant for exactly this"
+
+[[choice]]
+text = "Write the password into the file, forks can read that"
+
+[[choice]]
+text = "A fault of GitHub, start the run again after a while"
+
+[[doc]]
+label = "Secure use"
+url = "https://docs.github.com/en/actions/reference/security/secure-use"
+
+[translation.ru]
+title = "Для чужих пусто"
+question = "У коллег тесты проходят. У добровольца, который работает в форке, `DB_PASSWORD` пуст, и тест падает. Что верно?\n\n```\non: pull_request\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v6\n      - run: ./test.sh\n        env:\n          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}\n```"
+explanation = "Так задумано: pull request из форка приносит чужой код, и он мог бы просто отослать секрет себе. Поэтому `pull_request` не даёт ему секретов, а токен даёт только на чтение. `pull_request_target` их отдал бы, и вместе с checkout чужой ветки это самая известная дыра в GitHub Actions. Хороший путь: тесты, которым настоящий пароль не нужен, например база в контейнере только на этот запуск."
+choices = [
+  "Это защита. Тест должен обходиться без настоящего пароля",
+  "Взять `pull_request_target`, он как раз для этого",
+  "Записать пароль в файл, его форки прочитать могут",
+  "Сбой GitHub, запустить ещё раз немного погодя",
+]
+
+[translation.uk]
+title = "Для чужих порожньо"
+question = "У колег тести проходять. У добровольця, який працює у форку, `DB_PASSWORD` порожній, і тест падає. Що правильно?\n\n```\non: pull_request\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v6\n      - run: ./test.sh\n        env:\n          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}\n```"
+explanation = "Так задумано: pull request із форку приносить чужий код, і він міг би просто відіслати секрет собі. Тому `pull_request` не дає йому секретів, а токен дає лише на читання. `pull_request_target` їх віддав би, і разом із checkout чужої гілки це найвідоміша діра в GitHub Actions. Добрий шлях: тести, яким справжній пароль не потрібен, наприклад база в контейнері лише на цей запуск."
+choices = [
+  "Це захист. Тест має обходитися без справжнього пароля",
+  "Узяти `pull_request_target`, він якраз для цього",
+  "Записати пароль у файл, його форки прочитати можуть",
+  "Збій GitHub, запустити ще раз трохи згодом",
+]

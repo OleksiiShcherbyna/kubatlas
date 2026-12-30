@@ -1,0 +1,189 @@
+id = "cicd-red-that-shines-green"
+title = "Red that shines green"
+topics = [
+  "cicd/pipeline/scripts",
+]
+level = "medium"
+minutes = 8
+context = "The script `/opt/course/{{dir}}/pipeline.sh` tests, builds and deploys, but it goes on and reports success even when a step fails."
+question = '''
+A customer complains about a wrong total. The test that checks exactly this has been failing for three weeks, one can read it in the log. The pipeline was green every time.
+
+All of it is one script, `/opt/course/{{dir}}/pipeline.sh`. It calls `test.sh`, `build.sh` and `deploy.sh`, which stand beside it. Change **only** `pipeline.sh`:
+
+1. If the tests fail, the pipeline ends with an error (exit code not 0), and nothing is built or deployed.
+2. The same holds for `build.sh` and `deploy.sh`: a fault ends the pipeline.
+3. What the tests say still appears on the screen and in `test.log`.
+4. `pipeline: green` comes only when everything went well.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+printf '#!/bin/bash\necho "12 tests, 1 failed: the total is wrong"\nexit 1\n' > test.sh
+printf '#!/bin/bash\necho "building"\n' > build.sh
+printf '#!/bin/bash\necho live >> deployed\n' > deploy.sh
+cat > pipeline.sh <<'W'
+#!/bin/bash
+cd "$(dirname "$0")"
+./test.sh | tee test.log
+./build.sh || true
+./deploy.sh
+echo "pipeline: green"
+W
+chmod 755 *.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# pipefail lets the fault of test.sh through, although tee succeeds
+cat > /opt/course/{{dir}}/pipeline.sh <<'W'
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+./test.sh | tee test.log
+./build.sh
+./deploy.sh
+echo "pipeline: green"
+W
+/opt/course/{{dir}}/pipeline.sh || echo "red, as it should be"
+'''
+explanation = '''
+**Every CI service, whatever its name, looks at one single number: the exit code of the step.** 0 is green, all else is red. It does not read the log.
+
+- `./test.sh | tee test.log`: a chain ends with the code of its **last** command, and `tee` succeeded. `set -o pipefail` makes the fault in the middle count.
+- `|| true` says: "whatever happens, call it success." Somebody was in a hurry once.
+- Without `set -e` a script goes on after each fault and ends with the code of the last line. That was an `echo`.
+
+**In GitHub Actions** a step with `run` starts bash with `-e`, but **without** `pipefail`. Write `shell: bash` beside it, then it has both. `continue-on-error: true` is the `|| true` of GitHub: look for it in your workflows.
+'''
+hints = [
+  "Run it and look at the code: `./pipeline.sh; echo $?`.",
+  "What does `false | tee x; echo $?` say? And what after `set -o pipefail`?",
+  "`set -euo pipefail` in the second line, and `|| true` has to go.",
+]
+
+[params]
+dir = { choice = ["laundry", "garage", "bakehouse"] }
+
+[[check]]
+name = "Failed tests stop everything"
+points = 4
+why = "With a failing `test.sh`: exit code not 0, nothing deployed, no word of green, and the output of the tests in `test.log`."
+kind = "script"
+run = '''t=$(mktemp -d); cp /opt/course/{{dir}}/pipeline.sh $t/ 2>/dev/null; cd $t
+printf '#!/bin/bash\necho "12 tests"\n[ "$BAD" != test ]\n' > test.sh
+printf '#!/bin/bash\necho "building"\n[ "$BAD" != build ]\n' > build.sh
+printf '#!/bin/bash\necho live >> deployed\n[ "$BAD" != deploy ]\n' > deploy.sh
+chmod 755 *.sh
+a=$(BAD=test ./pipeline.sh 2>&1) && r=green || r=red; case "$a" in *green*) r="says green";; esac; [ -e deployed ] && r="$r deployed"
+echo "$r, $(cat test.log 2>/dev/null)"; rm -rf $t'''
+equals = "red, 12 tests"
+
+[[check]]
+name = "So do a failed build and a failed deployment"
+points = 3
+why = "`|| true` hides a fault, and `set -e` ends the script at the first one."
+kind = "script"
+run = '''t=$(mktemp -d); cp /opt/course/{{dir}}/pipeline.sh $t/ 2>/dev/null; cd $t
+printf '#!/bin/bash\necho "12 tests"\n[ "$BAD" != test ]\n' > test.sh
+printf '#!/bin/bash\necho "building"\n[ "$BAD" != build ]\n' > build.sh
+printf '#!/bin/bash\necho live >> deployed\n[ "$BAD" != deploy ]\n' > deploy.sh
+chmod 755 *.sh
+for b in build deploy; do rm -f deployed; a=$(BAD=$b ./pipeline.sh 2>&1) && r=green || r=red; case "$a" in *green*) r="says green";; esac; [ $b = build ] && [ -e deployed ] && r="$r deployed"; echo "$b $r"; done | xargs; rm -rf $t'''
+equals = "build red deploy red"
+
+[[check]]
+name = "If all is well, all is as before"
+points = 2
+why = "The last line is `pipeline: green`, and it was deployed once."
+kind = "script"
+run = '''t=$(mktemp -d); cp /opt/course/{{dir}}/pipeline.sh $t/ 2>/dev/null; cd $t
+printf '#!/bin/bash\necho "12 tests"\n[ "$BAD" != test ]\n' > test.sh
+printf '#!/bin/bash\necho "building"\n[ "$BAD" != build ]\n' > build.sh
+printf '#!/bin/bash\necho live >> deployed\n[ "$BAD" != deploy ]\n' > deploy.sh
+chmod 755 *.sh
+./pipeline.sh 2>&1 | tail -1; cat deployed; rm -rf $t'''
+equals = "pipeline: green\nlive"
+
+[[doc]]
+label = "GitHub Actions: exit codes and shells"
+url = "https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell"
+
+[[doc]]
+label = "Bash: set and pipefail"
+url = "https://man7.org/linux/man-pages/man1/bash.1.html"
+
+[translation.ru]
+title = "Красный, который светится зелёным"
+notes = [
+  "pipefail пропускает ошибку test.sh наружу, хотя tee закончился успешно",
+]
+context = "Скрипт `/opt/course/{{dir}}/pipeline.sh` тестирует, собирает и выкатывает, но идёт дальше и сообщает об успехе, даже если шаг упал."
+question = '''
+Покупатель жалуется на неверную сумму. Тест, который проверяет именно её, падает уже три недели, в журнале это видно. А конвейер каждый раз был зелёным.
+
+Весь он - это один скрипт, `/opt/course/{{dir}}/pipeline.sh`. Он вызывает `test.sh`, `build.sh` и `deploy.sh`, которые лежат рядом. Меняйте **только** `pipeline.sh`:
+
+1. Если тесты падают, конвейер завершается с ошибкой (код не 0), и ничего не собирается и не выкатывается.
+2. То же верно для `build.sh` и `deploy.sh`: ошибка завершает конвейер.
+3. Вывод тестов по-прежнему виден на экране и попадает в `test.log`.
+4. `pipeline: green` появляется, только если всё прошло хорошо.
+'''
+explanation = '''
+**Любая система CI, как бы она ни называлась, смотрит на одно-единственное число: код завершения шага.** 0 - зелёный, всё остальное - красный. Журнал она не читает.
+
+- `./test.sh | tee test.log`: цепочка завершается с кодом **последней** команды, а у `tee` всё получилось. С `set -o pipefail` считается и ошибка в середине.
+- `|| true` говорит: «что бы ни случилось, назови это успехом». Кто-то однажды торопился.
+- Без `set -e` скрипт идёт дальше после каждой ошибки и завершается с кодом последней строки. А ею был `echo`.
+
+**В GitHub Actions** шаг с `run` запускает bash с `-e`, но **без** `pipefail`. Напишите рядом `shell: bash`, тогда будет и то, и другое. А `continue-on-error: true` - это `|| true` от GitHub: поищите его в своих workflow.
+'''
+hints = [
+  "Запустите и посмотрите на код: `./pipeline.sh; echo $?`.",
+  "Что скажет `false | tee x; echo $?`? А после `set -o pipefail`?",
+  "`set -euo pipefail` второй строкой, а `|| true` убрать.",
+]
+checks = [
+  ["Упавшие тесты останавливают всё", "Если `test.sh` падает: код не 0, ничего не выкачено, ни слова о зелёном, а вывод тестов лежит в `test.log`."],
+  ["Упавшие сборка и выкатка тоже", "`|| true` прячет ошибку, а `set -e` завершает скрипт на первой же."],
+  ["Если всё хорошо, всё как раньше", "Последняя строка `pipeline: green`, и выкатка была одна."],
+]
+
+[translation.uk]
+title = "Червоний, що світиться зеленим"
+notes = [
+  "pipefail пропускає помилку test.sh назовні, хоча tee закінчився успішно",
+]
+context = "Скрипт `/opt/course/{{dir}}/pipeline.sh` тестує, збирає й викочує, але йде далі й повідомляє про успіх, навіть якщо крок упав."
+question = '''
+Покупець скаржиться на неправильну суму. Тест, який перевіряє саме її, падає вже три тижні, у журналі це видно. А конвеєр щоразу був зеленим.
+
+Увесь він - це один скрипт, `/opt/course/{{dir}}/pipeline.sh`. Він викликає `test.sh`, `build.sh` і `deploy.sh`, які лежать поруч. Змінюйте **лише** `pipeline.sh`:
+
+1. Якщо тести падають, конвеєр завершується з помилкою (код не 0), і нічого не збирається й не викочується.
+2. Те саме стосується `build.sh` і `deploy.sh`: помилка завершує конвеєр.
+3. Вивід тестів, як і раніше, видно на екрані, і він потрапляє в `test.log`.
+4. `pipeline: green` з’являється, лише якщо все пройшло добре.
+'''
+explanation = '''
+**Будь-яка система CI, хоч як вона зветься, дивиться на одне-єдине число: код завершення кроку.** 0 - зелений, решта - червоний. Журналу вона не читає.
+
+- `./test.sh | tee test.log`: ланцюжок завершується з кодом **останньої** команди, а в `tee` все вийшло. Із `set -o pipefail` рахується й помилка всередині.
+- `|| true` каже: «хай що станеться, назви це успіхом». Хтось якось поспішав.
+- Без `set -e` скрипт іде далі після кожної помилки й завершується з кодом останнього рядка. А ним був `echo`.
+
+**У GitHub Actions** крок із `run` запускає bash із `-e`, але **без** `pipefail`. Напишіть поруч `shell: bash`, тоді буде і те, і те. А `continue-on-error: true` - це `|| true` від GitHub: пошукайте його у своїх workflow.
+'''
+hints = [
+  "Запустіть і подивіться на код: `./pipeline.sh; echo $?`.",
+  "Що скаже `false | tee x; echo $?`? А після `set -o pipefail`?",
+  "`set -euo pipefail` другим рядком, а `|| true` прибрати.",
+]
+checks = [
+  ["Тести, що впали, зупиняють усе", "Якщо `test.sh` падає: код не 0, нічого не викочено, ані слова про зелений, а вивід тестів лежить у `test.log`."],
+  ["Збірка й викатка, що впали, теж", "`|| true` ховає помилку, а `set -e` завершує скрипт на першій же."],
+  ["Якщо все добре, усе як раніше", "Останній рядок `pipeline: green`, і викатка була одна."],
+]

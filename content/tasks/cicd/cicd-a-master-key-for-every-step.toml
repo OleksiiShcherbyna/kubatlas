@@ -1,0 +1,208 @@
+id = "cicd-a-master-key-for-every-step"
+title = "A master key for every step"
+topics = [
+  "cicd/safety/secrets",
+  "cicd/safety/supply",
+]
+level = "hard"
+minutes = 10
+context = "The workflow `/opt/course/{{dir}}/.github/workflows/release.yml` gives all rights and a secret token to every step, also to an action of strangers."
+question = '''
+Last night somebody took over the repository of a popular action and changed its branch `main`. For three hours it sent every secret it could see to a server abroad. You use it too, in `/opt/course/{{dir}}/.github/workflows/release.yml`. This time you were lucky. Before the next time:
+
+1. The token of GitHub may only read the contents by default: `contents: read` for the whole workflow, and nothing more. The job `publish` additionally gets `packages: write`, it has to read the contents as well.
+2. The secret `REGISTRY_TOKEN` is seen only by the step that runs `./publish.sh`.
+3. Pin the action `friendly-tools/setup-lint` to the commit of version 2.3.1. It stands in `/opt/course/{{dir}}/pins.txt`.
+
+Leave the order of the steps as it is.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+mkdir -p /opt/course/{{dir}}/.github/workflows/
+cat > /opt/course/{{dir}}/.github/workflows/release.yml <<'Y'
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions: write-all
+env:
+  REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: friendly-tools/setup-lint@main
+      - run: ./test.sh
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./build.sh
+      - run: ./publish.sh
+Y
+echo 'friendly-tools/setup-lint v2.3.1 {{pin}}' > /opt/course/{{dir}}/pins.txt
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Rights small for all and larger for one job, the token at one step, the foreign action by its commit
+cat > /opt/course/{{dir}}/.github/workflows/release.yml <<'Y'
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: friendly-tools/setup-lint@{{pin}} # v2.3.1
+      - run: ./test.sh
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./build.sh
+      - run: ./publish.sh
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+Y
+yq '.' /opt/course/{{dir}}/.github/workflows/release.yml
+'''
+explanation = '''
+**Every step of a job sees the same machine.** An action is a foreign program that runs with your rights. So the question is not whether you trust it, but what it finds if it turns bad one day.
+
+- **Rights.** `permissions` for the whole file as small as possible, and more only for the one job that needs it. A block in a job **replaces** the one above, it does not add to it: whoever writes only `packages: write` there can no longer fetch the code.
+- **Secrets.** `env` at the top hands the token to every step, also to the action of strangers. At the step itself only that step sees it.
+- **Foreign actions.** `@main` is whatever stands there today, and a tag such as `@v2` can be moved too. Only the full commit, 40 characters, can never become something else. The version stands behind it as a comment, and Dependabot or Renovate keep both up to date.
+
+**This is no invention.** In March 2025 the tags of a widely used action, `tj-actions/changed-files`, were moved to a commit that wrote secrets into the log. Those who had pinned it by its commit noticed nothing.
+
+**The best secret is none:** many registries and clouds accept a short-lived identity of the workflow instead (OIDC, `id-token: write`). Then there is nothing to steal.
+'''
+hints = [
+  "`permissions:` can stand at the top and in a job. The one in the job replaces the one above completely.",
+  "`env:` can stand at the workflow, at the job or at a single step.",
+  "`uses: friendly-tools/setup-lint@` and behind it the 40 characters out of `pins.txt`, without the `v2.3.1`.",
+]
+
+[params]
+dir = { choice = ["locksmith", "jeweller", "watchmaker"] }
+pin = { choice = ["7c1f0e9ab64d2358bb0c5a4e19d3f7826e5ad104", "b20e47d15c98f3a6e1077bd2c4915f8a3d6ce0f9", "e94a6d3b8f1257c0ad3e6b981c7f420d5b8ea613"] }
+
+[[check]]
+name = "Few rights for all, one more for one"
+points = 3
+why = "At the top only `contents: read`, in `publish` also `packages: write`, and nothing else anywhere."
+kind = "script"
+run = '''yq -o=json '.' /opt/course/{{dir}}/.github/workflows/release.yml | jq -c '[.permissions, .jobs.test.permissions // "as above", .jobs.publish.permissions]''''
+equals = "[{\"contents\":\"read\"},\"as above\",{\"contents\":\"read\",\"packages\":\"write\"}]"
+
+[[check]]
+name = "Only one step sees the secret"
+points = 3
+why = "`secrets.REGISTRY_TOKEN` may stand only in the `env` of the step `./publish.sh`."
+kind = "script"
+run = '''yq -o=json '.' /opt/course/{{dir}}/.github/workflows/release.yml | jq -r '[paths(strings) as $p | select(getpath($p)|test("secrets\\.")) | $p | map(tostring) | join(".")] | join(" ")'; yq '.jobs.publish.steps[2].run' /opt/course/{{dir}}/.github/workflows/release.yml'''
+equals = "jobs.publish.steps.2.env.REGISTRY_TOKEN\n./publish.sh"
+
+[[check]]
+name = "The foreign action cannot change any more"
+points = 2
+why = "Behind the `@` belongs the full commit out of `pins.txt`."
+kind = "script"
+run = '''yq '.jobs.test.steps[].uses // ""' /opt/course/{{dir}}/.github/workflows/release.yml | grep friendly-tools'''
+equals = "friendly-tools/setup-lint@{{pin}}"
+
+[[doc]]
+label = "GitHub Actions: secure use"
+url = "https://docs.github.com/en/actions/reference/security/secure-use"
+
+[[doc]]
+label = "GitHub Actions: GITHUB_TOKEN"
+url = "https://docs.github.com/en/actions/tutorials/authenticate-with-github_token"
+
+[translation.ru]
+title = "Ключ от всего для каждого шага"
+notes = [
+  "Всем мало прав, одному заданию больше, токен у одного шага, чужой action по номеру коммита",
+]
+context = "Workflow `/opt/course/{{dir}}/.github/workflows/release.yml` даёт все права и секретный токен каждому шагу, даже чужому action."
+question = '''
+Прошлой ночью кто-то захватил репозиторий популярного action и подменил его ветку `main`. Три часа он отправлял все секреты, которые видел, на чужой сервер. У вас он тоже есть, в `/opt/course/{{dir}}/.github/workflows/release.yml`. В этот раз повезло. До следующего раза:
+
+1. Токен GitHub по умолчанию может только читать содержимое: `contents: read` для всего workflow, и ничего больше. Задание `publish` дополнительно получает `packages: write`, содержимое ему тоже надо читать.
+2. Секрет `REGISTRY_TOKEN` видит только шаг, который запускает `./publish.sh`.
+3. Закрепите action `friendly-tools/setup-lint` на коммите версии 2.3.1. Он записан в `/opt/course/{{dir}}/pins.txt`.
+
+Порядок шагов оставьте как есть.
+'''
+explanation = '''
+**Все шаги задания видят одну и ту же машину.** Action - это чужая программа, которая работает с вашими правами. Поэтому вопрос не в том, доверяете ли вы ей, а в том, что она найдёт, если однажды испортится.
+
+- **Права.** `permissions` на весь файл как можно меньше, а больше только тому заданию, которому нужно. Блок в задании **заменяет** верхний, а не дополняет: кто напишет там только `packages: write`, не сможет даже забрать код.
+- **Секреты.** `env` наверху раздаёт токен каждому шагу, в том числе чужому action. У самого шага его видит только этот шаг.
+- **Чужие action.** `@main` - это то, что лежит там сегодня, и метку вроде `@v2` тоже можно передвинуть. Только полный коммит, 40 знаков, никогда не станет чем-то другим. Версию пишут рядом в комментарии, а Dependabot или Renovate обновляют и то, и другое.
+
+**Это не выдумка.** В марте 2025 года метки широко используемого action `tj-actions/changed-files` передвинули на коммит, который писал секреты в журнал. Кто закрепил его по коммиту, ничего не заметил.
+
+**Лучший секрет тот, которого нет:** многие реестры и облака принимают вместо него короткоживущее удостоверение workflow (OIDC, `id-token: write`). Тогда и красть нечего.
+'''
+hints = [
+  "`permissions:` может стоять наверху и в задании. Тот, что в задании, полностью заменяет верхний.",
+  "`env:` может стоять у всего workflow, у задания или у отдельного шага.",
+  "`uses: friendly-tools/setup-lint@`, а за ним 40 знаков из `pins.txt`, без `v2.3.1`.",
+]
+checks = [
+  ["Всем мало прав, одному на одно больше", "Наверху только `contents: read`, в `publish` ещё `packages: write`, и больше нигде ничего."],
+  ["Секрет видит только один шаг", "`secrets.REGISTRY_TOKEN` может стоять только в `env` шага `./publish.sh`."],
+  ["Чужой action больше не изменится", "После `@` должен стоять полный коммит из `pins.txt`."],
+]
+
+[translation.uk]
+title = "Ключ від усього для кожного кроку"
+notes = [
+  "Усім мало прав, одному завданню більше, токен в одного кроку, чужий action за номером коміту",
+]
+context = "Workflow `/opt/course/{{dir}}/.github/workflows/release.yml` дає всі права й секретний токен кожному кроку, навіть чужому action."
+question = '''
+Минулої ночі хтось захопив репозиторій популярного action і підмінив його гілку `main`. Три години він надсилав усі секрети, які бачив, на чужий сервер. У вас він теж є, у `/opt/course/{{dir}}/.github/workflows/release.yml`. Цього разу пощастило. До наступного разу:
+
+1. Токен GitHub типово може лише читати вміст: `contents: read` для всього workflow, і нічого більше. Завдання `publish` додатково отримує `packages: write`, вміст йому теж треба читати.
+2. Секрет `REGISTRY_TOKEN` бачить лише крок, який запускає `./publish.sh`.
+3. Закріпіть action `friendly-tools/setup-lint` на коміті версії 2.3.1. Його записано в `/opt/course/{{dir}}/pins.txt`.
+
+Порядок кроків лишіть як є.
+'''
+explanation = '''
+**Усі кроки завдання бачать ту саму машину.** Action - це чужа програма, яка працює з вашими правами. Тож питання не в тому, чи ви їй довіряєте, а в тому, що вона знайде, якщо одного дня зіпсується.
+
+- **Права.** `permissions` на весь файл якомога менші, а більше лише тому завданню, якому треба. Блок у завданні **заміняє** верхній, а не доповнює: хто напише там лише `packages: write`, не зможе навіть забрати код.
+- **Секрети.** `env` угорі роздає токен кожному кроку, зокрема й чужому action. Біля самого кроку його бачить лише цей крок.
+- **Чужі action.** `@main` - це те, що лежить там сьогодні, і мітку на кшталт `@v2` теж можна пересунути. Лише повний коміт, 40 знаків, ніколи не стане чимось іншим. Версію пишуть поруч у коментарі, а Dependabot чи Renovate оновлюють і те, і те.
+
+**Це не вигадка.** У березні 2025 року мітки широко вживаного action `tj-actions/changed-files` пересунули на коміт, який писав секрети в журнал. Хто закріпив його за комітом, нічого не помітив.
+
+**Найкращий секрет той, якого немає:** багато реєстрів і хмар приймають замість нього короткочасне посвідчення workflow (OIDC, `id-token: write`). Тоді й красти нічого.
+'''
+hints = [
+  "`permissions:` може стояти вгорі й у завданні. Той, що в завданні, повністю заміняє верхній.",
+  "`env:` може стояти в усього workflow, у завдання або в окремого кроку.",
+  "`uses: friendly-tools/setup-lint@`, а за ним 40 знаків із `pins.txt`, без `v2.3.1`.",
+]
+checks = [
+  ["Усім мало прав, одному на одне більше", "Угорі лише `contents: read`, у `publish` ще `packages: write`, і більше ніде нічого."],
+  ["Секрет бачить лише один крок", "`secrets.REGISTRY_TOKEN` може стояти лише в `env` кроку `./publish.sh`."],
+  ["Чужий action більше не зміниться", "Після `@` має стояти повний коміт із `pins.txt`."],
+]

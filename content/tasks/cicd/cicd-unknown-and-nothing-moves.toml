@@ -1,0 +1,204 @@
+id = "cicd-unknown-and-nothing-moves"
+title = "Unknown, and nothing moves"
+topics = [
+  "cicd/gitops/applications",
+]
+level = "medium"
+minutes = 9
+needs = ["argo"]
+question = '''
+"It is all in git, and still nothing arrives." The application `{{dir}}` was created an hour ago, its state is `Unknown`, and in the cluster there is not even the namespace.
+
+Argo CD runs in the namespace `argocd`, and you work with `kubectl`: an application is an object of the kind `Application`. The repository is `/srv/git/{{dir}}.git`, a working copy for you is in `/opt/course/{{dir}}/work`.
+
+Find what is in the way. There is more than one thing, and the second one shows only after the first is gone. In the end the application must be `Synced` and `Healthy`, with two ready pods in the namespace `{{dir}}`.
+
+Do not apply the manifests by hand.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /srv/git; t=$(mktemp -d); git init -q -b main $t; cd $t
+mkdir -p $(dirname deploy/web.yaml); cat > deploy/web.yaml <<'Y'
+apiVersion: apps/v1beta1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+Y
+echo "Manifests are in the folder deploy" > README.md
+git add -A; git commit -qm "The shop"
+git clone -q --bare $t /srv/git/{{dir}}.git 2>/dev/null; git --git-dir=/srv/git/{{dir}}.git remote remove origin 2>/dev/null || true
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: deploi, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {prune: true, selfHeal: true}
+Y
+for i in $(seq 40); do kubectl -n argocd get application {{dir}} -o jsonpath='{.status.conditions[*].type}' | grep -q ComparisonError && break; sleep 2; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# First obstacle: the application says it in its conditions
+kubectl -n argocd get application {{dir}} -o jsonpath='{.status.conditions[*].message}'; echo
+kubectl -n argocd patch application {{dir}} --type merge -p '{"spec":{"source":{"path":"deploy"}}}'
+sleep 15
+
+# Second obstacle: now the manifest is read, and the cluster does not know this version
+kubectl -n argocd get application {{dir}} -o json | jq -r '.status.operationState.message, .status.conditions[]?.message'
+cd /opt/course/{{dir}}/work
+sed -i 's#apps/v1beta1#apps/v1#' deploy/web.yaml
+git commit -qam "Deployments are in apps/v1" && git push -q origin main
+for i in $(seq 45); do kubectl -n {{dir}} get deployment web >/dev/null 2>&1 && break; sleep 2; done
+kubectl -n {{dir}} rollout status deployment web --timeout=60s
+'''
+explanation = '''
+**The way out of git into the cluster has stations, and each has its own place for complaints:**
+
+1. **Fetching and reading the repository.** If this fails, the state is `Unknown`: Argo CD does not know what should be. The reason is in `status.conditions`, type `ComparisonError`. Here: "app path does not exist", the folder was misspelled.
+2. **Comparing and applying.** The files can be read, but the cluster does not accept them. State `OutOfSync`, the reason stands in `status.operationState` and in the conditions. Here: `apps/v1beta1` has not existed since Kubernetes 1.16.
+3. **Running.** `Synced` but `Degraded` or `Progressing`: now it is ordinary trouble with pods, and `kubectl describe` helps.
+
+So the word itself already tells you where to look: `Unknown` means the repository, `OutOfSync` the manifests, `Degraded` the pods.
+
+**The second fault could have been found before the merge.** `kubectl apply --dry-run=server -f deploy/` or `kubeconform` in the pipeline need only a few seconds.
+'''
+hints = [
+  "`kubectl -n argocd describe application {{dir}}`: the text under `Conditions` names the first obstacle.",
+  "Which folder is really in the repository? `ls` in the working copy.",
+  "After that read again: now it is about the `apiVersion` of the Deployment. This is mended in git, not in the cluster.",
+]
+
+[params]
+dir = { choice = ["circus", "theatre", "opera"] }
+
+[[check]]
+name = "The application looks into the right folder"
+points = 2
+why = "`spec.source.path` must be the folder that exists in the repository."
+kind = "script"
+run = '''kubectl -n argocd get application {{dir}} -o json | jq -r '.spec.source.path|ltrimstr("./")|rtrimstr("/")''''
+equals = "deploy"
+
+[[check]]
+name = "The manifest fits this cluster"
+points = 2
+why = "`apiVersion: apps/v1`, and in git on `main`."
+kind = "script"
+run = '''git --git-dir=/srv/git/{{dir}}.git show main:deploy/web.yaml | yq .apiVersion'''
+equals = "apps/v1"
+
+[[check]]
+name = "It has arrived and works"
+points = 3
+why = "`Synced` and `Healthy`, with two ready pods."
+kind = "script"
+run = '''for i in $(seq 30); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = 'Synced Healthy' ] && break; sleep 2; done; echo $s; kubectl -n {{dir}} get deployment web -o jsonpath='{.status.readyReplicas}''''
+equals = "Synced Healthy\n2"
+
+[[doc]]
+label = "Argo CD: troubleshooting"
+url = "https://argo-cd.readthedocs.io/en/stable/operator-manual/troubleshooting/"
+
+[[doc]]
+label = "Kubernetes: deprecated versions"
+url = "https://kubernetes.io/docs/reference/using-api/deprecation-guide/"
+
+[translation.ru]
+title = "Unknown, и ничего не движется"
+notes = [
+  "Первое препятствие: приложение само называет его в conditions",
+  "Второе препятствие: манифест прочитан, но такой версии кластер не знает",
+]
+question = '''
+«В git всё есть, а сюда ничего не приходит». Приложение `{{dir}}` создали час назад, его состояние `Unknown`, а в кластере нет даже пространства имён.
+
+Argo CD работает в пространстве имён `argocd`, а вы работаете через `kubectl`: приложение - это объект вида `Application`. Репозиторий: `/srv/git/{{dir}}.git`, рабочая копия для вас: `/opt/course/{{dir}}/work`.
+
+Найдите, что мешает. Причина не одна, и вторую видно, только когда устранена первая. В конце приложение должно быть `Synced` и `Healthy`, с двумя готовыми подами в пространстве имён `{{dir}}`.
+
+Руками манифесты не применяйте.
+'''
+explanation = '''
+**На пути из git в кластер есть станции, и у каждой своё место для жалоб:**
+
+1. **Забрать и прочитать репозиторий.** Если не вышло, состояние `Unknown`: Argo CD не знает, как должно быть. Причина в `status.conditions`, тип `ComparisonError`. Здесь: «app path does not exist», в имени папки опечатка.
+2. **Сравнить и применить.** Файлы читаются, но кластер их не принимает. Состояние `OutOfSync`, причина в `status.operationState` и в conditions. Здесь: `apps/v1beta1` нет с версии Kubernetes 1.16.
+3. **Работать.** `Synced`, но `Degraded` или `Progressing`: теперь это обычные неприятности с подами, и помогает `kubectl describe`.
+
+То есть уже само слово говорит, где искать: `Unknown` - репозиторий, `OutOfSync` - манифесты, `Degraded` - поды.
+
+**Вторую ошибку можно было найти ещё до слияния.** `kubectl apply --dry-run=server -f deploy/` или `kubeconform` в конвейере занимают несколько секунд.
+'''
+hints = [
+  "`kubectl -n argocd describe application {{dir}}`: текст внутри `Conditions` называет первое препятствие.",
+  "Какая папка есть в репозитории на самом деле? `ls` в рабочей копии.",
+  "Потом прочитайте ещё раз: теперь дело в `apiVersion` у Deployment. Это чинят в git, а не в кластере.",
+]
+checks = [
+  ["Приложение смотрит в нужную папку", "`spec.source.path` должен быть папкой, которая есть в репозитории."],
+  ["Манифест подходит этому кластеру", "`apiVersion: apps/v1`, и в git, в ветке `main`."],
+  ["Дошло и работает", "`Synced` и `Healthy`, с двумя готовыми подами."],
+]
+
+[translation.uk]
+title = "Unknown, і ніщо не рухається"
+notes = [
+  "Перша перешкода: застосунок сам називає її в conditions",
+  "Друга перешкода: маніфест прочитано, але такої версії кластер не знає",
+]
+question = '''
+«У git усе є, а сюди нічого не приходить». Застосунок `{{dir}}` створили годину тому, його стан `Unknown`, а в кластері немає навіть простору імен.
+
+Argo CD працює в просторі імен `argocd`, а ви працюєте через `kubectl`: застосунок - це об’єкт виду `Application`. Репозиторій: `/srv/git/{{dir}}.git`, робоча копія для вас: `/opt/course/{{dir}}/work`.
+
+Знайдіть, що заважає. Причина не одна, і другу видно, лише коли усунуто першу. Наприкінці застосунок має бути `Synced` і `Healthy`, із двома готовими подами в просторі імен `{{dir}}`.
+
+Руками маніфестів не застосовуйте.
+'''
+explanation = '''
+**На шляху з git у кластер є станції, і в кожної своє місце для скарг:**
+
+1. **Забрати й прочитати репозиторій.** Якщо не вийшло, стан `Unknown`: Argo CD не знає, як має бути. Причина в `status.conditions`, тип `ComparisonError`. Тут: «app path does not exist», в імені теки одрук.
+2. **Порівняти й застосувати.** Файли читаються, але кластер їх не приймає. Стан `OutOfSync`, причина в `status.operationState` і в conditions. Тут: `apps/v1beta1` немає з версії Kubernetes 1.16.
+3. **Працювати.** `Synced`, але `Degraded` або `Progressing`: тепер це звичайні негаразди з подами, і допомагає `kubectl describe`.
+
+Тобто вже саме слово каже, де шукати: `Unknown` - репозиторій, `OutOfSync` - маніфести, `Degraded` - поди.
+
+**Другу помилку можна було знайти ще до злиття.** `kubectl apply --dry-run=server -f deploy/` або `kubeconform` у конвеєрі забирають кілька секунд.
+'''
+hints = [
+  "`kubectl -n argocd describe application {{dir}}`: текст усередині `Conditions` називає першу перешкоду.",
+  "Яка тека є в репозиторії насправді? `ls` у робочій копії.",
+  "Потім прочитайте ще раз: тепер річ у `apiVersion` в Deployment. Це лагодять у git, а не в кластері.",
+]
+checks = [
+  ["Застосунок дивиться в потрібну теку", "`spec.source.path` має бути текою, яка є в репозиторії."],
+  ["Маніфест підходить цьому кластеру", "`apiVersion: apps/v1`, і в git, у гілці `main`."],
+  ["Дійшло і працює", "`Synced` і `Healthy`, із двома готовими подами."],
+]

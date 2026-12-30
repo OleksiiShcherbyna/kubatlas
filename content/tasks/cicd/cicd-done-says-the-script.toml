@@ -1,0 +1,176 @@
+id = "cicd-done-says-the-script"
+title = "\"Done\", says the script"
+topics = [
+  "cicd/release/rollback",
+]
+level = "medium"
+minutes = 10
+context = "The script `/opt/course/{{dir}}/deploy.sh IMAGE SECONDS` reports success without waiting whether the new version starts."
+question = '''
+The pipeline was green at noon. In the evening somebody notices that still the old version is running, and beside it for hours a new pod in `ImagePullBackOff`. The script had said `deployed`.
+
+It is `/opt/course/{{dir}}/deploy.sh`, and it is called as `deploy.sh IMAGE SECONDS`, for example `deploy.sh busybox:1.36 60`. It is about the Deployment `web` in the namespace `{{dir}}`. Change the script:
+
+1. It waits until the new version is really running, but no longer than `SECONDS`.
+2. If it does not manage to start in this time, the script goes back to the version before, does not say `deployed`, and ends with an error (exit code not 0).
+3. If it starts, it says at the end `deployed IMAGE`, as before.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl apply -n {{dir}} -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+Y
+kubectl -n {{dir}} rollout status deployment web --timeout=90s
+cat > /opt/course/{{dir}}/deploy.sh <<'W'
+#!/bin/bash
+# deploy.sh IMAGE SECONDS: brings the image IMAGE to the Deployment web and gives it SECONDS to start
+IMAGE=$1
+SECONDS_TO_START=$2
+kubectl -n {{dir}} set image deployment/web "web=$IMAGE"
+echo "deployed $IMAGE"
+W
+chmod 755 /opt/course/{{dir}}/deploy.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# set image only writes down the wish. rollout status waits for the result
+cat > /opt/course/{{dir}}/deploy.sh <<'W'
+#!/bin/bash
+set -euo pipefail
+IMAGE=$1
+SECONDS_TO_START=$2
+kubectl -n {{dir}} set image deployment/web "web=$IMAGE"
+if ! kubectl -n {{dir}} rollout status deployment/web --timeout="${SECONDS_TO_START}s"; then
+  kubectl -n {{dir}} rollout undo deployment/web
+  kubectl -n {{dir}} rollout status deployment/web --timeout=60s
+  echo "$IMAGE does not start, the old version is back" >&2
+  exit 1
+fi
+echo "deployed $IMAGE"
+W
+/opt/course/{{dir}}/deploy.sh busybox:no-such-version 10 || echo "exit code $?"
+'''
+explanation = '''
+**`kubectl set image` and `kubectl apply` only write down a wish.** They succeed as soon as the API server has accepted it. Whether a pod ever starts, they do not know. A pipeline that ends here is always green.
+
+**`kubectl rollout status --timeout=60s`** waits for the result and gives an exit code. With this alone the pipeline already tells the truth. `rollout undo` then cleans up, and `exit 1` makes sure that somebody hears about it. Without it a failed deployment would look like a good one.
+
+**Why the shop stood all day in spite of it:** a Deployment takes old pods away only when new ones are ready. For this it needs a `readinessProbe`. Without one a pod counts as ready as soon as its process runs, and then `rollout status` believes it too soon as well.
+
+**In Helm this is one switch:** `helm upgrade --install --atomic --timeout 60s`. And where Argo CD deploys, nobody types `undo`: there the way back is a commit.
+'''
+hints = [
+  "Try it: `deploy.sh busybox:no-such 10; echo $?`, and then `kubectl -n {{dir}} get pods`.",
+  "`kubectl rollout status deployment/web --timeout=10s` ends with an error when the time is up.",
+  "`if ! kubectl ... rollout status ...; then kubectl ... rollout undo ...; exit 1; fi`",
+]
+
+[params]
+dir = { choice = ["kiosk", "counter", "stall"] }
+
+[[check]]
+name = "It tells the truth and cleans up behind itself"
+points = 4
+why = "With an image that does not exist: exit code not 0, no `deployed`, the old version again. With a good one: `deployed IMAGE`, and two pods run it."
+kind = "script"
+run = '''export KUBECONFIG=${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
+img() { kubectl -n {{dir}} get deployment web -o jsonpath='{.spec.template.spec.containers[0].image} {.status.availableReplicas}'; }
+was=$(img); a=$(/opt/course/{{dir}}/deploy.sh busybox:never-there 6 2>/dev/null) && r="says yes" || r="says no"
+case "$a" in *"deployed busybox:never"*) r="$r and deployed";; esac
+[ "$(img)" = "$was" ] && echo "$r, all as before" || { echo "$r, left behind: $(img)"; kubectl -n {{dir}} rollout undo deployment/web >/dev/null; }
+u=busybox:1.36; [ "${was% *}" = $u ] && u=busybox:1.37
+a=$(/opt/course/{{dir}}/deploy.sh $u 60 2>/dev/null | tail -1) && echo "yes: ${a/$u/IMAGE}, $(img | sed "s/$u/IMAGE/")"
+'''
+equals = "says no, all as before\nyes: deployed IMAGE, IMAGE 2"
+
+[[doc]]
+label = "kubectl rollout status"
+url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/"
+
+[[doc]]
+label = "Deployments: rolling back"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment"
+
+[translation.ru]
+title = "«Готово», говорит скрипт"
+notes = [
+  "set image только записывает желание. rollout status ждёт результата",
+]
+context = "Скрипт `/opt/course/{{dir}}/deploy.sh IMAGE SECONDS` сообщает об успехе, не дожидаясь, запустится ли новая версия."
+question = '''
+В полдень конвейер был зелёным. Вечером кто-то замечает, что работает всё ещё старая версия, а рядом с ней уже много часов висит новый под в `ImagePullBackOff`. Скрипт сказал `deployed`.
+
+Это `/opt/course/{{dir}}/deploy.sh`, его вызывают так: `deploy.sh IMAGE SECONDS`, например `deploy.sh busybox:1.36 60`. Речь о Deployment `web` в пространстве имён `{{dir}}`. Измените скрипт:
+
+1. Он ждёт, пока новая версия действительно заработает, но не дольше `SECONDS` секунд.
+2. Если за это время она не запустилась, скрипт возвращает прежнюю версию, не говорит `deployed` и завершается с ошибкой (код не 0).
+3. Если запустилась, он, как и раньше, говорит в конце `deployed IMAGE`.
+'''
+explanation = '''
+**`kubectl set image` и `kubectl apply` только записывают желание.** Они успешны, как только его принял API-сервер. Запустится ли когда-нибудь под, они не знают. Конвейер, который здесь заканчивается, зелёный всегда.
+
+**`kubectl rollout status --timeout=60s`** ждёт результата и возвращает код. Уже с ним одним конвейер говорит правду. Затем `rollout undo` прибирает, а `exit 1` следит, чтобы об этом кто-то узнал. Без него неудачная выкатка выглядела бы удачной.
+
+**Почему магазин всё же простоял весь день:** Deployment убирает старые поды, только когда готовы новые. Для этого нужна `readinessProbe`. Без неё под считается готовым, как только запущен его процесс, и тогда `rollout status` тоже верит слишком рано.
+
+**В Helm это один ключ:** `helm upgrade --install --atomic --timeout 60s`. А где выкатывает Argo CD, `undo` никто не набирает: там путь назад - это коммит.
+'''
+hints = [
+  "Попробуйте: `deploy.sh busybox:no-such 10; echo $?`, а потом `kubectl -n {{dir}} get pods`.",
+  "`kubectl rollout status deployment/web --timeout=10s` завершается с ошибкой, когда время вышло.",
+  "`if ! kubectl ... rollout status ...; then kubectl ... rollout undo ...; exit 1; fi`",
+]
+checks = [
+  ["Он говорит правду и прибирает за собой", "С образом, которого нет: код не 0, никакого `deployed`, снова прежняя версия. С хорошим: `deployed IMAGE`, и с ним работают два пода."],
+]
+
+[translation.uk]
+title = "«Готово», каже скрипт"
+notes = [
+  "set image лише записує бажання. rollout status чекає на результат",
+]
+context = "Скрипт `/opt/course/{{dir}}/deploy.sh IMAGE SECONDS` повідомляє про успіх, не чекаючи, чи запуститься нова версія."
+question = '''
+Опівдні конвеєр був зеленим. Увечері хтось помічає, що працює все ще стара версія, а поруч із нею вже багато годин висить новий под у `ImagePullBackOff`. Скрипт сказав `deployed`.
+
+Це `/opt/course/{{dir}}/deploy.sh`, його викликають так: `deploy.sh IMAGE SECONDS`, наприклад `deploy.sh busybox:1.36 60`. Йдеться про Deployment `web` у просторі імен `{{dir}}`. Змініть скрипт:
+
+1. Він чекає, поки нова версія справді запрацює, але не довше за `SECONDS` секунд.
+2. Якщо за цей час вона не запустилася, скрипт повертає попередню версію, не каже `deployed` і завершується з помилкою (код не 0).
+3. Якщо запустилася, він, як і раніше, каже наприкінці `deployed IMAGE`.
+'''
+explanation = '''
+**`kubectl set image` і `kubectl apply` лише записують бажання.** Вони успішні, щойно його прийняв API-сервер. Чи запуститься колись под, вони не знають. Конвеєр, який тут закінчується, зелений завжди.
+
+**`kubectl rollout status --timeout=60s`** чекає на результат і повертає код. Уже з ним одним конвеєр каже правду. Потім `rollout undo` прибирає, а `exit 1` дбає, щоб про це хтось дізнався. Без нього невдала викатка виглядала б вдалою.
+
+**Чому крамниця все ж простояла весь день:** Deployment прибирає старі поди, лише коли готові нові. Для цього потрібна `readinessProbe`. Без неї под вважається готовим, щойно запущено його процес, і тоді `rollout status` теж вірить зарано.
+
+**У Helm це один ключ:** `helm upgrade --install --atomic --timeout 60s`. А де викочує Argo CD, `undo` ніхто не набирає: там шлях назад - це коміт.
+'''
+hints = [
+  "Спробуйте: `deploy.sh busybox:no-such 10; echo $?`, а потім `kubectl -n {{dir}} get pods`.",
+  "`kubectl rollout status deployment/web --timeout=10s` завершується з помилкою, коли час вийшов.",
+  "`if ! kubectl ... rollout status ...; then kubectl ... rollout undo ...; exit 1; fi`",
+]
+checks = [
+  ["Він каже правду й прибирає за собою", "З образом, якого немає: код не 0, жодного `deployed`, знову попередня версія. З добрим: `deployed IMAGE`, і з ним працюють два поди."],
+]

@@ -1,0 +1,46 @@
+id = "cicd-everything-in-git-but-this"
+title = "Everything in git, but this?"
+topics = ["cicd/safety/secrets"]
+level = "medium"
+minutes = 2
+question = "\"With GitOps everything belongs into git\", says a colleague, and wants to commit this file. What do you say?\n\n```\napiVersion: v1\nkind: Secret\nmetadata: {name: db}\ndata: {password: aHVudGVyMg==}\n```"
+explanation = "Base64 is a way of writing, not encryption: `echo aHVudGVyMg== | base64 -d` shows the password to everybody who may read the repository, and it stays in the history for ever. There are two usual ways: an encrypted object in git which only the cluster can open (Sealed Secrets, SOPS), or in git only a **reference**, and the value is fetched from a vault (External Secrets). The Argo CD documentation recommends the second."
+
+[[choice]]
+text = "Fine, the value is encrypted with base64"
+
+[[choice]]
+text = "No. Into git goes an encrypted form or only a reference"
+correct = true
+
+[[choice]]
+text = "Fine, as long as the repository is private"
+
+[[choice]]
+text = "No, with GitOps one creates the Secret in a CI step"
+
+[[doc]]
+label = "Argo CD: secret management"
+url = "https://argo-cd.readthedocs.io/en/stable/operator-manual/secret-management/"
+
+[translation.ru]
+title = "В git всё, кроме этого?"
+question = "«В GitOps всё лежит в git», говорит коллега и хочет закоммитить этот файл. Что вы ответите?\n\n```\napiVersion: v1\nkind: Secret\nmetadata: {name: db}\ndata: {password: aHVudGVyMg==}\n```"
+explanation = "Base64 - это способ записи, а не шифрование: `echo aHVudGVyMg== | base64 -d` покажет пароль каждому, кто может читать репозиторий, а в истории он останется навсегда. Обычных путей два: зашифрованный объект в git, который откроет только кластер (Sealed Secrets, SOPS), или в git лежит только **ссылка**, а само значение берут из хранилища (External Secrets). Документация Argo CD советует второй."
+choices = [
+  "Годится, значение зашифровано с помощью base64",
+  "Нет. В git кладут зашифрованное или только ссылку",
+  "Годится, если репозиторий закрытый",
+  "Нет, в GitOps такой Secret создаёт шаг в CI",
+]
+
+[translation.uk]
+title = "У git усе, крім цього?"
+question = "«У GitOps усе лежить у git», каже колега й хоче закомітити цей файл. Що ви відповісте?\n\n```\napiVersion: v1\nkind: Secret\nmetadata: {name: db}\ndata: {password: aHVudGVyMg==}\n```"
+explanation = "Base64 - це спосіб запису, а не шифрування: `echo aHVudGVyMg== | base64 -d` покаже пароль кожному, хто може читати репозиторій, а в історії він лишиться назавжди. Звичайних шляхів два: зашифрований об’єкт у git, який відкриє лише кластер (Sealed Secrets, SOPS), або в git лежить лише **посилання**, а саме значення беруть зі сховища (External Secrets). Документація Argo CD радить другий."
+choices = [
+  "Годиться, значення зашифровано за допомогою base64",
+  "Ні. У git кладуть зашифроване або лише посилання",
+  "Годиться, якщо репозиторій закритий",
+  "Ні, у GitOps такий Secret створює крок у CI",
+]

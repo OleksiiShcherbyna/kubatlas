@@ -78,6 +78,8 @@ enum Kind {
     Boilers,
     /// Folders full of sheets on a desk, and a glass to look closer.
     Folders,
+    /// Parcels on a belt, and a lamp above each stop.
+    Belt,
 }
 
 impl Kind {
@@ -94,6 +96,7 @@ impl Kind {
             "tools" => Self::Chests,
             "review" => Self::Folders,
             "linux" => Self::Boilers,
+            "cicd" => Self::Belt,
             _ => Self::Comb,
         }
     }
@@ -432,6 +435,19 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(16.0, 46.0, below + 6.0), &g)
         }
+        Kind::Belt => {
+            let g = Grid {
+                shape: [1.0, 1.25],
+                rows: 3,
+                least: 2,
+                tallest: 46.0,
+                rim: 12.0,
+                between: 34.0,
+                upward: true,
+                ..base
+            };
+            grid(counts, room(20.0, 44.0, below + 24.0), &g)
+        }
         Kind::Folders => {
             let g = Grid {
                 shape: [0.7, 0.86],
@@ -548,7 +564,9 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
         }
     };
     let outline = match kind {
-        Kind::Racks | Kind::Towers | Kind::Night | Kind::Chests | Kind::Folders => block(at, 2.0),
+        Kind::Racks | Kind::Towers | Kind::Night | Kind::Chests | Kind::Folders | Kind::Belt => {
+            block(at, 2.0)
+        }
         Kind::Ship => block(at, 1.5),
         Kind::Comb => {
             let r = w / 3.0_f32.sqrt();
@@ -622,6 +640,17 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
             frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
             frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
+        Kind::Belt => {
+            // The tape round the parcel, and its label.
+            let top = Point::new(middle.x, at.y + 1.0);
+            let tape = rod(top, top + Vector::new(0.0, h * 0.34));
+            frame.stroke(&tape, line(detail(0.4), (w * 0.14).clamp(2.0, 5.0)));
+            for (y, long) in [(0.62, 0.42), (0.78, 0.28)] {
+                let from = Point::new(at.x + w * 0.18, at.y + h * y);
+                let one = rod(from, from + Vector::new(w * long, 0.0));
+                frame.stroke(&one, soft(detail(0.5), 1.6));
+            }
         }
         Kind::Folders => {
             // Lines of writing, and a tick under what has been checked.
@@ -847,6 +876,19 @@ impl<Message> Scene<Message> {
                     frame.stroke(&spoke, line(faint(0.36), 1.6));
                 }
             }
+            Kind::Belt => {
+                // The belt runs over its rollers.
+                let y = first.body.y + first.body.height;
+                let (left, right) = (first.body.x - 26.0, last.body.x + last.body.width + 26.0);
+                let belt = Rectangle::new(Point::new(left, y), Size::new(right - left, 18.0));
+                frame.fill(&block(belt, 9.0), faint(0.09));
+                frame.stroke(&block(belt, 9.0), line(faint(0.3), 2.0));
+                let many = ((right - left - 18.0) / 30.0).floor().clamp(3.0, 60.0);
+                for i in 0..=many as u8 {
+                    let x = left + 9.0 + (right - left - 18.0) * f32::from(i) / many;
+                    frame.fill(&Path::circle(Point::new(x, y + 9.0), 3.6), faint(0.3));
+                }
+            }
             Kind::Folders => {
                 // The desk, and the glass that lies on it.
                 let y = first.body.y + first.body.height + 6.0;
@@ -994,6 +1036,25 @@ impl<Message> Scene<Message> {
                     }
                     frame.fill(&block(b, 14.0), wash);
                     frame.stroke(&block(b, 14.0), line(tone, 1.4));
+                }
+                Kind::Belt => {
+                    // A lamp on its post: it shines once everything here has gone through.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    let lamp = Point::new(b.center_x(), b.y - 25.0);
+                    let post = Path::line(lamp, Point::new(lamp.x, b.y));
+                    frame.stroke(&post, line(tone, 3.0));
+                    let hood = Rectangle::new(
+                        Point::new(lamp.x - 19.0, lamp.y - 9.0),
+                        Size::new(38.0, 18.0),
+                    );
+                    frame.fill(&block(hood, 9.0), self.ground.scale_alpha(seen));
+                    frame.stroke(&block(hood, 9.0), line(tone, 2.0));
+                    for (x, lit) in [(-8.5, !whole), (8.5, whole)] {
+                        let light = Path::circle(lamp + Vector::new(x, 0.0), 4.2);
+                        frame.fill(&light, edge.scale_alpha(if lit { 0.85 } else { 0.18 }));
+                    }
+                    frame.fill(&Path::rectangle(b.position(), b.size()), wash);
+                    frame.stroke(&Path::rectangle(b.position(), b.size()), line(tone, 1.2));
                 }
                 Kind::Folders => {
                     // The flap that sticks out at the top.
@@ -1331,7 +1392,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 19] = [
+        let courses: [(&str, &[usize]); 21] = [
+            ("cicd", &[8, 7, 6, 6]),
+            ("cicd", &[1, 2, 9, 3]),
             ("linux", &[5, 5, 5, 5, 4, 5]),
             ("linux", &[1, 2, 3, 1, 2, 9]),
             ("review", &[4, 5, 3]),

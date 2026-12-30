@@ -59,11 +59,13 @@ pub enum Extra {
     Grafana,
     /// The network of the cluster, instead of the usual one.
     Cilium,
+    /// Brings into the cluster what stands in git.
+    Argo,
 }
 
 impl Extra {
     /// Those that run in the cluster itself.
-    pub const TOOLS: [Self; 7] = [
+    pub const TOOLS: [Self; 8] = [
         Self::Istio,
         Self::Kyverno,
         Self::CertManager,
@@ -71,6 +73,7 @@ impl Extra {
         Self::Prometheus,
         Self::Grafana,
         Self::Cilium,
+        Self::Argo,
     ];
 
     /// Its own name, the same in every language.
@@ -86,6 +89,7 @@ impl Extra {
             Self::Prometheus => "Prometheus",
             Self::Grafana => "Grafana",
             Self::Cilium => "Cilium",
+            Self::Argo => "Argo CD",
         }
     }
 }

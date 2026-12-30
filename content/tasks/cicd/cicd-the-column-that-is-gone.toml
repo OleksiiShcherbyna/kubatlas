@@ -1,0 +1,46 @@
+id = "cicd-the-column-that-is-gone"
+title = "The column that is gone"
+topics = ["cicd/release/rollback"]
+level = "hard"
+minutes = 2
+question = "Version 2 is live and has a fault. You go back to version 1, and now nothing works at all. How would one have done it better?\n\n```\nv2: ALTER TABLE users RENAME COLUMN name TO full_name;\n    the program reads full_name\n```"
+explanation = "The program went back, the database did not: version 1 looks for `name`. And already during the rollout both versions were running side by side. So such changes are split into steps that each go together with the version before: first **add** `full_name` and write into both, then copy the old data, then read only the new one, and only after some days **remove** `name`. After each step one can go back."
+
+[[choice]]
+text = "Change the database only at night, when nobody is there"
+
+[[choice]]
+text = "Let the pipeline undo the change of the database too"
+
+[[choice]]
+text = "Add the new column first, remove the old one much later"
+correct = true
+
+[[choice]]
+text = "Let version 1 and version 2 use the same image"
+
+[[doc]]
+label = "Martin Fowler: Parallel Change"
+url = "https://martinfowler.com/bliki/ParallelChange.html"
+
+[translation.ru]
+title = "Столбец, которого больше нет"
+question = "Версия 2 вышла, и в ней ошибка. Вы возвращаетесь к версии 1, и теперь не работает вообще ничего. Как надо было сделать?\n\n```\nv2: ALTER TABLE users RENAME COLUMN name TO full_name;\n    the program reads full_name\n```"
+explanation = "Программа вернулась, а база нет: версия 1 ищет `name`. Да и во время самой выкатки обе версии работали рядом. Поэтому такие изменения делят на шаги, каждый из которых уживается с предыдущей версией: сначала **добавить** `full_name` и писать в оба, потом перенести старые данные, потом читать только новый и лишь через несколько дней **убрать** `name`. После каждого шага можно вернуться."
+choices = [
+  "Менять базу только ночью, когда никого нет",
+  "Пусть конвейер откатывает и изменение базы",
+  "Сначала добавить новый столбец, а старый убрать намного позже",
+  "Пусть версии 1 и 2 работают из одного образа",
+]
+
+[translation.uk]
+title = "Стовпець, якого більше немає"
+question = "Версія 2 вийшла, і в ній помилка. Ви повертаєтеся до версії 1, і тепер не працює взагалі нічого. Як треба було зробити?\n\n```\nv2: ALTER TABLE users RENAME COLUMN name TO full_name;\n    the program reads full_name\n```"
+explanation = "Програма повернулася, а база ні: версія 1 шукає `name`. Та й під час самої викатки обидві версії працювали поруч. Тому такі зміни ділять на кроки, кожен з яких уживається з попередньою версією: спершу **додати** `full_name` і писати в обидва, потім перенести старі дані, потім читати лише новий і тільки за кілька днів **прибрати** `name`. Після кожного кроку можна повернутися."
+choices = [
+  "Змінювати базу лише вночі, коли нікого немає",
+  "Хай конвеєр відкочує і зміну бази",
+  "Спершу додати новий стовпець, а старий прибрати набагато пізніше",
+  "Хай версії 1 і 2 працюють з одного образу",
+]

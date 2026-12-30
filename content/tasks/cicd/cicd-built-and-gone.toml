@@ -1,0 +1,46 @@
+id = "cicd-built-and-gone"
+title = "Built and gone"
+topics = ["cicd/pipeline/workflows"]
+level = "easy"
+minutes = 2
+question = "`build` is green, `publish` says that there is neither `upload.sh` nor `app`. Why?\n\n```\nbuild:\n  runs-on: ubuntu-24.04\n  steps:\n    - uses: actions/checkout@v6\n    - run: make app\npublish:\n  needs: build\n  runs-on: ubuntu-24.04\n  steps:\n    - run: ./upload.sh app\n```"
+explanation = "Every job gets a fresh machine of its own, and `needs` only sets the order. Nothing of the files comes along. `actions/upload-artifact` at the end of `build` and `actions/download-artifact` at the beginning of `publish` carry `app` over, and `upload.sh` comes with a `checkout`. Do not build anew in `publish`: what goes out shall be what was tested."
+
+[[choice]]
+text = "`needs` starts both jobs at the same time"
+
+[[choice]]
+text = "Each job has a machine of its own, files do not come along"
+correct = true
+
+[[choice]]
+text = "`make` puts its result into a folder that is hidden"
+
+[[choice]]
+text = "The step in `publish` lacks `shell: bash`"
+
+[[doc]]
+label = "Storing and sharing data from a workflow"
+url = "https://docs.github.com/en/actions/tutorials/store-and-share-data"
+
+[translation.ru]
+title = "Собрано и пропало"
+question = "`build` зелёный, а `publish` говорит, что нет ни `upload.sh`, ни `app`. Почему?\n\n```\nbuild:\n  runs-on: ubuntu-24.04\n  steps:\n    - uses: actions/checkout@v6\n    - run: make app\npublish:\n  needs: build\n  runs-on: ubuntu-24.04\n  steps:\n    - run: ./upload.sh app\n```"
+explanation = "У каждого задания своя чистая машина, а `needs` задаёт только порядок. Файлы с собой не переезжают. `actions/upload-artifact` в конце `build` и `actions/download-artifact` в начале `publish` переносят `app`, а `upload.sh` приходит с `checkout`. Не собирайте в `publish` заново: отдавать надо то, что проверили."
+choices = [
+  "`needs` запускает оба задания одновременно",
+  "У каждого задания своя машина, файлы не переезжают",
+  "`make` кладёт результат в скрытую папку",
+  "Шагу в `publish` не хватает `shell: bash`",
+]
+
+[translation.uk]
+title = "Зібрано й зникло"
+question = "`build` зелений, а `publish` каже, що немає ні `upload.sh`, ні `app`. Чому?\n\n```\nbuild:\n  runs-on: ubuntu-24.04\n  steps:\n    - uses: actions/checkout@v6\n    - run: make app\npublish:\n  needs: build\n  runs-on: ubuntu-24.04\n  steps:\n    - run: ./upload.sh app\n```"
+explanation = "У кожного завдання своя чиста машина, а `needs` задає лише порядок. Файли із собою не переїжджають. `actions/upload-artifact` наприкінці `build` і `actions/download-artifact` на початку `publish` переносять `app`, а `upload.sh` приходить із `checkout`. Не збирайте в `publish` заново: віддавати треба те, що перевірили."
+choices = [
+  "`needs` запускає обидва завдання одночасно",
+  "У кожного завдання своя машина, файли не переїжджають",
+  "`make` кладе результат у приховану теку",
+  "Кроку в `publish` бракує `shell: bash`",
+]

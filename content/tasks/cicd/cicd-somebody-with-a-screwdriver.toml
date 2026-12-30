@@ -1,0 +1,221 @@
+id = "cicd-somebody-with-a-screwdriver"
+title = "Somebody with a screwdriver"
+topics = [
+  "cicd/gitops/drift",
+]
+level = "medium"
+minutes = 10
+needs = ["argo"]
+question = '''
+Yesterday evening it was full, and somebody helped with `kubectl`. It worked, but the application `{{dir}}` has been `OutOfSync` since then, and nobody dares to touch it.
+
+Argo CD runs in the namespace `argocd`, and you work with `kubectl`: an application is an object of the kind `Application`. What should be is in the repository `/srv/git/{{dir}}.git`, folder `shop`. A working copy for you: `/opt/course/{{dir}}/work`. The shop runs in the namespace `{{dir}}`.
+
+1. Find out what was changed by hand. There are two things.
+2. The number of pods was right and shall stay for good. Bring it into git, branch `main`.
+3. The other change was only for looking, and shall disappear.
+4. From now on Argo CD shall put back by itself whatever is changed by hand.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /srv/git; t=$(mktemp -d); git init -q -b main $t; cd $t
+mkdir -p $(dirname shop/web.yaml); cat > shop/web.yaml <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+        env: [{name: MODE, value: normal}]
+Y
+git add -A; git commit -qm "The shop"
+git clone -q --bare $t /srv/git/{{dir}}.git 2>/dev/null; git --git-dir=/srv/git/{{dir}}.git remote remove origin 2>/dev/null || true
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: shop, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {}
+Y
+for i in $(seq 90); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = "Synced Healthy" ] && break; sleep 2; done
+kubectl -n {{dir}} scale deployment web --replicas={{n}}
+kubectl -n {{dir}} set env deployment/web MODE=debug
+kubectl -n {{dir}} rollout status deployment web --timeout=90s
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# What differs from git? Compare the two by hand
+kubectl -n argocd get application {{dir}}
+cd /opt/course/{{dir}}/work
+kubectl diff -n {{dir}} -f shop/ || true
+
+# What was right goes into git, and only there
+sed -i 's/replicas: 2/replicas: {{n}}/' shop/web.yaml
+git commit -qam "More pods for the evening" && git push -q origin main
+
+# From now on nothing done by hand stays
+kubectl -n argocd patch application {{dir}} --type merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true}}}}'
+kubectl -n argocd annotate application {{dir}} argocd.argoproj.io/refresh=normal --overwrite
+kubectl -n {{dir}} wait deployment/web --for=jsonpath='{.spec.template.spec.containers[0].env[0].value}'=normal --timeout=90s
+kubectl -n {{dir}} rollout status deployment web --timeout=60s
+'''
+explanation = '''
+**`OutOfSync` is a question, not a fault:** the cluster differs from git, which of the two is right? A machine cannot know that. If you simply press "Sync", the four pods are gone again in the middle of the evening. If you simply take over everything, `MODE=debug` stays for years.
+
+So it always goes in this order:
+1. **Look:** `argocd app diff`, or as here `kubectl diff -f shop/`.
+2. **Decide**, change by change.
+3. **What is right goes into git.** Then others can read who wanted it and why.
+4. The rest is put back by Argo CD.
+
+**`selfHeal: true` makes it strict:** a change by hand lives for a few seconds. That is good, and it is annoying at three in the morning. So agree beforehand how an emergency goes: a commit is just as quick, or `selfHeal` is switched off for this one application, and somebody notes it down.
+
+**If an autoscaler sets the number of pods,** `replicas` does not belong into git at all. Otherwise the two fight with each other.
+'''
+hints = [
+  "`kubectl diff -n {{dir}} -f shop/` in the working copy shows line by line what git would change.",
+  "The number: change `shop/web.yaml`, `git commit`, `git push origin main`. The other thing needs no commit.",
+  "`selfHeal: true` stands in the Application under `spec.syncPolicy.automated`.",
+]
+
+[params]
+dir = { choice = ["bistro", "pizzeria", "cafe"] }
+n = { choice = ["4", "5"] }
+
+[[check]]
+name = "Git holds what was right, and only that"
+points = 3
+why = "On `main`: the number of pods as it is in the cluster, and `MODE` still `normal`."
+kind = "script"
+run = '''git --git-dir=/srv/git/{{dir}}.git show main:shop/web.yaml | yq '.spec.replicas, .spec.template.spec.containers[0].env[0].value''''
+equals = "{{n}}\nnormal"
+
+[[check]]
+name = "From now on it heals itself"
+points = 2
+why = "`spec.syncPolicy.automated.selfHeal` must be `true`."
+kind = "script"
+run = '''kubectl -n argocd get application {{dir}} -o jsonpath='{.spec.syncPolicy.automated.selfHeal}''''
+equals = "true"
+
+[[check]]
+name = "Cluster and git agree"
+points = 3
+why = "`Synced`, `Healthy`, {{n}} pods and `MODE=normal`."
+kind = "script"
+run = '''for i in $(seq 15); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = 'Synced Healthy' ] && break; sleep 2; done; echo $s; kubectl -n {{dir}} get deployment web -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].env[0].value}''''
+equals = "Synced Healthy\n{{n}} normal"
+
+[[doc]]
+label = "Argo CD: automated sync"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/"
+
+[[doc]]
+label = "Argo CD: diffing"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/"
+
+[translation.ru]
+title = "Кто-то с отвёрткой"
+notes = [
+  "Что отличается от git? Сравнить руками",
+  "Что было верно, идёт в git, и только туда",
+  "Теперь ничто сделанное руками не задержится",
+]
+question = '''
+Вчера вечером был наплыв, и кто-то помог через `kubectl`. Сработало, но с тех пор приложение `{{dir}}` в состоянии `OutOfSync`, и никто не решается его трогать.
+
+Argo CD работает в пространстве имён `argocd`, а вы работаете через `kubectl`: приложение - это объект вида `Application`. Как должно быть, записано в репозитории `/srv/git/{{dir}}.git`, папка `shop`. Рабочая копия для вас: `/opt/course/{{dir}}/work`. Магазин работает в пространстве имён `{{dir}}`.
+
+1. Выясните, что поменяли руками. Таких вещей две.
+2. Число подов было верным и остаётся навсегда. Перенесите его в git, в ветку `main`.
+3. Второе изменение сделали, только чтобы посмотреть. Оно должно исчезнуть.
+4. Отныне Argo CD сам возвращает всё, что меняют руками.
+'''
+explanation = '''
+**`OutOfSync` - это вопрос, а не поломка:** кластер отличается от git, и кто из них прав? Машина этого знать не может. Если просто нажать «Sync», лишние поды пропадут посреди вечера. Если просто взять всё как есть, `MODE=debug` останется на годы.
+
+Поэтому порядок всегда такой:
+1. **Посмотреть:** `argocd app diff` или, как здесь, `kubectl diff -f shop/`.
+2. **Решить** по каждому изменению отдельно.
+3. **Верное внести в git.** Тогда другие смогут прочитать, кто этого хотел и зачем.
+4. Остальное вернёт Argo CD.
+
+**`selfHeal: true` делает его строгим:** изменение руками живёт несколько секунд. Это хорошо, но в три часа ночи раздражает. Поэтому заранее договоритесь, как быть в аварии: коммит делается так же быстро, или `selfHeal` выключают для одного этого приложения и записывают это.
+
+**Если число подов задаёт автомасштабирование,** полю `replicas` вообще не место в git. Иначе они будут бороться друг с другом.
+'''
+hints = [
+  "`kubectl diff -n {{dir}} -f shop/` в рабочей копии построчно показывает, что изменил бы git.",
+  "Число: поправить `shop/web.yaml`, `git commit`, `git push origin main`. Для второго коммит не нужен.",
+  "`selfHeal: true` стоит в Application, внутри `spec.syncPolicy.automated`.",
+]
+checks = [
+  ["В git есть то, что было верно, и только оно", "В `main`: число подов как в кластере, а `MODE` по-прежнему `normal`."],
+  ["Отныне лечит себя сам", "`spec.syncPolicy.automated.selfHeal` должен быть `true`."],
+  ["Кластер и git согласны", "`Synced`, `Healthy`, подов {{n}} и `MODE=normal`."],
+]
+
+[translation.uk]
+title = "Хтось із викруткою"
+notes = [
+  "Що відрізняється від git? Порівняти руками",
+  "Що було правильно, іде в git, і лише туди",
+  "Тепер ніщо зроблене руками не затримається",
+]
+question = '''
+Учора ввечері був наплив, і хтось допоміг через `kubectl`. Спрацювало, але відтоді застосунок `{{dir}}` у стані `OutOfSync`, і ніхто не наважується його чіпати.
+
+Argo CD працює в просторі імен `argocd`, а ви працюєте через `kubectl`: застосунок - це об’єкт виду `Application`. Як має бути, записано в репозиторії `/srv/git/{{dir}}.git`, тека `shop`. Робоча копія для вас: `/opt/course/{{dir}}/work`. Крамниця працює в просторі імен `{{dir}}`.
+
+1. З’ясуйте, що змінили руками. Таких речей дві.
+2. Число подів було правильним і лишається назавжди. Перенесіть його в git, у гілку `main`.
+3. Другу зміну зробили, лише щоб подивитися. Вона має зникнути.
+4. Відтепер Argo CD сам повертає все, що змінюють руками.
+'''
+explanation = '''
+**`OutOfSync` - це запитання, а не поломка:** кластер відрізняється від git, і хто з них має рацію? Машина цього знати не може. Якщо просто натиснути «Sync», зайві поди зникнуть посеред вечора. Якщо просто взяти все як є, `MODE=debug` лишиться на роки.
+
+Тому порядок завжди такий:
+1. **Подивитися:** `argocd app diff` або, як тут, `kubectl diff -f shop/`.
+2. **Вирішити** щодо кожної зміни окремо.
+3. **Правильне внести в git.** Тоді інші зможуть прочитати, хто цього хотів і навіщо.
+4. Решту поверне Argo CD.
+
+**`selfHeal: true` робить його суворим:** зміна руками живе кілька секунд. Це добре, але о третій ночі дратує. Тож заздалегідь домовтеся, як бути в аварії: коміт робиться так само швидко, або `selfHeal` вимикають для одного цього застосунку й записують це.
+
+**Якщо число подів задає автомасштабування,** полю `replicas` узагалі не місце в git. Інакше вони боротимуться одне з одним.
+'''
+hints = [
+  "`kubectl diff -n {{dir}} -f shop/` у робочій копії порядково показує, що змінив би git.",
+  "Число: виправити `shop/web.yaml`, `git commit`, `git push origin main`. Для другого коміт не потрібен.",
+  "`selfHeal: true` стоїть в Application, всередині `spec.syncPolicy.automated`.",
+]
+checks = [
+  ["У git є те, що було правильно, і лише воно", "У `main`: число подів як у кластері, а `MODE` і далі `normal`."],
+  ["Відтепер лікує себе сам", "`spec.syncPolicy.automated.selfHeal` має бути `true`."],
+  ["Кластер і git згодні", "`Synced`, `Healthy`, подів {{n}} і `MODE=normal`."],
+]

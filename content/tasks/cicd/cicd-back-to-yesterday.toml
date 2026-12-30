@@ -1,0 +1,216 @@
+id = "cicd-back-to-yesterday"
+title = "Back to yesterday"
+topics = [
+  "cicd/release/rollback",
+]
+level = "medium"
+minutes = 9
+needs = ["argo"]
+question = '''
+The deployment of this morning does not start. "`kubectl rollout undo`," calls somebody, and it works for ten seconds. Then everything is broken again.
+
+Argo CD runs in the namespace `argocd`, and you work with `kubectl`: an application is an object of the kind `Application`. The application `{{dir}}` follows the branch `main` of `/srv/git/{{dir}}.git` and heals itself. Your working copy: `/opt/course/{{dir}}/work`.
+
+1. Find out why `rollout undo` does not help here, and which commit brought the fault.
+2. Take back exactly this commit. What came after it must stay: the longer opening hours are already printed.
+3. Others have the branch too: do not rewrite the history of `main`, and do not push with `--force`.
+4. In the end the shop runs with two pods.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /srv/git; t=$(mktemp -d); git init -q -b main $t; cd $t
+mkdir -p $(dirname shop/web.yaml); cat > shop/web.yaml <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+Y
+mkdir -p $(dirname shop/hours.yaml); cat > shop/hours.yaml <<'Y'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: hours}
+data: {open: "9-17"}
+Y
+git add -A; git commit -qm "The shop"
+sed -i 's/busybox:1.37/busybox:{{bad}}/' shop/web.yaml; git commit -qam "Update the image"
+sed -i 's/9-17/8-20/' shop/hours.yaml; git commit -qam "Longer opening hours"
+git clone -q --bare $t /srv/git/{{dir}}.git 2>/dev/null; git --git-dir=/srv/git/{{dir}}.git remote remove origin 2>/dev/null || true
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: shop, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {prune: true, selfHeal: true}
+Y
+for i in $(seq 40); do kubectl -n {{dir}} get pods 2>/dev/null | grep -qi 'image\|pull' && break; sleep 2; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Which commit was it?
+cd /opt/course/{{dir}}/work
+git log --oneline -- shop/web.yaml
+bad=$(git log --format=%H --grep='Update the image')
+
+# A new commit that takes back exactly this one, and nothing else
+git revert --no-edit "$bad"
+git push -q origin main
+for i in $(seq 45); do kubectl -n {{dir}} get deployment web -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -qx busybox:1.37 && break; sleep 2; done
+kubectl -n {{dir}} rollout status deployment web --timeout=60s
+'''
+explanation = '''
+**Where git decides, going back is a commit too.** `kubectl rollout undo` changes the cluster, Argo CD sees a difference from git and puts it back: `selfHeal` cannot know that this time you meant well. The same holds for `argocd app rollback`: it refuses while automatic sync is on.
+
+**`git revert COMMIT`** makes a new commit that does the opposite of the old one. What came later stays. The history says honestly: tried at 9:02, taken back at 9:20, and perhaps why.
+
+**`git reset --hard` and `push --force`** would have lost the opening hours, and the next colleague who pushes brings the fault back, because it is still in their copy.
+
+**So that going back stays easy:**
+- One change, one commit. An update of the image together with a new column in the database cannot be taken back so simply.
+- Images with a fixed version, never `latest`: otherwise git says the same before and after.
+- Practise it once on a quiet day. In an emergency nobody wants to read what `revert` does.
+'''
+hints = [
+  "`git log --oneline -- shop/web.yaml` shows only commits that touched this file.",
+  "`git revert COMMIT` makes a new commit. With `--no-edit` it does not ask for a message.",
+  "Then `git push origin main` and wait: Argo CD looks into git every ten seconds here.",
+]
+
+[params]
+dir = { choice = ["ferry", "tramway", "cablecar"] }
+bad = { choice = ["1.73", "1.371"] }
+
+[[check]]
+name = "Only the fault has been taken back"
+points = 3
+why = "On `main`: `busybox:1.37` again, and the hours still `8-20`."
+kind = "script"
+run = '''git --git-dir=/srv/git/{{dir}}.git show main:shop/web.yaml | yq '.spec.template.spec.containers[0].image'; git --git-dir=/srv/git/{{dir}}.git show main:shop/hours.yaml | yq .data.open'''
+equals = "busybox:1.37\n8-20"
+
+[[check]]
+name = "The history is whole"
+points = 2
+why = "All three commits must still be there, and yours after them."
+kind = "script"
+run = '''cd /srv/git/{{dir}}.git; echo "$(git log main --format=%s | grep -cx -e "The shop" -e "Update the image" -e "Longer opening hours") $([ "$(git rev-list --count main)" -gt 3 ] && echo and more)"'''
+equals = "3 and more"
+
+[[check]]
+name = "The shop runs again"
+points = 3
+why = "`Synced` and `Healthy`, two ready pods with `busybox:1.37`."
+kind = "script"
+run = '''for i in $(seq 20); do s=$(kubectl -n argocd get application {{dir}} -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = 'Synced Healthy' ] && break; sleep 2; done; echo $s; kubectl -n {{dir}} get deployment web -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas}''''
+equals = "Synced Healthy\nbusybox:1.37 2"
+
+[[doc]]
+label = "git revert"
+url = "https://git-scm.com/docs/git-revert"
+
+[[doc]]
+label = "Argo CD: rollback"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_rollback/"
+
+[translation.ru]
+title = "Назад, во вчера"
+notes = [
+  "Какой это был коммит?",
+  "Новый коммит отменяет ровно этот и ничего больше",
+]
+question = '''
+Утренняя выкатка не запускается. «`kubectl rollout undo`», кричит кто-то, и это помогает на десять секунд. Потом снова всё сломано.
+
+Argo CD работает в пространстве имён `argocd`, а вы работаете через `kubectl`: приложение - это объект вида `Application`. Приложение `{{dir}}` следует за веткой `main` в `/srv/git/{{dir}}.git` и лечит себя само. Рабочая копия для вас: `/opt/course/{{dir}}/work`.
+
+1. Выясните, почему здесь не помогает `rollout undo` и какой коммит принёс ошибку.
+2. Отмените ровно этот коммит. То, что было после него, должно остаться: новые часы работы уже напечатаны.
+3. Эта ветка есть и у других: не переписывайте историю `main` и не отправляйте с `--force`.
+4. В конце магазин работает с двумя подами.
+'''
+explanation = '''
+**Там, где решает git, шаг назад - это тоже коммит.** `kubectl rollout undo` меняет кластер, Argo CD видит отличие от git и возвращает всё обратно: `selfHeal` не может знать, что на этот раз вы хотели как лучше. То же с `argocd app rollback`: при включённой автоматической синхронизации он откажется.
+
+**`git revert COMMIT`** делает новый коммит, обратный старому. Всё, что было позже, остаётся. А история честно говорит: попробовали в 9:02, вернули в 9:20 и, может быть, почему.
+
+**`git reset --hard` и `push --force`** потеряли бы часы работы, а следующий коллега вернул бы ошибку своим push: в его копии она ещё есть.
+
+**Чтобы возвращаться было легко:**
+- Одно изменение - один коммит. Новый образ вместе с новым столбцом в базе так просто назад не вернёшь.
+- Образы с точной версией, никогда `latest`: иначе в git до и после написано одно и то же.
+- Потренируйтесь в спокойный день. В аварии никто не хочет читать, что делает `revert`.
+'''
+hints = [
+  "`git log --oneline -- shop/web.yaml` покажет только коммиты, которые трогали этот файл.",
+  "`git revert COMMIT` делает новый коммит. С `--no-edit` он не спрашивает сообщение.",
+  "Потом `git push origin main` и ждать: Argo CD заглядывает здесь в git каждые десять секунд.",
+]
+checks = [
+  ["Отменена только ошибка", "В `main`: снова `busybox:1.37`, а часы по-прежнему `8-20`."],
+  ["История цела", "Все три коммита должны быть на месте, а ваш после них."],
+  ["Магазин снова работает", "`Synced` и `Healthy`, два готовых пода с `busybox:1.37`."],
+]
+
+[translation.uk]
+title = "Назад, у вчора"
+notes = [
+  "Який це був коміт?",
+  "Новий коміт скасовує рівно цей і нічого більше",
+]
+question = '''
+Ранкова викатка не запускається. «`kubectl rollout undo`», гукає хтось, і це допомагає на десять секунд. Потім знову все зламано.
+
+Argo CD працює в просторі імен `argocd`, а ви працюєте через `kubectl`: застосунок - це об’єкт виду `Application`. Застосунок `{{dir}}` іде за гілкою `main` у `/srv/git/{{dir}}.git` і лікує себе сам. Робоча копія для вас: `/opt/course/{{dir}}/work`.
+
+1. З’ясуйте, чому тут не допомагає `rollout undo` і який коміт приніс помилку.
+2. Скасуйте рівно цей коміт. Те, що було після нього, має лишитися: нові години роботи вже надруковано.
+3. Ця гілка є і в інших: не переписуйте історію `main` і не відправляйте з `--force`.
+4. Наприкінці крамниця працює з двома подами.
+'''
+explanation = '''
+**Там, де вирішує git, крок назад - це теж коміт.** `kubectl rollout undo` змінює кластер, Argo CD бачить відмінність від git і повертає все назад: `selfHeal` не може знати, що цього разу ви хотіли як краще. Те саме з `argocd app rollback`: за ввімкненої автоматичної синхронізації він відмовиться.
+
+**`git revert COMMIT`** робить новий коміт, зворотний до старого. Усе, що було пізніше, лишається. А історія чесно каже: спробували о 9:02, повернули о 9:20 і, можливо, чому.
+
+**`git reset --hard` і `push --force`** втратили б години роботи, а наступний колега повернув би помилку своїм push: у його копії вона ще є.
+
+**Щоб повертатися було легко:**
+- Одна зміна - один коміт. Новий образ разом із новим стовпцем у базі так просто назад не повернеш.
+- Образи з точною версією, ніколи `latest`: інакше в git до й після написано те саме.
+- Потренуйтеся спокійного дня. В аварії ніхто не хоче читати, що робить `revert`.
+'''
+hints = [
+  "`git log --oneline -- shop/web.yaml` покаже лише коміти, які чіпали цей файл.",
+  "`git revert COMMIT` робить новий коміт. Із `--no-edit` він не питає повідомлення.",
+  "Потім `git push origin main` і чекати: Argo CD зазирає тут у git кожні десять секунд.",
+]
+checks = [
+  ["Скасовано лише помилку", "У `main`: знову `busybox:1.37`, а години й далі `8-20`."],
+  ["Історія ціла", "Усі три коміти мають бути на місці, а ваш після них."],
+  ["Крамниця знову працює", "`Synced` і `Healthy`, два готові поди з `busybox:1.37`."],
+]

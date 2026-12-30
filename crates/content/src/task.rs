@@ -98,6 +98,8 @@ pub enum Need {
     Grafana,
     /// Cilium, the network of the cluster.
     Cilium,
+    /// Argo CD, brings into the cluster what stands in git.
+    Argo,
 }
 
 /// How hard a task is.

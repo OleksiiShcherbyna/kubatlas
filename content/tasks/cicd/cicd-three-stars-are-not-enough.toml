@@ -1,0 +1,46 @@
+id = "cicd-three-stars-are-not-enough"
+title = "Three stars are not enough"
+topics = ["cicd/safety/secrets"]
+level = "medium"
+minutes = 2
+question = "GitHub shows secrets in the log as `***`. What will be in the log of this step, in a public repository?\n\n```\n- run: echo \"$TOKEN\" | base64\n  env:\n    TOKEN: ${{ secrets.TOKEN }}\n```"
+explanation = "GitHub searches the log for the exact text of the secret and covers it. Any other form gets through: base64, turned round, cut in two, a single field out of a JSON. Base64 is no protection, everybody can turn it back. So: a secret never belongs into any output. If it has happened, revoke the token first, then delete the log."
+
+[[choice]]
+text = "`***`, because GitHub covers every form of a secret"
+
+[[choice]]
+text = "The token in base64, readable for everybody"
+correct = true
+
+[[choice]]
+text = "Nothing, `env` is not passed on through a pipe"
+
+[[choice]]
+text = "An error, secrets may not be used in `run`"
+
+[[doc]]
+label = "Using secrets"
+url = "https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets"
+
+[translation.ru]
+title = "Трёх звёздочек мало"
+question = "GitHub показывает секреты в журнале как `***`. Что окажется в журнале этого шага, если репозиторий открытый?\n\n```\n- run: echo \"$TOKEN\" | base64\n  env:\n    TOKEN: ${{ secrets.TOKEN }}\n```"
+explanation = "GitHub ищет в журнале точный текст секрета и закрывает его. Любой другой вид проходит: base64, задом наперёд, разрезанный пополам, одно поле из JSON. Base64 - не защита, обратно его превратит кто угодно. Поэтому секрету не место ни в каком выводе. Если это случилось, сначала отзовите токен, потом удаляйте журнал."
+choices = [
+  "`***`, потому что GitHub закрывает секрет в любом виде",
+  "Токен в base64, который прочитает кто угодно",
+  "Ничего, `env` не передаётся через конвейер `|`",
+  "Ошибка, секреты нельзя использовать в `run`",
+]
+
+[translation.uk]
+title = "Трьох зірочок замало"
+question = "GitHub показує секрети в журналі як `***`. Що опиниться в журналі цього кроку, якщо репозиторій відкритий?\n\n```\n- run: echo \"$TOKEN\" | base64\n  env:\n    TOKEN: ${{ secrets.TOKEN }}\n```"
+explanation = "GitHub шукає в журналі точний текст секрету й закриває його. Будь-який інший вигляд проходить: base64, задом наперед, розрізаний навпіл, одне поле з JSON. Base64 - не захист, назад його перетворить будь-хто. Тож секрету не місце в жодному виводі. Якщо це сталося, спершу відкличте токен, потім видаляйте журнал."
+choices = [
+  "`***`, бо GitHub закриває секрет у будь-якому вигляді",
+  "Токен у base64, який прочитає будь-хто",
+  "Нічого, `env` не передається через конвеєр `|`",
+  "Помилка, секрети не можна вживати в `run`",
+]

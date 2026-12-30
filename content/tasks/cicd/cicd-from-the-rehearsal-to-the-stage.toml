@@ -1,0 +1,230 @@
+id = "cicd-from-the-rehearsal-to-the-stage"
+title = "From the rehearsal to the stage"
+topics = [
+  "cicd/release/promotion",
+]
+level = "medium"
+minutes = 9
+needs = ["argo"]
+question = '''
+Version 1.37 has been running in staging for a week without a complaint. Today it goes into production.
+
+Argo CD runs in the namespace `argocd`, and you work with `kubectl`: an application is an object of the kind `Application`. Two applications follow the same repository `/srv/git/{{dir}}.git`: `{{dir}}-staging` takes the folder `staging`, `{{dir}}-prod` takes the folder `prod`. Both stand on the common `base`. Your working copy: `/opt/course/{{dir}}/work`.
+
+1. Production gets exactly the image that runs in staging.
+2. Everything else stays: production has three pods and `MODE=normal`, staging has one and `MODE=debug`.
+3. Staging and `base` are not changed.
+4. In the end `{{dir}}-prod` is `Synced` and `Healthy`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+mkdir -p /srv/git; t=$(mktemp -d); git init -q -b main $t; cd $t
+mkdir -p $(dirname base/web.yaml); cat > base/web.yaml <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sleep, infinity]
+        env: [{name: MODE, value: normal}]
+Y
+mkdir -p $(dirname base/kustomization.yaml); cat > base/kustomization.yaml <<'Y'
+resources: [web.yaml]
+Y
+mkdir -p $(dirname staging/kustomization.yaml); cat > staging/kustomization.yaml <<'Y'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+images: [{name: busybox, newTag: "1.37"}]
+patches:
+- target: {kind: Deployment, name: web}
+  patch: |-
+    - {op: replace, path: /spec/template/spec/containers/0/env/0/value, value: debug}
+Y
+mkdir -p $(dirname prod/kustomization.yaml); cat > prod/kustomization.yaml <<'Y'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+images: [{name: busybox, newTag: "1.36"}]
+replicas: [{name: web, count: 3}]
+Y
+git add -A; git commit -qm "Staging tries out 1.37"
+git clone -q --bare $t /srv/git/{{dir}}.git 2>/dev/null; git --git-dir=/srv/git/{{dir}}.git remote remove origin 2>/dev/null || true
+cd /; rm -rf $t; chmod -R a+rwX /srv/git/{{dir}}.git
+git clone -q /srv/git/{{dir}}.git /opt/course/{{dir}}/work 2>/dev/null
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}-staging, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: staging, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}-staging}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {prune: true, selfHeal: true}
+Y
+kubectl apply -f - <<'Y'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: {{dir}}-prod, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "file:///srv/git/{{dir}}.git", path: prod, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: {{dir}}-prod}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    automated: {prune: true, selfHeal: true}
+Y
+for i in $(seq 60); do [ "$(kubectl -n {{dir}}-prod get deployment web -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" = 3 ] && break; sleep 2; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /srv/git/{{dir}}.git
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# What do the two differ in, once everything is put together?
+cd /opt/course/{{dir}}/work
+diff <(kubectl kustomize staging) <(kubectl kustomize prod) || true
+
+# Only the tag moves on
+sed -i 's/newTag: "1.36"/newTag: "1.37"/' prod/kustomization.yaml
+git commit -qam "1.37 has proven itself in staging, on to production" && git push -q origin main
+for i in $(seq 45); do kubectl -n {{dir}}-prod get deployment web -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -qx busybox:1.37 && break; sleep 2; done
+kubectl -n {{dir}}-prod rollout status deployment web --timeout=90s
+'''
+explanation = '''
+**"Build once, carry it on" is the rule.** What was tested is what goes live: the same image, not one built anew from the same source. A new build can already hold another version of a library.
+
+**Between the two places only the settings differ,** and they stand where one can see them: a common `base`, and over it a thin folder for each place. The whole move is then one line, and a colleague can read it in ten seconds.
+
+**Copying the whole folder `staging` would be the usual accident:** with it come one pod instead of three and `MODE=debug`. That is why `diff <(kubectl kustomize staging) <(kubectl kustomize prod)` is worth it: it compares what really comes out at the end.
+
+**In large teams a program does this step:** it opens a pull request for production once staging has been quiet for a while. A person only says yes. And who wants to be quite sure pins the image by its digest, `@sha256:...`, since a tag can be moved.
+'''
+hints = [
+  "`kubectl kustomize staging` prints what comes out. Do the same with `prod` and compare.",
+  "The version stands in `prod/kustomization.yaml` under `images`, `newTag`.",
+  "Then commit and push. Do not copy the folder: the settings of the two are different on purpose.",
+]
+
+[params]
+dir = { choice = ["ballet", "puppets", "orchestra"] }
+
+[[check]]
+name = "In git only the image has moved on"
+points = 3
+why = "Put together: staging 1.37 with one pod and `debug`, production 1.37 with three pods and `normal`."
+kind = "script"
+run = '''t=$(mktemp -d); git clone -q /srv/git/{{dir}}.git $t; for w in staging prod; do kubectl kustomize $t/$w | yq '[.spec.template.spec.containers[0].image, .spec.replicas, .spec.template.spec.containers[0].env[0].value] | join(" ")'; done; rm -rf $t'''
+equals = "busybox:1.37 1 debug\nbusybox:1.37 3 normal"
+
+[[check]]
+name = "Production runs with the new version"
+points = 3
+why = "`Synced` and `Healthy`, three ready pods with `busybox:1.37`."
+kind = "script"
+run = '''for i in $(seq 20); do s=$(kubectl -n argocd get application {{dir}}-prod -o jsonpath='{.status.sync.status} {.status.health.status}'); [ "$s" = 'Synced Healthy' ] && break; sleep 2; done; echo $s; kubectl -n {{dir}}-prod get deployment web -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas}''''
+equals = "Synced Healthy\nbusybox:1.37 3"
+
+[[check]]
+name = "The common base is untouched"
+points = 1
+why = "What is in `base` holds for both. It must stay as it was."
+kind = "script"
+run = '''git --git-dir=/srv/git/{{dir}}.git show main:base/web.yaml | yq '.spec.template.spec.containers[0].image, .spec.replicas''''
+equals = "busybox:1.37\n1"
+
+[[doc]]
+label = "Kustomize: images"
+url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/images/"
+
+[[doc]]
+label = "Kubernetes: Kustomize"
+url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/"
+
+[translation.ru]
+title = "С репетиции на сцену"
+notes = [
+  "Чем они отличаются, когда всё собрано?",
+  "Дальше едет только версия",
+]
+question = '''
+Версия 1.37 работает в staging уже неделю без единой жалобы. Сегодня она идёт в production.
+
+Argo CD работает в пространстве имён `argocd`, а вы работаете через `kubectl`: приложение - это объект вида `Application`. Два приложения следуют за одним репозиторием `/srv/git/{{dir}}.git`: `{{dir}}-staging` берёт папку `staging`, `{{dir}}-prod` берёт папку `prod`. Обе стоят на общей `base`. Рабочая копия для вас: `/opt/course/{{dir}}/work`.
+
+1. Production получает ровно тот образ, который работает в staging.
+2. Всё остальное остаётся: у production три пода и `MODE=normal`, у staging один и `MODE=debug`.
+3. Staging и `base` не меняются.
+4. В конце `{{dir}}-prod` должно быть `Synced` и `Healthy`.
+'''
+explanation = '''
+**«Собрать один раз и нести дальше» - вот правило.** В бой идёт то, что проверили: тот же самый образ, а не собранный заново из тех же исходников. В новой сборке уже может оказаться другая версия библиотеки.
+
+**Между двумя местами отличаются только настройки,** и они лежат там, где их видно: общая `base` и поверх неё тонкая папка для каждого места. Весь переход тогда - одна строка, и коллега прочитает её за десять секунд.
+
+**Скопировать всю папку `staging` - обычная авария:** вместе с ней приедут один под вместо трёх и `MODE=debug`. Поэтому полезно `diff <(kubectl kustomize staging) <(kubectl kustomize prod)`: он сравнивает то, что выходит на самом деле.
+
+**В больших командах этот шаг делает программа:** когда в staging какое-то время спокойно, она открывает pull request для production. Человек только говорит «да». А кто хочет полной уверенности, закрепляет образ по дайджесту, `@sha256:...`: метку ведь можно передвинуть.
+'''
+hints = [
+  "`kubectl kustomize staging` печатает то, что получится. Сделайте то же с `prod` и сравните.",
+  "Версия стоит в `prod/kustomization.yaml`, внутри `images`, поле `newTag`.",
+  "Потом commit и push. Папку не копируйте: настройки у них разные нарочно.",
+]
+checks = [
+  ["В git дальше поехал только образ", "В собранном виде: staging 1.37, один под и `debug`, production 1.37, три пода и `normal`."],
+  ["Production работает с новой версией", "`Synced` и `Healthy`, три готовых пода с `busybox:1.37`."],
+  ["Общая основа не тронута", "То, что лежит в `base`, действует для обоих. Она должна остаться прежней."],
+]
+
+[translation.uk]
+title = "З репетиції на сцену"
+notes = [
+  "Чим вони відрізняються, коли все зібрано?",
+  "Далі їде лише версія",
+]
+question = '''
+Версія 1.37 працює в staging уже тиждень без жодної скарги. Сьогодні вона йде в production.
+
+Argo CD працює в просторі імен `argocd`, а ви працюєте через `kubectl`: застосунок - це об’єкт виду `Application`. Два застосунки йдуть за одним репозиторієм `/srv/git/{{dir}}.git`: `{{dir}}-staging` бере теку `staging`, `{{dir}}-prod` бере теку `prod`. Обидві стоять на спільній `base`. Робоча копія для вас: `/opt/course/{{dir}}/work`.
+
+1. Production отримує рівно той образ, який працює в staging.
+2. Усе інше лишається: у production три поди і `MODE=normal`, у staging один і `MODE=debug`.
+3. Staging і `base` не змінюються.
+4. Наприкінці `{{dir}}-prod` має бути `Synced` і `Healthy`.
+'''
+explanation = '''
+**«Зібрати один раз і нести далі» - ось правило.** У бій іде те, що перевірили: той самий образ, а не зібраний заново з тих самих джерел. У новій збірці вже може опинитися інша версія бібліотеки.
+
+**Між двома місцями відрізняються лише налаштування,** і вони лежать там, де їх видно: спільна `base` і поверх неї тонка тека для кожного місця. Увесь перехід тоді - один рядок, і колега прочитає його за десять секунд.
+
+**Скопіювати всю теку `staging` - звичайна аварія:** разом із нею приїдуть один под замість трьох і `MODE=debug`. Тому корисний `diff <(kubectl kustomize staging) <(kubectl kustomize prod)`: він порівнює те, що виходить насправді.
+
+**У великих командах цей крок робить програма:** коли в staging якийсь час спокійно, вона відкриває pull request для production. Людина лише каже «так». А хто хоче повної певності, закріплює образ за дайджестом, `@sha256:...`: мітку ж можна пересунути.
+'''
+hints = [
+  "`kubectl kustomize staging` друкує те, що вийде. Зробіть те саме з `prod` і порівняйте.",
+  "Версія стоїть у `prod/kustomization.yaml`, всередині `images`, поле `newTag`.",
+  "Потім commit і push. Теку не копіюйте: налаштування в них різні навмисно.",
+]
+checks = [
+  ["У git далі поїхав лише образ", "У зібраному вигляді: staging 1.37, один под і `debug`, production 1.37, три поди і `normal`."],
+  ["Production працює з новою версією", "`Synced` і `Healthy`, три готові поди з `busybox:1.37`."],
+  ["Спільної основи не зачеплено", "Те, що лежить у `base`, діє для обох. Вона має лишитися такою, як була."],
+]

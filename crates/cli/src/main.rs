@@ -83,6 +83,7 @@ fn prepare<H: Host>(lab: &Lab<H>, task: &Task) -> kubatlas_lab::Result<()> {
         Need::Prometheus => Extra::Prometheus,
         Need::Grafana => Extra::Grafana,
         Need::Cilium => Extra::Cilium,
+        Need::Argo => Extra::Argo,
     };
     let extras: Vec<Extra> = task.needs.iter().map(extra).collect();
     if !extras.is_empty() {

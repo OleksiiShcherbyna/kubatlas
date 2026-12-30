@@ -1,0 +1,46 @@
+id = "cicd-two-at-one-wheel"
+title = "Two at one wheel"
+topics = ["cicd/gitops/drift"]
+level = "medium"
+minutes = 2
+question = "Under load the number of pods jumps to 6 and is back at 2 a few seconds later, again and again. What is the cleanest cure?\n\n```\n# in git\nspec:\n  replicas: 2\n# in the cluster: a HorizontalPodAutoscaler, 2 to 10 pods\n# in Argo CD: selfHeal: true\n```"
+explanation = "The autoscaler sets `replicas` to 6, Argo CD sees a difference from git and puts back 2. Each field needs exactly **one** master. If the autoscaler is in charge of it, the line `replicas` goes out of the manifest: what does not stand in git, Argo CD does not compare. `ignoreDifferences` with `RespectIgnoreDifferences=true` is the way out if you cannot change the manifest, for example in a foreign chart."
+
+[[choice]]
+text = "Take the line `replicas` out of the manifest in git"
+correct = true
+
+[[choice]]
+text = "Set `selfHeal: false` for all applications"
+
+[[choice]]
+text = "Set the minimum of the autoscaler to 6 pods"
+
+[[choice]]
+text = "Let Argo CD look into git less often"
+
+[[doc]]
+label = "Argo CD: best practices"
+url = "https://argo-cd.readthedocs.io/en/stable/user-guide/best_practices/"
+
+[translation.ru]
+title = "Двое за одним рулём"
+question = "Под нагрузкой число подов прыгает до 6 и через несколько секунд снова 2, и так раз за разом. Как это вылечить чище всего?\n\n```\n# in git\nspec:\n  replicas: 2\n# in the cluster: a HorizontalPodAutoscaler, 2 to 10 pods\n# in Argo CD: selfHeal: true\n```"
+explanation = "Автомасштабирование ставит `replicas` в 6, Argo CD видит отличие от git и возвращает 2. У каждого поля должен быть ровно **один** хозяин. Если это автомасштабирование, строку `replicas` убирают из манифеста: чего нет в git, того Argo CD не сравнивает. `ignoreDifferences` вместе с `RespectIgnoreDifferences=true` выручает, когда манифест менять нельзя, например в чужом чарте."
+choices = [
+  "Убрать строку `replicas` из манифеста в git",
+  "Поставить `selfHeal: false` всем приложениям",
+  "Поднять минимум автомасштабирования до 6 подов",
+  "Пусть Argo CD реже заглядывает в git",
+]
+
+[translation.uk]
+title = "Двоє за одним кермом"
+question = "Під навантаженням число подів стрибає до 6 і за кілька секунд знову 2, і так раз у раз. Як це вилікувати найчистіше?\n\n```\n# in git\nspec:\n  replicas: 2\n# in the cluster: a HorizontalPodAutoscaler, 2 to 10 pods\n# in Argo CD: selfHeal: true\n```"
+explanation = "Автомасштабування ставить `replicas` у 6, Argo CD бачить відмінність від git і повертає 2. У кожного поля має бути рівно **один** господар. Якщо це автомасштабування, рядок `replicas` прибирають із маніфесту: чого немає в git, того Argo CD не порівнює. `ignoreDifferences` разом із `RespectIgnoreDifferences=true` виручає, коли маніфест змінювати не можна, наприклад у чужому чарті."
+choices = [
+  "Прибрати рядок `replicas` із маніфесту в git",
+  "Поставити `selfHeal: false` усім застосункам",
+  "Підняти мінімум автомасштабування до 6 подів",
+  "Хай Argo CD рідше зазирає в git",
+]

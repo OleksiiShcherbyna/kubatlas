@@ -374,6 +374,54 @@ static ROOM: Ladder = Ladder {
     ],
 };
 
+/// The harbour office: who sends parcels on their way.
+static OFFICE: Ladder = Ladder {
+    steps: [0, 8, 20, 36, 54, 76, 100, 126],
+    square: 2.6,
+    rungs: [
+        // A parcel.
+        Rung(
+            ["Trainee", "Стажер", "Стажёр"],
+            "M 4 7 L 20 7 L 20 20 L 4 20 Z M 4 7 L 7 3 L 17 3 L 20 7 M 12 3 L 12 11",
+        ),
+        // A label with its hole.
+        Rung(
+            ["Packer", "Пакувальник", "Упаковщик"],
+            "M 3 12 L 12 3 L 21 3 L 21 12 L 12 21 Z O 16.5 7.5 1.6",
+        ),
+        // A lamp with two lights.
+        Rung(
+            ["Signaller", "Сигнальник", "Сигнальщик"],
+            "M 8 2.5 L 16 2.5 L 16 15.5 L 8 15.5 Z O 12 6 1.8 O 12 12 1.8 M 12 15.5 L 12 21.5 M 8 21.5 L 16 21.5",
+        ),
+        // A belt with its rollers.
+        Rung(
+            ["Belt master", "Майстер лінії", "Мастер линии"],
+            "M 5 14 L 19 14 Q 22 14 22 17 Q 22 20 19 20 L 5 20 Q 2 20 2 17 Q 2 14 5 14 Z O 7 17 1 O 12 17 1 O 17 17 1 M 8 5 L 16 5 L 16 12 L 8 12 Z M 12 5 L 12 8",
+        ),
+        // Two branches that come together.
+        Rung(
+            ["Dispatcher", "Диспетчер", "Диспетчер"],
+            "O 6 5 2.2 O 6 19 2.2 O 18 9 2.2 M 6 7.2 L 6 16.8 M 18 11.2 Q 18 15 12 15 Q 6 15 6 16.8",
+        ),
+        // A shield with a keyhole.
+        Rung(
+            ["Keeper of the keys", "Ключник", "Ключник"],
+            "M 12 2.5 L 20 5.5 L 20 12 Q 20 18.5 12 21.5 Q 4 18.5 4 12 L 4 5.5 Z O 12 10 2.2 M 12 12.2 L 12 16.5",
+        ),
+        // An arrow that finds its way back.
+        Rung(
+            ["Release engineer", "Реліз-інженер", "Релиз-инженер"],
+            "M 7 4 L 3 8 L 7 12 M 3 8 L 14 8 Q 21 8 21 14 Q 21 20 14 20 L 6 20",
+        ),
+        // A rocket.
+        Rung(
+            ["Head of launches", "Керівник пусків", "Начальник пусков"],
+            "M 12 2 Q 17 7 17 14 L 7 14 Q 7 7 12 2 Z O 12 9 1.8 M 7 11 L 3.5 16 L 7 16 M 17 11 L 20.5 16 L 17 16 M 10 17 L 10 20 M 14 17 L 14 20 M 12 17 L 12 22",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
@@ -381,6 +429,7 @@ pub fn ladder(subject: &str) -> &'static Ladder {
         "oncall" => &WATCH,
         "review" => &DESK,
         "linux" => &ROOM,
+        "cicd" => &OFFICE,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -634,7 +683,7 @@ mod tests {
 
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
-        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM] {
+        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM, &OFFICE] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));
             for rung in &ladder.rungs {
