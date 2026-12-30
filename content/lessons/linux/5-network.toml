@@ -1,0 +1,214 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-ports"
+domain = "network"
+for = ["linux/network/ports"]
+en = 'Ports: who is listening?'
+uk = 'Порти: хто слухає?'
+ru = 'Порты: кто слушает?'
+docs = [
+    { label = "ss", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/ss.8.html" },
+    { label = "curl", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/curl.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+The address of a machine is a house, a **port** is a door in it. A program that wants visitors stands behind one door and waits: it **listens**. The web is behind 80 and 443, SSH behind 22, PostgreSQL behind 5432.
+
+`ss -ltnp` shows all doors with somebody behind them: **l**istening, **t**cp, **n**umbers, **p**rocess. With `sudo` you also see the processes of others.'''
+uk = '''
+Адреса машини це будинок, **порт** це двері в ньому. Програма, яка чекає гостей, стоїть за одними дверима: вона **слухає**. Веб за 80 і 443, SSH за 22, PostgreSQL за 5432.
+
+`ss -ltnp` показує всі двері, за якими хтось є: **l**istening, **t**cp, **n**umbers, **p**rocess. Із `sudo` видно й чужі процеси.'''
+ru = '''
+Адрес машины это дом, **порт** это дверь в нём. Программа, которая ждёт гостей, стоит за одной дверью: она **слушает**. Веб за 80 и 443, SSH за 22, PostgreSQL за 5432.
+
+`ss -ltnp` показывает все двери, за которыми кто-то есть: **l**istening, **t**cp, **n**umbers, **p**rocess. С `sudo` видны и чужие процессы.'''
+run = '''
+python3 -m http.server 8472 > /dev/null 2>&1 &
+sleep 1
+ss -ltnp | grep 8472'''
+prints = '''
+LISTEN … 0.0.0.0:8472 … users:(("python3",…'''
+
+[[lesson.part]]
+en = '''
+Two programs cannot stand behind the same door. The second one gets this message, and it is one of the most frequent when something will not start. Either end the first one, or give the second another port.'''
+uk = '''
+Двоє не можуть стояти за тими самими дверима. Другий отримує таке повідомлення, і це одне з найчастіших, коли щось не стартує. Або завершіть першого, або дайте другому інший порт.'''
+ru = '''
+Двое не могут стоять за одной и той же дверью. Второй получает такое сообщение, и это одно из самых частых, когда что-то не стартует. Либо завершите первого, либо дайте второму другой порт.'''
+run = '''
+python3 -m http.server 8472 2>&1 | tail -1'''
+prints = '''
+OSError: [Errno 98] Address already in use'''
+
+[[lesson.part]]
+en = '''
+The way a connection fails tells you where to look:
+
+- **refused**, at once: the house is there, but nobody is behind the door. The program does not run, or listens elsewhere.
+- **timed out**, after long waiting: nobody even says no. Mostly a firewall, or the wrong address.
+- An answer with an error, `404` or `500`: the network is all right, look into the program.'''
+uk = '''
+Те, як не вдається з’єднання, підказує, де шукати:
+
+- **refused**, одразу: будинок є, але за дверима нікого. Програма не працює або слухає деінде.
+- **timed out**, після довгого чекання: ніхто навіть не каже "ні". Зазвичай це файрвол або хибна адреса.
+- Відповідь із помилкою, `404` чи `500`: з мережею все добре, дивіться в програму.'''
+ru = '''
+То, как не удаётся соединение, подсказывает, где искать:
+
+- **refused**, сразу: дом есть, но за дверью никого. Программа не работает или слушает в другом месте.
+- **timed out**, после долгого ожидания: никто даже не говорит "нет". Обычно это файрвол или неверный адрес.
+- Ответ с ошибкой, `404` или `500`: с сетью всё хорошо, смотрите в программу.'''
+run = '''
+curl -sS localhost:8473
+curl -s -o /dev/null -w "%{http_code}\n" localhost:8472/nothing'''
+prints = '''
+curl: (7) Failed to connect to localhost port 8473 after … ms: Couldn't connect to server
+404'''
+
+[[lesson.part]]
+en = '''
+Look at the address before the colon. `0.0.0.0:8472` (or `*`) opens the door to everybody. `127.0.0.1:8474` opens only for visitors from **the same house**. "It works on the server but not from outside" is very often just that.
+
+For a database `127.0.0.1` is right: nobody from the street should knock there.'''
+uk = '''
+Подивіться на адресу перед двокрапкою. `0.0.0.0:8472` (або `*`) відчиняє двері всім. `127.0.0.1:8474` лише гостям із **того самого будинку**. "На сервері працює, а ззовні ні" дуже часто саме це.
+
+Для бази даних `127.0.0.1` це правильно: з вулиці туди ніхто не має стукати.'''
+ru = '''
+Посмотрите на адрес перед двоеточием. `0.0.0.0:8472` (или `*`) открывает дверь всем. `127.0.0.1:8474` только гостям из **того же дома**. "На сервере работает, а снаружи нет" очень часто именно это.
+
+Для базы данных `127.0.0.1` это правильно: с улицы туда никто не должен стучать.'''
+run = '''
+python3 -m http.server 8474 --bind 127.0.0.1 > /dev/null 2>&1 &
+sleep 1
+ss -ltn | grep -E '847[24]' | awk '{print $4}' | sort'''
+prints = '''
+0.0.0.0:8472
+127.0.0.1:8474'''
+
+[[lesson.try]]
+en = 'Port 8472 is taken. Find the PID behind it and end the process.'
+uk = 'Порт 8472 зайнятий. Знайдіть PID за ним і завершіть процес.'
+ru = 'Порт 8472 занят. Найдите PID за ним и завершите процесс.'
+run = '''
+kill $(lsof -t -i :8472 -s TCP:LISTEN)
+sleep 1
+ss -ltn | grep 8472 || echo free'''
+prints = '''
+free'''
+
+[[lesson.try]]
+en = 'End the server on port 8474 as well.'
+uk = 'Завершіть і сервер на порту 8474.'
+ru = 'Завершите и сервер на порту 8474.'
+run = '''
+pkill -f "^python3 -m http.server 8474"
+sleep 1
+ss -ltn | grep 8474 || echo free'''
+prints = '''
+free'''
+
+[[lesson]]
+id = "linux-names"
+domain = "network"
+for = ["linux/network/names"]
+en = 'Names: from shop.example to an address'
+uk = 'Імена: від shop.example до адреси'
+ru = 'Имена: от shop.example до адреса'
+docs = [
+    { label = "hosts", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/hosts.5.html" },
+    { label = "getent", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/getent.1.html" },
+    { label = "ip", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/ip.8.html" },
+]
+
+[[lesson.part]]
+en = '''
+People remember names, machines need addresses. Between them stands a phone book, and Linux has two: the small one at home, `/etc/hosts`, and the big one out there, **DNS**. The small one is asked first.
+
+`getent hosts` asks as programs do: both books, in the right order. Take it whenever you want to know what a program will see.'''
+uk = '''
+Люди пам’ятають імена, машинам потрібні адреси. Між ними телефонна книга, і в Linux їх дві: маленька вдома, `/etc/hosts`, і велика назовні, **DNS**. Спершу питають маленьку.
+
+`getent hosts` питає так, як програми: обидві книги, у правильному порядку. Беріть його щоразу, коли хочете знати, що побачить програма.'''
+ru = '''
+Люди помнят имена, машинам нужны адреса. Между ними телефонная книга, и в Linux их две: маленькая дома, `/etc/hosts`, и большая снаружи, **DNS**. Сначала спрашивают маленькую.
+
+`getent hosts` спрашивает так, как программы: обе книги, в правильном порядке. Берите его всякий раз, когда хотите знать, что увидит программа.'''
+run = '''
+getent hosts shop.example || echo "nobody knows it"
+echo "127.0.0.1 shop.example" | sudo tee -a /etc/hosts
+getent hosts shop.example'''
+prints = '''
+nobody knows it
+127.0.0.1 shop.example
+127.0.0.1       shop.example'''
+
+[[lesson.part]]
+en = '''
+`dig` knows only the big book. That is the trap: `dig` finds the new address, and the program still goes to the old one, because somebody wrote a line into `/etc/hosts` two years ago.
+
+So: `dig +short name` and `getent hosts name` differ? Then look into `/etc/hosts`.'''
+uk = '''
+`dig` знає лише велику книгу. Тут і пастка: `dig` знаходить нову адресу, а програма далі ходить на стару, бо хтось два роки тому дописав рядок у `/etc/hosts`.
+
+Отже: `dig +short name` і `getent hosts name` різняться? Тоді зазирніть у `/etc/hosts`.'''
+ru = '''
+`dig` знает только большую книгу. В этом и ловушка: `dig` находит новый адрес, а программа всё ходит на старый, потому что кто-то два года назад дописал строку в `/etc/hosts`.
+
+Значит: `dig +short name` и `getent hosts name` отличаются? Тогда загляните в `/etc/hosts`.'''
+run = '''
+grep -n shop.example /etc/hosts'''
+prints = '''
+…:127.0.0.1 shop.example'''
+
+[[lesson.part]]
+en = '''
+You want to test a new server before the name points to it? Do not touch any book. `curl --resolve` gives curl an address for this one call: name, port, address.'''
+uk = '''
+Хочете випробувати новий сервер, доки ім’я ще не веде на нього? Не чіпайте жодної книги. `curl --resolve` дає curl адресу лише на цей один виклик: ім’я, порт, адреса.'''
+ru = '''
+Хотите испытать новый сервер, пока имя ещё не ведёт на него? Не трогайте ни одну книгу. `curl --resolve` даёт curl адрес только на этот один вызов: имя, порт, адрес.'''
+run = '''
+echo "the new shop" > index.html
+python3 -m http.server 8475 > /dev/null 2>&1 &
+sleep 1
+curl -s --resolve new.example:8475:127.0.0.1 http://new.example:8475
+pkill -f "^python3 -m http.server 8475"'''
+prints = '''
+the new shop'''
+
+[[lesson.part]]
+en = '''
+And the way there? `ip addr` shows your own addresses, `ip route` the ways out. `ip route get` answers the real question: which way would a packet to this address take?
+
+If a network is unreachable, begin close by and go outwards: own address, then the gateway (`default via …`), then an address outside, and only then a name.'''
+uk = '''
+А шлях туди? `ip addr` показує власні адреси, `ip route` шляхи назовні. `ip route get` відповідає на справжнє питання: яким шляхом пішов би пакет на цю адресу?
+
+Якщо мережа недоступна, починайте зблизька й рухайтеся назовні: власна адреса, потім шлюз (`default via …`), потім адреса зовні, і лише тоді ім’я.'''
+ru = '''
+А путь туда? `ip addr` показывает собственные адреса, `ip route` пути наружу. `ip route get` отвечает на настоящий вопрос: каким путём пошёл бы пакет на этот адрес?
+
+Если сеть недоступна, начинайте вблизи и двигайтесь наружу: свой адрес, потом шлюз (`default via …`), потом адрес снаружи, и только потом имя.'''
+run = '''
+ip route get 127.0.0.1
+ip route | grep default'''
+prints = '''
+local 127.0.0.1 dev lo src 127.0.0.1 uid …
+    cache <local>
+default via … dev …'''
+
+[[lesson.try]]
+en = 'Remove the line with `shop.example` from `/etc/hosts` again, and check it.'
+uk = 'Приберіть рядок із `shop.example` з `/etc/hosts` і перевірте.'
+ru = 'Уберите строку с `shop.example` из `/etc/hosts` и проверьте.'
+run = '''
+sudo sed -i '/shop.example/d' /etc/hosts
+getent hosts shop.example || echo "nobody knows it"'''
+prints = '''
+nobody knows it'''

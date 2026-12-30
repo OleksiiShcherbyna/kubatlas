@@ -1,0 +1,234 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-rights"
+domain = "rights"
+for = ["linux/rights/owners-and-bits"]
+en = 'Who may read what'
+uk = 'Хто що може читати'
+ru = 'Кто что может читать'
+docs = [
+    { label = "chmod", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/chmod.1.html" },
+    { label = "chown", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/chown.1.html" },
+    { label = "namei", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/namei.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+Each file has one **owner** and one **group**, and three sets of rights: for the owner, for the group, for all others. `-rw-r-----` reads in threes: `rw-` the owner reads and writes, `r--` the group reads, `---` the others nothing.
+
+As a number: read is 4, write 2, execute 1, and you add them up. So `640` is just that: 6 = 4+2, 4, 0. `chmod` sets the rights, `chown` the owner and group.'''
+uk = '''
+Кожен файл має одного **власника** й одну **групу** та три набори прав: для власника, для групи, для решти. `-rw-r-----` читається трійками: `rw-` власник читає й пише, `r--` група читає, `---` решта нічого.
+
+Числом: читати 4, писати 2, виконувати 1, і їх додають. Тож `640` це саме воно: 6 = 4+2, 4, 0. `chmod` задає права, `chown` власника та групу.'''
+ru = '''
+У каждого файла есть один **владелец** и одна **группа** и три набора прав: для владельца, для группы, для остальных. `-rw-r-----` читается тройками: `rw-` владелец читает и пишет, `r--` группа читает, `---` остальные ничего.
+
+Числом: читать 4, писать 2, выполнять 1, и их складывают. Поэтому `640` это именно оно: 6 = 4+2, 4, 0. `chmod` задаёт права, `chown` владельца и группу.'''
+run = '''
+sudo useradd try-anna
+sudo mkdir /srv/try-room
+echo "the plan" | sudo tee /srv/try-room/plan.txt
+sudo chmod 640 /srv/try-room/plan.txt
+ls -l /srv/try-room/plan.txt
+sudo -u try-anna cat /srv/try-room/plan.txt'''
+prints = '''
+the plan
+-rw-r----- 1 root root 9 … /srv/try-room/plan.txt
+cat: /srv/try-room/plan.txt: Permission denied'''
+
+[[lesson.part]]
+en = '''
+Do not answer that with `chmod 777`. Ask instead: which **group** should be allowed? Anna gets into a group, the file belongs to this group, and it stays closed to everybody else.'''
+uk = '''
+Не відповідайте на це через `chmod 777`. Запитайте інакше: якій **групі** це можна? Анна потрапляє в групу, файл належить цій групі, а для решти він закритий.'''
+ru = '''
+Не отвечайте на это через `chmod 777`. Спросите иначе: какой **группе** это можно? Анна попадает в группу, файл принадлежит этой группе, а для остальных он закрыт.'''
+run = '''
+sudo groupadd try-team
+sudo usermod -aG try-team try-anna
+sudo chown root:try-team /srv/try-room/plan.txt
+sudo -u try-anna cat /srv/try-room/plan.txt'''
+prints = '''
+the plan'''
+
+[[lesson.part]]
+en = '''
+Folders have the same letters, but they mean something else. `r`: you may read the **list** of names. `w`: you may make and **delete** files in it, also those of others. `x`: you may **go through**.
+
+Without `x` on the folder the best rights of the file are of no use: the door of the flat is open, but the door of the house is shut. `namei -l` shows every door on the way.'''
+uk = '''
+У тек ті самі літери, але значать вони інше. `r`: можна прочитати **список** назв. `w`: можна створювати й **видаляти** в ній файли, навіть чужі. `x`: можна **пройти крізь** неї.
+
+Без `x` на теці найкращі права файлу не допоможуть: двері квартири відчинені, а двері будинку замкнені. `namei -l` показує всі двері на шляху.'''
+ru = '''
+У папок те же буквы, но значат они другое. `r`: можно прочитать **список** имён. `w`: можно создавать и **удалять** в ней файлы, даже чужие. `x`: можно **пройти сквозь** неё.
+
+Без `x` на папке лучшие права файла не помогут: дверь квартиры открыта, а дверь дома заперта. `namei -l` показывает все двери на пути.'''
+run = '''
+sudo chmod 700 /srv/try-room
+sudo -u try-anna cat /srv/try-room/plan.txt
+namei -l /srv/try-room/plan.txt'''
+prints = '''
+cat: /srv/try-room/plan.txt: Permission denied
+f: /srv/try-room/plan.txt
+drwxr-xr-x root root /
+drwxr-xr-x root root srv
+drwx------ root root try-room
+                      plan.txt - Permission denied'''
+
+[[lesson.part]]
+en = '''
+A shared folder has one more trap: a new file belongs to the group of the one who made it, so the others cannot open it. The **2** in front helps: in a folder with `2770` new files take over the **group of the folder**. In `ls` you see an `s` in place of the `x`.'''
+uk = '''
+У спільної теки є ще одна пастка: новий файл належить групі того, хто його створив, тож інші його не відкриють. Допомагає **2** попереду: у теці з `2770` нові файли беруть **групу теки**. В `ls` на місці `x` видно `s`.'''
+ru = '''
+У общей папки есть ещё одна ловушка: новый файл принадлежит группе того, кто его создал, поэтому другие его не откроют. Помогает **2** впереди: в папке с `2770` новые файлы берут **группу папки**. В `ls` на месте `x` видно `s`.'''
+run = '''
+sudo chown root:try-team /srv/try-room
+sudo chmod 2770 /srv/try-room
+sudo -u try-anna touch /srv/try-room/note.txt
+sudo ls -l /srv/try-room
+sudo ls -ld /srv/try-room'''
+prints = '''
+total …
+-rw-rw-r-- … try-anna try-team … note.txt
+-rw-r----- … root     try-team … plan.txt
+drwxrws--- … root try-team … /srv/try-room'''
+
+[[lesson.try]]
+en = 'Give one more person, `nobody`, the right to read `plan.txt`, without changing owner, group or the others. (`setfacl`; `nobody` also has to get through the folder.)'
+uk = 'Дайте ще одній людині, `nobody`, право читати `plan.txt`, не змінюючи власника, групи й решти. (`setfacl`; `nobody` має ще пройти крізь теку.)'
+ru = 'Дайте ещё одному человеку, `nobody`, право читать `plan.txt`, не меняя владельца, группу и остальных. (`setfacl`; `nobody` должен ещё пройти сквозь папку.)'
+run = '''
+sudo setfacl -m u:nobody:x /srv/try-room
+sudo setfacl -m u:nobody:r /srv/try-room/plan.txt
+sudo -u nobody cat /srv/try-room/plan.txt'''
+prints = '''
+the plan'''
+
+[[lesson.try]]
+en = 'Clean up: the folder, the person and the group.'
+uk = 'Приберіть за собою: теку, людину й групу.'
+ru = 'Уберите за собой: папку, человека и группу.'
+run = '''
+sudo rm -r /srv/try-room
+sudo userdel try-anna
+sudo groupdel try-team
+id try-anna'''
+prints = '''
+id: …try-anna…: no such user'''
+
+[[lesson]]
+id = "linux-users"
+domain = "rights"
+for = ["linux/rights/users-and-sudo"]
+en = 'Users, groups and one command with sudo'
+uk = 'Користувачі, групи й одна команда через sudo'
+ru = 'Пользователи, группы и одна команда через sudo'
+docs = [
+    { label = "usermod", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/usermod.8.html" },
+    { label = "sudoers", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/sudoers.5.html" },
+]
+
+[[lesson.part]]
+en = '''
+On a server most users are not people: `www-data` runs the web server, `postgres` the database. Each service has a user of its own, so that a break-in at one does not open all the others.
+
+`id` says who somebody is and which groups they are in. `-m` makes a home folder, `-s` sets the shell.'''
+uk = '''
+На сервері більшість користувачів не люди: `www-data` запускає вебсервер, `postgres` базу даних. Кожен сервіс має свого користувача, щоб злам одного не відчинив решту.
+
+`id` каже, хто це і в яких групах. `-m` створює домашню теку, `-s` задає оболонку.'''
+ru = '''
+На сервере большинство пользователей не люди: `www-data` запускает веб-сервер, `postgres` базу данных. У каждого сервиса свой пользователь, чтобы взлом одного не открыл остальные.
+
+`id` говорит, кто это и в каких группах. `-m` создаёт домашнюю папку, `-s` задаёт оболочку.'''
+run = '''
+sudo useradd -m -s /bin/bash try-ben
+sudo groupadd try-night
+sudo groupadd try-day
+id try-ben'''
+prints = '''
+uid=…(try-ben) gid=…(try-ben) groups=…(try-ben)'''
+
+[[lesson.part]]
+en = '''
+The trap that has locked many people out: `usermod -G` **replaces** all extra groups. Whoever loses the group `sudo` that way loses the keys to the house. With `-a` (append) the new one is added.
+
+And: a new group counts only from the **next login**. That is why "I have added you" and "it does not work" are often both true.'''
+uk = '''
+Пастка, яка багатьох замкнула зовні: `usermod -G` **замінює** всі додаткові групи. Хто так утратить групу `sudo`, утратить ключі від дому. З `-a` (append) нову групу додають.
+
+І ще: нова група діє лише від **наступного входу**. Тому "я тебе додав" і "не працює" часто правда водночас.'''
+ru = '''
+Ловушка, которая многих заперла снаружи: `usermod -G` **заменяет** все дополнительные группы. Кто так потеряет группу `sudo`, потеряет ключи от дома. С `-a` (append) новую группу добавляют.
+
+И ещё: новая группа действует только со **следующего входа**. Поэтому "я тебя добавил" и "не работает" часто правда одновременно.'''
+run = '''
+sudo usermod -aG try-night try-ben
+id -nG try-ben
+sudo usermod -G try-day try-ben
+echo "== without -a"
+id -nG try-ben'''
+prints = '''
+try-ben try-night
+== without -a
+try-ben try-day'''
+
+[[lesson.part]]
+en = '''
+Now Ben should be able to do **one** thing as root, not everything. This is written in a file of its own under `/etc/sudoers.d`. Read the line: Ben, on every machine, as root, without a password, this command with exactly these words.
+
+Never edit such a file blindly: one mistake in it, and `sudo` refuses everybody. `visudo -c` checks **before** the file goes to its place.'''
+uk = '''
+Тепер Бен має змогти від імені root **одну** річ, а не все. Це пишуть в окремому файлі в `/etc/sudoers.d`. Прочитаймо рядок: Бен, на кожній машині, як root, без пароля, цю команду саме з цими словами.
+
+Ніколи не правте такий файл наосліп: одна помилка, і `sudo` відмовить усім. `visudo -c` перевіряє його **до того**, як він потрапить на місце.'''
+ru = '''
+Теперь Бен должен мочь от имени root **одну** вещь, а не всё. Это пишут в отдельном файле в `/etc/sudoers.d`. Прочитаем строку: Бен, на каждой машине, как root, без пароля, эту команду именно с этими словами.
+
+Никогда не правьте такой файл вслепую: одна ошибка, и `sudo` откажет всем. `visudo -c` проверяет его **до того**, как он попадёт на место.'''
+file = "ben"
+code = '''
+try-ben ALL=(root) NOPASSWD: /usr/bin/systemctl daemon-reload'''
+run = '''
+sudo visudo -cf ben
+sudo install -m 440 ben /etc/sudoers.d/try-ben
+sudo -u try-ben sudo -n /usr/bin/systemctl daemon-reload && echo "allowed"
+sudo -u try-ben sudo -n /usr/bin/cat /etc/shadow'''
+prints = '''
+ben: parsed OK
+allowed
+sudo: a password is required'''
+
+[[lesson.part]]
+en = '''
+Think about what the allowed command can do. An editor, `less` or `find` can start a shell from inside, and then "only one command" is everything. Allow a fixed command with fixed words, no `*`.'''
+uk = '''
+Подумайте, що вміє дозволена команда. Редактор, `less` чи `find` можуть запустити оболонку зсередини, і тоді "лише одна команда" це все. Дозволяйте сталу команду зі сталими словами, без `*`.'''
+ru = '''
+Подумайте, что умеет разрешённая команда. Редактор, `less` или `find` могут запустить оболочку изнутри, и тогда "только одна команда" это всё. Разрешайте постоянную команду с постоянными словами, без `*`.'''
+
+[[lesson.try]]
+en = 'What may Ben do with sudo? Ask as an administrator.'
+uk = 'Що Бен може через sudo? Запитайте як адміністратор.'
+ru = 'Что Бен может через sudo? Спросите как администратор.'
+run = '''
+sudo -l -U try-ben | tail -1'''
+prints = '''
+    (root) NOPASSWD: /usr/bin/systemctl daemon-reload'''
+
+[[lesson.try]]
+en = 'Clean up: the rule, the user with the home folder, both groups.'
+uk = 'Приберіть за собою: правило, користувача з домашньою текою, обидві групи.'
+ru = 'Уберите за собой: правило, пользователя с домашней папкой, обе группы.'
+run = '''
+sudo rm /etc/sudoers.d/try-ben
+sudo userdel -r try-ben 2>/dev/null
+sudo groupdel try-night
+sudo groupdel try-day
+id try-ben'''
+prints = '''
+id: …try-ben…: no such user'''

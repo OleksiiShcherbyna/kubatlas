@@ -1,0 +1,370 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-units"
+domain = "services"
+for = ["linux/services/units"]
+en = 'A service of your own'
+uk = 'Власний сервіс'
+ru = 'Свой сервис'
+docs = [
+    { label = "systemd.service", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/systemd.service.5.html" },
+    { label = "systemctl", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/systemctl.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+A program you start in the terminal ends when you close it. A server needs somebody who starts it when the machine starts, watches over it, and gets it up when it falls. That is **systemd**. You write it a note about your program, a **unit**.
+
+Three parts: `[Unit]` says what it is, `[Service]` how to run it, `[Install]` when it starts by itself. `ExecStart` needs the **full path** of the program.'''
+uk = '''
+Програма, запущена в терміналі, завершиться, коли ви його закриєте. Серверові потрібен хтось, хто запустить її разом із машиною, наглядатиме й підніматиме, коли вона впаде. Це **systemd**. Ви пишете йому записку про свою програму, **юніт**.
+
+Три частини: `[Unit]` каже, що це, `[Service]`, як запускати, `[Install]`, коли стартувати самому. `ExecStart` вимагає **повного шляху** до програми.'''
+ru = '''
+Программа, запущенная в терминале, завершится, когда вы его закроете. Серверу нужен кто-то, кто запустит её вместе с машиной, присмотрит и поднимет, когда она упадёт. Это **systemd**. Вы пишете ему записку о своей программе, **юнит**.
+
+Три части: `[Unit]` говорит, что это, `[Service]`, как запускать, `[Install]`, когда стартовать самому. `ExecStart` требует **полного пути** к программе.'''
+file = "try-shop.service"
+code = '''
+[Unit]
+Description=A small shop
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m http.server 8471 --directory /srv/try-shop
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target'''
+run = '''
+sudo mkdir -p /srv/try-shop
+echo "open" | sudo tee /srv/try-shop/index.html
+sudo cp try-shop.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start try-shop
+sleep 1
+curl -s localhost:8471'''
+prints = '''
+open
+open'''
+
+[[lesson.part]]
+en = '''
+`daemon-reload` is needed after each change of a unit, or systemd goes on with the old note.
+
+And two words that are often mixed up: `start` means **now**, `enable` means **at every start of the machine**. A service that is only started is gone after the next restart, mostly at night. `enable --now` does both.'''
+uk = '''
+`daemon-reload` потрібен після кожної зміни юніта, інакше systemd працюватиме за старою запискою.
+
+І два слова, які часто плутають: `start` означає **зараз**, `enable` означає **під час кожного старту машини**. Сервіс, який лише запустили, після перезапуску зникне, зазвичай уночі. `enable --now` робить обидва.'''
+ru = '''
+`daemon-reload` нужен после каждого изменения юнита, иначе systemd будет работать по старой записке.
+
+И два слова, которые часто путают: `start` значит **сейчас**, `enable` значит **при каждом старте машины**. Сервис, который только запустили, после перезапуска исчезнет, обычно ночью. `enable --now` делает оба.'''
+run = '''
+systemctl is-active try-shop
+systemctl is-enabled try-shop
+sudo systemctl enable try-shop
+systemctl is-enabled try-shop'''
+prints = '''
+active
+disabled
+Created symlink …
+enabled'''
+
+[[lesson.part]]
+en = '''
+Does it really get up again? We knock it down with `-9`. `Restart=on-failure` brings it back after a second, with a new PID. If somebody stops it with `systemctl stop`, it stays down: that was on purpose.'''
+uk = '''
+Чи справді він підніметься? Збиваємо його через `-9`. `Restart=on-failure` повертає його за секунду, з новим PID. Якщо ж його зупинили через `systemctl stop`, він лежить далі: це було навмисно.'''
+ru = '''
+Правда ли он поднимется? Сбиваем его через `-9`. `Restart=on-failure` возвращает его через секунду, с новым PID. А если его остановили через `systemctl stop`, он лежит дальше: это было нарочно.'''
+run = '''
+sudo systemctl kill -s KILL try-shop
+sleep 3
+systemctl is-active try-shop
+systemctl show -p NRestarts try-shop'''
+prints = '''
+active
+NRestarts=1'''
+
+[[lesson.part]]
+en = '''
+Now the bad day: a typing mistake in the path. `systemctl status` gives the reason in the line `Main PID` or `Process`, as a number and a word:
+
+- `203/EXEC`: the program is not there or may not be run.
+- `200/CHDIR`: the working folder does not exist.
+- `217/USER`: the user does not exist.
+- `1/FAILURE`: it did start, but gave up by itself. Then the journal knows why.'''
+uk = '''
+А тепер поганий день: одрук у шляху. `systemctl status` називає причину в рядку `Main PID` або `Process`, числом і словом:
+
+- `203/EXEC`: програми немає або її не можна запускати.
+- `200/CHDIR`: робочої теки не існує.
+- `217/USER`: такого користувача немає.
+- `1/FAILURE`: вона запустилася, але сама здалася. Тоді причину знає журнал.'''
+ru = '''
+А теперь плохой день: опечатка в пути. `systemctl status` называет причину в строке `Main PID` или `Process`, числом и словом:
+
+- `203/EXEC`: программы нет или её нельзя запускать.
+- `200/CHDIR`: рабочей папки не существует.
+- `217/USER`: такого пользователя нет.
+- `1/FAILURE`: она запустилась, но сама сдалась. Тогда причину знает журнал.'''
+run = '''
+sudo sed -i "s/python3/pyton3/" /etc/systemd/system/try-shop.service
+sudo systemctl daemon-reload
+sudo systemctl restart try-shop
+sleep 1
+systemctl status try-shop | grep -o "status=.*" | head -1'''
+prints = '''
+status=203/EXEC)'''
+
+[[lesson.try]]
+en = 'Repair the path and let it run again.'
+uk = 'Виправте шлях і запустіть знову.'
+ru = 'Исправьте путь и запустите снова.'
+run = '''
+sudo sed -i "s/pyton3/python3/" /etc/systemd/system/try-shop.service
+sudo systemctl daemon-reload
+sudo systemctl reset-failed try-shop
+sudo systemctl restart try-shop
+sleep 1
+curl -s localhost:8471'''
+prints = '''
+open'''
+
+[[lesson.try]]
+en = 'Remove the service without a trace: stop it, disable it, delete the unit.'
+uk = 'Приберіть сервіс безслідно: зупиніть, вимкніть автостарт, видаліть юніт.'
+ru = 'Уберите сервис бесследно: остановите, выключите автостарт, удалите юнит.'
+run = '''
+sudo systemctl disable -q --now try-shop
+sudo rm /etc/systemd/system/try-shop.service
+sudo systemctl daemon-reload
+sudo rm -r /srv/try-shop
+systemctl is-active try-shop'''
+prints = '''
+inactive'''
+
+[[lesson]]
+id = "linux-journal"
+domain = "services"
+for = ["linux/services/journal"]
+en = 'The journal: asking what happened'
+uk = 'Журнал: запитати, що сталося'
+ru = 'Журнал: спросить, что случилось'
+docs = [
+    { label = "journalctl", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/journalctl.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+Everything a service prints lands in one big diary, the **journal**. It has millions of lines, so the art is not reading but asking. `journalctl` alone shows everything, and nobody needs that.
+
+You can write into it yourself: `logger`. `-t` puts a name on the entry, `-p` says how serious it is. `-o cat` prints only the text, without time and machine.'''
+uk = '''
+Усе, що друкує сервіс, потрапляє у великий щоденник, **журнал**. Там мільйони рядків, тож уміння не в читанні, а в запитуванні. Сам `journalctl` показує все, а це нікому не потрібно.
+
+Писати туди можна й самому: `logger`. `-t` підписує запис, `-p` каже, наскільки це серйозно. `-o cat` друкує лише текст, без часу й машини.'''
+ru = '''
+Всё, что печатает сервис, попадает в большой дневник, **журнал**. Там миллионы строк, поэтому умение не в чтении, а в вопросах. Сам `journalctl` показывает всё, а это никому не нужно.
+
+Писать туда можно и самому: `logger`. `-t` подписывает запись, `-p` говорит, насколько это серьёзно. `-o cat` печатает только текст, без времени и машины.'''
+run = '''
+logger -t try-till "order 17 paid"
+logger -t try-till "order 18 paid"
+logger -t try-till -p user.err "printer is out of paper"
+sleep 1
+sudo journalctl -t try-till -o cat -n 3'''
+prints = '''
+order 17 paid
+order 18 paid
+printer is out of paper'''
+
+[[lesson.part]]
+en = '''
+Three questions narrow it down, and they can be combined.
+
+- **Who?** `-u nginx` for a service, `-t` for a name.
+- **When?** `--since "10 min ago"`, `--since "2026-12-30 14:00" --until "14:10"`, `-b` since the last start.
+- **How bad?** `-p err` shows errors and worse.'''
+uk = '''
+Три питання звужують пошук, і їх можна поєднувати.
+
+- **Хто?** `-u nginx` для сервісу, `-t` для підпису.
+- **Коли?** `--since "10 min ago"`, `--since "2026-12-30 14:00" --until "14:10"`, `-b` від останнього старту.
+- **Наскільки погано?** `-p err` показує помилки й гірше.'''
+ru = '''
+Три вопроса сужают поиск, и их можно сочетать.
+
+- **Кто?** `-u nginx` для сервиса, `-t` для подписи.
+- **Когда?** `--since "10 min ago"`, `--since "2026-12-30 14:00" --until "14:10"`, `-b` с последнего старта.
+- **Насколько плохо?** `-p err` показывает ошибки и хуже.'''
+run = '''
+sudo journalctl -t try-till -p err --since "10 min ago" -o cat -n 1'''
+prints = '''
+printer is out of paper'''
+
+[[lesson.part]]
+en = '''
+When you hunt a fault, let the journal run along: `journalctl -u nginx -f` in one window, and in the other you press the button that breaks. What appears at that moment is the reason.
+
+`-n 50` shows the last 50 lines, `-e` jumps to the end, `-r` turns it round, the newest first.
+
+And what the kernel itself says, about disks, memory and killed processes, is behind `-k`.'''
+uk = '''
+Коли полюєте на поломку, пустіть журнал поруч: `journalctl -u nginx -f` в одному вікні, а в іншому натискаєте те, що ламається. Що з’явиться цієї миті, те й причина.
+
+`-n 50` показує останні 50 рядків, `-e` стрибає в кінець, `-r` перевертає, спершу найновіше.
+
+А що каже саме ядро про диски, пам’ять і вбиті процеси, видно з `-k`.'''
+ru = '''
+Когда охотитесь на поломку, пустите журнал рядом: `journalctl -u nginx -f` в одном окне, а в другом нажимаете то, что ломается. Что появится в этот миг, то и причина.
+
+`-n 50` показывает последние 50 строк, `-e` прыгает в конец, `-r` переворачивает, сначала самое новое.
+
+А что говорит само ядро о дисках, памяти и убитых процессах, видно с `-k`.'''
+
+[[lesson.try]]
+en = 'Write the entry `order 19 cancelled` as a warning (`user.warning`), and show only warnings and worse of `try-till`.'
+uk = 'Запишіть `order 19 cancelled` як попередження (`user.warning`) і покажіть лише попередження й гірше від `try-till`.'
+ru = 'Запишите `order 19 cancelled` как предупреждение (`user.warning`) и покажите только предупреждения и хуже от `try-till`.'
+run = '''
+logger -t try-till -p user.warning "order 19 cancelled"
+sleep 1
+sudo journalctl -t try-till -p warning -o cat -n 2'''
+prints = '''
+printer is out of paper
+order 19 cancelled'''
+
+[[lesson]]
+id = "linux-timers"
+domain = "services"
+for = ["linux/services/timers"]
+en = 'Timers: something every night'
+uk = 'Таймери: щось щоночі'
+ru = 'Таймеры: что-то каждую ночь'
+docs = [
+    { label = "systemd.timer", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/systemd.timer.5.html" },
+    { label = "systemd.time", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/systemd.time.7.html" },
+]
+
+[[lesson.part]]
+en = '''
+Work that comes back needs **two** notes: a service says **what** to do, a timer says **when**. They have the same name, one with `.service`, the other with `.timer`.
+
+`Type=oneshot` means: do it once and be done. This service has no `[Install]`, because the timer calls it.'''
+uk = '''
+Робота, яка повторюється, потребує **двох** записок: сервіс каже, **що** робити, таймер, **коли**. Назва в них однакова, одна з `.service`, друга з `.timer`.
+
+`Type=oneshot` означає: зробити раз і завершитися. Цей сервіс не має `[Install]`, бо його кличе таймер.'''
+ru = '''
+Работа, которая повторяется, требует **двух** записок: сервис говорит, **что** делать, таймер, **когда**. Имя у них одинаковое, одна с `.service`, другая с `.timer`.
+
+`Type=oneshot` значит: сделать один раз и завершиться. У этого сервиса нет `[Install]`, потому что его зовёт таймер.'''
+file = "try-count.service"
+code = '''
+[Unit]
+Description=Count the visitors
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -t try-count "counted"'''
+
+[[lesson.part]]
+en = '''
+The timer. `OnCalendar` reads like a clock face: hour, minute, second. `Persistent=true` makes up for what was missed while the machine was off.
+
+First try the **service** by hand. If it does not work now, it will not work at three in the morning either.'''
+uk = '''
+Таймер. `OnCalendar` читається як циферблат: година, хвилина, секунда. `Persistent=true` надолужує те, що пропустили, коли машина була вимкнена.
+
+Спершу спробуйте **сервіс** руками. Якщо він не працює зараз, то й о третій ночі не запрацює.'''
+ru = '''
+Таймер. `OnCalendar` читается как циферблат: час, минута, секунда. `Persistent=true` навёрстывает то, что пропустили, пока машина была выключена.
+
+Сначала попробуйте **сервис** руками. Если он не работает сейчас, то и в три часа ночи не заработает.'''
+file = "try-count.timer"
+code = '''
+[Unit]
+Description=Count the visitors every night
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target'''
+run = '''
+sudo cp try-count.service try-count.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start try-count.service
+sleep 1
+sudo journalctl -t try-count -o cat -n 1
+sudo systemctl enable --now try-count.timer
+systemctl list-timers try-count.timer'''
+prints = '''
+counted
+Created symlink …
+NEXT … UNIT …
+… 03:00:00 … try-count.timer …
+…'''
+
+[[lesson.part]]
+en = '''
+Enable the **timer**, not the service. That is the most frequent mistake: a service that runs at each start of the machine and never at night.
+
+You need not guess what an expression means. `systemd-analyze calendar` translates it. `*:0/15` is "every quarter of an hour".'''
+uk = '''
+Вмикайте **таймер**, а не сервіс. Це найчастіша помилка: сервіс стартує разом із машиною, а вночі ніколи.
+
+Гадати, що означає вираз, не треба. `systemd-analyze calendar` його перекладає. `*:0/15` це "кожні чверть години".'''
+ru = '''
+Включайте **таймер**, а не сервис. Это самая частая ошибка: сервис стартует вместе с машиной, а ночью никогда.
+
+Гадать, что значит выражение, не нужно. `systemd-analyze calendar` его переводит. `*:0/15` это "каждые четверть часа".'''
+run = '''
+systemd-analyze calendar "*:0/15" | head -2
+systemd-analyze calendar "Mon..Fri 08:30" | head -2'''
+prints = '''
+  Original form: *:0/15
+Normalized form: *-*-* *:00/15:00
+  Original form: Mon..Fri 08:30
+Normalized form: Mon..Fri *-*-* 08:30:00'''
+
+[[lesson.part]]
+en = '''
+You will also meet the older way, `cron`: one line in `crontab -e`, five fields for minute, hour, day, month and weekday. `*/15 * * * *` is the same quarter of an hour.
+
+Two traps of cron: its `PATH` is short, so write full paths. And its output goes nowhere if you do not send it into a file.'''
+uk = '''
+Ви зустрінете і старіший спосіб, `cron`: один рядок у `crontab -e`, п’ять полів для хвилини, години, дня, місяця й дня тижня. `*/15 * * * *` це та сама чверть години.
+
+Дві пастки cron: його `PATH` короткий, тож пишіть повні шляхи. А вивід іде в нікуди, якщо не спрямувати його у файл.'''
+ru = '''
+Вы встретите и старый способ, `cron`: одна строка в `crontab -e`, пять полей для минуты, часа, дня, месяца и дня недели. `*/15 * * * *` это та же четверть часа.
+
+Две ловушки cron: его `PATH` короткий, поэтому пишите полные пути. А вывод уходит в никуда, если не направить его в файл.'''
+
+[[lesson.try]]
+en = 'How do you write "on the first day of each month at 6 o’clock"? Let systemd check it.'
+uk = 'Як написати "першого дня кожного місяця о 6 годині"? Нехай systemd перевірить.'
+ru = 'Как написать "первого числа каждого месяца в 6 часов"? Пусть systemd проверит.'
+run = '''
+systemd-analyze calendar "*-*-01 06:00:00" | grep Normalized'''
+prints = '''
+Normalized form: *-*-01 06:00:00'''
+
+[[lesson.try]]
+en = 'Remove the timer and its service.'
+uk = 'Приберіть таймер і його сервіс.'
+ru = 'Уберите таймер и его сервис.'
+run = '''
+sudo systemctl disable -q --now try-count.timer
+sudo rm /etc/systemd/system/try-count.service /etc/systemd/system/try-count.timer
+sudo systemctl daemon-reload
+systemctl is-active try-count.timer'''
+prints = '''
+inactive'''

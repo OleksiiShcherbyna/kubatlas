@@ -159,6 +159,7 @@ mod tests {
                 "https://pkg.go.dev/",
                 "https://kubernetes.io/docs/",
                 "https://git-scm.com/",
+                "https://manpages.ubuntu.com/",
             ];
             let known = |d: &Doc| official.iter().any(|o| d.url.starts_with(o));
             assert!(
@@ -190,9 +191,9 @@ mod tests {
         }
         // Whoever has to write Go has seen how before.
         let own = |t: &&Task| {
-            let of = |exam| t.topics[0].starts_with(exam);
+            let of = |exam: &str| t.topics[0].starts_with(exam);
             let practice = t.kind() == crate::Kind::Task;
-            of("go/") || (of("docker/") || of("git/")) && practice
+            of("go/") || ["docker/", "git/", "linux/"].into_iter().any(of) && practice
         };
         for task in library.tasks.iter().filter(own) {
             assert!(all.iter().any(|l| l.prepares(task)), "{}", task.id);

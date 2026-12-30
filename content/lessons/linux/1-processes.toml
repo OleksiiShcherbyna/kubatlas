@@ -1,0 +1,261 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-processes"
+domain = "processes"
+for = ["linux/processes/look-and-stop"]
+en = 'A process: finding it and stopping it'
+uk = 'Процес: знайти й зупинити'
+ru = 'Процесс: найти и остановить'
+docs = [
+    { label = "ps", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/ps.1.html" },
+    { label = "signal", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/signal.7.html" },
+]
+
+[[lesson.part]]
+en = '''
+A program is a recipe in a drawer. A **process** is somebody cooking by it right now. Ten people can cook by the same recipe, so each process has a number of its own: the **PID**.
+
+Everything a server does is done by some process. If it is slow, one of them works too much. If it does not answer, one of them is missing. So first you learn to look at them.'''
+uk = '''
+Програма це рецепт у шухляді. **Процес** це той, хто просто зараз за ним готує. За одним рецептом можуть готувати десятеро, тому кожен процес має власний номер: **PID**.
+
+Усе, що робить сервер, робить якийсь процес. Якщо сервер повільний, хтось із них працює забагато. Якщо не відповідає, когось із них бракує. Тож спершу вчимося на них дивитися.'''
+ru = '''
+Программа это рецепт в ящике. **Процесс** это тот, кто прямо сейчас по нему готовит. По одному рецепту могут готовить десятеро, поэтому у каждого процесса есть свой номер: **PID**.
+
+Всё, что делает сервер, делает какой-то процесс. Если сервер медленный, кто-то из них работает слишком много. Если не отвечает, кого-то из них не хватает. Поэтому сначала учимся на них смотреть.'''
+
+[[lesson.part]]
+en = '''
+We start something harmless: `sleep` does nothing for the given number of seconds. The `&` at the end sends it into the background, so that you can go on typing.
+
+`pgrep -a` finds processes by name and shows the whole command.'''
+uk = '''
+Запустимо щось безпечне: `sleep` нічого не робить указану кількість секунд. `&` наприкінці відправляє його у фон, щоб ви могли набирати далі.
+
+`pgrep -a` знаходить процеси за назвою й показує всю команду.'''
+ru = '''
+Запустим что-нибудь безобидное: `sleep` ничего не делает указанное число секунд. `&` в конце отправляет его в фон, чтобы вы могли набирать дальше.
+
+`pgrep -a` находит процессы по имени и показывает всю команду.'''
+run = '''
+sleep 6001 &
+sleep 6002 &
+pgrep -a sleep | grep 600'''
+prints = '''
+… sleep 6001
+… sleep 6002'''
+
+[[lesson.part]]
+en = '''
+Now one that runs hot. `yes` prints the letter y without end. We send it to nowhere, and it eats a whole processor core.
+
+`ps aux` lists all processes, `--sort=-%cpu` puts the hungriest first. The minus means "large ones at the top". With `-%mem` you find the one that takes the most memory. For looking on live there is `top`; leave it with `q`.'''
+uk = '''
+А тепер гарячий. `yes` без кінця друкує літеру y. Відправляємо це в нікуди, і він з’їдає ціле ядро процесора.
+
+`ps aux` показує всі процеси, `--sort=-%cpu` ставить найненажерливіших угору. Мінус означає "великі спершу". З `-%mem` знайдете того, хто бере найбільше пам’яті. Дивитися наживо можна в `top`, вийти клавішею `q`.'''
+ru = '''
+А теперь горячий. `yes` без конца печатает букву y. Отправляем это в никуда, и он съедает целое ядро процессора.
+
+`ps aux` показывает все процессы, `--sort=-%cpu` ставит самых прожорливых вверх. Минус значит "большие сначала". С `-%mem` найдёте того, кто берёт больше всего памяти. Смотреть вживую можно в `top`, выйти клавишей `q`.'''
+run = '''
+yes > /dev/null &
+sleep 2
+ps aux --sort=-%cpu | head -2'''
+prints = '''
+USER … COMMAND
+… yes'''
+
+[[lesson.part]]
+en = '''
+`kill` sounds brutal but is a polite request: "please finish". The process may save its work and close its files. That is the signal **TERM**, number 15.
+
+Some do not listen. Here is one that ignores the request. Then comes **KILL**, number 9: the kernel takes the process away, without a last word. So always ask first, wait a few seconds, and only then `-9`. A database killed with `-9` has to repair itself at the next start.'''
+uk = '''
+`kill` звучить жорстоко, але це чемне прохання: "завершіться, будь ласка". Процес може зберегти роботу й закрити файли. Це сигнал **TERM**, номер 15.
+
+Дехто не слухає. Ось такий, що ігнорує прохання. Тоді приходить **KILL**, номер 9: ядро забирає процес без останнього слова. Тож спершу завжди просимо, чекаємо кілька секунд і лише тоді `-9`. База даних після `-9` мусить лагодити себе під час наступного старту.'''
+ru = '''
+`kill` звучит жестоко, но это вежливая просьба: "завершитесь, пожалуйста". Процесс может сохранить работу и закрыть файлы. Это сигнал **TERM**, номер 15.
+
+Некоторые не слушают. Вот такой, что игнорирует просьбу. Тогда приходит **KILL**, номер 9: ядро забирает процесс без последнего слова. Поэтому сначала всегда просим, ждём несколько секунд и только потом `-9`. База данных после `-9` вынуждена чинить себя при следующем старте.'''
+run = '''
+pkill -x yes
+bash -c 'trap "" TERM; while sleep 1; do :; done' &
+echo $! > stubborn.pid
+sleep 1
+kill $(cat stubborn.pid)
+sleep 1
+ps -o pid,stat,comm -p $(cat stubborn.pid)
+kill -9 $(cat stubborn.pid)
+sleep 1
+ps -p $(cat stubborn.pid) > /dev/null || echo gone'''
+prints = '''
+    PID STAT COMMAND
+… S    bash
+…
+gone'''
+
+[[lesson.part]]
+en = '''
+The column STAT tells what a process is busy with:
+
+- `R` it runs, `S` it sleeps and waits for work. Most sleep, and that is healthy.
+- `D` it waits for a disk. Even `-9` does not reach it until the disk answers.
+- `T` somebody has paused it.
+- `Z` a **zombie**: already dead, but its parent has not taken note of it. You cannot kill what is dead. Look for the parent (PPID) and restart that one.'''
+uk = '''
+Стовпець STAT каже, чим зайнятий процес:
+
+- `R` працює, `S` спить і чекає на роботу. Більшість спить, і це здоровий стан.
+- `D` чекає на диск. Навіть `-9` не дійде до нього, доки диск не відповість.
+- `T` хтось поставив його на паузу.
+- `Z` **зомбі**: уже мертвий, але батько цього ще не помітив. Мертвого не вб’єш. Шукайте батька (PPID) і перезапускайте його.'''
+ru = '''
+Столбец STAT говорит, чем занят процесс:
+
+- `R` работает, `S` спит и ждёт работы. Большинство спит, и это здоровое состояние.
+- `D` ждёт диск. Даже `-9` не дойдёт до него, пока диск не ответит.
+- `T` кто-то поставил его на паузу.
+- `Z` **зомби**: уже мёртв, но родитель этого ещё не заметил. Мёртвого не убьёшь. Ищите родителя (PPID) и перезапускайте его.'''
+
+[[lesson.try]]
+en = 'Pause the process `sleep 6001` without ending it, look at its STAT, and let it go on.'
+uk = 'Поставте процес `sleep 6001` на паузу, не завершуючи, подивіться на STAT і пустіть далі.'
+ru = 'Поставьте процесс `sleep 6001` на паузу, не завершая, посмотрите на STAT и пустите дальше.'
+run = '''
+pkill -STOP -f "^sleep 6001"
+sleep 1
+ps -C sleep -o stat,args | grep 6001
+pkill -CONT -f "^sleep 6001"'''
+prints = '''
+T    sleep 6001'''
+
+[[lesson.try]]
+en = 'End `sleep 6001` and `sleep 6002` with one command.'
+uk = 'Завершіть `sleep 6001` і `sleep 6002` однією командою.'
+ru = 'Завершите `sleep 6001` и `sleep 6002` одной командой.'
+run = '''
+pkill -f "^sleep 600"
+sleep 1
+pgrep -a sleep | grep 600 || echo "both gone"'''
+prints = '''
+both gone'''
+
+[[lesson]]
+id = "linux-open-files"
+domain = "processes"
+for = ["linux/processes/open-files"]
+en = 'Open files, and where the memory goes'
+uk = 'Відкриті файли, і куди йде пам’ять'
+ru = 'Открытые файлы, и куда уходит память'
+docs = [
+    { label = "lsof", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/lsof.8.html" },
+    { label = "free", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/free.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+The name of a file and its contents are two things. The name is an entry in a folder, like a line in a phone book. `rm` strikes out **the line**. The contents go only when nobody uses them any more: no other name, and no process that has the file open.
+
+This explains one of the oldest riddles: the log was deleted, and the disk is as full as before.'''
+uk = '''
+Назва файлу і його вміст це дві речі. Назва це запис у теці, як рядок у телефонній книзі. `rm` викреслює **рядок**. А вміст зникає лише тоді, коли ним уже ніхто не користується: немає іншої назви й жоден процес не тримає файл відкритим.
+
+Це пояснює одну з найстаріших загадок: журнал видалили, а диск повний, як і був.'''
+ru = '''
+Имя файла и его содержимое это две вещи. Имя это запись в папке, как строка в телефонной книге. `rm` вычёркивает **строку**. А содержимое исчезает только тогда, когда им уже никто не пользуется: нет другого имени и ни один процесс не держит файл открытым.
+
+Это объясняет одну из старейших загадок: журнал удалили, а диск полон, как и был.'''
+
+[[lesson.part]]
+en = '''
+Let us build it. A file of 50 megabytes, a process that has it open (`tail -f` waits for new lines), and then `rm`.
+
+`lsof` lists open files. `+L1` shows only those with fewer than one name, so the deleted ones. There it is, with its full size.'''
+uk = '''
+Відтворімо це. Файл на 50 мегабайтів, процес, який тримає його відкритим (`tail -f` чекає нових рядків), а тоді `rm`.
+
+`lsof` показує відкриті файли. `+L1` лишає тільки ті, у яких менше однієї назви, тобто видалені. Ось він, з повним розміром.'''
+ru = '''
+Построим это. Файл на 50 мегабайт, процесс, который держит его открытым (`tail -f` ждёт новых строк), а потом `rm`.
+
+`lsof` показывает открытые файлы. `+L1` оставляет только те, у которых меньше одного имени, то есть удалённые. Вот он, с полным размером.'''
+run = '''
+dd if=/dev/zero of=big.log bs=1M count=50 status=none
+tail -f big.log > /dev/null &
+sleep 1
+rm big.log
+lsof +L1 2>/dev/null | grep big.log'''
+prints = '''
+tail … 52428800 … big.log (deleted)'''
+
+[[lesson.part]]
+en = '''
+The space comes back as soon as the process lets go. So restart the service that holds the file: `systemctl restart`. Here it is enough to end `tail`.
+
+Next time do not delete a log that is being written. Empty it: `: > big.log` leaves the file and throws away its contents. Or let `logrotate` do the work, that is what it is for.'''
+uk = '''
+Місце повертається, щойно процес відпустить файл. Тож перезапустіть сервіс, який його тримає: `systemctl restart`. Тут досить завершити `tail`.
+
+Наступного разу не видаляйте журнал, у який пишуть. Спорожніть його: `: > big.log` залишає файл і викидає вміст. Або доручіть це `logrotate`, він для того й існує.'''
+ru = '''
+Место возвращается, как только процесс отпустит файл. Значит, перезапустите сервис, который его держит: `systemctl restart`. Здесь достаточно завершить `tail`.
+
+В следующий раз не удаляйте журнал, в который пишут. Опустошите его: `: > big.log` оставляет файл и выбрасывает содержимое. Или поручите это `logrotate`, он для того и существует.'''
+run = '''
+pkill -f "^tail -f big.log"
+sleep 1
+lsof +L1 2>/dev/null | grep big.log || echo "nobody holds it any more"'''
+prints = '''
+nobody holds it any more'''
+
+[[lesson.part]]
+en = '''
+Now memory. `free -h` frightens beginners: under `free` there is often almost nothing. That is as it should be. Linux fills idle memory with copies of files (`buff/cache`), because reading them again is then fast. If a program needs the room, the copies go at once.
+
+The number that counts is the last one, `available`.'''
+uk = '''
+Тепер пам’ять. `free -h` лякає новачків: у стовпці `free` часто майже нічого. Так і має бути. Linux заповнює вільну пам’ять копіями файлів (`buff/cache`), бо тоді їх швидко читати знову. Щойно програмі потрібне місце, копії одразу зникають.
+
+Важить останнє число, `available`.'''
+ru = '''
+Теперь память. `free -h` пугает новичков: в столбце `free` часто почти ничего. Так и должно быть. Linux заполняет свободную память копиями файлов (`buff/cache`), потому что тогда их быстро читать снова. Как только программе нужно место, копии сразу исчезают.
+
+Важно последнее число, `available`.'''
+run = '''
+free -h'''
+prints = '''
+ total used free shared buff/cache available
+Mem: … … … … … …
+Swap: … … …'''
+
+[[lesson.part]]
+en = '''
+And if `available` really runs out? Then the kernel chooses a victim, the **OOM killer**, and ends it with signal 9. The program writes nothing about it into its own log, it could not. Only the kernel knows: `journalctl -k | grep -i "out of memory"`.
+
+You recognise it by the exit code **137**: that is 128 plus 9.'''
+uk = '''
+А якщо `available` справді скінчиться? Тоді ядро вибирає жертву, це **OOM killer**, і завершує її сигналом 9. У свій журнал програма про це нічого не напише, бо не встигає. Знає лише ядро: `journalctl -k | grep -i "out of memory"`.
+
+Упізнати це можна за кодом завершення **137**: це 128 плюс 9.'''
+ru = '''
+А если `available` правда закончится? Тогда ядро выбирает жертву, это **OOM killer**, и завершает её сигналом 9. В свой журнал программа об этом ничего не напишет, потому что не успевает. Знает только ядро: `journalctl -k | grep -i "out of memory"`.
+
+Узнать это можно по коду завершения **137**: это 128 плюс 9.'''
+
+[[lesson.try]]
+en = 'Let `tail -f` hold a file `note.txt` in the background. Find out who has it open, and end that one.'
+uk = 'Нехай `tail -f` у фоні тримає файл `note.txt`. Дізнайтеся, хто його відкрив, і завершіть того.'
+ru = 'Пусть `tail -f` в фоне держит файл `note.txt`. Узнайте, кто его открыл, и завершите того.'
+run = '''
+echo hello > note.txt
+tail -f note.txt > /dev/null &
+sleep 1
+lsof note.txt | awk '{print $1}'
+kill $(lsof -t note.txt)'''
+prints = '''
+COMMAND
+tail'''

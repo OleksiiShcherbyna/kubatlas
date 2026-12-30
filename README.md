@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>121 lessons</b> with <b>231 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>134 lessons</b> with <b>253 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -237,7 +237,7 @@ The real programs, not only their objects: canary releases and mutual TLS with *
   <img src="docs/pages/linux.png" width="940" alt="The course Linux: boilers with gauges, joined by a pipe, one gauge for each task">
 </p>
 
-What lies beneath all the rest. 13 practical tasks on the machine itself: a process that runs hot, a deleted file that still fills the disk, a disk that is full although it is not, a service of systemd that you write, one that you mend, a timer, rights for two people and not for the third, one command with `sudo` and no more, a port that somebody else holds, a name that leads to the wrong place, five thousand lines of a log, a backup that always says it went well. And 17 questions out of the same work.
+What lies beneath all the rest. 13 lessons begin with the question what a process is and end with a script that does not lie. 13 practical tasks on the machine itself: a process that runs hot, a deleted file that still fills the disk, a disk that is full although it is not, a service of systemd that you write, one that you mend, a timer, rights for two people and not for the third, one command with `sudo` and no more, a port that somebody else holds, a name that leads to the wrong place, five thousand lines of a log, a backup that always says it went well. And 17 questions out of the same work.
 
 ## Docker
 
@@ -318,7 +318,7 @@ What it means to run models when the cards are dear and there are too few of the
 | Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 11 | 8 | 7 | 8 | 8 | 8 | 6 | 24 | 12 | 12 |
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | 15 | 12 | 12 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 13 |  |  |  |  |  |  | 43 | 54 |  |  |  | 11 |  |  |  | 13 |  |  |
+| Lessons with code | 13 |  |  |  |  |  | 13 | 43 | 54 |  |  |  | 11 |  |  |  | 13 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 

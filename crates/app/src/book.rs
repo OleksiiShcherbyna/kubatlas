@@ -273,6 +273,7 @@ impl App {
             "docker" => w.lessons_docker,
             "go" => w.lessons_why,
             "git" => w.lessons_git,
+            "linux" => w.lessons_linux,
             _ => w.lessons_kube,
         };
         let why = first.then(|| text(about).size(BODY).color(c.soft));

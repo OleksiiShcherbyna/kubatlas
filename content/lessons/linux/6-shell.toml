@@ -1,0 +1,269 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-pipes"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'Pipes: small tools in a row'
+uk = 'Канали: малі інструменти в ряд'
+ru = 'Каналы: маленькие инструменты в ряд'
+docs = [
+    { label = "bash", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/bash.1.html" },
+    { label = "uniq", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/uniq.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+Each program has three openings: one **in** (0), one **out** for results (1), and one **out for complaints** (2). Normally both outs end on your screen, so they look alike.
+
+`>` sends the results into a file, `2>` the complaints. `>>` appends instead of overwriting. `/dev/null` is the bin.'''
+uk = '''
+Кожна програма має три отвори: один **вхід** (0), один **вихід** для результатів (1) і один **вихід для скарг** (2). Зазвичай обидва виходи ведуть на екран, тож виглядають однаково.
+
+`>` спрямовує результати у файл, `2>` скарги. `>>` дописує, а не затирає. `/dev/null` це смітник.'''
+ru = '''
+У каждой программы три отверстия: один **вход** (0), один **выход** для результатов (1) и один **выход для жалоб** (2). Обычно оба выхода ведут на экран, поэтому выглядят одинаково.
+
+`>` направляет результаты в файл, `2>` жалобы. `>>` дописывает, а не затирает. `/dev/null` это мусорка.'''
+run = '''
+echo hello > a.txt
+ls a.txt missing.txt > found.txt 2> complaints.txt
+echo "== found"
+cat found.txt
+echo "== complaints"
+cat complaints.txt'''
+prints = '''
+== found
+a.txt
+== complaints
+ls: cannot access 'missing.txt': No such file or directory'''
+
+[[lesson.part]]
+en = '''
+Both into **one** file: `> all.log 2>&1`. Read it from the left: first the results go into the file, then "2 goes where 1 goes **now**". The other way round, `2>&1 > all.log`, the complaints land on the screen, because at that moment 1 still led there.'''
+uk = '''
+Обидва в **один** файл: `> all.log 2>&1`. Читайте зліва: спершу результати йдуть у файл, потім "2 туди, куди **зараз** іде 1". Навпаки, `2>&1 > all.log`, скарги опиняться на екрані, бо тієї миті 1 ще вів туди.'''
+ru = '''
+Оба в **один** файл: `> all.log 2>&1`. Читайте слева: сначала результаты идут в файл, потом "2 туда, куда **сейчас** идёт 1". Наоборот, `2>&1 > all.log`, жалобы окажутся на экране, потому что в тот момент 1 ещё вёл туда.'''
+run = '''
+ls a.txt missing.txt > all.log 2>&1
+cat all.log
+echo "== the other way round"
+ls a.txt missing.txt 2>&1 > all.log'''
+prints = '''
+ls: cannot access 'missing.txt': No such file or directory
+a.txt
+== the other way round
+ls: cannot access 'missing.txt': No such file or directory'''
+
+[[lesson.part]]
+en = '''
+The pipe `|` puts the out of one program onto the in of the next. So small tools make a large one. This one line you will need all your life: **who comes most often?**
+
+- `awk '{print $1}'` takes the first word of each line.
+- `sort` puts equal ones beside each other. Without that `uniq` does not see them.
+- `uniq -c` counts neighbours that are equal.
+- `sort -rn` largest number first, `head` only the top.'''
+uk = '''
+Канал `|` ставить вихід однієї програми на вхід наступної. Так малі інструменти стають великим. Цей один рядок знадобиться вам усе життя: **хто трапляється найчастіше?**
+
+- `awk '{print $1}'` бере перше слово кожного рядка.
+- `sort` ставить однакові поруч. Без цього `uniq` їх не побачить.
+- `uniq -c` рахує однакових сусідів.
+- `sort -rn` найбільше число спершу, `head` лише верх.'''
+ru = '''
+Канал `|` ставит выход одной программы на вход следующей. Так маленькие инструменты становятся большим. Эта одна строка понадобится вам всю жизнь: **кто встречается чаще всего?**
+
+- `awk '{print $1}'` берёт первое слово каждой строки.
+- `sort` ставит одинаковые рядом. Без этого `uniq` их не увидит.
+- `uniq -c` считает одинаковых соседей.
+- `sort -rn` самое большое число сначала, `head` только верх.'''
+file = "access.log"
+code = '''
+10.0.0.7 GET / 200
+10.0.0.9 GET /cart 500
+10.0.0.7 GET /shoes 200
+10.0.0.7 GET /cart 500
+10.0.0.4 GET / 200
+10.0.0.9 GET / 200'''
+run = '''
+awk '{print $1}' access.log | sort | uniq -c | sort -rn | head -2'''
+prints = '''
+      3 10.0.0.7
+      2 10.0.0.9'''
+
+[[lesson.part]]
+en = '''
+`tee` is a branch in the pipe: into the file **and** on to the screen. It also solves a riddle: `sudo echo x > /etc/file` fails, because your own shell opens the file, not `sudo`. `echo x | sudo tee /etc/file` works.'''
+uk = '''
+`tee` це розгалуження в каналі: і у файл, **і** на екран. Він розв’язує й загадку: `sudo echo x > /etc/file` не спрацює, бо файл відкриває ваша оболонка, а не `sudo`. `echo x | sudo tee /etc/file` працює.'''
+ru = '''
+`tee` это развилка в канале: и в файл, **и** на экран. Он решает и загадку: `sudo echo x > /etc/file` не сработает, потому что файл открывает ваша оболочка, а не `sudo`. `echo x | sudo tee /etc/file` работает.'''
+run = '''
+grep " 500" access.log | tee errors.txt | wc -l
+cat errors.txt'''
+prints = '''
+2
+10.0.0.9 GET /cart 500
+10.0.0.7 GET /cart 500'''
+
+[[lesson.try]]
+en = 'Which page answered with 500, and how often?'
+uk = 'Яка сторінка відповіла 500 і скільки разів?'
+ru = 'Какая страница ответила 500 и сколько раз?'
+run = '''
+grep ' 500' access.log | awk '{print $3}' | sort | uniq -c'''
+prints = '''
+      2 /cart'''
+
+[[lesson.try]]
+en = 'How many **different** visitors are in the log?'
+uk = 'Скільки **різних** відвідувачів у журналі?'
+ru = 'Сколько **разных** посетителей в журнале?'
+run = '''
+awk '{print $1}' access.log | sort -u | wc -l'''
+prints = '''
+3'''
+
+[[lesson]]
+id = "linux-scripts"
+domain = "shell"
+for = ["linux/shell/scripts"]
+en = 'A script that does not lie'
+uk = 'Скрипт, який не бреше'
+ru = 'Скрипт, который не врёт'
+docs = [
+    { label = "bash", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/bash.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+A script is a file with the commands you would type. The first line, `#!/bin/bash`, says who is to read it. `chmod +x` allows running it, and `./` means "from this folder".
+
+Each program leaves a number behind when it ends: **0** is good, anything else is bad. `$?` shows that of the last one. Everything that watches over your script, from systemd to CI, looks **only** at this number.'''
+uk = '''
+Скрипт це файл із командами, які ви набирали б. Перший рядок, `#!/bin/bash`, каже, хто має його читати. `chmod +x` дозволяє запускати, а `./` означає "із цієї теки".
+
+Кожна програма, завершуючись, лишає число: **0** добре, будь-яке інше погано. `$?` показує число останньої. Усе, що наглядає за вашим скриптом, від systemd до CI, дивиться **лише** на нього.'''
+ru = '''
+Скрипт это файл с командами, которые вы набирали бы. Первая строка, `#!/bin/bash`, говорит, кто должен его читать. `chmod +x` разрешает запускать, а `./` значит "из этой папки".
+
+Каждая программа, завершаясь, оставляет число: **0** хорошо, любое другое плохо. `$?` показывает число последней. Всё, что следит за вашим скриптом, от systemd до CI, смотрит **только** на него.'''
+file = "hello.sh"
+code = '''
+#!/bin/bash
+echo "Hello from a script"'''
+run = '''
+chmod +x hello.sh
+./hello.sh
+echo "exit code: $?"
+ls missing.txt
+echo "exit code: $?"'''
+prints = '''
+Hello from a script
+exit code: 0
+ls: cannot access 'missing.txt': No such file or directory
+exit code: 2'''
+
+[[lesson.part]]
+en = '''
+Now the liar. This backup fails: the folder does not exist. But bash simply goes on, the last command is `echo`, and that works. So the script reports success, every night, for a year.'''
+uk = '''
+А тепер брехун. Ця резервна копія не вдається: теки не існує. Та bash просто йде далі, остання команда це `echo`, а вона спрацьовує. Тож скрипт звітує про успіх, щоночі, цілий рік.'''
+ru = '''
+А теперь врун. Эта резервная копия не удаётся: папки не существует. Но bash просто идёт дальше, последняя команда это `echo`, а она срабатывает. Поэтому скрипт рапортует об успехе, каждую ночь, целый год.'''
+file = "backup.sh"
+code = '''
+#!/bin/bash
+cp -r /data/shop backup/
+echo "Backup done"'''
+run = '''
+bash backup.sh
+echo "exit code: $?"'''
+prints = '''
+cp: cannot stat '/data/shop': No such file or directory
+Backup done
+exit code: 0'''
+
+[[lesson.part]]
+en = '''
+One line makes it honest: `set -euo pipefail`.
+
+- `-e` stops at the first command that fails.
+- `-u` stops at a variable that does not exist, a typing mistake for instance.
+- `-o pipefail` counts a pipe as failed if **any** part of it failed, not only the last.'''
+uk = '''
+Один рядок робить його чесним: `set -euo pipefail`.
+
+- `-e` зупиняє на першій команді, яка не вдалася.
+- `-u` зупиняє на змінній, якої немає, наприклад через одрук.
+- `-o pipefail` вважає канал невдалим, якщо не вдалася **будь-яка** його частина, а не лише остання.'''
+ru = '''
+Одна строка делает его честным: `set -euo pipefail`.
+
+- `-e` останавливает на первой команде, которая не удалась.
+- `-u` останавливает на переменной, которой нет, например из-за опечатки.
+- `-o pipefail` считает канал неудачным, если не удалась **любая** его часть, а не только последняя.'''
+file = "backup.sh"
+code = '''
+#!/bin/bash
+set -euo pipefail
+cp -r /data/shop backup/
+echo "Backup done"'''
+run = '''
+bash backup.sh
+echo "exit code: $?"'''
+prints = '''
+cp: cannot stat '/data/shop': No such file or directory
+exit code: 1'''
+
+[[lesson.part]]
+en = '''
+And always put variables in **quotes**. Without them bash cuts the value at each blank. `"$1"` is the first word given to the script.
+
+Here a name with a blank becomes two files that do not exist. With `rm` instead of `ls` it could have been two files that **do** exist.'''
+uk = '''
+І завжди беріть змінні в **лапки**. Без них bash розрізає значення на кожному пробілі. `"$1"` це перше слово, передане скрипту.
+
+Тут назва з пробілом стає двома файлами, яких немає. З `rm` замість `ls` це могли б бути два файли, які **є**.'''
+ru = '''
+И всегда берите переменные в **кавычки**. Без них bash режет значение на каждом пробеле. `"$1"` это первое слово, переданное скрипту.
+
+Здесь имя с пробелом становится двумя файлами, которых нет. С `rm` вместо `ls` это могли бы быть два файла, которые **есть**.'''
+file = "show.sh"
+code = '''
+#!/bin/bash
+ls $1
+echo "== with quotes"
+ls "$1"'''
+run = '''
+touch "my notes.txt"
+bash show.sh "my notes.txt"'''
+prints = '''
+ls: cannot access 'my': No such file or directory
+ls: cannot access 'notes.txt': No such file or directory
+== with quotes
+my notes.txt'''
+
+[[lesson.try]]
+en = 'Write `check.sh`: it says `there` if the file given to it exists, or else `missing` and ends with 1.'
+uk = 'Напишіть `check.sh`: він каже `there`, якщо переданий файл існує, інакше `missing` і завершується з 1.'
+ru = 'Напишите `check.sh`: он говорит `there`, если переданный файл существует, иначе `missing` и завершается с 1.'
+file = "check.sh"
+code = '''
+#!/bin/bash
+set -euo pipefail
+if [ -f "$1" ]; then
+    echo there
+else
+    echo missing
+    exit 1
+fi'''
+run = '''
+bash check.sh hello.sh
+bash check.sh nothing.sh
+echo "exit code: $?"'''
+prints = '''
+there
+missing
+exit code: 1'''

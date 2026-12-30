@@ -1,0 +1,264 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-space"
+domain = "disks"
+for = ["linux/disks/space"]
+en = 'The disk is full. What now?'
+uk = 'Диск повний. Що тепер?'
+ru = 'Диск полон. Что теперь?'
+docs = [
+    { label = "df", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/df.1.html" },
+    { label = "du", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/du.1.html" },
+    { label = "find", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/find.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+Two commands sound alike and answer different questions. `df` asks the **file system**: how much is taken altogether? `du` walks through the **folders** and adds up: who has taken it?
+
+First `df -h`, to see which disk it is about. Without `-h` you would read blocks instead of gigabytes.'''
+uk = '''
+Дві команди звучать подібно, а відповідають на різні питання. `df` питає **файлову систему**: скільки зайнято разом? `du` обходить **теки** й додає: хто зайняв?
+
+Спершу `df -h`, щоб побачити, про який диск ідеться. Без `-h` ви читали б блоки замість гігабайтів.'''
+ru = '''
+Две команды звучат похоже, а отвечают на разные вопросы. `df` спрашивает **файловую систему**: сколько занято всего? `du` обходит **папки** и складывает: кто занял?
+
+Сначала `df -h`, чтобы увидеть, о каком диске речь. Без `-h` вы читали бы блоки вместо гигабайт.'''
+run = '''
+df -h /'''
+prints = '''
+Filesystem      Size  Used Avail Use% Mounted on
+…% /'''
+
+[[lesson.part]]
+en = '''
+Then go down, floor by floor. `du -h -d 1` shows each folder one level below, `sort -h` puts them in order and understands `K`, `M` and `G`. The largest stands at the bottom, right above it the whole.
+
+On a real server you begin with `sudo du -xh -d 1 /`. The `-x` keeps it on this one disk.'''
+uk = '''
+Далі вниз, поверх за поверхом. `du -h -d 1` показує кожну теку на рівень нижче, `sort -h` упорядковує їх і розуміє `K`, `M` і `G`. Найбільше стоїть унизу, останній рядок це все разом.
+
+На справжньому сервері починають із `sudo du -xh -d 1 /`. `-x` тримає пошук на цьому одному диску.'''
+ru = '''
+Дальше вниз, этаж за этажом. `du -h -d 1` показывает каждую папку на уровень ниже, `sort -h` упорядочивает их и понимает `K`, `M` и `G`. Самое большое стоит внизу, последняя строка это всё вместе.
+
+На настоящем сервере начинают с `sudo du -xh -d 1 /`. `-x` держит поиск на этом одном диске.'''
+run = '''
+mkdir -p logs photos notes
+dd if=/dev/zero of=logs/old.log bs=1M count=30 status=none
+dd if=/dev/zero of=photos/cat.jpg bs=1M count=5 status=none
+echo hi > notes/a.txt
+du -h -d 1 . | sort -h'''
+prints = '''
+8.0K	./notes
+5.1M	./photos
+31M	./logs
+36M	.'''
+
+[[lesson.part]]
+en = '''
+If you look for single large files, `find` is quicker. Read it as a sentence: in this folder, only files, larger than 10 megabytes.'''
+uk = '''
+Якщо шукаєте окремі великі файли, `find` швидший. Читайте його як речення: у цій теці, лише файли, більші за 10 мегабайтів.'''
+ru = '''
+Если ищете отдельные большие файлы, `find` быстрее. Читайте его как предложение: в этой папке, только файлы, больше 10 мегабайт.'''
+run = '''
+find . -type f -size +10M'''
+prints = '''
+./logs/old.log'''
+
+[[lesson.part]]
+en = '''
+Now the strange case: "No space left on device", but `df -h` shows free gigabytes. A file system has a second store: an entry for each file, the **inode**. Whoever makes a million tiny files uses up the entries before the space.
+
+`df -i` shows how many are left, `du --inodes` who has them.'''
+uk = '''
+А тепер дивний випадок: "No space left on device", а `df -h` показує вільні гігабайти. Файлова система має другий запас: запис на кожен файл, **inode**. Хто створює мільйон крихітних файлів, вичерпує записи раніше за місце.
+
+`df -i` показує, скільки їх лишилося, `du --inodes`, хто їх забрав.'''
+ru = '''
+А теперь странный случай: "No space left on device", а `df -h` показывает свободные гигабайты. У файловой системы есть второй запас: запись на каждый файл, **inode**. Кто создаёт миллион крошечных файлов, исчерпывает записи раньше места.
+
+`df -i` показывает, сколько их осталось, `du --inodes`, кто их забрал.'''
+run = '''
+mkdir -p sessions
+for i in $(seq 1000); do touch sessions/$i; done
+du --inodes -s * | sort -n'''
+prints = '''
+2	logs
+2	notes
+2	photos
+1001	sessions'''
+
+[[lesson.part]]
+en = '''
+What may go? Never delete from anger, look first at what it is. On most servers these are safe:
+
+- old journals: `sudo journalctl --vacuum-size=200M`
+- downloaded packages: `sudo apt clean`
+- unused images: `docker image prune`
+
+`/var/lib` is **not** on this list. Databases live there.'''
+uk = '''
+Що можна прибрати? Ніколи не видаляйте зі злості, спершу подивіться, що це. На більшості серверів безпечні:
+
+- старі журнали: `sudo journalctl --vacuum-size=200M`
+- завантажені пакунки: `sudo apt clean`
+- непотрібні образи: `docker image prune`
+
+`/var/lib` у цьому списку **немає**. Там живуть бази даних.'''
+ru = '''
+Что можно убрать? Никогда не удаляйте со злости, сначала посмотрите, что это. На большинстве серверов безопасны:
+
+- старые журналы: `sudo journalctl --vacuum-size=200M`
+- скачанные пакеты: `sudo apt clean`
+- ненужные образы: `docker image prune`
+
+`/var/lib` в этом списке **нет**. Там живут базы данных.'''
+
+[[lesson.try]]
+en = 'Make one file old with `touch -d "30 days ago"`. Then delete in `sessions` only what is older than 7 days, and count what is left.'
+uk = 'Зробіть один файл старим через `touch -d "30 days ago"`. Потім видаліть у `sessions` лише те, що старше 7 днів, і порахуйте решту.'
+ru = 'Сделайте один файл старым через `touch -d "30 days ago"`. Потом удалите в `sessions` только то, что старше 7 дней, и посчитайте остаток.'
+run = '''
+touch -d "30 days ago" sessions/1
+find sessions -type f -mtime +7
+find sessions -type f -mtime +7 -delete
+ls sessions | wc -l'''
+prints = '''
+sessions/1
+999'''
+
+[[lesson.try]]
+en = 'Empty `logs/old.log` without deleting it.'
+uk = 'Спорожніть `logs/old.log`, не видаляючи його.'
+ru = 'Опустошите `logs/old.log`, не удаляя его.'
+run = '''
+: > logs/old.log
+du -h logs'''
+prints = '''
+4.0K	logs'''
+
+[[lesson]]
+id = "linux-mounts"
+domain = "disks"
+for = ["linux/disks/mounts"]
+en = 'Mounting: how a disk becomes a folder'
+uk = 'Монтування: як диск стає текою'
+ru = 'Монтирование: как диск становится папкой'
+docs = [
+    { label = "mount", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/mount.8.html" },
+    { label = "fstab", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/fstab.5.html" },
+]
+
+[[lesson.part]]
+en = '''
+In Linux there is no drive D. A disk is **hung into a folder**, and from then on the folder shows the disk. That is called mounting. The folder must exist before, like a hook on the wall.
+
+You need no second disk to practise: a file can play one. `mkfs.ext4` draws the shelves on it, that is the file system. On a real disk this erases everything, so look three times at the name.'''
+uk = '''
+У Linux немає диска D. Диск **вішають у теку**, і відтоді тека показує диск. Це зветься монтуванням. Тека має існувати заздалегідь, як гачок на стіні.
+
+Для вправи другий диск не потрібен: його зіграє файл. `mkfs.ext4` розмічає в ньому полиці, це і є файлова система. На справжньому диску це стирає все, тож тричі подивіться на назву.'''
+ru = '''
+В Linux нет диска D. Диск **вешают в папку**, и с этого момента папка показывает диск. Это называется монтированием. Папка должна существовать заранее, как крючок на стене.
+
+Для упражнения второй диск не нужен: его сыграет файл. `mkfs.ext4` размечает в нём полки, это и есть файловая система. На настоящем диске это стирает всё, поэтому трижды посмотрите на имя.'''
+run = '''
+truncate -s 50M disk.img
+mkfs.ext4 -q disk.img
+sudo mkdir -p /mnt/try-disk
+sudo mount disk.img /mnt/try-disk
+findmnt -o TARGET,FSTYPE,SIZE /mnt/try-disk'''
+prints = '''
+TARGET        FSTYPE  SIZE
+/mnt/try-disk ext4   …'''
+
+[[lesson.part]]
+en = '''
+What lay in the folder before is not gone, only **covered**, like a floor under a carpet. Take the disk down, and it is back. So a disk can be "full" with things nobody sees: they were written while the disk was not hung in.'''
+uk = '''
+Те, що лежало в теці раніше, не зникло, а лише **накрите**, як підлога килимом. Зніміть диск, і воно знову тут. Тому диск може бути "повний" того, чого ніхто не бачить: його записали, коли диск не був змонтований.'''
+ru = '''
+То, что лежало в папке раньше, не пропало, а только **накрыто**, как пол ковром. Снимите диск, и оно снова здесь. Поэтому диск может быть "полон" того, чего никто не видит: это записали, когда диск не был смонтирован.'''
+run = '''
+sudo umount /mnt/try-disk
+sudo touch /mnt/try-disk/under-the-carpet
+ls /mnt/try-disk
+sudo mount disk.img /mnt/try-disk
+echo "== now the disk"
+ls /mnt/try-disk'''
+prints = '''
+under-the-carpet
+== now the disk
+lost+found'''
+
+[[lesson.part]]
+en = '''
+After a restart this mount is forgotten. What should last stands in `/etc/fstab`, one line for each disk: **what**, **where**, which file system, options, and two numbers.
+
+`nofail` matters: without it a missing disk stops the whole machine at the start. And never restart to try a line out. `mount -a` reads the file now, and an error costs you nothing.'''
+uk = '''
+Після перезапуску про це монтування забудуть. Що має залишитися, те записують у `/etc/fstab`, рядок на диск: **що**, **куди**, яка файлова система, опції та два числа.
+
+`nofail` важливе: без нього відсутній диск зупинить старт усієї машини. І ніколи не перезапускайте машину, щоб перевірити рядок. `mount -a` читає файл просто зараз, і помилка нічого не коштує.'''
+ru = '''
+После перезапуска об этом монтировании забудут. Что должно остаться, записывают в `/etc/fstab`, строка на диск: **что**, **куда**, какая файловая система, опции и два числа.
+
+`nofail` важно: без него отсутствующий диск остановит старт всей машины. И никогда не перезапускайте машину, чтобы проверить строку. `mount -a` читает файл прямо сейчас, и ошибка ничего не стоит.'''
+run = '''
+sudo umount /mnt/try-disk
+echo "$PWD/disk.img /mnt/try-disk ext4 loop,nofail 0 2" | sudo tee -a /etc/fstab
+sudo mount -a
+findmnt -n -o TARGET,FSTYPE /mnt/try-disk'''
+prints = '''
+…/disk.img /mnt/try-disk ext4 loop,nofail 0 2
+/mnt/try-disk ext4'''
+
+[[lesson.part]]
+en = '''
+A real disk is better named by its UUID (`lsblk -f` shows it) than by `/dev/sdb`: the letters can change places when a disk is added.
+
+And if `umount` says **target is busy**? Then somebody still stands in the folder or has a file open there. `lsof` with the folder names them. Often it is you, in another window.'''
+uk = '''
+Справжній диск краще називати за UUID (його показує `lsblk -f`), а не `/dev/sdb`: коли додають диск, літери можуть помінятися.
+
+А якщо `umount` каже **target is busy**? Тоді хтось іще стоїть у теці або тримає там файл. `lsof` із назвою теки покаже хто. Часто це ви самі, в іншому вікні.'''
+ru = '''
+Настоящий диск лучше называть по UUID (его показывает `lsblk -f`), а не `/dev/sdb`: когда добавляют диск, буквы могут поменяться.
+
+А если `umount` говорит **target is busy**? Значит, кто-то ещё стоит в папке или держит там файл. `lsof` с именем папки покажет кто. Часто это вы сами, в другом окне.'''
+run = '''
+(cd /mnt/try-disk; sleep 6003) &
+sleep 1
+sudo umount /mnt/try-disk
+sudo lsof /mnt/try-disk 2>/dev/null | awk '{print $1}'
+pkill -f "^sleep 6003"'''
+prints = '''
+umount: /mnt/try-disk: target is busy.
+COMMAND
+sleep'''
+
+[[lesson.try]]
+en = 'Make the mounted disk read-only without taking it down, and try to write to it.'
+uk = 'Зробіть змонтований диск доступним лише для читання, не знімаючи його, і спробуйте записати.'
+ru = 'Сделайте смонтированный диск доступным только для чтения, не снимая его, и попробуйте записать.'
+run = '''
+sudo mount -o remount,ro /mnt/try-disk
+sudo touch /mnt/try-disk/new'''
+prints = '''
+touch: cannot touch '/mnt/try-disk/new': Read-only file system'''
+
+[[lesson.try]]
+en = 'Clean up: take the disk down and remove its line from `/etc/fstab`.'
+uk = 'Приберіть за собою: зніміть диск і видаліть його рядок із `/etc/fstab`.'
+ru = 'Уберите за собой: снимите диск и удалите его строку из `/etc/fstab`.'
+run = '''
+sudo umount /mnt/try-disk
+sudo sed -i '/try-disk/d' /etc/fstab
+sudo rm -r /mnt/try-disk
+grep -c try-disk /etc/fstab'''
+prints = '''
+0'''
