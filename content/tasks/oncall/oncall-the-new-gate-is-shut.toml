@@ -1,0 +1,199 @@
+id = "oncall-the-new-gate-is-shut"
+title = "The new gate is shut"
+topics = [
+  "oncall/traffic/requests-do-not-arrive",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Gateway `gate` and the HTTPRoute `stalls` should make the Service `stalls` reachable under the host `{{host}}`."
+question = '''
+09:05. In the night the market moved from Ingress to the Gateway API. Since then the browser shows only `404`. The colleague who did it has gone to sleep and does not answer.
+
+Everything lies in the namespace `{{ns}}`: the Gateway `gate`, the HTTPRoute `stalls` and the Service `stalls`. The Service is right.
+
+1. The Gateway must be taken over by the controller that runs here (`Programmed`).
+2. The route must hang on this Gateway and find its Service.
+3. `curl -H 'Host: {{host}}' http://localhost/` must show the goods.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stalls}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: stalls}}
+  template:
+    metadata: {labels: {app: stalls}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "apples and pears" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: stalls}
+spec: {selector: {app: stalls}, ports: [{port: 8000, targetPort: 8080}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: gate}
+spec:
+  gatewayClassName: traefic
+  listeners: [{name: web, port: 80, protocol: HTTP, hostname: "{{host}}", allowedRoutes: {namespaces: {from: Same}}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: stalls}
+spec:
+  parentRefs: [{name: gate, sectionName: https}]
+  hostnames: ["{{host}}"]
+  rules: [{matches: [{path: {type: PathPrefix, value: /}}], backendRefs: [{name: stalls, port: 80}]}]
+YAML
+kubectl -n {{ns}} rollout status deployment stalls --timeout=90s
+'''
+solution = '''
+# The Gateway belongs to a class that does not exist
+kubectl get gatewayclass
+kubectl -n {{ns}} patch gateway gate --type=merge -p '{"spec":{"gatewayClassName":"traefik"}}'
+
+# The route hangs on a listener that is not there, and asks the Service at the wrong port
+kubectl -n {{ns}} patch httproute stalls --type=json -p '[
+  {"op": "replace", "path": "/spec/parentRefs/0/sectionName", "value": "web"},
+  {"op": "replace", "path": "/spec/rules/0/backendRefs/0/port", "value": 8000}]'
+'''
+explanation = '''
+**What the customers saw:** `404`. The door of the house stood open, but it did not know the market.
+
+**What was broken:**
+
+- `gatewayClassName: traefic`. One letter, and no controller felt responsible. Such a Gateway shows no error, it simply stays without a status.
+- The route wanted to hang on the listener `https`, but the Gateway has only `web`.
+- The route asked the Service at port `80`, but it offers `8000`.
+
+**Why it took long:** the three objects belong to three different hands, and each of them looks right by itself. The Gateway API answers in the **status**: `Accepted` says whether the parent takes the route, `ResolvedRefs` whether the Service was found. `kubectl get` does not show that, `describe` does.
+
+**So that it does not happen again:** after a move read the status of Gateway and route, then ask from the outside.
+'''
+hints = [
+  "`kubectl get gatewayclass`: which classes are there, and which one does the Gateway name?",
+  "`kubectl -n {{ns}} describe httproute stalls`: under Status stand `Accepted` and `ResolvedRefs`, each with a reason.",
+  "Compare `sectionName` with the name of the listener, and the port in `backendRefs` with that of the Service.",
+]
+
+[params]
+ns = { choice = ["market", "bazaar", "fair"] }
+host = { choice = ["market.local", "shop.local", "fair.local"] }
+
+[[check]]
+name = "The Gateway is taken over"
+points = 3
+why = "Its class must exist: only then does a controller look after it."
+kind = "script"
+run = '''for i in $(seq 10); do s=$(kubectl -n {{ns}} get gateway gate -o jsonpath='{.status.conditions[?(@.type=="Programmed")].status}'); [ "$s" = True ] && break; sleep 2; done; echo "$s"  '''
+equals = "True"
+
+[[check]]
+name = "The route is accepted and finds its Service"
+points = 3
+why = "It must name a listener that exists and a port that the Service offers."
+kind = "script"
+run = '''for i in $(seq 8); do s=$(kubectl -n {{ns}} get httproute stalls -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}/{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}'); [ "$s" = True/True ] && break; sleep 2; done; echo "$s"  '''
+equals = "True/True"
+
+[[check]]
+name = "The goods are shown"
+points = 4
+why = "Ask from the outside, as a customer does."
+kind = "script"
+run = '''for i in $(seq 10); do curl -sf -m 3 -H 'Host: {{host}}' http://localhost/ && exit; sleep 2; done; echo nothing  '''
+equals = "apples and pears"
+
+[[doc]]
+label = "Gateway API"
+url = "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+
+[translation.ru]
+title = "Новые ворота закрыты"
+notes = [
+  "Gateway относится к классу, которого нет",
+  "Маршрут привязан к слушателю, которого нет, и обращается не к тому порту Service",
+]
+context = "В пространстве имён `{{ns}}` Gateway `gate` и HTTPRoute `stalls` должны открывать Service `stalls` под именем `{{host}}`."
+question = '''
+09:05. Ночью рынок переехал с Ingress на Gateway API. С тех пор браузер показывает только `404`. Коллега, который это сделал, ушёл спать и не отвечает.
+
+Всё лежит в пространстве имён `{{ns}}`: Gateway `gate`, HTTPRoute `stalls` и Service `stalls`. Service верный.
+
+1. Gateway должен взять на себя контроллер, который здесь работает (`Programmed`).
+2. Маршрут должен быть привязан к этому Gateway и находить свой Service.
+3. `curl -H 'Host: {{host}}' http://localhost/` должен показать товар.
+'''
+explanation = '''
+**Что видели покупатели:** `404`. Дверь дома была открыта, но о рынке за ней не знали.
+
+**Что было сломано:**
+
+- `gatewayClassName: traefic`. Одна буква, и ни один контроллер не счёл себя ответственным. Ошибки такой Gateway не показывает, у него просто нет статуса.
+- Маршрут хотел привязаться к слушателю `https`, а у Gateway есть только `web`.
+- Маршрут обращался к порту `80`, а Service предлагает `8000`.
+
+**Почему искать пришлось долго:** три объекта в трёх разных руках, и каждый сам по себе выглядит правильно. Gateway API отвечает в **статусе**: `Accepted` говорит, принял ли маршрут родитель, `ResolvedRefs`, нашёлся ли Service. `kubectl get` этого не покажет, `describe` покажет.
+
+**Чтобы это не повторилось:** после переезда прочтите статус Gateway и маршрута, а потом спросите снаружи.
+'''
+hints = [
+  "`kubectl get gatewayclass`: какие классы есть и какой назван в Gateway?",
+  "`kubectl -n {{ns}} describe httproute stalls`: в Status стоят `Accepted` и `ResolvedRefs`, у каждого есть причина.",
+  "Сравните `sectionName` с именем слушателя, а порт в `backendRefs` с портом Service.",
+]
+checks = [
+  ["Gateway взят в работу", "Его класс должен существовать: только тогда о нём заботится контроллер."],
+  ["Маршрут принят и находит Service", "Он должен называть существующий слушатель и порт, который есть у Service."],
+  ["Товар виден", "Спрашивайте снаружи, как покупатель."],
+]
+
+[translation.uk]
+title = "Нова брама зачинена"
+notes = [
+  "Gateway належить до класу, якого немає",
+  "Маршрут прив’язано до слухача, якого немає, і звертається він не до того порту Service",
+]
+context = "У просторі імен `{{ns}}` Gateway `gate` і HTTPRoute `stalls` мають відчиняти Service `stalls` під іменем `{{host}}`."
+question = '''
+09:05. Уночі ринок переїхав з Ingress на Gateway API. Відтоді браузер показує лише `404`. Колега, який це зробив, пішов спати й не відповідає.
+
+Усе лежить у просторі імен `{{ns}}`: Gateway `gate`, HTTPRoute `stalls` і Service `stalls`. Service правильний.
+
+1. Gateway має взяти на себе контролер, який тут працює (`Programmed`).
+2. Маршрут має бути прив’язаний до цього Gateway й знаходити свій Service.
+3. `curl -H 'Host: {{host}}' http://localhost/` має показати товар.
+'''
+explanation = '''
+**Що бачили покупці:** `404`. Двері будинку були відчинені, але про ринок за ними не знали.
+
+**Що було зламано:**
+
+- `gatewayClassName: traefic`. Одна літера, і жоден контролер не вважав себе відповідальним. Помилки такий Gateway не показує, у нього просто немає статусу.
+- Маршрут хотів прив’язатися до слухача `https`, а Gateway має лише `web`.
+- Маршрут звертався до порту `80`, а Service пропонує `8000`.
+
+**Чому шукати довелося довго:** три об’єкти в трьох різних руках, і кожен сам по собі виглядає правильно. Gateway API відповідає у **статусі**: `Accepted` каже, чи прийняв маршрут батьківський об’єкт, `ResolvedRefs`, чи знайшовся Service. `kubectl get` цього не покаже, `describe` покаже.
+
+**Щоб це не повторилося:** після переїзду прочитайте статус Gateway і маршруту, а потім спитайте ззовні.
+'''
+hints = [
+  "`kubectl get gatewayclass`: які класи є і який названо в Gateway?",
+  "`kubectl -n {{ns}} describe httproute stalls`: у Status стоять `Accepted` і `ResolvedRefs`, кожен має причину.",
+  "Порівняйте `sectionName` з ім’ям слухача, а порт у `backendRefs` з портом Service.",
+]
+checks = [
+  ["Gateway взято в роботу", "Його клас має існувати: лише тоді про нього дбає контролер."],
+  ["Маршрут прийнято, і він знаходить Service", "Він має називати наявного слухача й порт, який є в Service."],
+  ["Товар видно", "Питайте ззовні, як покупець."],
+]

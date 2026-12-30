@@ -1,0 +1,199 @@
+id = "oncall-hands-that-do-not-come"
+title = "Hands that do not come"
+topics = [
+  "oncall/programs/releases-go-wrong",
+  "oncall/programs/pods-do-not-start",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the HorizontalPodAutoscaler `cashier` should give the Deployment `cashier` more pods under load, but does not."
+question = '''
+12:10. Lunch time, and the queue at the cash desk grows. There is an autoscaler that was to send more hands. Instead one single pod sweats, and nothing happens.
+
+In the namespace `{{ns}}` there are the Deployment `cashier` and the HorizontalPodAutoscaler of the same name. The load is real and goes on.
+
+1. The autoscaler must look after the right Deployment and may make up to `3` pods.
+2. It must be able to count: at present it does not know what `50` percent is.
+3. Under this load there must be more than one pod in the end. Do not scale by hand: the autoscaler must do it.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cashier}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: cashier}}
+  template:
+    metadata: {labels: {app: cashier}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: work
+        image: busybox:1.37
+        command: [sh, -c, 'while true; do i=0; while [ $i -lt 3000 ]; do i=$((i+1)); done; sleep 0.02; done']
+        resources: {limits: {memory: 32Mi}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: cashier}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: cashiers}
+  minReplicas: 1
+  maxReplicas: 1
+  metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 50}}}]
+  behavior: {scaleUp: {stabilizationWindowSeconds: 0}}
+YAML
+kubectl -n {{ns}} rollout status deployment cashier --timeout=90s
+'''
+solution = '''
+# The autoscaler says itself what it lacks
+kubectl -n {{ns}} describe hpa cashier | tail -12
+
+# It looks after a Deployment that does not exist, and may not have more than one pod
+kubectl -n {{ns}} patch hpa cashier --type=merge -p '{"spec":{"maxReplicas":3,"scaleTargetRef":{"name":"cashier"}}}'
+
+# Percent of what? Without a request there is nothing to count from
+kubectl -n {{ns}} set resources deployment cashier --requests=cpu=20m
+kubectl -n {{ns}} rollout status deployment cashier --timeout=90s
+
+# The first numbers take a while
+for i in $(seq 45); do [ "$(kubectl -n {{ns}} get deployment cashier -o jsonpath='{.spec.replicas}')" -gt 1 ] && break; sleep 4; done
+'''
+explanation = '''
+**What was seen:** one pod at its limit and `TARGETS <unknown>`.
+
+**What was broken:**
+
+- The autoscaler named the Deployment `cashiers`. There is none, so it had nobody to look after.
+- `maxReplicas: 1`. An autoscaler that may have one pod only is switched off.
+- The container had no CPU **request**. `averageUtilization: 50` means: half of what was requested. Without a request there is nothing to take the half of.
+
+**Why it took long:** the three faults hide one another, and `kubectl get hpa` shows only `<unknown>`. The conditions in `describe` say it one after the other: `AbleToScale`, `ScalingActive`, `ScalingLimited`.
+
+**So that it does not happen again:** an autoscaler belongs tried out before the rush, once with artificial load. And whoever sets `requests` should measure first: if they are too small, the autoscaler calls for help all the time.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe hpa cashier`: the conditions at the end say what is missing.",
+  "Compare `scaleTargetRef.name` with `kubectl -n {{ns}} get deployments`. How many pods may it have at most?",
+  "`averageUtilization` counts in percent of the **request**. Does the container have one? After the change it takes a minute or two until numbers arrive.",
+]
+
+[params]
+ns = { choice = ["kiosk", "counter", "stand"] }
+
+[[check]]
+name = "It looks after the right Deployment and has room"
+points = 2
+why = "A wrong name and a maximum of one switch it off."
+kind = "field"
+resource = "hpa/cashier"
+namespace = "{{ns}}"
+path = "{.spec.scaleTargetRef.name} {.spec.maxReplicas}"
+equals = "cashier 3"
+
+[[check]]
+name = "The container has a CPU request"
+points = 3
+why = "Percent need something they are taken from."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment cashier -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}' | grep -q . && echo yes || echo no  '''
+equals = "yes"
+
+[[check]]
+name = "More hands have come by themselves"
+points = 4
+why = "ScalingActive must be True, and there must be more than one pod."
+kind = "script"
+run = '''for i in $(seq 30); do n=$(kubectl -n {{ns}} get deployment cashier -o jsonpath='{.spec.replicas}'); [ "$n" -gt 1 ] && { kubectl -n {{ns}} get hpa cashier -o jsonpath='{.status.conditions[?(@.type=="ScalingActive")].status}'; exit; }; sleep 3; done; echo "one pod"  '''
+equals = "True"
+
+[[doc]]
+label = "Horizontal Pod Autoscaling"
+url = "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/"
+
+[translation.ru]
+title = "Руки, которые не приходят"
+notes = [
+  "Автомасштабирование само говорит, чего ему не хватает",
+  "Оно следит за Deployment, которого нет, и больше одного пода ему нельзя",
+  "Проценты от чего? Без запроса считать не от чего",
+  "Первые числа приходят не сразу",
+]
+context = "В пространстве имён `{{ns}}` HorizontalPodAutoscaler `cashier` должен добавлять поды Deployment `cashier` под нагрузкой, но не делает этого."
+question = '''
+12:10. Обед, очередь в кассу растёт. Есть автомасштабирование, которое должно прислать ещё рук. Вместо этого трудится один-единственный под, и ничего не происходит.
+
+В пространстве имён `{{ns}}` есть Deployment `cashier` и HorizontalPodAutoscaler с тем же именем. Нагрузка настоящая и не прекращается.
+
+1. Автомасштабирование должно следить за нужным Deployment и иметь право создать до `3` подов.
+2. Оно должно уметь считать: сейчас оно не знает, что такое `50` процентов.
+3. В итоге под этой нагрузкой должно быть больше одного пода. Руками не увеличивайте: это должно сделать само автомасштабирование.
+'''
+explanation = '''
+**Что было видно:** один под на пределе и `TARGETS <unknown>`.
+
+**Что было сломано:**
+
+- Был назван Deployment `cashiers`. Такого нет, и следить было не за кем.
+- `maxReplicas: 1`. Автомасштабирование, которому разрешён один под, выключено.
+- У контейнера не было **запроса** CPU. `averageUtilization: 50` значит: половина от запрошенного. Если запроса нет, половину взять не от чего.
+
+**Почему искать пришлось долго:** три поломки прячут друг друга, а `kubectl get hpa` показывает только `<unknown>`. Условия в `describe` говорят о них по очереди: `AbleToScale`, `ScalingActive`, `ScalingLimited`.
+
+**Чтобы это не повторилось:** автомасштабирование проверяют до наплыва, один раз с искусственной нагрузкой. А прежде чем задать `requests`, измерьте: если они слишком малы, помощь будут звать всё время.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe hpa cashier`: условия в конце говорят, чего не хватает.",
+  "Сравните `scaleTargetRef.name` с `kubectl -n {{ns}} get deployments`. Сколько подов ему разрешено самое большее?",
+  "`averageUtilization` считает проценты от **запроса**. Он есть у контейнера? После изменения числа появятся через минуту или две.",
+]
+checks = [
+  ["Оно следит за нужным Deployment, и место есть", "Неверное имя и максимум один его выключают."],
+  ["У контейнера есть запрос CPU", "Процентам нужно, от чего считать."],
+  ["Новые руки пришли сами", "ScalingActive должно быть True, а подов больше одного."],
+]
+
+[translation.uk]
+title = "Руки, які не приходять"
+notes = [
+  "Автомасштабування саме каже, чого йому бракує",
+  "Воно стежить за Deployment, якого немає, і більше одного пода йому не можна",
+  "Відсотки від чого? Без запиту рахувати нема від чого",
+  "Перші числа приходять не одразу",
+]
+context = "У просторі імен `{{ns}}` HorizontalPodAutoscaler `cashier` має додавати поди Deployment `cashier` під навантаженням, але не робить цього."
+question = '''
+12:10. Обід, черга до каси росте. Є автомасштабування, яке мало прислати ще рук. Натомість трудиться один-єдиний под, і нічого не відбувається.
+
+У просторі імен `{{ns}}` є Deployment `cashier` і HorizontalPodAutoscaler з тим самим іменем. Навантаження справжнє й не припиняється.
+
+1. Автомасштабування має стежити за потрібним Deployment і мати право створити до `3` подів.
+2. Воно має вміти рахувати: зараз воно не знає, що таке `50` відсотків.
+3. Зрештою під цим навантаженням має бути більше одного пода. Руками не збільшуйте: це має зробити саме автомасштабування.
+'''
+explanation = '''
+**Що було видно:** один под на межі й `TARGETS <unknown>`.
+
+**Що було зламано:**
+
+- Було названо Deployment `cashiers`. Такого немає, і стежити не було за ким.
+- `maxReplicas: 1`. Автомасштабування, якому дозволено один под, вимкнене.
+- Контейнер не мав **запиту** CPU. `averageUtilization: 50` означає: половина від запитаного. Якщо запиту немає, половину взяти нема від чого.
+
+**Чому шукати довелося довго:** три поломки ховають одна одну, а `kubectl get hpa` показує лише `<unknown>`. Умови в `describe` кажуть про них по черзі: `AbleToScale`, `ScalingActive`, `ScalingLimited`.
+
+**Щоб це не повторилося:** автомасштабування перевіряють до напливу, один раз зі штучним навантаженням. А перш ніж задати `requests`, виміряйте: якщо вони замалі, допомогу кликатимуть весь час.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe hpa cashier`: умови наприкінці кажуть, чого бракує.",
+  "Порівняйте `scaleTargetRef.name` з `kubectl -n {{ns}} get deployments`. Скільки подів йому дозволено щонайбільше?",
+  "`averageUtilization` рахує відсотки від **запиту**. Він є в контейнера? Після зміни числа з’являться за хвилину чи дві.",
+]
+checks = [
+  ["Воно стежить за потрібним Deployment, і місце є", "Неправильне ім’я і максимум один його вимикають."],
+  ["Контейнер має запит CPU", "Відсоткам потрібно, від чого рахувати."],
+  ["Нові руки прийшли самі", "ScalingActive має бути True, а подів більше одного."],
+]

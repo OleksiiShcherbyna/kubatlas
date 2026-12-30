@@ -1,0 +1,207 @@
+id = "oncall-nothing-can-be-changed"
+title = "Nothing can be changed any more"
+topics = [
+  "oncall/platform/rights-and-accounts",
+  "oncall/programs/releases-go-wrong",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` every change is refused. The page of the Deployment `frontpage` must say `today` instead of `yesterday`."
+question = '''
+17:40. The paper goes to print in twenty minutes, and the front page still shows `yesterday`. Every attempt to change something in the namespace `{{ns}}` ends with an error about a spell checker. Its team has gone home.
+
+1. Changes in `{{ns}}` must be possible again. The webhook of the spell checker **stays**, but as long as it does not answer it must not stop anybody.
+2. Both pods of the Deployment `frontpage` must answer `today` instead of `yesterday`.
+3. The quota `paper` stays as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl label namespace {{ns}} checked=yes
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: frontpage}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: frontpage}}
+  template:
+    metadata: {labels: {app: frontpage}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "yesterday" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: frontpage}
+spec: {selector: {app: frontpage}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n {{ns}} rollout status deployment frontpage --timeout=90s
+kubectl create namespace {{ns}}-tools
+kubectl -n {{ns}}-tools create service clusterip spellcheck --tcp=443:8443
+kubectl apply -f - <<'YAML'
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata: {name: spellcheck-{{ns}}}
+webhooks:
+- name: spellcheck.newsroom.local
+  admissionReviewVersions: [v1]
+  sideEffects: None
+  failurePolicy: Fail
+  timeoutSeconds: 3
+  namespaceSelector: {matchLabels: {checked: "yes"}}
+  clientConfig: {service: {name: spellcheck, namespace: {{ns}}-tools, path: /}}
+  rules: [{apiGroups: ["", apps], apiVersions: [v1], operations: [CREATE, UPDATE, DELETE], resources: [pods, deployments, configmaps]}]
+YAML
+sleep 2
+kubectl -n {{ns}} create quota paper --hard=pods=2
+'''
+solution = '''
+# The refusal names the one who refuses
+kubectl -n {{ns}} set env deployment frontpage DAY=today || true
+kubectl get validatingwebhookconfiguration
+
+# Nobody stands behind the webhook. Until it is repaired, it must not stop the work
+kubectl get endpointslices -n {{ns}}-tools
+kubectl patch validatingwebhookconfiguration spellcheck-{{ns}} --type=json -p '[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'
+sleep 2
+
+# Now the change goes through, but the quota leaves no room for a third pod during the release
+kubectl -n {{ns}} patch deployment frontpage -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":0,"maxUnavailable":1}}}}'
+kubectl -n {{ns}} patch deployment frontpage --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/command/2","value":"mkdir -p /www; echo today > /www/index.html; exec httpd -f -p 8080 -h /www"}]'
+kubectl -n {{ns}} rollout status deployment frontpage --timeout=120s
+'''
+explanation = '''
+**What was seen:** `failed calling webhook ... no endpoints available`.
+
+**What was broken:**
+
+- A **webhook** is a program that the API server asks before each change. Behind this one nobody stands any more. With `failurePolicy: Fail` silence means "no".
+- Once the way was free, the release hung: the quota permits two pods, and a release first makes a third one.
+
+**What was decided:** `Ignore` instead of deleting. The check comes back by itself as soon as its program answers, and nobody has to remember it. For a rule that really protects something (signed images, forbidden rights) one would rather repair the program: there `Fail` is right, for otherwise it is enough to switch the guard off.
+
+`maxSurge: 0` with `maxUnavailable: 1` changes the pods one after the other, without needing extra room. The price: for a moment there is one less.
+
+**So that it does not happen again:** a webhook with `Fail` needs several pods, a short `timeoutSeconds` and a `namespaceSelector` that never catches `kube-system` or its own namespace. Otherwise it locks out the very people who want to repair it.
+'''
+hints = [
+  "Read the error: it names the webhook. `kubectl get validatingwebhookconfiguration` shows it.",
+  "What happens when nobody answers is said by `failurePolicy`: `Fail` or `Ignore`.",
+  "Does the release hang afterwards? `kubectl -n {{ns}} describe replicaset` tells of the quota. How can pods be exchanged without a third one?",
+]
+
+[params]
+ns = { choice = ["newsroom", "printshop", "editorial"] }
+
+[[check]]
+name = "Changes are possible again"
+points = 3
+why = "A webhook that does not answer must not stop the work."
+kind = "script"
+run = '''kubectl -n {{ns}} create configmap probe --dry-run=server --from-literal=a=b >/dev/null 2>&1 && echo open || echo refused  '''
+equals = "open"
+
+[[check]]
+name = "Webhook and quota are still there"
+points = 2
+why = "Only the behaviour in case of a failure was to be changed."
+kind = "script"
+run = '''kubectl get validatingwebhookconfiguration spellcheck-{{ns}} -o jsonpath='{.webhooks[0].clientConfig.service.name} {.webhooks[0].failurePolicy}'; kubectl -n {{ns}} get quota paper -o jsonpath=' {.spec.hard.pods}'   '''
+equals = "spellcheck Ignore 2"
+
+[[check]]
+name = "Both pods show today"
+points = 3
+why = "The release must get by with two pods."
+kind = "script"
+run = '''kubectl -n {{ns}} rollout status deployment frontpage --timeout=20s >/dev/null 2>&1; for ip in $(kubectl -n {{ns}} get pods -l app=frontpage -o jsonpath='{.items[*].status.podIP}'); do curl -s -m 3 http://$ip:8080; done | sort | uniq -c | xargs  '''
+equals = "2 today"
+
+[[doc]]
+label = "Dynamic Admission Control"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#failure-policy"
+
+[translation.ru]
+title = "Ничего нельзя изменить"
+notes = [
+  "Отказ сам называет того, кто отказал",
+  "За вебхуком никто не стоит. Пока его не починят, он не должен останавливать работу",
+  "Теперь изменение проходит, но квота не оставляет места третьему поду на время выкладки",
+]
+context = "В пространстве имён `{{ns}}` отклоняется любое изменение. Страница Deployment `frontpage` должна говорить `today` вместо `yesterday`."
+question = '''
+17:40. Через двадцать минут газета уходит в печать, а на первой полосе всё ещё `yesterday`. Любая попытка что-то изменить в пространстве имён `{{ns}}` кончается ошибкой про проверку орфографии. Её команда уже ушла домой.
+
+1. В `{{ns}}` снова должны быть возможны изменения. Вебхук проверки орфографии **остаётся**, но пока он не отвечает, он никого не должен останавливать.
+2. Оба пода Deployment `frontpage` должны отвечать `today` вместо `yesterday`.
+3. Квоту `paper` не меняйте.
+'''
+explanation = '''
+**Что было видно:** `failed calling webhook ... no endpoints available`.
+
+**Что было сломано:**
+
+- **Вебхук** это программа, которую сервер API спрашивает перед каждым изменением. За этим никто уже не стоит. При `failurePolicy: Fail` молчание значит «нет».
+- Когда путь открылся, застряла выкладка: квота разрешает два пода, а выкладка сначала создаёт третий.
+
+**Что решили:** `Ignore` вместо удаления. Проверка вернётся сама, как только её программа ответит, и никому не придётся о ней помнить. Если правило действительно что-то защищает (подписанные образы, запрещённые права), лучше чинить программу: там верно именно `Fail`, иначе достаточно выключить охранника.
+
+`maxSurge: 0` вместе с `maxUnavailable: 1` меняет поды по одному и не требует лишнего места. Цена: на миг одного пода не хватает.
+
+**Чтобы это не повторилось:** вебхуку с `Fail` нужны несколько подов, короткий `timeoutSeconds` и `namespaceSelector`, который никогда не захватит `kube-system` и его собственное пространство имён. Иначе он запрёт снаружи тех, кто пришёл его чинить.
+'''
+hints = [
+  "Прочтите ошибку: она называет вебхук. Его покажет `kubectl get validatingwebhookconfiguration`.",
+  "Что делать, если никто не ответил, говорит `failurePolicy`: `Fail` или `Ignore`.",
+  "Потом зависла выкладка? О квоте расскажет `kubectl -n {{ns}} describe replicaset`. Как заменить поды без третьего?",
+]
+checks = [
+  ["Изменения снова возможны", "Вебхук, который не отвечает, не должен останавливать работу."],
+  ["Вебхук и квота на месте", "Менять нужно было только поведение при сбое."],
+  ["Оба пода показывают today", "Выкладка должна обойтись двумя подами."],
+]
+
+[translation.uk]
+title = "Нічого не можна змінити"
+notes = [
+  "Відмова сама називає того, хто відмовив",
+  "За вебхуком ніхто не стоїть. Поки його не полагодять, він не має зупиняти роботу",
+  "Тепер зміна проходить, але квота не лишає місця третьому поду на час викладки",
+]
+context = "У просторі імен `{{ns}}` відхиляється будь-яка зміна. Сторінка Deployment `frontpage` має казати `today` замість `yesterday`."
+question = '''
+17:40. За двадцять хвилин газета йде до друку, а на першій шпальті досі `yesterday`. Будь-яка спроба щось змінити в просторі імен `{{ns}}` закінчується помилкою про перевірку орфографії. Її команда вже пішла додому.
+
+1. У `{{ns}}` знову мають бути можливі зміни. Вебхук перевірки орфографії **лишається**, але поки він не відповідає, він нікого не має зупиняти.
+2. Обидва поди Deployment `frontpage` мають відповідати `today` замість `yesterday`.
+3. Квоту `paper` не змінюйте.
+'''
+explanation = '''
+**Що було видно:** `failed calling webhook ... no endpoints available`.
+
+**Що було зламано:**
+
+- **Вебхук** це програма, яку сервер API питає перед кожною зміною. За цим ніхто вже не стоїть. За `failurePolicy: Fail` мовчання означає «ні».
+- Коли шлях відкрився, застрягла викладка: квота дозволяє два поди, а викладка спершу створює третій.
+
+**Що вирішили:** `Ignore` замість видалення. Перевірка повернеться сама, щойно її програма відповість, і нікому не доведеться про неї пам’ятати. Якщо правило справді щось захищає (підписані образи, заборонені права), краще лагодити програму: там правильний саме `Fail`, інакше досить вимкнути охоронця.
+
+`maxSurge: 0` разом із `maxUnavailable: 1` змінює поди по одному й не потребує зайвого місця. Ціна: на мить одного пода бракує.
+
+**Щоб це не повторилося:** вебхуку з `Fail` потрібні кілька подів, короткий `timeoutSeconds` і `namespaceSelector`, який ніколи не захопить `kube-system` і його власний простір імен. Інакше він замкне ззовні тих, хто прийшов його лагодити.
+'''
+hints = [
+  "Прочитайте помилку: вона називає вебхук. Його покаже `kubectl get validatingwebhookconfiguration`.",
+  "Що робити, коли ніхто не відповів, каже `failurePolicy`: `Fail` або `Ignore`.",
+  "Потім зависла викладка? Про квоту розкаже `kubectl -n {{ns}} describe replicaset`. Як замінити поди без третього?",
+]
+checks = [
+  ["Зміни знову можливі", "Вебхук, який не відповідає, не має зупиняти роботу."],
+  ["Вебхук і квота на місці", "Змінити треба було лише поведінку в разі збою."],
+  ["Обидва поди показують today", "Викладка має обійтися двома подами."],
+]

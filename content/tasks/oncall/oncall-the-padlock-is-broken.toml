@@ -1,0 +1,213 @@
+id = "oncall-the-padlock-is-broken"
+title = "The padlock is broken"
+topics = [
+  "oncall/traffic/requests-do-not-arrive",
+  "oncall/programs/settings-and-data",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Ingress `vault` should serve `https://{{host}}/` from the Service `vault` with a certificate for this name."
+question = '''
+07:58. The browser warns of the bank: "This certificate belongs to somebody else". Whoever goes on in spite of it gets `404`. In two minutes the counters open.
+
+In the namespace `{{ns}}` there are the Ingress `vault`, the Service `vault` and two Secrets with certificates. One of them belongs to the name `{{host}}`.
+
+1. `https://{{host}}/` must show the right certificate.
+2. The address `/` and everything below it must lead to the Service `vault`.
+3. The Service and the Secrets stay as they are.
+
+This is how one asks without DNS: `curl -vk --resolve {{host}}:443:127.0.0.1 https://{{host}}/`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vault}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: vault}}
+  template:
+    metadata: {labels: {app: vault}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "balance: 1204" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vault}
+spec: {selector: {app: vault}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+d=$(mktemp -d); cd $d
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout new.key -out new.crt 2>/dev/null
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=old.local" -addext "subjectAltName=DNS:old.local" -keyout old.key -out old.crt 2>/dev/null
+kubectl -n {{ns}} create secret tls vault-tls --cert=old.crt --key=old.key
+kubectl -n {{ns}} create secret tls vault-tls-2027 --cert=new.crt --key=new.key
+rm -rf $d
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: vault}
+spec:
+  ingressClassName: traefik
+  tls: [{hosts: [{{host}}], secretName: vault-tls}]
+  rules:
+  - host: {{host}}
+    http: {paths: [{path: /account, pathType: Exact, backend: {service: {name: vault, port: {number: 8080}}}}]}
+YAML
+kubectl -n {{ns}} rollout status deployment vault --timeout=90s
+'''
+solution = '''
+# Whose certificate is shown, and which ones are there?
+for s in vault-tls vault-tls-2027; do echo "$s:"; kubectl -n {{ns}} get secret $s -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -subject -ext subjectAltName; done
+
+# The new certificate, every path, and the port that the Service really offers
+kubectl -n {{ns}} patch ingress vault --type=json -p '[
+  {"op": "replace", "path": "/spec/tls/0/secretName", "value": "vault-tls-2027"},
+  {"op": "replace", "path": "/spec/rules/0/http/paths/0/path", "value": "/"},
+  {"op": "replace", "path": "/spec/rules/0/http/paths/0/pathType", "value": "Prefix"},
+  {"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service/port/number", "value": 80}]'
+'''
+explanation = '''
+**What the customers saw:** a warning, and behind it `404`.
+
+**What was broken:**
+
+- The Ingress still used the certificate of an old name. The new one had been put into a Secret of its own, but nobody had told the Ingress.
+- The path was `/account` with `Exact`: only this very address, neither `/` nor `/account/7`.
+- The Ingress sent requests to port `8080`. That is the port of the **pods**. An Ingress speaks with the **Service**, and that offers `80`.
+
+**Why it took long:** the warning of the browser is so loud that nobody asks what lies behind it. `curl -k` leaves out the check and shows the second fault at once.
+
+**So that it does not happen again:** let the certificates be renewed by cert-manager, always in the same Secret. And watch the end date from the outside, as a customer sees it: a certificate in a Secret helps nobody as long as it is not the one that is shown.
+'''
+hints = [
+  "Which certificate is shown? `curl -vk --resolve ...` prints the subject. Compare it with those in the two Secrets.",
+  "`openssl x509 -noout -subject -ext subjectAltName` reads a certificate.",
+  "Path and port: `Exact` or `Prefix`? The port of the pod or that of the Service?",
+]
+
+[params]
+ns = { choice = ["bank", "savings", "treasury"] }
+host = { choice = ["bank.local", "money.local", "safe.local"] }
+
+[[check]]
+name = "The page comes with the right certificate"
+points = 4
+why = "Name, trust and way must all be right."
+kind = "script"
+run = '''kubectl -n {{ns}} get secret vault-tls-2027 -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/kubatlas-ca.crt; for i in $(seq 10); do curl -s -m 3 --cacert /tmp/kubatlas-ca.crt --resolve {{host}}:443:127.0.0.1 https://{{host}}/ | grep balance && break; sleep 2; done || echo nothing; rm -f /tmp/kubatlas-ca.crt  '''
+equals = "balance: 1204"
+
+[[check]]
+name = "The Ingress uses the new Secret"
+points = 2
+why = "The certificate must carry the name that people type."
+kind = "field"
+resource = "ingress/vault"
+namespace = "{{ns}}"
+path = "{.spec.tls[0].secretName}"
+equals = "vault-tls-2027"
+
+[[check]]
+name = "Every path leads to the port of the Service"
+points = 2
+why = "An Ingress does not speak with the pods but with the Service."
+kind = "field"
+resource = "ingress/vault"
+namespace = "{{ns}}"
+path = "{.spec.rules[0].http.paths[0].path} {.spec.rules[0].http.paths[0].pathType} {.spec.rules[0].http.paths[0].backend.service.port.number}"
+equals = "/ Prefix 80"
+
+[[doc]]
+label = "Ingress: TLS"
+url = "https://kubernetes.io/docs/concepts/services-networking/ingress/#tls"
+
+[translation.ru]
+title = "Замочек сломан"
+notes = [
+  "Чей сертификат показывают и какие вообще есть?",
+  "Новый сертификат, любой путь и порт, который у Service действительно есть",
+]
+context = "В пространстве имён `{{ns}}` Ingress `vault` должен отдавать `https://{{host}}/` из Service `vault` с сертификатом на это имя."
+question = '''
+07:58. Браузер предупреждает о банке: «Этот сертификат принадлежит кому-то другому». Кто всё же идёт дальше, получает `404`. Через две минуты открываются кассы.
+
+В пространстве имён `{{ns}}` есть Ingress `vault`, Service `vault` и два Secret с сертификатами. Один из них выписан на имя `{{host}}`.
+
+1. `https://{{host}}/` должен показывать верный сертификат.
+2. Адрес `/` и всё, что ниже, должны вести к Service `vault`.
+3. Service и оба Secret не меняйте.
+
+Так спрашивают без DNS: `curl -vk --resolve {{host}}:443:127.0.0.1 https://{{host}}/`.
+'''
+explanation = '''
+**Что видели клиенты:** предупреждение, а за ним `404`.
+
+**Что было сломано:**
+
+- Ingress всё ещё показывал сертификат старого имени. Новый положили в отдельный Secret, но самому Ingress об этом не сказали.
+- Путь был `/account` с типом `Exact`: только этот самый адрес, ни `/`, ни `/account/7`.
+- Ingress отправлял запросы на порт `8080`. Это порт **подов**. Ingress говорит с **Service**, а тот предлагает `80`.
+
+**Почему искать пришлось долго:** предупреждение браузера такое громкое, что никто не спрашивает, что за ним. `curl -k` пропускает проверку и сразу показывает вторую поломку.
+
+**Чтобы это не повторилось:** пусть сертификаты продлевает cert-manager, и всегда в одном и том же Secret. А за сроком следите снаружи, глазами клиента: сертификат в Secret никому не поможет, если показывают не его.
+'''
+hints = [
+  "Какой сертификат показывают? Владельца напечатает `curl -vk --resolve ...`. Сравните с теми, что в двух Secret.",
+  "Сертификат читает `openssl x509 -noout -subject -ext subjectAltName`.",
+  "Путь и порт: `Exact` или `Prefix`? Порт пода или порт Service?",
+]
+checks = [
+  ["Страница приходит с верным сертификатом", "Сойтись должны имя, доверие и путь."],
+  ["Ingress берёт новый Secret", "В сертификате должно быть имя, которое набирают люди."],
+  ["Любой путь ведёт на порт Service", "Ingress говорит не с подами, а с Service."],
+]
+
+[translation.uk]
+title = "Замочок зламаний"
+notes = [
+  "Чий сертифікат показують і які взагалі є?",
+  "Новий сертифікат, будь-який шлях і порт, який Service справді має",
+]
+context = "У просторі імен `{{ns}}` Ingress `vault` має віддавати `https://{{host}}/` із Service `vault` із сертифікатом на це ім’я."
+question = '''
+07:58. Браузер попереджає про банк: «Цей сертифікат належить комусь іншому». Хто все ж іде далі, отримує `404`. За дві хвилини відчиняються каси.
+
+У просторі імен `{{ns}}` є Ingress `vault`, Service `vault` і два Secret із сертифікатами. Один із них виписано на ім’я `{{host}}`.
+
+1. `https://{{host}}/` має показувати правильний сертифікат.
+2. Адреса `/` і все, що нижче, мають вести до Service `vault`.
+3. Service й обидва Secret не змінюйте.
+
+Так питають без DNS: `curl -vk --resolve {{host}}:443:127.0.0.1 https://{{host}}/`.
+'''
+explanation = '''
+**Що бачили клієнти:** попередження, а за ним `404`.
+
+**Що було зламано:**
+
+- Ingress досі показував сертифікат старого імені. Новий поклали в окремий Secret, але самому Ingress про це не сказали.
+- Шлях був `/account` з типом `Exact`: лише ця сама адреса, ні `/`, ні `/account/7`.
+- Ingress надсилав запити на порт `8080`. Це порт **подів**. Ingress говорить із **Service**, а той пропонує `80`.
+
+**Чому шукати довелося довго:** попередження браузера таке гучне, що ніхто не питає, що за ним. `curl -k` пропускає перевірку й одразу показує другу поломку.
+
+**Щоб це не повторилося:** нехай сертифікати подовжує cert-manager, і завжди в тому самому Secret. А за терміном стежте ззовні, очима клієнта: сертифікат у Secret нікому не допоможе, якщо показують не його.
+'''
+hints = [
+  "Який сертифікат показують? Власника надрукує `curl -vk --resolve ...`. Порівняйте з тими, що у двох Secret.",
+  "Сертифікат читає `openssl x509 -noout -subject -ext subjectAltName`.",
+  "Шлях і порт: `Exact` чи `Prefix`? Порт пода чи порт Service?",
+]
+checks = [
+  ["Сторінка приходить із правильним сертифікатом", "Зійтися мають ім’я, довіра і шлях."],
+  ["Ingress бере новий Secret", "У сертифікаті має бути ім’я, яке набирають люди."],
+  ["Будь-який шлях веде на порт Service", "Ingress говорить не з подами, а з Service."],
+]

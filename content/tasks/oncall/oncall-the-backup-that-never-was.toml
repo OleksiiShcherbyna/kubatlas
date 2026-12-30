@@ -1,0 +1,208 @@
+id = "oncall-the-backup-that-never-was"
+title = "The backup that never was"
+topics = [
+  "oncall/platform/jobs-and-schedules",
+  "oncall/programs/settings-and-data",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the CronJob `backup` should copy the ledger from the ConfigMap `books` to the claim `safe` every night at 02:00."
+question = '''
+10:15. The auditors ask for last night's backup. The safe is empty. The CronJob `backup` in the namespace `{{ns}}` has been there for half a year, and nobody ever saw an error.
+
+1. The backup must run every night at `02:00`.
+2. It must really write `ledger.txt` into the claim `safe`. The program keeps running as the user `1000`.
+3. If the copying fails, the Job must fail too, instead of reporting success.
+4. Make one backup now, without waiting for the night: the file must lie in the safe.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: safe}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 20Mi}}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: books}
+data: {ledger.txt: "income 1204\n"}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: backup}
+spec:
+  schedule: "0 2 30 2 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext: {runAsUser: 1000, runAsGroup: 1000}
+          containers:
+          - name: backup
+            image: busybox:1.37
+            command: [sh, -c, 'cp /books/ledger.txt /safe/ledger.txt; echo "backup done"']
+            volumeMounts: [{name: books, mountPath: /books}, {name: safe, mountPath: /safe, readOnly: true}]
+          volumes: [{name: books, configMap: {name: books}}, {name: safe, persistentVolumeClaim: {claimName: safe}}]
+YAML
+'''
+solution = '''
+# Has it ever run, and when will it?
+kubectl -n {{ns}} get cronjob backup
+
+# Every night at two, not suspended; the safe can be written to; and a failure is a failure
+kubectl -n {{ns}} patch cronjob backup --type=json -p '[
+  {"op": "replace", "path": "/spec/schedule", "value": "0 2 * * *"},
+  {"op": "replace", "path": "/spec/suspend", "value": false},
+  {"op": "replace", "path": "/spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/1/readOnly", "value": false},
+  {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/securityContext/fsGroup", "value": 1000},
+  {"op": "replace", "path": "/spec/jobTemplate/spec/template/spec/containers/0/command/2",
+   "value": "cp /books/ledger.txt /safe/ledger.txt && echo \"backup done\""}]'
+
+# Do not wait until two: try it now, and look into the safe
+kubectl -n {{ns}} create job --from=cronjob/backup by-hand
+kubectl -n {{ns}} wait job/by-hand --for=condition=Complete --timeout=90s
+'''
+explanation = '''
+**What was seen:** nothing. That was the trouble.
+
+**What was broken:**
+
+- `0 2 30 2 *` means "at two on 30 February". The syntax is right, only the day never comes.
+- And the CronJob was suspended with `suspend: true` as well.
+- The safe was mounted with `readOnly`. In it the user `1000` may not write anyway, as long as `fsGroup` does not give the volume to its group.
+- `cp ...; echo "backup done"`: after a semicolon the second command runs in any case, and its success counts. The Job would have been green with an empty safe. With `&&` a failure stays a failure.
+
+**Why nobody noticed for so long:** one saw only that no error came. Silence is not success.
+
+**So that it does not happen again:** a backup counts only when somebody has **restored** from it. And let an alarm ring if the last success is older than a day: `lastSuccessfulTime` stands in the status of the CronJob.
+'''
+hints = [
+  "`kubectl -n {{ns}} get cronjob backup`: look at SCHEDULE, SUSPEND and LAST SCHEDULE. Which day is `30 2`?",
+  "`kubectl -n {{ns}} create job --from=cronjob/backup try` starts it at once. Then read the log of its pod.",
+  "Writing needs three things: no `readOnly`, a group that may write (`fsGroup`), and `&&` instead of `;`, so that a failure is seen.",
+]
+
+[params]
+ns = { choice = ["records", "chronicle", "ledger"] }
+
+[[check]]
+name = "It runs every night at two"
+points = 2
+why = "The day must exist, and the CronJob must not be suspended."
+kind = "field"
+resource = "cronjob/backup"
+namespace = "{{ns}}"
+path = "{.spec.schedule} {.spec.suspend}"
+equals = "0 2 * * * false"
+
+[[check]]
+name = "A failure is reported"
+points = 3
+why = "The exit code of the last command decides about the Job."
+kind = "script"
+run = '''c=$(kubectl -n {{ns}} get cronjob backup -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].command[2]}' | tr '\n' ' '); mkdir -p /tmp/kubatlas-t; (cd /tmp/kubatlas-t; sh -c "$c" >/dev/null 2>&1); [ $? = 0 ] && echo "hides failures" || echo "reports failures"; rmdir /tmp/kubatlas-t  '''
+equals = "reports failures"
+
+[[check]]
+name = "The ledger lies in the safe"
+points = 4
+why = "Only a look into the safe proves a backup."
+kind = "script"
+run = '''kubectl -n {{ns}} delete pod look --ignore-not-found >/dev/null 2>&1; kubectl -n {{ns}} run look --image=busybox:1.37 --restart=Never --overrides='{"spec":{"containers":[{"name":"look","image":"busybox:1.37","command":["cat","/safe/ledger.txt"],"volumeMounts":[{"name":"s","mountPath":"/safe"}]}],"volumes":[{"name":"s","persistentVolumeClaim":{"claimName":"safe"}}]}}' >/dev/null; for i in $(seq 15); do case $(kubectl -n {{ns}} get pod look -o jsonpath='{.status.phase}') in Succeeded|Failed) break;; esac; sleep 1; done; kubectl -n {{ns}} logs look 2>/dev/null; kubectl -n {{ns}} delete pod look --wait=false >/dev/null  '''
+equals = "income 1204"
+
+[[doc]]
+label = "CronJob"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
+
+[[doc]]
+label = "Jobs"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/job/"
+
+[translation.ru]
+title = "Резервная копия, которой не было"
+notes = [
+  "Запускался ли он хоть раз и когда запустится?",
+  "Каждую ночь в два, без паузы; в сейф можно писать; неудача остаётся неудачей",
+  "Не ждите двух часов: попробуйте сейчас и загляните в сейф",
+]
+context = "В пространстве имён `{{ns}}` CronJob `backup` должен каждую ночь в 02:00 копировать книгу из ConfigMap `books` в том `safe`."
+question = '''
+10:15. Аудиторы просят вчерашнюю резервную копию. Сейф пуст. CronJob `backup` в пространстве имён `{{ns}}` существует полгода, и ни одной ошибки никто не видел.
+
+1. Копия должна делаться каждую ночь в `02:00`.
+2. Она должна действительно записать `ledger.txt` в том `safe`. Программа по-прежнему работает от пользователя `1000`.
+3. Если копирование не удалось, Job тоже должен завершиться ошибкой, а не докладывать об успехе.
+4. Сделайте одну копию сейчас, не дожидаясь ночи: файл должен лежать в сейфе.
+'''
+explanation = '''
+**Что было видно:** ничего. В этом и была беда.
+
+**Что было сломано:**
+
+- `0 2 30 2 *` значит «в два часа 30 февраля». Запись верная, только день этот не наступает.
+- К тому же CronJob был приостановлен через `suspend: true`.
+- Сейф был подключён как `readOnly`. Да и писать туда пользователь `1000` не может, пока `fsGroup` не отдаст том его группе.
+- `cp ...; echo "backup done"`: после точки с запятой вторая команда выполнится в любом случае, и засчитают её успех. Job был бы зелёным при пустом сейфе. С `&&` неудача остаётся неудачей.
+
+**Почему так долго не замечали:** видели только, что ошибок нет. Тишина это не успех.
+
+**Чтобы это не повторилось:** копия считается сделанной, когда из неё кто-то **восстановил** данные. И пусть звенит звонок, если последний успех старше суток: `lastSuccessfulTime` стоит в статусе CronJob.
+'''
+hints = [
+  "`kubectl -n {{ns}} get cronjob backup`: посмотрите SCHEDULE, SUSPEND и LAST SCHEDULE. Какой день означает `30 2`?",
+  "`kubectl -n {{ns}} create job --from=cronjob/backup try` запустит его сразу. Потом прочтите журнал пода.",
+  "Для записи нужны три вещи: без `readOnly`, группа с правом писать (`fsGroup`) и `&&` вместо `;`, чтобы неудачу было видно.",
+]
+checks = [
+  ["Запускается каждую ночь в два", "День должен существовать, а CronJob не должен стоять на паузе."],
+  ["О неудаче сообщают", "Судьбу Job решает код завершения последней команды."],
+  ["Книга лежит в сейфе", "Копию доказывает только взгляд в сейф."],
+]
+
+[translation.uk]
+title = "Резервна копія, якої не було"
+notes = [
+  "Чи запускався він хоч раз і коли запуститься?",
+  "Щоночі о другій, без паузи; у сейф можна писати; невдача лишається невдачею",
+  "Не чекайте другої години: спробуйте зараз і зазирніть у сейф",
+]
+context = "У просторі імен `{{ns}}` CronJob `backup` має щоночі о 02:00 копіювати книгу з ConfigMap `books` у том `safe`."
+question = '''
+10:15. Аудитори просять учорашню резервну копію. Сейф порожній. CronJob `backup` у просторі імен `{{ns}}` існує пів року, і жодної помилки ніхто не бачив.
+
+1. Копія має робитися щоночі о `02:00`.
+2. Вона має справді записати `ledger.txt` у том `safe`. Програма, як і раніше, працює від користувача `1000`.
+3. Якщо копіювання не вдалося, Job теж має завершитися помилкою, а не доповідати про успіх.
+4. Зробіть одну копію зараз, не чекаючи ночі: файл має лежати в сейфі.
+'''
+explanation = '''
+**Що було видно:** нічого. У цьому й була біда.
+
+**Що було зламано:**
+
+- `0 2 30 2 *` означає «о другій годині 30 лютого». Запис правильний, тільки день цей не настає.
+- До того ж CronJob було призупинено через `suspend: true`.
+- Сейф було підключено як `readOnly`. Та й писати туди користувач `1000` не може, поки `fsGroup` не віддасть том його групі.
+- `cp ...; echo "backup done"`: після крапки з комою друга команда виконається в будь-якому разі, і зарахують її успіх. Job був би зеленим за порожнього сейфа. З `&&` невдача лишається невдачею.
+
+**Чому так довго не помічали:** бачили лише, що помилок немає. Тиша це не успіх.
+
+**Щоб це не повторилося:** копія вважається зробленою, коли з неї хтось **відновив** дані. І нехай лунає дзвінок, якщо останній успіх старший за добу: `lastSuccessfulTime` стоїть у статусі CronJob.
+'''
+hints = [
+  "`kubectl -n {{ns}} get cronjob backup`: подивіться SCHEDULE, SUSPEND і LAST SCHEDULE. Який день означає `30 2`?",
+  "`kubectl -n {{ns}} create job --from=cronjob/backup try` запустить його одразу. Потім прочитайте журнал пода.",
+  "Для запису потрібні три речі: без `readOnly`, група з правом писати (`fsGroup`) і `&&` замість `;`, щоб невдачу було видно.",
+]
+checks = [
+  ["Запускається щоночі о другій", "День має існувати, а CronJob не має стояти на паузі."],
+  ["Про невдачу повідомляють", "Долю Job вирішує код завершення останньої команди."],
+  ["Книга лежить у сейфі", "Копію доводить лише погляд у сейф."],
+]
