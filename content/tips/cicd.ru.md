@@ -4,8 +4,8 @@
 - **Что говорит слово?** `Unknown`: репозиторий. `OutOfSync`: манифесты. `Degraded`: поды.
   ```
   kubectl -n argocd get applications
-  kubectl -n argocd describe application ИМЯ
+  kubectl -n argocd describe application NAME
   ```
 - **Прежде чем включить `prune`,** посмотрите, что будет удалено.
 - **Шаг назад - это коммит:** `git revert COMMIT`, и никакого `--force`.
-- **Дождитесь результата:** `kubectl rollout status deployment/ИМЯ --timeout=60s`.
+- **Дождитесь результата:** `kubectl rollout status deployment/NAME --timeout=60s`.
