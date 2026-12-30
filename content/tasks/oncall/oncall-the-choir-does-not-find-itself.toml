@@ -1,0 +1,213 @@
+id = "oncall-the-choir-does-not-find-itself"
+title = "The choir does not find itself"
+topics = [
+  "oncall/traffic/names-are-not-found",
+  "oncall/programs/settings-and-data",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the three pods of the StatefulSet `singer` should reach one another as `singer-0.choir`, `singer-1.choir` and `singer-2.choir`."
+question = '''
+19:10. The concert begins in twenty minutes. All three singers are on the stage, all are green, but each one says: "I hear only 0 of 3." It is the same with databases that are to form a cluster.
+
+In the namespace `{{ns}}` there are the StatefulSet `singer` and the Service `choir`. The pods call one another under `singer-0.choir`, `singer-1.choir`, `singer-2.choir`.
+
+1. Every singer must hear all three.
+2. Nobody may lose the notes: the data in the volumes stays. The ConfigMap `before` holds what they should be; leave it alone.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata: {name: choir}
+spec: {selector: {app: choir}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: singer}
+spec:
+  serviceName: choirs
+  replicas: 3
+  selector: {matchLabels: {app: choir}}
+  template:
+    metadata: {labels: {app: choir}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: voice
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - |
+          mkdir -p /www; cd /www; [ -s /notes/mine ] || head -c 6 /dev/urandom | md5sum | head -c 8 > /notes/mine
+          cp /notes/mine index.html; httpd -p 8080 -h /www
+          while true; do
+            n=0; for i in 0 1 2; do wget -qO- -T 2 http://singer-$i.choir:8080 >/dev/null 2>&1 && n=$((n+1)); done
+            [ $n = 3 ] && echo "all here" > choir || { rm -f choir; echo "I hear only $n of 3"; }; sleep 3
+          done
+        volumeMounts: [{name: notes, mountPath: /notes}]
+        readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 2}
+  volumeClaimTemplates:
+  - metadata: {name: notes}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 5Mi}}}
+YAML
+kubectl -n {{ns}} rollout status statefulset singer --timeout=120s
+kubectl -n {{ns}} create configmap before --from-literal=notes="$(for i in 0 1 2; do kubectl -n {{ns}} exec singer-$i -- cat /notes/mine; echo; done | xargs)"
+'''
+solution = '''
+# The singers call each other by name: singer-0.choir. Nobody knows these names
+kubectl -n {{ns}} logs singer-0 --tail=1
+kubectl -n {{ns}} get service choir
+kubectl -n {{ns}} get statefulset singer -o jsonpath='{.spec.serviceName}{"\n"}'
+
+# Every pod gets a name of its own only from a Service without an address (headless)
+kubectl -n {{ns}} delete service choir
+kubectl -n {{ns}} create service clusterip choir --clusterip=None --tcp=8080:8080
+kubectl -n {{ns}} set selector service choir app=choir
+
+# The name of the Service in a StatefulSet cannot be changed: make it anew, the claims stay
+kubectl -n {{ns}} get statefulset singer -o json \
+  | jq 'del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.annotations, .status) | .spec.serviceName = "choir"' > /tmp/singer.json
+kubectl -n {{ns}} delete statefulset singer
+kubectl -n {{ns}} apply -f /tmp/singer.json
+kubectl -n {{ns}} rollout status statefulset singer --timeout=120s
+'''
+explanation = '''
+**What was seen:** three green pods and no choir.
+
+**What was broken:**
+
+- `choir` was an ordinary Service. It has **one** address for all and leads to any one of them. For names like `singer-0.choir` it has to be **headless**: `clusterIP: None`. Then the DNS answers with the pods themselves.
+- The StatefulSet named the Service `choirs`. From this field the pods get their names. If it does not fit, they are called `singer-0.choirs`, and there is no such Service.
+
+**Why it needed courage:** neither can be changed in place. `clusterIP` is fixed at birth, and `serviceName` too. Both have to be deleted and made again.
+
+**And the data?** The claims do not belong to the pods. They are called `notes-singer-0` and so on, and they **stay** when the StatefulSet is deleted (as long as `persistentVolumeClaimRetentionPolicy` does not say otherwise). The new `singer-0` finds its old claim by the name.
+
+**So that it does not happen again:** in a real cluster one deletes with `--cascade=orphan`: the pods go on running, and the new StatefulSet takes them over.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs singer-0 --tail=3`, then `kubectl -n {{ns}} exec singer-0 -- nslookup singer-1.choir.{{ns}}.svc.cluster.local`.",
+  "Names for single pods need two things: a Service with `clusterIP: None`, and `serviceName` in the StatefulSet that names exactly this one.",
+  "Neither can be changed: delete and create again. First save the StatefulSet with `-o yaml`. Do not touch the claims.",
+]
+
+[params]
+ns = { choice = ["cathedral", "concert-hall", "conservatory"] }
+
+[[check]]
+name = "Everyone hears everyone"
+points = 4
+why = "The names of the single pods must be found."
+kind = "script"
+run = '''for i in $(seq 20); do n=$(for p in 0 1 2; do timeout 5 kubectl -n {{ns}} exec singer-$p -- cat /www/choir 2>/dev/null; done | grep -c 'all here'); [ "$n" = 3 ] && break; sleep 2; done; echo "$n"  '''
+equals = "3"
+
+[[check]]
+name = "A headless Service and the right name"
+points = 2
+why = "Both together give every pod a name."
+kind = "script"
+run = '''kubectl -n {{ns}} get service choir -o jsonpath='{.spec.clusterIP} '; kubectl -n {{ns}} get statefulset singer -o jsonpath='{.spec.serviceName}'   '''
+equals = "None choir"
+
+[[check]]
+name = "The notes are still there"
+points = 3
+why = "The claims outlive the StatefulSet."
+kind = "script"
+run = '''now=$(for i in 0 1 2; do kubectl -n {{ns}} exec singer-$i -- cat /notes/mine 2>/dev/null; echo; done | xargs); [ "$now" = "$(kubectl -n {{ns}} get configmap before -o jsonpath='{.data.notes}')" ] && [ "$(kubectl -n {{ns}} exec singer-0 -- cat /www/choir 2>/dev/null)" ] && echo "the same notes" || echo "not yet"  '''
+equals = "the same notes"
+
+[[doc]]
+label = "StatefulSets: Stable Network ID"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#stable-network-id"
+
+[[doc]]
+label = "Headless Services"
+url = "https://kubernetes.io/docs/concepts/services-networking/service/#headless-services"
+
+[translation.ru]
+title = "Хор, который себя не слышит"
+notes = [
+  "Певцы зовут друг друга по имени: singer-0.choir. Этих имён никто не знает",
+  "Собственное имя каждый под получает только от Service без адреса (headless)",
+  "Имя Service в StatefulSet не меняется: создайте его заново, заявки на тома останутся",
+]
+context = "В пространстве имён `{{ns}}` три пода StatefulSet `singer` должны находить друг друга как `singer-0.choir`, `singer-1.choir` и `singer-2.choir`."
+question = '''
+19:10. Концерт через двадцать минут. Все три певца на сцене, все зелёные, но каждый говорит: «Я слышу только 0 из 3». Так же бывает с базами данных, которые должны собраться в кластер.
+
+В пространстве имён `{{ns}}` есть StatefulSet `singer` и Service `choir`. Поды зовут друг друга по именам `singer-0.choir`, `singer-1.choir`, `singer-2.choir`.
+
+1. Каждый певец должен слышать всех троих.
+2. Ноты терять нельзя: данные в томах остаются. Что в них должно быть, записано в ConfigMap `before`, его не трогайте.
+'''
+explanation = '''
+**Что было видно:** три зелёных пода и никакого хора.
+
+**Что было сломано:**
+
+- `choir` был обычным Service. У него **один** адрес на всех, и ведёт он к кому попало. Для имён вида `singer-0.choir` он должен быть **headless**: `clusterIP: None`. Тогда DNS отвечает адресами самих подов.
+- В StatefulSet был назван Service `choirs`. Из этого поля поды получают свои имена. Если оно не совпадает, их зовут `singer-0.choirs`, а такого Service нет.
+
+**Почему понадобилась смелость:** на месте не меняется ни то ни другое. `clusterIP` даётся при рождении, `serviceName` тоже. Оба объекта нужно удалить и создать заново.
+
+**А данные?** Заявки на тома не принадлежат подам. Их зовут `notes-singer-0` и так далее, и после удаления StatefulSet они **остаются** (если `persistentVolumeClaimRetentionPolicy` не говорит другого). Новый `singer-0` находит свою заявку по имени.
+
+**Чтобы это не повторилось:** в настоящем кластере удаляют с `--cascade=orphan`: поды продолжают работать, а новый StatefulSet берёт их себе.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs singer-0 --tail=3`, потом `kubectl -n {{ns}} exec singer-0 -- nslookup singer-1.choir.{{ns}}.svc.cluster.local`.",
+  "Чтобы у каждого пода было имя, нужны две вещи: Service с `clusterIP: None` и `serviceName` в StatefulSet, который называет именно его.",
+  "Ни то ни другое не изменить: удалите и создайте снова. Сначала сохраните StatefulSet через `-o yaml`. Заявки на тома не трогайте.",
+]
+checks = [
+  ["Каждый слышит каждого", "Имена отдельных подов должны находиться."],
+  ["Service без адреса и верное имя", "Только вместе они дают имя каждому поду."],
+  ["Ноты на месте", "Заявки на тома переживают StatefulSet."],
+]
+
+[translation.uk]
+title = "Хор, який себе не чує"
+notes = [
+  "Співаки кличуть одне одного на ім’я: singer-0.choir. Цих імен ніхто не знає",
+  "Власне ім’я кожен под отримує лише від Service без адреси (headless)",
+  "Ім’я Service у StatefulSet не змінюється: створіть його заново, заявки на томи лишаться",
+]
+context = "У просторі імен `{{ns}}` три поди StatefulSet `singer` мають знаходити одне одного як `singer-0.choir`, `singer-1.choir` і `singer-2.choir`."
+question = '''
+19:10. Концерт за двадцять хвилин. Усі три співаки на сцені, усі зелені, але кожен каже: «Я чую лише 0 з 3». Так само буває з базами даних, які мають зібратися в кластер.
+
+У просторі імен `{{ns}}` є StatefulSet `singer` і Service `choir`. Поди кличуть одне одного за іменами `singer-0.choir`, `singer-1.choir`, `singer-2.choir`.
+
+1. Кожен співак має чути всіх трьох.
+2. Ноти губити не можна: дані в томах лишаються. Що в них має бути, записано в ConfigMap `before`, його не чіпайте.
+'''
+explanation = '''
+**Що було видно:** три зелені поди й жодного хору.
+
+**Що було зламано:**
+
+- `choir` був звичайним Service. Він має **одну** адресу на всіх і веде до будь-кого. Для імен на кшталт `singer-0.choir` він має бути **headless**: `clusterIP: None`. Тоді DNS відповідає адресами самих подів.
+- У StatefulSet було названо Service `choirs`. З цього поля поди отримують свої імена. Якщо воно не збігається, їх звуть `singer-0.choirs`, а такого Service немає.
+
+**Чому знадобилася сміливість:** на місці не змінюється ні те, ні те. `clusterIP` дається під час народження, `serviceName` теж. Обидва об’єкти треба видалити й створити заново.
+
+**А дані?** Заявки на томи не належать подам. Їх звуть `notes-singer-0` і так далі, і після видалення StatefulSet вони **лишаються** (якщо `persistentVolumeClaimRetentionPolicy` не каже іншого). Новий `singer-0` знаходить свою заявку за іменем.
+
+**Щоб це не повторилося:** у справжньому кластері видаляють з `--cascade=orphan`: поди працюють далі, а новий StatefulSet бере їх собі.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs singer-0 --tail=3`, потім `kubectl -n {{ns}} exec singer-0 -- nslookup singer-1.choir.{{ns}}.svc.cluster.local`.",
+  "Щоб кожен под мав ім’я, потрібні дві речі: Service з `clusterIP: None` і `serviceName` у StatefulSet, який називає саме його.",
+  "Ні те, ні те не змінити: видаліть і створіть знову. Спершу збережіть StatefulSet через `-o yaml`. Заявки на томи не чіпайте.",
+]
+checks = [
+  ["Кожен чує кожного", "Імена окремих подів мають знаходитися."],
+  ["Service без адреси й правильне ім’я", "Лише разом вони дають ім’я кожному поду."],
+  ["Ноти на місці", "Заявки на томи переживають StatefulSet."],
+]

@@ -1,0 +1,205 @@
+id = "oncall-every-third-answer-is-wrong"
+title = "Every third answer is wrong"
+topics = [
+  "oncall/traffic/requests-do-not-arrive",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Service `till` should lead only to the pods of the Deployment `till`, the Service `rehearsal` to those of the Deployment `rehearsal`."
+question = '''
+14:20. The support has a strange report: "The page works. Then it says `TEST TEST 0`. Then it works again." The programmers swear that they changed nothing in the shop. They only put up a rehearsal beside it.
+
+In the namespace `{{ns}}` there are the Deployments `till` and `rehearsal`, each with a Service of the same name. From the pod `customer` you can ask like a customer.
+
+1. The Service `till` may give only the answers of the `till`.
+2. The rehearsal must go on, reachable under its own Service `rehearsal`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: till}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: till, tier: front}}
+  template:
+    metadata: {labels: {app: till, tier: front}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "one ticket, please pay 20" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: rehearsal}
+spec:
+  selector: {matchLabels: {app: rehearsal, tier: front}}
+  template:
+    metadata: {labels: {app: rehearsal, tier: front}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "TEST TEST 0" > /www/index.html; exec httpd -f -p 8080 -h /www']
+---
+apiVersion: v1
+kind: Service
+metadata: {name: till}
+spec: {selector: {tier: front}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rehearsal}
+spec: {selector: {app: rehearsall}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: customer, labels: {role: customer}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [sleep, infinity]}]}
+YAML
+kubectl -n {{ns}} rollout status deployment till --timeout=90s
+kubectl -n {{ns}} rollout status deployment rehearsal --timeout=90s
+kubectl -n {{ns}} wait pod customer --for=condition=Ready --timeout=60s
+'''
+solution = '''
+# Who really stands behind the till? One of them does not belong there
+kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name=till -o jsonpath='{range .items[*].endpoints[*]}{.targetRef.name}{"\n"}{end}'
+
+# Ask for the name of the program, not for something that others have too
+kubectl -n {{ns}} patch service till -p '{"spec":{"selector":{"app":"till"}}}'
+
+# The rehearsal wanted a door of its own, and a typing error had shut it
+kubectl -n {{ns}} patch service rehearsal -p '{"spec":{"selector":{"app":"rehearsal"}}}'
+'''
+explanation = '''
+**What the customers saw:** about every third answer came from the rehearsal. Reloading "helped", and so it was taken for a moment's weakness.
+
+**What was broken:**
+
+- The Service `till` asked for `tier: front`. That was enough as long as there was one front only. The rehearsal bore the same label and became a till without knowing it.
+- The Service of the rehearsal asked for `rehearsall`, had nobody behind it, and so nobody noticed where its pods really worked.
+
+**Why it took long:** nothing was red. All pods were ready, no log had an error. Faults that come and go are often a question of **who answers**. So look first at the list of those behind the Service, and only then into the programs.
+
+**So that it does not happen again:** the selector of a Service names the program (`app`), not a property that others can have as well. And a rehearsal is best held in a namespace of its own: a selector never reaches beyond it.
+'''
+hints = [
+  "Ask a few times: `kubectl -n {{ns}} exec customer -- wget -qO- http://till`.",
+  "`kubectl -n {{ns}} get endpointslices` shows the addresses, `kubectl -n {{ns}} get pods -o wide --show-labels` whose they are.",
+  "Compare the selectors: `kubectl -n {{ns}} get services -o wide`.",
+]
+
+[params]
+ns = { choice = ["tickets", "travel", "booking"] }
+
+[[check]]
+name = "Only the till stands behind the Service"
+points = 4
+why = "The selector must fit these pods and no others."
+kind = "script"
+run = '''kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name=till -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.targetRef.name}{"\n"}{end}' | cut -d- -f1 | sort | uniq -c | xargs  '''
+equals = "2 till"
+
+[[check]]
+name = "Twelve answers, all of them right"
+points = 3
+why = "A fault that comes and goes needs more than one question."
+kind = "script"
+run = '''timeout 20 kubectl -n {{ns}} exec customer -- sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do wget -qO- -T 2 http://till; done' 2>/dev/null | sort | uniq -c | xargs  '''
+equals = "12 one ticket, please pay 20"
+
+[[check]]
+name = "The rehearsal is reachable at its own door"
+points = 2
+why = "Look at its selector letter by letter."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do timeout 6 kubectl -n {{ns}} exec customer -- wget -qO- -T 3 http://rehearsal 2>/dev/null && exit; sleep 2; done; echo nothing  '''
+equals = "TEST TEST 0"
+
+[[doc]]
+label = "Debug Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[translation.ru]
+title = "Каждый третий ответ неверный"
+notes = [
+  "Кто на самом деле стоит за кассой? Один из них там лишний",
+  "Спрашивайте имя программы, а не то, что есть и у других",
+  "Репетиции нужна была своя дверь, а её закрыла опечатка",
+]
+context = "В пространстве имён `{{ns}}` Service `till` должен вести только к подам Deployment `till`, а Service `rehearsal` к подам Deployment `rehearsal`."
+question = '''
+14:20. В поддержку пришла странная жалоба: «Страница работает. Потом пишет `TEST TEST 0`. Потом снова работает». Программисты клянутся, что в магазине ничего не меняли. Только поставили рядом репетицию.
+
+В пространстве имён `{{ns}}` есть Deployment `till` и `rehearsal`, у каждого Service с тем же именем. Из пода `customer` можно спрашивать, как покупатель.
+
+1. Service `till` должен давать только ответы кассы `till`.
+2. Репетиция должна продолжаться и быть доступной через свой Service `rehearsal`.
+'''
+explanation = '''
+**Что видели покупатели:** примерно каждый третий ответ приходил с репетиции. Обновление страницы «помогало», и всё это принимали за минутную слабость.
+
+**Что было сломано:**
+
+- Service `till` спрашивал метку `tier: front`. Этого хватало, пока такая программа была одна. У репетиции оказалась та же метка, и она стала кассой, сама того не зная.
+- Service репетиции искал `rehearsall`, за ним никого не было, и никто не заметил, где на самом деле работают её поды.
+
+**Почему искать пришлось долго:** ничего не было красным. Все поды готовы, в журналах ни одной ошибки. Поломки, которые то есть, то нет, часто сводятся к вопросу **«кто отвечает?»**. Поэтому сначала смотрите, кто стоит за Service, и только потом внутрь программ.
+
+**Чтобы это не повторилось:** селектор Service называет программу (`app`), а не свойство, которое бывает и у других. А репетицию лучше держать в отдельном пространстве имён: дальше него селектор не достаёт.
+'''
+hints = [
+  "Спросите несколько раз: `kubectl -n {{ns}} exec customer -- wget -qO- http://till`.",
+  "Адреса покажет `kubectl -n {{ns}} get endpointslices`, а чьи они, `kubectl -n {{ns}} get pods -o wide --show-labels`.",
+  "Сравните селекторы: `kubectl -n {{ns}} get services -o wide`.",
+]
+checks = [
+  ["За Service стоит только касса", "Селектор должен подходить этим подам и никаким другим."],
+  ["Двенадцать ответов, и все верные", "Если поломка то есть, то нет, одного вопроса мало."],
+  ["У репетиции своя дверь", "Прочтите её селектор по буквам."],
+]
+
+[translation.uk]
+title = "Кожна третя відповідь неправильна"
+notes = [
+  "Хто насправді стоїть за касою? Один із них там зайвий",
+  "Питайте ім’я програми, а не те, що є й в інших",
+  "Репетиції потрібні були свої двері, а їх зачинила одруківка",
+]
+context = "У просторі імен `{{ns}}` Service `till` має вести лише до подів Deployment `till`, а Service `rehearsal` до подів Deployment `rehearsal`."
+question = '''
+14:20. До підтримки надійшла дивна скарга: «Сторінка працює. Потім пише `TEST TEST 0`. Потім знову працює». Програмісти присягаються, що в крамниці нічого не змінювали. Лише поставили поруч репетицію.
+
+У просторі імен `{{ns}}` є Deployment `till` і `rehearsal`, кожен має Service з тим самим іменем. З пода `customer` можна питати, як покупець.
+
+1. Service `till` має давати лише відповіді каси `till`.
+2. Репетиція має тривати й бути доступною через свій Service `rehearsal`.
+'''
+explanation = '''
+**Що бачили покупці:** приблизно кожна третя відповідь приходила з репетиції. Оновлення сторінки «допомагало», і все це вважали хвилинною слабкістю.
+
+**Що було зламано:**
+
+- Service `till` питав мітку `tier: front`. Цього вистачало, поки така програма була одна. Репетиція мала ту саму мітку й стала касою, сама того не знаючи.
+- Service репетиції шукав `rehearsall`, за ним нікого не було, і ніхто не помітив, де насправді працюють її поди.
+
+**Чому шукати довелося довго:** нічого не було червоним. Усі поди готові, у журналах жодної помилки. Поломки, які то є, то немає, часто зводяться до питання **«хто відповідає?»**. Тому спершу дивіться, хто стоїть за Service, і лише потім усередину програм.
+
+**Щоб це не повторилося:** селектор Service називає програму (`app`), а не властивість, яка буває й в інших. А репетицію краще тримати в окремому просторі імен: далі за нього селектор не сягає.
+'''
+hints = [
+  "Спитайте кілька разів: `kubectl -n {{ns}} exec customer -- wget -qO- http://till`.",
+  "Адреси покаже `kubectl -n {{ns}} get endpointslices`, а чиї вони, `kubectl -n {{ns}} get pods -o wide --show-labels`.",
+  "Порівняйте селектори: `kubectl -n {{ns}} get services -o wide`.",
+]
+checks = [
+  ["За Service стоїть лише каса", "Селектор має підходити цим подам і жодним іншим."],
+  ["Дванадцять відповідей, і всі правильні", "Якщо поломка то є, то немає, одного питання мало."],
+  ["Репетиція має свої двері", "Прочитайте її селектор по літерах."],
+]

@@ -1,0 +1,190 @@
+id = "oncall-the-old-price-tag"
+title = "The old price tag"
+topics = [
+  "oncall/programs/settings-and-data",
+  "oncall/programs/releases-go-wrong",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Deployment `window` shows the page `index.html` from the ConfigMap `prices`."
+question = '''
+18:05, the evening before Valentine's Day. The new price must stand in the window: `roses {{price}}`. A colleague has tried to change the ConfigMap `prices` in the namespace `{{ns}}`, and it did not let them. The window still says `99`.
+
+1. Both pods of the Deployment `window` must show exactly `roses {{price}}`.
+2. The next change of the price must arrive in the running pods **by itself**, without a new release. So the settings must be changeable, and they must be mounted in a way that lets changes through.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: prices}
+data: {index.html: "roses 99\n"}
+immutable: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: window}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: window}}
+  template:
+    metadata: {labels: {app: window}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        volumeMounts: [{name: prices, mountPath: /www/index.html, subPath: index.html}]
+      volumes: [{name: prices, configMap: {name: prices}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: window}
+spec: {selector: {app: window}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n {{ns}} rollout status deployment window --timeout=90s
+'''
+solution = '''
+# This ConfigMap has been sealed: its content can never be changed, so the new price needs a new one
+kubectl -n {{ns}} get configmap prices -o jsonpath='{.immutable}{"\n"}'
+kubectl -n {{ns}} create configmap prices-2 --from-literal=index.html='roses {{price}}'
+
+# Mounted as a whole folder, without subPath, changes arrive by themselves later on
+kubectl -n {{ns}} patch deployment window --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/volumes/0/configMap/name", "value": "prices-2"},
+  {"op": "replace", "path": "/spec/template/spec/containers/0/volumeMounts/0", "value": {"name": "prices", "mountPath": "/www"}}]'
+kubectl -n {{ns}} rollout status deployment window --timeout=90s
+'''
+explanation = '''
+**What was broken:**
+
+- The ConfigMap was `immutable: true`. That protects against slips of the hand and saves the cluster work, but there is no way back: one can only make a new one (or delete it and make it again).
+- And even with an ordinary ConfigMap nothing would have arrived: with `subPath` the container gets a **copy** of the one file, made at the start. It never hears of changes.
+
+If the whole folder is mounted, the kubelet renews the files within about a minute, without a restart.
+
+**What still does not arrive by itself:** environment variables from a ConfigMap. They are read once, at the start. And a program has to read its file again: `httpd` does so for every request, many others only at the start.
+
+**Two good ways, choose one on purpose:**
+
+- Changeable and mounted as a folder: quick, but nobody sees in the history what was in force yesterday.
+- A new name for every state (`prices-2`, or the endings that Kustomize makes) with `immutable`: each change is a release, and `rollout undo` brings the old price back.
+'''
+hints = [
+  "Try to change it: `kubectl -n {{ns}} edit configmap prices`. What does the error say?",
+  "What is sealed can only be replaced: make a new ConfigMap and name it in the Deployment.",
+  "Look at `volumeMounts`. What does `subPath` do when the ConfigMap changes later on?",
+]
+
+[params]
+ns = { choice = ["florist", "perfumery", "jeweller"] }
+price = { choice = ["15", "25", "35"] }
+
+[[check]]
+name = "Both windows show the new price"
+points = 4
+why = "Both pods must have been made anew."
+kind = "script"
+run = '''kubectl -n {{ns}} rollout status deployment window --timeout=20s >/dev/null 2>&1; for ip in $(kubectl -n {{ns}} get pods -l app=window -o jsonpath='{.items[*].status.podIP}'); do curl -s -m 3 http://$ip:8080/; echo; done | grep . | sort | uniq -c | xargs  '''
+equals = "2 roses {{price}}"
+
+[[check]]
+name = "The folder is mounted as a whole"
+points = 3
+why = "With subPath the file stays as it was at the start."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment window -o json | jq -r '.spec.template.spec as $s | [$s.containers[0].volumeMounts[] | select(.mountPath | startswith("/www")) | .subPath // "whole folder"] | join(",")'   '''
+equals = "whole folder"
+
+[[check]]
+name = "The settings can be changed"
+points = 2
+why = "immutable would stop the next change again."
+kind = "script"
+run = '''c=$(kubectl -n {{ns}} get deployment window -o json | jq -r '.spec.template.spec.volumes[] | select(.configMap) | .configMap.name' | head -1); kubectl -n {{ns}} get configmap "$c" -o json | jq -r '(.immutable // false | tostring) + " " + (.data["index.html"] | rtrimstr("\n"))'   '''
+equals = "false roses {{price}}"
+
+[[doc]]
+label = "ConfigMaps"
+url = "https://kubernetes.io/docs/concepts/configuration/configmap/"
+
+[translation.ru]
+title = "Старый ценник"
+notes = [
+  "Этот ConfigMap запечатан: содержимое изменить нельзя, поэтому для новой цены нужен новый",
+  "Если подключить папку целиком, без subPath, изменения потом приходят сами",
+]
+context = "В пространстве имён `{{ns}}` Deployment `window` показывает страницу `index.html` из ConfigMap `prices`."
+question = '''
+18:05, вечер перед Днём святого Валентина. В витрине должна стоять новая цена: `roses {{price}}`. Коллега пробовал изменить ConfigMap `prices` в пространстве имён `{{ns}}`, но тот не дался. В витрине всё ещё `99`.
+
+1. Оба пода Deployment `window` должны показывать ровно `roses {{price}}`.
+2. Следующее изменение цены должно попасть в работающие поды **само**, без новой выкладки. Значит, настройки должны поддаваться изменению, а подключить их нужно так, чтобы изменения проходили.
+'''
+explanation = '''
+**Что было сломано:**
+
+- У ConfigMap стояло `immutable: true`. Это защищает от случайной правки и бережёт кластер, но обратной дороги нет: можно только создать новый (или удалить и создать снова).
+- Да и с обычным ConfigMap ничего бы не дошло: при `subPath` контейнер получает **копию** одного файла, сделанную при запуске. Об изменениях он не узнает никогда.
+
+Если подключить папку целиком, kubelet обновит файлы примерно за минуту, без перезапуска.
+
+**Что само всё равно не дойдёт:** переменные окружения из ConfigMap. Их читают один раз, при запуске. И программа должна перечитать файл: `httpd` делает это при каждом запросе, многие другие только при запуске.
+
+**Есть два хороших пути, выбирайте осознанно:**
+
+- Изменяемые настройки, подключённые папкой: быстро, но в истории не видно, что действовало вчера.
+- Новое имя для каждого состояния (`prices-2` или окончания, которые делает Kustomize) вместе с `immutable`: каждое изменение это выкладка, и `rollout undo` вернёт старую цену.
+'''
+hints = [
+  "Попробуйте изменить: `kubectl -n {{ns}} edit configmap prices`. Что говорит ошибка?",
+  "Запечатанное можно только заменить: создайте новый ConfigMap и назовите его в Deployment.",
+  "Посмотрите на `volumeMounts`. Что делает `subPath`, когда ConfigMap потом меняется?",
+]
+checks = [
+  ["Обе витрины показывают новую цену", "Оба пода должны были создаться заново."],
+  ["Подключена вся папка", "При subPath файл остаётся таким, каким был при запуске."],
+  ["Настройки можно менять", "immutable остановил бы и следующее изменение."],
+]
+
+[translation.uk]
+title = "Старий цінник"
+notes = [
+  "Цей ConfigMap запечатано: вміст змінити не можна, тому для нової ціни потрібен новий",
+  "Якщо підключити теку цілком, без subPath, зміни потім приходять самі",
+]
+context = "У просторі імен `{{ns}}` Deployment `window` показує сторінку `index.html` з ConfigMap `prices`."
+question = '''
+18:05, вечір перед Днем святого Валентина. У вітрині має стояти нова ціна: `roses {{price}}`. Колега пробував змінити ConfigMap `prices` у просторі імен `{{ns}}`, але той не дався. У вітрині досі `99`.
+
+1. Обидва поди Deployment `window` мають показувати рівно `roses {{price}}`.
+2. Наступна зміна ціни має потрапити до запущених подів **сама**, без нової викладки. Отже, налаштування мають піддаватися зміні, а підключити їх треба так, щоб зміни проходили.
+'''
+explanation = '''
+**Що було зламано:**
+
+- ConfigMap мав `immutable: true`. Це захищає від випадкової правки й береже кластер, але дороги назад немає: можна лише створити новий (або видалити й створити знову).
+- Та й зі звичайним ConfigMap нічого б не дійшло: за `subPath` контейнер отримує **копію** одного файлу, зроблену під час запуску. Про зміни він не дізнається ніколи.
+
+Якщо підключити теку цілком, kubelet оновить файли приблизно за хвилину, без перезапуску.
+
+**Що саме все одно не дійде:** змінні середовища з ConfigMap. Їх читають один раз, під час запуску. І програма має перечитати файл: `httpd` робить це за кожного запиту, багато інших лише під час запуску.
+
+**Є два добрі шляхи, обирайте свідомо:**
+
+- Змінні налаштування, підключені текою: швидко, але в історії не видно, що діяло вчора.
+- Нове ім’я для кожного стану (`prices-2` або закінчення, які робить Kustomize) разом з `immutable`: кожна зміна це викладка, і `rollout undo` поверне стару ціну.
+'''
+hints = [
+  "Спробуйте змінити: `kubectl -n {{ns}} edit configmap prices`. Що каже помилка?",
+  "Запечатане можна лише замінити: створіть новий ConfigMap і назвіть його в Deployment.",
+  "Подивіться на `volumeMounts`. Що робить `subPath`, коли ConfigMap потім змінюється?",
+]
+checks = [
+  ["Обидві вітрини показують нову ціну", "Обидва поди мали створитися заново."],
+  ["Підключено всю теку", "За subPath файл лишається таким, яким був під час запуску."],
+  ["Налаштування можна змінювати", "immutable зупинив би й наступну зміну."],
+]

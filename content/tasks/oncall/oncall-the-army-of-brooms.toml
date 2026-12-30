@@ -1,0 +1,216 @@
+id = "oncall-the-army-of-brooms"
+title = "The army of brooms"
+topics = [
+  "oncall/platform/jobs-and-schedules",
+  "oncall/programs/pods-do-not-start",
+]
+level = "hard"
+minutes = 15
+context = "In the namespace `{{ns}}` the Deployment `guests` should have `4` pods, and the CronJob `sweep` should sweep every minute."
+question = '''
+16:45. A party arrives at the castle, but only some of the guests get in. The house rules permit nine at a time, and the house is full. Of whom?
+
+In the namespace `{{ns}}` there are the Deployment `guests`, the CronJob `sweep` and the quota `house`.
+
+1. All `4` pods of the Deployment `guests` must be ready.
+2. The CronJob goes on every minute, but never may two brooms sweep at the same time, and none longer than `30` seconds.
+3. The quota stays at `9`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create quota house --hard=pods=9
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: sweep}
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Allow
+  jobTemplate:
+    metadata: {labels: {app: sweep}}
+    spec:
+      template:
+        metadata: {labels: {app: sweep}}
+        spec:
+          restartPolicy: Never
+          terminationGracePeriodSeconds: 0
+          containers: [{name: broom, image: "busybox:1.37", command: [sh, -c, 'echo sweeping; sleep 100000']}]
+YAML
+for i in 1 2 3 4 5 6 7; do kubectl -n {{ns}} create job --from=cronjob/sweep sweep-$i; done
+for i in $(seq 30); do [ "$(kubectl -n {{ns}} get pods -l app=sweep --no-headers | wc -l)" -ge 7 ] && break; sleep 1; done
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: guests}
+spec:
+  replicas: 4
+  selector: {matchLabels: {app: guests}}
+  template:
+    metadata: {labels: {app: guests}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "welcome" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+YAML
+sleep 2
+'''
+solution = '''
+# The guests find no room: the quota is used up, and by whom?
+kubectl -n {{ns}} describe quota house
+kubectl -n {{ns}} get jobs
+
+# First stop the supply, then send the brooms away
+kubectl -n {{ns}} patch cronjob sweep -p '{"spec":{"suspend":true}}'
+kubectl -n {{ns}} delete jobs -l app=sweep
+
+# One at a time, never longer than half a minute, and then it may go on
+kubectl -n {{ns}} patch cronjob sweep -p '{"spec":{"concurrencyPolicy":"Forbid","jobTemplate":{"spec":{"activeDeadlineSeconds":30}}}}'
+kubectl -n {{ns}} patch cronjob sweep -p '{"spec":{"suspend":false}}'
+
+# The ReplicaSet has been refused for a while and waits longer and longer: a restart wakes it up
+kubectl -n {{ns}} rollout restart deployment guests
+kubectl -n {{ns}} rollout status deployment guests --timeout=90s
+'''
+explanation = '''
+**What the guests saw:** a closed door. The Deployment looked unlucky, but it was innocent.
+
+**What was broken:** the broom never came to an end, for its program hung. And every minute a new one came, because `concurrencyPolicy: Allow` permits it. So the army grew by sixty an hour, until the quota said stop. Without the quota it would have filled the whole node.
+
+**Two brakes, and each one does something else:**
+
+- `Forbid`: as long as the last one sweeps, no new one begins. (`Replace` would send the old one away and begin anew.)
+- `activeDeadlineSeconds`: whoever takes longer is stopped. Without this brake one hanging broom would block all that come after it, with `Forbid` for good.
+
+**In which order:** first stop the supply (`suspend: true`), then clean up. Otherwise a new one comes in at the back while you are clearing out at the front.
+
+**So that it does not happen again:** every CronJob gets a time limit. And look at it now and then: a Job that is `Running` since yesterday is hardly ever working.
+'''
+hints = [
+  "Who fills the house? `kubectl -n {{ns}} get pods` and `kubectl -n {{ns}} describe quota house`.",
+  "First `suspend`, then delete the Jobs, not only their pods: a Job makes itself a new pod.",
+  "`concurrencyPolicy: Forbid` stands in the CronJob, `activeDeadlineSeconds` in `jobTemplate.spec`.",
+]
+
+[params]
+ns = { choice = ["castle", "manor", "palace"] }
+
+[[check]]
+name = "All guests are in"
+points = 4
+why = "There must be room under the quota, and the pods must have been tried again."
+kind = "ready"
+resource = "deployment/guests"
+namespace = "{{ns}}"
+replicas = "4"
+
+[[check]]
+name = "The brooms have their rules"
+points = 3
+why = "Forbid, a time limit, and the CronJob is not suspended."
+kind = "field"
+resource = "cronjob/sweep"
+namespace = "{{ns}}"
+path = "{.spec.concurrencyPolicy} {.spec.suspend} {.spec.jobTemplate.spec.activeDeadlineSeconds}"
+equals = "Forbid false 30"
+
+[[check]]
+name = "One broom at most, and the quota is as before"
+points = 2
+why = "The army must be gone, not the rule."
+kind = "script"
+run = '''n=$(kubectl -n {{ns}} get pods -l app=sweep --field-selector status.phase=Running --no-headers 2>/dev/null | wc -l); [ $n -le 1 ] && echo "one at most" || echo "$n brooms"; kubectl -n {{ns}} get quota house -o jsonpath='{.spec.hard.pods}'   '''
+equals = "one at most\n9"
+
+[[doc]]
+label = "CronJob: Concurrency policy"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy"
+
+[translation.ru]
+title = "Армия мётел"
+notes = [
+  "Гостям нет места: квота исчерпана, и кем?",
+  "Сначала перекройте приток, потом прогоните мётлы",
+  "По одной, не дольше полминуты, и можно продолжать",
+  "ReplicaSet уже получал отказы и ждёт всё дольше: перезапуск его разбудит",
+]
+context = "В пространстве имён `{{ns}}` у Deployment `guests` должно быть `4` пода, а CronJob `sweep` должен подметать каждую минуту."
+question = '''
+16:45. В замок приехали гости, но войти смогли не все. По правилам дома внутри может быть девять, и дом полон. Кем?
+
+В пространстве имён `{{ns}}` есть Deployment `guests`, CronJob `sweep` и квота `house`.
+
+1. Все `4` пода Deployment `guests` должны быть готовы.
+2. CronJob по-прежнему запускается каждую минуту, но две метлы никогда не метут одновременно, и ни одна не дольше `30` секунд.
+3. Квота остаётся равной `9`.
+'''
+explanation = '''
+**Что видели гости:** закрытую дверь. Не повезло Deployment, но виноват был не он.
+
+**Что было сломано:** метла никогда не заканчивала, её программа зависала. А каждую минуту приходила новая, потому что `concurrencyPolicy: Allow` это разрешает. Армия росла на шестьдесят в час, пока квота не сказала «стоп». Без квоты она заняла бы весь узел.
+
+**Тормозов два, и каждый делает своё:**
+
+- `Forbid`: пока метёт прошлая, новая не начинает. (`Replace` прогнал бы старую и начал заново.)
+- `activeDeadlineSeconds`: кто работает дольше, того остановят. Без этого тормоза одна зависшая метла при `Forbid` задержала бы всех следующих навсегда.
+
+**В каком порядке:** сначала перекрыть приток (`suspend: true`), потом убирать. Иначе, пока вы выносите спереди, сзади входит новая.
+
+**Чтобы это не повторилось:** каждому CronJob дают предел времени. И иногда на них смотрят: Job, который `Running` со вчерашнего дня, почти никогда не работает.
+'''
+hints = [
+  "Кто заполнил дом? `kubectl -n {{ns}} get pods` и `kubectl -n {{ns}} describe quota house`.",
+  "Сначала `suspend`, потом удаляйте Job, а не только их поды: Job создаст себе новый под.",
+  "`concurrencyPolicy: Forbid` стоит в CronJob, `activeDeadlineSeconds` в `jobTemplate.spec`.",
+]
+checks = [
+  ["Все гости внутри", "По квоте должно быть место, а создание подов нужно повторить."],
+  ["У мётел есть правила", "Forbid, предел времени, и CronJob не на паузе."],
+  ["Не больше одной метлы, квота прежняя", "Исчезнуть должна армия, а не правило."],
+]
+
+[translation.uk]
+title = "Армія мітел"
+notes = [
+  "Гостям немає місця: квоту вичерпано, і ким?",
+  "Спершу перекрийте приплив, потім проженіть мітли",
+  "По одній, не довше ніж пів хвилини, і можна продовжувати",
+  "ReplicaSet уже отримував відмови й чекає щоразу довше: перезапуск його розбудить",
+]
+context = "У просторі імен `{{ns}}` Deployment `guests` має мати `4` поди, а CronJob `sweep` має підмітати щохвилини."
+question = '''
+16:45. До замку приїхали гості, але ввійти змогли не всі. За правилами дому всередині може бути дев’ять, і дім повний. Ким?
+
+У просторі імен `{{ns}}` є Deployment `guests`, CronJob `sweep` і квота `house`.
+
+1. Усі `4` поди Deployment `guests` мають бути готові.
+2. CronJob, як і раніше, запускається щохвилини, але дві мітли ніколи не метуть водночас, і жодна не довше ніж `30` секунд.
+3. Квота лишається рівною `9`.
+'''
+explanation = '''
+**Що бачили гості:** зачинені двері. Не пощастило Deployment, але винен був не він.
+
+**Що було зламано:** мітла ніколи не закінчувала, її програма зависала. А щохвилини приходила нова, бо `concurrencyPolicy: Allow` це дозволяє. Армія росла на шістдесят за годину, поки квота не сказала «стоп». Без квоти вона зайняла б увесь вузол.
+
+**Гальм два, і кожне робить своє:**
+
+- `Forbid`: поки мете попередня, нова не починає. (`Replace` прогнав би стару й почав заново.)
+- `activeDeadlineSeconds`: хто працює довше, того зупинять. Без цього гальма одна зависла мітла за `Forbid` затримала б усіх наступних назавжди.
+
+**У якому порядку:** спершу перекрити приплив (`suspend: true`), потім прибирати. Інакше, поки ви виносите спереду, ззаду входить нова.
+
+**Щоб це не повторилося:** кожному CronJob дають межу часу. І інколи на них дивляться: Job, який `Running` з учорашнього дня, майже ніколи не працює.
+'''
+hints = [
+  "Хто заповнив дім? `kubectl -n {{ns}} get pods` і `kubectl -n {{ns}} describe quota house`.",
+  "Спершу `suspend`, потім видаляйте Job, а не лише їхні поди: Job створить собі новий под.",
+  "`concurrencyPolicy: Forbid` стоїть у CronJob, `activeDeadlineSeconds` у `jobTemplate.spec`.",
+]
+checks = [
+  ["Усі гості всередині", "За квотою має бути місце, а створення подів треба повторити."],
+  ["Мітли мають правила", "Forbid, межа часу, і CronJob не на паузі."],
+  ["Не більше однієї мітли, квота та сама", "Зникнути має армія, а не правило."],
+]

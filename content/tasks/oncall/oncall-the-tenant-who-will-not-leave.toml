@@ -1,0 +1,198 @@
+id = "oncall-the-tenant-who-will-not-leave"
+title = "The tenant who will not leave"
+topics = [
+  "oncall/platform/rights-and-accounts",
+  "oncall/programs/releases-go-wrong",
+]
+level = "hard"
+minutes = 15
+context = "The namespace `{{ns}}` hangs in `Terminating`. The new release in `/opt/course/{{ns}}.yaml` must run in a namespace of this name."
+question = '''
+11:30. The exhibition opens at noon. The old namespace `{{ns}}` was deleted, the new release was to go into a fresh one of the same name. But the old one has been `Terminating` ever since, and everything that is put into it is refused.
+
+1. See to it that the old namespace really disappears.
+2. Create `{{ns}}` anew and apply `/opt/course/{{ns}}.yaml` in it.
+3. Both pods of the Deployment `pictures` must be ready, and the Service must answer.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: old-lease, finalizers: [estate.local/key-returned]}
+data: {tenant: "moved out in spring"}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: doorbell, finalizers: [estate.local/key-returned]}
+spec: {selector: {app: nobody}, ports: [{port: 80}]}
+YAML
+mkdir -p /opt/course && chmod 777 /opt/course
+cat > /opt/course/{{ns}}.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pictures}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: pictures}}
+  template:
+    metadata: {labels: {app: pictures}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /www; echo "three paintings" > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pictures}
+spec: {selector: {app: pictures}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl delete namespace {{ns}} --wait=false
+sleep 3
+'''
+solution = '''
+# The namespace says itself what it is waiting for
+kubectl get namespace {{ns}} -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.message}{"\n"}{end}'
+
+# The one who should have signed is long gone: strike out the notes on the objects themselves
+kubectl -n {{ns}} patch configmap old-lease --type=merge -p '{"metadata":{"finalizers":null}}'
+kubectl -n {{ns}} patch service doorbell --type=merge -p '{"metadata":{"finalizers":null}}'
+kubectl wait --for=delete namespace/{{ns}} --timeout=60s
+
+# Now the house is empty, and the new ones can move in
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}.yaml
+kubectl -n {{ns}} rollout status deployment pictures --timeout=90s
+'''
+explanation = '''
+**What was seen:** `Terminating`, for hours, without an error.
+
+**What was broken:** two objects in the namespace carried a **finalizer**. That is a note: "Do not throw this away before I have cleaned up and struck out my name." The program that had written it (`estate.local`) was removed long ago. So nobody was left who could strike it out, and Kubernetes waits, forever if need be.
+
+**Where it stands:** in the status of the namespace. `kubectl get all` does not show ConfigMaps, so the namespace looks empty although it is not.
+
+**What was decided:** strike out the finalizers **on the two objects**. In the net one often finds the advice to force the namespace itself away through `/finalize`. Then the objects stay behind without a home, and nobody ever finds them again.
+
+Before you strike out a finalizer ask: what was to be cleaned up? A disk in the cloud, a load balancer? Nobody will do that for you now.
+
+**So that it does not happen again:** first delete the objects of an operator, then the operator itself.
+'''
+hints = [
+  "`kubectl get namespace {{ns}} -o yaml`: under `status.conditions` stands what is left and what is being waited for.",
+  "`kubectl -n {{ns}} get configmaps,services -o yaml | grep -B8 -A2 finalizers`.",
+  "`kubectl patch ... --type=merge -p` with `{\"metadata\":{\"finalizers\":null}}` strikes the note out.",
+]
+
+[params]
+ns = { choice = ["gallery", "atelier", "studio"] }
+
+[[check]]
+name = "The old namespace is gone, the new one is there"
+points = 3
+why = "It must be Active, and nothing old may lie in it."
+kind = "script"
+run = '''kubectl get namespace {{ns}} -o jsonpath='{.status.phase}'; kubectl -n {{ns}} get configmap old-lease -o name --ignore-not-found  '''
+equals = "Active"
+
+[[check]]
+name = "Both pods are ready"
+points = 3
+why = "They could only be made in a namespace that is not being deleted."
+kind = "ready"
+resource = "deployment/pictures"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "The pictures are to be seen"
+points = 2
+why = "The Service must lead to the new pods."
+kind = "script"
+run = '''for i in 1 2 3 4 5; do curl -sf -m 3 "http://$(kubectl -n {{ns}} get service pictures -o jsonpath='{.spec.clusterIP}')" && exit; sleep 2; done; echo nothing  '''
+equals = "three paintings"
+
+[[doc]]
+label = "Finalizers"
+url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/"
+
+[translation.ru]
+title = "Жилец, который не съезжает"
+notes = [
+  "Пространство имён само говорит, чего ждёт",
+  "Того, кто должен был расписаться, давно нет: вычеркните записки у самих объектов",
+  "Дом пуст, новые жильцы могут въезжать",
+]
+context = "Пространство имён `{{ns}}` застряло в `Terminating`. Новая версия из `/opt/course/{{ns}}.yaml` должна работать в пространстве с этим именем."
+question = '''
+11:30. В полдень открывается выставка. Старое пространство имён `{{ns}}` удалили, новая версия должна была попасть в свежее с тем же именем. Но старое с тех пор висит в `Terminating`, и всё, что в него кладут, отвергается.
+
+1. Добейтесь, чтобы старое пространство имён действительно исчезло.
+2. Создайте `{{ns}}` заново и примените в нём `/opt/course/{{ns}}.yaml`.
+3. Оба пода Deployment `pictures` должны быть готовы, а Service должен отвечать.
+'''
+explanation = '''
+**Что было видно:** `Terminating`, часами, без единой ошибки.
+
+**Что было сломано:** у двух объектов в пространстве был **финализатор**. Это записка: «Не выбрасывайте, пока я не приберу за собой и не вычеркну своё имя». Программу, которая её написала (`estate.local`), давно убрали. Вычеркнуть стало некому, и Kubernetes ждёт, если надо, то вечно.
+
+**Где это написано:** в статусе пространства имён. `kubectl get all` не показывает ConfigMap, поэтому пространство кажется пустым, хотя это не так.
+
+**Что решили:** вычеркнуть финализаторы **у самих объектов**. В сети часто советуют силой убрать само пространство имён через `/finalize`. Тогда объекты остаются без дома, и найти их уже никто не сможет.
+
+Прежде чем вычеркнуть финализатор, спросите: что должны были прибрать? Диск в облаке, балансировщик? Теперь за вас этого никто не сделает.
+
+**Чтобы это не повторилось:** сначала удаляют объекты оператора, потом самого оператора.
+'''
+hints = [
+  "`kubectl get namespace {{ns}} -o yaml`: в `status.conditions` написано, что осталось и чего ждут.",
+  "`kubectl -n {{ns}} get configmaps,services -o yaml | grep -B8 -A2 finalizers`.",
+  "Записку вычёркивает `kubectl patch ... --type=merge -p` с `{\"metadata\":{\"finalizers\":null}}`.",
+]
+checks = [
+  ["Старое пространство исчезло, новое на месте", "Оно должно быть Active, и старого в нём быть не должно."],
+  ["Оба пода готовы", "Создать их можно только там, где ничего не удаляется."],
+  ["Картины видны", "Service должен вести к новым подам."],
+]
+
+[translation.uk]
+title = "Мешканець, який не виїжджає"
+notes = [
+  "Простір імен сам каже, на що чекає",
+  "Того, хто мав розписатися, давно немає: викресліть записки в самих об’єктів",
+  "Дім порожній, нові мешканці можуть в’їжджати",
+]
+context = "Простір імен `{{ns}}` застряг у `Terminating`. Нова версія з `/opt/course/{{ns}}.yaml` має працювати в просторі з цим іменем."
+question = '''
+11:30. Опівдні відкривається виставка. Старий простір імен `{{ns}}` видалили, нова версія мала потрапити до свіжого з тим самим іменем. Але старий відтоді висить у `Terminating`, і все, що до нього кладуть, відхиляється.
+
+1. Доможіться, щоб старий простір імен справді зник.
+2. Створіть `{{ns}}` заново й застосуйте в ньому `/opt/course/{{ns}}.yaml`.
+3. Обидва поди Deployment `pictures` мають бути готові, а Service має відповідати.
+'''
+explanation = '''
+**Що було видно:** `Terminating`, годинами, без жодної помилки.
+
+**Що було зламано:** два об’єкти в просторі мали **фіналізатор**. Це записка: «Не викидайте, поки я не приберу за собою й не викреслю своє ім’я». Програму, яка її написала (`estate.local`), давно прибрали. Викреслити стало нікому, і Kubernetes чекає, якщо треба, то вічно.
+
+**Де це написано:** у статусі простору імен. `kubectl get all` не показує ConfigMap, тому простір здається порожнім, хоча це не так.
+
+**Що вирішили:** викреслити фіналізатори **в самих об’єктів**. У мережі часто радять силою прибрати сам простір імен через `/finalize`. Тоді об’єкти лишаються без дому, і знайти їх уже ніхто не зможе.
+
+Перш ніж викреслити фіналізатор, спитайте: що мали прибрати? Диск у хмарі, балансувальник? Тепер за вас цього ніхто не зробить.
+
+**Щоб це не повторилося:** спершу видаляють об’єкти оператора, потім самого оператора.
+'''
+hints = [
+  "`kubectl get namespace {{ns}} -o yaml`: у `status.conditions` написано, що лишилося й на що чекають.",
+  "`kubectl -n {{ns}} get configmaps,services -o yaml | grep -B8 -A2 finalizers`.",
+  "Записку викреслює `kubectl patch ... --type=merge -p` з `{\"metadata\":{\"finalizers\":null}}`.",
+]
+checks = [
+  ["Старий простір зник, новий на місці", "Він має бути Active, і старого в ньому бути не повинно."],
+  ["Обидва поди готові", "Створити їх можна лише там, де нічого не видаляється."],
+  ["Картини видно", "Service має вести до нових подів."],
+]
