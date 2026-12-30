@@ -1024,6 +1024,10 @@ fn the_map_can_be_pressed() {
 #[test]
 #[ignore = "writes pictures"]
 fn frames_of_what_moves() {
+    let board = |line: &str| {
+        let event = crate::board::Event::Do(line.into());
+        Message::Lesson(crate::book::Event::Board(event))
+    };
     use iced::advanced::{clipboard, renderer::Headless};
     use iced::{Event, mouse, window};
     use iced_test::runtime::user_interface::{Cache, UserInterface};
@@ -1071,6 +1075,18 @@ fn frames_of_what_moves() {
                 typed("git rebase main"),
             ],
             tree(crate::board::Event::Enter),
+            None,
+        ),
+        // Two commits are copied, the bird flies after them, and leaves come down.
+        (
+            "garden",
+            vec![
+                Message::Go(Page::Book),
+                Message::Lesson(crate::book::Event::Open(tidy)),
+                board("git commit --amend -m 'A cart for the shop'"),
+                Message::Lesson(crate::book::Event::Board(crate::board::Event::Next)),
+            ],
+            board("git rebase main"),
             None,
         ),
         // A sign is on its way to another one, and the hand has not let go.
@@ -1169,7 +1185,7 @@ fn frames_of_what_moves() {
         drop(app.update(change));
         // The application sets its own clock when something changes.
         let since = app.frame;
-        for ms in [0, 80, 160, 260, 420, 1200, 2600, 3000, 5000] {
+        for ms in [0, 80, 160, 260, 420, 560, 1200, 2600, 3000, 5000] {
             let now = since + Duration::from_millis(ms);
             app.frame = now;
             draw(&app, now, Some(ms));

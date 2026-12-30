@@ -30,9 +30,32 @@ pub enum Stand<'a> {
     Exam(&'a Sitting),
 }
 
-/// How wide the task and the terminal are.
-fn bench(window: f32) -> f32 {
-    if window < 1100.0 { 320.0 } else { 370.0 }
+/// The bird of the tree, that says what happened.
+struct Speaker(Colors);
+
+impl canvas::Program<Message> for Speaker {
+    type State = ();
+
+    fn draw(
+        &self,
+        (): &(),
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let at = Point::new(bounds.width / 2.0 + 1.0, bounds.height / 2.0 - 1.0);
+        garden::bird(
+            &mut frame,
+            at,
+            true,
+            0.0,
+            self.0,
+            &garden::Tones::of(self.0),
+        );
+        vec![frame.into_geometry()]
+    }
 }
 
 /// What a command does, in a few words, for the card on which it can be pressed.
@@ -213,13 +236,11 @@ impl App {
     /// The whole page of a lesson with a tree.
     pub fn workshop<'a>(&'a self, stand: Stand<'a>, board: &'a Board, size: Size) -> View<'a> {
         let c = self.colors();
-        let wide = bench(size.width);
-        let left = container(self.bench_of(stand, board))
-            .width(wide)
-            .height(Fill)
-            .padding(padding::all(ROOM).top(GAP));
-        let edge = container(space()).width(1).height(Fill);
-        let right = match stand {
+        let head = container(self.bench_of(stand, board))
+            .width(Fill)
+            .padding(padding::horizontal(ROOM).top(GAP).bottom(GAP));
+        let edge = container(space()).width(Fill).height(1);
+        let below = match stand {
             Stand::Lesson(open) if board.words => self.lesson_page(open),
             Stand::Task(work) if board.words => {
                 let why = column![
@@ -228,14 +249,21 @@ impl App {
                 ];
                 crate::view::page(c, 760.0, why.spacing(GAP))
             }
-            _ => container(self.table(stand, board, size))
-                .padding(padding::all(ROOM).top(GAP))
-                .into(),
+            _ => {
+                let list = (board.listed && matches!(stand, Stand::Lesson(_)))
+                    .then(|| container(self.lesson_list()).width(330).height(Fill));
+                row![]
+                    .push(list)
+                    .push(self.table(stand, board, size))
+                    .spacing(ROOM)
+                    .padding(padding::all(ROOM).top(GAP))
+                    .into()
+            }
         };
-        row![left, edge.style(theme::plain(c.line)), right].into()
+        column![head, edge.style(theme::plain(c.line)), below].into()
     }
 
-    /// The task, and the terminal under it.
+    /// Where one is, and the task.
     fn bench_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let look = |on| if on { Look::Picked } else { Look::Quiet };
@@ -302,9 +330,6 @@ impl App {
                 (head.into(), None)
             }
         };
-        if board.listed && matches!(stand, Stand::Lesson(_)) {
-            return column![head, self.lesson_list()].spacing(GAP).into();
-        }
         // An exam names nothing that would remind of something practised.
         let title = title.map(|t| crate::view::loud(own.unwrap_or(t), LARGE + 3.0));
         let mut dots = row![].spacing(TIGHT + 2.0).align_y(Center);
@@ -320,13 +345,17 @@ impl App {
             dots = dots.push(dot(color, if nth == board.step { 11.0 } else { 8.0 }));
         }
         let dots = (board.tree.steps.len() > 1).then_some(dots);
-        column![head]
-            .push(title)
-            .push(dots)
-            .push(self.prose(&board.reading))
-            .push(self.shell_of(stand, board))
-            .spacing(GAP)
-            .into()
+        let title = row![].push(title).push(dots).spacing(ROOM).align_y(Center);
+        let task = column![title, self.prose(&board.reading)].spacing(TIGHT);
+        let edge = container(space()).width(1).height(52);
+        row![
+            container(head).width(200),
+            edge.style(theme::plain(c.line)),
+            task.width(Fill)
+        ]
+        .spacing(ROOM)
+        .align_y(Center)
+        .into()
     }
 
     /// Which lesson of how many, the way to all of them, and the words.
@@ -375,18 +404,13 @@ impl App {
                 story = story.push(code(format!("… +{more}"), dark.soft));
             }
         }
-        // It begins low and grows with what is said in it, as far as there is room.
-        let rows = |words: &str| words.chars().count().div_ceil(32).max(1);
-        let said = |answer: &Result<Said, Oops>| -> usize {
-            let lines = answer.as_ref().map_or(&[][..], |said| &said.lines);
-            lines.iter().take(LINES).map(|l| rows(l)).sum::<usize>()
-                + usize::from(lines.len() > LINES)
-        };
-        let story_of = board.story.iter();
-        let lines: usize = story_of.map(|(typed, a)| rows(typed) + said(a)).sum();
-        let tall = (70.0 + 22.5 * lines as f32).max(180.0);
-        // A long story gives way, never the line to write in.
-        let length = if lines > 3 { Fill } else { iced::Shrink };
+        // While little is said it begins at the top, like any other terminal.
+        let lines: usize = board
+            .story
+            .iter()
+            .map(|(_, a)| 1 + a.as_ref().map_or(0, |said| said.lines.len()))
+            .sum();
+        let length = if lines > 2 { Fill } else { iced::Shrink };
         let story = scrollable(container(story).width(Fill).padding(padding::right(GAP)))
             .direction(crate::view::narrow())
             .style(theme::scroll(dark))
@@ -398,24 +422,51 @@ impl App {
             .on_input(|line| send(Event::Type(line)))
             .on_submit(send(Event::Enter))
             .font(theme::CODE)
-            .size(16.0)
+            .size(17.0)
             .padding([TIGHT, 0.0])
             .style(theme::bare);
-        let sign = code("$", dark.good).size(16.0);
+        let sign = code("$", dark.good).size(17.0);
         let line = row![sign, entry].spacing(NEAR).align_y(Center);
-        container(column![story, line].spacing(NEAR))
-            .padding(padding::vertical(GAP).horizontal(ROOM))
-            .width(Fill)
-            .height(tall)
-            .style(theme::framed(theme::TERMINAL, self.colors().line))
-            .into()
+        let changed = (!board.back.is_empty()).then_some(());
+        let still = (board.step < board.tree.steps.len() && !board.done).then_some(());
+        let help = still.filter(|()| !matches!(stand, Stand::Exam(_)));
+        // With their names: a sign alone is a riddle.
+        let tool = |which, words, event: Event| {
+            let name = row![icon(which, dark.soft, 15.0), small(words, dark.soft)];
+            smooth::press(dark, Look::Quiet, name.spacing(TIGHT + 2.0).align_y(Center))
+                .padding([4.0, NEAR])
+                .on_press(send(event))
+        };
+        let w = self.words();
+        let head = row![
+            icon(Icon::Terminal, dark.soft, 16.0),
+            small(w.tree_shell, dark.soft).width(Fill),
+        ]
+        .push(help.map(|()| tool(Icon::Hint, w.tree_hint, Event::Show)))
+        .push(changed.map(|()| tool(Icon::Back, w.tree_undo, Event::Undo)))
+        .push(changed.map(|()| tool(Icon::Again, w.tree_again, Event::Again)))
+        .spacing(NEAR)
+        .height(28)
+        .align_y(Center);
+        let edge = container(space()).width(Fill).height(1);
+        let words = container(column![story, line].spacing(TIGHT))
+            .padding(padding::horizontal(ROOM).top(NEAR).bottom(NEAR));
+        container(column![
+            container(head).padding(padding::left(ROOM).right(NEAR).top(TIGHT).bottom(TIGHT)),
+            edge.style(theme::plain(dark.line)),
+            words
+        ])
+        .width(Fill)
+        .height(Fill)
+        .style(theme::inlay(self.colors(), theme::TERMINAL))
+        .into()
     }
 
     /// The tree, what can be done, and the goal.
     fn table<'a>(&'a self, stand: Stand<'a>, board: &'a Board, size: Size) -> View<'a> {
         let (c, language) = (self.colors(), self.language);
         let picture = responsive(move |place| {
-            let (scene, natural) = board.laid(&board.repo, c, language, place, false);
+            let (scene, natural) = board.laid(&board.repo, c, language, place);
             let lie = Lie::of(natural, place, LARGEST);
             let card = board.picked.as_ref().and_then(|what| {
                 let thing = scene.things.iter().find(|t| t.who == *what)?;
@@ -429,6 +480,8 @@ impl App {
                 live: Some(&board.repo),
                 picked: board.picked.clone(),
                 fresh: Vec::new(),
+                done: board.done,
+                sky: garden::Tones::of(c).sky,
             };
             stack![drawn(chart).width(Fill).height(Fill)]
                 .push(card)
@@ -438,7 +491,7 @@ impl App {
             .width(FillPortion(9))
             .height(Fill)
             .clip(true)
-            .style(theme::inlay(c, c.side));
+            .style(theme::inlay(c, garden::Tones::of(c).sky));
         // Where something is searched for, the goal would tell the answer.
         let found = board
             .goal
@@ -447,8 +500,8 @@ impl App {
             .is_some_and(|s| s.found.is_some());
         let any = !found && board.step < board.tree.steps.len();
         // Beside the tree where there is room for both. Or else one of the two, as one likes.
-        let many = board.room[0].tree.width > 860.0;
-        let beside = size.width - bench(size.width) >= 840.0 && !many;
+        let many = board.room.tree.width > 940.0;
+        let beside = size.width >= 1080.0 && !many;
         let turn = (any && !beside).then(|| {
             let w = self.words();
             let names = [
@@ -464,12 +517,44 @@ impl App {
         } else {
             picture.into()
         };
+        // In a small window they lie on the grass, where nothing else ever is.
+        let turn = turn.map(|turn| {
+            container(turn)
+                .padding(NEAR)
+                .width(Fill)
+                .height(Fill)
+                .align_right(Fill)
+                .align_bottom(Fill)
+        });
+        let picture = stack![picture].push(turn);
+        let low = (size.height * 0.26).clamp(150.0, 236.0);
+        let below = row![
+            container(self.shell_of(stand, board)).width(FillPortion(9)),
+            container(self.voice_of(stand, board, any && beside && board.hidden))
+                .width(FillPortion(5)),
+        ]
+        .spacing(GAP)
+        .height(low);
         column![]
-            .push(turn)
             .push(row![picture].push(goal).spacing(GAP).height(Fill))
-            .push(self.note_of(stand, board))
-            .push(self.hands_of(stand, board, any && beside && board.hidden))
+            .push(below)
             .spacing(GAP)
+            .width(Fill)
+            .into()
+    }
+
+    /// The bird: what just happened, and what can be done now.
+    fn voice_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board, goal: bool) -> View<'a> {
+        let c = self.colors();
+        let hands = scrollable(container(self.hands_of(stand, board, goal)).width(Fill))
+            .direction(crate::view::narrow())
+            .style(theme::scroll(c))
+            .height(Fill);
+        container(column![self.note_of(stand, board), hands].spacing(GAP))
+            .padding(padding::horizontal(ROOM).vertical(GAP))
+            .width(Fill)
+            .height(Fill)
+            .style(theme::inlay(c, c.ground))
             .into()
     }
 
@@ -477,8 +562,7 @@ impl App {
     fn goal_of<'a>(&'a self, board: &'a Board, beside: bool) -> View<'a> {
         let (c, w, language) = (self.colors(), self.words(), self.language);
         let picture = responsive(move |place| {
-            let narrow = place.width < 560.0;
-            let laid = |repo| board.laid(repo, c, language, place, narrow);
+            let laid = |repo| board.laid(repo, c, language, place);
             let (scene, natural) = laid(&board.goal);
             let fresh = scene.beyond(&laid(&board.repo).0);
             let chart = Chart {
@@ -489,6 +573,8 @@ impl App {
                 live: None,
                 picked: None,
                 fresh,
+                done: false,
+                sky: c.hue.wash,
             };
             drawn(chart).width(Fill).height(Fill).into()
         });
@@ -513,8 +599,12 @@ impl App {
         .push(hide)
         .spacing(NEAR)
         .align_y(Center);
-        let head = column![head, legend].spacing(TIGHT);
-        let head = container(head).padding(padding::horizontal(ROOM).top(GAP));
+        let head = if beside {
+            column![head, legend]
+        } else {
+            column![legend]
+        };
+        let head = container(head.spacing(TIGHT)).padding(padding::horizontal(ROOM).top(GAP));
         container(column![head, picture])
             .width(FillPortion(5))
             .height(Fill)
@@ -526,8 +616,10 @@ impl App {
     /// What just happened, or that everything can be touched.
     fn note_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board) -> View<'a> {
         let (c, w, language) = (self.colors(), self.words(), self.language);
-        let line_of = |which, tone, words: String| {
-            row![icon(which, tone, 18.0), text(words).size(BODY).width(Fill)]
+        let line_of = |bad: bool, words: String| {
+            let tone = if bad { c.signs[2].ink } else { c.text };
+            let bird = drawn(Speaker(c)).width(48).height(38);
+            row![bird, text(words).size(BODY).color(tone).width(Fill)]
                 .spacing(NEAR)
                 .align_y(Center)
         };
@@ -535,8 +627,8 @@ impl App {
             Some((_, Ok(said))) => said
                 .told
                 .last()
-                .map(|what| line_of(Icon::Next, c.hue.bar, told(&board.repo, what, language))),
-            Some((_, Err(why))) => Some(line_of(Icon::Wrong, c.signs[2].bar, oops(why, language))),
+                .map(|what| line_of(false, told(&board.repo, what, language))),
+            Some((_, Err(why))) => Some(line_of(true, oops(why, language))),
             None => None,
         };
         let words = words.unwrap_or_else(|| {
@@ -545,7 +637,7 @@ impl App {
             } else {
                 w.tree_touch
             };
-            line_of(Icon::Hint, c.soft, begin.to_owned())
+            line_of(false, begin.to_owned())
         });
         let next = board.done.then(|| {
             let (name, message) = match stand {
@@ -561,19 +653,14 @@ impl App {
                 Stand::Exam(_) => (w.exam_finish, Message::Finish(true)),
             };
             row![
-                icon(Icon::Check, c.good, 18.0),
-                strong(w.tree_done, BODY),
+                icon(Icon::Check, c.good, 20.0),
+                strong(w.tree_done, BODY).width(Fill),
                 press_with(c, Look::Primary, Icon::Next, name, Some(message)),
             ]
             .spacing(NEAR)
             .align_y(Center)
         });
-        // As tall as with the button, so that the tree does not jump when it comes.
-        container(row![words].push(next).spacing(GAP).align_y(Center))
-            .width(Fill)
-            .height(44)
-            .align_y(Center)
-            .into()
+        column![words].push(next).spacing(NEAR).into()
     }
 
     /// The command of the step, where its words name it. Outside a lesson nobody says it.
@@ -603,29 +690,13 @@ impl App {
                 .on_press(send(Event::Do(line)));
             lines = lines.push(explained(c, chip, words, Position::Top));
         }
-        let changed = (!board.back.is_empty()).then_some(());
-        let still = (board.step < board.tree.steps.len() && !board.done).then_some(());
-        // With their names: a sign alone is a riddle.
-        let tool = |which, words, event: Event| {
-            let name = row![icon(which, c.soft, 16.0), small(words, c.text)];
+        let show = goal.then(|| {
+            let name = row![icon(Icon::Flag, c.soft, 16.0), small(w.tree_goal, c.text)];
             smooth::press(c, Look::Quiet, name.spacing(TIGHT + 2.0).align_y(Center))
                 .padding([6.0, NEAR])
-                .on_press(send(event))
-        };
-        let help = still.filter(|()| !matches!(stand, Stand::Exam(_)));
-        let tools = row![]
-            .push(help.map(|()| tool(Icon::Hint, w.tree_hint, Event::Show)))
-            .push(changed.map(|()| tool(Icon::Back, w.tree_undo, Event::Undo)))
-            .push(changed.map(|()| tool(Icon::Again, w.tree_again, Event::Again)))
-            .push(goal.then(|| tool(Icon::Flag, w.tree_goal, Event::Goal)));
-        row![
-            // The tools keep their place, the commands take what is left.
-            container(lines.wrap().vertical_spacing(NEAR)).width(Fill),
-            tools
-        ]
-        .spacing(GAP)
-        .align_y(Center)
-        .into()
+                .on_press(send(Event::Goal))
+        });
+        lines.push(show).wrap().vertical_spacing(NEAR).into()
     }
 
     /// What can be done with the thing that was pressed, beside it.

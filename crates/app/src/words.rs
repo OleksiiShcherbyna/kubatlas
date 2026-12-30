@@ -25,7 +25,8 @@ words! {
     tree_goal_name: "Goal", "Мета", "Цель";
     tree_mine: "Your tree", "Ваше дерево", "Ваше дерево";
     tree_missing: "ringed: still to be made", "обведено те, що ще треба зробити", "обведено то, что ещё надо сделать";
-    tree_begin: "Press the coloured command, or type it at the left.", "Натисніть кольорову команду або надрукуйте її ліворуч.", "Нажмите цветную команду или напечатайте её слева.";
+    tree_begin: "Press the coloured command, or type it.", "Натисніть кольорову команду або надрукуйте її.", "Нажмите цветную команду или напечатайте её.";
+    tree_shell: "Terminal", "Термінал", "Терминал";
     tree_hint: "Hint", "Підказка", "Подсказка";
     tree_hide: "Hide", "Сховати", "Скрыть";
     tree_touch: "Press anything here or carry it: a commit, a sign, HEAD, a file. Or type.", "Натискайте й перетягуйте що завгодно: коміт, табличку, HEAD, файл. Або друкуйте.", "Нажимайте и перетаскивайте что угодно: коммит, табличку, HEAD, файл. Или печатайте.";
