@@ -162,7 +162,9 @@ fn get(from: &str, name: &str, to: &Path, tell: &mut dyn FnMut(u64)) -> Result {
         return Ok(());
     }
     let mut curl = program("curl")
-        .args(["-fsSL", "--retry", "5", "--connect-timeout", "15", "-o"])
+        .args(["-fsSL", "--retry", "5", "--connect-timeout", "15"])
+        // A line that has gone silent is given up after a minute.
+        .args(["--speed-limit", "1", "--speed-time", "60", "-o"])
         .arg(to)
         .arg(format!("{from}/{name}"))
         .stdin(Stdio::null())
@@ -285,17 +287,36 @@ pub fn install(from: &str, release: &Release, target: &Path, tell: &mut dyn FnMu
 /// Puts the new one in the place of the old one, which comes back if that fails.
 fn put(new: &Path, target: &Path, aside: &Path) -> Result {
     if cfg!(windows) && target.exists() {
-        // A folder in which a program runs cannot be moved, but each of its files can.
-        for entry in fs::read_dir(new)? {
-            let entry = entry?;
-            let there = target.join(entry.file_name());
-            if there.exists() {
-                fs::rename(&there, old(&there))?;
-            }
-            fs::rename(entry.path(), there)?;
-        }
-        return Ok(());
+        put_files(new, target)
+    } else {
+        swap(new, target, aside)
     }
+}
+
+/// A folder in which a program runs cannot be moved on Windows, but each of its files can.
+fn put_files(new: &Path, target: &Path) -> Result {
+    let mut done: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(new)? {
+        let entry = entry?;
+        let there = target.join(entry.file_name());
+        if let Err(e) = swap(&entry.path(), &there, &old(&there)) {
+            // All of one version or all of the other.
+            for there in done.iter().rev() {
+                let before = old(there);
+                if before.exists() {
+                    fs::rename(there, new.join(there.file_name().unwrap_or_default()))?;
+                    fs::rename(before, there)?;
+                }
+            }
+            return Err(e);
+        }
+        done.push(there);
+    }
+    Ok(())
+}
+
+/// Moves `target` aside and `new` into its place. If that fails, `target` is there as before.
+fn swap(new: &Path, target: &Path, aside: &Path) -> Result {
     let there = target.exists();
     if there {
         fs::rename(target, aside)?;
@@ -360,10 +381,7 @@ pub fn install_lab(from: &str, release: &Release, tell: &mut dyn FnMut(f32)) -> 
     bring(from, file, &work.0, tell)?;
     let new = work.0.join("lab");
     fs::write(new.join("archive"), &file.sha256)?;
-    if target.exists() {
-        fs::rename(&target, work.0.join("old"))?;
-    }
-    Ok(fs::rename(new, target)?)
+    swap(&new, &target, &work.0.join("old"))
 }
 
 #[cfg(test)]
@@ -392,6 +410,41 @@ mod tests {
         assert!(genuine(b"release", "", &public).is_err());
         let other = hex(SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes());
         assert!(genuine(b"release", &signature, &other).is_err());
+    }
+
+    #[test]
+    fn an_update_that_fails_halfway_leaves_the_old_one_whole() {
+        let dir = std::env::temp_dir().join(format!("kubatlas-swap-{}", std::process::id()));
+        let (new, target) = (dir.join("new"), dir.join("target"));
+        for (folder, text) in [(&new, "2"), (&target, "1")] {
+            fs::create_dir_all(folder).unwrap();
+            for file in ["a", "b", "c"] {
+                fs::write(folder.join(file), text).unwrap();
+            }
+        }
+        // One of the files cannot be put aside: a folder that is not empty is in the way.
+        fs::create_dir_all(target.join("b.old/full")).unwrap();
+        assert!(put_files(&new, &target).is_err());
+        for file in ["a", "b", "c"] {
+            assert_eq!(
+                fs::read_to_string(target.join(file)).unwrap(),
+                "1",
+                "{file}"
+            );
+        }
+        // And a folder whose successor is missing comes back.
+        assert!(swap(&dir.join("none"), &target, &dir.join("aside")).is_err());
+        assert!(target.join("a").exists());
+        fs::remove_dir_all(target.join("b.old")).unwrap();
+        put_files(&new, &target).unwrap();
+        for file in ["a", "b", "c"] {
+            assert_eq!(
+                fs::read_to_string(target.join(file)).unwrap(),
+                "2",
+                "{file}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// A release in a folder, as `cargo xtask describe` leaves it.
