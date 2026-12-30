@@ -1,0 +1,237 @@
+id = "helm-moving-in-without-moving-out"
+title = "Moving in without moving out"
+topics = [
+  "helm/release/adopt",
+]
+level = "hard"
+minutes = 9
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+The bar in the namespace `{{dir}}` was once put there by hand with `kubectl apply`. Now it is to belong to Helm. The chart is ready, in `/opt/course/{{dir}}/chart`, but `helm install` refuses: `exists and cannot be imported into the current release: invalid ownership metadata`.
+
+1. Hand the Deployment `old-bar` over to a release `old` in the same namespace.
+2. The guests must notice nothing of it: **the pods that run now go on running.** The defaults of the chart are not what is running there.
+
+Leave the chart as it is: the difference belongs into the values.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: bar\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+replicas: 1
+image: busybox:1.36
+drink: water
+YAML
+cat > chart/templates/bar.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-bar"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata:
+      labels: {app: "{{ .Release.Name }}"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo pouring {{ .Values.drink }}; exec sleep infinity"]
+YAML
+kubectl create namespace {{dir}}
+# By hand, long before anybody knew Helm
+$H template old chart --set replicas={{n}},drink=lemonade,image=busybox:1.37 | kubectl -n {{dir}} apply -f - >/dev/null
+kubectl -n {{dir}} rollout status deployment old-bar --timeout=90s >/dev/null
+mkdir -p /opt/kubatlas/{{dir}}
+kubectl -n {{dir}} get pods -o jsonpath='{range .items[*]}{.metadata.uid}{"\n"}{end}' | sort > /opt/kubatlas/{{dir}}/pods
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/kubatlas/{{dir}}
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# What is running there really? The values have to say exactly that
+kubectl -n {{dir}} get deployment old-bar -o yaml
+cat > mine.yaml <<'YAML'
+replicas: {{n}}
+image: busybox:1.37
+drink: lemonade
+YAML
+
+# Compare before anything happens: no difference in the spec, so no new pods
+helm template old chart -f mine.yaml | kubectl -n {{dir}} diff -f - || true
+
+# Helm takes over what is there and does not make it anew
+helm -n {{dir}} install old chart -f mine.yaml --take-ownership
+kubectl -n {{dir}} get pods
+'''
+explanation = '''
+**Helm touches nothing that belongs to somebody else.** What belongs to it is told by three marks on the object:
+
+```
+labels:       app.kubernetes.io/managed-by: Helm
+annotations:  meta.helm.sh/release-name: old
+              meta.helm.sh/release-namespace: …
+```
+
+`--take-ownership` skips that question and sets the marks. In older versions one does it by hand with `kubectl label` and `kubectl annotate`, and after that `helm install` goes through too.
+
+**The dangerous part is not the owner but the values.** With the defaults Helm would make one pod out of `{{n}}` and put another image in. So first look what is running there, write it into a file and compare:
+
+```
+helm template old chart -f mine.yaml | kubectl -n … diff -f -
+```
+
+As long as nothing below `spec.template` differs, no pod starts anew. Marks on the Deployment itself do no harm.
+
+**When taking over many things at once:** first in a rehearsal cluster, and one release after another. And if the difference cannot be put into values, change the chart first, not the cluster: that is what the diff is for.
+'''
+hints = [
+  "First look at what is running: `kubectl -n {{dir}} get deployment old-bar -o yaml`: number, image, command.",
+  "`helm template old chart -f mine.yaml | kubectl -n {{dir}} diff -f -` must show no difference under `spec`.",
+  "`helm install --help | grep owner`.",
+]
+
+[params]
+dir = { choice = ["teahouse", "coffeehouse", "juicebar"] }
+n = { choice = ["2", "3"] }
+
+[[check]]
+name = "It belongs to the release now"
+points = 3
+why = "`deployed`, and the marks of Helm are on the Deployment."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H -n {{dir}} status old -o json | jq -r .info.status; kubectl -n {{dir}} get deployment old-bar -o json | jq -r '.metadata | .annotations["meta.helm.sh/release-name"], .labels["app.kubernetes.io/managed-by"]''''
+equals = "deployed\nold\nHelm"
+
+[[check]]
+name = "Not a single pod has started anew"
+points = 4
+why = "The same ones as before the move."
+kind = "script"
+run = '''for i in $(seq 10); do n=$(kubectl -n {{dir}} get pods -o jsonpath='{range .items[*]}{.metadata.uid}{"\n"}{end}' | sort); [ "$n" = "$(cat /opt/kubatlas/{{dir}}/pods)" ] && { echo 'the same pods'; exit; }; sleep 1; done; echo 'other pods''''
+equals = "the same pods"
+
+[[doc]]
+label = "helm install --take-ownership"
+url = "https://helm.sh/docs/helm/helm_install/"
+
+[[doc]]
+label = "kubectl diff"
+url = "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/"
+
+[translation.ru]
+title = "Въехать, никого не выселяя"
+notes = [
+  "Что там работает на самом деле? Значения должны говорить ровно это",
+  "Сравниваем, пока ничего не случилось: в spec разницы нет, значит, и новых подов не будет",
+  "Helm берёт то, что есть, а не создаёт заново",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Бар в пространстве имён `{{dir}}` когда-то поставили руками, через `kubectl apply`. Теперь он должен принадлежать Helm. Чарт готов, лежит в `/opt/course/{{dir}}/chart`, но `helm install` отказывает: `exists and cannot be imported into the current release: invalid ownership metadata`.
+
+1. Передайте Deployment `old-bar` релизу `old` в том же пространстве имён.
+2. Гости не должны ничего заметить: **поды, которые работают сейчас, продолжают работать.** Умолчания чарта не такие, как то, что там запущено.
+
+Чарт оставьте как есть: разнице место в значениях.
+'''
+explanation = '''
+**Чужого Helm не трогает.** Что принадлежит ему, видно по трём отметкам на объекте:
+
+```
+labels:       app.kubernetes.io/managed-by: Helm
+annotations:  meta.helm.sh/release-name: old
+              meta.helm.sh/release-namespace: …
+```
+
+`--take-ownership` пропускает этот вопрос и ставит отметки. В старых версиях это делают руками, через `kubectl label` и `kubectl annotate`, и после этого `helm install` тоже проходит.
+
+**Опасен здесь не хозяин, а значения.** С умолчаниями Helm сделал бы из `{{n}}` подов один и поставил бы другой образ. Поэтому сначала посмотрите, что там работает, запишите в файл и сравните:
+
+```
+helm template old chart -f mine.yaml | kubectl -n … diff -f -
+```
+
+Пока под `spec.template` нет разницы, ни один под не перезапустится. Отметки на самом Deployment не мешают.
+
+**Если переносите сразу много:** сначала в пробном кластере и по одному релизу. А если разницу не выразить значениями, меняйте чарт, а не кластер: для этого и нужен diff.
+'''
+hints = [
+  "Сначала посмотрите, что работает: `kubectl -n {{dir}} get deployment old-bar -o yaml`: число, образ, команда.",
+  "`helm template old chart -f mine.yaml | kubectl -n {{dir}} diff -f -` не должен показывать разницы под `spec`.",
+  "`helm install --help | grep owner`.",
+]
+checks = [
+  ["Теперь он принадлежит релизу", "`deployed`, и на Deployment стоят отметки Helm."],
+  ["Ни один под не перезапустился", "Те же самые, что и до переезда."],
+]
+
+[translation.uk]
+title = "В’їхати, нікого не виселяючи"
+notes = [
+  "Що там працює насправді? Значення мають казати рівно це",
+  "Порівнюємо, поки нічого не сталося: у spec різниці немає, отже, і нових подів не буде",
+  "Helm бере те, що є, а не створює заново",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Бар у просторі імен `{{dir}}` колись поставили руками, через `kubectl apply`. Тепер він має належати Helm. Чарт готовий, лежить у `/opt/course/{{dir}}/chart`, але `helm install` відмовляє: `exists and cannot be imported into the current release: invalid ownership metadata`.
+
+1. Передайте Deployment `old-bar` релізу `old` у тому самому просторі імен.
+2. Гості не мають нічого помітити: **поди, які працюють зараз, працюють далі.** Типові значення чарту не такі, як те, що там запущено.
+
+Чарт лишіть як є: різниці місце у значеннях.
+'''
+explanation = '''
+**Чужого Helm не чіпає.** Що належить йому, видно з трьох позначок на об’єкті:
+
+```
+labels:       app.kubernetes.io/managed-by: Helm
+annotations:  meta.helm.sh/release-name: old
+              meta.helm.sh/release-namespace: …
+```
+
+`--take-ownership` пропускає це питання і ставить позначки. У старих версіях це роблять руками, через `kubectl label` і `kubectl annotate`, і після цього `helm install` теж проходить.
+
+**Небезпечний тут не господар, а значення.** З типовими Helm зробив би з `{{n}}` подів один і поставив би інший образ. Тому спершу подивіться, що там працює, запишіть у файл і порівняйте:
+
+```
+helm template old chart -f mine.yaml | kubectl -n … diff -f -
+```
+
+Поки під `spec.template` немає різниці, жоден под не перезапуститься. Позначки на самому Deployment не заважають.
+
+**Якщо переносите одразу багато:** спершу в пробному кластері й по одному релізу. А якщо різницю не висловити значеннями, змінюйте чарт, а не кластер: для цього й потрібен diff.
+'''
+hints = [
+  "Спершу подивіться, що працює: `kubectl -n {{dir}} get deployment old-bar -o yaml`: число, образ, команда.",
+  "`helm template old chart -f mine.yaml | kubectl -n {{dir}} diff -f -` не має показувати різниці під `spec`.",
+  "`helm install --help | grep owner`.",
+]
+checks = [
+  ["Тепер він належить релізу", "`deployed`, і на Deployment стоять позначки Helm."],
+  ["Жоден под не перезапустився", "Ті самі, що й до переїзду."],
+]

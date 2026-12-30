@@ -1,0 +1,46 @@
+id = "postgres-everybody-sees-everything"
+title = "One forgotten WHERE"
+topics = ["postgres/safe/rights"]
+level = "hard"
+minutes = 2
+question = "In one of 300 queries somebody forgets the `WHERE`, and a company sees the invoices of another. What protects even then?\n\n```\n-- one table for all customers of the program\nSELECT * FROM invoices WHERE company_id = $1;\n```"
+explanation = "With row level security the database itself adds the condition to each query: `CREATE POLICY own ON invoices USING (company_id = current_setting('app.company')::int)`. Two traps: the owner of the table and superusers are exempt (`FORCE ROW LEVEL SECURITY`), and with a pooler the setting must be made with `SET LOCAL` within the transaction, otherwise the next one inherits it."
+
+[[choice]]
+text = "An index on `company_id`, it separates the rows"
+
+[[choice]]
+text = "A `VIEW` for each company, and rights on each"
+
+[[choice]]
+text = "`REVOKE SELECT` on `invoices` for the program"
+
+[[choice]]
+text = "Row level security: the database filters itself"
+correct = true
+
+[[doc]]
+label = "Row security policies"
+url = "https://www.postgresql.org/docs/current/ddl-rowsecurity.html"
+
+[translation.ru]
+title = "Одно забытое WHERE"
+question = "В одном из 300 запросов кто-то забывает `WHERE`, и фирма видит чужие счета. Что защитит даже тогда?\n\n```\n-- one table for all customers of the program\nSELECT * FROM invoices WHERE company_id = $1;\n```"
+explanation = "С row level security база сама добавляет условие к каждому запросу: `CREATE POLICY own ON invoices USING (company_id = current_setting('app.company')::int)`. Ловушки две: владельца таблицы и суперпользователей это не касается (`FORCE ROW LEVEL SECURITY`), а с пулером настройку надо задавать через `SET LOCAL` внутри транзакции, иначе она достанется следующему."
+choices = [
+  "Индекс по `company_id`: он разделяет строки",
+  "Свой `VIEW` каждой фирме и права на каждый",
+  "`REVOKE SELECT` на `invoices` для программы",
+  "Row level security: база фильтрует сама",
+]
+
+[translation.uk]
+title = "Одне забуте WHERE"
+question = "В одному з 300 запитів хтось забуває `WHERE`, і фірма бачить чужі рахунки. Що захистить навіть тоді?\n\n```\n-- one table for all customers of the program\nSELECT * FROM invoices WHERE company_id = $1;\n```"
+explanation = "З row level security база сама додає умову до кожного запиту: `CREATE POLICY own ON invoices USING (company_id = current_setting('app.company')::int)`. Пастки дві: власника таблиці й суперкористувачів це не стосується (`FORCE ROW LEVEL SECURITY`), а з пулером налаштування треба задавати через `SET LOCAL` усередині транзакції, інакше воно дістанеться наступному."
+choices = [
+  "Індекс за `company_id`: він розділяє рядки",
+  "Свій `VIEW` кожній фірмі й права на кожен",
+  "`REVOKE SELECT` на `invoices` для програми",
+  "Row level security: база фільтрує сама",
+]

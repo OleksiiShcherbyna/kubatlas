@@ -368,6 +368,8 @@ fn pictures(code: &str, language: Language, dark: bool) {
             ("observability", None),
             ("ai", None),
             ("git", None),
+            ("helm", None),
+            ("postgres", None),
             ("tools", None),
             ("go", None),
             ("kcsa", Some("kubernetes-threat-model")),

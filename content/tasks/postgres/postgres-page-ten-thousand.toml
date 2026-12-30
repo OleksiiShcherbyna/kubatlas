@@ -1,0 +1,46 @@
+id = "postgres-page-ten-thousand"
+title = "Page ten thousand"
+topics = ["postgres/speed/indexes"]
+level = "medium"
+minutes = 2
+question = "The first pages come at once, the later ones ever more slowly. There is an index on `id`. What helps?\n\n```\nSELECT * FROM orders ORDER BY id LIMIT 20 OFFSET 200000;\n```"
+explanation = "`OFFSET 200000` means: read 200,000 rows and throw them away. No index helps with that. Better to remember where one was: `WHERE id > 200123 ORDER BY id LIMIT 20` jumps there straight away. A second advantage: if somebody adds a row in the meantime, nothing appears twice. The price: one can only turn the pages, not jump to page 57."
+
+[[choice]]
+text = "A larger `LIMIT`, so that there are fewer pages"
+
+[[choice]]
+text = "A second index on `id`, in the other direction"
+
+[[choice]]
+text = "`SELECT` only the columns that are shown there"
+
+[[choice]]
+text = "Remember the last `id`, and ask `WHERE id > …`"
+correct = true
+
+[[doc]]
+label = "LIMIT and OFFSET"
+url = "https://www.postgresql.org/docs/current/queries-limit.html"
+
+[translation.ru]
+title = "Страница десять тысяч"
+question = "Первые страницы открываются сразу, дальние всё медленнее. Индекс по `id` есть. Что поможет?\n\n```\nSELECT * FROM orders ORDER BY id LIMIT 20 OFFSET 200000;\n```"
+explanation = "`OFFSET 200000` значит: прочитать 200 000 строк и выбросить. Индекс тут не поможет. Лучше помнить, где остановились: `WHERE id > 200123 ORDER BY id LIMIT 20` прыгает прямо туда. И ещё плюс: если кто-то тем временем добавит строку, ничего не покажется дважды. Цена: можно только листать, а прыгнуть на страницу 57 нельзя."
+choices = [
+  "`LIMIT` побольше, чтобы страниц стало меньше",
+  "Второй индекс по `id`, в другую сторону",
+  "В `SELECT` только те столбцы, что видны",
+  "Помнить последний `id` и спрашивать `WHERE id > …`",
+]
+
+[translation.uk]
+title = "Сторінка десять тисяч"
+question = "Перші сторінки відкриваються одразу, дальші дедалі повільніше. Індекс за `id` є. Що допоможе?\n\n```\nSELECT * FROM orders ORDER BY id LIMIT 20 OFFSET 200000;\n```"
+explanation = "`OFFSET 200000` означає: прочитати 200 000 рядків і викинути. Індекс тут не допоможе. Краще пам’ятати, де зупинилися: `WHERE id > 200123 ORDER BY id LIMIT 20` стрибає просто туди. І ще плюс: якщо хтось тим часом додасть рядок, нічого не покажеться двічі. Ціна: можна лише гортати, а стрибнути на сторінку 57 не можна."
+choices = [
+  "`LIMIT` більший, щоб сторінок стало менше",
+  "Другий індекс за `id`, в інший бік",
+  "У `SELECT` лише ті стовпці, які видно",
+  "Пам’ятати останній `id` і питати `WHERE id > …`",
+]

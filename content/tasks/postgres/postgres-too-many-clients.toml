@@ -1,0 +1,46 @@
+id = "postgres-too-many-clients"
+title = "Too many at the door"
+topics = ["postgres/together/connections"]
+level = "medium"
+minutes = 2
+question = "What is the right way out?\n\n```\nFATAL: sorry, too many clients already\n\nmax_connections = 100\n20 pods of the shop, each with a pool of 10\n```"
+explanation = "20 times 10 are 200, and there is room for 100. Each connection is a process of its own with memory, so simply raising it to 1000 only moves the trouble. A pooler (PgBouncer, or the one of CloudNativePG) takes thousands of connections and passes them on over a few real ones. Then smaller pools: often a few connections for each processor core are the quickest. And keep in mind: during an update the pods are there twice for a while."
+
+[[choice]]
+text = "`max_connections = 1000`, memory is cheap by now"
+
+[[choice]]
+text = "Open a new connection for each query, close it after"
+
+[[choice]]
+text = "A pooler such as PgBouncer in front, smaller pools"
+correct = true
+
+[[choice]]
+text = "Restart the database every night, that frees them"
+
+[[doc]]
+label = "Connections and authentication"
+url = "https://www.postgresql.org/docs/current/runtime-config-connection.html"
+
+[translation.ru]
+title = "Слишком много у двери"
+question = "Как правильно выйти из этого?\n\n```\nFATAL: sorry, too many clients already\n\nmax_connections = 100\n20 pods of the shop, each with a pool of 10\n```"
+explanation = "20 раз по 10 это 200, а мест 100. Каждое соединение это отдельный процесс со своей памятью, поэтому просто поднять до 1000 значит отодвинуть беду. Пулер (PgBouncer или тот, что в CloudNativePG) принимает тысячи соединений и передаёт их дальше через несколько настоящих. И пулы поменьше: часто быстрее всего несколько соединений на ядро процессора. И помните: во время обновления подов какое-то время вдвое больше."
+choices = [
+  "`max_connections = 1000`: память теперь дешёвая",
+  "На каждый запрос новое соединение, потом закрыть",
+  "Поставить впереди пулер вроде PgBouncer и убавить пулы",
+  "Каждую ночь перезапускать базу: это их освободит",
+]
+
+[translation.uk]
+title = "Забагато біля дверей"
+question = "Як правильно вийти з цього?\n\n```\nFATAL: sorry, too many clients already\n\nmax_connections = 100\n20 pods of the shop, each with a pool of 10\n```"
+explanation = "20 разів по 10 це 200, а місць 100. Кожне з’єднання це окремий процес зі своєю пам’яттю, тому просто підняти до 1000 означає відсунути біду. Пулер (PgBouncer або той, що в CloudNativePG) приймає тисячі з’єднань і передає їх далі через кілька справжніх. І пули менші: часто найшвидше кілька з’єднань на ядро процесора. І пам’ятайте: під час оновлення подів якийсь час удвічі більше."
+choices = [
+  "`max_connections = 1000`: пам’ять тепер дешева",
+  "На кожен запит нове з’єднання, потім закрити",
+  "Поставити попереду пулер на кшталт PgBouncer і зменшити пули",
+  "Щоночі перезапускати базу: це їх звільнить",
+]

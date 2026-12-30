@@ -1,0 +1,236 @@
+id = "helm-changed-and-nobody-noticed"
+title = "Changed, and nobody noticed"
+topics = [
+  "helm/release/upgrade",
+]
+level = "medium"
+minutes = 8
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+The release `board` in the namespace `{{dir}}` shows what there is today. Somebody has upgraded it with `--set today={{word}}`. Helm says `deployed`, the ConfigMap says `{{word}}`, and the program still says `soup`.
+
+The chart lies in `/opt/course/{{dir}}/chart`.
+
+1. Change the chart so that new settings always lead to new pods. If the settings stay the same, an upgrade must **not** restart anything.
+2. Upgrade the release, again with `today={{word}}`. Then the program must say it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: board\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+replicas: 1
+image: busybox:1.37
+today: soup
+YAML
+cat > chart/templates/settings.yaml <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: "{{ .Release.Name }}-settings"}
+data:
+  TODAY: {{ .Values.today | quote }}
+YAML
+cat > chart/templates/board.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-board"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata:
+      labels: {app: "{{ .Release.Name }}"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo today: $TODAY; exec sleep infinity"]
+        envFrom:
+        - configMapRef: {name: "{{ .Release.Name }}-settings"}
+YAML
+kubectl create namespace {{dir}}
+$H -n {{dir}} install board chart --wait --timeout 90s >/dev/null
+$H -n {{dir}} upgrade board chart --set today={{word}} --wait --timeout 90s >/dev/null
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# The ConfigMap is new, the pod is old: it read its variables once, at the start
+kubectl -n {{dir}} get configmap board-settings -o jsonpath='{.data}'; echo
+kubectl -n {{dir}} logs deployment/board-board
+
+# A sum of the settings goes into the pod template. Other settings, another sum, new pods
+sed -i 's|^      labels: \(.*\)|      labels: \1\n      annotations:\n        checksum/settings: {{ include (print $.Template.BasePath "/settings.yaml") . \| sha256sum }}|' chart/templates/board.yaml
+helm template board chart
+helm -n {{dir}} upgrade board chart --set today={{word}} --wait --timeout 60s
+'''
+explanation = '''
+**A Deployment makes new pods only if its pod template changes.** Here only the ConfigMap has changed, and the template mentions nothing but its name. So for the Deployment everything is as before. And a container reads variables once, at the start.
+
+The trick is as old as Helm: write a sum of the settings into the template.
+
+```
+  template:
+    metadata:
+      annotations:
+        checksum/settings: {{ include (print $.Template.BasePath "/settings.yaml") . | sha256sum }}
+```
+
+`include` renders the other file, `sha256sum` makes a short sum of it. Another setting, another sum, another template, new pods. The same settings give the same sum, and all stays quiet.
+
+**It must stand at the pod template,** not at the Deployment itself: annotations up there start nothing anew.
+
+**What people try instead:**
+- `kubectl rollout restart` helps today, and is forgotten next time.
+- `{{ now }}` or a random word restarts with each upgrade, even if nothing has changed.
+- With a ConfigMap as a **volume** the file is renewed by itself after about a minute. Whether the program reads it again is up to the program.
+
+Kustomize solves it with the name: `configMapGenerator` hangs a sum on it.
+'''
+hints = [
+  "Compare: `kubectl -n {{dir}} get configmap board-settings -o yaml` and `kubectl -n {{dir}} logs deployment/board-board`.",
+  "New pods come only if something under `spec.template` changes.",
+  "An annotation there, with `include … | sha256sum` over `settings.yaml`.",
+]
+
+[params]
+dir = { choice = ["menuboard", "noticeboard", "signboard"] }
+word = { choice = ["pancakes", "dumplings", "waffles"] }
+
+[[check]]
+name = "The program says what is right"
+points = 2
+why = "The pod has started anew and has read `{{word}}`."
+kind = "script"
+run = '''kubectl -n {{dir}} rollout status deployment board-board --timeout=30s >/dev/null 2>&1; kubectl -n {{dir}} logs deployment/board-board | tail -1'''
+equals = "today: {{word}}"
+
+[[check]]
+name = "New pods exactly when it is needed"
+points = 4
+why = "Other settings change the pod template, the same ones do not."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; t() { $H template board chart --set today=$1 | yq -o=json | jq -c 'select(.kind=="Deployment")|.spec.template' | sha256sum; }; [ "$(t a)" != "$(t b)" ] && echo 'new settings, new pods' || echo 'new settings, old pods'; [ "$(t a)" = "$(t a)" ] && echo 'same settings, same pods' || echo 'new pods every time''''
+equals = "new settings, new pods\nsame settings, same pods"
+
+[[doc]]
+label = "Automatically roll Deployments"
+url = "https://helm.sh/docs/howto/charts_tips_and_tricks/#automatically-roll-deployments"
+
+[translation.ru]
+title = "Изменили, а никто не заметил"
+notes = [
+  "ConfigMap новый, а под старый: переменные он прочитал один раз, при запуске",
+  "Сумма настроек попадает в шаблон пода. Другие настройки, другая сумма, новые поды",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Релиз `board` в пространстве имён `{{dir}}` показывает, что сегодня в меню. Кто-то обновил его с `--set today={{word}}`. Helm говорит `deployed`, в ConfigMap стоит `{{word}}`, а программа по-прежнему говорит `soup`.
+
+Чарт лежит в `/opt/course/{{dir}}/chart`.
+
+1. Измените чарт так, чтобы новые настройки всегда приводили к новым подам. Если настройки те же, обновление **не** должно ничего перезапускать.
+2. Обновите релиз, снова с `today={{word}}`. После этого программа должна говорить именно это.
+'''
+explanation = '''
+**Deployment создаёт новые поды, только если меняется шаблон пода.** Здесь изменился один ConfigMap, а в шаблоне стоит лишь его имя. Значит, для Deployment всё по-старому. А переменные контейнер читает один раз, при запуске.
+
+Приём старый, как сам Helm: записать в шаблон сумму настроек.
+
+```
+  template:
+    metadata:
+      annotations:
+        checksum/settings: {{ include (print $.Template.BasePath "/settings.yaml") . | sha256sum }}
+```
+
+`include` собирает другой файл, `sha256sum` делает из него короткую сумму. Другая настройка, другая сумма, другой шаблон, новые поды. С теми же настройками сумма та же, и всё спокойно.
+
+**Она должна стоять у шаблона пода,** а не у самого Deployment: аннотации наверху ничего не перезапускают.
+
+**Что пробуют вместо этого:**
+- `kubectl rollout restart` поможет сегодня, а в следующий раз про него забудут.
+- `{{ now }}` или случайное слово перезапускает при каждом обновлении, даже если ничего не менялось.
+- Если ConfigMap подключён как **том**, файл сам обновится примерно через минуту. А перечитает ли его программа, зависит от программы.
+
+Kustomize решает это именем: `configMapGenerator` приписывает к нему сумму.
+'''
+hints = [
+  "Сравните: `kubectl -n {{dir}} get configmap board-settings -o yaml` и `kubectl -n {{dir}} logs deployment/board-board`.",
+  "Новые поды появятся, только если изменится что-то под `spec.template`.",
+  "Там нужна аннотация с `include … | sha256sum` по файлу `settings.yaml`.",
+]
+checks = [
+  ["Программа говорит то, что надо", "Под запустился заново и прочитал `{{word}}`."],
+  ["Новые поды ровно тогда, когда нужно", "Другие настройки меняют шаблон пода, те же самые нет."],
+]
+
+[translation.uk]
+title = "Змінили, а ніхто не помітив"
+notes = [
+  "ConfigMap новий, а под старий: змінні він прочитав один раз, під час запуску",
+  "Сума налаштувань потрапляє в шаблон пода. Інші налаштування, інша сума, нові поди",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Реліз `board` у просторі імен `{{dir}}` показує, що сьогодні в меню. Хтось оновив його з `--set today={{word}}`. Helm каже `deployed`, у ConfigMap стоїть `{{word}}`, а програма й далі каже `soup`.
+
+Чарт лежить у `/opt/course/{{dir}}/chart`.
+
+1. Змініть чарт так, щоб нові налаштування завжди вели до нових подів. Якщо налаштування ті самі, оновлення **не** має нічого перезапускати.
+2. Оновіть реліз, знову з `today={{word}}`. Після цього програма має казати саме це.
+'''
+explanation = '''
+**Deployment створює нові поди, лише якщо змінюється шаблон пода.** Тут змінився самий ConfigMap, а в шаблоні стоїть лише його ім’я. Отже, для Deployment усе по-старому. А змінні контейнер читає один раз, під час запуску.
+
+Прийом старий, як сам Helm: записати в шаблон суму налаштувань.
+
+```
+  template:
+    metadata:
+      annotations:
+        checksum/settings: {{ include (print $.Template.BasePath "/settings.yaml") . | sha256sum }}
+```
+
+`include` збирає інший файл, `sha256sum` робить із нього коротку суму. Інше налаштування, інша сума, інший шаблон, нові поди. З тими самими налаштуваннями сума та сама, і все спокійно.
+
+**Вона має стояти біля шаблону пода,** а не біля самого Deployment: анотації нагорі нічого не перезапускають.
+
+**Що пробують натомість:**
+- `kubectl rollout restart` допоможе сьогодні, а наступного разу про нього забудуть.
+- `{{ now }}` або випадкове слово перезапускає під час кожного оновлення, навіть якщо нічого не змінювалося.
+- Якщо ConfigMap під’єднано як **том**, файл сам оновиться приблизно за хвилину. А чи перечитає його програма, залежить від програми.
+
+Kustomize розв’язує це іменем: `configMapGenerator` дописує до нього суму.
+'''
+hints = [
+  "Порівняйте: `kubectl -n {{dir}} get configmap board-settings -o yaml` і `kubectl -n {{dir}} logs deployment/board-board`.",
+  "Нові поди з’являться, лише якщо зміниться щось під `spec.template`.",
+  "Там потрібна анотація з `include … | sha256sum` по файлу `settings.yaml`.",
+]
+checks = [
+  ["Програма каже те, що треба", "Под запустився заново й прочитав `{{word}}`."],
+  ["Нові поди рівно тоді, коли потрібно", "Інші налаштування змінюють шаблон пода, ті самі ні."],
+]

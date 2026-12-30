@@ -1,0 +1,46 @@
+id = "postgres-half-a-cent"
+title = "A cent that is missing"
+topics = ["postgres/safe/constraints"]
+level = "easy"
+minutes = 2
+question = "In which column does the price belong?\n\n```\nSELECT 0.1::float8 + 0.2::float8;\n 0.30000000000000004\n```"
+explanation = "`float8` calculates in halves, quarters, eighths, and there 0.1 does not exist exactly. Over a million orders cents go missing. `numeric(10,2)` calculates as on paper. Or whole numbers in cents. Not `money`: how it is written depends on a setting of the server. In the same way: points in time as `timestamptz`, not `timestamp`, otherwise nobody knows in which town it was eight."
+
+[[choice]]
+text = "`float8`, and round it when it is shown"
+
+[[choice]]
+text = "`numeric(10,2)`, it calculates exactly"
+correct = true
+
+[[choice]]
+text = "`text`, so nothing can be changed by it"
+
+[[choice]]
+text = "`money`, for that is what it was made for"
+
+[[doc]]
+label = "Numeric types"
+url = "https://www.postgresql.org/docs/current/datatype-numeric.html"
+
+[translation.ru]
+title = "Пропавшая копейка"
+question = "В каком столбце место цене?\n\n```\nSELECT 0.1::float8 + 0.2::float8;\n 0.30000000000000004\n```"
+explanation = "`float8` считает половинами, четвертями, восьмыми, и ровно 0,1 там не бывает. На миллионе заказов пропадают копейки. `numeric(10,2)` считает как на бумаге. Или целые числа в копейках. Но не `money`: его запись зависит от настройки сервера. По той же причине моменты времени хранят как `timestamptz`, а не `timestamp`, иначе никто не узнает, в каком городе было восемь."
+choices = [
+  "`float8`, а округлять при показе",
+  "`numeric(10,2)`: он считает точно",
+  "`text`: так ничего не изменится",
+  "`money`: для этого его и сделали",
+]
+
+[translation.uk]
+title = "Зникла копійка"
+question = "У якому стовпці місце ціні?\n\n```\nSELECT 0.1::float8 + 0.2::float8;\n 0.30000000000000004\n```"
+explanation = "`float8` рахує половинами, чвертями, восьмими, і рівно 0,1 там не буває. На мільйоні замовлень пропадають копійки. `numeric(10,2)` рахує як на папері. Або цілі числа в копійках. Але не `money`: його запис залежить від налаштування сервера. З тієї ж причини моменти часу зберігають як `timestamptz`, а не `timestamp`, інакше ніхто не дізнається, у якому місті було восьма."
+choices = [
+  "`float8`, а округлювати під час показу",
+  "`numeric(10,2)`: він рахує точно",
+  "`text`: так нічого не зміниться",
+  "`money`: для цього його й зробили",
+]

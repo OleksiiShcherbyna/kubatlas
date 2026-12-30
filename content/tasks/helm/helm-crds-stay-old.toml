@@ -1,0 +1,46 @@
+id = "helm-crds-stay-old"
+title = "A field that nobody knows"
+topics = ["helm/release/upgrade"]
+level = "hard"
+minutes = 2
+question = "A chart brings its CRDs in the folder `crds/`. After the upgrade to the new chart the program complains that a field in its own CRD is missing. Why?"
+explanation = "What lies in `crds/` Helm installs only the first time. Afterwards it neither changes nor deletes it, for with a CRD all objects of that kind would go too, and that is data. So before the upgrade: `kubectl apply --server-side -f crds/`, the notes of the version usually say so. Some charts put CRDs among the templates instead, with a switch; then they are upgraded, and at an uninstall they go along."
+
+[[choice]]
+text = "The CRD is only read after a restart of the cluster"
+
+[[choice]]
+text = "`--wait` was missing, the CRD needs some minutes"
+
+[[choice]]
+text = "Helm installs `crds/` once and never changes it after"
+correct = true
+
+[[choice]]
+text = "CRDs belong to the namespace, and it was another one"
+
+[[doc]]
+label = "Custom Resource Definitions"
+url = "https://helm.sh/docs/chart_best_practices/custom_resource_definitions/"
+
+[translation.ru]
+title = "Поле, которого никто не знает"
+question = "Чарт приносит свои CRD в папке `crds/`. После обновления на новый чарт программа жалуется, что в её собственном CRD нет какого-то поля. Почему?"
+explanation = "То, что лежит в `crds/`, Helm устанавливает только в первый раз. Потом он это не меняет и не удаляет: вместе с CRD исчезли бы все объекты этого вида, а это данные. Поэтому перед обновлением: `kubectl apply --server-side -f crds/`, обычно это написано в заметках к версии. Некоторые чарты кладут CRD среди шаблонов, с выключателем. Тогда они обновляются, но при удалении релиза уходят вместе с ним."
+choices = [
+  "CRD читается только после перезапуска кластера",
+  "Не было `--wait`, а CRD нужно несколько минут",
+  "Helm ставит `crds/` один раз и потом не меняет",
+  "CRD живёт в пространстве имён, и оно было другим",
+]
+
+[translation.uk]
+title = "Поле, якого ніхто не знає"
+question = "Чарт приносить свої CRD у теці `crds/`. Після оновлення на новий чарт програма скаржиться, що в її власному CRD немає якогось поля. Чому?"
+explanation = "Те, що лежить у `crds/`, Helm встановлює лише першого разу. Потім він цього не змінює й не видаляє: разом із CRD зникли б усі об’єкти цього виду, а це дані. Тому перед оновленням: `kubectl apply --server-side -f crds/`, зазвичай це написано в нотатках до версії. Деякі чарти кладуть CRD серед шаблонів, із вимикачем. Тоді вони оновлюються, але під час видалення релізу йдуть разом із ним."
+choices = [
+  "CRD читається лише після перезапуску кластера",
+  "Не було `--wait`, а CRD потрібно кілька хвилин",
+  "Helm ставить `crds/` один раз і потім не змінює",
+  "CRD живе в просторі імен, і він був іншим",
+]

@@ -1,0 +1,249 @@
+id = "helm-a-fence-around-the-values"
+title = "A fence around the values"
+topics = [
+  "helm/chart/values",
+]
+level = "medium"
+minutes = 8
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+Others install the chart in `/opt/course/{{dir}}/chart`. Yesterday somebody wrote `--set replicsa=5`, and Helm said "deployed" with two. The day before it was `size=huge`, which does not exist.
+
+Write `/opt/course/{{dir}}/chart/values.schema.json`, so that Helm refuses such things at once:
+
+1. `replicas` is a whole number from 1 to 10.
+2. `size` is `small`, `medium` or `large`.
+3. `image` is a text that is not empty.
+4. Any other name is refused, so that slips of the pen are noticed.
+
+The values that are in the chart now must go on being valid. You need not install anything.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: oven\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+replicas: 2
+size: small
+image: busybox:1.37
+YAML
+cat > chart/templates/oven.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-oven"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata:
+      labels: {app: "{{ .Release.Name }}"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo a {{ .Values.size }} oven; exec sleep infinity"]
+YAML
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# This passes at the moment, and nobody hears a word
+helm template oven chart --set replicsa=5 >/dev/null && echo "passes"
+
+cat > chart/values.schema.json <<'JSON'
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["replicas", "size", "image"],
+  "properties": {
+    "global": {"type": "object"},
+    "replicas": {"type": "integer", "minimum": 1, "maximum": 10},
+    "size": {"enum": ["small", "medium", "large"]},
+    "image": {"type": "string", "minLength": 1}
+  }
+}
+JSON
+
+# The good ones pass, the bad ones no longer do
+helm lint chart
+helm template oven chart --set replicsa=5 || true
+'''
+explanation = '''
+**Helm passes over names it does not know without a word.** `replicsa` simply lies there in the values, no template asks for it. With `values.schema.json` beside `values.yaml` Helm checks the values before every `install`, `upgrade`, `template` and `lint`:
+
+```
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+oven:
+- at '': additional properties 'replicsa' not allowed
+```
+
+**The important line is `"additionalProperties": false`.** Without it types and limits are checked, but a slip of the pen still passes. It holds for one level only: a nested object needs its own.
+
+**What one stumbles over:**
+- If the chart is once a part of another one, Helm hands it `global` as well. So allow it.
+- What is checked is the result: the file of the chart, `-f`, `--set`, everything together.
+- `integer` is a whole number, `number` also 1.5. `--set-string replicas=3` gives a text and is refused.
+- Editors read the schema too and complete the names while typing.
+
+For rules that a schema cannot express (either this or that) there is `fail` in the template: `{{ if … }}{{ fail "Say which …" }}{{ end }}`.
+'''
+hints = [
+  "The file is JSON Schema: `type`, `properties`, `minimum`, `maximum`, `enum`.",
+  "Against unknown names: `\"additionalProperties\": false`.",
+  "Try it: `helm template oven chart --set replicsa=5` must fail, `helm lint chart` must pass.",
+]
+
+[params]
+dir = { choice = ["bakehouse", "brewhouse", "smokehouse"] }
+
+[[check]]
+name = "What is valid still passes"
+points = 2
+why = "The values of the chart, and others within the limits."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; for v in replicas=1 replicas=10 size=medium size=large,replicas=3 image=busybox:1.36; do $H template oven chart --set $v >/dev/null 2>&1 && echo -n 'yes ' || echo -n "$v:no "; done'''
+equals = "yes yes yes yes yes"
+
+[[check]]
+name = "Wrong values are refused"
+points = 3
+why = "Zero, eleven, a word, a half, and a size that does not exist."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; for v in replicas=0 replicas=11 replicas=many replicas=1.5 size=huge; do $H template oven chart --set $v >/dev/null 2>&1 && echo -n "$v:passes " || echo -n 'no '; done'''
+equals = "no no no no no"
+
+[[check]]
+name = "A slip of the pen is noticed"
+points = 2
+why = "Names that the chart does not know."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; for v in replicsa=3 colour=red; do $H template oven chart --set $v >/dev/null 2>&1 && echo -n "$v:passes " || echo -n 'no '; done'''
+equals = "no no"
+
+[[doc]]
+label = "Charts: schema files"
+url = "https://helm.sh/docs/topics/charts/#schema-files"
+
+[[doc]]
+label = "JSON Schema: object"
+url = "https://json-schema.org/understanding-json-schema/reference/object"
+
+[translation.ru]
+title = "Забор вокруг значений"
+notes = [
+  "Сейчас это проходит, и никто не слышит ни слова",
+  "Верные проходят, неверные больше нет",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Чарт в `/opt/course/{{dir}}/chart` ставят другие люди. Вчера кто-то написал `--set replicsa=5`, а Helm ответил «deployed», и подов было два. Позавчера было `size=huge`, такого размера нет.
+
+Напишите `/opt/course/{{dir}}/chart/values.schema.json`, чтобы Helm отказывал сразу:
+
+1. `replicas` это целое число от 1 до 10.
+2. `size` это `small`, `medium` или `large`.
+3. `image` это непустой текст.
+4. Любое другое имя не принимается, чтобы описки были заметны.
+
+Значения, которые стоят в чарте сейчас, должны подходить и дальше. Устанавливать ничего не нужно.
+'''
+explanation = '''
+**Имена, которых Helm не знает, он молча пропускает.** `replicsa` просто лежит среди значений, ни один шаблон о нём не спрашивает. Если рядом с `values.yaml` есть `values.schema.json`, Helm проверяет значения перед каждым `install`, `upgrade`, `template` и `lint`:
+
+```
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+oven:
+- at '': additional properties 'replicsa' not allowed
+```
+
+**Главная строка здесь `"additionalProperties": false`.** Без неё проверяются типы и границы, а описка проходит. Действует она только на одном уровне: вложенному объекту нужна своя.
+
+**Обо что спотыкаются:**
+- Если чарт однажды станет частью другого, Helm передаст ему ещё и `global`. Поэтому разрешите его.
+- Проверяется итог: файл чарта, `-f`, `--set`, всё вместе.
+- `integer` это целое число, `number` ещё и 1.5. А `--set-string replicas=3` даёт текст, и его не примут.
+- Редакторы тоже читают схему и подсказывают имена при наборе.
+
+Для правил, которых схемой не выразить (или то, или это), в шаблоне есть `fail`: `{{ if … }}{{ fail "Say which …" }}{{ end }}`.
+'''
+hints = [
+  "Файл написан на JSON Schema: `type`, `properties`, `minimum`, `maximum`, `enum`.",
+  "Против незнакомых имён: `\"additionalProperties\": false`.",
+  "Проверьте: `helm template oven chart --set replicsa=5` должен отказать, `helm lint chart` должен пройти.",
+]
+checks = [
+  ["Верное по-прежнему проходит", "Значения чарта и другие в пределах границ."],
+  ["Неверные значения не принимаются", "Ноль, одиннадцать, слово, половина и размер, которого нет."],
+  ["Описка заметна", "Имена, которых чарт не знает."],
+]
+
+[translation.uk]
+title = "Паркан навколо значень"
+notes = [
+  "Зараз це проходить, і ніхто не чує ані слова",
+  "Правильні проходять, неправильні більше ні",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Чарт у `/opt/course/{{dir}}/chart` ставлять інші люди. Учора хтось написав `--set replicsa=5`, а Helm відповів «deployed», і подів було два. Позавчора було `size=huge`, такого розміру немає.
+
+Напишіть `/opt/course/{{dir}}/chart/values.schema.json`, щоб Helm відмовляв одразу:
+
+1. `replicas` це ціле число від 1 до 10.
+2. `size` це `small`, `medium` або `large`.
+3. `image` це непорожній текст.
+4. Будь-яке інше ім’я не приймається, щоб описки були помітні.
+
+Значення, які стоять у чарті зараз, мають підходити й далі. Встановлювати нічого не потрібно.
+'''
+explanation = '''
+**Імена, яких Helm не знає, він мовчки пропускає.** `replicsa` просто лежить серед значень, жоден шаблон про нього не питає. Якщо поруч із `values.yaml` є `values.schema.json`, Helm перевіряє значення перед кожним `install`, `upgrade`, `template` і `lint`:
+
+```
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+oven:
+- at '': additional properties 'replicsa' not allowed
+```
+
+**Головний рядок тут `"additionalProperties": false`.** Без нього перевіряються типи й межі, а описка проходить. Діє він лише на одному рівні: вкладеному об’єкту потрібен свій.
+
+**Об що спотикаються:**
+- Якщо чарт одного дня стане частиною іншого, Helm передасть йому ще й `global`. Тому дозвольте його.
+- Перевіряється підсумок: файл чарту, `-f`, `--set`, усе разом.
+- `integer` це ціле число, `number` ще й 1.5. А `--set-string replicas=3` дає текст, і його не приймуть.
+- Редактори теж читають схему й підказують імена під час набору.
+
+Для правил, яких схемою не висловити (або те, або це), у шаблоні є `fail`: `{{ if … }}{{ fail "Say which …" }}{{ end }}`.
+'''
+hints = [
+  "Файл написано на JSON Schema: `type`, `properties`, `minimum`, `maximum`, `enum`.",
+  "Проти незнайомих імен: `\"additionalProperties\": false`.",
+  "Перевірте: `helm template oven chart --set replicsa=5` має відмовити, `helm lint chart` має пройти.",
+]
+checks = [
+  ["Правильне й далі проходить", "Значення чарту та інші в межах."],
+  ["Неправильні значення не приймаються", "Нуль, одинадцять, слово, половина й розмір, якого немає."],
+  ["Описка помітна", "Імена, яких чарт не знає."],
+]

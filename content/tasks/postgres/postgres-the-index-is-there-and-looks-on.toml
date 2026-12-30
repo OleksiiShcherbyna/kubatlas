@@ -1,0 +1,268 @@
+id = "postgres-the-index-is-there-and-looks-on"
+title = "The index is there and looks on"
+topics = [
+  "postgres/speed/plans",
+]
+level = "medium"
+minutes = 7
+context = "You look after the database of a small company."
+question = '''
+The database `shop` runs in the namespace `{{dir}}`. This is how you get in:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Guests log in with their address, in capitals or small letters as they like. The program asks like this, and that stays so:
+
+```
+SELECT id FROM guests WHERE lower(email) = lower('{{who}}');
+```
+
+There is an index on `email`, and the database reads the whole table all the same.
+
+1. See to it that this query goes over an index.
+2. Nobody may be able to register the same address a second time in other letters.
+3. Remove the old index `guests_email`, nobody needs it any more. The addresses themselves stay as they were written.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: db}
+spec:
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: db
+        image: postgres:18-alpine
+        env:
+        - {name: POSTGRES_DB, value: shop}
+        - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+        readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -d, shop]}, periodSeconds: 1}
+Y
+kubectl -n {{dir}} rollout status deployment db --timeout=180s
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 <<'SQL'
+CREATE TABLE guests (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text NOT NULL);
+INSERT INTO guests (email) SELECT (ARRAY['Anna','olena','PAVEL','Mia','jan'])[1 + i % 5] || '.' || i || '@Example.com' FROM generate_series(1, 150000) i;
+INSERT INTO guests (email) VALUES ('{{who}}');
+DELETE FROM guests WHERE lower(email) = lower('{{who}}') AND email <> '{{who}}';
+CREATE INDEX guests_email ON guests (email);
+ANALYZE guests;
+SQL
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# The index is sorted by email, the query asks for lower(email). For the database that is something else
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+EXPLAIN SELECT id FROM guests WHERE lower(email) = lower('{{who}}');
+SQL
+
+# So the index holds what is asked for. Unique at once: nobody can register twice
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+CREATE UNIQUE INDEX CONCURRENTLY guests_email_lower ON guests (lower(email));
+DROP INDEX CONCURRENTLY guests_email;
+ANALYZE guests;
+EXPLAIN SELECT id FROM guests WHERE lower(email) = lower('{{who}}');
+SQL
+'''
+explanation = '''
+**An index only helps for exactly what stands in it.** `guests_email` is sorted by `email`. Where `lower(email)` would be, it does not know, just as a book sorted by title does not help if you look for the second word.
+
+```
+CREATE UNIQUE INDEX ON guests (lower(email));
+```
+
+Such an index holds the **result** of the expression. The query must be written the same way, `lower(email)`, otherwise it does not fit again.
+
+**The same trap in other clothes:**
+
+| slow | quick |
+|---|---|
+| `WHERE date(created_at) = '2026-05-01'` | `WHERE created_at >= '2026-05-01' AND created_at < '2026-05-02'` |
+| `WHERE id + 1 = 100` | `WHERE id = 99` |
+| `WHERE name LIKE '%ship'` | an index with `pg_trgm` |
+
+So leave the column alone and calculate on the other side. Only where that is not possible an index on the expression is needed.
+
+**`UNIQUE` is the second half.** Whether an address is taken already the program can ask, but two at the same moment both get "no". Only the database sees both.
+
+After an index on an expression run `ANALYZE`: only then does the database know how many different values there are.
+'''
+hints = [
+  "`EXPLAIN` before the query shows `Seq Scan`. Compare what is asked for with what is in the index.",
+  "An index can also hold an expression: `(lower(email))`.",
+  "With `UNIQUE` the second part is done as well.",
+]
+
+[params]
+dir = { choice = ["newsletter", "loyalty", "members"] }
+who = { choice = ["Anna.4711@Example.com", "Olena.2718@Example.com", "Pavel.3141@Example.com"] }
+
+[[check]]
+name = "The query goes over an index"
+points = 3
+why = "No reading of the whole table any more."
+kind = "script"
+run = '''p=$(kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+EXPLAIN SELECT id FROM guests WHERE lower(email) = lower('{{who}}');
+SQL
+); echo "$p" | grep -q 'Index' && echo index; echo "$p" | grep -q 'Seq Scan' && echo 'reads everything'; true'''
+equals = "index"
+
+[[check]]
+name = "Nobody comes in twice"
+points = 2
+why = "The same address in capitals is refused."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -c "BEGIN; INSERT INTO guests (email) VALUES (upper('{{who}}')); ROLLBACK;" 2>&1 | grep -c 'duplicate key''''
+equals = "1"
+
+[[check]]
+name = "The old index is gone, the addresses have stayed"
+points = 1
+why = "Two indexes would mean twice the work when writing."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT count(*) FROM pg_indexes WHERE tablename = 'guests' AND indexdef LIKE '%(email)'; SELECT email FROM guests WHERE lower(email) = lower('{{who}}');
+SQL'''
+equals = "0\n{{who}}"
+
+[[doc]]
+label = "Indexes on expressions"
+url = "https://www.postgresql.org/docs/current/indexes-expressional.html"
+
+[[doc]]
+label = "Unique indexes"
+url = "https://www.postgresql.org/docs/current/indexes-unique.html"
+
+[translation.ru]
+title = "Индекс есть, но просто смотрит"
+notes = [
+  "Индекс разложен по email, а запрос спрашивает lower(email). Для базы это разные вещи",
+  "Значит, в индексе должно быть то, что спрашивают. И сразу уникальный: дважды не зарегистрируешься",
+]
+context = "Вы присматриваете за базой данных небольшой фирмы."
+question = '''
+База `shop` работает в пространстве имён `{{dir}}`. Войти в неё можно так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Гости входят по адресу и пишут его как хотят, большими буквами или маленькими. Программа спрашивает так, и это не меняется:
+
+```
+SELECT id FROM guests WHERE lower(email) = lower('{{who}}');
+```
+
+Индекс по `email` есть, а база всё равно читает всю таблицу.
+
+1. Сделайте так, чтобы этот запрос шёл по индексу.
+2. Никто не должен суметь зарегистрировать тот же адрес второй раз другими буквами.
+3. Старый индекс `guests_email` удалите, он больше никому не нужен. Сами адреса остаются такими, как их написали.
+'''
+explanation = '''
+**Индекс помогает только с тем, что в нём записано.** `guests_email` разложен по `email`. Где в нём искать `lower(email)`, он не знает, как и книга, разложенная по названиям, не поможет найти второе слово.
+
+```
+CREATE UNIQUE INDEX ON guests (lower(email));
+```
+
+Такой индекс хранит **результат** выражения. Запрос должен быть написан так же, `lower(email)`, иначе опять не подойдёт.
+
+**Та же ловушка в другой одежде:**
+
+| медленно | быстро |
+|---|---|
+| `WHERE date(created_at) = '2026-05-01'` | `WHERE created_at >= '2026-05-01' AND created_at < '2026-05-02'` |
+| `WHERE id + 1 = 100` | `WHERE id = 99` |
+| `WHERE name LIKE '%ship'` | индекс с `pg_trgm` |
+
+То есть оставьте столбец в покое и считайте на другой стороне. И только если так нельзя, нужен индекс по выражению.
+
+**`UNIQUE` это вторая половина.** Занят ли адрес, может спросить и программа, но двое в один и тот же миг оба услышат «нет». Обоих видит только база.
+
+После индекса по выражению запустите `ANALYZE`: только тогда база узнает, сколько там разных значений.
+'''
+hints = [
+  "`EXPLAIN` перед запросом покажет `Seq Scan`. Сравните, что спрашивают и что лежит в индексе.",
+  "В индексе может стоять и выражение: `(lower(email))`.",
+  "С `UNIQUE` заодно готова и вторая часть.",
+]
+checks = [
+  ["Запрос идёт по индексу", "Всю таблицу больше никто не читает."],
+  ["Дважды никто не войдёт", "Тот же адрес большими буквами не принимается."],
+  ["Старого индекса нет, адреса прежние", "Два индекса это двойная работа при записи."],
+]
+
+[translation.uk]
+title = "Індекс є, але просто дивиться"
+notes = [
+  "Індекс розкладений за email, а запит питає lower(email). Для бази це різні речі",
+  "Отже, в індексі має бути те, що питають. І одразу унікальний: двічі не зареєструєшся",
+]
+context = "Ви доглядаєте за базою даних невеликої фірми."
+question = '''
+База `shop` працює в просторі імен `{{dir}}`. Увійти в неї можна так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Гості входять за адресою і пишуть її як хочуть, великими літерами чи малими. Програма питає так, і це не змінюється:
+
+```
+SELECT id FROM guests WHERE lower(email) = lower('{{who}}');
+```
+
+Індекс за `email` є, а база все одно читає всю таблицю.
+
+1. Зробіть так, щоб цей запит ішов за індексом.
+2. Ніхто не має змогти зареєструвати ту саму адресу вдруге іншими літерами.
+3. Старий індекс `guests_email` видаліть, він більше нікому не потрібен. Самі адреси лишаються такими, як їх написали.
+'''
+explanation = '''
+**Індекс допомагає лише з тим, що в ньому записано.** `guests_email` розкладений за `email`. Де в ньому шукати `lower(email)`, він не знає, як і книга, розкладена за назвами, не допоможе знайти друге слово.
+
+```
+CREATE UNIQUE INDEX ON guests (lower(email));
+```
+
+Такий індекс зберігає **результат** виразу. Запит має бути написаний так само, `lower(email)`, інакше знову не підійде.
+
+**Та сама пастка в іншому одязі:**
+
+| повільно | швидко |
+|---|---|
+| `WHERE date(created_at) = '2026-05-01'` | `WHERE created_at >= '2026-05-01' AND created_at < '2026-05-02'` |
+| `WHERE id + 1 = 100` | `WHERE id = 99` |
+| `WHERE name LIKE '%ship'` | індекс із `pg_trgm` |
+
+Тобто лишіть стовпець у спокої й рахуйте на іншому боці. І лише якщо так не можна, потрібен індекс за виразом.
+
+**`UNIQUE` це друга половина.** Чи зайнята адреса, може спитати й програма, але двоє в ту саму мить обидва почують «ні». Обох бачить лише база.
+
+Після індексу за виразом запустіть `ANALYZE`: лише тоді база дізнається, скільки там різних значень.
+'''
+hints = [
+  "`EXPLAIN` перед запитом покаже `Seq Scan`. Порівняйте, що питають і що лежить в індексі.",
+  "В індексі може стояти й вираз: `(lower(email))`.",
+  "З `UNIQUE` заразом готова й друга частина.",
+]
+checks = [
+  ["Запит іде за індексом", "Усієї таблиці більше ніхто не читає."],
+  ["Двічі ніхто не ввійде", "Та сама адреса великими літерами не приймається."],
+  ["Старого індексу немає, адреси ті самі", "Два індекси це подвійна робота під час запису."],
+]

@@ -1,0 +1,222 @@
+id = "postgres-nobody-takes-out-the-rubbish"
+title = "Nobody takes out the rubbish"
+topics = [
+  "postgres/care/vacuum",
+]
+level = "medium"
+minutes = 7
+context = "You look after the database of a small company."
+question = '''
+The database `shop` runs in the namespace `{{dir}}`. This is how you get in:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+The table `places` has 20,000 rows and is changed all day long: taken, free, taken. It grows from week to week although no row is added, and the queries over it get slower. Somebody once switched something off "because it was in the way".
+
+1. Find out what is switched off, and see to it that the database cleans this table by itself again.
+2. Clean it once now, and let the database count anew what is in it, so that it plans rightly.
+
+No row may be lost, and the shop goes on meanwhile: do without anything that locks the whole table.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: db}
+spec:
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: db
+        image: postgres:18-alpine
+        env:
+        - {name: POSTGRES_DB, value: shop}
+        - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+        readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -d, shop]}, periodSeconds: 1}
+Y
+kubectl -n {{dir}} rollout status deployment db --timeout=180s
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 <<'SQL'
+CREATE TABLE places (id int PRIMARY KEY, taken boolean NOT NULL, seen timestamptz NOT NULL DEFAULT now()) WITH (autovacuum_enabled = false);
+INSERT INTO places SELECT i, i % 50 = 0, now() FROM generate_series(1, 20000) i;
+UPDATE places SET seen = now(); UPDATE places SET seen = now(); UPDATE places SET seen = now(); UPDATE places SET seen = now();
+SQL
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Four dead rows for each living one, and the last cleaning was never
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT n_live_tup, n_dead_tup, last_vacuum, last_autovacuum, last_analyze FROM pg_stat_user_tables WHERE relname = 'places';
+SELECT reloptions, pg_size_pretty(pg_table_size('places')) FROM pg_class WHERE relname = 'places';
+SQL
+
+# Let the database clean again by itself, for this busy table a little earlier than usual
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+ALTER TABLE places RESET (autovacuum_enabled);
+ALTER TABLE places SET (autovacuum_vacuum_scale_factor = 0.05);
+VACUUM (ANALYZE) places;
+SELECT n_live_tup, n_dead_tup, last_vacuum FROM pg_stat_user_tables WHERE relname = 'places';
+SQL
+'''
+explanation = '''
+**In PostgreSQL an `UPDATE` changes nothing, it writes a new row** and leaves the old one lying: somebody may still be reading it. That is why readers and writers do not get in each other's way. The old ones have to be cleared away later, and that is what `VACUUM` does.
+
+Usually **autovacuum** sees to it: as soon as 20 % of a table are dead, it comes by. Here it had been switched off for this one table, `reloptions` shows it.
+
+- `VACUUM` makes the places free for new rows. The file stays as large as it is, but it grows no further. Reading and writing go on.
+- `VACUUM FULL` writes the table anew and gives the space back, but **locks it completely**. For living tables there is `pg_repack`, and in PostgreSQL 19 `REPACK (CONCURRENTLY)`.
+- `ANALYZE` counts values. Without it the planner guesses and takes the wrong way.
+
+**If autovacuum runs and yet nothing gets clean,** somebody has an old transaction open: rows that they could still see must stay. Look for `idle in transaction`, for forgotten replication slots, for `pg_dump` that has been running since yesterday.
+
+**Never switch it off.** If it is in the way, let it come more often: then there is less to do each time.
+'''
+hints = [
+  "`SELECT * FROM pg_stat_user_tables` shows dead rows and when somebody last cleaned.",
+  "What was set for a table by itself stands in `pg_class.reloptions`, or in `\\d+ places`.",
+  "`ALTER TABLE places RESET (…)`, then `VACUUM (ANALYZE) places`. Not `FULL`: it locks.",
+]
+
+[params]
+dir = { choice = ["carpark", "laundry", "taxi"] }
+
+[[check]]
+name = "It is cleaned by itself again"
+points = 3
+why = "The switch is no longer off."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT CASE WHEN 'autovacuum_enabled=false' = ANY(coalesce(reloptions, '{}')) OR current_setting('autovacuum') = 'off' THEN 'nobody cleans' ELSE 'cleans itself' END FROM pg_class WHERE relname = 'places';
+SQL'''
+equals = "cleans itself"
+
+[[check]]
+name = "The dead rows are gone"
+points = 2
+why = "Cleaned once, by you or by autovacuum."
+kind = "script"
+run = '''for i in $(seq 8); do r=$(kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT CASE WHEN n_dead_tup < 1000 AND greatest(last_vacuum, last_autovacuum) IS NOT NULL THEN 'clean' ELSE n_dead_tup || ' dead' END FROM pg_stat_user_tables WHERE relname = 'places';
+SQL
+); [ "$r" = clean ] && break; sleep 1; done; echo "$r"'''
+equals = "clean"
+
+[[check]]
+name = "The database knows its table"
+points = 2
+why = "It has counted, and not a row is missing."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT CASE WHEN reltuples BETWEEN 19000 AND 21000 THEN 'knows how many' ELSE 'guesses ' || reltuples END FROM pg_class WHERE relname = 'places'; SELECT count(*) || ' columns known' FROM pg_stats WHERE tablename = 'places'; SELECT count(*) FROM places;
+SQL'''
+equals = "knows how many\n3 columns known\n20000"
+
+[[doc]]
+label = "Routine vacuuming"
+url = "https://www.postgresql.org/docs/current/routine-vacuuming.html"
+
+[[doc]]
+label = "Storage parameters"
+url = "https://www.postgresql.org/docs/current/sql-createtable.html#SQL-CREATETABLE-STORAGE-PARAMETERS"
+
+[translation.ru]
+title = "Никто не выносит мусор"
+notes = [
+  "На каждую живую строку четыре мёртвых, а последней уборки не было никогда",
+  "Пусть база снова убирает сама, а эту бойкую таблицу чуть раньше обычного",
+]
+context = "Вы присматриваете за базой данных небольшой фирмы."
+question = '''
+База `shop` работает в пространстве имён `{{dir}}`. Войти в неё можно так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+В таблице `places` 20 000 строк, и меняются они весь день: занято, свободно, занято. Она растёт из недели в неделю, хотя строк не прибавляется, и запросы к ней всё медленнее. Кто-то однажды что-то выключил, «потому что мешало».
+
+1. Выясните, что выключено, и сделайте так, чтобы база снова убирала эту таблицу сама.
+2. Уберите её один раз сейчас, и пусть база заново посчитает, что в ней лежит, чтобы строить верные планы.
+
+Ни одна строка не должна пропасть, и магазин работает дальше: обойдитесь без того, что запирает всю таблицу.
+'''
+explanation = '''
+**В PostgreSQL `UPDATE` ничего не меняет, он пишет новую строку,** а старую оставляет лежать: вдруг её ещё кто-то читает. Поэтому читающие и пишущие друг другу не мешают. А старые потом надо убирать, этим и занят `VACUUM`.
+
+Обычно об этом заботится **autovacuum**: как только мёртвых станет 20 % таблицы, он приходит. Здесь его выключили для одной этой таблицы, это видно в `reloptions`.
+
+- `VACUUM` освобождает места для новых строк. Файл остаётся таким же большим, но дальше не растёт. Читать и писать можно.
+- `VACUUM FULL` переписывает таблицу заново и возвращает место, но **запирает её целиком**. Для живых таблиц есть `pg_repack`, а в PostgreSQL 19 `REPACK (CONCURRENTLY)`.
+- `ANALYZE` считает значения. Без него планировщик гадает и выбирает не ту дорогу.
+
+**Если autovacuum работает, а чище не становится,** у кого-то открыта старая транзакция: строки, которые она ещё может увидеть, обязаны остаться. Ищите `idle in transaction`, забытые слоты репликации, `pg_dump`, который идёт со вчера.
+
+**Никогда его не выключайте.** Если он мешает, пусть приходит чаще: тогда каждый раз работы меньше.
+'''
+hints = [
+  "`SELECT * FROM pg_stat_user_tables` покажет мёртвые строки и когда убирали в последний раз.",
+  "Что задано отдельно для таблицы, стоит в `pg_class.reloptions` или в `\\d+ places`.",
+  "`ALTER TABLE places RESET (…)`, потом `VACUUM (ANALYZE) places`. Без `FULL`: он запирает.",
+]
+checks = [
+  ["Уборка снова идёт сама", "Выключатель больше не в положении «выключено»."],
+  ["Мёртвых строк нет", "Убрано один раз, вами или autovacuum."],
+  ["База знает свою таблицу", "Она посчитала, и ни одна строка не пропала."],
+]
+
+[translation.uk]
+title = "Ніхто не виносить сміття"
+notes = [
+  "На кожен живий рядок чотири мертвих, а останнього прибирання не було ніколи",
+  "Хай база знову прибирає сама, а цю жваву таблицю трохи раніше, ніж зазвичай",
+]
+context = "Ви доглядаєте за базою даних невеликої фірми."
+question = '''
+База `shop` працює в просторі імен `{{dir}}`. Увійти в неї можна так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+У таблиці `places` 20 000 рядків, і змінюються вони весь день: зайнято, вільно, зайнято. Вона росте з тижня в тиждень, хоча рядків не додається, і запити до неї дедалі повільніші. Хтось колись щось вимкнув, «бо заважало».
+
+1. З’ясуйте, що вимкнено, і зробіть так, щоб база знову прибирала цю таблицю сама.
+2. Приберіть її один раз зараз, і хай база заново порахує, що в ній лежить, щоб будувати правильні плани.
+
+Жоден рядок не має пропасти, і крамниця працює далі: обійдіться без того, що замикає всю таблицю.
+'''
+explanation = '''
+**У PostgreSQL `UPDATE` нічого не змінює, він пише новий рядок,** а старий лишає лежати: раптом його ще хтось читає. Тому ті, хто читає, і ті, хто пише, одне одному не заважають. А старі потім треба прибирати, цим і зайнятий `VACUUM`.
+
+Зазвичай про це дбає **autovacuum**: щойно мертвих стане 20 % таблиці, він приходить. Тут його вимкнули для однієї цієї таблиці, це видно в `reloptions`.
+
+- `VACUUM` звільняє місця для нових рядків. Файл лишається таким самим великим, але далі не росте. Читати й писати можна.
+- `VACUUM FULL` переписує таблицю заново й повертає місце, але **замикає її цілком**. Для живих таблиць є `pg_repack`, а в PostgreSQL 19 `REPACK (CONCURRENTLY)`.
+- `ANALYZE` рахує значення. Без нього планувальник вгадує й обирає не ту дорогу.
+
+**Якщо autovacuum працює, а чистіше не стає,** у когось відкрита стара транзакція: рядки, які вона ще може побачити, мусять лишитися. Шукайте `idle in transaction`, забуті слоти реплікації, `pg_dump`, який іде від учора.
+
+**Ніколи його не вимикайте.** Якщо він заважає, хай приходить частіше: тоді щоразу роботи менше.
+'''
+hints = [
+  "`SELECT * FROM pg_stat_user_tables` покаже мертві рядки й коли прибирали востаннє.",
+  "Що задано окремо для таблиці, стоїть у `pg_class.reloptions` або в `\\d+ places`.",
+  "`ALTER TABLE places RESET (…)`, потім `VACUUM (ANALYZE) places`. Без `FULL`: він замикає.",
+]
+checks = [
+  ["Прибирання знову йде саме", "Вимикач більше не в положенні «вимкнено»."],
+  ["Мертвих рядків немає", "Прибрано один раз, вами або autovacuum."],
+  ["База знає свою таблицю", "Вона порахувала, і жоден рядок не пропав."],
+]

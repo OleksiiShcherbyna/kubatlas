@@ -1,0 +1,46 @@
+id = "postgres-why-not-the-index"
+title = "It has an index and does not take it"
+topics = ["postgres/speed/plans"]
+level = "medium"
+minutes = 2
+question = "Is something broken here?\n\n```\n-- 1,000,000 orders, 970,000 of them 'paid', an index on state\nEXPLAIN SELECT * FROM orders WHERE state = 'paid';\n Seq Scan on orders\n```"
+explanation = "For 97 % of the rows the index would be a detour: look into the index and then into the table, 970,000 times. Reading everything in one go is quicker. The other way round, for the 3 % that are `open`, it is worth it, and best of all small: `CREATE INDEX ON orders (created_at) WHERE state = 'open'` holds only the open ones."
+
+[[choice]]
+text = "Yes, the index is damaged, `REINDEX` helps"
+
+[[choice]]
+text = "Yes, the statistics are missing, `ANALYZE` helps"
+
+[[choice]]
+text = "No, for nearly all rows reading it all is quicker"
+correct = true
+
+[[choice]]
+text = "No, an index never helps with texts, only numbers"
+
+[[doc]]
+label = "Partial indexes"
+url = "https://www.postgresql.org/docs/current/indexes-partial.html"
+
+[translation.ru]
+title = "Индекс есть, а его не берут"
+question = "Здесь что-то сломано?\n\n```\n-- 1,000,000 orders, 970,000 of them 'paid', an index on state\nEXPLAIN SELECT * FROM orders WHERE state = 'paid';\n Seq Scan on orders\n```"
+explanation = "Для 97 % строк индекс был бы крюком: заглянуть в индекс, потом в таблицу, и так 970 000 раз. Быстрее прочитать всё подряд. А вот для 3 %, которые `open`, он окупается, и лучше всего маленький: `CREATE INDEX ON orders (created_at) WHERE state = 'open'` хранит только открытые."
+choices = [
+  "Да: индекс повреждён, поможет `REINDEX`",
+  "Да: нет статистики, поможет `ANALYZE`",
+  "Нет: почти все строки быстрее прочитать подряд",
+  "Нет: индекс помогает только числам, не текстам",
+]
+
+[translation.uk]
+title = "Індекс є, а його не беруть"
+question = "Тут щось зламано?\n\n```\n-- 1,000,000 orders, 970,000 of them 'paid', an index on state\nEXPLAIN SELECT * FROM orders WHERE state = 'paid';\n Seq Scan on orders\n```"
+explanation = "Для 97 % рядків індекс був би гаком: зазирнути в індекс, потім у таблицю, і так 970 000 разів. Швидше прочитати все поспіль. А от для 3 %, які `open`, він окупається, і найкраще маленький: `CREATE INDEX ON orders (created_at) WHERE state = 'open'` зберігає лише відкриті."
+choices = [
+  "Так: індекс пошкоджено, допоможе `REINDEX`",
+  "Так: немає статистики, допоможе `ANALYZE`",
+  "Ні: майже всі рядки швидше прочитати поспіль",
+  "Ні: індекс допомагає лише числам, не текстам",
+]

@@ -1,0 +1,46 @@
+id = "postgres-a-column-for-a-large-table"
+title = "A rule for 400 million rows"
+topics = ["postgres/together/locks"]
+level = "hard"
+minutes = 2
+question = "The statement checks every row, and meanwhile nobody can write. How do you get the rule in without a break?\n\n```\nALTER TABLE orders ADD CONSTRAINT total_ok CHECK (total >= 0);\n-- 400 million rows, the shop is open\n```"
+explanation = "`NOT VALID` takes the lock only for a moment: new rows are checked from now on, the old ones are not. `VALIDATE CONSTRAINT` then goes through the old ones, and reading and writing go on meanwhile. In the same spirit: `CREATE INDEX CONCURRENTLY`, and `NOT NULL` by way of such a rule. And always `SET lock_timeout = '2s'` first, or a moment turns into a queue."
+
+[[choice]]
+text = "First `… NOT VALID`, later `VALIDATE CONSTRAINT`"
+correct = true
+
+[[choice]]
+text = "`LOCK TABLE orders` before, so that it goes faster"
+
+[[choice]]
+text = "`BEGIN` before it and `COMMIT` only in the evening"
+
+[[choice]]
+text = "Copy it to a new table and rename it afterwards"
+
+[[doc]]
+label = "ALTER TABLE: notes"
+url = "https://www.postgresql.org/docs/current/sql-altertable.html#SQL-ALTERTABLE-NOTES"
+
+[translation.ru]
+title = "Правило для 400 миллионов строк"
+question = "Команда проверяет каждую строку, и писать в это время никто не может. Как добавить правило без перерыва?\n\n```\nALTER TABLE orders ADD CONSTRAINT total_ok CHECK (total >= 0);\n-- 400 million rows, the shop is open\n```"
+explanation = "`NOT VALID` берёт блокировку лишь на миг: новые строки проверяются с этого момента, старые нет. Потом `VALIDATE CONSTRAINT` проходит по старым, а читать и писать в это время можно. В том же духе: `CREATE INDEX CONCURRENTLY`, а `NOT NULL` через такое же правило. И всегда сначала `SET lock_timeout = '2s'`, иначе миг превратится в очередь."
+choices = [
+  "Сначала `… NOT VALID`, позже `VALIDATE CONSTRAINT`",
+  "Перед этим `LOCK TABLE orders`, так будет быстрее",
+  "Перед ним `BEGIN`, а `COMMIT` только вечером",
+  "Скопировать в новую таблицу и потом переименовать",
+]
+
+[translation.uk]
+title = "Правило для 400 мільйонів рядків"
+question = "Команда перевіряє кожен рядок, і писати в цей час ніхто не може. Як додати правило без перерви?\n\n```\nALTER TABLE orders ADD CONSTRAINT total_ok CHECK (total >= 0);\n-- 400 million rows, the shop is open\n```"
+explanation = "`NOT VALID` бере блокування лише на мить: нові рядки перевіряються від цього моменту, старі ні. Потім `VALIDATE CONSTRAINT` проходить по старих, а читати й писати в цей час можна. У тому ж дусі: `CREATE INDEX CONCURRENTLY`, а `NOT NULL` через таке саме правило. І завжди спершу `SET lock_timeout = '2s'`, інакше мить перетвориться на чергу."
+choices = [
+  "Спершу `… NOT VALID`, пізніше `VALIDATE CONSTRAINT`",
+  "Перед цим `LOCK TABLE orders`, так буде швидше",
+  "Перед ним `BEGIN`, а `COMMIT` лише ввечері",
+  "Скопіювати в нову таблицю й потім перейменувати",
+]

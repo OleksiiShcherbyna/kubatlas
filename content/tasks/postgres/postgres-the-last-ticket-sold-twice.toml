@@ -1,0 +1,258 @@
+id = "postgres-the-last-ticket-sold-twice"
+title = "The last ticket, sold twice"
+topics = [
+  "postgres/together/transactions",
+]
+level = "hard"
+minutes = 9
+context = "You look after the database of a small company."
+question = '''
+The database `shop` runs in the namespace `{{dir}}`. This is how you get in:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+There are 10 tickets. Yesterday 24 people bought at the same moment, all 24 got one, and the table said there were 9 left over.
+
+Each purchase runs `/opt/course/{{dir}}/sell.sql`:
+
+```
+kubectl -n {{dir}} exec -i deploy/db -- psql -q -U postgres shop < /opt/course/{{dir}}/sell.sql
+```
+
+1. Change the file so that never more is sold than there is, no matter how many buy at once. As long as there are tickets, everybody who comes gets one; after that nothing happens, without an error. The till goes on printing between reading and writing.
+2. Buy at least one ticket with the repaired file.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: db}
+spec:
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: db
+        image: postgres:18-alpine
+        env:
+        - {name: POSTGRES_DB, value: shop}
+        - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+        readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -d, shop]}, periodSeconds: 1}
+Y
+kubectl -n {{dir}} rollout status deployment db --timeout=180s
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 <<'SQL'
+CREATE TABLE tickets (show int PRIMARY KEY, left_over int NOT NULL);
+CREATE TABLE sold (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, show int NOT NULL);
+INSERT INTO tickets VALUES (1, 10);
+SQL
+cat > /opt/course/{{dir}}/sell.sql <<'SQL'
+-- One visitor buys one ticket. Run it with: psql -f sell.sql
+BEGIN;
+SELECT left_over AS n FROM tickets WHERE show = 1 \gset
+SELECT :n > 0 AS free \gset
+-- The till prints
+SELECT pg_sleep(0.1) \g /dev/null
+\if :free
+  UPDATE tickets SET left_over = :n - 1 WHERE show = 1;
+  INSERT INTO sold (show) VALUES (1);
+\endif
+COMMIT;
+SQL
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# Two read the same number, both write "one less". The second overwrites the first
+cat sell.sql
+
+# Whoever reads in order to change says so. The next one then waits until COMMIT and reads the new number
+sed -i 's/WHERE show = 1 \\gset/WHERE show = 1 FOR UPDATE \\gset/' sell.sql
+cat sell.sql
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop < sell.sql
+'''
+explanation = '''
+**`BEGIN` and `COMMIT` are not enough.** They see to it that all or nothing is written. They do not see to it that nobody else reads the same number in the meantime:
+
+```
+Anna    reads 10            writes 9    COMMIT
+Boris       reads 10            writes 9    COMMIT     ← two sold, one missing
+```
+
+This is called a lost update, and at the usual level `READ COMMITTED` it is allowed.
+
+**Three ways:**
+
+| | |
+|---|---|
+| `SELECT … FOR UPDATE` | whoever reads in order to change locks the row, the next one waits until `COMMIT` and then reads the **new** number |
+| `UPDATE tickets SET left_over = left_over - 1 WHERE show = 1 AND left_over > 0 RETURNING …` | reading and writing in one step. The best one if nothing lies in between |
+| `BEGIN ISOLATION LEVEL REPEATABLE READ` | the second one gets an error, and the program has to try again |
+
+And as a last net a rule in the table: `CHECK (left_over >= 0)`.
+
+**The price of `FOR UPDATE`:** all the others stand in a queue. So lock as late as possible and let go as soon as possible. Here the till prints while the row is locked: 24 buyers need 2.4 seconds one after another. In earnest one would take the ticket first, commit, and print then.
+'''
+hints = [
+  "Two buyers one after the other work. Imagine two who read at the same moment.",
+  "Whoever reads in order to change adds two words to the `SELECT`.",
+  "`SELECT … WHERE show = 1 FOR UPDATE \\gset`. Then buy one.",
+]
+
+[params]
+dir = { choice = ["boxoffice", "stadium", "planetarium"] }
+
+[[check]]
+name = "24 buyers, 10 tickets"
+points = 6
+why = "Exactly ten are sold and none is left. It is tried in a database of its own."
+kind = "script"
+run = '''q() { kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres "$@"; }
+n=rehearsal_$$; q -d shop -c "CREATE DATABASE $n" </dev/null; trap 'q -d shop -c "DROP DATABASE IF EXISTS $n WITH (FORCE)" </dev/null' EXIT
+echo 'CREATE TABLE tickets (show int PRIMARY KEY, left_over int NOT NULL); CREATE TABLE sold (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, show int NOT NULL); INSERT INTO tickets VALUES (1, 10);' | q -d $n
+kubectl -n {{dir}} exec -i deploy/db -- sh -c "f=\$(mktemp); cat > \$f; for i in \$(seq 24); do psql -qAtX -U postgres -d $n -f \$f >/dev/null 2>&1 & done; wait; rm -f \$f" < /opt/course/{{dir}}/sell.sql
+echo "SELECT count(*) || ' sold, ' || (SELECT left_over FROM tickets) || ' left' FROM sold" | q -d $n'''
+equals = "10 sold, 0 left"
+
+[[check]]
+name = "One was bought with it"
+points = 1
+why = "What is sold and what is left make 10 together."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT CASE WHEN s > 0 AND s + l = 10 THEN 'tried, and it adds up' ELSE s || ' sold, ' || l || ' left' END FROM (SELECT (SELECT count(*) FROM sold) s, (SELECT left_over FROM tickets) l) x;
+SQL'''
+equals = "tried, and it adds up"
+
+[[doc]]
+label = "Row-level locks"
+url = "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS"
+
+[[doc]]
+label = "Transaction isolation"
+url = "https://www.postgresql.org/docs/current/transaction-iso.html"
+
+[translation.ru]
+title = "Последний билет продали дважды"
+notes = [
+  "Двое читают одно число, оба пишут «на один меньше». Второй затирает первого",
+  "Кто читает, чтобы изменить, говорит об этом. Следующий ждёт до COMMIT и читает новое число",
+]
+context = "Вы присматриваете за базой данных небольшой фирмы."
+question = '''
+База `shop` работает в пространстве имён `{{dir}}`. Войти в неё можно так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Билетов 10. Вчера 24 человека покупали в один и тот же миг, билет получили все 24, а в таблице осталось 9.
+
+При каждой покупке запускается `/opt/course/{{dir}}/sell.sql`:
+
+```
+kubectl -n {{dir}} exec -i deploy/db -- psql -q -U postgres shop < /opt/course/{{dir}}/sell.sql
+```
+
+1. Измените файл так, чтобы никогда не продавалось больше, чем есть, сколько бы людей ни покупало сразу. Пока билеты есть, каждый пришедший получает свой, а потом ничего не происходит, и без ошибки. Касса по-прежнему печатает между чтением и записью.
+2. Купите исправленным файлом хотя бы один билет.
+'''
+explanation = '''
+**`BEGIN` и `COMMIT` здесь мало.** Они следят, чтобы записалось всё или ничего. Но не следят, чтобы никто другой не прочитал то же число:
+
+```
+Анна    читает 10           пишет 9    COMMIT
+Борис       читает 10           пишет 9    COMMIT     ← продали два, убыл один
+```
+
+Это называется потерянным обновлением, и на обычном уровне `READ COMMITTED` оно разрешено.
+
+**Есть три пути:**
+
+| | |
+|---|---|
+| `SELECT … FOR UPDATE` | кто читает, чтобы изменить, запирает строку, а следующий ждёт до `COMMIT` и читает уже **новое** число |
+| `UPDATE tickets SET left_over = left_over - 1 WHERE show = 1 AND left_over > 0 RETURNING …` | чтение и запись одним шагом. Лучше всего, если между ними ничего нет |
+| `BEGIN ISOLATION LEVEL REPEATABLE READ` | второй получит ошибку, и программа должна попробовать ещё раз |
+
+А последней сеткой пусть будет правило в таблице: `CHECK (left_over >= 0)`.
+
+**Цена `FOR UPDATE`:** остальные стоят в очереди. Поэтому запирайте как можно позже и отпускайте как можно раньше. Здесь касса печатает, пока строка заперта: 24 покупателям друг за другом нужно 2,4 секунды. В настоящей жизни сначала берут билет, делают commit, а печатают потом.
+'''
+hints = [
+  "Двое друг за другом покупают верно. Представьте двоих, которые прочитали в один миг.",
+  "Кто читает, чтобы изменить, добавляет к `SELECT` два слова.",
+  "`SELECT … WHERE show = 1 FOR UPDATE \\gset`. Потом купите один.",
+]
+checks = [
+  ["24 покупателя, 10 билетов", "Продано ровно десять, не осталось ни одного. Проверяется в отдельной базе."],
+  ["Один уже куплен", "Проданные и оставшиеся вместе дают 10."],
+]
+
+[translation.uk]
+title = "Останній квиток продали двічі"
+notes = [
+  "Двоє читають одне число, обидва пишуть «на один менше». Другий затирає першого",
+  "Хто читає, щоб змінити, каже про це. Наступний чекає до COMMIT і читає нове число",
+]
+context = "Ви доглядаєте за базою даних невеликої фірми."
+question = '''
+База `shop` працює в просторі імен `{{dir}}`. Увійти в неї можна так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Квитків 10. Учора 24 людини купували в ту саму мить, квиток отримали всі 24, а в таблиці лишилося 9.
+
+Під час кожної покупки запускається `/opt/course/{{dir}}/sell.sql`:
+
+```
+kubectl -n {{dir}} exec -i deploy/db -- psql -q -U postgres shop < /opt/course/{{dir}}/sell.sql
+```
+
+1. Змініть файл так, щоб ніколи не продавалося більше, ніж є, хай скільки людей купує одразу. Поки квитки є, кожен, хто прийшов, отримує свій, а потім нічого не відбувається, і без помилки. Каса й далі друкує між читанням і записом.
+2. Купіть виправленим файлом хоча б один квиток.
+'''
+explanation = '''
+**`BEGIN` і `COMMIT` тут мало.** Вони стежать, щоб записалося все або нічого. Але не стежать, щоб ніхто інший не прочитав те саме число:
+
+```
+Анна    читає 10           пише 9    COMMIT
+Борис       читає 10           пише 9    COMMIT     ← продали два, зменшилось на один
+```
+
+Це називається втраченим оновленням, і на звичайному рівні `READ COMMITTED` воно дозволене.
+
+**Є три шляхи:**
+
+| | |
+|---|---|
+| `SELECT … FOR UPDATE` | хто читає, щоб змінити, замикає рядок, а наступний чекає до `COMMIT` і читає вже **нове** число |
+| `UPDATE tickets SET left_over = left_over - 1 WHERE show = 1 AND left_over > 0 RETURNING …` | читання й запис одним кроком. Найкраще, якщо між ними нічого немає |
+| `BEGIN ISOLATION LEVEL REPEATABLE READ` | другий отримає помилку, і програма має спробувати ще раз |
+
+А останньою сіткою хай буде правило в таблиці: `CHECK (left_over >= 0)`.
+
+**Ціна `FOR UPDATE`:** решта стоїть у черзі. Тому замикайте якомога пізніше й відпускайте якомога раніше. Тут каса друкує, поки рядок замкнений: 24 покупцям один за одним потрібно 2,4 секунди. У справжньому житті спершу беруть квиток, роблять commit, а друкують потім.
+'''
+hints = [
+  "Двоє один за одним купують правильно. Уявіть двох, які прочитали в одну мить.",
+  "Хто читає, щоб змінити, додає до `SELECT` два слова.",
+  "`SELECT … WHERE show = 1 FOR UPDATE \\gset`. Потім купіть один.",
+]
+checks = [
+  ["24 покупці, 10 квитків", "Продано рівно десять, не лишилося жодного. Перевіряється в окремій базі."],
+  ["Один уже куплено", "Продані й ті, що лишилися, разом дають 10."],
+]

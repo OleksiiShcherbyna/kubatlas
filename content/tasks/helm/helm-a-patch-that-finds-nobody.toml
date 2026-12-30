@@ -1,0 +1,46 @@
+id = "helm-a-patch-that-finds-nobody"
+title = "A patch that finds nobody"
+topics = ["helm/kustomize/patches"]
+level = "medium"
+minutes = 2
+question = "`kubectl kustomize` gives no error, but there is still only one replica. In the base the Deployment is called `stall`. What is wrong?\n\n```\nnamePrefix: town-\nresources: [../../base]\npatches:\n- target: {kind: Deployment, name: town-stall}\n  patch: |\n    - {op: replace, path: /spec/replicas, value: 3}\n```"
+explanation = "Patches look for the name as it stands in the **base**, prefix and namespace come on top afterwards. And a `target` that fits nobody is passed over in silence, unlike a patch that names its object itself: that one ends with an error. So look at the result, `kubectl diff -k`, and not only whether the command went through."
+
+[[choice]]
+text = "The target must be called `stall`, as in the base"
+correct = true
+
+[[choice]]
+text = "`namePrefix` and `patches` do not go together"
+
+[[choice]]
+text = "`replicas` can only be changed with `replicas:`"
+
+[[choice]]
+text = "The patch must lie in a file of its own"
+
+[[doc]]
+label = "Kustomize: patches"
+url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/patches/"
+
+[translation.ru]
+title = "Патч никого не нашёл"
+question = "`kubectl kustomize` ошибки не даёт, но реплика по-прежнему одна. В основе Deployment называется `stall`. Что не так?\n\n```\nnamePrefix: town-\nresources: [../../base]\npatches:\n- target: {kind: Deployment, name: town-stall}\n  patch: |\n    - {op: replace, path: /spec/replicas, value: 3}\n```"
+explanation = "Патчи ищут имя так, как оно стоит в **основе**, а приставка и пространство имён добавляются потом. И `target`, который никому не подошёл, молча пропускается. Другое дело патч, который сам называет свой объект: он кончится ошибкой. Поэтому смотрите на результат, `kubectl diff -k`, а не только на то, что команда прошла."
+choices = [
+  "Цель должна называться `stall`, как в основе",
+  "`namePrefix` и `patches` вместе не работают",
+  "Число меняется только через `replicas:`",
+  "Патч должен лежать в отдельном файле",
+]
+
+[translation.uk]
+title = "Патч нікого не знайшов"
+question = "`kubectl kustomize` помилки не дає, але репліка й далі одна. В основі Deployment називається `stall`. Що не так?\n\n```\nnamePrefix: town-\nresources: [../../base]\npatches:\n- target: {kind: Deployment, name: town-stall}\n  patch: |\n    - {op: replace, path: /spec/replicas, value: 3}\n```"
+explanation = "Патчі шукають ім’я так, як воно стоїть в **основі**, а префікс і простір імен додаються потім. І `target`, який нікому не підійшов, мовчки пропускається. Інша річ патч, який сам називає свій об’єкт: він закінчиться помилкою. Тому дивіться на результат, `kubectl diff -k`, а не лише на те, що команда пройшла."
+choices = [
+  "Ціль має називатися `stall`, як в основі",
+  "`namePrefix` і `patches` разом не працюють",
+  "Число змінюється лише через `replicas:`",
+  "Патч має лежати в окремому файлі",
+]

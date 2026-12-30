@@ -1,0 +1,233 @@
+id = "postgres-two-guests-one-room"
+title = "Two guests, one room"
+topics = [
+  "postgres/safe/constraints",
+]
+level = "hard"
+minutes = 9
+context = "You look after the database of a small company."
+question = '''
+The database `shop` runs in the namespace `{{dir}}`. This is how you get in:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+In the table `bookings` stand room, guest and `stay`, a range of days. The program asks beforehand whether the room is free. Yesterday two people clicked at the same moment, and now room 7 is booked twice.
+
+1. Find the two bookings that overlap. The later one (with the larger `id`) gets `cancelled = true`. Nothing is deleted.
+2. Teach the database the rule: in one room the bookings do not overlap. Cancelled ones do not count, and somebody may arrive on the day on which another leaves.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: db}
+spec:
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: db
+        image: postgres:18-alpine
+        env:
+        - {name: POSTGRES_DB, value: shop}
+        - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+        readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -d, shop]}, periodSeconds: 1}
+Y
+kubectl -n {{dir}} rollout status deployment db --timeout=180s
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 <<'SQL'
+CREATE TABLE bookings (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, room int NOT NULL, guest text NOT NULL, stay daterange NOT NULL, cancelled boolean NOT NULL DEFAULT false);
+INSERT INTO bookings (room, guest, stay) SELECT 1 + i % 20, 'guest ' || i, daterange(date '2026-06-01' + (i / 20) * 3, date '2026-06-01' + (i / 20) * 3 + 3) FROM generate_series(0, 799) i;
+INSERT INTO bookings (room, guest, stay) VALUES (7, 'too late', '[2026-07-05,2026-07-08)');
+SQL
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Which ones are in each other's way already?
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT a.id, a.guest, a.stay, b.id, b.guest, b.stay FROM bookings a JOIN bookings b ON a.room = b.room AND a.stay && b.stay AND a.id < b.id WHERE NOT a.cancelled AND NOT b.cancelled;
+SQL
+
+# Who came later has lost. After that the rule holds for everybody
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+BEGIN;
+UPDATE bookings SET cancelled = true WHERE guest = 'too late';
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+ALTER TABLE bookings ADD CONSTRAINT one_guest_at_a_time EXCLUDE USING gist (room WITH =, stay WITH &&) WHERE (NOT cancelled);
+COMMIT;
+SQL
+'''
+explanation = '''
+**A question beforehand is no lock.** Both programs asked "free?", both heard "yes", both wrote. Between question and answer there is always a gap, only the database itself can close it.
+
+`UNIQUE` is too weak for this: two ranges of days can be different and overlap all the same. An **exclusion constraint** is `UNIQUE` with an operator of your choice:
+
+```
+EXCLUDE USING gist (room WITH =, stay WITH &&) WHERE (NOT cancelled)
+```
+
+Read: there must be no two rows with the same `room` (`=`) and overlapping `stay` (`&&`). The `WHERE` leaves out what is cancelled.
+
+- **`btree_gist`** is needed because GiST by itself does not know `=` for whole numbers.
+- **`[)` in a range**: the first day belongs to it, the last does not. So `[1,4)` and `[4,7)` sit side by side without overlapping: one leaves in the morning, the other comes in the evening.
+- From PostgreSQL 18 on there is also `PRIMARY KEY (room, stay WITHOUT OVERLAPS)`, if there is no exception for cancelled ones.
+
+The program then gets the error `23P01` and says "somebody was quicker". That is an answer and not an accident.
+
+First clear up, then add the rule: with contradicting rows in the table it is refused.
+'''
+hints = [
+  "`&&` asks whether two ranges overlap: join the table with itself, same room, `a.id < b.id`.",
+  "What `UNIQUE` cannot do, `EXCLUDE USING gist (… WITH =, … WITH &&)` can.",
+  "Two things more: `CREATE EXTENSION btree_gist`, and `WHERE (NOT cancelled)` at the end.",
+]
+
+[params]
+dir = { choice = ["guesthouse", "hostel", "inn"] }
+
+[[check]]
+name = "Overlapping is refused, touching is not"
+points = 4
+why = "In the middle, over the edge, a free time, and up to the day of arrival."
+kind = "script"
+run = '''try() { kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO bookings (room, guest, stay) VALUES ($1, 'check', '$2'); ROLLBACK;" >/dev/null 2>&1 && echo -n 'yes ' || echo -n 'no '; }; try 3 '[2026-06-02,2026-06-03)'; try 5 '[2026-05-20,2026-06-02)'; try 3 '[2027-01-01,2027-01-05)'; try 3 '[2026-05-25,2026-06-01)''''
+equals = "no no yes yes"
+
+[[check]]
+name = "Whoever cancels makes the room free"
+points = 2
+why = "A cancelled booking does not stand in the way."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+BEGIN; UPDATE bookings SET cancelled = true WHERE room = 4 AND stay @> date '2026-06-01';
+INSERT INTO bookings (room, guest, stay) VALUES (4, 'check', '[2026-06-01,2026-06-04)') RETURNING 'free again';
+ROLLBACK;
+SQL'''
+equals = "free again"
+
+[[check]]
+name = "Nothing is lost"
+points = 2
+why = "All bookings are there, and only the later one is cancelled."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT count(*) || ' in all' FROM bookings; SELECT guest FROM bookings WHERE cancelled;
+SQL'''
+equals = "801 in all\ntoo late"
+
+[[doc]]
+label = "Exclusion constraints"
+url = "https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-EXCLUSION"
+
+[[doc]]
+label = "Range types: constraints"
+url = "https://www.postgresql.org/docs/current/rangetypes.html#RANGETYPES-CONSTRAINT"
+
+[translation.ru]
+title = "Два гостя, одна комната"
+notes = [
+  "Какие уже мешают друг другу?",
+  "Кто пришёл позже, тот уступает. После этого правило действует для всех",
+]
+context = "Вы присматриваете за базой данных небольшой фирмы."
+question = '''
+База `shop` работает в пространстве имён `{{dir}}`. Войти в неё можно так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+В таблице `bookings` записаны комната, гость и `stay`, промежуток дней. Программа заранее спрашивает, свободна ли комната. Вчера двое нажали в один и тот же миг, и теперь комната 7 занята дважды.
+
+1. Найдите два бронирования, которые пересекаются. Более позднее (с большим `id`) получает `cancelled = true`. Ничего не удаляется.
+2. Научите базу правилу: в одной комнате бронирования не пересекаются. Отменённые не считаются, и приехать можно в тот же день, когда другой уезжает.
+'''
+explanation = '''
+**Вопрос заранее не замок.** Обе программы спросили «свободно?», обе услышали «да», обе записали. Между вопросом и записью всегда есть щель, и закрыть её может только сама база.
+
+`UNIQUE` для этого слаб: два промежутка могут быть разными и всё же пересекаться. **Ограничение-исключение** это `UNIQUE` с оператором на ваш выбор:
+
+```
+EXCLUDE USING gist (room WITH =, stay WITH &&) WHERE (NOT cancelled)
+```
+
+Читается так: не должно быть двух строк с одинаковой `room` (`=`) и пересекающимся `stay` (`&&`). А `WHERE` не учитывает отменённые.
+
+- **`btree_gist`** нужен, потому что сам GiST не знает `=` для целых чисел.
+- **`[)` у промежутка**: первый день входит, последний нет. Поэтому `[1,4)` и `[4,7)` стоят рядом и не пересекаются: один утром уезжает, другой вечером приезжает.
+- С PostgreSQL 18 есть ещё `PRIMARY KEY (room, stay WITHOUT OVERLAPS)`, если исключение для отменённых не нужно.
+
+Программа тогда получит ошибку `23P01` и скажет «кто-то успел раньше». Это ответ, а не авария.
+
+Сначала навести порядок, потом добавлять правило: с противоречивыми строками в таблице его не примут.
+'''
+hints = [
+  "`&&` спрашивает, пересекаются ли промежутки: соедините таблицу с самой собой, та же комната, `a.id < b.id`.",
+  "Чего не умеет `UNIQUE`, то умеет `EXCLUDE USING gist (… WITH =, … WITH &&)`.",
+  "И ещё две вещи: `CREATE EXTENSION btree_gist` и `WHERE (NOT cancelled)` в конце.",
+]
+checks = [
+  ["Пересечься нельзя, а соседствовать можно", "Посередине, через край, в свободное время и до дня приезда."],
+  ["Кто отменил, освободил комнату", "Отменённое бронирование не мешает."],
+  ["Ничего не потеряно", "Все бронирования на месте, и отменено только более позднее."],
+]
+
+[translation.uk]
+title = "Два гості, одна кімната"
+notes = [
+  "Які вже заважають одне одному?",
+  "Хто прийшов пізніше, той поступається. Після цього правило діє для всіх",
+]
+context = "Ви доглядаєте за базою даних невеликої фірми."
+question = '''
+База `shop` працює в просторі імен `{{dir}}`. Увійти в неї можна так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+У таблиці `bookings` записані кімната, гість і `stay`, проміжок днів. Програма заздалегідь питає, чи вільна кімната. Учора двоє натиснули в ту саму мить, і тепер кімната 7 зайнята двічі.
+
+1. Знайдіть два бронювання, які перетинаються. Пізніше (з більшим `id`) отримує `cancelled = true`. Нічого не видаляється.
+2. Навчіть базу правила: в одній кімнаті бронювання не перетинаються. Скасовані не рахуються, і приїхати можна того самого дня, коли інший від’їжджає.
+'''
+explanation = '''
+**Питання заздалегідь не замок.** Обидві програми спитали «вільно?», обидві почули «так», обидві записали. Між питанням і записом завжди є щілина, і закрити її може лише сама база.
+
+`UNIQUE` для цього слабкий: два проміжки можуть бути різними і все ж перетинатися. **Обмеження-виключення** це `UNIQUE` з оператором на ваш вибір:
+
+```
+EXCLUDE USING gist (room WITH =, stay WITH &&) WHERE (NOT cancelled)
+```
+
+Читається так: не має бути двох рядків з однаковою `room` (`=`) і `stay`, що перетинається (`&&`). А `WHERE` не враховує скасовані.
+
+- **`btree_gist`** потрібен, бо сам GiST не знає `=` для цілих чисел.
+- **`[)` у проміжку**: перший день входить, останній ні. Тому `[1,4)` і `[4,7)` стоять поруч і не перетинаються: один уранці від’їжджає, інший увечері приїздить.
+- З PostgreSQL 18 є ще `PRIMARY KEY (room, stay WITHOUT OVERLAPS)`, якщо виняток для скасованих не потрібен.
+
+Програма тоді отримає помилку `23P01` і скаже «хтось устиг раніше». Це відповідь, а не аварія.
+
+Спершу навести лад, потім додавати правило: із суперечливими рядками в таблиці його не приймуть.
+'''
+hints = [
+  "`&&` питає, чи перетинаються проміжки: з’єднайте таблицю саму з собою, та сама кімната, `a.id < b.id`.",
+  "Чого не вміє `UNIQUE`, те вміє `EXCLUDE USING gist (… WITH =, … WITH &&)`.",
+  "І ще дві речі: `CREATE EXTENSION btree_gist` і `WHERE (NOT cancelled)` наприкінці.",
+]
+checks = [
+  ["Перетнутися не можна, а сусідити можна", "Посередині, через край, у вільний час і до дня приїзду."],
+  ["Хто скасував, звільнив кімнату", "Скасоване бронювання не заважає."],
+  ["Нічого не загублено", "Усі бронювання на місці, і скасовано лише пізніше."],
+]

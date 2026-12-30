@@ -1,0 +1,46 @@
+id = "postgres-a-million-at-once"
+title = "Away with the old ones"
+topics = ["postgres/care/vacuum"]
+level = "medium"
+minutes = 2
+question = "Each night this runs for four hours, and afterwards the file is as large as before. What would be better?\n\n```\nDELETE FROM events WHERE created_at < now() - interval '90 days';\n-- 200 million rows, every night\n```"
+explanation = "A partition for each day or month is a table of its own under one roof. Dropping one deletes a file: milliseconds, no dead rows, and the space is free at once. Queries with `created_at` then also read only the parts that they need. `pg_partman` makes the new ones ahead of time. If it has to stay one table: delete in small portions, so that autovacuum can keep up."
+
+[[choice]]
+text = "Partitions by date, and drop the oldest one"
+correct = true
+
+[[choice]]
+text = "`VACUUM FULL` each morning after the `DELETE`"
+
+[[choice]]
+text = "An index on `created_at`, then it takes seconds"
+
+[[choice]]
+text = "`TRUNCATE events`, that gives the space back"
+
+[[doc]]
+label = "Table partitioning"
+url = "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+
+[translation.ru]
+title = "Старое долой"
+question = "Каждую ночь это длится четыре часа, а файл потом такой же большой. Как было бы лучше?\n\n```\nDELETE FROM events WHERE created_at < now() - interval '90 days';\n-- 200 million rows, every night\n```"
+explanation = "Раздел на каждый день или месяц это отдельная таблица под общей крышей. Убрать такой значит удалить файл: миллисекунды, никаких мёртвых строк, и место сразу свободно. А запросы по `created_at` читают только нужные части. Новые разделы заранее создаёт `pg_partman`. Если таблица должна остаться одной, удаляйте небольшими порциями, чтобы успевал autovacuum."
+choices = [
+  "Разделы по дате, а самый старый убирать целиком",
+  "`VACUUM FULL` каждое утро после `DELETE`",
+  "Индекс по `created_at`: тогда хватит секунд",
+  "`TRUNCATE events`: он возвращает место",
+]
+
+[translation.uk]
+title = "Старе геть"
+question = "Щоночі це триває чотири години, а файл потім такий самий великий. Як було б краще?\n\n```\nDELETE FROM events WHERE created_at < now() - interval '90 days';\n-- 200 million rows, every night\n```"
+explanation = "Розділ на кожен день або місяць це окрема таблиця під спільним дахом. Прибрати такий означає видалити файл: мілісекунди, жодних мертвих рядків, і місце одразу вільне. А запити за `created_at` читають лише потрібні частини. Нові розділи заздалегідь створює `pg_partman`. Якщо таблиця має лишитися одною, видаляйте невеликими порціями, щоб устигав autovacuum."
+choices = [
+  "Розділи за датою, а найстаріший прибирати цілком",
+  "`VACUUM FULL` щоранку після `DELETE`",
+  "Індекс за `created_at`: тоді вистачить секунд",
+  "`TRUNCATE events`: він повертає місце",
+]

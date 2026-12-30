@@ -1,0 +1,250 @@
+id = "helm-the-job-that-does-not-change"
+title = "The Job that does not change"
+topics = [
+  "helm/release/hooks",
+]
+level = "hard"
+minutes = 10
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+Before a new edition of the shop the shelves have to be put in order. A Job in the chart does that, `chart/templates/prepare.yaml`. The first installation went well. The upgrade to edition 2 fails, and it will fail every time.
+
+Release `shop`, namespace `{{dir}}`, chart in `/opt/course/{{dir}}/chart`.
+
+1. Change the chart so that the Job runs **before** each installation and each upgrade, and is no longer in the way of the next one.
+2. Upgrade the release to `edition=2`. In the end it must be `deployed`, and the program must say `edition 2`.
+
+Deleting the Job by hand is no solution: the next upgrade would come to the same point.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: shop\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+replicas: 1
+image: busybox:1.37
+edition: 1
+YAML
+cat > chart/templates/shop.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-shop"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata:
+      labels: {app: "{{ .Release.Name }}"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo edition {{ .Values.edition }}; exec sleep infinity"]
+YAML
+cat > chart/templates/prepare.yaml <<'YAML'
+# Puts the shelves in order. Has to be through before the new edition starts
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "{{ .Release.Name }}-prepare"
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: prepare
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo shelves for edition {{ .Values.edition }}; sleep 2"]
+YAML
+kubectl create namespace {{dir}}
+$H -n {{dir}} install shop chart --wait --timeout 90s >/dev/null
+$H -n {{dir}} upgrade shop chart --set edition=2 >/dev/null 2>&1 || true
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# What does Helm say? The template of a Job cannot be changed any more
+helm -n {{dir}} history shop
+helm -n {{dir}} upgrade shop chart --set edition=2 2>&1 | grep -o 'field is immutable' | head -1
+
+# As a hook it belongs before the change, and each time the old one goes first
+sed -i 's|^  name: "{{ .Release.Name }}-prepare"|&\n  annotations:\n    helm.sh/hook: pre-install,pre-upgrade\n    helm.sh/hook-delete-policy: before-hook-creation|' chart/templates/prepare.yaml
+helm -n {{dir}} upgrade shop chart --set edition=2 --wait --timeout 90s
+helm -n {{dir}} get hooks shop
+'''
+explanation = '''
+**A Job is an order that is given once.** Its template cannot be changed afterwards. Helm tries exactly that with the second upgrade, for it sees the same name with another content: `field is immutable`.
+
+A **hook** is not a part of the release, but something that Helm does at a certain moment:
+
+```
+annotations:
+  helm.sh/hook: pre-install,pre-upgrade
+  helm.sh/hook-delete-policy: before-hook-creation
+```
+
+- Helm creates the Job, **waits** until it is through, and only then changes the rest. If it fails, the upgrade stops, and the old edition runs on.
+- `before-hook-creation` deletes the one from last time first. It is the default as well, but whoever reads the chart should see it. With `hook-succeeded` in addition a successful one goes at once, and its log with it.
+- Several hooks are ordered by `helm.sh/hook-weight`, the smallest first.
+
+**Take care with `pre-install`:** at that moment there is nothing of the chart yet, no ConfigMap, no Secret. What the Job needs has to be a hook too, with a smaller weight.
+
+**And with databases:** the old edition still runs while the Job changes the tables. So such a change must be one that both can live with: first add, and take away with the edition after next.
+'''
+hints = [
+  "`helm -n {{dir}} upgrade shop chart --set edition=2` shows the message at its end.",
+  "What should run at a certain moment and not belong to the release is called a hook.",
+  "Two moments: `pre-install` and `pre-upgrade`. And a rule about when the old Job goes.",
+]
+
+[params]
+dir = { choice = ["pantry", "cellar", "larder"] }
+
+[[check]]
+name = "Edition 2 is running"
+points = 3
+why = "The release is `deployed`, and the program says so."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H -n {{dir}} status shop -o json | jq -r .info.status; kubectl -n {{dir}} rollout status deployment shop-shop --timeout=30s >/dev/null 2>&1; kubectl -n {{dir}} logs deployment/shop-shop | tail -1'''
+equals = "deployed\nedition 2"
+
+[[check]]
+name = "The Job is a hook, at both moments"
+points = 3
+why = "Before an installation and before an upgrade."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H -n {{dir}} get hooks shop | yq -o=json | jq -r 'select(.kind=="Job") | .metadata.annotations["helm.sh/hook"] | split(",") | map(gsub(" ";"")) | sort | join(",")''''
+equals = "pre-install,pre-upgrade"
+
+[[check]]
+name = "The old one makes room"
+points = 1
+why = "Otherwise the name is taken next time."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H -n {{dir}} get hooks shop | yq -o=json | jq -r 'select(.kind=="Job") | .metadata.annotations["helm.sh/hook-delete-policy"] // "before-hook-creation" | contains("before-hook-creation") or contains("hook-succeeded")''''
+equals = "true"
+
+[[doc]]
+label = "Chart hooks"
+url = "https://helm.sh/docs/topics/charts_hooks/"
+
+[[doc]]
+label = "Jobs"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/job/"
+
+[translation.ru]
+title = "Job, который не меняется"
+notes = [
+  "Что говорит Helm? Шаблон Job уже нельзя изменить",
+  "Как хук он стоит перед изменением, и каждый раз сначала уходит старый",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Перед новым выпуском магазина нужно навести порядок на полках. Этим в чарте занимается Job, `chart/templates/prepare.yaml`. Первая установка прошла хорошо. Обновление до выпуска 2 падает и будет падать каждый раз.
+
+Релиз `shop`, пространство имён `{{dir}}`, чарт в `/opt/course/{{dir}}/chart`.
+
+1. Измените чарт так, чтобы Job выполнялся **до** каждой установки и каждого обновления и не мешал следующему.
+2. Обновите релиз до `edition=2`. В конце он должен быть `deployed`, а программа говорить `edition 2`.
+
+Удалить Job руками не решение: следующее обновление придёт к тому же.
+'''
+explanation = '''
+**Job это поручение, которое дают один раз.** Его шаблон потом изменить нельзя. А Helm при втором обновлении пробует именно это, ведь имя то же, а содержимое другое: `field is immutable`.
+
+**Хук** это не часть релиза, а то, что Helm делает в определённый момент:
+
+```
+annotations:
+  helm.sh/hook: pre-install,pre-upgrade
+  helm.sh/hook-delete-policy: before-hook-creation
+```
+
+- Helm создаёт Job, **ждёт**, пока тот закончит, и только потом меняет остальное. Если он упал, обновление остановится, а старый выпуск продолжит работать.
+- `before-hook-creation` сначала удаляет прошлый. Так и по умолчанию, но пусть это видит тот, кто читает чарт. Если добавить `hook-succeeded`, удачный исчезнет сразу, и журнал вместе с ним.
+- Если хуков несколько, порядок задаёт `helm.sh/hook-weight`, сначала меньший.
+
+**Осторожно с `pre-install`:** в этот момент от чарта ещё ничего нет, ни ConfigMap, ни Secret. Что нужно Job, тоже должно быть хуком, с меньшим весом.
+
+**И с базами данных:** пока Job меняет таблицы, старый выпуск ещё работает. Поэтому изменение должно устраивать обоих: сначала добавить, а убрать через выпуск.
+'''
+hints = [
+  "`helm -n {{dir}} upgrade shop chart --set edition=2` в конце показывает сообщение.",
+  "То, что выполняется в определённый момент и не входит в релиз, называется хук.",
+  "Два момента: `pre-install` и `pre-upgrade`. И правило, когда исчезает старый Job.",
+]
+checks = [
+  ["Работает выпуск 2", "Релиз `deployed`, и программа говорит то же."],
+  ["Job стал хуком, в обоих случаях", "До установки и до обновления."],
+  ["Старый освобождает место", "Иначе в следующий раз имя будет занято."],
+]
+
+[translation.uk]
+title = "Job, який не змінюється"
+notes = [
+  "Що каже Helm? Шаблон Job уже не можна змінити",
+  "Як хук він стоїть перед зміною, і щоразу спершу йде старий",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Перед новим випуском крамниці треба навести лад на полицях. Цим у чарті займається Job, `chart/templates/prepare.yaml`. Перше встановлення пройшло добре. Оновлення до випуску 2 падає й падатиме щоразу.
+
+Реліз `shop`, простір імен `{{dir}}`, чарт у `/opt/course/{{dir}}/chart`.
+
+1. Змініть чарт так, щоб Job виконувався **до** кожного встановлення й кожного оновлення і не заважав наступному.
+2. Оновіть реліз до `edition=2`. Наприкінці він має бути `deployed`, а програма казати `edition 2`.
+
+Видалити Job руками не розв’язання: наступне оновлення прийде до того самого.
+'''
+explanation = '''
+**Job це доручення, яке дають один раз.** Його шаблон потім змінити не можна. А Helm під час другого оновлення пробує саме це, адже ім’я те саме, а вміст інший: `field is immutable`.
+
+**Хук** це не частина релізу, а те, що Helm робить у певний момент:
+
+```
+annotations:
+  helm.sh/hook: pre-install,pre-upgrade
+  helm.sh/hook-delete-policy: before-hook-creation
+```
+
+- Helm створює Job, **чекає**, поки той закінчить, і лише потім змінює решту. Якщо він упав, оновлення зупиниться, а старий випуск працюватиме далі.
+- `before-hook-creation` спершу видаляє минулий. Так і за замовчуванням, але хай це бачить той, хто читає чарт. Якщо додати `hook-succeeded`, вдалий зникне одразу, і журнал разом із ним.
+- Якщо хуків кілька, порядок задає `helm.sh/hook-weight`, спершу менший.
+
+**Обережно з `pre-install`:** у цей момент від чарту ще нічого немає, ні ConfigMap, ні Secret. Що потрібне Job, теж має бути хуком, із меншою вагою.
+
+**І з базами даних:** поки Job змінює таблиці, старий випуск ще працює. Тому зміна має влаштовувати обох: спершу додати, а прибрати через випуск.
+'''
+hints = [
+  "`helm -n {{dir}} upgrade shop chart --set edition=2` наприкінці показує повідомлення.",
+  "Те, що виконується в певний момент і не входить до релізу, називається хук.",
+  "Два моменти: `pre-install` і `pre-upgrade`. І правило, коли зникає старий Job.",
+]
+checks = [
+  ["Працює випуск 2", "Реліз `deployed`, і програма каже те саме."],
+  ["Job став хуком, в обох випадках", "До встановлення й до оновлення."],
+  ["Старий звільняє місце", "Інакше наступного разу ім’я буде зайняте."],
+]

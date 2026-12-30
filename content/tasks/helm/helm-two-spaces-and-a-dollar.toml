@@ -1,0 +1,243 @@
+id = "helm-two-spaces-and-a-dollar"
+title = "Two spaces and a dollar"
+topics = [
+  "helm/chart/templates",
+]
+level = "medium"
+minutes = 9
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+The chart in `/opt/course/{{dir}}/chart` does not get as far as the cluster: `helm template menu chart` ends with an error, and behind the first one waits a second.
+
+1. Repair the template `chart/templates/kitchen.yaml`. The values stay as they are.
+2. All settings from `settings` arrive as variables of the container, each with "from" and the name of the release, and the block `resources` arrives completely.
+3. Install the chart as the release `menu` into the namespace `{{dir}}`, which is there already.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: kitchen\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+replicas: 1
+image: busybox:1.37
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+settings:
+  FLAVOUR: basil
+  SIZE: large
+YAML
+cat > chart/templates/kitchen.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-kitchen"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata:
+      labels: {app: "{{ .Release.Name }}"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo $SHOP $FLAVOUR $SIZE; exec sleep infinity"]
+        env:
+        - name: SHOP
+          value: {{ .Release.Name | quote }}
+        {{- range $name, $value := .Values.settings }}
+        - name: {{ $name }}
+          value: "{{ $value }} from {{ .Release.Name }}"
+        {{- end }}
+        resources:
+          {{ toYaml .Values.resources }}
+YAML
+kubectl create namespace {{dir}}
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# First mistake: inside range the dot is the one setting, the whole is called $
+helm template menu chart --debug 2>&1 | tail -3 || true
+sed -i 's/from {{ .Release.Name }}/from {{ $.Release.Name }}/' chart/templates/kitchen.yaml
+
+# Second: toYaml gives several lines, and only the first one stands where it should
+sed -i 's/^ *{{ toYaml .Values.resources }}/          {{- toYaml .Values.resources | nindent 10 }}/' chart/templates/kitchen.yaml
+helm template menu chart
+helm -n {{dir}} install menu chart --wait --timeout 60s
+'''
+explanation = '''
+**First: what is the dot?** At the beginning `.` is everything: `.Values`, `.Release`, `.Chart`. Inside `range` (and `with`) it is the one thing that is being looked at, here the text `basil`. A text has no `.Release`, hence `can't evaluate field Release in type string`. The whole is always there under the name `$`:
+
+```
+{{- range $name, $value := .Values.settings }}
+  value: "{{ $value }} from {{ $.Release.Name }}"
+{{- end }}
+```
+
+**Second: where do the lines stand?** `toYaml` gives several lines. The spaces before `{{` count only for the first, the others begin at the very left. `nindent 10` begins a new line and moves **each** one by ten; the `-` in `{{-` takes away the empty line before it.
+
+```
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+```
+
+`indent` is the same without the new line, and nearly always `nindent` is the one you want.
+
+**How to find such things:** `helm template … --debug` also shows what has come out when it is not YAML. There you see at once where the lines have slipped to. And `helm lint` belongs into every pipeline.
+'''
+hints = [
+  "The message names file and line. The first error is in the loop.",
+  "Inside `range` the dot is no longer the whole. The whole is called `$`.",
+  "`toYaml … | nindent <number of spaces>`, with `{{-` in front.",
+]
+
+[params]
+dir = { choice = ["soups", "sauces", "salads"] }
+
+[[check]]
+name = "The resources have arrived completely"
+points = 3
+why = "Two requests and one limit."
+kind = "script"
+run = '''kubectl -n {{dir}} get deployment menu-kitchen -o json | jq -c '.spec.template.spec.containers[0] | [.resources.requests.cpu,.resources.requests.memory,.resources.limits.memory]''''
+equals = "[\"10m\",\"16Mi\",\"64Mi\"]"
+
+[[check]]
+name = "It runs, with all settings"
+points = 3
+why = "One ready pod, and the three variables with the name of the release."
+kind = "script"
+run = '''kubectl -n {{dir}} get deployment menu-kitchen -o json | jq -r '.status.readyReplicas, (.spec.template.spec.containers[0].env | map(.name+"="+.value) | sort | join(", "))''''
+equals = "1\nFLAVOUR=basil from menu, SHOP=menu, SIZE=large from menu"
+
+[[check]]
+name = "It also holds for other values"
+points = 1
+why = "One more setting, one more limit, another name."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H template other chart --set settings.SALT=little,resources.limits.cpu=2 | yq -o=json | jq -r '.spec.template.spec.containers[0] | (.env[]|select(.name=="SALT").value), .resources.limits.cpu''''
+equals = "little from other\n2"
+
+[[doc]]
+label = "Flow control: range"
+url = "https://helm.sh/docs/chart_template_guide/control_structures/#looping-with-the-range-action"
+
+[[doc]]
+label = "Functions: nindent"
+url = "https://helm.sh/docs/chart_template_guide/function_list/#nindent"
+
+[translation.ru]
+title = "Два пробела и доллар"
+notes = [
+  "Первая ошибка: внутри range точка это одна настройка, а всё целиком называется $",
+  "Вторая: toYaml даёт несколько строк, и только первая стоит где надо",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Чарт в `/opt/course/{{dir}}/chart` не доходит до кластера: `helm template menu chart` кончается ошибкой, а за первой ждёт вторая.
+
+1. Почините шаблон `chart/templates/kitchen.yaml`. Значения остаются как есть.
+2. Все настройки из `settings` приходят в контейнер переменными, в каждой стоит «from» и имя релиза, а блок `resources` приходит целиком.
+3. Установите чарт как релиз `menu` в пространство имён `{{dir}}`, оно уже есть.
+'''
+explanation = '''
+**Первое: что такое точка?** В начале `.` это всё сразу: `.Values`, `.Release`, `.Chart`. Внутри `range` (и `with`) это одна вещь, на которую сейчас смотрят, здесь текст `basil`. У текста нет `.Release`, отсюда `can't evaluate field Release in type string`. Целое всегда доступно под именем `$`:
+
+```
+{{- range $name, $value := .Values.settings }}
+  value: "{{ $value }} from {{ $.Release.Name }}"
+{{- end }}
+```
+
+**Второе: где стоят строки?** `toYaml` даёт несколько строк. Пробелы перед `{{` достаются только первой, остальные начинаются с самого края. `nindent 10` начинает новую строку и сдвигает на десять **каждую**, а `-` в `{{-` убирает перед ней пустую.
+
+```
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+```
+
+`indent` это то же самое без новой строки, и почти всегда нужен именно `nindent`.
+
+**Как такое искать:** `helm template … --debug` показывает, что получилось, даже если это не YAML. Там сразу видно, куда уехали строки. А `helm lint` должен стоять в каждом конвейере.
+'''
+hints = [
+  "Сообщение называет файл и строку. Первая ошибка в цикле.",
+  "Внутри `range` точка это уже не всё. Всё называется `$`.",
+  "`toYaml … | nindent <сколько пробелов>`, а впереди `{{-`.",
+]
+checks = [
+  ["Ресурсы дошли целиком", "Два запроса и один предел."],
+  ["Работает, со всеми настройками", "Один готовый под и три переменные с именем релиза."],
+  ["Так и с другими значениями", "Ещё одна настройка, ещё один предел, другое имя."],
+]
+
+[translation.uk]
+title = "Два пробіли й долар"
+notes = [
+  "Перша помилка: усередині range крапка це одне налаштування, а все цілком називається $",
+  "Друга: toYaml дає кілька рядків, і лише перший стоїть де треба",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Чарт у `/opt/course/{{dir}}/chart` не доходить до кластера: `helm template menu chart` закінчується помилкою, а за першою чекає друга.
+
+1. Полагодьте шаблон `chart/templates/kitchen.yaml`. Значення лишаються як є.
+2. Усі налаштування з `settings` приходять у контейнер змінними, у кожній стоїть «from» та ім’я релізу, а блок `resources` приходить цілком.
+3. Встановіть чарт як реліз `menu` у простір імен `{{dir}}`, він уже є.
+'''
+explanation = '''
+**Перше: що таке крапка?** На початку `.` це все одразу: `.Values`, `.Release`, `.Chart`. Усередині `range` (і `with`) це одна річ, на яку зараз дивляться, тут текст `basil`. У тексту немає `.Release`, звідси `can't evaluate field Release in type string`. Ціле завжди доступне під іменем `$`:
+
+```
+{{- range $name, $value := .Values.settings }}
+  value: "{{ $value }} from {{ $.Release.Name }}"
+{{- end }}
+```
+
+**Друге: де стоять рядки?** `toYaml` дає кілька рядків. Пробіли перед `{{` дістаються лише першому, решта починається від самого краю. `nindent 10` починає новий рядок і зсуває на десять **кожен**, а `-` у `{{-` прибирає перед ним порожній.
+
+```
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+```
+
+`indent` це те саме без нового рядка, і майже завжди потрібен саме `nindent`.
+
+**Як таке шукати:** `helm template … --debug` показує, що вийшло, навіть якщо це не YAML. Там одразу видно, куди поїхали рядки. А `helm lint` має стояти в кожному конвеєрі.
+'''
+hints = [
+  "Повідомлення називає файл і рядок. Перша помилка в циклі.",
+  "Усередині `range` крапка це вже не все. Усе називається `$`.",
+  "`toYaml … | nindent <скільки пробілів>`, а попереду `{{-`.",
+]
+checks = [
+  ["Ресурси дійшли цілком", "Два запити й одна межа."],
+  ["Працює, з усіма налаштуваннями", "Один готовий под і три змінні з іменем релізу."],
+  ["Так і з іншими значеннями", "Ще одне налаштування, ще одна межа, інше ім’я."],
+]

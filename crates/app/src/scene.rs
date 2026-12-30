@@ -88,6 +88,10 @@ enum Kind {
     Cards,
     /// Fruit in the crowns of trees that grow out of one ground.
     Trees,
+    /// Jars with labels on the shelves of a pantry.
+    Jars,
+    /// Disks in stacks, as one draws a database.
+    Disks,
 }
 
 impl Kind {
@@ -109,6 +113,8 @@ impl Kind {
             "observability" => Self::Dials,
             "ai" => Self::Cards,
             "git" => Self::Trees,
+            "helm" => Self::Jars,
+            "postgres" => Self::Disks,
             _ => Self::Comb,
         }
     }
@@ -450,6 +456,34 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(16.0, 46.0, below + 6.0), &g)
         }
+        Kind::Jars => {
+            let g = Grid {
+                shape: [0.78, 0.9],
+                rows: 3,
+                least: 2,
+                tallest: 44.0,
+                rim: 12.0,
+                between: 26.0,
+                under: 24.0,
+                upward: true,
+                ..base
+            };
+            grid(counts, room(20.0, 14.0, below + 18.0), &g)
+        }
+        Kind::Disks => {
+            let g = Grid {
+                shape: [3.0, 4.6],
+                rows: 6,
+                least: 3,
+                tallest: 25.0,
+                rim: 0.0,
+                between: 40.0,
+                under: 20.0,
+                upward: true,
+                ..base
+            };
+            grid(counts, room(20.0, 14.0, below + 14.0), &g)
+        }
         Kind::Trees => {
             let g = Grid {
                 shape: [1.0, 1.0],
@@ -596,6 +630,29 @@ fn block(at: Rectangle, round: f32) -> Path {
     Path::rounded_rectangle(at.position(), at.size(), round.into())
 }
 
+/// A flat cylinder, seen a little from above.
+fn disk(at: Rectangle) -> Path {
+    let deep = (at.height * 0.2).min(5.0);
+    let (left, right) = (at.x, at.x + at.width);
+    let (top, foot) = (at.y + deep, at.y + at.height - deep);
+    let side = at.width * 0.12;
+    Path::new(|p| {
+        p.move_to(Point::new(left, top));
+        p.bezier_curve_to(
+            Point::new(left + side, top - deep * 1.3),
+            Point::new(right - side, top - deep * 1.3),
+            Point::new(right, top),
+        );
+        p.line_to(Point::new(right, foot));
+        p.bezier_curve_to(
+            Point::new(right - side, foot + deep * 1.3),
+            Point::new(left + side, foot + deep * 1.3),
+            Point::new(left, foot),
+        );
+        p.close();
+    })
+}
+
 fn shape(corners: impl IntoIterator<Item = Point>) -> Path {
     Path::new(|p| {
         for (i, at) in corners.into_iter().enumerate() {
@@ -656,6 +713,16 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
         ),
         Kind::Boilers | Kind::Dials => Path::circle(middle, w.min(h) / 2.0 - 1.5),
         Kind::Trees => Path::circle(middle, w.min(h) / 2.0 - 4.0),
+        // Above it is the lid.
+        Kind::Jars => block(
+            Rectangle {
+                y: at.y + 8.0,
+                height: h - 8.0,
+                ..at
+            },
+            6.0,
+        ),
+        Kind::Disks => disk(at),
         Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
             Path::circle(middle, w.min(h) / 2.0)
         }
@@ -719,6 +786,43 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
             frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
             frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
+        Kind::Jars => {
+            let lid = Rectangle {
+                x: at.x + 4.0,
+                y: at.y + 2.0,
+                width: w - 8.0,
+                height: 5.0,
+            };
+            frame.fill(&block(lid, 1.5), detail(0.5));
+            let label = Rectangle {
+                x: at.x + w * 0.2,
+                y: at.y + h * 0.42,
+                width: w * 0.6,
+                height: h * 0.32,
+            };
+            frame.stroke(&block(label, 1.5), line(detail(0.55), 1.0));
+            let y = label.y + label.height / 2.0;
+            let word = rod(
+                Point::new(label.x + 3.0, y),
+                Point::new(label.x + label.width * 0.7, y),
+            );
+            frame.stroke(&word, line(detail(0.6), 1.2));
+        }
+        Kind::Disks => {
+            // The rim of the upper side, and a lamp at the front.
+            let deep = (h * 0.2).min(5.0);
+            let rim = Path::new(|p| {
+                p.move_to(Point::new(at.x, at.y + deep));
+                p.bezier_curve_to(
+                    Point::new(at.x + w * 0.12, at.y + deep * 2.3),
+                    Point::new(at.x + w * 0.88, at.y + deep * 2.3),
+                    Point::new(at.x + w, at.y + deep),
+                );
+            });
+            frame.stroke(&rim, line(detail(0.6), 1.1));
+            let lamp = Point::new(at.x + w * 0.84, at.y + h * 0.66);
+            frame.fill(&Path::circle(lamp, 1.7), detail(0.85));
         }
         Kind::Trees => {
             // A commit hangs like a fruit on its stalk, with a leaf.
@@ -1049,6 +1153,27 @@ impl<Message> Scene<Message> {
                     frame.stroke(&spoke, line(faint(0.36), 1.6));
                 }
             }
+            Kind::Disks => {
+                // The table they stand on, and the cable from one to the next.
+                let y = first.body.y + first.body.height + 5.0;
+                let left = (first.body.x - 16.0).max(2.0);
+                let right = (last.body.x + last.body.width + 16.0).min(frame.width() - 2.0);
+                let table = Path::line(Point::new(left, y), Point::new(right, y));
+                frame.stroke(&table, line(faint(0.4), 1.8));
+                for pair in zones.windows(2) {
+                    let from = pair[0].body.x + pair[0].body.width;
+                    let to = pair[1].body.x;
+                    let cable = Path::new(|p| {
+                        p.move_to(Point::new(from, y - 14.0));
+                        p.bezier_curve_to(
+                            Point::new(from + (to - from) * 0.4, y - 1.0),
+                            Point::new(from + (to - from) * 0.6, y - 1.0),
+                            Point::new(to, y - 14.0),
+                        );
+                    });
+                    frame.stroke(&cable, line(faint(0.3), 1.2));
+                }
+            }
             Kind::Trees => {
                 // One ground for all of them, and the roots join below it.
                 let left = (first.body.x - 14.0).max(2.0);
@@ -1290,6 +1415,27 @@ impl<Message> Scene<Message> {
                     frame.fill(&block(b, 14.0), wash);
                     frame.stroke(&block(b, 14.0), line(tone, 1.4));
                 }
+                Kind::Jars => {
+                    // A cupboard on short legs, with a board under each row of jars.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    frame.fill(&block(b, 5.0), wash);
+                    frame.stroke(&block(b, 5.0), line(tone, 1.2));
+                    let mut row = f32::NAN;
+                    for piece in &zone.pieces {
+                        let y = piece.y + piece.height + 1.5;
+                        if (y - row).abs() > 1.0 || row.is_nan() {
+                            row = y;
+                            let board =
+                                Path::line(Point::new(b.x, y), Point::new(b.x + b.width, y));
+                            frame.stroke(&board, line(tone, 1.4));
+                        }
+                    }
+                    for x in [b.x + 10.0, b.x + b.width - 10.0] {
+                        let foot = b.y + b.height;
+                        let leg = Path::line(Point::new(x, foot), Point::new(x, foot + 6.0));
+                        frame.stroke(&leg, line(tone, 2.4));
+                    }
+                }
                 Kind::Trees => {
                     // The crown, and the trunk down to the ground.
                     let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
@@ -1399,7 +1545,7 @@ impl<Message> Scene<Message> {
                         frame.fill(&Path::rectangle(at, Size::new(6.0, 4.0)), edge);
                     }
                 }
-                Kind::Comb | Kind::Ship => {}
+                Kind::Comb | Kind::Ship | Kind::Disks => {}
             }
         }
     }
@@ -1700,7 +1846,11 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 29] = [
+        let courses: [(&str, &[usize]); 33] = [
+            ("helm", &[5, 4, 7, 4]),
+            ("helm", &[1, 9, 2, 3]),
+            ("postgres", &[5, 6, 5, 5]),
+            ("postgres", &[1, 9, 2, 3]),
             ("git", &[5, 4, 4, 5]),
             ("git", &[1, 9, 2, 3]),
             ("ai", &[7, 4, 6]),

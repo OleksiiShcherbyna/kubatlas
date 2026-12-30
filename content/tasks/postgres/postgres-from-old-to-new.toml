@@ -1,0 +1,46 @@
+id = "postgres-from-old-to-new"
+title = "One number higher"
+topics = ["postgres/care/backup"]
+level = "medium"
+minutes = 2
+question = "What was forgotten?\n\n```\nimage: postgres:17   # yesterday\nimage: postgres:18   # today, on the same volume\n\nFATAL: database files are incompatible with server\n```"
+explanation = "The files of one major version cannot be read by the next one. So: `pg_upgrade` (minutes, with `--link` hardly any copying), or `pg_dump` from the old into the new (simple, but long), or logical replication for hardly any break. Within a major version, 18.1 to 18.4, changing the image is enough, and that should be done soon: these are repairs only. After a `pg_upgrade` run `vacuumdb --analyze-in-stages` if statistics are missing."
+
+[[choice]]
+text = "The password, for with 18 it is asked for again"
+
+[[choice]]
+text = "A larger volume, as 18 needs twice the room"
+
+[[choice]]
+text = "The move of the data, `pg_upgrade` or a dump"
+correct = true
+
+[[choice]]
+text = "`fsync`, without it the files are unfinished"
+
+[[doc]]
+label = "Upgrading a PostgreSQL cluster"
+url = "https://www.postgresql.org/docs/current/upgrading.html"
+
+[translation.ru]
+title = "На одну цифру выше"
+question = "О чём забыли?\n\n```\nimage: postgres:17   # yesterday\nimage: postgres:18   # today, on the same volume\n\nFATAL: database files are incompatible with server\n```"
+explanation = "Файлы одной большой версии следующая прочитать не может. Поэтому: `pg_upgrade` (минуты, а с `--link` почти без копирования), или `pg_dump` из старой в новую (просто, но долго), или логическая репликация, если перерыва почти быть не должно. Внутри большой версии, с 18.1 на 18.4, достаточно сменить образ, и тянуть с этим не надо: там только исправления. После `pg_upgrade` запустите `vacuumdb --analyze-in-stages`, если не хватает статистики."
+choices = [
+  "О пароле: в 18 его спрашивают заново",
+  "О томе побольше: 18 нужно вдвое больше места",
+  "О переносе данных: `pg_upgrade` или дамп",
+  "О `fsync`: без него файлы недописаны",
+]
+
+[translation.uk]
+title = "На одну цифру вище"
+question = "Про що забули?\n\n```\nimage: postgres:17   # yesterday\nimage: postgres:18   # today, on the same volume\n\nFATAL: database files are incompatible with server\n```"
+explanation = "Файли однієї великої версії наступна прочитати не може. Тому: `pg_upgrade` (хвилини, а з `--link` майже без копіювання), або `pg_dump` зі старої в нову (просто, але довго), або логічна реплікація, якщо перерви майже не має бути. Усередині великої версії, з 18.1 на 18.4, досить змінити образ, і зволікати з цим не треба: там лише виправлення. Після `pg_upgrade` запустіть `vacuumdb --analyze-in-stages`, якщо бракує статистики."
+choices = [
+  "Про пароль: у 18 його питають заново",
+  "Про більший том: 18 потрібно вдвічі більше місця",
+  "Про перенесення даних: `pg_upgrade` або дамп",
+  "Про `fsync`: без нього файли недописані",
+]

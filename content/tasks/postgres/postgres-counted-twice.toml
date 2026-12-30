@@ -1,0 +1,46 @@
+id = "postgres-counted-twice"
+title = "A report that does not add up"
+topics = ["postgres/together/transactions"]
+level = "medium"
+minutes = 2
+question = "Sum and number come from the same transaction and do not fit together. Why, and what helps?\n\n```\nBEGIN;\nSELECT sum(total) FROM orders;      -- 5000\nSELECT count(*) FROM orders;        -- one more has come in\nCOMMIT;\n```"
+explanation = "At the usual level `READ COMMITTED` **each statement** sees the newest state. `BEGIN ISOLATION LEVEL REPEATABLE READ` takes one picture at the first statement, and all others see it. For reading this costs nothing and never fails. Whoever also writes then has to reckon with the error `40001` and try again. Or fetch both with a single `SELECT`."
+
+[[choice]]
+text = "A mistake in PostgreSQL, this must not happen"
+
+[[choice]]
+text = "The table was not locked with `LOCK TABLE` before"
+
+[[choice]]
+text = "`COMMIT` came too late, the picture was out of date"
+
+[[choice]]
+text = "Each statement sees anew. `REPEATABLE READ` helps"
+correct = true
+
+[[doc]]
+label = "Transaction isolation"
+url = "https://www.postgresql.org/docs/current/transaction-iso.html"
+
+[translation.ru]
+title = "Отчёт не сходится"
+question = "Сумма и количество из одной транзакции, а друг другу не подходят. Почему и что поможет?\n\n```\nBEGIN;\nSELECT sum(total) FROM orders;      -- 5000\nSELECT count(*) FROM orders;        -- one more has come in\nCOMMIT;\n```"
+explanation = "На обычном уровне `READ COMMITTED` **каждая команда** видит самое новое состояние. `BEGIN ISOLATION LEVEL REPEATABLE READ` делает снимок при первой команде, и остальные видят его же. Для чтения это ничего не стоит и никогда не падает. А кто при этом ещё и пишет, должен быть готов к ошибке `40001` и попробовать снова. Или взять оба числа одним `SELECT`."
+choices = [
+  "Это ошибка в PostgreSQL, так быть не должно",
+  "Таблицу не заперли заранее через `LOCK TABLE`",
+  "`COMMIT` пришёл поздно, и снимок устарел",
+  "Каждая команда видит новое. Поможет `REPEATABLE READ`",
+]
+
+[translation.uk]
+title = "Звіт не сходиться"
+question = "Сума й кількість з однієї транзакції, а одне одному не підходять. Чому і що допоможе?\n\n```\nBEGIN;\nSELECT sum(total) FROM orders;      -- 5000\nSELECT count(*) FROM orders;        -- one more has come in\nCOMMIT;\n```"
+explanation = "На звичайному рівні `READ COMMITTED` **кожна команда** бачить найновіший стан. `BEGIN ISOLATION LEVEL REPEATABLE READ` робить знімок під час першої команди, і решта бачать його ж. Для читання це нічого не коштує і ніколи не падає. А хто при цьому ще й пише, має бути готовий до помилки `40001` і спробувати знову. Або взяти обидва числа одним `SELECT`."
+choices = [
+  "Це помилка в PostgreSQL, так бути не має",
+  "Таблицю не замкнули заздалегідь через `LOCK TABLE`",
+  "`COMMIT` прийшов пізно, і знімок застарів",
+  "Кожна команда бачить нове. Допоможе `REPEATABLE READ`",
+]

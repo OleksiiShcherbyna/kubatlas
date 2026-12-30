@@ -1,0 +1,46 @@
+id = "helm-deployed-and-broken"
+title = "Deployed and broken"
+topics = ["helm/release/upgrade"]
+level = "easy"
+minutes = 2
+question = "Helm says `deployed`, and nothing runs. Did Helm lie?\n\n```\n$ helm upgrade shop ./chart\nSTATUS: deployed\n$ kubectl get pods\nshop-7c9   0/1   ImagePullBackOff\n```"
+explanation = "`deployed` only means: the cluster has accepted the objects. Whether the pods come up Helm does not look at unless it is told to. With `--wait` it waits until all are ready, with `--timeout` not for ever, and with `--rollback-on-failure` (Helm 3: `--atomic`) it goes back by itself if it does not work. In a pipeline without these a broken version is green."
+
+[[choice]]
+text = "Yes, a mistake in Helm, one should upgrade it"
+
+[[choice]]
+text = "No, without `--wait` it only hands the objects over"
+correct = true
+
+[[choice]]
+text = "No, the state is renewed after about five minutes"
+
+[[choice]]
+text = "Yes, it only looks at pods that it made itself"
+
+[[doc]]
+label = "helm upgrade"
+url = "https://helm.sh/docs/helm/helm_upgrade/"
+
+[translation.ru]
+title = "Развёрнуто и сломано"
+question = "Helm говорит `deployed`, а ничего не работает. Helm соврал?\n\n```\n$ helm upgrade shop ./chart\nSTATUS: deployed\n$ kubectl get pods\nshop-7c9   0/1   ImagePullBackOff\n```"
+explanation = "`deployed` значит только то, что кластер принял объекты. Поднялись ли поды, Helm не смотрит, пока не попросишь. С `--wait` он ждёт, пока все будут готовы, с `--timeout` не вечно, а с `--rollback-on-failure` (в Helm 3 это `--atomic`) сам вернётся назад, если не вышло. Без них сломанная версия в конвейере будет зелёной."
+choices = [
+  "Да, это ошибка в Helm, его надо обновить",
+  "Нет: без `--wait` он только передаёт объекты",
+  "Нет: состояние обновится минут через пять",
+  "Да: он смотрит лишь на поды, которые сделал сам",
+]
+
+[translation.uk]
+title = "Розгорнуто й зламано"
+question = "Helm каже `deployed`, а нічого не працює. Helm збрехав?\n\n```\n$ helm upgrade shop ./chart\nSTATUS: deployed\n$ kubectl get pods\nshop-7c9   0/1   ImagePullBackOff\n```"
+explanation = "`deployed` означає лише те, що кластер прийняв об’єкти. Чи піднялися поди, Helm не дивиться, поки не попросиш. З `--wait` він чекає, поки всі будуть готові, з `--timeout` не вічно, а з `--rollback-on-failure` (у Helm 3 це `--atomic`) сам повернеться назад, якщо не вийшло. Без них зламана версія в конвеєрі буде зеленою."
+choices = [
+  "Так, це помилка в Helm, його треба оновити",
+  "Ні: без `--wait` він лише передає об’єкти",
+  "Ні: стан оновиться хвилин за п’ять",
+  "Так: він дивиться лише на поди, які зробив сам",
+]

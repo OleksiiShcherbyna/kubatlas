@@ -1,0 +1,211 @@
+id = "helm-norway-is-not-false"
+title = "Norway is not false"
+topics = [
+  "helm/chart/values",
+]
+level = "easy"
+minutes = 7
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+The chart in `/opt/course/{{dir}}/chart` writes what stands on a jar into a ConfigMap: country `no` (Norway), recipe `1.10`, phone `0049`. The installation is refused.
+
+1. Repair the chart, so that exactly these three texts arrive: `no`, `1.10` and `0049`.
+2. It must also hold when somebody sets other values, for example `--set-string phone=007`.
+3. Install it as the release `jar` into the namespace `{{dir}}`, which is there already.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: labels\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+# What stands on the jars
+country: no
+recipe: 1.10
+phone: 0049
+YAML
+cat > chart/templates/label.yaml <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: "{{ .Release.Name }}-label"}
+data:
+  country: {{ .Values.country }}
+  recipe: {{ .Values.recipe }}
+  phone: {{ .Values.phone }}
+YAML
+kubectl create namespace {{dir}}
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# What comes out? YAML reads no as false and 1.10 as a number
+helm template jar chart
+
+# Quotes in the values, so that the text stays a text
+cat > chart/values.yaml <<'YAML'
+country: "no"
+recipe: "1.10"
+phone: "0049"
+YAML
+# And quotes in the template, because what comes out is YAML again
+sed -i 's/{{ \(.Values.[a-z]*\) }}/{{ \1 | quote }}/' chart/templates/label.yaml
+
+helm template jar chart
+helm -n {{dir}} install jar chart
+'''
+explanation = '''
+**YAML guesses what is meant, twice.** Once when it reads `values.yaml`, and once more when the cluster reads what the template has made.
+
+| in the file | what YAML makes of it |
+|---|---|
+| `no`, `off` | the truth value `false` |
+| `1.10` | the number `1.1`, the zero is gone |
+| `0049` | a number, the zeros are gone |
+| `"1.10"` | the text `1.10` |
+
+So quotes belong into **both** places: into `values.yaml`, and as `| quote` into the template. Only the second is not enough: `quote` puts quotes around what is left, and that is `"1.1"`.
+
+**With `--set` it is the same:** `--set recipe=1.10` guesses, `--set-string recipe=1.10` does not.
+
+**And the other way round:** `replicas: "3"` is refused, for there a number is wanted. Rule of thumb: texts always `| quote`, numbers never.
+
+This costs somebody an evening every week: a Go version `1.20` becomes `1.2`, a hash made only of digits becomes `1e+07`.
+'''
+hints = [
+  "`helm template jar chart` shows what comes out, without a cluster.",
+  "There are two places in which something is lost: `values.yaml` and the template.",
+  "In the template: `{{ .Values.recipe | quote }}`.",
+]
+
+[params]
+dir = { choice = ["labels", "stickers", "tags"] }
+
+[[check]]
+name = "The three texts have arrived"
+points = 4
+why = "In the ConfigMap `jar-label`, letter for letter."
+kind = "script"
+run = '''kubectl -n {{dir}} get configmap jar-label -o jsonpath='{.data.country} {.data.recipe} {.data.phone}''''
+equals = "no 1.10 0049"
+
+[[check]]
+name = "It also holds for other values"
+points = 2
+why = "With `quote` in the template a text stays a text."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H template jar chart --set-string recipe=2.0,phone=007,country=yes | yq -o=json '.data' | jq -c '[.country,.recipe,.phone]''''
+equals = "[\"yes\",\"2.0\",\"007\"]"
+
+[[doc]]
+label = "Chart template tips: quote strings"
+url = "https://helm.sh/docs/howto/charts_tips_and_tricks/#quote-strings-dont-quote-integers"
+
+[[doc]]
+label = "Appendix: YAML techniques"
+url = "https://helm.sh/docs/chart_template_guide/yaml_techniques/"
+
+[translation.ru]
+title = "Норвегия не ложь"
+notes = [
+  "Что получается? YAML читает no как false, а 1.10 как число",
+  "Кавычки в значениях, чтобы текст остался текстом",
+  "И кавычки в шаблоне, потому что получается снова YAML",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Чарт в `/opt/course/{{dir}}/chart` записывает в ConfigMap то, что стоит на банке: страна `no` (Норвегия), рецепт `1.10`, телефон `0049`. Установить его не удаётся.
+
+1. Почините чарт так, чтобы дошли ровно эти три текста: `no`, `1.10` и `0049`.
+2. Так должно быть и с другими значениями, например `--set-string phone=007`.
+3. Установите его как релиз `jar` в пространство имён `{{dir}}`, оно уже есть.
+'''
+explanation = '''
+**YAML угадывает, что имелось в виду, и делает это дважды.** Первый раз, когда читает `values.yaml`, второй раз, когда кластер читает то, что получилось из шаблона.
+
+| в файле | что из этого делает YAML |
+|---|---|
+| `no`, `off` | логическое `false` |
+| `1.10` | число `1.1`, ноль пропал |
+| `0049` | число, нули пропали |
+| `"1.10"` | текст `1.10` |
+
+Поэтому кавычки нужны в **обоих** местах: в `values.yaml` и как `| quote` в шаблоне. Одного второго мало: `quote` возьмёт в кавычки то, что осталось, а осталось `"1.1"`.
+
+**С `--set` то же самое:** `--set recipe=1.10` угадывает, `--set-string recipe=1.10` нет.
+
+**И наоборот:** `replicas: "3"` не примут, там нужно число. Простое правило: тексты всегда с `| quote`, числа никогда.
+
+На этом каждую неделю кто-то теряет вечер: версия Go `1.20` становится `1.2`, а хеш из одних цифр превращается в `1e+07`.
+'''
+hints = [
+  "Что получается, покажет `helm template jar chart`, и кластер для этого не нужен.",
+  "Теряется в двух местах: в `values.yaml` и в шаблоне.",
+  "В шаблоне: `{{ .Values.recipe | quote }}`.",
+]
+checks = [
+  ["Дошли все три текста", "В ConfigMap `jar-label`, буква в букву."],
+  ["Так и с другими значениями", "С `quote` в шаблоне текст остаётся текстом."],
+]
+
+[translation.uk]
+title = "Норвегія не хиба"
+notes = [
+  "Що виходить? YAML читає no як false, а 1.10 як число",
+  "Лапки у значеннях, щоб текст лишився текстом",
+  "І лапки в шаблоні, бо виходить знову YAML",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Чарт у `/opt/course/{{dir}}/chart` записує в ConfigMap те, що стоїть на банці: країна `no` (Норвегія), рецепт `1.10`, телефон `0049`. Встановити його не вдається.
+
+1. Полагодьте чарт так, щоб дійшли рівно ці три тексти: `no`, `1.10` і `0049`.
+2. Так має бути й з іншими значеннями, наприклад `--set-string phone=007`.
+3. Встановіть його як реліз `jar` у простір імен `{{dir}}`, він уже є.
+'''
+explanation = '''
+**YAML вгадує, що малося на увазі, і робить це двічі.** Перший раз, коли читає `values.yaml`, другий раз, коли кластер читає те, що вийшло із шаблону.
+
+| у файлі | що з цього робить YAML |
+|---|---|
+| `no`, `off` | логічне `false` |
+| `1.10` | число `1.1`, нуль пропав |
+| `0049` | число, нулі пропали |
+| `"1.10"` | текст `1.10` |
+
+Тому лапки потрібні в **обох** місцях: у `values.yaml` і як `| quote` у шаблоні. Самого другого мало: `quote` візьме в лапки те, що лишилося, а лишилося `"1.1"`.
+
+**З `--set` те саме:** `--set recipe=1.10` вгадує, `--set-string recipe=1.10` ні.
+
+**І навпаки:** `replicas: "3"` не приймуть, там потрібне число. Просте правило: тексти завжди з `| quote`, числа ніколи.
+
+На цьому щотижня хтось втрачає вечір: версія Go `1.20` стає `1.2`, а хеш із самих цифр перетворюється на `1e+07`.
+'''
+hints = [
+  "Що виходить, покаже `helm template jar chart`, і кластер для цього не потрібен.",
+  "Втрачається у двох місцях: у `values.yaml` і в шаблоні.",
+  "У шаблоні: `{{ .Values.recipe | quote }}`.",
+]
+checks = [
+  ["Дійшли всі три тексти", "У ConfigMap `jar-label`, літера в літеру."],
+  ["Так і з іншими значеннями", "З `quote` у шаблоні текст лишається текстом."],
+]

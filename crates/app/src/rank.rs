@@ -614,6 +614,114 @@ static ORCHARD: Ladder = Ladder {
     ],
 };
 
+/// The kitchen: from washing up to a star of its own.
+static KITCHEN: Ladder = Ladder {
+    steps: [0, 8, 18, 30, 43, 57, 72, 86],
+    square: 2.6,
+    rungs: [
+        // A plate with bubbles.
+        Rung(
+            ["Dishwasher", "Мийник посуду", "Посудомойщик"],
+            "O 11 13.5 7.5 O 11 13.5 4.2 O 19 5 1.8 O 15.5 3 1.1 O 20.5 9 1",
+        ),
+        // A knife on a board.
+        Rung(
+            ["Kitchen hand", "Помічник кухаря", "Помощник повара"],
+            "M 3 17 L 21 17 L 21 20.5 L 3 20.5 Z M 4 13.5 L 14 13.5 Q 14 7 6 6 L 4 6 Z M 14 13.5 L 21 13.5 L 21 10.5 L 14 10.5",
+        ),
+        // A pot with steam.
+        Rung(
+            ["Soup cook", "Кухар супів", "Повар супов"],
+            "M 4 11 L 20 11 L 19 20.5 L 5 20.5 Z M 4 13.5 L 1.5 13.5 M 20 13.5 L 22.5 13.5 M 9 8 Q 7 6 9 4 Q 11 2.5 9.5 1 M 14.5 8 Q 12.5 6 14.5 4 Q 16.5 2.5 15 1",
+        ),
+        // A whisk.
+        Rung(
+            ["Confectioner", "Кондитер", "Кондитер"],
+            "M 12 22 L 12 14 M 12 14 Q 5 9 8.5 4 Q 12 0.5 15.5 4 Q 19 9 12 14 Z M 12 14 Q 9.5 8 12 2.2 M 12 14 Q 14.5 8 12 2.2",
+        ),
+        // A jar with a label.
+        Rung(
+            ["Pantry keeper", "Комірник кухні", "Хранитель кладовой"],
+            "M 7 5.5 L 17 5.5 L 17 2.5 L 7 2.5 Z M 8 5.5 Q 5 7.5 5 10 L 5 21 L 19 21 L 19 10 Q 19 7.5 16 5.5 M 8 12 L 16 12 L 16 17 L 8 17 Z",
+        ),
+        // An open book of recipes.
+        Rung(
+            ["Author of recipes", "Автор рецептів", "Автор рецептов"],
+            "M 12 6 Q 7 3 2.5 5 L 2.5 19 Q 7 17 12 20 Q 17 17 21.5 19 L 21.5 5 Q 17 3 12 6 L 12 20 M 5.5 9 L 9 9.6 M 5.5 12.5 L 9 13.1 M 15 9.6 L 18.5 9",
+        ),
+        // A chef's hat.
+        Rung(
+            ["Head chef", "Шеф-кухар", "Шеф-повар"],
+            "M 7 20.5 L 17 20.5 L 17 13 Q 22 11.5 20.5 7.5 Q 18.5 4.5 15.5 6 Q 12 1.5 8.5 6 Q 5.5 4.5 3.5 7.5 Q 2 11.5 7 13 Z M 7 17 L 17 17",
+        ),
+        // A cloche with a star above it.
+        Rung(
+            [
+                "Master of the house",
+                "Господар закладу",
+                "Хозяин заведения",
+            ],
+            "M 3 19 Q 3 10 12 10 Q 21 10 21 19 Z M 1.5 21.5 L 22.5 21.5 M 12 1.5 L 13.2 4.3 L 16 4.6 L 13.9 6.4 L 14.6 9 L 12 7.6 L 9.4 9 L 10.1 6.4 L 8 4.6 L 10.8 4.3 Z",
+        ),
+    ],
+};
+
+/// The archive: from the first card to the memory of the town.
+static ARCHIVE: Ladder = Ladder {
+    steps: [0, 8, 18, 30, 43, 57, 71, 85],
+    square: 2.6,
+    rungs: [
+        // An index card.
+        Rung(
+            ["Clerk", "Писар", "Писарь"],
+            "M 3 6 L 21 6 L 21 18.5 L 3 18.5 Z M 3 10 L 21 10 M 6 13 L 14 13 M 6 15.7 L 11 15.7",
+        ),
+        // A rubber stamp.
+        Rung(
+            ["Registrar", "Реєстратор", "Регистратор"],
+            "M 5 20.5 L 19 20.5 M 6 17 L 18 17 L 18 14 L 14.5 14 L 13.8 8.5 L 10.2 8.5 L 9.5 14 L 6 14 Z O 12 5.4 3",
+        ),
+        // A drawer of cards.
+        Rung(
+            [
+                "Sorter of cards",
+                "Сортувальник карток",
+                "Сортировщик карточек",
+            ],
+            "M 3 13 L 21 13 L 21 20.5 L 3 20.5 Z M 5 13 L 5 8 L 19 8 L 19 13 M 7 8 L 7 5 L 17 5 L 17 8 M 9.5 16.7 L 14.5 16.7",
+        ),
+        // A magnifying glass over lines.
+        Rung(
+            ["Searcher", "Шукач", "Искатель"],
+            "O 10 10 6.8 M 15 15 L 21.5 21.5 M 7 8.5 L 13 8.5 M 7 11.5 L 11.5 11.5",
+        ),
+        // A pair of scales.
+        Rung(
+            ["Keeper of the order", "Охоронець ладу", "Хранитель порядка"],
+            "M 12 3 L 12 20.5 M 7 20.5 L 17 20.5 M 4 6 L 20 6 M 4 6 L 1.5 13 Q 4 16 6.5 13 Z M 20 6 L 17.5 13 Q 20 16 22.5 13 Z",
+        ),
+        // A key with a tag.
+        Rung(
+            [
+                "Keeper of the vault",
+                "Хранитель сховища",
+                "Хранитель хранилища",
+            ],
+            "O 7 8 4.6 O 7 8 1.5 M 10.5 11 L 20.5 21 M 17 17.5 L 20 14.5 M 14.4 14.9 L 16.6 12.7",
+        ),
+        // Three disks, one above the other.
+        Rung(
+            ["Archivist", "Архіваріус", "Архивариус"],
+            "M 4 5.5 Q 12 1.5 20 5.5 Q 12 9.5 4 5.5 Z M 4 5.5 L 4 18.5 Q 12 22.5 20 18.5 L 20 5.5 M 4 10 Q 12 14 20 10 M 4 14.3 Q 12 18.3 20 14.3",
+        ),
+        // An hourglass.
+        Rung(
+            ["Memory of the town", "Пам’ять міста", "Память города"],
+            "M 5 2.5 L 19 2.5 M 5 21.5 L 19 21.5 M 6.5 2.5 Q 6.5 8.5 12 12 Q 17.5 8.5 17.5 2.5 M 6.5 21.5 Q 6.5 15.5 12 12 Q 17.5 15.5 17.5 21.5 M 9 19 Q 12 16 15 19",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
@@ -626,6 +734,8 @@ pub fn ladder(subject: &str) -> &'static Ladder {
         "observability" => &GAUGES,
         "ai" => &HALL,
         "git" => &ORCHARD,
+        "helm" => &KITCHEN,
+        "postgres" => &ARCHIVE,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -880,7 +990,8 @@ mod tests {
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
         for ladder in [
-            &CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES, &HALL, &ORCHARD,
+            &CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES, &HALL, &ORCHARD, &KITCHEN,
+            &ARCHIVE,
         ] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));

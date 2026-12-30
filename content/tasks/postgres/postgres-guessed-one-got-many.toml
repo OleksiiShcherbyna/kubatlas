@@ -1,0 +1,46 @@
+id = "postgres-guessed-one-got-many"
+title = "Guessed one, got 84,000"
+topics = ["postgres/speed/plans"]
+level = "hard"
+minutes = 2
+question = "The query takes a minute. What does the plan tell you?\n\n```\nNested Loop  (rows=1) (actual rows=84000 loops=1)\n  ->  Seq Scan on orders  (rows=1) (actual rows=84000)\n  ->  Index Scan on guests  (actual rows=1 loops=84000)\n```"
+explanation = "Compare `rows` with `actual rows`: the planner expected one row and got 84,000. For one a nested loop would have been right, for so many a hash join is. First `ANALYZE orders`, often the table has grown quickly. If two columns belong together (town and postcode), `CREATE STATISTICS` tells the planner so. Look for the first place from below at which the numbers differ widely."
+
+[[choice]]
+text = "The planner guessed badly, first run `ANALYZE`"
+correct = true
+
+[[choice]]
+text = "An index on `guests` is missing, build one"
+
+[[choice]]
+text = "There is not enough memory, raise `work_mem`"
+
+[[choice]]
+text = "`Nested Loop` is always slow, switch it off"
+
+[[doc]]
+label = "Using EXPLAIN"
+url = "https://www.postgresql.org/docs/current/using-explain.html"
+
+[translation.ru]
+title = "Ждали одну, пришло 84 000"
+question = "Запрос идёт минуту. О чём говорит план?\n\n```\nNested Loop  (rows=1) (actual rows=84000 loops=1)\n  ->  Seq Scan on orders  (rows=1) (actual rows=84000)\n  ->  Index Scan on guests  (actual rows=1 loops=84000)\n```"
+explanation = "Сравните `rows` и `actual rows`: планировщик ждал одну строку, а пришло 84 000. Для одной вложенный цикл был бы верен, для стольких нужен hash join. Сначала `ANALYZE orders`: часто таблица просто быстро выросла. Если два столбца связаны (город и индекс), об этом планировщику скажет `CREATE STATISTICS`. Ищите снизу первое место, где числа сильно расходятся."
+choices = [
+  "Планировщик плохо угадал, сначала `ANALYZE`",
+  "Не хватает индекса на `guests`, надо построить",
+  "Мало памяти, надо поднять `work_mem`",
+  "`Nested Loop` всегда медленный, его выключают",
+]
+
+[translation.uk]
+title = "Чекали один, прийшло 84 000"
+question = "Запит іде хвилину. Про що каже план?\n\n```\nNested Loop  (rows=1) (actual rows=84000 loops=1)\n  ->  Seq Scan on orders  (rows=1) (actual rows=84000)\n  ->  Index Scan on guests  (actual rows=1 loops=84000)\n```"
+explanation = "Порівняйте `rows` і `actual rows`: планувальник чекав один рядок, а прийшло 84 000. Для одного вкладений цикл був би правильним, для стількох потрібен hash join. Спершу `ANALYZE orders`: часто таблиця просто швидко виросла. Якщо два стовпці пов’язані (місто й індекс), про це планувальнику скаже `CREATE STATISTICS`. Шукайте знизу перше місце, де числа сильно розходяться."
+choices = [
+  "Планувальник погано вгадав, спершу `ANALYZE`",
+  "Бракує індексу на `guests`, треба побудувати",
+  "Мало пам’яті, треба підняти `work_mem`",
+  "`Nested Loop` завжди повільний, його вимикають",
+]

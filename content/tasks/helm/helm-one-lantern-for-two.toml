@@ -1,0 +1,263 @@
+id = "helm-one-lantern-for-two"
+title = "One lantern for two"
+topics = [
+  "helm/kustomize/components",
+]
+level = "medium"
+minutes = 8
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+Three stalls, one base, in `/opt/course/{{dir}}`. Town and harbour have a lantern beside the stall, a second container; the airport does not need one. So the same patch was copied into two overlays. By now they are no longer the same: one says `busybox:1.36`, the other `busybox:1.35`.
+
+1. Put the lantern into `components/lantern`, once, with the image `busybox:1.37`.
+2. `overlays/town` and `overlays/harbour` use this component. No copy of the patch is left in them.
+3. The airport stays without a lantern, and the base stays as it is.
+
+Look at the result with `kubectl kustomize overlays/town`. Nothing has to be applied.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}; mkdir -p base overlays/town overlays/harbour overlays/airport
+cat > base/stall.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stall}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: stall}}
+  template:
+    metadata: {labels: {app: stall}}
+    spec:
+      containers:
+      - name: stall
+        image: busybox:1.37
+        command: [sh, -c, "echo open; exec sleep infinity"]
+YAML
+cat > base/kustomization.yaml <<'YAML'
+resources: [stall.yaml]
+YAML
+cat > overlays/town/kustomization.yaml <<'YAML'
+namePrefix: town-
+resources: [../../base]
+patches:
+- patch: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: stall}
+    spec:
+      template:
+        spec:
+          containers:
+          - name: lantern
+            image: busybox:1.36
+            command: [sh, -c, "echo light; exec sleep infinity"]
+YAML
+cat > overlays/harbour/kustomization.yaml <<'YAML'
+namePrefix: harbour-
+resources: [../../base]
+patches:
+- patch: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: stall}
+    spec:
+      template:
+        spec:
+          containers:
+          - name: lantern
+            image: busybox:1.35
+            command: [sh, -c, "echo light; exec sleep infinity"]
+YAML
+cat > overlays/airport/kustomization.yaml <<'YAML'
+namePrefix: airport-
+resources: [../../base]
+YAML
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# What several of them want, but not all, is a component: a piece to be added
+mkdir -p components/lantern
+cat > components/lantern/kustomization.yaml <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+- patch: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: stall}
+    spec:
+      template:
+        spec:
+          containers:
+          - name: lantern
+            image: busybox:1.37
+            command: [sh, -c, "echo light; exec sleep infinity"]
+YAML
+
+# In the overlays there is only one line about it now
+for o in town harbour; do
+  printf 'namePrefix: %s-\nresources: [../../base]\ncomponents: [../../components/lantern]\n' $o > overlays/$o/kustomization.yaml
+done
+for o in town harbour airport; do echo "== $o"; kubectl kustomize overlays/$o; done
+'''
+explanation = '''
+**Base, overlay, component:**
+
+- The **base** is what all of them have.
+- An **overlay** is one place: the town, the harbour.
+- A **component** is a wish that some of them have: a lantern, an encrypted door, a larger memory.
+
+```
+# components/lantern/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches: […]
+
+# overlays/town/kustomization.yaml
+resources: [../../base]
+components: [../../components/lantern]
+```
+
+**Why not simply a second base?** A `Kustomization` under `resources` is built by itself, before it is joined to the others. A patch in it looks for `stall` there and does not find it. A `Component` gets what the overlay has gathered so far, and may change it. That is the whole difference.
+
+**Copies always drift apart.** Not out of negligence: somebody repairs one place in a hurry and does not know about the second. If you find two like that, first ask which of the two is right before you make one out of them.
+
+The patch names the container `lantern`, which the base does not have: lists of containers are joined by name, so it is added. The same name would have changed the existing one.
+'''
+hints = [
+  "A component is a folder with a `kustomization.yaml` whose `kind` is `Component` and whose `apiVersion` ends in `v1alpha1`.",
+  "The patch itself moves there unchanged, only with the new image.",
+  "In the overlay: `components: [../../components/lantern]`.",
+]
+
+[params]
+dir = { choice = ["nightmarket", "fair", "bazaar"] }
+
+[[check]]
+name = "Two with a lantern, one without"
+points = 3
+why = "All with the names of their place, and the lantern with `busybox:1.37`."
+kind = "script"
+run = '''cd /opt/course/{{dir}}; for o in town harbour airport; do kubectl kustomize overlays/$o | yq -o=json | jq -r '"\(.metadata.name): " + (.spec.template.spec.containers | map(.name+" "+.image) | sort | join(", "))'; done'''
+equals = "town-stall: lantern busybox:1.37, stall busybox:1.37\nharbour-stall: lantern busybox:1.37, stall busybox:1.37\nairport-stall: stall busybox:1.37"
+
+[[check]]
+name = "It stands in one place only"
+points = 4
+why = "Whoever changes the component changes both stalls, and no copy is left."
+kind = "script"
+run = '''t=$(mktemp -d); cp -r /opt/course/{{dir}}/. $t; cd $t; sed -i 's/echo light/echo red light/' components/lantern/* 2>/dev/null; for o in town harbour; do kubectl kustomize overlays/$o 2>/dev/null | grep -c 'red light'; done; grep -rl lantern overlays/*/ | xargs -r grep -l 'image\|command' | wc -l; cd /; rm -rf $t'''
+equals = "1\n1\n0"
+
+[[doc]]
+label = "Kustomize: components"
+url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/components/"
+
+[[doc]]
+label = "Kustomize: patches"
+url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/patches/"
+
+[translation.ru]
+title = "Один фонарь на двоих"
+notes = [
+  "Что нужно нескольким, но не всем, то компонент: деталь, которую добавляют",
+  "В оверлеях о нём теперь всего одна строка",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Три лавки, одна основа, всё в `/opt/course/{{dir}}`. В городе и в порту рядом с лавкой стоит фонарь, второй контейнер, а аэропорту он не нужен. Поэтому один и тот же патч скопировали в два оверлея. Теперь они уже разные: в одном `busybox:1.36`, в другом `busybox:1.35`.
+
+1. Перенесите фонарь в `components/lantern`, один раз, с образом `busybox:1.37`.
+2. `overlays/town` и `overlays/harbour` пользуются этим компонентом. Копий патча в них не остаётся.
+3. Аэропорт остаётся без фонаря, а основа как есть.
+
+Смотрите результат через `kubectl kustomize overlays/town`. Применять ничего не нужно.
+'''
+explanation = '''
+**Основа, оверлей, компонент:**
+
+- **Основа** это то, что есть у всех.
+- **Оверлей** это одно место: город, порт.
+- **Компонент** это пожелание, которое есть у некоторых: фонарь, шифрованная дверь, больше памяти.
+
+```
+# components/lantern/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches: […]
+
+# overlays/town/kustomization.yaml
+resources: [../../base]
+components: [../../components/lantern]
+```
+
+**Почему не вторая основа?** `Kustomization` под `resources` собирается сам по себе, до соединения с остальными. Патч в нём ищет `stall` там же и не находит. А `Component` получает то, что оверлей уже собрал, и может это менять. В этом вся разница.
+
+**Копии всегда расходятся.** И не от небрежности: кто-то в спешке чинит одно место и не знает о втором. Если нашли две такие, сначала спросите, какая верна, а потом делайте из них одну.
+
+В патче стоит контейнер `lantern`, которого в основе нет: списки контейнеров соединяются по имени, поэтому он добавится. А с тем же именем изменился бы имеющийся.
+'''
+hints = [
+  "Компонент это папка с `kustomization.yaml`, у которого `kind` равен `Component`, а `apiVersion` кончается на `v1alpha1`.",
+  "Сам патч переезжает туда без изменений, только с новым образом.",
+  "В оверлее: `components: [../../components/lantern]`.",
+]
+checks = [
+  ["Две с фонарём, одна без", "У всех имена своих мест, а у фонаря `busybox:1.37`."],
+  ["Он стоит только в одном месте", "Кто изменит компонент, изменит обе лавки, и копий не осталось."],
+]
+
+[translation.uk]
+title = "Один ліхтар на двох"
+notes = [
+  "Що потрібно кільком, але не всім, те компонент: деталь, яку додають",
+  "В оверлеях про нього тепер лише один рядок",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Три ятки, одна основа, усе в `/opt/course/{{dir}}`. У місті й у порту поруч із яткою стоїть ліхтар, другий контейнер, а аеропорту він не потрібен. Тому той самий патч скопіювали у два оверлеї. Тепер вони вже різні: в одному `busybox:1.36`, в іншому `busybox:1.35`.
+
+1. Перенесіть ліхтар у `components/lantern`, один раз, з образом `busybox:1.37`.
+2. `overlays/town` і `overlays/harbour` користуються цим компонентом. Копій патчу в них не лишається.
+3. Аеропорт лишається без ліхтаря, а основа як є.
+
+Дивіться результат через `kubectl kustomize overlays/town`. Застосовувати нічого не потрібно.
+'''
+explanation = '''
+**Основа, оверлей, компонент:**
+
+- **Основа** це те, що є в усіх.
+- **Оверлей** це одне місце: місто, порт.
+- **Компонент** це побажання, яке є в деяких: ліхтар, шифровані двері, більше пам’яті.
+
+```
+# components/lantern/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches: […]
+
+# overlays/town/kustomization.yaml
+resources: [../../base]
+components: [../../components/lantern]
+```
+
+**Чому не друга основа?** `Kustomization` під `resources` збирається сам по собі, до з’єднання з рештою. Патч у ньому шукає `stall` там само й не знаходить. А `Component` отримує те, що оверлей уже зібрав, і може це змінювати. У цьому вся різниця.
+
+**Копії завжди розходяться.** І не через недбалість: хтось поспіхом лагодить одне місце й не знає про друге. Якщо знайшли дві такі, спершу спитайте, яка правильна, а потім робіть із них одну.
+
+У патчі стоїть контейнер `lantern`, якого в основі немає: списки контейнерів з’єднуються за іменем, тому він додасться. А з тим самим іменем змінився б наявний.
+'''
+hints = [
+  "Компонент це тека з `kustomization.yaml`, у якого `kind` дорівнює `Component`, а `apiVersion` закінчується на `v1alpha1`.",
+  "Сам патч переїжджає туди без змін, лише з новим образом.",
+  "В оверлеї: `components: [../../components/lantern]`.",
+]
+checks = [
+  ["Дві з ліхтарем, одна без", "В усіх імена своїх місць, а в ліхтаря `busybox:1.37`."],
+  ["Він стоїть лише в одному місці", "Хто змінить компонент, змінить обидві ятки, і копій не лишилося."],
+]

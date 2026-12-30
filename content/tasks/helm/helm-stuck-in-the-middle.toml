@@ -1,0 +1,245 @@
+id = "helm-stuck-in-the-middle"
+title = "Stuck in the middle"
+topics = [
+  "helm/release/upgrade",
+]
+level = "medium"
+minutes = 7
+context = "You package what runs in a cluster, so that others can install it too."
+question = '''
+Somebody was upgrading the release `stove` in the namespace `{{dir}}` and closed the laptop while Helm was waiting. Since then every further attempt ends with:
+
+`another operation (install/upgrade/rollback) is in progress`
+
+And there was a slip of the pen in it: the image was called `busybox:1.73` instead of `busybox:1.37`.
+
+1. Free the release.
+2. Carry out the upgrade as it was meant: `{{n}}` replicas, the image `busybox:1.37`. The dish that was set at the installation stays.
+
+The chart lies in `/opt/course/{{dir}}/chart`. Do not delete the release: in earnest there would be data in it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+mkdir -p /opt/kubatlas
+# Two tasks with Helm may be prepared at the same time.
+exec 9>/opt/kubatlas/helm.lock; flock 9
+if [ ! -x /opt/kubatlas/helm ]; then
+  # The image with which k3s installs its own parts has the real Helm in it.
+  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
+  mkdir -p /opt/kubatlas/image
+  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
+  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
+  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+fi
+[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
+exec 9>&-
+H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
+printf 'apiVersion: v2\nname: stove\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
+cat > chart/values.yaml <<'YAML'
+replicas: 1
+image: busybox:1.37
+dish: soup
+YAML
+cat > chart/templates/stove.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-stove"}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app: "{{ .Release.Name }}"}}
+  template:
+    metadata:
+      labels: {app: "{{ .Release.Name }}"}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: "{{ .Values.image }}"
+        command: [sh, -c, "echo cooking {{ .Values.dish }}; exec sleep infinity"]
+YAML
+kubectl create namespace {{dir}}
+$H -n {{dir}} install stove chart --set dish=stew --wait --timeout 90s >/dev/null
+# Somebody closed the laptop in the middle of it
+timeout -s KILL 8 $H -n {{dir}} upgrade stove chart --set dish=stew,replicas={{n}},image=busybox:1.73 --wait --timeout 5m >/dev/null 2>&1 || true
+for i in $(seq 10); do $H -n {{dir}} status stove -o json | grep -q pending-upgrade && break; sleep 1; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+cmp -s /opt/kubatlas/helm /usr/local/bin/helm && rm -f /usr/local/bin/helm
+true
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# The last revision has never come to an end. As long as it stands there nobody else may begin
+helm -n {{dir}} status stove
+helm -n {{dir}} history stove
+
+# Back to the last good one. That is a new revision, and with it the way is free
+helm -n {{dir}} rollback stove 1 --wait --timeout 60s
+
+# Now once more, with the image that exists. What was set before comes along
+helm -n {{dir}} upgrade stove chart --reset-then-reuse-values --set replicas={{n}} --wait --timeout 90s
+'''
+explanation = '''
+**Helm writes down the state of each revision,** as a Secret in the namespace. Before an upgrade it writes `pending-upgrade`, afterwards `deployed` or `failed`. If the program is killed in between, nobody writes the second word, and the next one believes that somebody is still at work.
+
+```
+helm history stove
+1   deployed          Install complete
+2   pending-upgrade   Preparing upgrade
+```
+
+`helm rollback stove 1` may be done from here. It makes a revision 3 with the contents of 1, and the way is free. If there is no good revision before it (state `pending-install`), only `helm uninstall` is left.
+
+**What happens with the values in the next upgrade?** That is the second trap here:
+
+| | |
+|---|---|
+| nothing | as soon as you give a value yourself, the old ones are dropped |
+| `--reuse-values` | the old ones stay, new defaults of a newer chart are missing |
+| `--reset-then-reuse-values` | defaults of the chart, over them the old ones, over them yours |
+| `-f values.yaml` out of git | best of all: what holds is written down |
+
+**So that it does not happen again:** let the pipeline do it and not a laptop, with `--rollback-on-failure` (in Helm 3: `--atomic`). Then a failed upgrade goes back by itself. It does not help against `kill` either, but a pipeline is seldom closed.
+'''
+hints = [
+  "`helm -n {{dir}} history stove` shows which revision is hanging.",
+  "From `pending-upgrade` a `helm rollback` to the last good one leads out.",
+  "Afterwards look at `helm get values stove`: the dish must not get lost in the upgrade.",
+]
+
+[params]
+dir = { choice = ["ovens", "kettles", "grills"] }
+n = { choice = ["2", "3"] }
+
+[[check]]
+name = "The release is free"
+points = 3
+why = "Its state is `deployed`."
+kind = "script"
+run = '''H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H -n {{dir}} status stove -o json | jq -r .info.status'''
+equals = "deployed"
+
+[[check]]
+name = "The upgrade is as it was meant"
+points = 4
+why = "The number, the right image, and still the same dish."
+kind = "script"
+run = '''kubectl -n {{dir}} rollout status deployment stove-stove --timeout=30s >/dev/null 2>&1; kubectl -n {{dir}} get deployment stove-stove -o json | jq -r '"\(.status.readyReplicas) of \(.spec.replicas), \(.spec.template.spec.containers[0].image)"'; kubectl -n {{dir}} logs deployment/stove-stove | tail -1; H="/opt/kubatlas/helm --kubeconfig /etc/rancher/k3s/k3s.yaml"; cd /opt/course/{{dir}}; $H -n {{dir}} get values stove -o json | jq .replicas'''
+equals = "{{n}} of {{n}}, busybox:1.37\ncooking stew\n{{n}}"
+
+[[doc]]
+label = "helm rollback"
+url = "https://helm.sh/docs/helm/helm_rollback/"
+
+[[doc]]
+label = "helm upgrade"
+url = "https://helm.sh/docs/helm/helm_upgrade/"
+
+[translation.ru]
+title = "Застряли посередине"
+notes = [
+  "Последняя ревизия так и не закончилась. Пока она стоит, никому другому начинать нельзя",
+  "Назад к последней хорошей. Это новая ревизия, и с ней путь свободен",
+  "Теперь ещё раз, с образом, который существует. Заданное раньше остаётся",
+]
+context = "Вы упаковываете то, что работает в кластере, чтобы это могли поставить и другие."
+question = '''
+Кто-то обновлял релиз `stove` в пространстве имён `{{dir}}` и закрыл ноутбук, пока Helm ждал. С тех пор любая попытка кончается так:
+
+`another operation (install/upgrade/rollback) is in progress`
+
+К тому же там была описка: образ назвали `busybox:1.73` вместо `busybox:1.37`.
+
+1. Освободите релиз.
+2. Выполните обновление так, как задумали: `{{n}}` реплики, образ `busybox:1.37`. Блюдо, заданное при установке, остаётся.
+
+Чарт лежит в `/opt/course/{{dir}}/chart`. Релиз не удаляйте: в настоящей жизни там были бы данные.
+'''
+explanation = '''
+**Состояние каждой ревизии Helm записывает** в Secret в пространстве имён. Перед обновлением он пишет `pending-upgrade`, потом `deployed` или `failed`. Если программу убили посередине, второе слово никто не напишет, и следующий думает, что кто-то ещё работает.
+
+```
+helm history stove
+1   deployed          Install complete
+2   pending-upgrade   Preparing upgrade
+```
+
+`helm rollback stove 1` отсюда разрешён. Он создаёт ревизию 3 с содержимым первой, и путь свободен. Если хорошей ревизии до этого не было (состояние `pending-install`), остаётся только `helm uninstall`.
+
+**Что станет со значениями при следующем обновлении?** Это вторая ловушка здесь:
+
+| | |
+|---|---|
+| ничего не указать | стоит задать хоть одно значение, и старые пропадут |
+| `--reuse-values` | старые остаются, но новых умолчаний более нового чарта не будет |
+| `--reset-then-reuse-values` | умолчания чарта, поверх них старые, поверх них ваши |
+| `-f values.yaml` из git | лучше всего: записано то, что действует |
+
+**Чтобы не повторилось:** пусть это делает конвейер, а не ноутбук, и с `--rollback-on-failure` (в Helm 3 это `--atomic`). Тогда неудачное обновление само вернётся назад. От `kill` это тоже не спасёт, но конвейеру редко закрывают крышку.
+'''
+hints = [
+  "Какая ревизия висит, покажет `helm -n {{dir}} history stove`.",
+  "Из `pending-upgrade` выводит `helm rollback` на последнюю хорошую.",
+  "После этого посмотрите `helm get values stove`: блюдо не должно потеряться при обновлении.",
+]
+checks = [
+  ["Релиз свободен", "Его состояние `deployed`."],
+  ["Обновление такое, как задумали", "Число, верный образ и всё то же блюдо."],
+]
+
+[translation.uk]
+title = "Застрягли посередині"
+notes = [
+  "Остання ревізія так і не закінчилася. Поки вона стоїть, нікому іншому починати не можна",
+  "Назад до останньої доброї. Це нова ревізія, і з нею шлях вільний",
+  "Тепер ще раз, з образом, який існує. Задане раніше лишається",
+]
+context = "Ви пакуєте те, що працює в кластері, щоб це могли поставити й інші."
+question = '''
+Хтось оновлював реліз `stove` у просторі імен `{{dir}}` і закрив ноутбук, поки Helm чекав. Відтоді будь-яка спроба закінчується так:
+
+`another operation (install/upgrade/rollback) is in progress`
+
+До того ж там була описка: образ назвали `busybox:1.73` замість `busybox:1.37`.
+
+1. Звільніть реліз.
+2. Виконайте оновлення так, як задумали: `{{n}}` репліки, образ `busybox:1.37`. Страва, задана під час встановлення, лишається.
+
+Чарт лежить у `/opt/course/{{dir}}/chart`. Реліз не видаляйте: у справжньому житті там були б дані.
+'''
+explanation = '''
+**Стан кожної ревізії Helm записує** в Secret у просторі імен. Перед оновленням він пише `pending-upgrade`, потім `deployed` або `failed`. Якщо програму вбили посередині, друге слово ніхто не напише, і наступний думає, що хтось іще працює.
+
+```
+helm history stove
+1   deployed          Install complete
+2   pending-upgrade   Preparing upgrade
+```
+
+`helm rollback stove 1` звідси дозволений. Він створює ревізію 3 зі вмістом першої, і шлях вільний. Якщо доброї ревізії до цього не було (стан `pending-install`), лишається тільки `helm uninstall`.
+
+**Що станеться зі значеннями під час наступного оновлення?** Це друга пастка тут:
+
+| | |
+|---|---|
+| нічого не вказати | варто задати хоч одне значення, і старі пропадуть |
+| `--reuse-values` | старі лишаються, але нових типових значень новішого чарту не буде |
+| `--reset-then-reuse-values` | типові з чарту, поверх них старі, поверх них ваші |
+| `-f values.yaml` із git | найкраще: записано те, що діє |
+
+**Щоб не повторилося:** хай це робить конвеєр, а не ноутбук, і з `--rollback-on-failure` (у Helm 3 це `--atomic`). Тоді невдале оновлення саме повернеться назад. Від `kill` це теж не врятує, але конвеєру рідко закривають кришку.
+'''
+hints = [
+  "Яка ревізія висить, покаже `helm -n {{dir}} history stove`.",
+  "Із `pending-upgrade` виводить `helm rollback` на останню добру.",
+  "Після цього подивіться `helm get values stove`: страва не має загубитися під час оновлення.",
+]
+checks = [
+  ["Реліз вільний", "Його стан `deployed`."],
+  ["Оновлення таке, як задумали", "Число, правильний образ і та сама страва."],
+]

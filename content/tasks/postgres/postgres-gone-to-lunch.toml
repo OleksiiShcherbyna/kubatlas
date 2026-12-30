@@ -1,0 +1,250 @@
+id = "postgres-gone-to-lunch"
+title = "Gone to lunch"
+topics = [
+  "postgres/together/locks",
+]
+level = "medium"
+minutes = 9
+context = "You look after the database of a small company."
+question = '''
+The database `shop` runs in the namespace `{{dir}}`. This is how you get in:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Nothing works any more: each question to the table `stock` waits, the shop stands still. The processor has nothing to do.
+
+1. Find out who waits for whom, and end **only the one connection** from which everything comes.
+2. The report of the user `report` has been calculating for hours and has nothing to do with it. It must go on. The migration that adds the column `note` must get through by itself.
+3. So that it does not happen again: for the user `clerk` the database is to end transactions that stand idle for longer than a time that you choose, at most 5 minutes.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: db}
+spec:
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: db
+        image: postgres:18-alpine
+        env:
+        - {name: POSTGRES_DB, value: shop}
+        - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+        readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -d, shop]}, periodSeconds: 1}
+Y
+kubectl -n {{dir}} rollout status deployment db --timeout=180s
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE report LOGIN; CREATE ROLE clerk LOGIN; CREATE ROLE migrate LOGIN SUPERUSER; CREATE ROLE shop LOGIN;
+CREATE TABLE stock (id int PRIMARY KEY, name text NOT NULL, pieces int NOT NULL);
+INSERT INTO stock SELECT i, 'thing ' || i, 100 FROM generate_series(1, 1000) i;
+GRANT SELECT, UPDATE ON stock TO clerk, shop;
+SQL
+# A report that is really working, and somebody who went to lunch in the middle of a transaction
+kubectl -n {{dir}} exec deploy/db -- sh -c 'nohup psql -qX -U report -d shop -c "SELECT pg_sleep(7200)" >/dev/null 2>&1 &'
+kubectl -n {{dir}} exec deploy/db -- sh -c 'nohup sh -c "(echo \"BEGIN; UPDATE stock SET pieces = pieces - 1 WHERE id = 1;\"; sleep 7200) | psql -qX -U clerk -d shop" </dev/null >/dev/null 2>&1 &'
+sleep 2
+kubectl -n {{dir}} exec deploy/db -- sh -c 'nohup psql -qX -U migrate -d shop -c "ALTER TABLE stock ADD COLUMN note text" >/dev/null 2>&1 &'
+sleep 1
+kubectl -n {{dir}} exec deploy/db -- sh -c 'nohup psql -qX -U shop -d shop -c "SELECT sum(pieces) FROM stock" >/dev/null 2>&1 &'
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Who waits, and for whom? The chain leads back to one that does nothing
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT pid, usename, state, now() - state_change AS since, pg_blocking_pids(pid) AS waits_for, left(query, 50) FROM pg_stat_activity WHERE datname = 'shop' AND pid <> pg_backend_pid();
+SQL
+
+# End exactly this one. The others then go on by themselves
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'clerk' AND state = 'idle in transaction';
+ALTER ROLE clerk SET idle_in_transaction_session_timeout = '1min';
+SQL
+'''
+explanation = '''
+**A queue with a quiet person at the front:**
+
+```
+clerk     idle in transaction   ← changed a row and went to lunch
+migrate   waits for clerk       ← ALTER TABLE wants the table for itself alone
+shop      waits for migrate     ← a harmless SELECT, but behind the ALTER
+```
+
+The surprise is the third line. The `SELECT` would get along well with `clerk`. But locks are given out in order, and in front of it stands the `ALTER TABLE` that wants everything. **So one forgotten transaction and one small migration together stop the whole shop.**
+
+`pg_blocking_pids(pid)` says who one is waiting for. Go back until you come to somebody who waits for nobody.
+
+- `pg_cancel_backend(pid)` breaks off a running query. Here there is none, so it does not help.
+- `pg_terminate_backend(pid)` closes the connection, and what was not finished is undone.
+
+**So that it does not happen again:**
+- `idle_in_transaction_session_timeout` for those who forget;
+- for every migration `SET lock_timeout = '2s'`: then it gives up instead of holding up everybody behind it, and one tries again;
+- in the program: no waiting for a person or for another service between `BEGIN` and `COMMIT`.
+'''
+hints = [
+  "`SELECT pid, usename, state, pg_blocking_pids(pid), query FROM pg_stat_activity;`",
+  "The culprit waits for nobody itself. Its state is `idle in transaction`.",
+  "`pg_terminate_backend(pid)`, and for the future `ALTER ROLE clerk SET idle_in_transaction_session_timeout = …`.",
+]
+
+[params]
+dir = { choice = ["warehouse", "depot", "cellar"] }
+
+[[check]]
+name = "The table answers again"
+points = 4
+why = "At once, with the right number of pieces, and nobody waits."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SET statement_timeout = '3s';
+SELECT count(*) FROM stock; SELECT sum(pieces) FROM stock; SELECT count(*) || ' waiting' FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;
+SQL 2>&1'''
+equals = "1000\n100000\n0 waiting"
+
+[[check]]
+name = "The others were left in peace"
+points = 2
+why = "The report is still calculating, and the migration has got through."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT count(*) || ' report at work' FROM pg_stat_activity WHERE usename = 'report' AND state = 'active'; SELECT count(*) || ' column note' FROM information_schema.columns WHERE table_name = 'stock' AND column_name = 'note';
+SQL'''
+equals = "1 report at work\n1 column note"
+
+[[check]]
+name = "It cannot last that long again"
+points = 2
+why = "For `clerk` there is a limit now."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U clerk -d shop -c "SELECT CASE WHEN setting::int BETWEEN 1 AND 300000 THEN 'limited' ELSE 'for ever' END FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'"'''
+equals = "limited"
+
+[[doc]]
+label = "Viewing locks: pg_blocking_pids"
+url = "https://www.postgresql.org/docs/current/functions-info.html"
+
+[[doc]]
+label = "pg_stat_activity"
+url = "https://www.postgresql.org/docs/current/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW"
+
+[[doc]]
+label = "Explicit locking"
+url = "https://www.postgresql.org/docs/current/explicit-locking.html"
+
+[translation.ru]
+title = "Ушли на обед"
+notes = [
+  "Кто ждёт и кого? Цепочка ведёт к тому, кто ничего не делает",
+  "Завершаем только его. Остальные дальше справятся сами",
+]
+context = "Вы присматриваете за базой данных небольшой фирмы."
+question = '''
+База `shop` работает в пространстве имён `{{dir}}`. Войти в неё можно так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Ничего не работает: любой запрос к таблице `stock` ждёт, магазин стоит. А процессору делать нечего.
+
+1. Выясните, кто кого ждёт, и завершите **только то одно соединение**, с которого всё началось.
+2. Отчёт пользователя `report` считается уже несколько часов и ни при чём. Он должен работать дальше. А миграция, которая добавляет столбец `note`, должна пройти сама.
+3. Чтобы не повторилось: пусть для пользователя `clerk` база сама обрывает транзакции, которые простаивают дольше выбранного вами срока, самое большее 5 минут.
+'''
+explanation = '''
+**Очередь, а впереди кто-то молчит:**
+
+```
+clerk     idle in transaction   ← изменил строку и ушёл на обед
+migrate   ждёт clerk            ← ALTER TABLE нужна вся таблица целиком
+shop      ждёт migrate          ← безобидный SELECT, но он стоит за ALTER
+```
+
+Неожиданна третья строка. С `clerk` этот `SELECT` ужился бы. Но блокировки выдают по очереди, а перед ним стоит `ALTER TABLE`, которому нужно всё. **Так одна забытая транзакция и одна маленькая миграция вместе останавливают весь магазин.**
+
+`pg_blocking_pids(pid)` говорит, кого ждут. Идите назад, пока не дойдёте до того, кто не ждёт никого.
+
+- `pg_cancel_backend(pid)` прерывает выполняемый запрос. Здесь его нет, поэтому не поможет.
+- `pg_terminate_backend(pid)` закрывает соединение, и всё незаконченное отменяется.
+
+**Чтобы не повторилось:**
+- `idle_in_transaction_session_timeout` для забывчивых;
+- перед каждой миграцией `SET lock_timeout = '2s'`: тогда она отступит, а не задержит всех за собой, и можно попробовать ещё раз;
+- в программе: между `BEGIN` и `COMMIT` не ждать ни человека, ни другого сервиса.
+'''
+hints = [
+  "`SELECT pid, usename, state, pg_blocking_pids(pid), query FROM pg_stat_activity;`",
+  "Виновник сам никого не ждёт. Его состояние `idle in transaction`.",
+  "`pg_terminate_backend(pid)`, а на будущее `ALTER ROLE clerk SET idle_in_transaction_session_timeout = …`.",
+]
+checks = [
+  ["Таблица снова отвечает", "Сразу, с верным числом штук, и никто не ждёт."],
+  ["Остальных не тронули", "Отчёт всё ещё считается, а миграция прошла."],
+  ["Так долго больше не будет", "Теперь для `clerk` есть предел."],
+]
+
+[translation.uk]
+title = "Пішли на обід"
+notes = [
+  "Хто чекає і кого? Ланцюжок веде до того, хто нічого не робить",
+  "Завершуємо лише його. Решта далі впорається сама",
+]
+context = "Ви доглядаєте за базою даних невеликої фірми."
+question = '''
+База `shop` працює в просторі імен `{{dir}}`. Увійти в неї можна так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Нічого не працює: будь-який запит до таблиці `stock` чекає, крамниця стоїть. А процесору робити нічого.
+
+1. З’ясуйте, хто кого чекає, і завершіть **лише те одне з’єднання**, з якого все почалося.
+2. Звіт користувача `report` рахується вже кілька годин і ні до чого. Він має працювати далі. А міграція, яка додає стовпець `note`, має пройти сама.
+3. Щоб не повторилося: хай для користувача `clerk` база сама обриває транзакції, які простоюють довше за обраний вами строк, щонайбільше 5 хвилин.
+'''
+explanation = '''
+**Черга, а попереду хтось мовчить:**
+
+```
+clerk     idle in transaction   ← змінив рядок і пішов на обід
+migrate   чекає clerk           ← ALTER TABLE потрібна вся таблиця цілком
+shop      чекає migrate         ← безневинний SELECT, але він стоїть за ALTER
+```
+
+Несподіваний третій рядок. Із `clerk` цей `SELECT` ужився б. Але блокування видають по черзі, а перед ним стоїть `ALTER TABLE`, якому потрібне все. **Так одна забута транзакція й одна маленька міграція разом зупиняють усю крамницю.**
+
+`pg_blocking_pids(pid)` каже, кого чекають. Ідіть назад, поки не дійдете до того, хто не чекає нікого.
+
+- `pg_cancel_backend(pid)` перериває виконуваний запит. Тут його немає, тому не допоможе.
+- `pg_terminate_backend(pid)` закриває з’єднання, і все незакінчене скасовується.
+
+**Щоб не повторилося:**
+- `idle_in_transaction_session_timeout` для забудькуватих;
+- перед кожною міграцією `SET lock_timeout = '2s'`: тоді вона відступить, а не затримає всіх за собою, і можна спробувати ще раз;
+- у програмі: між `BEGIN` і `COMMIT` не чекати ні людини, ні іншого сервісу.
+'''
+hints = [
+  "`SELECT pid, usename, state, pg_blocking_pids(pid), query FROM pg_stat_activity;`",
+  "Винуватець сам нікого не чекає. Його стан `idle in transaction`.",
+  "`pg_terminate_backend(pid)`, а на майбутнє `ALTER ROLE clerk SET idle_in_transaction_session_timeout = …`.",
+]
+checks = [
+  ["Таблиця знову відповідає", "Одразу, з правильною кількістю штук, і ніхто не чекає."],
+  ["Решту не зачепили", "Звіт досі рахується, а міграція пройшла."],
+  ["Так довго більше не буде", "Тепер для `clerk` є межа."],
+]

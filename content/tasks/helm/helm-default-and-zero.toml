@@ -1,0 +1,46 @@
+id = "helm-default-and-zero"
+title = "Zero is not nothing"
+topics = ["helm/chart/templates"]
+level = "hard"
+minutes = 2
+question = "Somebody wants to switch the shop off for the night, with zero replicas. What comes out?\n\n```\nreplicas: {{ .Values.replicas | default 2 }}\n\n$ helm template shop . --set replicas=0\n```"
+explanation = "For `default` everything \"empty\" counts as missing: `0`, `false`, `\"\"`, an empty list. So the zero becomes 2. Better: put the 2 into `values.yaml` and leave out `default`, then only what is really missing is filled in. Or ask for it: `{{ if hasKey .Values \"replicas\" }}`. The same trap with `enabled | default true`: nobody can switch it off any more."
+
+[[choice]]
+text = "`replicas: 0`, as it was wanted"
+
+[[choice]]
+text = "Nothing, the line is left out then"
+
+[[choice]]
+text = "An error, for a number is no text"
+
+[[choice]]
+text = "`replicas: 2`, as zero counts as empty"
+correct = true
+
+[[doc]]
+label = "Functions: default"
+url = "https://helm.sh/docs/chart_template_guide/function_list/#default"
+
+[translation.ru]
+title = "Ноль не значит ничего"
+question = "Кто-то хочет на ночь выключить магазин, поставив ноль реплик. Что получится?\n\n```\nreplicas: {{ .Values.replicas | default 2 }}\n\n$ helm template shop . --set replicas=0\n```"
+explanation = "Для `default` всё «пустое» считается отсутствующим: `0`, `false`, `\"\"`, пустой список. Поэтому ноль превращается в 2. Лучше так: двойку в `values.yaml`, а `default` убрать, тогда подставится только то, чего действительно нет. Или спросить: `{{ if hasKey .Values \"replicas\" }}`. Та же ловушка в `enabled | default true`: выключить уже никто не сможет."
+choices = [
+  "`replicas: 0`, как и хотели",
+  "Ничего: строка тогда пропадёт",
+  "Ошибка: число это не текст",
+  "`replicas: 2`: ноль считается пустым",
+]
+
+[translation.uk]
+title = "Нуль не означає нічого"
+question = "Хтось хоче на ніч вимкнути крамницю, поставивши нуль реплік. Що вийде?\n\n```\nreplicas: {{ .Values.replicas | default 2 }}\n\n$ helm template shop . --set replicas=0\n```"
+explanation = "Для `default` усе «порожнє» вважається відсутнім: `0`, `false`, `\"\"`, порожній список. Тому нуль перетворюється на 2. Краще так: двійку в `values.yaml`, а `default` прибрати, тоді підставиться лише те, чого справді немає. Або спитати: `{{ if hasKey .Values \"replicas\" }}`. Та сама пастка в `enabled | default true`: вимкнути вже ніхто не зможе."
+choices = [
+  "`replicas: 0`, як і хотіли",
+  "Нічого: рядок тоді зникне",
+  "Помилка: число це не текст",
+  "`replicas: 2`: нуль вважається порожнім",
+]

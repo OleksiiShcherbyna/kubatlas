@@ -1,0 +1,46 @@
+id = "postgres-both-wait-for-each-other"
+title = "Each waits for the other"
+topics = ["postgres/together/locks"]
+level = "medium"
+minutes = 2
+question = "What does PostgreSQL do, and what do you do so that it does not come to this?\n\n```\nA: UPDATE accounts ... WHERE id = 1;\nB: UPDATE accounts ... WHERE id = 2;\nA: UPDATE accounts ... WHERE id = 2;   -- waits for B\nB: UPDATE accounts ... WHERE id = 1;   -- waits for A\n```"
+explanation = "After a second (`deadlock_timeout`) the database looks whether the waiting goes in a circle, and ends one of the two with an error `40P01`. The other goes on. The program must be able to try again. And it does not even come to that if everybody takes the rows in the same order, for example always the smaller `id` first."
+
+[[choice]]
+text = "It waits for ever, a person has to end one of them"
+
+[[choice]]
+text = "It ends one with an error. Always lock in one order"
+correct = true
+
+[[choice]]
+text = "It ends both. Put each `UPDATE` into its own `COMMIT`"
+
+[[choice]]
+text = "It lets both through. `SERIALIZABLE` prevents that"
+
+[[doc]]
+label = "Deadlocks"
+url = "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS"
+
+[translation.ru]
+title = "Каждый ждёт другого"
+question = "Что сделает PostgreSQL и что сделать вам, чтобы до этого не доходило?\n\n```\nA: UPDATE accounts ... WHERE id = 1;\nB: UPDATE accounts ... WHERE id = 2;\nA: UPDATE accounts ... WHERE id = 2;   -- waits for B\nB: UPDATE accounts ... WHERE id = 1;   -- waits for A\n```"
+explanation = "Через секунду (`deadlock_timeout`) база смотрит, не замкнулось ли ожидание в круг, и завершает одного из двух с ошибкой `40P01`. Второй идёт дальше. Программа должна уметь попробовать ещё раз. А до этого и не дойдёт, если все берут строки в одном порядке, например всегда сначала меньший `id`."
+choices = [
+  "Будет ждать вечно: одного завершает человек",
+  "Завершит одного с ошибкой. Запирать в одном порядке",
+  "Завершит обоих. Каждому `UPDATE` свой `COMMIT`",
+  "Пропустит обоих. От этого спасает `SERIALIZABLE`",
+]
+
+[translation.uk]
+title = "Кожен чекає на іншого"
+question = "Що зробить PostgreSQL і що зробити вам, щоб до цього не доходило?\n\n```\nA: UPDATE accounts ... WHERE id = 1;\nB: UPDATE accounts ... WHERE id = 2;\nA: UPDATE accounts ... WHERE id = 2;   -- waits for B\nB: UPDATE accounts ... WHERE id = 1;   -- waits for A\n```"
+explanation = "За секунду (`deadlock_timeout`) база дивиться, чи не замкнулося чекання в коло, і завершує одного з двох з помилкою `40P01`. Другий іде далі. Програма має вміти спробувати ще раз. А до цього й не дійде, якщо всі беруть рядки в одному порядку, наприклад завжди спершу менший `id`."
+choices = [
+  "Чекатиме вічно: одного завершує людина",
+  "Завершить одного з помилкою. Замикати в одному порядку",
+  "Завершить обох. Кожному `UPDATE` свій `COMMIT`",
+  "Пропустить обох. Від цього рятує `SERIALIZABLE`",
+]

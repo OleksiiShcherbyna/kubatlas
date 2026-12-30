@@ -1,0 +1,244 @@
+id = "postgres-the-whole-book-for-one-line"
+title = "The whole book for one line"
+topics = [
+  "postgres/speed/indexes",
+]
+level = "easy"
+minutes = 7
+context = "You look after the database of a small company."
+question = '''
+The database `shop` runs in the namespace `{{dir}}`. This is how you get in:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Each customer sees the last five orders on their page, and the page has become slow:
+
+```
+SELECT id, total FROM orders
+WHERE customer_id = 42
+ORDER BY created_at DESC LIMIT 5;
+```
+
+There are 300,000 orders.
+
+1. Make **one** index with which the database finds the five at once: without reading the whole table and without sorting.
+2. While you do it, the shop must be able to go on writing.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'Y'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: db}
+spec:
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: db
+        image: postgres:18-alpine
+        env:
+        - {name: POSTGRES_DB, value: shop}
+        - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+        readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -d, shop]}, periodSeconds: 1}
+Y
+kubectl -n {{dir}} rollout status deployment db --timeout=180s
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop -v ON_ERROR_STOP=1 <<'SQL'
+CREATE TABLE orders (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, customer_id int NOT NULL, created_at timestamptz NOT NULL, total numeric(8,2) NOT NULL);
+INSERT INTO orders (customer_id, created_at, total) SELECT (i::bigint * 7919) % 5000, timestamptz '2026-01-01' + i * interval '1 minute', (i % 900) / 10.0 + 1 FROM generate_series(1, 300000) i;
+ANALYZE orders;
+SQL
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# What does the database do now? Seq Scan: it reads every row, and then it sorts
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+EXPLAIN (ANALYZE, BUFFERS) SELECT id, total FROM orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 5;
+SQL
+
+# First the column that is asked for, then the one that is sorted by
+kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+CREATE INDEX CONCURRENTLY orders_customer_newest ON orders (customer_id, created_at DESC);
+EXPLAIN (ANALYZE, BUFFERS) SELECT id, total FROM orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 5;
+SQL
+'''
+explanation = '''
+**First ask, then build.** `EXPLAIN` shows the plan, with `ANALYZE` it is also carried out and timed:
+
+| what stands there | what it means |
+|---|---|
+| `Seq Scan` | reads the whole table |
+| `Rows Removed by Filter: 299940` | and throws nearly everything away |
+| `Sort` | everything found is put in order first |
+| `Index Scan` | goes straight to it |
+
+An index on two columns is like a telephone book: sorted by surname, within that by first name. With `(customer_id, created_at DESC)` the orders of customer 42 stand side by side, the newest first. The database takes five and stops.
+
+**The order of the columns decides.** First those with `=`, then the one for sorting or for a range. The other way round, `(created_at, customer_id)`, would be a book sorted by first names.
+
+**`CONCURRENTLY`** builds without stopping those who write. It takes longer, is not possible within a transaction, and if it is broken off, an index marked `INVALID` is left over: delete it and begin again.
+
+An index is not free of charge: each `INSERT` has to look after it too. So one that fits, and not one for each column.
+'''
+hints = [
+  "Begin with `EXPLAIN (ANALYZE, BUFFERS)` before the query.",
+  "One index over two columns: the one that is compared with `=`, and the one that is sorted by.",
+  "`CREATE INDEX CONCURRENTLY ... ON orders (…, … DESC);`",
+]
+
+[params]
+dir = { choice = ["bookshop", "flowershop", "toyshop"] }
+
+[[check]]
+name = "The five are found at once"
+points = 4
+why = "The plan has an index, no `Seq Scan` and no `Sort`."
+kind = "script"
+run = '''p=$(kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+EXPLAIN SELECT id, total FROM orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 5;
+SQL
+); echo "$p" | grep -q 'Index' && echo index; echo "$p" | grep -q 'Seq Scan' && echo 'reads everything'; echo "$p" | grep -q 'Sort' && echo 'still sorts'; true'''
+equals = "index"
+
+[[check]]
+name = "One index, and it is whole"
+points = 2
+why = "A half-built one would be marked as invalid."
+kind = "script"
+run = '''kubectl -n {{dir}} exec -i deploy/db -- psql -qAtX -U postgres -d shop <<'SQL'
+SELECT count(*) || ' made, ' || count(*) FILTER (WHERE NOT indisvalid) || ' broken' FROM pg_index WHERE indrelid = 'orders'::regclass AND NOT indisprimary;
+SQL'''
+equals = "1 made, 0 broken"
+
+[[doc]]
+label = "Multicolumn indexes"
+url = "https://www.postgresql.org/docs/current/indexes-multicolumn.html"
+
+[[doc]]
+label = "Indexes and ORDER BY"
+url = "https://www.postgresql.org/docs/current/indexes-ordering.html"
+
+[[doc]]
+label = "Using EXPLAIN"
+url = "https://www.postgresql.org/docs/current/using-explain.html"
+
+[translation.ru]
+title = "Вся книга ради одной строки"
+notes = [
+  "Что база делает сейчас? Seq Scan: читает каждую строку, а потом сортирует",
+  "Сначала столбец, по которому ищут, потом тот, по которому сортируют",
+]
+context = "Вы присматриваете за базой данных небольшой фирмы."
+question = '''
+База `shop` работает в пространстве имён `{{dir}}`. Войти в неё можно так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Каждый покупатель видит на своей странице пять последних заказов, и страница стала медленной:
+
+```
+SELECT id, total FROM orders
+WHERE customer_id = 42
+ORDER BY created_at DESC LIMIT 5;
+```
+
+Заказов 300 000.
+
+1. Сделайте **один** индекс, с которым база найдёт эти пять сразу: не читая всю таблицу и ничего не сортируя.
+2. Пока он строится, магазин должен иметь возможность писать дальше.
+'''
+explanation = '''
+**Сначала спросить, потом строить.** `EXPLAIN` показывает план, а с `ANALYZE` запрос ещё и выполняется с замером времени:
+
+| что там стоит | что это значит |
+|---|---|
+| `Seq Scan` | читает всю таблицу |
+| `Rows Removed by Filter: 299940` | и почти всё выбрасывает |
+| `Sort` | всё найденное сначала раскладывают по порядку |
+| `Index Scan` | идёт прямо к нужному |
+
+Индекс по двум столбцам похож на телефонную книгу: по фамилиям, а внутри по именам. С `(customer_id, created_at DESC)` заказы покупателя 42 стоят рядом, новые впереди. База берёт пять и останавливается.
+
+**Порядок столбцов решает всё.** Сначала те, что с `=`, потом тот, по которому сортируют или берут промежуток. Наоборот, `(created_at, customer_id)`, это была бы книга, разложенная по именам.
+
+**`CONCURRENTLY`** строит, не останавливая тех, кто пишет. Это дольше, внутри транзакции так нельзя, а если прервать, останется индекс с отметкой `INVALID`: удалите его и начните заново.
+
+Индекс не бесплатный: о нём заботится каждый `INSERT`. Поэтому нужен один подходящий, а не по одному на каждый столбец.
+'''
+hints = [
+  "Начните с `EXPLAIN (ANALYZE, BUFFERS)` перед запросом.",
+  "Один индекс по двум столбцам: тот, который сравнивают через `=`, и тот, по которому сортируют.",
+  "`CREATE INDEX CONCURRENTLY ... ON orders (…, … DESC);`",
+]
+checks = [
+  ["Пять заказов находятся сразу", "В плане есть индекс, но нет ни `Seq Scan`, ни `Sort`."],
+  ["Индекс один, и он целый", "Недостроенный был бы помечен как негодный."],
+]
+
+[translation.uk]
+title = "Уся книга заради одного рядка"
+notes = [
+  "Що база робить зараз? Seq Scan: читає кожен рядок, а потім сортує",
+  "Спершу стовпець, за яким шукають, потім той, за яким сортують",
+]
+context = "Ви доглядаєте за базою даних невеликої фірми."
+question = '''
+База `shop` працює в просторі імен `{{dir}}`. Увійти в неї можна так:
+
+```
+kubectl -n {{dir}} exec -it deploy/db -- psql -U postgres shop
+```
+
+Кожен покупець бачить на своїй сторінці п’ять останніх замовлень, і сторінка стала повільною:
+
+```
+SELECT id, total FROM orders
+WHERE customer_id = 42
+ORDER BY created_at DESC LIMIT 5;
+```
+
+Замовлень 300 000.
+
+1. Зробіть **один** індекс, з яким база знайде ці п’ять одразу: не читаючи всю таблицю й нічого не сортуючи.
+2. Поки він будується, крамниця має мати змогу писати далі.
+'''
+explanation = '''
+**Спершу спитати, потім будувати.** `EXPLAIN` показує план, а з `ANALYZE` запит іще й виконується з виміром часу:
+
+| що там стоїть | що це означає |
+|---|---|
+| `Seq Scan` | читає всю таблицю |
+| `Rows Removed by Filter: 299940` | і майже все викидає |
+| `Sort` | усе знайдене спершу розкладають по порядку |
+| `Index Scan` | іде просто до потрібного |
+
+Індекс за двома стовпцями схожий на телефонну книгу: за прізвищами, а всередині за іменами. З `(customer_id, created_at DESC)` замовлення покупця 42 стоять поруч, нові попереду. База бере п’ять і зупиняється.
+
+**Порядок стовпців вирішує все.** Спершу ті, що з `=`, потім той, за яким сортують або беруть проміжок. Навпаки, `(created_at, customer_id)`, це була б книга, розкладена за іменами.
+
+**`CONCURRENTLY`** будує, не зупиняючи тих, хто пише. Це довше, усередині транзакції так не можна, а якщо перервати, лишиться індекс із позначкою `INVALID`: видаліть його й почніть заново.
+
+Індекс не безкоштовний: про нього дбає кожен `INSERT`. Тому потрібен один відповідний, а не по одному на кожен стовпець.
+'''
+hints = [
+  "Почніть з `EXPLAIN (ANALYZE, BUFFERS)` перед запитом.",
+  "Один індекс за двома стовпцями: той, який порівнюють через `=`, і той, за яким сортують.",
+  "`CREATE INDEX CONCURRENTLY ... ON orders (…, … DESC);`",
+]
+checks = [
+  ["П’ять замовлень знаходяться одразу", "У плані є індекс, але немає ні `Seq Scan`, ні `Sort`."],
+  ["Індекс один, і він цілий", "Недобудований був би позначений як непридатний."],
+]
