@@ -119,6 +119,8 @@ mkdir -p /opt/cni/bin
 cp -L /var/lib/rancher/k3s/data/current/bin/portmap /opt/cni/bin/portmap
 printf 'flannel-backend: none\ndisable-network-policy: true\n' > /etc/rancher/k3s/config.yaml
 systemctl restart k3s
+# The tunnel of the usual network holds the port that this one wants too.
+for link in flannel.1 flannel-v6.1 cni0; do ip link del $link 2>/dev/null || true; done
 for i in $(seq 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 1; done
 helm install cilium cilium-1.20.6.tgz -n kube-system --set operator.replicas=1 \
   --set ipam.operator.clusterPoolIPv4PodCIDRList=10.42.0.0/16 --set cni.chainingMode=portmap \

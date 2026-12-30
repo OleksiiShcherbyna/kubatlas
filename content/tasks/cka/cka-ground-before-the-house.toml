@@ -17,6 +17,11 @@ mkdir -p /opt/kubatlas
 cp -n /etc/fstab /opt/kubatlas/fstab.before
 [ -e /etc/modules-load.d/k8s.conf ] && cp -n /etc/modules-load.d/k8s.conf /opt/kubatlas/modules.before
 modprobe br_netfilter
+# In the lab of Docker the root is layered, and a layer cannot hold swap: the file lies on a volume.
+if [ "$(stat -f -c %T /)" = overlayfs ]; then
+  touch /var/lib/rancher/swap.kubatlas /swap.kubatlas
+  mount --bind /var/lib/rancher/swap.kubatlas /swap.kubatlas
+fi
 dd if=/dev/zero of=/swap.kubatlas bs=1M count={{size}} status=none
 chmod 600 /swap.kubatlas; mkswap /swap.kubatlas >/dev/null; swapon /swap.kubatlas
 echo '/swap.kubatlas none swap sw 0 0' >> /etc/fstab
@@ -26,7 +31,8 @@ sysctl -qw net.bridge.bridge-nf-call-iptables=0
 '''
 cleanup = '''
 swapoff /swap.kubatlas 2>/dev/null
-rm -f /swap.kubatlas /etc/modules-load.d/k8s.conf /etc/sysctl.d/99-k8s.conf
+umount /swap.kubatlas 2>/dev/null
+rm -f /swap.kubatlas /var/lib/rancher/swap.kubatlas /etc/modules-load.d/k8s.conf /etc/sysctl.d/99-k8s.conf
 [ -e /opt/kubatlas/modules.before ] && mv /opt/kubatlas/modules.before /etc/modules-load.d/k8s.conf
 [ -e /opt/kubatlas/fstab.before ] && cat /opt/kubatlas/fstab.before > /etc/fstab && rm -f /opt/kubatlas/fstab.before
 sysctl -qw net.ipv4.ip_forward=1 net.bridge.bridge-nf-call-iptables=1

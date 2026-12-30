@@ -9,7 +9,7 @@ use crate::{Error, Host, MARK, Output, Result, Shell, State, Supply, run};
 
 /// What says that a container was made by Kubatlas.
 const LABEL: &str = "io.kubatlas.lab=1";
-const IMAGE: &str = "kubatlas-lab:2";
+const IMAGE: &str = "kubatlas-lab:3";
 /// Images and volumes of the cluster. The layers of one container cannot lie on those of another,
 /// so they need a volume.
 const STORE: &str = "kubatlas-lab";
@@ -22,7 +22,7 @@ fn recipe() -> String {
 ENV container=docker
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
   systemd systemd-sysv systemd-timesyncd dbus sudo ca-certificates curl jq tmux vim nano less openssl \
-  iptables nftables iproute2 iputils-ping kmod procps psmisc lsof python3 bash-completion git \
+  iptables nftables iproute2 iputils-ping kmod procps psmisc lsof python3 python3-yaml bash-completion git \
   netcat-openbsd tcpdump bind9-dnsutils apparmor apparmor-utils openssh-client cron file xz-utils \
   && rm -rf /var/lib/apt/lists/*
 RUN userdel -r ubuntu 2>/dev/null; useradd -m -s /bin/bash -G sudo ubuntu \
