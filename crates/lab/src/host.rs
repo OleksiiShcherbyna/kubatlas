@@ -36,6 +36,17 @@ pub trait Host: Send + Sync {
     fn noted(&self) -> bool {
         false
     }
+    /// How much memory it has, in gigabytes. `None` where that cannot be chosen.
+    fn memory(&self) -> Option<u32> {
+        None
+    }
+    /// Gives it this much memory. It has to be switched off.
+    ///
+    /// # Errors
+    /// The computer does not allow it.
+    fn set_memory(&self, _gigabytes: u32) -> Result<()> {
+        Ok(())
+    }
     /// Fetches the files for a new one to this computer, while it is being made.
     fn gather(&self) -> Option<Supply> {
         None

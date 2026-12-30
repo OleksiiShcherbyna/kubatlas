@@ -3,9 +3,10 @@
 use iced::widget::{column, container, row, toggler};
 use iced::{Center, Fill};
 use kubatlas_content::Language;
+use kubatlas_lab::Condition;
 use kubatlas_store::Closing;
 
-use crate::app::{App, LabState, Message, Stock, Sure, Update};
+use crate::app::{App, Care, LabState, Message, Stock, Sure, Update};
 use crate::bench::keys;
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
@@ -230,6 +231,11 @@ impl App {
         vec![
             small(w.lab_why, c.soft).into(),
             self.line(state, files, press(c, Look::Plain, name, message)),
+            self.care_settings(on),
+        ]
+        .into_iter()
+        .chain(self.memory_settings())
+        .chain([
             self.line(w.closing, w.closing_why, segments(c, closed, closing)),
             self.line(w.ahead, ahead_why, ahead),
             rule(c),
@@ -239,7 +245,53 @@ impl App {
                 Sure::DeleteLab,
                 there && !self.busy,
             ),
-        ]
+        ])
+        .collect()
+    }
+
+    /// What was found out about the lab, and the button for it.
+    fn care_settings(&self, on: bool) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let ask = (on && !self.busy).then_some(Message::Care);
+        let name = if self.care == Care::Looking {
+            w.care_looking
+        } else {
+            w.care_look
+        };
+        let why = if on { w.care_why } else { w.ahead_off };
+        let line = self.line(w.care, why, press(c, Look::Plain, name, ask));
+        let Care::Done(all) = &self.care else {
+            return line;
+        };
+        let mut list = column![].spacing(NEAR);
+        for (part, how) in all {
+            let (which, tone, said) = match how {
+                Condition::Good => (Icon::Check, c.signs[0].ink, w.care_good),
+                Condition::Mended => (Icon::Check, c.signs[1].ink, w.care_mended),
+                Condition::Bad => (Icon::Close, c.signs[2].ink, w.care_bad),
+            };
+            let (name, help) = w.part(*part);
+            let mut words = column![text(name).size(BODY)].spacing(TIGHT).width(Fill);
+            if *how == Condition::Bad {
+                words = words.push(small(help, c.soft));
+            }
+            let row = row![icon(which, tone, 18.0), words, small(said, tone)];
+            list = list.push(row.spacing(GAP));
+        }
+        let list = container(list)
+            .padding(ROOM)
+            .width(Fill)
+            .style(theme::field(c.raised, theme::RADIUS));
+        column![line, list].spacing(GAP).into()
+    }
+
+    fn memory_settings(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let now = self.memory?;
+        let sizes = [(3, "3"), (4, "4"), (6, "6"), (8, "8")];
+        let here = sizes.iter().position(|(n, _)| *n == now);
+        let sizes = sizes.map(|(n, name)| (name, Message::GiveMemory(n)));
+        Some(self.line(w.memory, w.memory_why, segments(c, here, sizes)))
     }
 
     fn version_settings(&self) -> Vec<View<'_>> {

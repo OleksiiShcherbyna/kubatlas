@@ -2,6 +2,7 @@
 
 use kubatlas_content::{Language, Level, Matcher};
 use kubatlas_grader::Said;
+use kubatlas_lab::Part;
 
 macro_rules! words {
     ($($name:ident: $en:literal, $uk:literal, $ru:literal;)*) => {
@@ -211,6 +212,31 @@ words! {
     whole_cluster: "the whole cluster", "увесь кластер", "весь кластер";
     exam_again: "Try the mistakes again", "Повторити помилки", "Повторить ошибки";
     exam_again_why: "The same tasks with other names, and less time to match. It does not count as an exam.", "Ті самі завдання з іншими іменами й меншим часом. Іспитом це не вважається.", "Те же задания с другими именами и меньшим временем. Экзаменом это не считается.";
+    keep: "Remember the cluster as it is now", "Запам’ятати кластер таким, як зараз", "Запомнить кластер таким, как сейчас";
+    back_to_kept: "Return to what was remembered", "Повернутися до запам’ятованого", "Вернуться к запомненному";
+    keeping: "Remembering the cluster…", "Запам’ятовую кластер…", "Запоминаю кластер…";
+    returning: "Returning to what was remembered…", "Повертаю те, що запам’ятовано…", "Возвращаю то, что запомнено…";
+    care: "Check the environment", "Перевірити середовище", "Проверить среду";
+    care_why: "Clock, disk, memory, Kubernetes, names. What is wrong is mended at once.", "Годинник, диск, пам’ять, Kubernetes, імена. Що не так, одразу лагодиться.", "Часы, диск, память, Kubernetes, имена. Что не так, сразу чинится.";
+    care_look: "Check", "Перевірити", "Проверить";
+    care_looking: "Checking…", "Перевіряю…", "Проверяю…";
+    care_good: "fine", "добре", "в порядке";
+    care_mended: "mended", "полагоджено", "починено";
+    care_bad: "needs you", "потрібні ви", "нужны вы";
+    memory: "Memory for the cluster, GB", "Пам’ять для кластера, ГБ", "Память для кластера, ГБ";
+    memory_why: "3 is enough for all exams. Large tools need 6. Leave at least half for your computer. The cluster starts anew.", "Для всіх іспитів досить 3. Великим інструментам потрібно 6. Лишіть комп’ютеру щонайменше половину. Кластер запуститься заново.", "Для всех экзаменов хватает 3. Большим инструментам нужно 6. Оставьте компьютеру хотя бы половину. Кластер запустится заново.";
+    part_clock: "Clock", "Годинник", "Часы";
+    part_disk: "Room on the disk", "Місце на диску", "Место на диске";
+    part_memory: "Free memory", "Вільна пам’ять", "Свободная память";
+    part_names: "Names in the cluster", "Імена в кластері", "Имена в кластере";
+    part_image: "The image for the tasks", "Образ для завдань", "Образ для заданий";
+    part_internet: "Internet", "Інтернет", "Интернет";
+    help_clock: "Switch the cluster off and on again.", "Вимкніть кластер і ввімкніть знову.", "Выключите кластер и включите снова.";
+    help_disk: "Delete the cluster below and make a new one. Your progress stays.", "Видаліть кластер нижче й створіть новий. Ваш прогрес лишиться.", "Удалите кластер ниже и создайте новый. Ваш прогресс останется.";
+    help_memory: "Start the task over, or give the cluster more memory below.", "Почніть завдання заново або дайте кластеру більше пам’яті нижче.", "Начните задание заново или дайте кластеру больше памяти ниже.";
+    help_kubernetes: "Start the task over. If that does not help, delete the cluster below and make a new one.", "Почніть завдання заново. Якщо не допоможе, видаліть кластер нижче й створіть новий.", "Начните задание заново. Если не поможет, удалите кластер ниже и создайте новый.";
+    help_image: "Connect to the internet and check again.", "Під’єднайтеся до інтернету й перевірте ще раз.", "Подключитесь к интернету и проверьте ещё раз.";
+    help_internet: "The tasks for the exams work without it. Docker, Go and the large tools have to be fetched.", "Завдання для іспитів працюють і без нього. Docker, Go та великі інструменти треба завантажити.", "Задания для экзаменов работают и без него. Docker, Go и большие инструменты нужно скачать.";
     own_exam: "Final test", "Підсумкова перевірка", "Итоговая проверка";
     own_exam_text: "No hints, no solutions, and the clock is running. The questions are drawn at random from all topics.", "Без підказок і розв’язків, а годинник іде. Питання випадають випадково з усіх тем.", "Без подсказок и решений, а часы идут. Вопросы выпадают случайно из всех тем.";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";
@@ -393,6 +419,19 @@ impl Words {
             Level::Easy => self.easy,
             Level::Medium => self.medium,
             Level::Hard => self.hard,
+        }
+    }
+
+    /// A part of the lab, and what to do when it could not be mended.
+    pub fn part(&self, part: Part) -> (&'static str, &'static str) {
+        match part {
+            Part::Clock => (self.part_clock, self.help_clock),
+            Part::Disk => (self.part_disk, self.help_disk),
+            Part::Memory => (self.part_memory, self.help_memory),
+            Part::Kubernetes => ("Kubernetes", self.help_kubernetes),
+            Part::Names => (self.part_names, self.help_kubernetes),
+            Part::Image => (self.part_image, self.help_image),
+            Part::Internet => (self.part_internet, self.help_internet),
         }
     }
 }

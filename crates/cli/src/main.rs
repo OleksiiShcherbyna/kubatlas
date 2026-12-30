@@ -20,6 +20,9 @@ Kubatlas: practice for the Kubernetes exams
   check TASK [SEED]           check the solution
   solution TASK [SEED]        show how it is solved
   fetch                       gets Docker and Go now, for tasks without the internet
+  care                        find out what is wrong with the lab, and mend it
+  keep                        keep the cluster as it is now
+  back                        make it what it was when it was kept
   look                        what is in the cluster, and where a way ends
   down                        switch the lab off
   remove --yes                delete the lab
@@ -485,6 +488,17 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
                 start.elapsed().as_secs()
             );
         }
+        "care" => {
+            let all = lab.care()?;
+            for (part, how) in &all {
+                println!("{part:?}: {how:?}");
+            }
+            return Ok(all
+                .iter()
+                .all(|(_, how)| *how != kubatlas_lab::Condition::Bad));
+        }
+        "keep" => lab.keep()?,
+        "back" => lab.back()?,
         "look" => {
             for place in lab.look()?.places {
                 println!("{}", place.name);

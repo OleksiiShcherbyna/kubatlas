@@ -549,6 +549,7 @@ impl<H: Host> Lab<H> {
         let (now, taints) = self.inventory_of(&cluster, &namespaced)?;
         let mut commands = removal(&first, &now);
         commands.extend(node_repair(&taints));
+        commands.push(format!("rm -rf {}", crate::care::KEPT));
         commands.push("mkdir -p /opt/course".into());
         commands.push("find /opt/course -mindepth 1 -delete".into());
         self.commands(&commands, Duration::from_secs(300))

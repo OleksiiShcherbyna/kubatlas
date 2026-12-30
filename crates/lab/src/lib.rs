@@ -2,6 +2,7 @@
 //! else. The program never touches a cluster it did not make.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod care;
 mod change;
 mod cluster;
 mod docker;
@@ -16,6 +17,7 @@ mod supply;
 
 use std::time::Duration;
 
+pub use care::{Condition, Part};
 pub use change::{Change, Name, Shot, What};
 pub use host::{Host, Shell, Step};
 pub use local::Local;

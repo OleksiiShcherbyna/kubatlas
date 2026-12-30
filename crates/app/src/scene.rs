@@ -135,7 +135,7 @@ fn grid(counts: &[usize], room: Rectangle, g: &Grid) -> Vec<Zone> {
     let high = room.height - 2.0 * g.rim;
     let columns = |rows: usize| counts.iter().map(move |c| c.div_ceil(rows).max(1));
     let mut best = (0.0, 1, 1.0, 1.0);
-    let most = counts.iter().copied().max().unwrap_or(1);
+    let most = counts.iter().copied().max().unwrap_or(1).max(1);
     for rows in g.least.min(most)..=g.rows {
         let all: usize = columns(rows).sum();
         let all = all as f32 + g.shift * n as f32;
@@ -1153,7 +1153,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 12] = [
+        let courses: [(&str, &[usize]); 14] = [
+            ("oncall", &[0, 0, 0]),
+            ("cka", &[0, 2]),
             ("oncall", &[3, 4, 3]),
             ("oncall", &[9, 12, 10]),
             ("cka", &[18, 24, 29, 5, 19]),

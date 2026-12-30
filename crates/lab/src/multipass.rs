@@ -195,6 +195,19 @@ impl Multipass {
     }
 }
 
+/// Reads `3.0GiB` as Multipass writes it.
+fn gigabytes(said: &str) -> Option<u32> {
+    let said = said.trim();
+    let end = said.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let number: f64 = said[..end].parse().ok()?;
+    let whole = match said[end..].chars().next()? {
+        'G' => number,
+        'M' => number / 1024.0,
+        _ => return None,
+    };
+    Some(whole.round() as u32)
+}
+
 /// Whether the machine was deleted but not purged.
 fn in_the_bin(list: &str, name: &str) -> bool {
     list.lines()
@@ -218,6 +231,17 @@ fn state_in(list: &str, name: &str) -> State {
 impl Host for Multipass {
     fn state(&self) -> Result<State> {
         Ok(state_in(&self.list()?, &self.name))
+    }
+
+    fn memory(&self) -> Option<u32> {
+        let key = format!("local.{}.memory", self.name);
+        let out = self.ask(&["get", &key], "", Duration::from_secs(20)).ok()?;
+        (out.code == 0).then(|| gigabytes(&out.stdout))?
+    }
+
+    fn set_memory(&self, gigabytes: u32) -> Result<()> {
+        let to = format!("local.{}.memory={gigabytes}G", self.name);
+        self.must(&["set", &to], "", Duration::from_secs(60))
     }
 
     fn gather(&self) -> Option<Supply> {
@@ -308,6 +332,13 @@ impl Host for Multipass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_memory_is_read() {
+        let said = ["3.0GiB\n", "6GiB", "3072.0MiB", "", "much"];
+        let read = said.map(gigabytes);
+        assert_eq!(read, [Some(3), Some(6), Some(3), None, None]);
+    }
 
     #[test]
     fn the_state_is_read_from_the_list() {

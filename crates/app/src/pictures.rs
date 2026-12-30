@@ -486,6 +486,17 @@ fn pictures(code: &str, language: Language, dark: bool) {
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
         app.settings_tab = 1;
+        app.memory = Some(4);
+        app.care = crate::app::Care::Done(
+            kubatlas_lab::Part::ALL
+                .into_iter()
+                .zip([1, 0, 0, 0, 0, 0, 2])
+                .map(|(part, how)| {
+                    use kubatlas_lab::Condition::{Bad, Good, Mended};
+                    (part, [Good, Mended, Bad][how])
+                })
+                .collect(),
+        );
         page(&mut app, &name("settings-lab"));
         drop(app.update(Message::Close));
         page(&mut app, &name("closing"));

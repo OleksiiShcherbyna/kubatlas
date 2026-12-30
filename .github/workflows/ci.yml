@@ -100,6 +100,28 @@ jobs:
           target/debug/kubatlas-cli look --here | tee look.txt
           grep 'wants: "tier=frontend", has: Some("tier=web")' look.txt
           grep 'Deployment .* 2/2' look.txt
+      # A moment is kept, everything goes wrong, and the moment comes back. Then the lab itself is
+      # broken in four places and has to be mended.
+      - if: matrix.tasks == 'oncall-'
+        run: |
+          set -x
+          export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+          target/debug/kubatlas-cli start cka-quiet-storefront --here
+          ns=$(kubectl get deploy -A --no-headers | grep -v kube-system | awk '{print $1}')
+          echo kept | sudo tee /opt/course/note
+          target/debug/kubatlas-cli keep --here
+          kubectl create namespace afterwards; kubectl delete namespace "$ns"; sudo rm /opt/course/note
+          time target/debug/kubatlas-cli back --here
+          kubectl get namespace "$ns"; ! kubectl get namespace afterwards; grep kept /opt/course/note
+          kubectl -n "$ns" wait --for=condition=Available deploy --all --timeout=60s
+          kubectl -n "$ns" run asks --image=busybox:1.37 --restart=Never --command -- nslookup kubernetes.default.svc.cluster.local
+          kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded pod/asks --timeout=60s
+          kubectl -n kube-system scale deployment coredns --replicas=0
+          sudo timedatectl set-ntp false; sudo date -s '-3 hours'
+          sudo systemctl stop k3s
+          target/debug/kubatlas-cli care --here | tee care.txt
+          grep 'Clock: Mended' care.txt; grep 'Kubernetes: Mended' care.txt; grep 'Names: Mended' care.txt; grep 'Image: Good' care.txt
+          target/debug/kubatlas-cli care --here | tee care.txt; ! grep Mended care.txt
       # What one meets in the terminal: the editors start without a complaint, and yq is there.
       - if: matrix.tasks == 'cka-'
         run: |

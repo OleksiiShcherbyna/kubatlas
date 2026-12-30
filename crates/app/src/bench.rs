@@ -11,7 +11,7 @@ use kubatlas_exam::clock_face;
 use kubatlas_grader::{Report, Verdict};
 use kubatlas_lab::{Step, What};
 
-use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
+use crate::app::{App, LabState, Message, Moment, Page, Stage, Tab, Work};
 use crate::icon::{Icon, icon, popping};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
@@ -595,8 +595,27 @@ impl App {
                     return row![next, again()].spacing(NEAR).into();
                 }
                 let check = (on && running).then_some(Message::Check);
+                match work.moment {
+                    Moment::Keeping => return waiting(w.keeping),
+                    Moment::Returning => return waiting(w.returning),
+                    Moment::Not | Moment::Kept => {}
+                }
                 let check = press_with(c, Look::Primary, Icon::Check, w.check, check);
-                row![check, again()].spacing(NEAR).into()
+                let small = |which, name, message: Message| {
+                    let button = round(c, Look::Quiet, which, (on && running).then_some(message));
+                    explained(c, button, name, iced::widget::tooltip::Position::Top)
+                };
+                // Docker and Go have no cluster to keep.
+                let keep =
+                    (work.task.needs.is_empty()).then(|| small(Icon::Flag, w.keep, Message::Keep));
+                let back = (work.moment == Moment::Kept)
+                    .then(|| small(Icon::Back, w.back_to_kept, Message::Return));
+                row![check, again()]
+                    .push(keep)
+                    .push(back)
+                    .spacing(NEAR)
+                    .align_y(Center)
+                    .into()
             }
         }
     }

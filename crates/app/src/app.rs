@@ -321,6 +321,7 @@ pub struct Work {
     /// The objects of the cluster before the work, and what has become of them since.
     pub shot: Option<kubatlas_lab::Shot>,
     pub changes: Vec<kubatlas_lab::Change>,
+    pub moment: Moment,
     pub ready: Ready,
     /// When the work on it began, in seconds since 1970, and how long it took.
     pub began: Option<u64>,
@@ -350,6 +351,7 @@ impl Work {
             before: None,
             shot: None,
             changes: Vec::new(),
+            moment: Moment::Not,
             ready: Ready::Not,
             began: None,
             took: None,
@@ -444,6 +446,23 @@ impl Drop for Sitting {
     }
 }
 
+/// Whether the cluster of a task was kept as it was at some moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    Not,
+    Keeping,
+    Kept,
+    Returning,
+}
+
+/// How far looking after the lab has come.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Care {
+    Not,
+    Looking,
+    Done(Vec<(kubatlas_lab::Part, kubatlas_lab::Condition)>),
+}
+
 /// What the lab calls the thing a task needs.
 pub fn extra(need: &Need) -> Extra {
     match need {
@@ -504,6 +523,9 @@ pub struct App {
     tired: bool,
     /// The task that stands in the cluster while another one is looked at.
     aside: Option<Work>,
+    pub care: Care,
+    /// How much memory the lab has, in gigabytes, where that can be chosen.
+    pub memory: Option<u32>,
     /// What is to be tried again when the cluster is there.
     again: Vec<String>,
     /// From a page that is just coming to one that is there.
@@ -694,6 +716,12 @@ pub enum Message {
     /// Fetches what some tasks need, before they need it.
     Stock,
     Stocked(Result<(), String>),
+    /// Find out what is wrong with the lab, and mend it.
+    Care,
+    Cared(Result<Vec<(kubatlas_lab::Part, kubatlas_lab::Condition)>, String>),
+    /// How much memory it has, and how much it is to have.
+    Memory(Option<u32>),
+    GiveMemory(u32),
     LabLook,
     /// Opens or closes the card about the lab.
     LabCard,
@@ -720,6 +748,11 @@ pub enum Message {
     /// The objects of the cluster before anything is done, and later what became of them.
     Shot(String, kubatlas_lab::Shot),
     Changes(String, Vec<kubatlas_lab::Change>),
+    /// The cluster is to be kept as it is now, or to become again what was kept.
+    Keep,
+    Return,
+    /// Which task it was, and whether that worked.
+    Moved(String, Result<(), String>),
     Check,
     /// What was found so far; it is going to be looked at again.
     Looked(String, Report),
@@ -957,6 +990,8 @@ impl App {
             tired: false,
             aside: None,
             again: Vec::new(),
+            care: Care::Not,
+            memory: None,
             arrival: Animation::new(false)
                 .quick()
                 .easing(animation::Easing::EaseOutCubic)
@@ -1441,6 +1476,13 @@ impl App {
                 let way = sideways(tab.cmp(&self.settings_tab));
                 self.settings_tab = tab;
                 self.arrive_within(way);
+                let there = matches!(self.lab_state, LabState::Running | LabState::Stopped);
+                if tab == 1 && there && self.memory.is_none() {
+                    let lab = Arc::clone(&self.lab);
+                    return on_thread(move |tell| {
+                        say(tell, Message::Memory(lab.host().memory()));
+                    });
+                }
             }
             Message::Shortcut(key) => return self.shortcut(key),
             Message::Step(by) => return self.step(by),
@@ -1656,6 +1698,10 @@ impl App {
             | Message::LabStop
             | Message::Stock
             | Message::Stocked(_)
+            | Message::Care
+            | Message::Cared(_)
+            | Message::Memory(_)
+            | Message::GiveMemory(_)
             | Message::LabLook => return self.update_lab(message),
             Message::Begin
             | Message::BeginAgain
@@ -1679,6 +1725,9 @@ impl App {
             | Message::Checked(..)
             | Message::Shot(..)
             | Message::Changes(..)
+            | Message::Keep
+            | Message::Return
+            | Message::Moved(..)
             | Message::Pick(_)
             | Message::Answer
             | Message::Retry => return self.update_task(message),
@@ -1960,6 +2009,42 @@ impl App {
                     say(tell, Message::Stocked(done.map_err(|e| w.trouble(&e))));
                 });
             }
+            Message::Care if self.lab_state == LabState::Running && !self.busy => {
+                self.care = Care::Looking;
+                self.busy = true;
+                let lab = Arc::clone(&self.lab);
+                return on_thread(move |tell| {
+                    say(tell, Message::Cared(lab.care().map_err(|e| w.trouble(&e))));
+                });
+            }
+            Message::Cared(done) => {
+                self.busy = false;
+                self.care = match done {
+                    Ok(all) => Care::Done(all),
+                    Err(e) => {
+                        self.notice = Some(e);
+                        Care::Not
+                    }
+                };
+            }
+            Message::Memory(size) => self.memory = size,
+            Message::GiveMemory(size) if !self.busy && self.memory != Some(size) => {
+                self.memory = Some(size);
+                self.terminal = None;
+                self.forget_the_cluster();
+                self.lab_state = LabState::Busy(Step::Machine);
+                self.lab_since = Instant::now();
+                let lab = Arc::clone(&self.lab);
+                return on_thread(move |tell| {
+                    let given = lab.host().stop().and_then(|()| lab.host().set_memory(size));
+                    if let Err(e) = given {
+                        say(tell, Message::Trouble(w.trouble(&e)));
+                    }
+                    say(tell, Message::Memory(lab.host().memory()));
+                    let done = lab.up(&mut |step| say(tell, Message::LabStep(step)));
+                    say(tell, Message::LabReady(done.map_err(|e| w.trouble(&e))));
+                });
+            }
             Message::Stocked(done) => {
                 self.busy = false;
                 self.stock = if done.is_ok() {
@@ -2072,6 +2157,7 @@ impl App {
         | Message::Before(id, _)
         | Message::Shot(id, _)
         | Message::Changes(id, _)
+        | Message::Moved(id, _)
         | Message::Looked(id, _)
         | Message::Checked(id, _) = &message
             && self.work.as_ref().is_none_or(|w| w.task.id != *id)
@@ -2084,14 +2170,16 @@ impl App {
         }
         let lab = Arc::clone(&self.lab);
         match &message {
-            Message::Start | Message::Check if self.busy => return Task::none(),
+            Message::Start | Message::Check | Message::Keep | Message::Return if self.busy => {
+                return Task::none();
+            }
             Message::Start => {
                 self.busy = true;
                 // The cluster is made clean for this one.
                 self.aside = None;
             }
             Message::Check => self.busy = true,
-            Message::Prepared(id, _) | Message::Checked(id, _) => {
+            Message::Prepared(id, _) | Message::Checked(id, _) | Message::Moved(id, _) => {
                 self.busy = false;
                 if self.work.as_ref().is_none_or(|w| w.task.id != *id) {
                     return Task::none();
@@ -2126,6 +2214,7 @@ impl App {
                 work.before = None;
                 work.shot = None;
                 work.changes.clear();
+                work.moment = Moment::Not;
                 work.began = None;
                 work.took = None;
                 work.tab = Tab::Task;
@@ -2179,6 +2268,37 @@ impl App {
                 if work.task.id == id && !report.unsure() && !report.passed() =>
             {
                 work.before = Some(report);
+            }
+            Message::Keep | Message::Return if work.stage == Stage::Working => {
+                let back = matches!(message, Message::Return);
+                if back && work.moment != Moment::Kept {
+                    return Task::none();
+                }
+                work.moment = if back {
+                    Moment::Returning
+                } else {
+                    Moment::Keeping
+                };
+                if back {
+                    work.report = None;
+                    work.changes.clear();
+                    work.tab = Tab::Task;
+                }
+                let id = work.task.id.clone();
+                self.busy = true;
+                return on_thread(move |tell| {
+                    let done = if back { lab.back() } else { lab.keep() };
+                    say(tell, Message::Moved(id, done.map_err(|e| w.trouble(&e))));
+                });
+            }
+            Message::Moved(_, done) => {
+                let was = work.moment;
+                work.moment = match (&done, was) {
+                    (Err(_), Moment::Keeping) => Moment::Not,
+                    _ => Moment::Kept,
+                };
+                self.notice = done.err();
+                return self.look();
             }
             Message::Shot(id, shot) if work.task.id == id => work.shot = Some(shot),
             Message::Changes(id, changes) if work.task.id == id => work.changes = changes,
@@ -3210,6 +3330,35 @@ mod tests {
         assert_eq!(app.progress.exams.len(), 1, "it is no exam of its own");
         send(&mut app, Message::Begin);
         assert!(!app.sitting.as_ref().unwrap().again);
+    }
+
+    #[test]
+    fn a_moment_of_the_work_is_kept_and_comes_back() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        let id = "cka-quiet-storefront".to_owned();
+        send(&mut app, Message::Open(id.clone()));
+        send(&mut app, Message::Keep);
+        let moment = |app: &App| app.work.as_ref().unwrap().moment;
+        assert_eq!(
+            (moment(&app), app.busy),
+            (Moment::Not, false),
+            "nothing is there yet"
+        );
+        send(&mut app, Message::Start);
+        send(&mut app, Message::Prepared(id.clone(), Ok(())));
+        send(&mut app, Message::Return);
+        assert_eq!(moment(&app), Moment::Not, "nothing was kept");
+        send(&mut app, Message::Keep);
+        assert_eq!((moment(&app), app.busy), (Moment::Keeping, true));
+        send(&mut app, Message::Moved(id.clone(), Ok(())));
+        assert_eq!((moment(&app), app.busy), (Moment::Kept, false));
+        send(&mut app, Message::Return);
+        assert_eq!(moment(&app), Moment::Returning);
+        send(&mut app, Message::Moved(id, Err("no".into())));
+        assert!(moment(&app) == Moment::Kept && app.notice.is_some());
+        send(&mut app, Message::Start);
+        assert_eq!(moment(&app), Moment::Not, "a new cluster has no past");
     }
 
     #[test]
