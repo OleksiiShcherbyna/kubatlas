@@ -39,7 +39,7 @@ printf '192.0.2.7 {{dir}}.test\n# added while testing, please remove\n198.51.100
 chmod -R a+rwX /opt/course/{{dir}}
 '''
 cleanup = '''
-systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+for u in {{dir}}.timer {{dir}}.service ; do systemctl disable --now $u 2>/dev/null || systemctl stop $u 2>/dev/null || true; done
 rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
 systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
 sed "/{{dir}}\.test/d; /added while testing, please remove/d" /etc/hosts > /tmp/hosts-{{dir}} && cat /tmp/hosts-{{dir}} > /etc/hosts; rm -f /tmp/hosts-{{dir}}

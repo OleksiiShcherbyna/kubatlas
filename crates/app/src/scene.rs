@@ -1276,7 +1276,7 @@ impl<Message: Clone> canvas::Program<Message> for Scene<Message> {
                 edge: self.ink,
                 area: self.ink,
                 // A sheet that nobody has checked yet stays without a tick.
-                ink: if kind == Kind::Folders {
+                ink: if matches!(kind, Kind::Folders | Kind::Boilers) {
                     self.ink
                 } else {
                     self.ground

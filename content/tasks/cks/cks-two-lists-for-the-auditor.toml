@@ -9,7 +9,7 @@ Tomorrow the auditor comes and asks two questions: who may do everything here, a
 
 1. A ServiceAccount from the namespace `{{ns}}` is allowed to do **everything in the whole cluster**. It only prints tickets. Find the ClusterRoleBinding that gives it this power, and delete it. Leave the ServiceAccount.
 2. Then write the names of all ClusterRoleBindings that **still** give the ClusterRole `cluster-admin` into `admins.txt`, one per line. An old list is there already, and it is wrong.
-3. Write into `open-doors.txt` the names of all namespaces **without** the label `pod-security.kubernetes.io/enforce`, one per line.
+3. The namespaces of the auditor carry the label `audit={{ns}}`. Write into `open-doors.txt` the names of those among them that are **without** the label `pod-security.kubernetes.io/enforce`, one per line.
 '''
 setup = '''
 set -e
@@ -18,7 +18,10 @@ echo "STALE: list of last year" > /opt/kubatlas/audit/admins.txt
 chmod -R 777 /opt/kubatlas
 kubectl create namespace {{ns}}
 kubectl create namespace {{ns}}-vault
-kubectl label namespace {{ns}}-vault pod-security.kubernetes.io/enforce=restricted
+kubectl create namespace {{ns}}-stage
+kubectl create namespace {{ns}}-kitchen
+kubectl label namespace {{ns}}-vault {{ns}}-kitchen pod-security.kubernetes.io/enforce=restricted
+kubectl label namespace {{ns}} {{ns}}-vault {{ns}}-stage {{ns}}-kitchen audit={{ns}}
 kubectl -n {{ns}} create serviceaccount {{sa}}
 kubectl create clusterrolebinding {{binding}} --clusterrole=cluster-admin --serviceaccount={{ns}}:{{sa}}
 kubectl create clusterrolebinding night-duty --clusterrole=cluster-admin --group=night-duty
@@ -34,7 +37,7 @@ kubectl auth can-i '*' '*' --as=system:serviceaccount:{{ns}}:{{sa}} || true
 # A filter in `jsonpath` makes the first list, and `!` in front of a label makes the second: those that do not have it.
 cd /opt/kubatlas/audit
 kubectl get clusterrolebindings -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{.metadata.name}{"\n"}{end}' > admins.txt
-kubectl get namespaces -l '!pod-security.kubernetes.io/enforce' --no-headers -o custom-columns=NAME:.metadata.name > open-doors.txt
+kubectl get namespaces -l 'audit={{ns}},!pod-security.kubernetes.io/enforce' --no-headers -o custom-columns=NAME:.metadata.name > open-doors.txt
 cat admins.txt open-doors.txt
 '''
 explanation = '''
@@ -49,7 +52,7 @@ The second question can be asked with a label selector: `-l KEY` finds objects t
 hints = [
   "`kubectl get clusterrolebindings -o wide` shows the role and who has it, each in a column of its own.",
   "Make the list only after you have deleted the binding. A `jsonpath` with `?(@.roleRef.name==\"cluster-admin\")` picks the right ones.",
-  "`kubectl get namespaces -l '!KEY'` finds those that do not have the label `KEY`.",
+  "`kubectl get namespaces -l '!KEY'` finds those that do not have the label `KEY`. Two conditions are joined by a comma.",
 ]
 
 [params]
@@ -75,18 +78,25 @@ points = 3
 why = "`admins.txt` must hold every binding whose `roleRef` is `cluster-admin`, as things are now, and nothing else."
 kind = "script"
 run = '''
-want=$(kubectl get clusterrolebindings -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{.metadata.name}{"\n"}{end}' | sort | xargs)
-[ "$(sort /opt/kubatlas/audit/admins.txt | xargs)" = "$want" ] && ! echo "$want" | grep -qw {{binding}} && echo right || echo wrong
+f=/opt/kubatlas/audit/admins.txt
+all=$(kubectl get clusterrolebindings -o json)
+# What another task made or took away after the list was written does not count against it.
+then=$(date -u -d "@$(stat -c %Y $f)" +%FT%TZ)
+must=$(echo "$all" | jq -r --arg t "$then" '.items[] | select(.roleRef.name == "cluster-admin" and .metadata.creationTimestamp < $t) | .metadata.name' | sort)
+others=$(echo "$all" | jq -r '.items[] | select(.roleRef.name != "cluster-admin") | .metadata.name' | sort)
+have=$(tr -s ' \t\r' '\n' < $f | grep . | sort -u)
+[ -z "$(comm -23 <(echo "$must") <(echo "$have"))" ] && [ -z "$(comm -12 <(echo "$others") <(echo "$have"))" ] \
+  && ! echo "$have" | grep -qxE '{{binding}}|STALE:|list|year' && echo right || echo wrong
 '''
 equals = "right"
 
 [[check]]
 name = "The list of open doors is right"
 points = 3
-why = "`open-doors.txt` must hold all namespaces without the label `pod-security.kubernetes.io/enforce`, only their names."
+why = "`open-doors.txt` must hold the namespaces with `audit={{ns}}` that lack the label `pod-security.kubernetes.io/enforce`, only their names."
 kind = "script"
 run = '''
-want=$(kubectl get namespaces -l '!pod-security.kubernetes.io/enforce' --no-headers -o custom-columns=NAME:.metadata.name | sort | xargs)
+want=$(kubectl get namespaces -l 'audit={{ns}},!pod-security.kubernetes.io/enforce' --no-headers -o custom-columns=NAME:.metadata.name | sort | xargs)
 [ "$(sort /opt/kubatlas/audit/open-doors.txt 2>/dev/null | xargs)" = "$want" ] && echo right || echo wrong
 '''
 equals = "right"
@@ -110,7 +120,7 @@ question = '''
 
 1. Одному ServiceAccount из пространства имён `{{ns}}` разрешено **всё во всём кластере**. А он всего лишь печатает билеты. Найдите ClusterRoleBinding, который даёт ему эту власть, и удалите его. ServiceAccount оставьте.
 2. Затем запишите в `admins.txt` имена всех ClusterRoleBinding, которые **всё ещё** дают ClusterRole `cluster-admin`, по одному на строку. Старый список там уже есть, и он неверный.
-3. Запишите в `open-doors.txt` имена всех пространств имён **без** метки `pod-security.kubernetes.io/enforce`, по одному на строку.
+3. У пространств имён, которые проверяет аудитор, есть метка `audit={{ns}}`. Запишите в `open-doors.txt` имена тех из них, у которых **нет** метки `pod-security.kubernetes.io/enforce`, по одному на строку.
 '''
 notes = [
   "Кто здесь `cluster-admin`, а кто не должен бы?",
@@ -128,12 +138,12 @@ explanation = '''
 hints = [
   "`kubectl get clusterrolebindings -o wide` показывает роль и того, у кого она есть, в отдельных колонках.",
   "Составьте список после того, как удалите привязку. Нужные выберет `jsonpath` с `?(@.roleRef.name==\"cluster-admin\")`.",
-  "`kubectl get namespaces -l '!KEY'` находит те, у которых нет метки `KEY`.",
+  "`kubectl get namespaces -l '!KEY'` находит те, у которых нет метки `KEY`. Два условия соединяет запятая.",
 ]
 checks = [
   ["Билетный робот лишился власти", "ClusterRoleBinding `{{binding}}` должен исчезнуть, а ServiceAccount `{{sa}}` остаться."],
   ["Список тех, кому можно всё, верен", "В `admins.txt` должны быть все привязки, у которых `roleRef` - это `cluster-admin`, по состоянию на сейчас, и ничего больше."],
-  ["Список открытых дверей верен", "В `open-doors.txt` должны быть все пространства имён без метки `pod-security.kubernetes.io/enforce`, только имена."],
+  ["Список открытых дверей верен", "В `open-doors.txt` должны быть пространства имён с `audit={{ns}}`, у которых нет метки `pod-security.kubernetes.io/enforce`, только имена."],
 ]
 
 [translation.uk]
@@ -144,7 +154,7 @@ question = '''
 
 1. Одному ServiceAccount із простору імен `{{ns}}` дозволено **все в усьому кластері**. А він лише друкує квитки. Знайдіть ClusterRoleBinding, який дає йому цю владу, і видаліть його. ServiceAccount лишіть.
 2. Потім запишіть у `admins.txt` імена всіх ClusterRoleBinding, які **досі** дають ClusterRole `cluster-admin`, по одному на рядок. Старий список там уже є, і він неправильний.
-3. Запишіть у `open-doors.txt` імена всіх просторів імен **без** мітки `pod-security.kubernetes.io/enforce`, по одному на рядок.
+3. Простори імен, які перевіряє аудитор, мають мітку `audit={{ns}}`. Запишіть у `open-doors.txt` імена тих із них, які **не мають** мітки `pod-security.kubernetes.io/enforce`, по одному на рядок.
 '''
 notes = [
   "Хто є `cluster-admin`, а хто не мав би?",
@@ -162,10 +172,10 @@ explanation = '''
 hints = [
   "`kubectl get clusterrolebindings -o wide` показує роль і того, хто її має, в окремих колонках.",
   "Складіть список після того, як видалите прив’язку. Потрібні вибере `jsonpath` з `?(@.roleRef.name==\"cluster-admin\")`.",
-  "`kubectl get namespaces -l '!KEY'` знаходить ті, що не мають мітки `KEY`.",
+  "`kubectl get namespaces -l '!KEY'` знаходить ті, що не мають мітки `KEY`. Дві умови поєднує кома.",
 ]
 checks = [
   ["Квитковий робот утратив владу", "ClusterRoleBinding `{{binding}}` має зникнути, а ServiceAccount `{{sa}}` лишитися."],
   ["Список тих, кому можна все, правильний", "В `admins.txt` мають бути всі прив’язки, у яких `roleRef` - це `cluster-admin`, станом на зараз, і нічого більше."],
-  ["Список відчинених дверей правильний", "В `open-doors.txt` мають бути всі простори імен без мітки `pod-security.kubernetes.io/enforce`, лише імена."],
+  ["Список відчинених дверей правильний", "В `open-doors.txt` мають бути простори імен з `audit={{ns}}`, які не мають мітки `pod-security.kubernetes.io/enforce`, лише імена."],
 ]

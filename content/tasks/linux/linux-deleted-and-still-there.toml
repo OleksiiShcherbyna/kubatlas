@@ -37,7 +37,7 @@ rm /opt/course/{{dir}}/disk/today.log
 chmod -R a+rwX /opt/course/{{dir}}
 '''
 cleanup = '''
-systemctl disable --now {{dir}}.timer {{dir}}.service  2>/dev/null || true
+for u in {{dir}}.timer {{dir}}.service ; do systemctl disable --now $u 2>/dev/null || systemctl stop $u 2>/dev/null || true; done
 rm -f /etc/systemd/system/{{dir}}.service /etc/systemd/system/{{dir}}.timer /etc/systemd/system/{{dir}}-*.service
 systemctl daemon-reload; systemctl reset-failed 2>/dev/null || true
 umount /opt/course/{{dir}}/disk 2>/dev/null || true

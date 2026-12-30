@@ -88,6 +88,10 @@ metadata: {name: traefik}
 spec: {controllerName: traefik.io/gateway-controller}
 ";
 
+/// Takes away what a task has mounted in its folder. Otherwise the folder could not be emptied.
+pub(crate) const FREE: &str =
+    r#"awk '$2 ~ "^/opt/course/" {print $2}' /proc/mounts | sort -r | xargs -r -n1 umount -l"#;
+
 /// What the shell of the learner reads: `k` and completion, as at the exam. Folders in which
 /// everybody may write are blue like all others; the settings of Ubuntu come after this file.
 const PROFILE: &str = r#"export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -551,6 +555,7 @@ impl<H: Host> Lab<H> {
         commands.extend(node_repair(&taints));
         commands.push(format!("rm -rf {}", crate::care::KEPT));
         commands.push("mkdir -p /opt/course".into());
+        commands.push(FREE.into());
         commands.push("find /opt/course -mindepth 1 -delete".into());
         self.commands(&commands, Duration::from_secs(300))
             .map(|_| ())

@@ -157,13 +157,13 @@ impl<H: Host> Lab<H> {
     /// # Errors
     /// Nothing was kept, or Kubernetes does not come up again.
     pub fn back(&self) -> Result<()> {
-        let files = FILES.join(" ");
+        let (files, free) = (FILES.join(" "), crate::cluster::FREE);
         // Who listens to the cluster would wait for numbers that come much later now: the parts
         // of the system begin anew.
         let script = format!(
             "set -e\nexport KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n[ -s {KEPT}/state.db ]\n\
              systemctl stop k3s\nrm -f {DB}/state.db*\ncp {KEPT}/state.db {DB}/state.db\n\
-             find /opt/course -mindepth 1 -delete\n\
+             {free}\nfind /opt/course -mindepth 1 -delete\n\
              for f in {files}; do [ ! -d {KEPT}$f ] || cp -a {KEPT}$f/. $f/; done\n\
              systemctl start k3s\n\
              for i in $(seq 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 1; done\n\
