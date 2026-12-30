@@ -1,0 +1,46 @@
+id = "review-every-comma-costs-minutes"
+title = "Every comma costs minutes"
+topics = ["review/works/does-not-start-as-meant"]
+level = "easy"
+minutes = 2
+question = "An AI wrote this `Dockerfile`. It works, but after every changed comma in the code `npm ci` loads all packages anew. What helps?\n\n```\nFROM node:24\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]\n```"
+explanation = "Docker keeps the result of a line as long as nothing before it has changed. `COPY . .` changes with every comma, so everything below is done again. Copy first only what the packages depend on: `COPY package*.json ./`, then `RUN npm ci`, then `COPY . .`. What changes seldom stands at the top."
+
+[[choice]]
+text = "Write `npm install` in place of `npm ci`"
+
+[[choice]]
+text = "Copy `package*.json` and run `npm ci` before the rest"
+correct = true
+
+[[choice]]
+text = "Put `COPY . .` and `npm ci` together into one line"
+
+[[choice]]
+text = "Build with `--no-cache`, so that nothing old remains"
+
+[[doc]]
+label = "Optimize cache usage"
+url = "https://docs.docker.com/build/cache/optimize/"
+
+[translation.ru]
+title = "Каждая запятая стоит минут"
+question = "AI написал этот `Dockerfile`. Он работает, но после каждой изменённой запятой в коде `npm ci` скачивает все пакеты заново. Что поможет?\n\n```\nFROM node:24\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]\n```"
+explanation = "Docker хранит результат строки, пока выше неё ничего не изменилось. `COPY . .` меняется с каждой запятой, поэтому всё, что ниже, делается снова. Сначала скопируйте только то, от чего зависят пакеты: `COPY package*.json ./`, потом `RUN npm ci`, потом `COPY . .`. Что меняется редко, стоит вверху."
+choices = [
+  "Написать `npm install` вместо `npm ci`",
+  "Скопировать `package*.json` и выполнить `npm ci` до остального",
+  "Объединить `COPY . .` и `npm ci` в одну строку",
+  "Собирать с `--no-cache`, чтобы не осталось старого",
+]
+
+[translation.uk]
+title = "Кожна кома коштує хвилин"
+question = "AI написав цей `Dockerfile`. Він працює, але після кожної зміненої коми в коді `npm ci` завантажує всі пакети заново. Що допоможе?\n\n```\nFROM node:24\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]\n```"
+explanation = "Docker зберігає результат рядка, доки вище нього нічого не змінилося. `COPY . .` змінюється з кожною комою, тож усе, що нижче, робиться знову. Спершу скопіюйте лише те, від чого залежать пакети: `COPY package*.json ./`, потім `RUN npm ci`, потім `COPY . .`. Що змінюється рідко, стоїть угорі."
+choices = [
+  "Написати `npm install` замість `npm ci`",
+  "Скопіювати `package*.json` і виконати `npm ci` до решти",
+  "Об’єднати `COPY . .` і `npm ci` в один рядок",
+  "Збирати з `--no-cache`, щоб не лишилося старого",
+]

@@ -1,0 +1,46 @@
+id = "review-logged-and-gone-on"
+title = "Logged and gone on"
+topics = ["review/works/scripts"]
+level = "medium"
+minutes = 2
+question = "An AI wrote this in Go. \"The error is handled\", it says. What happens if the other side does not answer?\n\n```\nresp, err := http.Get(url)\nif err != nil {\n	log.Println(\"no answer:\", err)\n}\ndefer resp.Body.Close()\n```"
+explanation = "A message in the log is not handling. The program goes on, `resp` is `nil`, and `resp.Body` stops it with a panic. After the message a `return` is missing, best with the error. While you are at it: `http.Get` has no time limit, so a silent server holds the program for ever. A client of your own with `Timeout` helps."
+
+[[choice]]
+text = "`log.Println` ends the program after the message"
+
+[[choice]]
+text = "`defer` notices that `resp` is empty and does nothing"
+
+[[choice]]
+text = "The program panics, because `resp` is `nil` there"
+correct = true
+
+[[choice]]
+text = "`http.Get` tries again until there is an answer"
+
+[[doc]]
+label = "Package net/http"
+url = "https://pkg.go.dev/net/http#Get"
+
+[translation.ru]
+title = "Записал и пошёл дальше"
+question = "AI написал это на Go. «Ошибка обработана», говорит он. Что будет, если другая сторона не ответит?\n\n```\nresp, err := http.Get(url)\nif err != nil {\n	log.Println(\"no answer:\", err)\n}\ndefer resp.Body.Close()\n```"
+explanation = "Запись в журнал это ещё не обработка. Программа идёт дальше, `resp` равен `nil`, и на `resp.Body` она падает с паникой. После записи не хватает `return`, лучше вместе с ошибкой. И заодно: у `http.Get` нет ограничения по времени, поэтому молчащий сервер задержит программу навсегда. Поможет свой клиент с `Timeout`."
+choices = [
+  "`log.Println` завершит программу после сообщения",
+  "`defer` увидит, что `resp` пуст, и ничего не сделает",
+  "Программа упадёт с паникой, ведь `resp` там `nil`",
+  "`http.Get` будет пробовать снова, пока не ответят",
+]
+
+[translation.uk]
+title = "Записав і пішов далі"
+question = "AI написав це на Go. «Помилку оброблено», каже він. Що буде, якщо інша сторона не відповість?\n\n```\nresp, err := http.Get(url)\nif err != nil {\n	log.Println(\"no answer:\", err)\n}\ndefer resp.Body.Close()\n```"
+explanation = "Запис у журнал це ще не обробка. Програма йде далі, `resp` дорівнює `nil`, і на `resp.Body` вона падає з панікою. Після запису бракує `return`, краще разом із помилкою. І заодно: у `http.Get` немає обмеження за часом, тож мовчазний сервер затримає програму назавжди. Допоможе власний клієнт із `Timeout`."
+choices = [
+  "`log.Println` завершить програму після повідомлення",
+  "`defer` побачить, що `resp` порожній, і нічого не зробить",
+  "Програма впаде з панікою, адже `resp` там `nil`",
+  "`http.Get` пробуватиме знову, доки не відповідять",
+]

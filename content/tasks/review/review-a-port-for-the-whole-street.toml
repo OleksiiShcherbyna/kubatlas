@@ -1,0 +1,46 @@
+id = "review-a-port-for-the-whole-street"
+title = "A port for the whole street"
+topics = ["review/safe/open-doors"]
+level = "medium"
+minutes = 2
+question = "An AI wrote this Compose file for a server on the internet. `shop` reaches the database at `db:5432`. What do you do with the last line?\n\n```\nservices:\n  shop:\n    build: .\n    ports: [\"80:8080\"]\n  db:\n    image: postgres:18\n    ports: [\"5432:5432\"]\n```"
+explanation = "Services of one Compose file reach each other by name, without any `ports`. `ports` is for those **outside**, and `5432:5432` listens on all addresses of the server. A firewall such as ufw often does not help: Docker writes its own rules. If you need it for yourself, `127.0.0.1:5432:5432` opens it on the server only."
+
+[[choice]]
+text = "Leave it, otherwise `shop` cannot reach the database"
+
+[[choice]]
+text = "Change it to `5433:5432`, nobody looks there"
+
+[[choice]]
+text = "Write `expose` and `ports`, so that it is protected"
+
+[[choice]]
+text = "Take it out, `shop` reaches the database without it"
+correct = true
+
+[[doc]]
+label = "Networking in Compose"
+url = "https://docs.docker.com/compose/how-tos/networking/"
+
+[translation.ru]
+title = "Порт на всю улицу"
+question = "AI написал этот файл Compose для сервера в интернете. `shop` обращается к базе по адресу `db:5432`. Что вы сделаете с последней строкой?\n\n```\nservices:\n  shop:\n    build: .\n    ports: [\"80:8080\"]\n  db:\n    image: postgres:18\n    ports: [\"5432:5432\"]\n```"
+explanation = "Сервисы одного файла Compose находят друг друга по имени, без всяких `ports`. `ports` нужны тем, кто **снаружи**, и `5432:5432` слушает на всех адресах сервера. Файрвол вроде ufw часто не спасает: Docker пишет свои правила. Если порт нужен вам самим, `127.0.0.1:5432:5432` откроет его только на самом сервере."
+choices = [
+  "Оставлю, иначе `shop` не достанет до базы",
+  "Заменю на `5433:5432`, там никто не ищет",
+  "Напишу и `expose`, и `ports`, так она защищена",
+  "Уберу, `shop` достаёт до базы и без неё",
+]
+
+[translation.uk]
+title = "Порт на всю вулицю"
+question = "AI написав цей файл Compose для сервера в інтернеті. `shop` звертається до бази за адресою `db:5432`. Що ви зробите з останнім рядком?\n\n```\nservices:\n  shop:\n    build: .\n    ports: [\"80:8080\"]\n  db:\n    image: postgres:18\n    ports: [\"5432:5432\"]\n```"
+explanation = "Сервіси одного файлу Compose знаходять одне одного за іменем, без жодних `ports`. `ports` потрібні тим, хто **ззовні**, і `5432:5432` слухає на всіх адресах сервера. Файрвол на кшталт ufw часто не рятує: Docker пише власні правила. Якщо порт потрібен вам самим, `127.0.0.1:5432:5432` відкриє його лише на самому сервері."
+choices = [
+  "Лишу, інакше `shop` не дістане до бази",
+  "Заміню на `5433:5432`, там ніхто не шукає",
+  "Напишу і `expose`, і `ports`, так вона захищена",
+  "Приберу, `shop` дістає до бази і без нього",
+]

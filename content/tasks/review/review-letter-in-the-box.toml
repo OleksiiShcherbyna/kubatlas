@@ -1,0 +1,177 @@
+id = "review-letter-in-the-box"
+title = "The letter in the box"
+topics = [
+  "review/safe/secrets",
+]
+level = "medium"
+minutes = 9
+needs = ["docker"]
+question = '''
+Somebody asked an AI: "Pack this folder into an image. The password from `.env` must not be in it." The answer looks careful: it copies everything and deletes the file at once.
+
+The `Dockerfile` lies in `/opt/course/{{dir}}`, beside `run.sh` and `.env`.
+
+1. Correct the `Dockerfile` and build the image `{{dir}}:1` from this folder.
+2. `.env` must not be in **any** layer of the image.
+3. The program in the container runs as user `1000`, not as root. `docker run --rm {{dir}}:1` says `we are open, user 1000`.
+4. The file `.env` in the folder itself stays: the shop still needs it.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/Dockerfile <<'AI'
+FROM busybox:1.37
+WORKDIR /app
+COPY . .
+# The password must not stay in the image.
+RUN rm .env
+CMD ["sh", "run.sh"]
+AI
+printf 'PASSWORD=under-the-doormat\n' > /opt/course/{{dir}}/.env
+printf 'echo "we are open, user $(id -u)"\n' > /opt/course/{{dir}}/run.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+docker rmi -f {{dir}}:1; rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+
+# What is not copied does not have to be deleted. And the program needs no root.
+cat > Dockerfile <<'F'
+FROM busybox:1.37
+WORKDIR /app
+COPY run.sh .
+USER 1000
+CMD ["sh", "run.sh"]
+F
+docker build -t {{dir}}:1 .
+docker run --rm {{dir}}:1
+'''
+bait = '''
+docker build -t {{dir}}:1 /opt/course/{{dir}}
+'''
+explanation = '''
+**The mistake:** an image is a stack of layers, and each line makes one. `COPY . .` puts the letter into the box, `RUN rm .env` only sticks a note on top: "not there any more". The box below still has it. Whoever has the image takes it apart with `docker save` and reads.
+
+**The right way:** do not put it in. Either copy only what is needed (`COPY run.sh .`), or write `.env` into the file `.dockerignore`, then `COPY . .` does not even see it. Best is both.
+
+**Why the AI does this:** in a normal folder deleting is deleting. That layers remember is not visible in the line itself.
+
+**How to check it:** `docker history IMAGE` shows the layers, `docker save IMAGE | tar -x` unpacks them. And if a password was ever in an image that somebody else has: change it, do not only rebuild.
+'''
+hints = [
+  "Build it as it is and look: `docker history {{dir}}:1`. The layer of `COPY . .` is still there, with all it brought.",
+  "What never gets into the image does not have to be deleted. Which files does the program need at all?",
+  "`COPY run.sh .` and below it `USER 1000`. Or `.env` in the file `.dockerignore`.",
+]
+
+[params]
+dir = { choice = ["toyshop", "perfumery", "tailor"] }
+
+[[check]]
+name = "The letter is in no layer"
+points = 5
+why = "`RUN rm` hides the file only in the layers above. The check unpacks all of them."
+kind = "script"
+run = '''
+docker image inspect {{dir}}:1 >/dev/null || exit 1
+t=$(mktemp -d); docker save {{dir}}:1 | tar -x -C $t; found=clean
+for f in $(find $t -type f); do tar -tf $f 2>/dev/null | grep -q '\.env$' && found="the letter is still in a layer"; done
+rm -rf $t; echo $found
+'''
+equals = "clean"
+
+[[check]]
+name = "The program runs, and not as root"
+points = 3
+why = "The output must be `we are open, user 1000`. `USER 1000` stands before `CMD`."
+kind = "script"
+run = '''docker run --rm {{dir}}:1'''
+equals = "we are open, user 1000"
+
+[[check]]
+name = "`.env` is still in the folder"
+points = 1
+why = "It should not go into the image, but the shop needs it."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/.env'''
+contains = ["under-the-doormat"]
+
+[[doc]]
+label = "Build context and .dockerignore"
+url = "https://docs.docker.com/build/concepts/context/#dockerignore-files"
+
+[[doc]]
+label = "Build secrets"
+url = "https://docs.docker.com/build/building/secrets/"
+
+[translation.ru]
+title = "Письмо в коробке"
+notes = [
+  "Что не скопировано, то не надо удалять. И root программе не нужен.",
+]
+question = '''
+Кто-то попросил AI: «Упакуй эту папку в образ. Пароля из `.env` там быть не должно». Ответ выглядит заботливым: всё копируется, и файл тут же удаляется.
+
+`Dockerfile` лежит в `/opt/course/{{dir}}`, рядом с `run.sh` и `.env`.
+
+1. Исправьте `Dockerfile` и соберите из этой папки образ `{{dir}}:1`.
+2. Файла `.env` не должно быть **ни в одном** слое образа.
+3. Программа в контейнере работает от пользователя `1000`, а не от root. `docker run --rm {{dir}}:1` печатает `we are open, user 1000`.
+4. Сам файл `.env` в папке остаётся: магазину он ещё нужен.
+'''
+explanation = '''
+**Ошибка:** образ это стопка слоёв, и каждая строка добавляет свой. `COPY . .` кладёт письмо в коробку, а `RUN rm .env` только клеит сверху записку «его тут больше нет». В коробке снизу оно лежит по-прежнему. Любой, у кого есть образ, разберёт его через `docker save` и прочитает.
+
+**Как правильно:** не класть. Либо копировать только нужное (`COPY run.sh .`), либо вписать `.env` в файл `.dockerignore`, тогда `COPY . .` его даже не увидит. Лучше и то и другое.
+
+**Почему AI так делает:** в обычной папке удалить значит удалить. То, что слои всё помнят, по самой строке не видно.
+
+**Как проверять:** `docker history ОБРАЗ` показывает слои, `docker save ОБРАЗ | tar -x` их распаковывает. А если пароль хоть раз побывал в образе, который есть у кого-то ещё, смените его: пересобрать образ мало.
+'''
+hints = [
+  "Соберите как есть и посмотрите: `docker history {{dir}}:1`. Слой от `COPY . .` на месте, со всем, что он принёс.",
+  "Что в образ не попало, то не надо и удалять. Какие файлы программе вообще нужны?",
+  "`COPY run.sh .`, а под ним `USER 1000`. Или `.env` в файле `.dockerignore`.",
+]
+checks = [
+  ["Письма нет ни в одном слое", "`RUN rm` прячет файл только в верхних слоях. Проверка распаковывает все."],
+  ["Программа работает, и не от root", "Она должна напечатать `we are open, user 1000`. `USER 1000` стоит перед `CMD`."],
+  ["`.env` остался в папке", "В образ ему нельзя, но магазину он нужен."],
+]
+
+[translation.uk]
+title = "Лист у коробці"
+notes = [
+  "Що не скопійовано, того не треба видаляти. І root програмі не потрібен.",
+]
+question = '''
+Хтось попросив AI: «Запакуй цю теку в образ. Пароля з `.env` там бути не повинно». Відповідь виглядає дбайливою: усе копіюється, і файл одразу видаляється.
+
+`Dockerfile` лежить у `/opt/course/{{dir}}`, поруч із `run.sh` і `.env`.
+
+1. Виправте `Dockerfile` і зберіть із цієї теки образ `{{dir}}:1`.
+2. Файлу `.env` не повинно бути **в жодному** шарі образу.
+3. Програма в контейнері працює від користувача `1000`, а не від root. `docker run --rm {{dir}}:1` друкує `we are open, user 1000`.
+4. Сам файл `.env` у теці лишається: крамниці він ще потрібен.
+'''
+explanation = '''
+**Помилка:** образ складається з шарів, покладених один на один, і кожен рядок додає свій. `COPY . .` кладе лист у коробку, а `RUN rm .env` лише клеїть зверху записку «його тут більше немає». У коробці знизу він лежить і далі. Кожен, хто має образ, розбере його через `docker save` і прочитає.
+
+**Як правильно:** не класти. Або копіювати лише потрібне (`COPY run.sh .`), або вписати `.env` у файл `.dockerignore`, тоді `COPY . .` його навіть не побачить. Найкраще і те, й інше.
+
+**Чому AI так робить:** у звичайній теці видалити означає видалити. Те, що шари все пам’ятають, із самого рядка не видно.
+
+**Як перевіряти:** `docker history ОБРАЗ` показує шари, `docker save ОБРАЗ | tar -x` їх розпаковує. А якщо пароль хоч раз побував в образі, який має ще хтось, змініть його: перезібрати образ замало.
+'''
+hints = [
+  "Зберіть як є й подивіться: `docker history {{dir}}:1`. Шар від `COPY . .` на місці, з усім, що він приніс.",
+  "Що до образу не потрапило, того не треба й видаляти. Які файли програмі взагалі потрібні?",
+  "`COPY run.sh .`, а під ним `USER 1000`. Або `.env` у файлі `.dockerignore`.",
+]
+checks = [
+  ["Листа немає в жодному шарі", "`RUN rm` ховає файл лише у верхніх шарах. Перевірка розпаковує всі."],
+  ["Програма працює, і не від root", "Вона має надрукувати `we are open, user 1000`. `USER 1000` стоїть перед `CMD`."],
+  ["`.env` лишився в теці", "До образу йому не можна, але крамниці він потрібен."],
+]

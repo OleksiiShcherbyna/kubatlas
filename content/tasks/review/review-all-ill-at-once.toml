@@ -1,0 +1,46 @@
+id = "review-all-ill-at-once"
+title = "All ill at once"
+topics = ["review/asked/meaning"]
+level = "hard"
+minutes = 2
+question = "An AI proposes: \"The health check should really check something, so `/health` asks the database.\" There are ten pods. What happens when the database is away for a minute?\n\n```\nlivenessProbe:\n  httpGet:\n    path: /health   # asks the database: SELECT 1\n    port: 8080\n```"
+explanation = "A failed liveness probe means \"restart me\". The programs are healthy, only the database is away, and a restart does not bring it back. Then ten pods begin anew at the same moment and storm the database that has just come back. Liveness asks only about the program itself. What it depends on belongs into the readiness probe, at most."
+
+[[choice]]
+text = "Nothing, a liveness probe only writes into the events"
+
+[[choice]]
+text = "All ten are restarted, although nothing is wrong with them"
+correct = true
+
+[[choice]]
+text = "The pods are moved to a node that reaches the database"
+
+[[choice]]
+text = "They get no traffic for a minute and then simply go on"
+
+[[doc]]
+label = "Liveness, readiness and startup probes"
+url = "https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/"
+
+[translation.ru]
+title = "Заболели все сразу"
+question = "AI предлагает: «Проверка здоровья должна проверять по-настоящему, поэтому `/health` спрашивает базу». Подов десять. Что будет, если база пропадёт на минуту?\n\n```\nlivenessProbe:\n  httpGet:\n    path: /health   # asks the database: SELECT 1\n    port: 8080\n```"
+explanation = "Неудачная liveness-проба означает «перезапустите меня». Программы здоровы, нет только базы, и перезапуск её не вернёт. Потом десять подов стартуют одновременно и набросятся на базу, которая едва поднялась. Liveness спрашивает только о самой программе. То, от чего она зависит, место в readiness-пробе, и то не всегда."
+choices = [
+  "Ничего, liveness-проба только пишет в события",
+  "Перезапустятся все десять, хотя с ними всё в порядке",
+  "Поды переедут на узел, с которого видна база",
+  "Минуту они не получат запросов и пойдут дальше",
+]
+
+[translation.uk]
+title = "Захворіли всі одразу"
+question = "AI пропонує: «Перевірка здоров’я має перевіряти по-справжньому, тож `/health` питає базу». Подів десять. Що буде, якщо база зникне на хвилину?\n\n```\nlivenessProbe:\n  httpGet:\n    path: /health   # asks the database: SELECT 1\n    port: 8080\n```"
+explanation = "Невдала liveness-проба означає «перезапустіть мене». Програми здорові, немає лише бази, і перезапуск її не поверне. Потім десять подів стартують одночасно й накинуться на базу, яка щойно піднялася. Liveness питає лише про саму програму. Тому, від чого вона залежить, місце в readiness-пробі, і то не завжди."
+choices = [
+  "Нічого, liveness-проба лише пише в події",
+  "Перезапустяться всі десять, хоча з ними все гаразд",
+  "Поди переїдуть на вузол, з якого видно базу",
+  "Хвилину вони не отримають запитів і працюватимуть далі",
+]

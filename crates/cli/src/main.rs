@@ -310,8 +310,25 @@ fn lessons(exam: &str) -> Outcome {
     Ok(bad.is_empty())
 }
 
-/// What was printed, without the seconds it took and without the IDs of Docker.
+/// What was printed, without the seconds it took, without the IDs of Docker and without the number
+/// a second program in a container happens to get.
 fn timeless(said: &str) -> String {
+    let said: String = said
+        .lines()
+        .map(|line| {
+            let mut words = line.split_whitespace();
+            let second = words.next().and_then(|w| w.parse::<u32>().ok()) > Some(1);
+            let rest = line
+                .trim_start()
+                .trim_start_matches(|c: char| c.is_ascii_digit());
+            let line = if second && words.next() == Some("root") {
+                rest
+            } else {
+                line
+            };
+            format!("{line}\n")
+        })
+        .collect();
     let words = said.trim().split_inclusive(char::is_whitespace);
     let time = |w: &str| {
         let w = w.trim().trim_matches(['(', ')']).strip_suffix('s');

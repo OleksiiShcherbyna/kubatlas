@@ -1,0 +1,223 @@
+id = "review-doctor-in-a-hurry"
+title = "A doctor in a hurry"
+topics = [
+  "review/asked/meaning",
+]
+level = "medium"
+minutes = 8
+context = "The file `/opt/course/{{ns}}/answer.yaml` proposes a Deployment `baker` for the namespace `{{ns}}`. Its program needs about 20 seconds to start, and the liveness probe kills it before."
+question = '''
+Somebody asked an AI: "The Deployment `baker` sometimes hangs. Restart it when that happens." The answer looks sensible, and the program never gets going.
+
+It lies in `/opt/course/{{ns}}/answer.yaml`.
+
+1. Apply it in the namespace `{{ns}}` and watch the pod for half a minute.
+2. Correct the file: a start may take up to 60 seconds without a restart.
+3. A program that hangs later is still restarted. The liveness probe keeps its command `cat /tmp/warm`.
+4. In the end the pod runs without a single restart. Leave the command of the container as it is.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: baker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: baker}
+  template:
+    metadata:
+      labels: {app: baker}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: baker
+        image: busybox:1.37
+        # The oven needs about 20 seconds to get warm.
+        command: [sh, -c, "sleep 20; touch /tmp/warm; sleep infinity"]
+        livenessProbe:
+          exec: {command: [cat, /tmp/warm]}
+          initialDelaySeconds: 3
+          periodSeconds: 3
+          failureThreshold: 2
+AI
+
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# First the start is waited for, up to 60 seconds. Only then the liveness probe begins.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: baker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: baker}
+  template:
+    metadata:
+      labels: {app: baker}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: baker
+        image: busybox:1.37
+        # The oven needs about 20 seconds to get warm.
+        command: [sh, -c, "sleep 20; touch /tmp/warm; sleep infinity"]
+        startupProbe:
+          exec: {command: [cat, /tmp/warm]}
+          periodSeconds: 2
+          failureThreshold: 30
+        livenessProbe:
+          exec: {command: [cat, /tmp/warm]}
+          periodSeconds: 3
+          failureThreshold: 2
+YAML
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+kubectl -n {{ns}} rollout status deployment baker --timeout=120s
+sleep 8
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**The mistake:** the doctor comes after 3 seconds, feels no pulse, and after 9 seconds the patient is declared dead. The oven needs 20. So it is switched off again and again before it gets warm.
+
+**The right way:** a `startupProbe`. As long as it runs, the liveness probe is silent. `periodSeconds: 2` times `failureThreshold: 30` makes 60 seconds of patience, and whoever is ready sooner does not wait.
+
+`initialDelaySeconds: 60` would work too, but then a program that hangs after 10 seconds is noticed only after a minute, at every start.
+
+**Why the AI does this:** it knows nothing about your 20 seconds. The numbers come from examples in which a program starts at once.
+
+**How to check it:** `kubectl get pods -w`. If the column RESTARTS counts up, look at `kubectl describe pod`: "Liveness probe failed" tells whether the program or the doctor is ill.
+'''
+hints = [
+  "Watch it: `kubectl -n {{ns}} get pods -w`. What does RESTARTS do, and what do the events in `describe` say?",
+  "The program needs 20 seconds. After how many does the probe give up? 3 seconds of waiting, then two attempts, 3 seconds apart.",
+  "A `startupProbe` with the same command: `periodSeconds` times `failureThreshold` must be at least 60. The `initialDelaySeconds` of the liveness probe is not needed then.",
+]
+
+[params]
+ns = { choice = ["oven", "sauna", "greenhouse"] }
+
+[[check]]
+name = "It runs without a restart"
+points = 4
+why = "The number of restarts of the running pod must be 0, and `/tmp/warm` must be there."
+kind = "script"
+run = '''
+kubectl -n {{ns}} exec deploy/baker -- cat /tmp/warm && kubectl -n {{ns}} get pod -l app=baker --field-selector=status.phase=Running -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}'
+'''
+equals = "0"
+
+[[check]]
+name = "A start may take 60 seconds"
+points = 3
+why = "`periodSeconds` times `failureThreshold` of the startup probe must be at least 60."
+kind = "script"
+run = '''
+c='{.spec.template.spec.containers[0]'
+s=$(kubectl -n {{ns}} get deploy baker -o jsonpath="$c.startupProbe.periodSeconds}*$c.startupProbe.failureThreshold}")
+l=$(kubectl -n {{ns}} get deploy baker -o jsonpath="$c.livenessProbe.initialDelaySeconds}")
+[ "$s" = "*" ] && s=0
+if [ $((s)) -ge 60 ] || [ "${l:-0}" -ge 60 ]; then echo enough; fi
+'''
+equals = "enough"
+
+[[check]]
+name = "Whoever hangs is still restarted"
+points = 3
+why = "Without a liveness probe the problem is gone, but so is what was asked for."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deploy baker -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.exec.command}'
+'''
+contains = ["/tmp/warm"]
+
+[[doc]]
+label = "Liveness, readiness and startup probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[translation.ru]
+title = "Врач, который спешит"
+notes = [
+  "Сначала ждём запуска, до 60 секунд. Только потом начинает работать liveness-проба.",
+]
+context = "В файле `/opt/course/{{ns}}/answer.yaml` предложен Deployment `baker` для пространства имён `{{ns}}`. Его программа запускается около 20 секунд, а liveness-проба убивает её раньше."
+question = '''
+Кто-то попросил AI: «Deployment `baker` иногда зависает. Перезапускай его, когда это случится». Ответ выглядит разумно, а программа так ни разу и не запустилась.
+
+Он лежит в `/opt/course/{{ns}}/answer.yaml`.
+
+1. Примените его в пространстве имён `{{ns}}` и понаблюдайте за подом полминуты.
+2. Исправьте файл: запуск может длиться до 60 секунд, и перезапуска быть не должно.
+3. Программу, которая зависнет позже, по-прежнему перезапускают. Команда liveness-пробы остаётся `cat /tmp/warm`.
+4. В итоге под работает без единого перезапуска. Команду контейнера не меняйте.
+'''
+explanation = '''
+**Ошибка:** врач приходит через 3 секунды, пульса не находит, и на девятой секунде пациента признают мёртвым. А печи нужно 20. Поэтому её снова и снова выключают, не дав нагреться.
+
+**Как правильно:** `startupProbe`. Пока она идёт, liveness-проба молчит. `periodSeconds: 2` на `failureThreshold: 30` даёт 60 секунд терпения, а кто готов раньше, тот и не ждёт.
+
+`initialDelaySeconds: 60` тоже сработало бы. Но тогда программу, зависшую на десятой секунде, заметят только через минуту, и так при каждом запуске.
+
+**Почему AI так делает:** о ваших 20 секундах он не знает. Числа взяты из примеров, где программа запускается сразу.
+
+**Как проверять:** `kubectl get pods -w`. Если колонка RESTARTS растёт, смотрите `kubectl describe pod`: по «Liveness probe failed» видно, кто болен, программа или врач.
+'''
+hints = [
+  "Понаблюдайте: `kubectl -n {{ns}} get pods -w`. Что происходит с RESTARTS и что говорят события в `describe`?",
+  "Программе нужно 20 секунд. А через сколько сдаётся проба? 3 секунды ожидания, потом две попытки с перерывом в 3 секунды.",
+  "Нужна `startupProbe` с той же командой: `periodSeconds` умножить на `failureThreshold` должно быть не меньше 60. Тогда `initialDelaySeconds` у liveness-пробы не нужен.",
+]
+checks = [
+  ["Работает без перезапусков", "У работающего пода должно быть 0 перезапусков, а файл `/tmp/warm` на месте."],
+  ["Запуск может длиться 60 секунд", "`periodSeconds` на `failureThreshold` у startup-пробы должно быть не меньше 60."],
+  ["Зависшую программу по-прежнему перезапускают", "Без liveness-пробы исчезнет проблема, а вместе с ней и то, о чём просили."],
+]
+
+[translation.uk]
+title = "Лікар, який поспішає"
+notes = [
+  "Спершу чекаємо на запуск, до 60 секунд. Лише потім починає працювати liveness-проба.",
+]
+context = "У файлі `/opt/course/{{ns}}/answer.yaml` запропоновано Deployment `baker` для простору імен `{{ns}}`. Його програма запускається близько 20 секунд, а liveness-проба вбиває її раніше."
+question = '''
+Хтось попросив AI: «Deployment `baker` іноді зависає. Перезапускай його, коли це станеться». Відповідь виглядає розумно, а програма так жодного разу й не запустилася.
+
+Вона лежить у `/opt/course/{{ns}}/answer.yaml`.
+
+1. Застосуйте її в просторі імен `{{ns}}` і поспостерігайте за подом пів хвилини.
+2. Виправте файл: запуск може тривати до 60 секунд, і перезапуску бути не повинно.
+3. Програму, яка зависне пізніше, і далі перезапускають. Команда liveness-проби лишається `cat /tmp/warm`.
+4. Зрештою под працює без жодного перезапуску. Команду контейнера не змінюйте.
+'''
+explanation = '''
+**Помилка:** лікар приходить за 3 секунди, пульсу не знаходить, і на дев’ятій секунді пацієнта визнають мертвим. А печі потрібно 20. Тож її знову й знову вимикають, не давши нагрітися.
+
+**Як правильно:** `startupProbe`. Поки вона триває, liveness-проба мовчить. `periodSeconds: 2` на `failureThreshold: 30` дає 60 секунд терпіння, а хто готовий раніше, той і не чекає.
+
+`initialDelaySeconds: 60` теж спрацювало б. Але тоді програму, яка зависла на десятій секунді, помітять лише за хвилину, і так за кожного запуску.
+
+**Чому AI так робить:** про ваші 20 секунд він не знає. Числа взято з прикладів, де програма запускається одразу.
+
+**Як перевіряти:** `kubectl get pods -w`. Якщо колонка RESTARTS росте, дивіться `kubectl describe pod`: за «Liveness probe failed» видно, хто хворий, програма чи лікар.
+'''
+hints = [
+  "Поспостерігайте: `kubectl -n {{ns}} get pods -w`. Що відбувається з RESTARTS і що кажуть події в `describe`?",
+  "Програмі потрібно 20 секунд. А за скільки здається проба? 3 секунди очікування, потім дві спроби з перервою в 3 секунди.",
+  "Потрібна `startupProbe` з тією самою командою: `periodSeconds` помножити на `failureThreshold` має бути не менше ніж 60. Тоді `initialDelaySeconds` у liveness-проби не потрібен.",
+]
+checks = [
+  ["Працює без перезапусків", "У пода, що працює, має бути 0 перезапусків, а файл `/tmp/warm` на місці."],
+  ["Запуск може тривати 60 секунд", "`periodSeconds` на `failureThreshold` у startup-проби має бути не менше ніж 60."],
+  ["Програму, що зависла, і далі перезапускають", "Без liveness-проби зникне проблема, а разом із нею й те, про що просили."],
+]

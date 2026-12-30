@@ -96,7 +96,7 @@ impl Clock {
     /// The seconds since the parcels set out in this round.
     fn under_way(self) -> Option<f32> {
         let since = self.gone?.as_secs_f32() - self.there;
-        (since >= 0.0).then(|| since % self.round)
+        (since >= 0.0).then_some(since % self.round)
     }
 
     /// Where the parcel is on the way with this number, from 0 to 1.

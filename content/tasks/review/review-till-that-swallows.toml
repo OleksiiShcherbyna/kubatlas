@@ -1,0 +1,226 @@
+id = "review-till-that-swallows"
+title = "The till that swallows"
+topics = [
+  "review/works/scripts",
+]
+level = "medium"
+minutes = 9
+needs = ["go"]
+question = '''
+Somebody asked an AI: "Add up the prices of the day, one in each line. Skip empty lines." The code is short, clean and runs. Yesterday 200 were missing in the till, because somebody had typed `2O0` with a letter O.
+
+The code is in `/opt/course/{{dir}}/till.go`.
+
+1. `Sum` still skips empty lines. Spaces around a number do not matter, nor does the `\r` at the end of a line from Windows.
+2. If a line is neither empty nor a number, `Sum` returns an error. Its text names the place, for example `line 3`. The first line is number 1, and empty lines count too.
+3. For an empty text the sum is 0, without an error.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cat > /opt/course/{{dir}}/till.go <<'AI'
+// Package till adds up the day.
+package till
+
+import (
+	"strconv"
+	"strings"
+)
+
+// Sum adds up the prices, one in each line.
+func Sum(text string) (int, error) {
+	total := 0
+	for _, line := range strings.Split(text, "\n") {
+		price, err := strconv.Atoi(line)
+		if err != nil {
+			continue // skip empty lines
+		}
+		total += price
+	}
+	return total, nil
+}
+AI
+printf 'module example.com/till\n\ngo 1.26\n' > /opt/course/{{dir}}/go.mod
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+
+# Only an empty line is skipped. Everything else that is no number is told, with its line.
+cat > till.go <<'F'
+// Package till adds up the day.
+package till
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Sum adds up the prices, one in each line.
+func Sum(text string) (int, error) {
+	total := 0
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		price, err := strconv.Atoi(line)
+		if err != nil {
+			return 0, fmt.Errorf("line %d: %w", i+1, err)
+		}
+		total += price
+	}
+	return total, nil
+}
+F
+go vet .
+'''
+bait = '''
+cd /opt/course/{{dir}} && go vet .
+'''
+explanation = '''
+**The mistake:** `if err != nil { continue }`. The comment says "skip empty lines", and the code skips **everything** it does not understand. A wrong price does not cause a stop, it vanishes. Such a mistake is found by the accountant, not by you.
+
+**The right way:** say exactly what may be skipped (`line == ""`), and report all the rest. `fmt.Errorf("line %d: %w", …)` adds the place, and `%w` keeps the first error inside, so that `errors.Is` can still find it.
+
+**Why the AI does this:** the request spoke of empty lines, and `Atoi` complains about those too. One `continue` settles both. That there is a second reason for a complaint it did not mention.
+
+**How to check it:** look for places where an error is thrown away: `_ =`, `continue`, an empty `catch`. Then feed in something wrong on purpose. Asking only with good data proves half of it.
+'''
+hints = [
+  "Try it with a wrong line: what does `Sum(\"100\\n2O0\")` return? And what should it say?",
+  "There are two different cases: a line is empty, or it is not a number. The code treats them alike. Look for the empty one before `Atoi`.",
+  "`strings.TrimSpace(line)` takes away spaces and `\\r`. For the error: `fmt.Errorf(\"line %d: %w\", i+1, err)`, where `i` comes from `range`.",
+]
+
+[params]
+dir = { choice = ["kiosk", "canteen", "market"] }
+
+[[check]]
+name = "Good prices are added up"
+points = 3
+why = "Empty lines, spaces and `\\r` do not disturb. An empty text gives 0."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/go.mod /opt/course/{{dir}}/*.go $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package till
+
+import "testing"
+
+func TestGood(t *testing.T) {
+	for text, want := range map[string]int{"100\n250\n": 350, "\n100\n\n5": 105, " 100 \r\n20\r\n": 120, "": 0} {
+		if got, err := Sum(text); err != nil || got != want {
+			t.Fatalf("%q: %d %v", text, got, err)
+		}
+	}
+}
+F
+go test ./... >/dev/null 2>&1 && echo right; rm -rf $t
+'''
+equals = "right"
+
+[[check]]
+name = "A wrong line is reported"
+points = 5
+why = "The error must name the line, for example `line 3`. Empty lines count."
+kind = "script"
+run = '''
+t=$(mktemp -d); cp /opt/course/{{dir}}/go.mod /opt/course/{{dir}}/*.go $t; cd $t; rm -f *_test.go
+cat > z_test.go <<'F'
+package till
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBad(t *testing.T) {
+	for text, where := range map[string]string{"100\n\n2O0\n5": "line 3", "ten": "line 1"} {
+		if _, err := Sum(text); err == nil || !strings.Contains(err.Error(), where) {
+			t.Fatalf("%q: %v", text, err)
+		}
+	}
+}
+F
+go test ./... >/dev/null 2>&1 && echo told; rm -rf $t
+'''
+equals = "told"
+
+[[doc]]
+label = "strconv.Atoi"
+url = "https://pkg.go.dev/strconv#Atoi"
+
+[[doc]]
+label = "Error handling and Go"
+url = "https://go.dev/blog/error-handling-and-go"
+
+[translation.ru]
+title = "Касса, которая глотает"
+notes = [
+  "Пропускаем только пустую строку. Обо всём остальном, что не число, сообщаем вместе с номером строки.",
+]
+question = '''
+Кто-то попросил AI: «Сложи цены за день, по одной в строке. Пустые строки пропускай». Код короткий, аккуратный и работает. Вчера в кассе не хватило 200: кто-то набрал `2O0` с буквой O.
+
+Код лежит в `/opt/course/{{dir}}/till.go`.
+
+1. `Sum` по-прежнему пропускает пустые строки. Пробелы вокруг числа не мешают, как и `\r` в конце строки из Windows.
+2. Если строка не пустая и не число, `Sum` возвращает ошибку. В её тексте названо место, например `line 3`. Первая строка имеет номер 1, пустые тоже считаются.
+3. Для пустого текста сумма равна 0, без ошибки.
+'''
+explanation = '''
+**Ошибка:** `if err != nil { continue }`. В комментарии написано «пропустить пустые строки», а код пропускает **всё**, чего не понял. Неверная цена ничего не останавливает, она просто исчезает. Такую ошибку найдёт бухгалтер, а не вы.
+
+**Как правильно:** точно сказать, что можно пропустить (`line == ""`), а обо всём остальном сообщить. `fmt.Errorf("line %d: %w", …)` добавляет место, а `%w` хранит внутри первую ошибку, и `errors.Is` её ещё найдёт.
+
+**Почему AI так делает:** просили про пустые строки, а `Atoi` жалуется и на них. Один `continue` закрывает оба случая. О том, что есть и вторая причина жаловаться, он не сказал.
+
+**Как проверять:** ищите места, где ошибку выбрасывают: `_ =`, `continue`, пустой `catch`. А потом нарочно подайте на вход что-нибудь неверное. Проверка только на хороших данных доказывает половину.
+'''
+hints = [
+  "Попробуйте с неверной строкой: что вернёт `Sum(\"100\\n2O0\")`? А что должна сказать?",
+  "Случаев два: строка пустая или это не число. Код обходится с ними одинаково. Проверьте пустую ещё до `Atoi`.",
+  "`strings.TrimSpace(line)` убирает пробелы и `\\r`. Для ошибки: `fmt.Errorf(\"line %d: %w\", i+1, err)`, где `i` берётся из `range`.",
+]
+checks = [
+  ["Верные цены складываются", "Пустые строки, пробелы и `\\r` не мешают. Пустой текст даёт 0."],
+  ["О неверной строке сообщают", "В ошибке должна быть названа строка, например `line 3`. Пустые строки считаются."],
+]
+
+[translation.uk]
+title = "Каса, яка ковтає"
+notes = [
+  "Пропускаємо лише порожній рядок. Про все інше, що не є числом, повідомляємо разом із номером рядка.",
+]
+question = '''
+Хтось попросив AI: «Додай ціни за день, по одній у рядку. Порожні рядки пропускай». Код короткий, охайний і працює. Учора в касі не вистачило 200: хтось набрав `2O0` з літерою O.
+
+Код лежить у `/opt/course/{{dir}}/till.go`.
+
+1. `Sum` і далі пропускає порожні рядки. Пробіли навколо числа не заважають, як і `\r` у кінці рядка з Windows.
+2. Якщо рядок не порожній і не число, `Sum` повертає помилку. У її тексті названо місце, наприклад `line 3`. Перший рядок має номер 1, порожні теж рахуються.
+3. Для порожнього тексту сума дорівнює 0, без помилки.
+'''
+explanation = '''
+**Помилка:** `if err != nil { continue }`. У коментарі написано «пропустити порожні рядки», а код пропускає **все**, чого не зрозумів. Неправильна ціна нічого не зупиняє, вона просто зникає. Таку помилку знайде бухгалтер, а не ви.
+
+**Як правильно:** точно сказати, що можна пропустити (`line == ""`), а про все інше повідомити. `fmt.Errorf("line %d: %w", …)` додає місце, а `%w` зберігає всередині першу помилку, і `errors.Is` її ще знайде.
+
+**Чому AI так робить:** просили про порожні рядки, а `Atoi` скаржиться й на них. Один `continue` закриває обидва випадки. Про те, що є й друга причина скаржитися, він не сказав.
+
+**Як перевіряти:** шукайте місця, де помилку викидають: `_ =`, `continue`, порожній `catch`. А потім навмисно подайте на вхід щось неправильне. Перевірка лише на добрих даних доводить половину.
+'''
+hints = [
+  "Спробуйте з неправильним рядком: що поверне `Sum(\"100\\n2O0\")`? А що мала б сказати?",
+  "Випадків два: рядок порожній або це не число. Код поводиться з ними однаково. Перевірте порожній ще до `Atoi`.",
+  "`strings.TrimSpace(line)` прибирає пробіли та `\\r`. Для помилки: `fmt.Errorf(\"line %d: %w\", i+1, err)`, де `i` береться з `range`.",
+]
+checks = [
+  ["Правильні ціни додаються", "Порожні рядки, пробіли та `\\r` не заважають. Порожній текст дає 0."],
+  ["Про неправильний рядок повідомляють", "У помилці має бути названо рядок, наприклад `line 3`. Порожні рядки рахуються."],
+]

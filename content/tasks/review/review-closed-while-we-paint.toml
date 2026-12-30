@@ -1,0 +1,219 @@
+id = "review-closed-while-we-paint"
+title = "Closed while we paint"
+topics = [
+  "review/asked/meaning",
+]
+level = "medium"
+minutes = 8
+context = "The file `/opt/course/{{ns}}/answer.yaml` proposes a Deployment `shop` with two replicas for the namespace `{{ns}}`. During an update no replica would answer for some seconds."
+question = '''
+Somebody asked an AI: "Update the shop gradually, so that customers do not notice anything." It wrote `RollingUpdate` into the file, and that is the right word. The shop closes nevertheless, at every update.
+
+The answer lies in `/opt/course/{{ns}}/answer.yaml`.
+
+1. Correct the file and apply it in the namespace `{{ns}}`. The Deployment is called `shop` and has two replicas.
+2. During an update two replicas must be available all the time.
+3. A replica counts as ready only when its port 8080 answers. The program needs about 5 seconds for that.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: shop}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 100%
+      maxSurge: 0
+  template:
+    metadata:
+      labels: {app: shop}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: busybox:1.37
+        # The doors open after about 5 seconds.
+        command: [sh, -c, "mkdir /tmp/w; echo open > /tmp/w/index.html; sleep 5; exec httpd -f -p 8080 -h /tmp/w"]
+AI
+
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# None may be missing, one may be there too many. And only who answers counts as ready.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: shop}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels: {app: shop}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: shop
+        image: busybox:1.37
+        # The doors open after about 5 seconds.
+        command: [sh, -c, "mkdir /tmp/w; echo open > /tmp/w/index.html; sleep 5; exec httpd -f -p 8080 -h /tmp/w"]
+        readinessProbe:
+          httpGet: {path: /, port: 8080}
+          periodSeconds: 2
+YAML
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+kubectl -n {{ns}} rollout status deployment shop --timeout=120s
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**Two mistakes under one right word:**
+
+- `maxUnavailable: 100%` allows all replicas to be taken away at once. "Gradually" is then only the heading. With `maxUnavailable: 0` and `maxSurge: 1` a new one comes first, and only then an old one goes.
+- Without a `readinessProbe` a container counts as ready as soon as it **starts**. This program needs 5 more seconds, and during that time customers get "connection refused".
+
+One without the other does not help: the numbers say how many must be ready, the probe says what "ready" means.
+
+**Why the AI does this:** `RollingUpdate` stands in the file, so the request seems fulfilled. The numbers make it quicker, and nobody had said "slowly".
+
+**How to check it:** try it. In a loop, ask the shop every half second and start `kubectl rollout restart deployment shop` beside it. If one answer is missing, the customers notice too.
+'''
+hints = [
+  "What does `maxUnavailable: 100%` mean with two replicas? `kubectl explain deployment.spec.strategy.rollingUpdate` tells.",
+  "`maxUnavailable: 0` needs a `maxSurge` of at least 1, or nothing could move at all.",
+  "When is a container ready if nobody asks it? At once. Add a `readinessProbe` with `httpGet` on port 8080.",
+]
+
+[params]
+ns = { choice = ["bookshop", "pharmacy", "hardware"] }
+
+[[check]]
+name = "No replica may be missing"
+points = 3
+why = "`maxUnavailable` must be 0, with `RollingUpdate`."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment shop -o jsonpath='{.spec.strategy.type} {.spec.strategy.rollingUpdate.maxUnavailable}' | tr -d %'''
+equals = "RollingUpdate 0"
+
+[[check]]
+name = "Ready is only who answers"
+points = 4
+why = "Without a `readinessProbe` a container counts as ready before its port is open."
+kind = "script"
+run = '''
+kubectl -n {{ns}} get deployment shop -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}' | grep -Eq '"port":"?[0-9a-z]+' && echo asked
+'''
+equals = "asked"
+
+[[check]]
+name = "Two replicas are ready"
+points = 3
+why = "Wait for the end: `kubectl rollout status` tells when."
+kind = "ready"
+resource = "deployment/shop"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[doc]]
+label = "Rolling update"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment"
+
+[[doc]]
+label = "Readiness probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-readiness-probes"
+
+[translation.ru]
+title = "Закрыто на покраску"
+notes = [
+  "Ни одной копии не должно не хватать, одна лишняя допустима. И готов только тот, кто отвечает.",
+]
+context = "В файле `/opt/course/{{ns}}/answer.yaml` предложен Deployment `shop` с двумя репликами для пространства имён `{{ns}}`. Во время обновления несколько секунд не отвечала бы ни одна реплика."
+question = '''
+Кто-то попросил AI: «Обновляй магазин постепенно, чтобы покупатели ничего не заметили». AI вписал в файл `RollingUpdate`, и слово это верное. Но магазин всё равно закрывается при каждом обновлении.
+
+Ответ лежит в `/opt/course/{{ns}}/answer.yaml`.
+
+1. Исправьте файл и примените его в пространстве имён `{{ns}}`. Deployment называется `shop`, реплик две.
+2. Во время обновления всё время доступны две реплики.
+3. Реплика считается готовой, только когда отвечает её порт 8080. Программе нужно для этого около 5 секунд.
+'''
+explanation = '''
+**Две ошибки под одним верным словом:**
+
+- `maxUnavailable: 100%` разрешает убрать все реплики сразу. От «постепенно» остаётся одно название. При `maxUnavailable: 0` и `maxSurge: 1` сначала приходит новая, и только потом уходит старая.
+- Без `readinessProbe` контейнер считается готовым, как только **запустился**. Этой программе нужно ещё 5 секунд, и всё это время покупатели видят «connection refused».
+
+Одно без другого не поможет: числа говорят, сколько реплик должно быть готово, а проба говорит, что значит «готово».
+
+**Почему AI так делает:** `RollingUpdate` в файле есть, значит, просьба как будто выполнена. С такими числами быстрее, а «медленно» никто не говорил.
+
+**Как проверять:** попробуйте. В цикле спрашивайте магазин каждые полсекунды, а рядом запустите `kubectl rollout restart deployment shop`. Если пропал хоть один ответ, заметят и покупатели.
+'''
+hints = [
+  "Что значит `maxUnavailable: 100%`, когда реплик две? Подскажет `kubectl explain deployment.spec.strategy.rollingUpdate`.",
+  "При `maxUnavailable: 0` нужен `maxSurge` не меньше 1, иначе ничего не сдвинется.",
+  "Когда контейнер готов, если его никто не спрашивает? Сразу. Добавьте `readinessProbe` с `httpGet` на порт 8080.",
+]
+checks = [
+  ["Все реплики остаются на месте", "`maxUnavailable` должно быть 0, при `RollingUpdate`."],
+  ["Готов только тот, кто отвечает", "Без `readinessProbe` контейнер считается готовым ещё до того, как открылся порт."],
+  ["Две реплики готовы", "Дождитесь конца: его покажет `kubectl rollout status`."],
+]
+
+[translation.uk]
+title = "Зачинено на фарбування"
+notes = [
+  "Жодної копії не повинно бракувати, одна зайва допустима. І готовий лише той, хто відповідає.",
+]
+context = "У файлі `/opt/course/{{ns}}/answer.yaml` запропоновано Deployment `shop` із двома репліками для простору імен `{{ns}}`. Під час оновлення кілька секунд не відповідала б жодна репліка."
+question = '''
+Хтось попросив AI: «Оновлюй крамницю поступово, щоб покупці нічого не помітили». AI вписав у файл `RollingUpdate`, і слово це правильне. Але крамниця все одно зачиняється за кожного оновлення.
+
+Відповідь лежить у `/opt/course/{{ns}}/answer.yaml`.
+
+1. Виправте файл і застосуйте його в просторі імен `{{ns}}`. Deployment називається `shop`, реплік дві.
+2. Під час оновлення весь час доступні дві репліки.
+3. Репліка вважається готовою, лише коли відповідає її порт 8080. Програмі потрібно для цього близько 5 секунд.
+'''
+explanation = '''
+**Дві помилки під одним правильним словом:**
+
+- `maxUnavailable: 100%` дозволяє прибрати всі репліки одразу. Від «поступово» лишається сама назва. За `maxUnavailable: 0` і `maxSurge: 1` спершу приходить нова, і лише потім іде стара.
+- Без `readinessProbe` контейнер вважається готовим, щойно **запустився**. Цій програмі потрібно ще 5 секунд, і весь цей час покупці бачать «connection refused».
+
+Одне без одного не допоможе: числа кажуть, скільки реплік має бути готово, а проба каже, що означає «готово».
+
+**Чому AI так робить:** `RollingUpdate` у файлі є, отже, прохання ніби виконано. З такими числами швидше, а «повільно» ніхто не казав.
+
+**Як перевіряти:** спробуйте. У циклі питайте крамницю щопівсекунди, а поруч запустіть `kubectl rollout restart deployment shop`. Якщо зникла хоч одна відповідь, помітять і покупці.
+'''
+hints = [
+  "Що означає `maxUnavailable: 100%`, коли реплік дві? Підкаже `kubectl explain deployment.spec.strategy.rollingUpdate`.",
+  "За `maxUnavailable: 0` потрібен `maxSurge` не менше ніж 1, інакше нічого не зрушить.",
+  "Коли контейнер готовий, якщо його ніхто не питає? Одразу. Додайте `readinessProbe` з `httpGet` на порт 8080.",
+]
+checks = [
+  ["Усі репліки лишаються на місці", "`maxUnavailable` має бути 0, за `RollingUpdate`."],
+  ["Готовий лише той, хто відповідає", "Без `readinessProbe` контейнер вважається готовим ще до того, як відкрився порт."],
+  ["Дві репліки готові", "Дочекайтеся кінця: його покаже `kubectl rollout status`."],
+]

@@ -1,0 +1,227 @@
+id = "review-locked-room-without-a-desk"
+title = "A locked room without a desk"
+topics = [
+  "review/works/does-not-start-as-meant",
+]
+level = "hard"
+minutes = 10
+context = "The namespace `{{ns}}` enforces the Pod Security Standard `restricted`. The Deployment in `/opt/course/{{ns}}/answer.yaml` is accepted there, but its pod does not run."
+question = '''
+Somebody asked an AI: "Make the Deployment `clerk` as safe as possible. The namespace is strict." It wrote five lines of security, and `kubectl apply` says `created`.
+
+The answer lies in `/opt/course/{{ns}}/answer.yaml`.
+
+1. Apply it in the namespace `{{ns}}` and find out why no pod is running.
+2. Correct the file until the Deployment `clerk` has one ready pod.
+3. The container still writes its file `/tmp/note`. Leave the command as it is.
+4. The root file system stays read-only, and the namespace stays at `restricted`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clerk
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: clerk}
+  template:
+    metadata:
+      labels: {app: clerk}
+    spec:
+      containers:
+      - name: clerk
+        image: busybox:1.37
+        command: [sh, -c, "echo open > /tmp/note && sleep infinity"]
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+AI
+kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# The rule "restricted" also asks for a seccomp profile, and /tmp needs a place to write.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clerk
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: clerk}
+  template:
+    metadata:
+      labels: {app: clerk}
+    spec:
+      containers:
+      - name: clerk
+        image: busybox:1.37
+        command: [sh, -c, "echo open > /tmp/note && sleep infinity"]
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - name: tmp
+        emptyDir: {}
+YAML
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+kubectl -n {{ns}} rollout status deployment clerk --timeout=120s
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**Two mistakes, one behind the other:**
+
+- `restricted` also demands `seccompProfile: {type: RuntimeDefault}`. Without it no pod is made at all. A Deployment is accepted nevertheless: the rule looks at **pods**, so the refusal is found with the ReplicaSet, not with you.
+- `readOnlyRootFilesystem: true` also closes `/tmp`. The program wants to write there and falls over. An `emptyDir` gives it a desk of its own.
+
+**Why the AI does this:** the five lines stand together in a hundred examples. That this program writes to `/tmp` stands one line above, but nobody asked it to compare the two.
+
+**How to check it:** "created" is only a receipt. Look one step further: `kubectl get deploy,rs,pod`, then `kubectl describe rs`. And read the warning that `kubectl apply` prints: it names the missing field.
+'''
+hints = [
+  "`created` does not mean that something runs. Look at `kubectl -n {{ns}} get deploy,rs,pod`, and then at the events of the ReplicaSet with `describe`.",
+  "The first complaint names `seccompProfile`. It stands in the `securityContext` with `type: RuntimeDefault`.",
+  "Now the pod starts and falls over: `kubectl -n {{ns}} logs deploy/clerk`. Where may it write if the root is read-only? An `emptyDir` at `/tmp` helps.",
+]
+
+[params]
+ns = { choice = ["archive", "notary", "registry"] }
+
+[[check]]
+name = "The clerk has written the note"
+points = 4
+why = "The file `/tmp/note` must be there. With a read-only root `/tmp` needs a volume."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/clerk -- cat /tmp/note'''
+equals = "open"
+
+[[check]]
+name = "One pod is ready"
+points = 3
+why = "Look at the events of the ReplicaSet: a refused pod does not appear in `get pods`."
+kind = "ready"
+resource = "deployment/clerk"
+namespace = "{{ns}}"
+replicas = "1"
+
+[[check]]
+name = "The root is still read-only"
+points = 2
+why = "Opening it would be the easy way out, but that was not asked."
+kind = "field"
+resource = "deployment/clerk"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}"
+equals = "true"
+
+[[check]]
+name = "The namespace is still strict"
+points = 1
+why = "The label `pod-security.kubernetes.io/enforce=restricted` stays."
+kind = "script"
+run = '''kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}''''
+equals = "restricted"
+
+[[doc]]
+label = "Pod Security Standards"
+url = "https://kubernetes.io/docs/concepts/security/pod-security-standards/"
+
+[[doc]]
+label = "Configure a security context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[translation.ru]
+title = "Закрытая комната без стола"
+notes = [
+  "Правило «restricted» требует ещё и профиль seccomp, а для /tmp нужно место, куда можно писать.",
+]
+context = "В пространстве имён `{{ns}}` действует Pod Security Standard `restricted`. Deployment из `/opt/course/{{ns}}/answer.yaml` там принимается, но его под не работает."
+question = '''
+Кто-то попросил AI: «Сделай Deployment `clerk` как можно безопаснее. Пространство имён строгое». AI написал пять строк про безопасность, и `kubectl apply` отвечает `created`.
+
+Ответ лежит в `/opt/course/{{ns}}/answer.yaml`.
+
+1. Примените его в пространстве имён `{{ns}}` и выясните, почему не работает ни один под.
+2. Исправьте файл, чтобы у Deployment `clerk` был один готовый под.
+3. Контейнер по-прежнему пишет свой файл `/tmp/note`. Команду не меняйте.
+4. Корневая файловая система остаётся только для чтения, а пространство имён остаётся `restricted`.
+'''
+explanation = '''
+**Две ошибки, одна за другой:**
+
+- `restricted` требует ещё и `seccompProfile: {type: RuntimeDefault}`. Без него под вообще не создаётся. Deployment при этом принимается: правило смотрит на **поды**, поэтому отказ виден у ReplicaSet, а не у вас.
+- `readOnlyRootFilesystem: true` закрывает и `/tmp`. Программа хочет туда писать и падает. `emptyDir` даёт ей собственный стол.
+
+**Почему AI так делает:** эти пять строк стоят вместе в сотне примеров. То, что программа пишет в `/tmp`, видно строкой выше, но сравнить одно с другим его никто не просил.
+
+**Как проверять:** «created» это только квитанция. Посмотрите на шаг дальше: `kubectl get deploy,rs,pod`, потом `kubectl describe rs`. И прочитайте предупреждение, которое печатает `kubectl apply`: в нём названо недостающее поле.
+'''
+hints = [
+  "`created` не значит, что что-то работает. Посмотрите `kubectl -n {{ns}} get deploy,rs,pod`, а потом события ReplicaSet через `describe`.",
+  "В первой жалобе назван `seccompProfile`. Он стоит в `securityContext`, внутри `type: RuntimeDefault`.",
+  "Теперь под запускается и падает: `kubectl -n {{ns}} logs deploy/clerk`. Куда ему писать, если корень только для чтения? Поможет `emptyDir` в `/tmp`.",
+]
+checks = [
+  ["Запись сделана", "Файл `/tmp/note` должен быть на месте. Если корень только для чтения, для `/tmp` нужен том."],
+  ["Один под готов", "Посмотрите события ReplicaSet: отклонённый под в `get pods` не появляется."],
+  ["Корень по-прежнему только для чтения", "Открыть его было бы проще, но об этом не просили."],
+  ["Пространство имён по-прежнему строгое", "Метка `pod-security.kubernetes.io/enforce=restricted` остаётся."],
+]
+
+[translation.uk]
+title = "Замкнена кімната без столу"
+notes = [
+  "Правило «restricted» вимагає ще й профіль seccomp, а для /tmp потрібне місце, куди можна писати.",
+]
+context = "У просторі імен `{{ns}}` діє Pod Security Standard `restricted`. Deployment із `/opt/course/{{ns}}/answer.yaml` там приймається, але його под не працює."
+question = '''
+Хтось попросив AI: «Зроби Deployment `clerk` якомога безпечнішим. Простір імен суворий». AI написав п’ять рядків про безпеку, і `kubectl apply` відповідає `created`.
+
+Відповідь лежить у `/opt/course/{{ns}}/answer.yaml`.
+
+1. Застосуйте її в просторі імен `{{ns}}` і з’ясуйте, чому не працює жоден под.
+2. Виправте файл, щоб Deployment `clerk` мав один готовий под.
+3. Контейнер і далі пише свій файл `/tmp/note`. Команду не змінюйте.
+4. Коренева файлова система лишається тільки для читання, а простір імен лишається `restricted`.
+'''
+explanation = '''
+**Дві помилки, одна за одною:**
+
+- `restricted` вимагає ще й `seccompProfile: {type: RuntimeDefault}`. Без нього под узагалі не створюється. Deployment при цьому приймається: правило дивиться на **поди**, тож відмову видно в ReplicaSet, а не у вас.
+- `readOnlyRootFilesystem: true` закриває і `/tmp`. Програма хоче туди писати й падає. `emptyDir` дає їй власний стіл.
+
+**Чому AI так робить:** ці п’ять рядків стоять разом у сотні прикладів. Те, що програма пише в `/tmp`, видно рядком вище, але порівняти одне з одним його ніхто не просив.
+
+**Як перевіряти:** «created» це лише квитанція. Подивіться на крок далі: `kubectl get deploy,rs,pod`, потім `kubectl describe rs`. І прочитайте попередження, яке друкує `kubectl apply`: у ньому названо поле, якого бракує.
+'''
+hints = [
+  "`created` не означає, що щось працює. Подивіться `kubectl -n {{ns}} get deploy,rs,pod`, а потім події ReplicaSet через `describe`.",
+  "У першій скарзі названо `seccompProfile`. Він стоїть у `securityContext`, всередині `type: RuntimeDefault`.",
+  "Тепер под запускається й падає: `kubectl -n {{ns}} logs deploy/clerk`. Куди йому писати, якщо корінь тільки для читання? Допоможе `emptyDir` у `/tmp`.",
+]
+checks = [
+  ["Запис зроблено", "Файл `/tmp/note` має бути на місці. Якщо корінь тільки для читання, для `/tmp` потрібен том."],
+  ["Один под готовий", "Подивіться події ReplicaSet: відхилений под у `get pods` не з’являється."],
+  ["Корінь і далі тільки для читання", "Відкрити його було б простіше, але про це не просили."],
+  ["Простір імен і далі суворий", "Мітка `pod-security.kubernetes.io/enforce=restricted` лишається."],
+]

@@ -1,0 +1,46 @@
+id = "review-the-middle-one-goes"
+title = "The middle one goes"
+topics = ["review/works/scripts"]
+level = "hard"
+minutes = 2
+question = "An AI wrote this for three shops. Now `west` closes, and you take it out of the list. What does Terraform want to do?\n\n```\nvariable \"shops\" {\n  default = [\"north\", \"west\", \"south\"]\n}\n\nresource \"aws_s3_bucket\" \"shop\" {\n  count  = length(var.shops)\n  bucket = \"photos-${var.shops[count.index]}\"\n}\n```"
+explanation = "With `count` the buckets are called `shop[0]`, `shop[1]`, `shop[2]`. Without `west`, number 1 suddenly means `south`, and number 2 is superfluous. So the bucket of `south` is to be deleted and made anew, although nobody touched that shop. With `for_each = toset(var.shops)` each one goes by its name, and only `west` disappears."
+
+[[choice]]
+text = "Delete two buckets and make the one of `south` anew"
+correct = true
+
+[[choice]]
+text = "Delete only the bucket of `west`, the others stay"
+
+[[choice]]
+text = "Rename the bucket of `south`, its photos stay in it"
+
+[[choice]]
+text = "Nothing, `count` notices only when a shop is added"
+
+[[doc]]
+label = "The for_each meta-argument"
+url = "https://developer.hashicorp.com/terraform/language/meta-arguments/for_each"
+
+[translation.ru]
+title = "Уходит средний"
+question = "AI написал это для трёх магазинов. Теперь `west` закрывается, и вы убираете его из списка. Что захочет сделать Terraform?\n\n```\nvariable \"shops\" {\n  default = [\"north\", \"west\", \"south\"]\n}\n\nresource \"aws_s3_bucket\" \"shop\" {\n  count  = length(var.shops)\n  bucket = \"photos-${var.shops[count.index]}\"\n}\n```"
+explanation = "С `count` хранилища называются `shop[0]`, `shop[1]`, `shop[2]`. Без `west` под номером 1 вдруг оказывается `south`, а номер 2 лишний. Поэтому хранилище `south` удалится и создастся заново, хотя этот магазин никто не трогал. С `for_each = toset(var.shops)` каждое живёт под своим именем, и исчезнет только `west`."
+choices = [
+  "Удалить два хранилища и создать `south` заново",
+  "Удалить только хранилище `west`, остальные не трогать",
+  "Переименовать хранилище `south`, фотографии останутся",
+  "Ничего, `count` замечает только новые магазины",
+]
+
+[translation.uk]
+title = "Іде середній"
+question = "AI написав це для трьох крамниць. Тепер `west` зачиняється, і ви прибираєте його зі списку. Що захоче зробити Terraform?\n\n```\nvariable \"shops\" {\n  default = [\"north\", \"west\", \"south\"]\n}\n\nresource \"aws_s3_bucket\" \"shop\" {\n  count  = length(var.shops)\n  bucket = \"photos-${var.shops[count.index]}\"\n}\n```"
+explanation = "З `count` сховища називаються `shop[0]`, `shop[1]`, `shop[2]`. Без `west` під номером 1 раптом опиняється `south`, а номер 2 зайвий. Тому сховище `south` видалиться і створиться заново, хоча цю крамницю ніхто не чіпав. З `for_each = toset(var.shops)` кожне живе під своїм ім’ям, і зникне лише `west`."
+choices = [
+  "Видалити два сховища і створити `south` заново",
+  "Видалити лише сховище `west`, решту не чіпати",
+  "Перейменувати сховище `south`, фотографії лишаться",
+  "Нічого, `count` помічає лише нові крамниці",
+]

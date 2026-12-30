@@ -1,0 +1,168 @@
+id = "review-cellar-window"
+title = "The window in the cellar"
+topics = [
+  "review/safe/open-doors",
+]
+level = "easy"
+minutes = 6
+context = "In the namespace `{{ns}}` the Deployment `db` listens on port 5432. The Service in `/opt/course/{{ns}}/answer.yaml` would make it reachable from outside the cluster as well."
+question = '''
+Somebody asked an AI: "The pod `shop` cannot reach the database `db`. Make it reachable." The answer works at once. That is just what makes it dangerous.
+
+It lies in `/opt/course/{{ns}}/answer.yaml`.
+
+1. Correct the file and apply it in the namespace `{{ns}}`. The Service is called `db` and has port 5432.
+2. The pod `shop` reaches the database at `db:5432`.
+3. From outside the cluster the database must not be reachable. No Service in this namespace may open a port on the nodes.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  type: NodePort
+  selector:
+    app: db
+  ports:
+  - port: 5432
+    targetPort: 5432
+AI
+kubectl -n {{ns}} create deployment db --image=busybox:1.37 -- sh -c 'mkdir /tmp/w; echo "the books of the shop" > /tmp/w/index.html; exec httpd -f -p 5432 -h /tmp/w'
+kubectl -n {{ns}} run shop --image=busybox:1.37 --command -- sleep infinity
+kubectl -n {{ns}} rollout status deployment db --timeout=120s
+kubectl -n {{ns}} wait --for=condition=Ready pod/shop --timeout=120s
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# Reachable within the cluster is the default of a Service: ClusterIP.
+sed -i 's/type: NodePort/type: ClusterIP/' /opt/course/{{ns}}/answer.yaml
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**The mistake:** `type: NodePort` opens a port on **every** node, usually between 30000 and 32767. The shop reaches the database, and so does everybody who can reach a node.
+
+**The right way:** `ClusterIP`, or no `type` at all, because that is the default. This address exists only within the cluster.
+
+**Why the AI does this:** it was asked for "reachable", and it made the thing reachable. For whom, nobody had said, and it did not ask.
+
+**How to check it:** ask the opposite question. "Does it work?" is quickly answered. "Who else can get in now?" is the one that counts. `kubectl get svc` shows it in the column PORT(S): `5432:31234/TCP` has a second number, and that is the window.
+'''
+hints = [
+  "Apply it and look at `kubectl -n {{ns}} get svc db`. What does the second number in PORT(S) mean?",
+  "Which type of Service has an address only within the cluster? `kubectl explain service.spec.type` tells.",
+  "`type: ClusterIP`. If you have applied the file already, just apply it again: the port on the nodes goes away.",
+]
+
+[params]
+ns = { choice = ["winery", "dairy", "brewery"] }
+
+[[check]]
+name = "The Service is only for the cluster"
+points = 4
+why = "`NodePort` and `LoadBalancer` open the database to the outside."
+kind = "field"
+resource = "service/db"
+namespace = "{{ns}}"
+path = "{.spec.type}"
+equals = "ClusterIP"
+
+[[check]]
+name = "The shop reaches the database"
+points = 3
+why = "`db:5432` must answer from the pod `shop`."
+kind = "script"
+run = '''kubectl -n {{ns}} exec shop -- wget -qO- -T 3 http://db:5432/'''
+contains = ["the books of the shop"]
+
+[[check]]
+name = "No port is open on the nodes"
+points = 1
+why = "A second Service with a node port would be the same window."
+kind = "script"
+run = '''kubectl -n {{ns}} get services -o jsonpath='{.items[*].spec.ports[*].nodePort}' | wc -w | tr -d ' ''''
+equals = "0"
+
+[[doc]]
+label = "Service types"
+url = "https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types"
+
+[translation.ru]
+title = "Окно в подвале"
+notes = [
+  "Доступность только внутри кластера у Service стоит по умолчанию: ClusterIP.",
+]
+context = "В пространстве имён `{{ns}}` Deployment `db` слушает порт 5432. Service из `/opt/course/{{ns}}/answer.yaml` сделал бы его доступным и снаружи кластера."
+question = '''
+Кто-то попросил AI: «Под `shop` не может достучаться до базы `db`. Сделай её доступной». Ответ срабатывает сразу. Этим он и опасен.
+
+Он лежит в `/opt/course/{{ns}}/answer.yaml`.
+
+1. Исправьте файл и примените его в пространстве имён `{{ns}}`. Service называется `db`, порт 5432.
+2. Под `shop` обращается к базе по адресу `db:5432`.
+3. Снаружи кластера база недоступна. Ни один Service в этом пространстве имён не открывает порт на узлах.
+'''
+explanation = '''
+**Ошибка:** `type: NodePort` открывает порт на **каждом** узле, обычно между 30000 и 32767. Магазин до базы достаёт, но достаёт и любой, кто может достучаться до узла.
+
+**Как правильно:** `ClusterIP` или вообще без `type`, это значение по умолчанию. Такой адрес существует только внутри кластера.
+
+**Почему AI так делает:** просили «доступной», он и сделал доступной. Для кого, никто не сказал, а он не спросил.
+
+**Как проверять:** задайте обратный вопрос. На «работает ли?» ответить легко. Важнее другое: «кто ещё теперь может войти?». В `kubectl get svc` это видно в колонке PORT(S): у `5432:31234/TCP` есть второе число, оно и есть окно.
+'''
+hints = [
+  "Примените и посмотрите `kubectl -n {{ns}} get svc db`. Что значит второе число в PORT(S)?",
+  "У какого типа Service адрес есть только внутри кластера? Подскажет `kubectl explain service.spec.type`.",
+  "`type: ClusterIP`. Если файл уже применён, просто примените его ещё раз: порт на узлах исчезнет.",
+]
+checks = [
+  ["Service только для кластера", "`NodePort` и `LoadBalancer` открывают базу наружу."],
+  ["Магазин достаёт до базы", "`db:5432` должен отвечать из пода `shop`."],
+  ["На узлах нет открытых портов", "Второй Service с портом на узле был бы таким же окном."],
+]
+
+[translation.uk]
+title = "Вікно в підвалі"
+notes = [
+  "Доступність лише всередині кластера у Service стоїть за замовчуванням: ClusterIP.",
+]
+context = "У просторі імен `{{ns}}` Deployment `db` слухає порт 5432. Service із `/opt/course/{{ns}}/answer.yaml` зробив би його доступним і ззовні кластера."
+question = '''
+Хтось попросив AI: «Под `shop` не може достукатися до бази `db`. Зроби її доступною». Відповідь спрацьовує одразу. Цим вона й небезпечна.
+
+Вона лежить у `/opt/course/{{ns}}/answer.yaml`.
+
+1. Виправте файл і застосуйте його в просторі імен `{{ns}}`. Service називається `db`, порт 5432.
+2. Под `shop` звертається до бази за адресою `db:5432`.
+3. Ззовні кластера база недоступна. Жоден Service у цьому просторі імен не відкриває порт на вузлах.
+'''
+explanation = '''
+**Помилка:** `type: NodePort` відкриває порт на **кожному** вузлі, зазвичай між 30000 і 32767. Крамниця до бази дістає, але дістає й кожен, хто може достукатися до вузла.
+
+**Як правильно:** `ClusterIP` або взагалі без `type`, це значення за замовчуванням. Така адреса існує лише всередині кластера.
+
+**Чому AI так робить:** просили «доступною», він і зробив доступною. Для кого, ніхто не сказав, а він не спитав.
+
+**Як перевіряти:** поставте зворотне запитання. На «чи працює?» відповісти легко. Важливіше інше: «хто ще тепер може увійти?». У `kubectl get svc` це видно в колонці PORT(S): у `5432:31234/TCP` є друге число, воно і є вікно.
+'''
+hints = [
+  "Застосуйте й подивіться `kubectl -n {{ns}} get svc db`. Що означає друге число в PORT(S)?",
+  "У якого типу Service адреса є лише всередині кластера? Підкаже `kubectl explain service.spec.type`.",
+  "`type: ClusterIP`. Якщо файл уже застосовано, просто застосуйте його ще раз: порт на вузлах зникне.",
+]
+checks = [
+  ["Service лише для кластера", "`NodePort` і `LoadBalancer` відкривають базу назовні."],
+  ["Крамниця дістає до бази", "`db:5432` має відповідати з пода `shop`."],
+  ["На вузлах немає відкритих портів", "Другий Service із портом на вузлі був би таким самим вікном."],
+]
