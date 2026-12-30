@@ -157,6 +157,7 @@ fn one_lesson() {
         return;
     };
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    crate::smooth::keep_still(true);
     let mut app = App::with(Library::built_in().expect("tasks"));
     app.language = Language::Ukrainian;
     app.dark = std::env::var_os("LIGHT").is_none();

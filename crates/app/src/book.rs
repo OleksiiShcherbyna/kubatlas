@@ -36,6 +36,7 @@ struct Part {
     command: Lines,
     prints: String,
     script: Option<String>,
+    picture: Vec<kubatlas_content::picture::Row>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,6 +107,10 @@ impl App {
             command: code::block(part.command()),
             prints: part.prints.as_deref().unwrap_or("").trim_end().to_owned(),
             script: part.prints.is_some().then(|| lesson.script(at)),
+            picture: part
+                .picture
+                .as_ref()
+                .map_or(Vec::new(), |p| p.rows(language)),
         };
         let parts = lesson.pieces().enumerate().map(part).collect();
         let before = self.lesson.take().filter(|o| o.which == which);
@@ -410,6 +415,10 @@ impl App {
         let mut list = column![].spacing(MARGIN);
         for (at, (part, source)) in open.parts.iter().zip(lesson.pieces()).enumerate() {
             let mut block = column![self.prose(&part.reading)].spacing(GAP);
+            if !part.picture.is_empty() {
+                let key = (open.which * 100 + at) as u64;
+                block = block.push(crate::sketch::sketch(c, key, part.picture.clone()));
+            }
             if let Some(nth) = at.checked_sub(lesson.parts.len()) {
                 if nth == 0 {
                     list = list.push(column![strong(w.lesson_try, LARGE), rule(c)].spacing(NEAR));

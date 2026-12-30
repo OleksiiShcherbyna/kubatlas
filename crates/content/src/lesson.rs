@@ -48,6 +48,8 @@ pub struct Part {
     /// What is typed in the shell.
     #[serde(default)]
     pub run: String,
+    /// Drawn under the words.
+    pub picture: Option<crate::Picture>,
     /// What comes out. Nothing: it is not to be tried by a machine.
     pub prints: Option<String>,
 }

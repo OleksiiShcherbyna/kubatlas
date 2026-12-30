@@ -9,7 +9,10 @@ mod words;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use kubatlas_content::{Curriculum, Exam, Kind, Language, Lesson, Library, Part, Seed, Task};
+use kubatlas_content::picture::{Join, Row};
+use kubatlas_content::{
+    Curriculum, Exam, Kind, Language, Lesson, Library, Part, Picture, Seed, Task,
+};
 use pulldown_cmark::{Event, Options, Parser, html};
 
 use crate::Outcome;
@@ -347,7 +350,39 @@ fn piece(part: &Part, l: Language, w: &Words, hidden: bool) -> Outcome<String> {
     if hidden && !code.is_empty() {
         code = format!("<details><summary>{}</summary>{code}</details>", w.answer);
     }
-    Ok(marked(part.words(l)) + &code)
+    let picture = part.picture.as_ref().map(|p| drawn(p, l));
+    Ok(marked(part.words(l)) + &picture.unwrap_or_default() + &code)
+}
+
+/// A picture of a lesson: boxes and ways, as in the program.
+fn drawn(picture: &Picture, l: Language) -> String {
+    let mut out = String::from("<div class=\"sketch\">");
+    for row in picture.rows(l) {
+        let boxes = match row {
+            Row::Heading(words) => {
+                out += &format!("<p>{}</p>", safe(&words));
+                continue;
+            }
+            Row::Boxes(boxes) => boxes,
+        };
+        let ways = boxes.iter().any(|b| b.join != Join::Beside);
+        out += if ways { "<div class=\"way\">" } else { "<div>" };
+        for b in boxes {
+            out += match b.join {
+                Join::Beside => "",
+                Join::Way => "<i>→</i>",
+                Join::Broken => "<i class=\"cut\">✕</i>",
+            };
+            let mark = if b.marked { " class=\"on\"" } else { "" };
+            out += &format!(
+                "<span{mark}><b>{}</b>{}</span>",
+                safe(&b.name),
+                safe(&b.note)
+            );
+        }
+        out += "</div>";
+    }
+    out + "</div>"
 }
 
 fn lesson(

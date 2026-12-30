@@ -27,6 +27,7 @@ mod scene;
 mod settings;
 mod shell;
 mod sitting;
+mod sketch;
 mod smooth;
 mod start;
 mod theme;

@@ -182,6 +182,10 @@ docs = [
 ]
 
 [[lesson.part]]
+picture = { en = '''
+Pod / wants 4 CPUs -> *Scheduler / looks for room -x Node / 2 CPUs''', uk = '''
+Под / просить 4 процесори -> *Планувальник / шукає місце -x Вузол / має 2''', ru = '''
+Под / просит 4 процессора -> *Планировщик / ищет место -x Узел / есть 2''' }
 en = '''
 Before a pod starts, the **scheduler** looks for a node with enough room. If it finds none, the pod waits: `Pending`. The program has not even been started yet, so `logs` is of no use here.
 
@@ -985,6 +989,10 @@ docs = [
 ]
 
 [[lesson.part]]
+picture = { en = '''
+Caller -> *Service / one fixed address -> Pod / app=shop | Pod / app=shop | Pod / app=shop''', uk = '''
+Хто звертається -> *Service / одна стала адреса -> Под / app=shop | Под / app=shop | Под / app=shop''', ru = '''
+Кто обращается -> *Service / один постоянный адрес -> Под / app=shop | Под / app=shop | Под / app=shop''' }
 en = '''
 Pods come and go, and each new one has another address. A **Service** is the fixed address in front of them, like the number of a taxi office: you call the office, and some free car comes.
 
@@ -1075,6 +1083,19 @@ NAME     ADDRESSTYPE   PORTS     ENDPOINTS   AGE
 shop-…   IPv4          <unset>   <unset>     …'''
 
 [[lesson.part]]
+picture = { en = '''
+# As it is
+Caller -> Service / looks for app=store -x Pod / carries app=shop
+# As it should be
+Caller -> *Service / looks for app=shop -> Pod / carries app=shop''', uk = '''
+# Як є
+Хто звертається -> Service / шукає app=store -x Под / має app=shop
+# Як має бути
+Хто звертається -> *Service / шукає app=shop -> Под / має app=shop''', ru = '''
+# Как сейчас
+Кто обращается -> Service / ищет app=store -x Под / носит app=shop
+# Как должно быть
+Кто обращается -> *Service / ищет app=shop -> Под / носит app=shop''' }
 en = 'The list is empty, so the selector is wrong (or the pods are not ready). Lay the two side by side: the Service looks for `app=store`, the pod carries `app=shop`.'
 uk = 'Список порожній, отже, неправильний selector (або поди не готові). Покладіть обидва поруч: Service шукає `app=store`, а под має `app=shop`.'
 ru = 'Список пуст, значит, неправильный selector (или поды не готовы). Положите оба рядом: Service ищет `app=store`, а у пода `app=shop`.'
@@ -1106,6 +1127,19 @@ wget: can't connect to remote host (10.…): Connection refused
 command terminated with exit code 1'''
 
 [[lesson.part]]
+picture = { en = '''
+# As it is
+Caller -> Service / port 80, targetPort 80 -x Program / listens on 8080
+# As it should be
+Caller -> *Service / port 80, targetPort 8080 -> Program / listens on 8080''', uk = '''
+# Як є
+Хто звертається -> Service / port 80, targetPort 80 -x Програма / слухає 8080
+# Як має бути
+Хто звертається -> *Service / port 80, targetPort 8080 -> Програма / слухає 8080''', ru = '''
+# Как сейчас
+Кто обращается -> Service / port 80, targetPort 80 -x Программа / слушает 8080
+# Как должно быть
+Кто обращается -> *Service / port 80, targetPort 8080 -> Программа / слушает 8080''' }
 en = 'The program listens on `8080`, the Service sends to `80`. `port` is the number for the callers, `targetPort` the one in the pod. They may differ, and here they have to.'
 uk = 'Програма слухає `8080`, а Service надсилає на `80`. `port` - це номер для тих, хто дзвонить, `targetPort` - номер у поді. Вони можуть бути різними, а тут мусять.'
 ru = 'Программа слушает `8080`, а Service отправляет на `80`. `port` - это номер для тех, кто звонит, `targetPort` - номер в поде. Они могут быть разными, а здесь должны.'
@@ -1176,6 +1210,22 @@ docs = [
 ]
 
 [[lesson.part]]
+picture = { en = '''
+# In the same namespace
+Pod / asks for shop -> *CoreDNS / the telephone book -> Service / shop
+# From another namespace
+Pod / asks for shop -> CoreDNS -x Service / shop in try-dns
+Pod / asks for shop.try-dns -> *CoreDNS -> Service / shop in try-dns''', uk = '''
+# У тому самому просторі імен
+Под / питає shop -> *CoreDNS / телефонна книга -> Service / shop
+# З іншого простору імен
+Под / питає shop -> CoreDNS -x Service / shop у try-dns
+Под / питає shop.try-dns -> *CoreDNS -> Service / shop у try-dns''', ru = '''
+# В том же пространстве имён
+Под / спрашивает shop -> *CoreDNS / телефонная книга -> Service / shop
+# Из другого пространства имён
+Под / спрашивает shop -> CoreDNS -x Service / shop в try-dns
+Под / спрашивает shop.try-dns -> *CoreDNS -> Service / shop в try-dns''' }
 en = '''
 Nobody remembers addresses, so every Service gets a name. CoreDNS is the telephone book of the cluster: a program asks for `shop` and gets the number.
 
@@ -1277,6 +1327,10 @@ docs = [
 ]
 
 [[lesson.part]]
+picture = { en = '''
+Pod / needs a disk -> *PVC / the order: 100 MiB -> StorageClass / the shop -> PV / the disk''', uk = '''
+Под / потребує диска -> *PVC / замовлення: 100 МіБ -> StorageClass / магазин -> PV / диск''', ru = '''
+Под / нужен диск -> *PVC / заказ: 100 МиБ -> StorageClass / магазин -> PV / диск''' }
 en = '''
 Three words are enough:
 
@@ -1451,6 +1505,25 @@ docs = [
 ]
 
 [[lesson.part]]
+picture = { en = '''
+# Before
+Pod / version 1 | Pod / version 1
+# One new pod comes first
+Pod / version 1 | Pod / version 1 | *Pod / version 2, not ready yet
+# It is ready, so an old one goes
+Pod / version 1 | *Pod / version 2''', uk = '''
+# Спершу
+Под / версія 1 | Под / версія 1
+# Спочатку приходить новий под
+Под / версія 1 | Под / версія 1 | *Под / версія 2, ще не готовий
+# Він готовий, тож старий іде
+Под / версія 1 | *Под / версія 2''', ru = '''
+# Сначала
+Под / версия 1 | Под / версия 1
+# Первым приходит новый под
+Под / версия 1 | Под / версия 1 | *Под / версия 2, ещё не готов
+# Он готов, и один старый уходит
+Под / версия 1 | *Под / версия 2''' }
 en = '''
 A Deployment changes its pods one after another: first a new one, and only when it is **ready** does an old one go. If the new version does not come up, the update stops, and the old pods go on working. The customers notice nothing. You do.
 
