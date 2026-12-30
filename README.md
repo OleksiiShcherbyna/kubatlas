@@ -7,7 +7,7 @@
 <p align="center">
   <b>Learn Kubernetes, Docker and Go by doing, on a real Linux machine inside your computer.</b><br>
   Exams: CKA · CKAD · CKS · CKNE · KCNA · KCSA<br>
-  Courses from the first line on: Docker · Go<br>
+  Courses: Linux · Docker · Go<br>
   And for work: On call (incidents) · Check the AI (find the mistake in its answer) · Tools (Istio, Cilium, Kyverno, cert-manager, Falco, Prometheus, Grafana)
 </p>
 
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>233 practical tasks</b> on a live machine · <b>400 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>246 practical tasks</b> on a live machine · <b>417 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -231,6 +231,14 @@ The real programs, not only their objects: canary releases and mutual TLS with *
 </tr>
 </table>
 
+## Linux
+
+<p align="center">
+  <img src="docs/pages/linux.png" width="940" alt="The course Linux: boilers with gauges, joined by a pipe, one gauge for each task">
+</p>
+
+What lies beneath all the rest. 13 practical tasks on the machine itself: a process that runs hot, a deleted file that still fills the disk, a disk that is full although it is not, a service of systemd that you write, one that you mend, a timer, rights for two people and not for the third, one command with `sudo` and no more, a port that somebody else holds, a name that leads to the wrong place, five thousand lines of a log, a backup that always says it went well. And 17 questions out of the same work.
+
 ## Docker
 
 <p align="center">
@@ -249,16 +257,16 @@ From the first `go mod init` to a service you could run at work: basics, types a
 
 ## What is in it
 
-| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go | On call | Check the AI | Tools |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Practical tasks | 75 | 68 | 54 | 32 | | | 15 | 30 | 24 | 12 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 43 | 24 | | 18 | 24 |
-| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test |
-| Lessons with code | 13 | | | | | | 43 | 54 | 13 | | |
-| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 | | | |
-| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | On call | Check the AI | Tools |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Practical tasks | 75 | 68 | 54 | 32 | | | 13 | 15 | 30 | 24 | 12 | 12 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | | 18 | 24 |
+| Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test |
+| Lessons with code | 13 | | | | | | | 43 | 54 | 13 | | |
+| Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | | 26 | 24 | | | |
+| Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Many tasks count for more than one exam: there are 233 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 233 on a live machine: the checks must fail before the solution and pass after it.
+Many tasks count for more than one exam: there are 246 of them in all. Every line of the official curriculum has at least one task or question. Every build solves all 246 on a live machine: the checks must fail before the solution and pass after it.
 
 **Something to watch.** Each course has a page with free lessons on YouTube in English, Russian and, where there are good ones, Ukrainian, with your language first. Beside each one stands the year it was made, and every course says for which version it is and when it was last checked. They play inside Kubatlas: large, or small in a corner that you pick, so that you can watch and do the task beside it. Next time a lesson goes on where you left it. (On Linux they open in the browser.) Long courses for the beginning, short talks for the evening before.
 
