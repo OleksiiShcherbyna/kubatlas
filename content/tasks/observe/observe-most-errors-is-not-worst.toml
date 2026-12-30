@@ -126,10 +126,12 @@ kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
 
 # After three rounds of ten seconds there is something to divide
 p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+ask() { curl -s "$p/api/v1/query" --data-urlencode "query=$1"; }
+# Not before all three have a number: the first one to come is not yet the greatest
 for i in $(seq 40); do
-  worst=$(curl -s "$p/api/v1/query" --data-urlencode 'query=topk(1, service:errors:ratio)' | jq -r '.data.result[0].metric.service // empty')
-  [ "$worst" ] && break; sleep 3
+  [ "$(ask 'count(service:errors:ratio >= 0)' | jq -r '.data.result[0].value[1]')" = 3 ] && break; sleep 3
 done
+worst=$(ask 'topk(1, service:errors:ratio)' | jq -r '.data.result[0].metric.service')
 echo "$worst" > /opt/course/{{dir}}/worst
 '''
 explanation = '''
@@ -189,6 +191,7 @@ title = "Больше всех не значит хуже всех"
 notes = [
   "Доля: ошибки каждого сервиса делим на все его запросы",
   "Через три обхода по десять секунд уже есть что делить",
+  "Не раньше, чем число есть у всех трёх: первый появившийся ещё не самый большой",
 ]
 question = '''
 «Начнём с сервиса, где больше всего ошибок», говорит начальник и показывает на самое большое число. А вы подозреваете, что там просто больше всего посетителей.
@@ -228,6 +231,7 @@ title = "Найбільше не означає найгірше"
 notes = [
   "Частка: помилки кожного сервісу ділимо на всі його запити",
   "Після трьох обходів по десять секунд уже є що ділити",
+  "Не раніше, ніж число є в усіх трьох: перший, хто з’явився, ще не найбільший",
 ]
 question = '''
 «Почнемо із сервісу, де найбільше помилок», каже начальник і показує на найбільше число. А ви підозрюєте, що там просто найбільше відвідувачів.

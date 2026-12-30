@@ -35,6 +35,11 @@ jobs:
         run: |
           set -o pipefail
           cargo clippy --color never --workspace --all-targets --locked -- -D warnings 2>&1 | tee clippy.log || { echo "::error title=clippy::$(grep -E -A6 '^error' clippy.log | head -c 3000 | tr '\n' ' ')"; exit 1; }
+      # The tests draw from several threads at once. The graphics card of these machines is a program,
+      # and once it fell over in the middle of them.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: echo ICED_TEST_BACKEND=tiny-skia >> "$GITHUB_ENV"
       - name: cargo test --workspace --locked
         shell: bash
         run: |

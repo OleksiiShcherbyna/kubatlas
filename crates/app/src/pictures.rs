@@ -15,6 +15,10 @@ use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
 use crate::drill::Event;
 use crate::shell::Terminal;
 
+/// What draws in the tests: `ICED_TEST_BACKEND`, as `iced_test` takes it, or whatever there is.
+static BACKEND: std::sync::LazyLock<Option<String>> =
+    std::sync::LazyLock::new(|| std::env::var("ICED_TEST_BACKEND").ok());
+
 fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, path: &Path) {
     crate::load_font();
     // What pops up is already there.
@@ -257,7 +261,7 @@ fn frames_of_a_hand() {
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     crate::load_font();
     crate::smooth::keep_still(false);
-    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let mut app = fresh();
     app.dark = std::env::var_os("LIGHT").is_none();
@@ -878,7 +882,7 @@ fn speed() {
     crate::smooth::keep_still(true);
     use iced::advanced::renderer::Headless;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
-    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let size = Size::new(1400.0, 880.0);
     let mut pages = |app: &mut App, name: &str| {
@@ -1075,7 +1079,7 @@ fn a_page_at_rest_draws_nothing() {
     use iced::advanced::{clipboard, renderer::Headless};
     use iced::{Event, mouse, window};
     use iced_test::runtime::user_interface::{Cache, State, UserInterface};
-    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let mut app = fresh();
     app.lab_state = LabState::Running;
@@ -1177,7 +1181,7 @@ fn frames_of_what_moves() {
     crate::load_font();
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     let size = Size::new(1400.0, 880.0);
-    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let ready = Message::Prepared("cka-quiet-storefront".into(), Ok(()));
     let shop = Message::Open("cka-quiet-storefront".into());
@@ -1353,7 +1357,7 @@ fn the_film() {
     let end = at;
 
     let size = Size::new(1400.0, 880.0);
-    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let mut app = fresh();
     app.dark = false;
@@ -1731,7 +1735,7 @@ fn all_motion_ends_where_it_should() {
     let turning = ["installing", "leaving"];
     let all = states();
     let part = |mine: usize| {
-        let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+        let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
         let made = iced_test::futures::futures::executor::block_on(made);
         let mut renderer = made.expect("renderer");
         let mut wrong = Vec::new();
@@ -1806,7 +1810,7 @@ fn nothing_flashes_when_something_changes() {
     use iced::advanced::renderer::Headless;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     let size = Size::new(1400.0, 880.0);
-    let made = iced::Renderer::new(crate::SANS, 16.0.into(), None);
+    let made = iced::Renderer::new(crate::SANS, 16.0.into(), BACKEND.as_deref());
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let shop = || Message::Open("cka-quiet-storefront".into());
     for dark in [true, false] {

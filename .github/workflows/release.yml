@@ -29,7 +29,16 @@ jobs:
       - name: Linux libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
-      - run: cargo test --workspace --locked
+      # The tests draw from several threads at once. The graphics card of these machines is a program,
+      # and once it fell over in the middle of them.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: echo ICED_TEST_BACKEND=tiny-skia >> "$GITHUB_ENV"
+      - name: cargo test --workspace --locked
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --color never --workspace --locked 2>&1 | tee test.log || { echo "::error title=test::$(grep -E -A4 'panicked at|^error' test.log | head -c 1500 | tr '\n' ' ')"; exit 1; }
       - run: cargo build --release --locked -p kubatlas -p kubatlas-cli -p kubatlas-get
       # Ubuntu, Kubernetes and its images, so that a lab is made without the internet.
       - run: cargo xtask lab
