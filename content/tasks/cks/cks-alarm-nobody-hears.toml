@@ -3,15 +3,20 @@ title = "An alarm that nobody hears"
 topics = ["cks/monitoring-logging-and-runtime-security/detect-threats-within-physical-infrastructure-apps-networks-data-users-and-workloads", "cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities"]
 level = "medium"
 minutes = 10
+context = """
+The Falco files are in `/opt/course/{{dir}}`: the settings `falco.yaml`, the rules `falco_rules.yaml` and a recording. Test with:
+
+`falco -c falco.yaml -r falco_rules.yaml -e night.jsonl`
+"""
 question = '''
 Falco runs and sees everything, but its reports end up in a log that nobody reads. In `/opt/course/{{dir}}` lie its settings, `falco.yaml`, the rules that came with it, and a recording of the last night. Try it out:
 
 `falco -c falco.yaml -r falco_rules.yaml -e night.jsonl`
 
-1. **In a form for machines:** the reports are written as JSON.
-2. **To somebody who listens:** they also go by HTTP to `http://alert-receiver.falco.svc.cluster.local:8080/alerts`.
-3. **The API server too:** Falco is to receive its audit log. Load the plugins `k8saudit` and `json`, and let `k8saudit` listen on port `{{port}}`. The path `/k8s-audit` stays.
-4. **Take shells seriously:** the shipped rule `Run shell untrusted` is only `DEBUG` and therefore does not appear at all. Raise it to `CRITICAL`, but **without touching** `falco_rules.yaml`. The change belongs in the ConfigMap `falco-rule-overrides` in the namespace `falco`, under the key `overrides.yaml`.
+1. **Format:** alerts are written as JSON.
+2. **HTTP output:** alerts are also sent to `http://alert-receiver.falco.svc.cluster.local:8080/alerts`.
+3. **Audit log:** Falco also receives the audit log of the API server. Load the plugins `k8saudit` and `json`, and let `k8saudit` listen on port `{{port}}`. The path `/k8s-audit` stays.
+4. **Override a rule:** the shipped rule `Run shell untrusted` has the priority `DEBUG` and therefore does not appear. Raise it to `CRITICAL` **without changing** `falco_rules.yaml`. The change belongs in the ConfigMap `falco-rule-overrides` in the namespace `falco`, under the key `overrides.yaml`.
 
 `priority` in the settings stays at `warning`. The `falco` of the lab is a small stand-in that sends nothing.
 '''
@@ -250,15 +255,20 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Тревога, которую никто не слышит"
+context = """
+Файлы Falco лежат в `/opt/course/{{dir}}`: настройки `falco.yaml`, правила `falco_rules.yaml` и запись событий. Проверка:
+
+`falco -c falco.yaml -r falco_rules.yaml -e night.jsonl`
+"""
 question = '''
 Falco работает и всё видит, но его сообщения попадают в журнал, который никто не читает. В `/opt/course/{{dir}}` лежат его настройки, `falco.yaml`, правила, которые пришли с ним, и запись прошлой ночи. Попробуйте:
 
 `falco -c falco.yaml -r falco_rules.yaml -e night.jsonl`
 
-1. **В виде, понятном машинам:** сообщения пишутся в JSON.
-2. **Тому, кто слушает:** они уходят ещё и по HTTP на `http://alert-receiver.falco.svc.cluster.local:8080/alerts`.
-3. **И от API-сервера:** Falco должен получать его журнал аудита. Загрузите плагины `k8saudit` и `json`, пусть `k8saudit` слушает порт `{{port}}`. Путь `/k8s-audit` остаётся.
-4. **Оболочки - это серьёзно:** у готового правила `Run shell untrusted` уровень `DEBUG`, поэтому его вообще не видно. Поднимите до `CRITICAL`, но `falco_rules.yaml` **не трогайте**. Место для изменения в ConfigMap `falco-rule-overrides` в пространстве имён `falco`, под ключом `overrides.yaml`.
+1. **Формат:** оповещения пишутся в виде JSON.
+2. **Вывод по HTTP:** оповещения отправляются ещё и на `http://alert-receiver.falco.svc.cluster.local:8080/alerts`.
+3. **Журнал аудита:** Falco получает ещё и журнал аудита сервера API. Загрузите плагины `k8saudit` и `json`, и пусть `k8saudit` слушает порт `{{port}}`. Путь `/k8s-audit` остаётся.
+4. **Изменение правила:** у встроенного правила `Run shell untrusted` приоритет `DEBUG`, поэтому оно не появляется. Поднимите его до `CRITICAL`, **не меняя** `falco_rules.yaml`. Изменение запишите в ConfigMap `falco-rule-overrides` в пространстве имён `falco`, под ключом `overrides.yaml`.
 
 `priority` в настройках остаётся `warning`. `falco` в лаборатории - это маленькая замена, она ничего не отправляет.
 '''
@@ -291,15 +301,20 @@ checks = [
 
 [translation.uk]
 title = "Тривога, якої ніхто не чує"
+context = """
+Файли Falco лежать у `/opt/course/{{dir}}`: налаштування `falco.yaml`, правила `falco_rules.yaml` і запис подій. Перевірка:
+
+`falco -c falco.yaml -r falco_rules.yaml -e night.jsonl`
+"""
 question = '''
 Falco працює і все бачить, але його повідомлення потрапляють у журнал, якого ніхто не читає. У `/opt/course/{{dir}}` лежать його налаштування, `falco.yaml`, правила, які прийшли з ним, і запис минулої ночі. Спробуйте:
 
 `falco -c falco.yaml -r falco_rules.yaml -e night.jsonl`
 
-1. **У вигляді, зрозумілому машинам:** повідомлення пишуться в JSON.
-2. **Тому, хто слухає:** вони йдуть ще й через HTTP на `http://alert-receiver.falco.svc.cluster.local:8080/alerts`.
-3. **І від API-сервера:** Falco має отримувати його журнал аудиту. Завантажте плагіни `k8saudit` і `json`, нехай `k8saudit` слухає порт `{{port}}`. Шлях `/k8s-audit` лишається.
-4. **Оболонки - це серйозно:** готове правило `Run shell untrusted` має рівень `DEBUG`, тому його взагалі не видно. Підніміть до `CRITICAL`, але `falco_rules.yaml` **не чіпайте**. Місце для зміни в ConfigMap `falco-rule-overrides` у просторі імен `falco`, під ключем `overrides.yaml`.
+1. **Формат:** сповіщення пишуться як JSON.
+2. **Вивід через HTTP:** сповіщення надсилаються ще й на `http://alert-receiver.falco.svc.cluster.local:8080/alerts`.
+3. **Журнал аудиту:** Falco отримує ще й журнал аудиту сервера API. Завантажте плагіни `k8saudit` і `json`, і нехай `k8saudit` слухає порт `{{port}}`. Шлях `/k8s-audit` лишається.
+4. **Зміна правила:** вбудоване правило `Run shell untrusted` має пріоритет `DEBUG`, тому не з’являється. Підніміть його до `CRITICAL`, **не змінюючи** `falco_rules.yaml`. Зміну запишіть у ConfigMap `falco-rule-overrides` у просторі імен `falco`, під ключем `overrides.yaml`.
 
 `priority` у налаштуваннях лишається `warning`. `falco` у лабораторії - це маленька заміна, вона нічого не надсилає.
 '''

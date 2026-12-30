@@ -3,12 +3,13 @@ title = "Whispering in the hallway"
 topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption", "cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques", "ckne/network-security-and-policy/implementing-node-and-pod-level-encryption", "ckne/network-security-and-policy/implementing-pod-level-authentication-and-authorization"]
 level = "hard"
 minutes = 11
+context = "Pod-to-pod traffic in the namespace `{{ns}}` is not encrypted. Istio is installed in the cluster."
 question = '''
 The pods in the namespace `{{ns}}` talk to each other in plain text, and anybody on the network can listen. The cluster has a service mesh, Istio: a proxy beside every program does the encrypting.
 
-1. **A proxy for everyone:** take the namespace `{{ns}}` into the mesh by means of a label. The pods of `{{app}}`, which already run, must have their `istio-proxy` as well.
-2. **Encrypted only:** with the PeerAuthentication `default` the namespace accepts connections with mutual TLS only (`STRICT`).
-3. **Family only:** with the AuthorizationPolicy `deny-external` all requests that do **not** come from `{{ns}}` are refused (`DENY`). It holds for all pods of the namespace.
+1. **Sidecars:** take the namespace `{{ns}}` into the mesh by means of a label. The pods of `{{app}}`, which already run, must get their `istio-proxy` as well.
+2. **mTLS:** with the PeerAuthentication `default` the namespace accepts connections with mutual TLS only (`STRICT`).
+3. **Authorization:** with the AuthorizationPolicy `deny-external` all requests that do **not** come from `{{ns}}` are refused (`DENY`). It holds for all pods of the namespace.
 
 The lab has the kinds of Istio and the sidecars, but no real proxy. What counts are the objects. `kubectl explain authorizationpolicy.spec --recursive` helps.
 '''
@@ -212,12 +213,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Шёпот в коридоре"
+context = "Трафик между подами в пространстве имён `{{ns}}` не зашифрован. В кластере установлен Istio."
 question = '''
 Поды в пространстве имён `{{ns}}` разговаривают открытым текстом, и любой в сети может подслушать. В кластере есть service mesh, Istio: рядом с каждой программой работает прокси, он и шифрует.
 
-1. **Прокси каждому:** возьмите пространство имён `{{ns}}` в сеть Istio с помощью метки. У подов `{{app}}`, которые уже работают, тоже должен появиться `istio-proxy`.
-2. **Только шифрованное:** с PeerAuthentication `default` пространство имён принимает соединения только со взаимным TLS (`STRICT`).
-3. **Только свои:** с AuthorizationPolicy `deny-external` всем запросам **не** из `{{ns}}` отказывают (`DENY`). Действует она на все поды пространства имён.
+1. **Sidecar:** добавьте пространство имён `{{ns}}` в mesh с помощью метки. Поды `{{app}}`, которые уже работают, тоже должны получить свой `istio-proxy`.
+2. **mTLS:** по PeerAuthentication `default` пространство имён принимает соединения только со взаимным TLS (`STRICT`).
+3. **Авторизация:** AuthorizationPolicy `deny-external` отклоняет (`DENY`) все запросы, которые приходят **не** из `{{ns}}`. Она действует для всех подов пространства имён.
 
 В лаборатории есть типы Istio и sidecar, но настоящего прокси нет. Важны сами объекты. Поможет `kubectl explain authorizationpolicy.spec --recursive`.
 '''
@@ -249,12 +251,13 @@ checks = [
 
 [translation.uk]
 title = "Шепіт у коридорі"
+context = "Трафік між подами в просторі імен `{{ns}}` не зашифровано. У кластері встановлено Istio."
 question = '''
 Поди в просторі імен `{{ns}}` розмовляють відкритим текстом, і будь-хто в мережі може підслухати. У кластері є service mesh, Istio: поруч із кожною програмою працює проксі, він і шифрує.
 
-1. **Проксі кожному:** візьміть простір імен `{{ns}}` у мережу Istio за допомогою мітки. Поди `{{app}}`, які вже працюють, теж повинні мати `istio-proxy`.
-2. **Лише шифроване:** з PeerAuthentication `default` простір імен приймає з’єднання тільки із взаємним TLS (`STRICT`).
-3. **Лише свої:** з AuthorizationPolicy `deny-external` усім запитам **не** з `{{ns}}` відмовляють (`DENY`). Діє вона на всі поди простору імен.
+1. **Sidecar:** додайте простір імен `{{ns}}` до mesh за допомогою мітки. Поди `{{app}}`, які вже працюють, теж мають отримати свій `istio-proxy`.
+2. **mTLS:** за PeerAuthentication `default` простір імен приймає з’єднання лише зі взаємним TLS (`STRICT`).
+3. **Авторизація:** AuthorizationPolicy `deny-external` відхиляє (`DENY`) усі запити, що надходять **не** з `{{ns}}`. Вона діє для всіх подів простору імен.
 
 У лабораторії є типи Istio і sidecar, але справжнього проксі немає. Важать самі об’єкти. Допоможе `kubectl explain authorizationpolicy.spec --recursive`.
 '''

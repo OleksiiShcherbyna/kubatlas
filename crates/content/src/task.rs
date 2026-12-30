@@ -27,6 +27,10 @@ pub struct Task {
     /// It changes the node for everyone on it, so nothing else can stand beside it in an exam.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
+    /// How the exam begins the question: what there is and what to do, without the story. The items
+    /// of the question follow it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub context: String,
     /// What is asked, in Markdown.
     pub question: String,
     /// Prepares the cluster (bash).
@@ -138,6 +142,9 @@ pub struct Source {
 pub struct Translation {
     /// A few words.
     pub title: String,
+    /// How the exam begins the question.
+    #[serde(default)]
+    pub context: String,
     /// What is asked.
     pub question: String,
     /// Why it is solved that way.
@@ -155,6 +162,19 @@ pub struct Translation {
     /// What the notes in the solution say, in the order of the original.
     #[serde(default)]
     pub notes: Vec<String>,
+}
+
+/// The part of a question from its first list on.
+#[must_use]
+pub fn items(question: &str) -> Option<&str> {
+    let mut at = 0;
+    for line in question.split_inclusive('\n') {
+        if line.starts_with("1. ") || line.starts_with("- ") {
+            return Some(&question[at..]);
+        }
+        at += line.len();
+    }
+    None
 }
 
 /// Whether a line of a solution is a note in words. A command that is only shown stands further
@@ -406,6 +426,7 @@ impl Task {
         let mut task = self.clone();
         for text in [
             &mut task.title,
+            &mut task.context,
             &mut task.question,
             &mut task.setup,
             &mut task.cleanup,
@@ -418,11 +439,16 @@ impl Task {
             *text = fill(text, values);
         }
         for t in task.translation.values_mut() {
-            for text in [&mut t.title, &mut t.question, &mut t.explanation]
-                .into_iter()
-                .chain(&mut t.hints)
-                .chain(&mut t.notes)
-                .chain(t.checks.iter_mut().flat_map(|(name, why)| [name, why]))
+            for text in [
+                &mut t.title,
+                &mut t.context,
+                &mut t.question,
+                &mut t.explanation,
+            ]
+            .into_iter()
+            .chain(&mut t.hints)
+            .chain(&mut t.notes)
+            .chain(t.checks.iter_mut().flat_map(|(name, why)| [name, why]))
             {
                 *text = fill(text, values);
             }
@@ -452,6 +478,19 @@ impl Task {
         task
     }
 
+    /// The task as the exam words it: short and dry, in all languages.
+    #[must_use]
+    pub fn examined(mut self) -> Self {
+        let words = self.translation.values_mut();
+        let ours = words.map(|t| (&t.context, &mut t.question));
+        for (context, question) in ours.chain([(&self.context, &mut self.question)]) {
+            if let Some(items) = items(question).filter(|_| !context.is_empty()) {
+                *question = format!("{}\n\n{items}", context.trim());
+            }
+        }
+        self
+    }
+
     /// The solution with its notes in this language.
     #[must_use]
     pub fn solution_in(&self, language: Language) -> String {
@@ -476,6 +515,7 @@ impl Task {
             .cloned()
             .unwrap_or_else(|| Translation {
                 title: self.title.clone(),
+                context: self.context.clone(),
                 question: self.question.clone(),
                 explanation: self.explanation.clone(),
                 choices: self.choices.iter().map(|c| c.text.clone()).collect(),
@@ -551,6 +591,37 @@ impl Rule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_exam_leaves_the_story_out() {
+        let task: Task = toml::from_str(
+            r#"
+id = "x"
+title = "X"
+topics = []
+level = "easy"
+minutes = 1
+context = "The Service `{{app}}` does not answer."
+question = "Once upon a time.\n\n1. Mend it.\n2. Rest."
+[params]
+app = { choice = ["shop"] }
+[translation.uk]
+title = "X"
+context = "Service `{{app}}` не відповідає."
+question = "Колись давно.\n\n1. Полагодьте."
+"#,
+        )
+        .unwrap();
+        let task = task.drawn(&Seed("a".into())).examined();
+        assert_eq!(
+            task.question,
+            "The Service `shop` does not answer.\n\n1. Mend it.\n2. Rest."
+        );
+        assert_eq!(
+            task.words(Language::Ukrainian).question,
+            "Service `shop` не відповідає.\n\n1. Полагодьте."
+        );
+    }
 
     #[test]
     fn answers_change_places_together_with_their_translations() {

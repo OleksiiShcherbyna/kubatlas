@@ -3,14 +3,19 @@ title = "The cloakroom at the entrance"
 topics = ["ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes", "ckad/services-and-networking/use-ingress-rules-to-expose-applications"]
 level = "hard"
 minutes = 12
+context = """
+The kinds `IngressRoute` and `Middleware` are installed in the cluster.
+
+Expose the Service `{{app}}` in the namespace `{{ns}}` under the host `{{app}}.example`, with the IngressRoute `{{app}}` on the entry point `web`:
+"""
 question = '''
 The controller at the entrance of the cluster has brought kinds of its own along: `IngressRoute` and `Middleware`. They can do more than an Ingress. Find out about them with `kubectl explain`.
 
 Open the Service `{{app}}` in the namespace `{{ns}}` under the host `{{app}}.example`, with the IngressRoute `{{app}}` on the entry point `web`:
 
-1. **Coats off:** outside everything lies under `/house`, but the program knows nothing of that. `/house/menu/` has to reach it as `/menu/`.
-2. **One by one:** 10 requests per second on average and a rush of 20 at the most. Whoever pushes gets a 429.
-3. **Staff only:** below `/house/admin` a name and password are asked for. The entry for `{{user}}` lies ready in `/opt/course/{{ns}}/users`. It belongs in the Secret `staff` under the key `users`. The password for trying is `curtain-up`.
+1. **Path prefix:** from outside the application is reached under `/house`, but it does not know this prefix. A request for `/house/menu/` has to reach it as `/menu/`.
+2. **Rate limit:** 10 requests per second on average and at most 20 at once. Requests beyond that get a 429.
+3. **Basic authentication:** below `/house/admin` a name and password are required. The entry for `{{user}}` is ready in `/opt/course/{{ns}}/users`. It belongs in the Secret `staff` under the key `users`. The password for trying is `curtain-up`.
 '''
 setup = '''
 set -e
@@ -162,14 +167,19 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Гардероб у входа"
+context = """
+В кластере установлены типы `IngressRoute` и `Middleware`.
+
+Опубликуйте Service `{{app}}` в пространстве имён `{{ns}}` под хостом `{{app}}.example` через IngressRoute `{{app}}` на точке входа `web`:
+"""
 question = '''
 Контроллер у входа в кластер принёс с собой собственные типы: `IngressRoute` и `Middleware`. Они умеют больше, чем Ingress. Расспросите о них `kubectl explain`.
 
 Откройте Service `{{app}}` в пространстве имён `{{ns}}` на хосте `{{app}}.example`, через IngressRoute `{{app}}` на entry point `web`:
 
-1. **Пальто снять:** снаружи всё лежит под `/house`, но программа об этом не знает. `/house/menu/` должен доходить до неё как `/menu/`.
-2. **По одному:** в среднем 10 запросов в секунду, а разом не больше 20. Кто напирает, получает 429.
-3. **Только для своих:** ниже `/house/admin` спрашивают имя и пароль. Запись для `{{user}}` готова и лежит в `/opt/course/{{ns}}/users`. Её место в Secret `staff` под ключом `users`. Пароль для пробы `curtain-up`.
+1. **Префикс пути:** снаружи приложение открывают под `/house`, но само оно об этом префиксе не знает. Запрос `/house/menu/` должен дойти до него как `/menu/`.
+2. **Ограничение частоты:** в среднем 10 запросов в секунду и не больше 20 сразу. Лишние запросы получают 429.
+3. **Базовая аутентификация:** под `/house/admin` нужны имя и пароль. Запись для `{{user}}` готова в `/opt/course/{{ns}}/users`. Её место в Secret `staff` под ключом `users`. Пароль для проверки: `curtain-up`.
 '''
 notes = [
   "Кластер сам знает поля. Файл паролей становится Secret с ключом `users`.",
@@ -200,14 +210,19 @@ checks = [
 
 [translation.uk]
 title = "Гардероб біля входу"
+context = """
+У кластері встановлено типи `IngressRoute` і `Middleware`.
+
+Опублікуйте Service `{{app}}` у просторі імен `{{ns}}` під хостом `{{app}}.example` через IngressRoute `{{app}}` на точці входу `web`:
+"""
 question = '''
 Контролер біля входу в кластер приніс із собою власні типи: `IngressRoute` і `Middleware`. Вони вміють більше, ніж Ingress. Розпитайте про них `kubectl explain`.
 
 Відкрийте Service `{{app}}` у просторі імен `{{ns}}` на хості `{{app}}.example`, через IngressRoute `{{app}}` на entry point `web`:
 
-1. **Пальто зняти:** ззовні все лежить під `/house`, але програма про це не знає. `/house/menu/` має доходити до неї як `/menu/`.
-2. **По одному:** у середньому 10 запитів на секунду, а разом не більше ніж 20. Хто напирає, отримує 429.
-3. **Лише для своїх:** нижче `/house/admin` питають ім’я та пароль. Запис для `{{user}}` готовий і лежить у `/opt/course/{{ns}}/users`. Його місце в Secret `staff` під ключем `users`. Пароль для проби `curtain-up`.
+1. **Префікс шляху:** ззовні застосунок відкривають під `/house`, але сам він про цей префікс не знає. Запит `/house/menu/` має дійти до нього як `/menu/`.
+2. **Обмеження частоти:** у середньому 10 запитів за секунду й не більше 20 одразу. Зайві запити отримують 429.
+3. **Базова автентифікація:** під `/house/admin` потрібні ім’я й пароль. Запис для `{{user}}` готовий у `/opt/course/{{ns}}/users`. Його місце в Secret `staff` під ключем `users`. Пароль для перевірки: `curtain-up`.
 '''
 notes = [
   "Кластер сам знає поля. Файл паролів стає Secret з ключем `users`.",

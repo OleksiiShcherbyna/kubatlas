@@ -79,7 +79,7 @@ pub fn sit(library: &Library, exam: &Exam, seed: &Seed) -> Vec<Task> {
             }
             let (one, new) = last.unwrap_or_else(|| (task.clone(), BTreeSet::new()));
             taken.extend(new);
-            one
+            one.examined()
         })
         .collect()
 }

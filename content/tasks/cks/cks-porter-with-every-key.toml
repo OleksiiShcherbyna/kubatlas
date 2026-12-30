@@ -3,14 +3,19 @@ title = "A porter with every key"
 topics = ["cks/system-hardening/minimize-host-os-footprint", "cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp"]
 level = "medium"
 minutes = 9
+context = """
+The Deployment `{{app}}` in the namespace `{{ns}}` has excessive privileges on the node.
+
+Change the Deployment so that:
+"""
 question = '''
 The Deployment `{{app}}` in the namespace `{{ns}}` only hands out one page, but it sees every process of the node, sits in its network and may do almost anything there.
 
 Change the Deployment so that:
 
-1. **The house is out of sight:** the pod shares neither the processes nor the network of the node.
+1. **Host namespaces:** the pod shares neither the processes nor the network of the node.
 2. **No root:** it runs as user `{{uid}}`, and what it writes to its volume belongs to the group `{{uid}}`.
-3. **One key only:** it gives up all capabilities and gets back only `NET_BIND_SERVICE`.
+3. **Capabilities:** the container drops all of them and gets back only `NET_BIND_SERVICE`.
 
 It must go on answering on port `8088`.
 '''
@@ -135,14 +140,19 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Портье со всеми ключами"
+context = """
+У Deployment `{{app}}` в пространстве имён `{{ns}}` избыточные привилегии на узле.
+
+Измените Deployment так, чтобы:
+"""
 question = '''
 Deployment `{{app}}` в пространстве имён `{{ns}}` всего лишь отдаёт одну страницу. При этом он видит все процессы узла, сидит в его сети и может там почти всё.
 
 Измените Deployment так, чтобы:
 
-1. **Дом был не виден:** под не делит с узлом ни процессы, ни сеть.
+1. **Пространства имён узла:** под не делит с узлом ни процессы, ни сеть.
 2. **Без root:** он работает от пользователя `{{uid}}`, а всё, что пишет в свой том, принадлежит группе `{{uid}}`.
-3. **Один ключ:** он отдаёт все capabilities и получает обратно только `NET_BIND_SERVICE`.
+3. **Capabilities:** контейнер отказывается от всех и возвращает себе только `NET_BIND_SERVICE`.
 
 Отвечать на порту `8088` он должен по-прежнему.
 '''
@@ -173,14 +183,19 @@ checks = [
 
 [translation.uk]
 title = "Портьє з усіма ключами"
+context = """
+Deployment `{{app}}` у просторі імен `{{ns}}` має надмірні привілеї на вузлі.
+
+Змініть Deployment так, щоб:
+"""
 question = '''
 Deployment `{{app}}` у просторі імен `{{ns}}` лише віддає одну сторінку. Водночас він бачить усі процеси вузла, сидить у його мережі й може там майже все.
 
 Змініть Deployment так, щоб:
 
-1. **Будинку не було видно:** под не ділить із вузлом ні процесів, ні мережі.
+1. **Простори імен вузла:** под не ділить із вузлом ані процесів, ані мережі.
 2. **Без root:** він працює від користувача `{{uid}}`, а все, що пише у свій том, належить групі `{{uid}}`.
-3. **Один ключ:** він віддає всі capabilities і отримує назад лише `NET_BIND_SERVICE`.
+3. **Capabilities:** контейнер відмовляється від усіх і повертає собі лише `NET_BIND_SERVICE`.
 
 Відповідати на порту `8088` він має й далі.
 '''

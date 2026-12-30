@@ -3,12 +3,13 @@ title = "The guard who falls asleep"
 topics = ["cks/supply-chain-security/secure-your-supply-chain"]
 level = "hard"
 minutes = 11
+context = "Complete the ImagePolicyWebhook of the cluster `{{dir}}`. The external service is `guard.company.example`. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster."
 question = '''
 In the cluster `{{dir}}` a service at `guard.company.example` is to decide which images may start. Everything is half done. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster.
 
-1. **If the guard is asleep, the door stays shut:** in `admission/config.yaml` images must be refused when the service does not answer. A permission is remembered for `{{ttl}}` seconds, not for an hour.
-2. **The right address:** the configuration names a file that does not exist. The right one is `admission/guard.yaml`. And the guard is to be asked over `https` only.
-3. **Switch it on:** in `manifests/kube-apiserver.yaml` turn on the plugin `ImagePolicyWebhook`, without losing the one that is there already, and give the API server the configuration. It has to see the folder `/etc/kubernetes/admission`.
+1. In `admission/config.yaml` images must be refused when the service does not answer. A permission is cached for `{{ttl}}` seconds instead of an hour.
+2. The configuration names a kubeconfig that does not exist. The right one is `admission/guard.yaml`. In it the service must be addressed over `https`.
+3. In `manifests/kube-apiserver.yaml` enable the plugin `ImagePolicyWebhook`, keep the one that is already enabled, and pass the configuration to the API server. The server needs access to the folder `/etc/kubernetes/admission`.
 '''
 setup = '''
 set -e
@@ -178,12 +179,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Охранник, который засыпает"
+context = "Завершите настройку ImagePolicyWebhook кластера `{{dir}}`. Внешний сервис: `guard.company.example`. Папка `/opt/course/{{dir}}` на узле - это `/etc/kubernetes` того кластера."
 question = '''
 В кластере `{{dir}}` служба по адресу `guard.company.example` должна решать, какие образы можно запускать. Всё сделано наполовину. Папка `/opt/course/{{dir}}` на узле - это `/etc/kubernetes` того кластера.
 
-1. **Охранник спит, дверь закрыта:** по `admission/config.yaml` образам нужно отказывать, если служба не отвечает. Разрешение помнят `{{ttl}}` секунд, а не час.
-2. **Верный адрес:** в настройках назван файл, которого нет. Нужный - это `admission/guard.yaml`. И спрашивать охранника можно только по `https`.
-3. **Включить:** в `manifests/kube-apiserver.yaml` включите плагин `ImagePolicyWebhook`, не потеряв того, что уже есть, и передайте API-серверу настройки. Папка `/etc/kubernetes/admission` должна быть ему видна.
+1. В `admission/config.yaml`: если сервис не отвечает, образы нужно отклонять. Разрешение хранится в кеше `{{ttl}}` секунд вместо часа.
+2. Конфигурация указывает на kubeconfig, которого нет. Правильный файл: `admission/guard.yaml`. В нём к сервису нужно обращаться по `https`.
+3. В `manifests/kube-apiserver.yaml` включите плагин `ImagePolicyWebhook`, сохраните уже включённый и передайте конфигурацию серверу API. Серверу нужен доступ к папке `/etc/kubernetes/admission`.
 '''
 notes = [
   "`defaultAllow: false` означает: если сторож не отвечает, никто не войдёт.",
@@ -211,12 +213,13 @@ checks = [
 
 [translation.uk]
 title = "Охоронець, який засинає"
+context = "Завершіть налаштування ImagePolicyWebhook кластера `{{dir}}`. Зовнішній сервіс: `guard.company.example`. Тека `/opt/course/{{dir}}` на вузлі - це `/etc/kubernetes` того кластера."
 question = '''
 У кластері `{{dir}}` служба за адресою `guard.company.example` має вирішувати, які образи можна запускати. Усе зроблено наполовину. Тека `/opt/course/{{dir}}` на вузлі - це `/etc/kubernetes` того кластера.
 
-1. **Охоронець спить, двері зачинені:** за `admission/config.yaml` образам треба відмовляти, якщо служба не відповідає. Дозвіл пам’ятають `{{ttl}}` секунд, а не годину.
-2. **Правильна адреса:** у налаштуваннях названо файл, якого немає. Потрібний - це `admission/guard.yaml`. І питати охоронця можна лише через `https`.
-3. **Увімкнути:** у `manifests/kube-apiserver.yaml` увімкніть плагін `ImagePolicyWebhook`, не втративши того, що вже є, і передайте API-серверу налаштування. Тека `/etc/kubernetes/admission` має бути йому видна.
+1. В `admission/config.yaml`: якщо сервіс не відповідає, образи треба відхиляти. Дозвіл зберігається в кеші `{{ttl}}` секунд замість години.
+2. Конфігурація вказує на kubeconfig, якого немає. Правильний файл: `admission/guard.yaml`. У ньому до сервісу треба звертатися через `https`.
+3. У `manifests/kube-apiserver.yaml` увімкніть плагін `ImagePolicyWebhook`, збережіть уже ввімкнений і передайте конфігурацію серверу API. Серверу потрібен доступ до теки `/etc/kubernetes/admission`.
 '''
 notes = [
   "`defaultAllow: false` означає: якщо вартовий не відповідає, ніхто не ввійде.",

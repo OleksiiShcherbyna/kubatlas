@@ -3,12 +3,13 @@ title = "An address on the town map"
 topics = ["ckne/advanced-traffic-management/implementing-routing-to-expose-networks", "ckne/service-networking-and-dns/configuring-l4-services"]
 level = "medium"
 minutes = 8
+context = "Configure Cilium to assign addresses to Services of the type `LoadBalancer` and to announce them to the network."
 question = '''
 The cluster stands in a cellar of our own, without a cloud that would give out addresses for load balancers. Cilium is to do that, and it has to tell the network around it where these addresses are.
 
-1. **The addresses:** create the CiliumLoadBalancerIPPool `{{pool}}` with the range `192.168.{{block}}.0/28`. It serves only Services with the label `map: town`.
-2. **The call:** create the CiliumL2AnnouncementPolicy `{{pool}}`. For the same Services it announces the **load balancer** addresses, not the external ones, and only on the card `{{card}}`.
-3. **The shop:** make the Service `{{app}}` in the namespace `{{ns}}` a `LoadBalancer` of the class `io.cilium/l2-announcer` and give it the label.
+1. Create the CiliumLoadBalancerIPPool `{{pool}}` with the range `192.168.{{block}}.0/28`. It serves only Services with the label `map: town`.
+2. Create the CiliumL2AnnouncementPolicy `{{pool}}`. For the same Services it announces the **load balancer** addresses, not the external ones, and only on the interface `{{card}}`.
+3. Make the Service `{{app}}` in the namespace `{{ns}}` a `LoadBalancer` of the class `io.cilium/l2-announcer` and give it the label.
 
 The lab has the kinds of Cilium, but not Cilium itself, so the Service gets no address. `kubectl explain` knows both kinds.
 '''
@@ -165,12 +166,13 @@ url = "https://docs.cilium.io/en/stable/network/lb-ipam/"
 
 [translation.ru]
 title = "Адрес на карте города"
+context = "Настройте Cilium, чтобы он выдавал адреса для Service типа `LoadBalancer` и объявлял их в сети."
 question = '''
 Кластер стоит в собственном подвале, и облака, которое раздавало бы адреса балансировщикам, нет. Этим займётся Cilium, и он же должен сообщить сети вокруг, где эти адреса находятся.
 
-1. **Адреса:** создайте CiliumLoadBalancerIPPool `{{pool}}` с диапазоном `192.168.{{block}}.0/28`. Он обслуживает только сервисы с меткой `map: town`.
-2. **Объявление:** создайте CiliumL2AnnouncementPolicy `{{pool}}`. Для тех же сервисов она объявляет адреса **балансировщика**, а не внешние, и только на сетевой карте `{{card}}`.
-3. **Магазин:** сделайте Service `{{app}}` в пространстве имён `{{ns}}` типа `LoadBalancer` с классом `io.cilium/l2-announcer` и дайте ему метку.
+1. Создайте CiliumLoadBalancerIPPool `{{pool}}` с диапазоном `192.168.{{block}}.0/28`. Он обслуживает только Service с меткой `map: town`.
+2. Создайте CiliumL2AnnouncementPolicy `{{pool}}`. Для тех же Service она объявляет адреса **балансировщика**, а не внешние, и только на интерфейсе `{{card}}`.
+3. Сделайте Service `{{app}}` в пространстве имён `{{ns}}` типом `LoadBalancer` класса `io.cilium/l2-announcer` и дайте ему эту метку.
 
 В лаборатории есть виды объектов Cilium, но не сам Cilium, поэтому адреса Service не получит. Оба вида знает `kubectl explain`.
 '''
@@ -202,12 +204,13 @@ checks = [
 
 [translation.uk]
 title = "Адреса на карті міста"
+context = "Налаштуйте Cilium, щоб він видавав адреси для Service типу `LoadBalancer` і оголошував їх у мережі."
 question = '''
 Кластер стоїть у власному підвалі, і хмари, яка роздавала б адреси балансувальникам, немає. Цим займеться Cilium, і він же має повідомити мережу навколо, де ці адреси.
 
-1. **Адреси:** створіть CiliumLoadBalancerIPPool `{{pool}}` з діапазоном `192.168.{{block}}.0/28`. Він обслуговує лише сервіси з міткою `map: town`.
-2. **Оголошення:** створіть CiliumL2AnnouncementPolicy `{{pool}}`. Для тих самих сервісів вона оголошує адреси **балансувальника**, а не зовнішні, і лише на мережевій карті `{{card}}`.
-3. **Крамниця:** зробіть Service `{{app}}` у просторі імен `{{ns}}` типу `LoadBalancer` з класом `io.cilium/l2-announcer` і дайте йому мітку.
+1. Створіть CiliumLoadBalancerIPPool `{{pool}}` з діапазоном `192.168.{{block}}.0/28`. Він обслуговує лише Service з міткою `map: town`.
+2. Створіть CiliumL2AnnouncementPolicy `{{pool}}`. Для тих самих Service вона оголошує адреси **балансувальника**, а не зовнішні, і лише на інтерфейсі `{{card}}`.
+3. Зробіть Service `{{app}}` у просторі імен `{{ns}}` типом `LoadBalancer` класу `io.cilium/l2-announcer` і дайте йому цю мітку.
 
 У лабораторії є види об’єктів Cilium, але не сам Cilium, тому адреси Service не отримає. Обидва види знає `kubectl explain`.
 '''

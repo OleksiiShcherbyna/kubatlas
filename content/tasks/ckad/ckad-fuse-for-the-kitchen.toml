@@ -3,12 +3,13 @@ title = "A fuse for the kitchen"
 topics = ["ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes", "ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies"]
 level = "hard"
 minutes = 11
+context = "Traffic in the namespace `{{ns}}` is managed by Istio with `VirtualService` and `DestinationRule`."
 question = '''
 In this cluster the traffic between the programs is directed by Istio, with two kinds of its own: a `VirtualService` says **where** requests go, a `DestinationRule` says **how** the pods there are dealt with. All of it lies in the namespace `{{ns}}`.
 
-1. **A taste of the new:** the DestinationRule `menu` knows the subsets `v1` and `v2`. Create the VirtualService `menu` for the host `menu`: `{{new}}` per cent of the requests go to `v2`, the rest to `v1`.
-2. **A fuse:** create the DestinationRule `payments` for the host `payments`. A pod that answers with 3 gateway errors in a row is put aside for `30s`. This is looked at every `10s`, and never may more than `50` per cent of the pods be aside.
-3. **A fire drill:** does the shop survive when `ratings` breaks down? Extend the existing VirtualService `ratings` so that **all** requests are answered with an error 500. Its route stays.
+1. **Canary:** the DestinationRule `menu` has the subsets `v1` and `v2`. Create the VirtualService `menu` for the host `menu`: `{{new}}` per cent of the requests go to `v2`, the rest to `v1`.
+2. **Circuit breaker:** create the DestinationRule `payments` for the host `payments`. A pod that answers with 3 gateway errors in a row is taken out for `30s`. The check runs every `10s`, and at most `50` per cent of the pods may be out at once.
+3. **Fault injection:** extend the existing VirtualService `ratings` so that **all** requests are answered with an error 500. Its route stays.
 
 The lab knows the kinds of Istio but has no proxy of its own. What counts are the objects.
 '''
@@ -231,12 +232,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Предохранитель для кухни"
+context = "Трафиком в пространстве имён `{{ns}}` управляет Istio через `VirtualService` и `DestinationRule`."
 question = '''
 В этом кластере движением между программами управляет Istio, и у него два собственных типа: `VirtualService` говорит, **куда** идут запросы, `DestinationRule` говорит, **как** обращаться с подами на том конце. Всё лежит в пространстве имён `{{ns}}`.
 
-1. **Попробовать новое:** DestinationRule `menu` знает подмножества `v1` и `v2`. Создайте VirtualService `menu` для хоста `menu`: `{{new}}` процентов запросов идут в `v2`, остальные в `v1`.
-2. **Предохранитель:** создайте DestinationRule `payments` для хоста `payments`. Под, который 3 раза подряд ответил ошибкой шлюза, отставляют в сторону на `30s`. Проверяют это каждые `10s`, и в стороне никогда не должно быть больше `50` процентов подов.
-3. **Учебная тревога:** выдержит ли магазин, если `ratings` сломается? Дополните готовый VirtualService `ratings` так, чтобы на **все** запросы приходила ошибка 500. Маршрут в нём остаётся.
+1. **Canary:** в DestinationRule `menu` есть подмножества `v1` и `v2`. Создайте VirtualService `menu` для хоста `menu`: `{{new}}` процентов запросов идут в `v2`, остальные в `v1`.
+2. **Circuit breaker:** создайте DestinationRule `payments` для хоста `payments`. Под, который трижды подряд ответил ошибкой шлюза, исключают на `30s`. Проверка идёт каждые `10s`, и одновременно исключёнными могут быть не больше `50` процентов подов.
+3. **Fault injection:** дополните существующий VirtualService `ratings` так, чтобы на **все** запросы отвечала ошибка 500. Его маршрут остаётся.
 
 Лаборатория знает типы Istio, но самого прокси нет. Важны сами объекты.
 '''
@@ -267,12 +269,13 @@ checks = [
 
 [translation.uk]
 title = "Запобіжник для кухні"
+context = "Трафіком у просторі імен `{{ns}}` керує Istio через `VirtualService` і `DestinationRule`."
 question = '''
 У цьому кластері рухом між програмами керує Istio, і він має два власні типи: `VirtualService` каже, **куди** йдуть запити, `DestinationRule` каже, **як** поводитися з подами на тому кінці. Усе лежить у просторі імен `{{ns}}`.
 
-1. **Скуштувати нове:** DestinationRule `menu` знає підмножини `v1` і `v2`. Створіть VirtualService `menu` для хоста `menu`: `{{new}}` відсотків запитів ідуть у `v2`, решта в `v1`.
-2. **Запобіжник:** створіть DestinationRule `payments` для хоста `payments`. Под, який 3 рази поспіль відповів помилкою шлюзу, відставляють убік на `30s`. Перевіряють це кожні `10s`, і осторонь ніколи не повинно бути більше ніж `50` відсотків подів.
-3. **Навчальна тривога:** чи витримає крамниця, якщо `ratings` зламається? Доповніть готовий VirtualService `ratings` так, щоб на **всі** запити приходила помилка 500. Маршрут у ньому лишається.
+1. **Canary:** у DestinationRule `menu` є підмножини `v1` і `v2`. Створіть VirtualService `menu` для хоста `menu`: `{{new}}` відсотків запитів ідуть до `v2`, решта до `v1`.
+2. **Circuit breaker:** створіть DestinationRule `payments` для хоста `payments`. Под, який тричі поспіль відповів помилкою шлюзу, вилучають на `30s`. Перевірка йде кожні `10s`, і водночас вилученими можуть бути не більше `50` відсотків подів.
+3. **Fault injection:** доповніть наявний VirtualService `ratings` так, щоб на **всі** запити відповідала помилка 500. Його маршрут лишається.
 
 Лабораторія знає типи Istio, але самого проксі немає. Важать самі об’єкти.
 '''

@@ -3,6 +3,7 @@ title = "A badge for the new colleague"
 topics = ["ckad/application-environment-configuration-and-security/understand-configmaps", "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes", "ckad/application-environment-configuration-and-security/create-consume-secrets", "cka/workloads-scheduling/use-configmaps-and-secrets-to-configure-applications"]
 level = "medium"
 minutes = 9
+context = "The Secret `door-code` with the key `token` exists in the namespace `{{ns}}`."
 question = '''
 Whoever starts work gets a badge: who am I, which rules hold, which code opens the door. In the namespace `{{ns}}` the Secret `door-code` with the key `token` is waiting already.
 
@@ -10,7 +11,7 @@ Whoever starts work gets a badge: who am I, which rules hold, which code opens t
 2. Create the Pod `{{pod}}` with the label `team={{team}}`, the image `busybox:1.37` and the command `sleep infinity`.
 3. In its environment `COLOR` is simply `{{color}}`, and `MY_NAME` is the name of the pod, which Kubernetes itself has to fill in.
 4. **One single volume** at `/etc/badge` holds four files: `mode` and `floor` from the ConfigMap, `token` from the Secret and `labels` with the labels of the pod.
-5. At `/scratch` the pod may keep notes that nobody needs later, at most `{{size}}`.
+5. Mount an `emptyDir` of at most `{{size}}` at `/scratch` for temporary files.
 '''
 setup = '''
 set -e
@@ -156,6 +157,7 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Пропуск для новенького"
+context = "В пространстве имён `{{ns}}` есть Secret `door-code` с ключом `token`."
 question = '''
 Каждый, кто выходит на работу, получает пропуск: кто я, какие здесь правила, какой код у двери. В пространстве имён `{{ns}}` уже ждёт Secret `door-code` с ключом `token`.
 
@@ -163,7 +165,7 @@ question = '''
 2. Создайте Pod `{{pod}}` с меткой `team={{team}}`, образом `busybox:1.37` и командой `sleep infinity`.
 3. В его окружении `COLOR` - это просто `{{color}}`, а `MY_NAME` - это имя пода, которое должен подставить сам Kubernetes.
 4. **Один-единственный том** в `/etc/badge` содержит четыре файла: `mode` и `floor` из ConfigMap, `token` из Secret и `labels` с метками пода.
-5. В `/scratch` под может хранить записи, которые потом никому не нужны, не больше `{{size}}`.
+5. Смонтируйте в `/scratch` `emptyDir` размером не больше `{{size}}` для временных файлов.
 '''
 notes = [
   "Значения, которые не секретны, идут в ConfigMap.",
@@ -195,6 +197,7 @@ checks = [
 
 [translation.uk]
 title = "Перепустка для новенького"
+context = "У просторі імен `{{ns}}` є Secret `door-code` з ключем `token`."
 question = '''
 Кожен, хто виходить на роботу, отримує перепустку: хто я, які тут правила, який код у дверей. У просторі імен `{{ns}}` уже чекає Secret `door-code` з ключем `token`.
 
@@ -202,7 +205,7 @@ question = '''
 2. Створіть Pod `{{pod}}` з міткою `team={{team}}`, образом `busybox:1.37` і командою `sleep infinity`.
 3. У його оточенні `COLOR` - це просто `{{color}}`, а `MY_NAME` - це ім’я пода, яке має підставити сам Kubernetes.
 4. **Один-єдиний том** у `/etc/badge` містить чотири файли: `mode` і `floor` з ConfigMap, `token` із Secret і `labels` з мітками пода.
-5. У `/scratch` под може зберігати записи, які потім нікому не потрібні, не більше ніж `{{size}}`.
+5. Змонтуйте в `/scratch` `emptyDir` розміром не більше `{{size}}` для тимчасових файлів.
 '''
 notes = [
   "Значення, які не є таємними, йдуть до ConfigMap.",

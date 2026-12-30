@@ -149,6 +149,31 @@ fn terminal_with(app: &mut App, script: &str) {
     app.terminal = Some(terminal);
 }
 
+/// One lesson from top to bottom, with its answers: `LESSON=docker-dockerfile PICTURES=folder`.
+#[test]
+#[ignore = "writes files; run by hand"]
+fn one_lesson() {
+    let id = std::env::var("LESSON").expect("LESSON says which");
+    let out = std::env::var("PICTURES").expect("PICTURES says where to");
+    let mut app = App::with(Library::built_in().expect("tasks"));
+    app.language = Language::Ukrainian;
+    app.page = Page::Book;
+    let at = app.lessons.iter().position(|l| l.id == id).expect(&id);
+    app.exam = app.lessons[at].exam.clone();
+    drop(app.update(Message::Lesson(crate::book::Event::Open(at))));
+    let parts = app.lessons[at].parts.len();
+    for answer in 0..app.lessons[at].tries.len() {
+        drop(app.update(Message::Lesson(crate::book::Event::Answer(parts + answer))));
+    }
+    app.frame = Instant::now() + Duration::from_secs(5);
+    shoot(
+        app.view(),
+        &crate::theme::theme(app.dark),
+        Size::new(1100.0, 4000.0),
+        &Path::new(&out).join(format!("{id}.png")),
+    );
+}
+
 /// One test for each language, so that they are drawn side by side.
 #[test]
 #[ignore = "writes files; run by hand"]

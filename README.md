@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <b>159 practical tasks</b> on a live machine · <b>358 questions</b> · <b>89 lessons</b> with code · <b>practice exams</b> against the clock<br>
+  <b>159 practical tasks</b> on a live machine · <b>358 questions</b> · <b>89 lessons</b> with <b>168 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -182,7 +182,7 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
   <img src="docs/livemap/docker.png" width="940" alt="The Docker course: a ship with its containers, practice first">
 </p>
 
-A course of its own with its own picture: images, containers, networking, storage, Compose, security, and what goes on under the hood. 43 lessons lead from `docker run` over fast and small images to namespaces, cgroups, supply chains and a service built from nothing. Then 15 practical tasks with a real Docker, 43 questions out of everyday work and a test at the end. The practice: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
+A course of its own with its own picture: images, containers, networking, storage, Compose, security, and what goes on under the hood. 43 lessons in plain words, with real programs (nginx, Python, Node, PostgreSQL, Redis) and 82 exercises whose answers wait behind a button, lead from `docker run` over fast and small images to namespaces, cgroups, supply chains and a service built from nothing. Then 15 practical tasks with a real Docker, 43 questions out of everyday work and a test at the end. The practice: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
 
 ## Go
 
@@ -190,7 +190,7 @@ A course of its own with its own picture: images, containers, networking, storag
   <img src="docs/livemap/go.png" width="940" alt="The Go course: six rooms of a burrow, one for each topic, and the list below">
 </p>
 
-From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 46 lessons for Go 1.27 go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, and end with a whole program in five steps. With them 18 practical tasks and 24 questions. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
+From the first `go mod init` to a service you could run at work: basics, types and interfaces, errors and tests, concurrency, data and the web, tools. 46 lessons for Go 1.27, each explained line by line and with exercises to try (86 in all), go as deep as iterators, fuzzing, leaking goroutines, profiles and the scheduler, and end with a whole program in five steps. With them 18 practical tasks and 24 questions. The checks run your code: they put wrong versions under your test to see whether it notices, send a whole bus of guests to your service at once, and look whether a goroutine was left behind. Go is fetched into the machine of the cluster with the first task and needs no internet after that.
 
 ## What is in it
 

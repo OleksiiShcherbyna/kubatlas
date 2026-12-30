@@ -3,12 +3,13 @@ title = "One shop under two names"
 topics = ["cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints", "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services", "ckne/service-networking-and-dns/configuring-l4-services"]
 level = "medium"
 minutes = 8
+context = "Pods of another namespace cannot reach the Deployment `{{app}}` in the namespace `{{ns}}`."
 question = '''
 The café next door sells what the shop bakes, and today nothing arrives. The shop runs in the namespace `{{ns}}` as the Deployment `{{app}}`.
 
 1. The Service `{{app}}` is open on every node and finds no pod. Make it reachable **only inside the cluster**, and let it find the pods. It keeps port `80`.
-2. Each pod remembers the baskets of its own customers. A customer must therefore reach the same pod every time.
-3. In the namespace `{{ns}}-cafe` programs ask for the name `{{alias}}`. That Service still points to a server that was given away. Let the name lead to the shop, without a second list of pods.
+2. Each pod keeps the sessions of its clients in memory. Requests of one client must therefore reach the same pod every time.
+3. In the namespace `{{ns}}-cafe` programs use the Service `{{alias}}`. It still points to a server that no longer exists. Let this name lead to the Service `{{app}}` in `{{ns}}`, without a second list of pods.
 
 Leave the Deployment as it is.
 '''
@@ -142,12 +143,13 @@ title = "Один магазин под двумя именами"
 notes = [
   "Узлам нужно мгновение, чтобы узнать новый путь.",
 ]
+context = "Поды из другого пространства имён не достают до Deployment `{{app}}` в пространстве имён `{{ns}}`."
 question = '''
 Кафе по соседству продаёт то, что печёт магазин, и сегодня ничего не привезли. Магазин работает в пространстве имён `{{ns}}` как Deployment `{{app}}`.
 
 1. Service `{{app}}` открыт на каждом узле и не находит ни одного пода. Сделайте его доступным **только внутри кластера**, и пусть он находит поды. Порт остаётся `80`.
-2. Каждый под помнит корзины своих покупателей. Поэтому покупатель должен каждый раз попадать к тому же поду.
-3. В пространстве имён `{{ns}}-cafe` программы обращаются по имени `{{alias}}`. Этот Service всё ещё ведёт на сервер, который уже отдали. Пусть имя ведёт в магазин, без второго списка подов.
+2. Каждый под держит сеансы своих клиентов в памяти. Поэтому запросы одного клиента должны каждый раз попадать в один и тот же под.
+3. В пространстве имён `{{ns}}-cafe` программы пользуются Service `{{alias}}`. Он до сих пор указывает на сервер, которого уже нет. Пусть это имя ведёт к Service `{{app}}` в `{{ns}}`, без второго списка подов.
 
 Deployment не меняйте.
 '''
@@ -176,12 +178,13 @@ title = "Одна крамниця під двома іменами"
 notes = [
   "Вузлам потрібна мить, щоб дізнатися новий шлях.",
 ]
+context = "Поди з іншого простору імен не дістаються до Deployment `{{app}}` у просторі імен `{{ns}}`."
 question = '''
 Кафе по сусідству продає те, що пече крамниця, і сьогодні нічого не привезли. Крамниця працює в просторі імен `{{ns}}` як Deployment `{{app}}`.
 
 1. Service `{{app}}` відкритий на кожному вузлі й не знаходить жодного пода. Зробіть його доступним **лише всередині кластера**, і нехай він знаходить поди. Порт лишається `80`.
-2. Кожен под пам’ятає кошики своїх покупців. Тому покупець має щоразу потрапляти до того самого пода.
-3. У просторі імен `{{ns}}-cafe` програми звертаються за іменем `{{alias}}`. Цей Service досі веде на сервер, який уже віддали. Нехай ім’я веде до крамниці, без другого списку подів.
+2. Кожен под тримає сеанси своїх клієнтів у пам’яті. Тому запити одного клієнта мають щоразу потрапляти до того самого пода.
+3. У просторі імен `{{ns}}-cafe` програми користуються Service `{{alias}}`. Він досі вказує на сервер, якого вже немає. Нехай це ім’я веде до Service `{{app}}` у `{{ns}}`, без другого списку подів.
 
 Deployment не змінюйте.
 '''

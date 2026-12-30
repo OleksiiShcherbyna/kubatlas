@@ -3,12 +3,13 @@ title = "A tunnel under the street"
 topics = ["cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption", "ckne/network-security-and-policy/implementing-node-and-pod-level-encryption"]
 level = "hard"
 minutes = 10
+context = "Cilium runs in the namespace `cilium`. Traffic between the nodes is not encrypted."
 question = '''
 The network of the cluster is run by Cilium, in the namespace `cilium`. Between the nodes everything travels in plain text.
 
-1. **The tunnel:** switch on WireGuard. In the ConfigMap `cilium-config` the setting `enable-wireguard` has to be `"true"`.
+1. Switch on WireGuard: in the ConfigMap `cilium-config` the setting `enable-wireguard` has to be `"true"`.
 2. The agents of the DaemonSet `cilium` read their settings only at the start. See to it that all of them work with the new one.
-3. **Show your papers:** with the CiliumNetworkPolicy `{{app}}-mutual` in `{{ns}}` the pods `app: {{app}}` accept connections only from `app: {{client}}`, only on TCP port `8080`, and only after both sides have proved who they are (`authentication`, mode `required`).
+3. **Mutual authentication:** with the CiliumNetworkPolicy `{{app}}-mutual` in `{{ns}}` the pods `app: {{app}}` accept connections only from `app: {{client}}`, only on TCP port `8080`, and only when both sides have authenticated (`authentication`, mode `required`).
 
 The lab has the kinds and settings of Cilium, but not Cilium itself. `kubectl explain ciliumnetworkpolicy.spec --recursive` helps.
 '''
@@ -178,12 +179,13 @@ url = "https://docs.cilium.io/en/stable/network/servicemesh/mutual-authenticatio
 
 [translation.ru]
 title = "Тоннель под улицей"
+context = "Cilium работает в пространстве имён `cilium`. Трафик между узлами не зашифрован."
 question = '''
 Сетью кластера управляет Cilium в пространстве имён `cilium`. Между узлами всё идёт открытым текстом.
 
-1. **Тоннель:** включите WireGuard. В ConfigMap `cilium-config` настройка `enable-wireguard` должна быть `"true"`.
+1. Включите WireGuard: в ConfigMap `cilium-config` параметр `enable-wireguard` должен быть `"true"`.
 2. Агенты DaemonSet `cilium` читают настройки только при запуске. Сделайте так, чтобы все они работали с новой.
-3. **Предъявите документы:** с CiliumNetworkPolicy `{{app}}-mutual` в `{{ns}}` поды `app: {{app}}` принимают соединения только от `app: {{client}}`, только на TCP-порт `8080` и только после того, как обе стороны доказали, кто они (`authentication`, режим `required`).
+3. **Взаимная аутентификация:** по CiliumNetworkPolicy `{{app}}-mutual` в `{{ns}}` поды `app: {{app}}` принимают соединения только от `app: {{client}}`, только на порт TCP `8080` и только когда обе стороны аутентифицировались (`authentication`, режим `required`).
 
 В лаборатории есть типы и настройки Cilium, но самого Cilium нет. Поможет `kubectl explain ciliumnetworkpolicy.spec --recursive`.
 '''
@@ -218,12 +220,13 @@ checks = [
 
 [translation.uk]
 title = "Тунель під вулицею"
+context = "Cilium працює в просторі імен `cilium`. Трафік між вузлами не зашифровано."
 question = '''
 Мережею кластера керує Cilium у просторі імен `cilium`. Між вузлами все йде відкритим текстом.
 
-1. **Тунель:** увімкніть WireGuard. У ConfigMap `cilium-config` налаштування `enable-wireguard` має бути `"true"`.
+1. Увімкніть WireGuard: у ConfigMap `cilium-config` параметр `enable-wireguard` має бути `"true"`.
 2. Агенти DaemonSet `cilium` читають налаштування лише під час запуску. Зробіть так, щоб усі вони працювали з новим.
-3. **Пред’явіть документи:** з CiliumNetworkPolicy `{{app}}-mutual` у `{{ns}}` поди `app: {{app}}` приймають з’єднання лише від `app: {{client}}`, лише на TCP-порт `8080` і лише після того, як обидві сторони довели, хто вони (`authentication`, режим `required`).
+3. **Взаємна автентифікація:** за CiliumNetworkPolicy `{{app}}-mutual` у `{{ns}}` поди `app: {{app}}` приймають з’єднання лише від `app: {{client}}`, лише на порт TCP `8080` і лише коли обидві сторони автентифікувалися (`authentication`, режим `required`).
 
 У лабораторії є типи й налаштування Cilium, але самого Cilium немає. Допоможе `kubectl explain ciliumnetworkpolicy.spec --recursive`.
 '''

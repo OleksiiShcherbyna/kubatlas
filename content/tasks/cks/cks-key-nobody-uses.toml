@@ -3,12 +3,13 @@ title = "The key on the hook"
 topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets", "ckad/application-environment-configuration-and-security/understand-requests-limits-quotas"]
 level = "medium"
 minutes = 8
+context = "The namespace `{{ns}}` contains unused Secrets, and the ResourceQuota `house-rules` is too generous."
 question = '''
 Over the years the namespace `{{ns}}` has collected keys, and nobody knows any more what they are for. The ResourceQuota `house-rules` allows far too much.
 
 1. One of the three Secrets is used by **no pod**. Find out which one, and delete it. The other two are needed.
 2. From now on there may be at most `{{secrets}}` Secrets and `{{services}}` Services in this namespace.
-3. Nobody may open a door to the outside from here: **no** Service of the type `NodePort` and none of the type `LoadBalancer`. The same quota can do that.
+3. With the same quota forbid Services of the types `NodePort` and `LoadBalancer`: there may be **none** of either.
 '''
 setup = '''
 set -e
@@ -133,12 +134,13 @@ title = "Ключ на гвозде"
 notes = [
   "Кто каким Secret пользуется: как томом, как переменной или всеми ключами сразу.",
 ]
+context = "В пространстве имён `{{ns}}` есть Secret, которыми никто не пользуется, а ResourceQuota `house-rules` слишком щедрая."
 question = '''
 За годы в пространстве имён `{{ns}}` скопились ключи, и никто уже не помнит, от чего они. А ResourceQuota `house-rules` разрешает слишком многое.
 
 1. Один из трёх Secret не использует **ни один под**. Выясните, какой, и удалите его. Остальные два нужны.
 2. Отныне в этом пространстве имён может быть не больше `{{secrets}}` Secret и `{{services}}` Service.
-3. Никто не должен открывать отсюда дверь наружу: **ни одного** Service типа `NodePort` и ни одного типа `LoadBalancer`. Это умеет та же квота.
+3. Той же квотой запретите Service типов `NodePort` и `LoadBalancer`: не должно быть **ни одного**.
 '''
 explanation = '''
 Secret, которым никто не пользуется, это риск без пользы. Он всё ещё может что-то открывать, и никто не заметит, если его скопируют. Поды используют Secret тремя способами: как том (`secretName`), как одну переменную (`secretKeyRef`) и всеми ключами сразу (`envFrom.secretRef`). Легко забыть четвёртый: `imagePullSecrets`, а кроме подов ещё Ingress и ServiceAccount.
@@ -165,12 +167,13 @@ title = "Ключ на гвіздку"
 notes = [
   "Хто яким Secret користується: як томом, як змінною чи всіма ключами одразу.",
 ]
+context = "Простір імен `{{ns}}` містить Secret, якими ніхто не користується, а ResourceQuota `house-rules` надто щедра."
 question = '''
 За роки в просторі імен `{{ns}}` назбиралися ключі, і ніхто вже не пам’ятає, від чого вони. А ResourceQuota `house-rules` дозволяє забагато.
 
 1. Один із трьох Secret не використовує **жоден под**. З’ясуйте, який, і видаліть його. Решта два потрібні.
 2. Відтепер у цьому просторі імен може бути не більше ніж `{{secrets}}` Secret і `{{services}}` Service.
-3. Ніхто не повинен відчиняти звідси двері назовні: **жодного** Service типу `NodePort` і жодного типу `LoadBalancer`. Це вміє та сама квота.
+3. Тією самою квотою забороніть Service типів `NodePort` і `LoadBalancer`: не має бути **жодного**.
 '''
 explanation = '''
 Secret, яким ніхто не користується, це ризик без користі. Він досі може щось відмикати, і ніхто не помітить, якщо його скопіюють. Поди використовують Secret трьома способами: як том (`secretName`), як одну змінну (`secretKeyRef`) і всіма ключами відразу (`envFrom.secretRef`). Легко забути четвертий: `imagePullSecrets`, а крім подів ще Ingress і ServiceAccount.

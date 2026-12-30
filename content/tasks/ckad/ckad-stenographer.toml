@@ -3,14 +3,15 @@ title = "The stenographer comes first and stays"
 topics = ["ckad/application-design-and-build/understand-multi-container-pod-design-patterns", "ckad/application-observability-and-maintenance/utilize-container-logs", "cka/troubleshooting/manage-and-evaluate-container-output-streams"]
 level = "medium"
 minutes = 7
+context = "The pod `{{pod}}` in the namespace `{{ns}}` never becomes ready. Its init container `stenographer` prints the file `/var/log/court/{{file}}` without end, the container `judge` writes into that file."
 question = '''
 In court nobody may speak before the stenographer is ready, and she writes until the end. In the pod `{{pod}}` in the namespace `{{ns}}` something went wrong: the hearing never begins.
 
 The pod has the init container `stenographer`, which prints the file `/var/log/court/{{file}}`, and the container `judge`, which writes into it. The stenographer never ends, so the judge waits forever.
 
-1. Make `stenographer` a **native sidecar**: she starts before `judge` and goes on working beside him.
+1. Make `stenographer` a **native sidecar**: it starts before `judge` and goes on running beside it.
 2. Both see the same directory `/var/log/court`, as they do now. Do not change the commands.
-3. The pod keeps its name. When all is well, `kubectl logs` shows the words of the judge in the container `stenographer`.
+3. The pod keeps its name. In the end `kubectl logs` shows the lines that `judge` writes in the log of the container `stenographer`.
 '''
 setup = '''
 set -e
@@ -134,14 +135,15 @@ title = "Стенографистка приходит первой и оста�
 notes = [
   "Почти всё в поде изменить нельзя, поэтому он создаётся заново.",
 ]
+context = "Под `{{pod}}` в пространстве имён `{{ns}}` никогда не становится готовым. Его init-контейнер `stenographer` бесконечно печатает файл `/var/log/court/{{file}}`, контейнер `judge` пишет в этот файл."
 question = '''
 В суде никто не говорит, пока не готова стенографистка, а пишет она до самого конца. С подом `{{pod}}` в пространстве имён `{{ns}}` что-то не так: заседание никак не начнётся.
 
 В поде есть init-контейнер `stenographer`, который печатает файл `/var/log/court/{{file}}`, и контейнер `judge`, который в него пишет. Стенографистка никогда не заканчивает, и судья ждёт вечно.
 
-1. Сделайте `stenographer` **настоящим sidecar**: она запускается раньше `judge` и продолжает работать рядом с ним.
+1. Сделайте `stenographer` **встроенным sidecar**: он стартует перед `judge` и дальше работает рядом с ним.
 2. Оба видят один и тот же каталог `/var/log/court`, как и сейчас. Команды не меняйте.
-3. Имя пода остаётся прежним. Когда всё в порядке, `kubectl logs` показывает слова судьи в контейнере `stenographer`.
+3. Под сохраняет своё имя. В конце `kubectl logs` показывает в журнале контейнера `stenographer` строки, которые пишет `judge`.
 '''
 explanation = '''
 Init-контейнеры работают по очереди, и каждый должен **закончиться**, прежде чем начнёт следующий. Программа, которая не заканчивается, держит весь под: он застревает на `Init:0/1`.
@@ -170,14 +172,15 @@ title = "Стенографістка приходить першою й лиш�
 notes = [
   "Майже все в поді змінити не можна, тому його створюють заново.",
 ]
+context = "Под `{{pod}}` у просторі імен `{{ns}}` ніколи не стає готовим. Його init-контейнер `stenographer` безкінечно друкує файл `/var/log/court/{{file}}`, контейнер `judge` пише в цей файл."
 question = '''
 У суді ніхто не говорить, доки не готова стенографістка, а пише вона до самого кінця. З подом `{{pod}}` у просторі імен `{{ns}}` щось не так: засідання ніяк не почнеться.
 
 У поді є init-контейнер `stenographer`, який друкує файл `/var/log/court/{{file}}`, і контейнер `judge`, який у нього пише. Стенографістка ніколи не закінчує, і суддя чекає вічно.
 
-1. Зробіть `stenographer` **справжнім sidecar**: вона запускається раніше за `judge` і далі працює поруч із ним.
+1. Зробіть `stenographer` **вбудованим sidecar**: він стартує перед `judge` і далі працює поруч із ним.
 2. Обоє бачать той самий каталог `/var/log/court`, як і зараз. Команди не змінюйте.
-3. Ім’я пода лишається таким самим. Коли все гаразд, `kubectl logs` показує слова судді в контейнері `stenographer`.
+3. Под зберігає своє ім’я. Наприкінці `kubectl logs` показує в журналі контейнера `stenographer` рядки, які пише `judge`.
 '''
 explanation = '''
 Init-контейнери працюють по черзі, і кожен має **закінчитися**, перш ніж почне наступний. Програма, яка не закінчується, тримає весь под: він застрягає на `Init:0/1`.

@@ -3,12 +3,13 @@ title = "Letters in the attic"
 topics = ["cka/storage/configure-volume-types-access-modes-and-reclaim-policies", "cka/storage/manage-persistent-volumes-and-persistent-volume-claims", "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes"]
 level = "medium"
 minutes = 9
+context = "The PersistentVolume `{{pv}}` points to the folder `/opt/kubatlas/attic` on the node, which already holds data."
 question = '''
 Old letters lie on the node in `/opt/kubatlas/attic`. The PersistentVolume `{{pv}}` leads there, but it was made in a hurry.
 
-1. If the claim is deleted one day, the letters must stay. Set the reclaim policy of `{{pv}}` accordingly, and its size to `{{size}}`.
+1. The data must stay when the claim is deleted. Set the reclaim policy of `{{pv}}` accordingly, and its size to `{{size}}`.
 2. In the namespace `{{ns}}` create the PersistentVolumeClaim `{{pvc}}`: `{{size}}`, access mode `ReadWriteOnce`. It must get **exactly this** volume and no newly made one.
-3. Create the Pod `reader` with the image `busybox:1.37` and the command `sleep infinity`. It sees the letters at `/letters`.
+3. Create the Pod `reader` with the image `busybox:1.37` and the command `sleep infinity`. Mount the volume at `/letters`.
 4. From inside the pod, write the word `received` into the file `/letters/receipt.txt`.
 '''
 setup = '''
@@ -133,12 +134,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Письма на чердаке"
+context = "PersistentVolume `{{pv}}` указывает на папку `/opt/kubatlas/attic` на узле, в которой уже есть данные."
 question = '''
 На узле в `/opt/kubatlas/attic` лежат старые письма. Туда ведёт PersistentVolume `{{pv}}`, но сделали его второпях.
 
-1. Если заявку однажды удалят, письма должны остаться. Задайте тому `{{pv}}` подходящую политику возврата и размер `{{size}}`.
+1. После удаления заявки данные должны остаться. Задайте тому `{{pv}}` подходящую политику возврата и размер `{{size}}`.
 2. В пространстве имён `{{ns}}` создайте PersistentVolumeClaim `{{pvc}}`: `{{size}}`, режим доступа `ReadWriteOnce`. Она должна получить **именно этот** том, а не новый.
-3. Создайте Pod `reader` с образом `busybox:1.37` и командой `sleep infinity`. Письма он видит в `/letters`.
+3. Создайте Pod `reader` с образом `busybox:1.37` и командой `sleep infinity`. Смонтируйте том в `/letters`.
 4. Изнутри пода запишите слово `received` в файл `/letters/receipt.txt`.
 '''
 notes = [
@@ -168,12 +170,13 @@ checks = [
 
 [translation.uk]
 title = "Листи на горищі"
+context = "PersistentVolume `{{pv}}` вказує на теку `/opt/kubatlas/attic` на вузлі, у якій уже є дані."
 question = '''
 На вузлі в `/opt/kubatlas/attic` лежать старі листи. Туди веде PersistentVolume `{{pv}}`, але зробили його поспіхом.
 
-1. Якщо заявку колись видалять, листи мають лишитися. Задайте тому `{{pv}}` відповідну політику повернення й розмір `{{size}}`.
+1. Після видалення заявки дані мають лишитися. Задайте тому `{{pv}}` відповідну політику повернення й розмір `{{size}}`.
 2. У просторі імен `{{ns}}` створіть PersistentVolumeClaim `{{pvc}}`: `{{size}}`, режим доступу `ReadWriteOnce`. Вона має отримати **саме цей** том, а не новий.
-3. Створіть Pod `reader` з образом `busybox:1.37` і командою `sleep infinity`. Листи він бачить у `/letters`.
+3. Створіть Pod `reader` з образом `busybox:1.37` і командою `sleep infinity`. Змонтуйте том у `/letters`.
 4. Зсередини пода запишіть слово `received` у файл `/letters/receipt.txt`.
 '''
 notes = [

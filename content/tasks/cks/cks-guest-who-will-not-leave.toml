@@ -3,11 +3,12 @@ title = "The guest who will not leave"
 topics = ["cks/cluster-hardening/upgrade-kubernetes-to-avoid-vulnerabilities", "cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters"]
 level = "medium"
 minutes = 9
+context = "Prepare the upgrade of a worker node. The control plane already runs `v1.36.{{patch}}`. `kubectl drain` hangs because of a pod from `{{ns}}`."
 question = '''
 A hole in the kubelet is to be closed today, but on the first worker `kubectl drain` hangs: a pod from `{{ns}}` refuses to go. The control plane already runs `v1.36.{{patch}}`.
 
-1. Which PodDisruptionBudget in `{{ns}}` lets nobody go? Write its name into `/opt/course/{{dir}}/blocker.txt`.
-2. Correct it: at every moment **two** pods of its application must stay, and the third may go. It must not be deleted, and the Deployments stay as they are.
+1. Find the PodDisruptionBudget in `{{ns}}` that allows no disruption at all. Write its name into `/opt/course/{{dir}}/blocker.txt`.
+2. Correct it: **two** pods of its application must always be available, the third may be evicted. Do not delete it, and do not change the Deployments.
 3. Finish `/opt/course/{{dir}}/worker.sh`, the upgrade of the node `worker-1` to `1.36.{{patch}}`. Three commands are missing at the marked places. The node is not a control plane.
 
 No node is upgraded really, and nothing has to be drained.
@@ -141,11 +142,12 @@ url = "https://kubernetes.io/docs/tasks/run-application/configure-pdb/"
 
 [translation.ru]
 title = "Гость, который не уходит"
+context = "Подготовьте обновление рабочего узла. Control plane уже имеет версию `v1.36.{{patch}}`. `kubectl drain` зависает из-за пода из `{{ns}}`."
 question = '''
 Дыру в kubelet нужно закрыть сегодня, но на первом рабочем узле `kubectl drain` зависает: под из `{{ns}}` не хочет уходить. Control plane уже работает на `v1.36.{{patch}}`.
 
-1. Какой PodDisruptionBudget в `{{ns}}` никого не отпускает? Запишите его имя в `/opt/course/{{dir}}/blocker.txt`.
-2. Исправьте его: в любой момент должны оставаться **два** пода его приложения, третий может уйти. Удалять его нельзя, Deployment тоже не трогайте.
+1. Найдите в `{{ns}}` PodDisruptionBudget, который не позволяет вывести ни одного пода. Запишите его имя в `/opt/course/{{dir}}/blocker.txt`.
+2. Исправьте его: **два** пода его приложения должны быть доступны всегда, третий можно вывести. Не удаляйте его и не меняйте Deployment.
 3. Допишите `/opt/course/{{dir}}/worker.sh`, обновление узла `worker-1` до `1.36.{{patch}}`. В отмеченных местах не хватает трёх команд. Это не control plane.
 
 По-настоящему узлы не обновляются, и освобождать ничего не нужно.
@@ -179,11 +181,12 @@ checks = [
 
 [translation.uk]
 title = "Гість, який не йде"
+context = "Підготуйте оновлення робочого вузла. Control plane уже має версію `v1.36.{{patch}}`. `kubectl drain` зависає через под із `{{ns}}`."
 question = '''
 Дірку в kubelet треба закрити сьогодні, але на першому робочому вузлі `kubectl drain` зависає: под із `{{ns}}` не хоче йти. Control plane уже працює на `v1.36.{{patch}}`.
 
-1. Який PodDisruptionBudget у `{{ns}}` нікого не відпускає? Запишіть його ім’я в `/opt/course/{{dir}}/blocker.txt`.
-2. Виправте його: будь-якої миті мають лишатися **два** поди його застосунку, третій може піти. Видаляти його не можна, Deployment теж не чіпайте.
+1. Знайдіть у `{{ns}}` PodDisruptionBudget, який не дозволяє вивести жодного пода. Запишіть його ім’я в `/opt/course/{{dir}}/blocker.txt`.
+2. Виправте його: **два** поди його застосунку мають бути доступні завжди, третій можна вивести. Не видаляйте його й не змінюйте Deployment.
 3. Допишіть `/opt/course/{{dir}}/worker.sh`, оновлення вузла `worker-1` до `1.36.{{patch}}`. У позначених місцях бракує трьох команд. Це не control plane.
 
 Насправді вузли не оновлюються, і звільняти нічого не треба.

@@ -3,12 +3,13 @@ title = "Thin walls"
 topics = ["cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques", "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access"]
 level = "medium"
 minutes = 9
+context = "Isolate the two tenants `{{one}}` and `{{two}}` from each other."
 question = '''
 Two tenants share one cluster: `{{one}}` and `{{two}}`. At the moment each can walk into the other's flat.
 
 1. In **both** namespaces create a NetworkPolicy `own-flat`: the pods accept connections only from pods of the same namespace.
-2. The caretaker has to get in everywhere. Extend both policies: pods from every namespace with the label `role=caretaker` may come in too. The namespace `{{care}}` is the caretaker's, but it does not have the label yet.
-3. Nobody is to use up the whole house. Give `{{two}}` a ResourceQuota `share`: at most 5 pods and requests of 1 CPU in all.
+2. Extend both policies: pods from every namespace with the label `role=caretaker` may connect too. The namespace `{{care}}` needs this label, but does not have it yet.
+3. Give `{{two}}` the ResourceQuota `share`: at most 5 pods and requests of 1 CPU in all.
 '''
 setup = '''
 set -e
@@ -138,12 +139,13 @@ url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
 
 [translation.ru]
 title = "Тонкие стены"
+context = "Изолируйте двух арендаторов, `{{one}}` и `{{two}}`, друг от друга."
 question = '''
 Два жильца делят один кластер: `{{one}}` и `{{two}}`. Сейчас каждый может зайти в квартиру к другому.
 
-1. В **обоих** пространствах имён создайте NetworkPolicy `own-flat`: поды принимают соединения только от подов своего пространства имён.
-2. Комендант должен попадать везде. Дополните обе политики: входить могут и поды из любого пространства имён с меткой `role=caretaker`. Коменданту принадлежит `{{care}}`, но метки на нём пока нет.
-3. Никто не должен занять весь дом. Дайте `{{two}}` ResourceQuota `share`: не больше 5 подов и в сумме 1 CPU в запросах.
+1. В **обоих** пространствах имён создайте NetworkPolicy `own-flat`: поды принимают соединения только от подов того же пространства имён.
+2. Дополните обе политики: соединяться могут и поды из каждого пространства имён с меткой `role=caretaker`. Пространству имён `{{care}}` эта метка нужна, но её ещё нет.
+3. Создайте в `{{two}}` ResourceQuota `share`: не больше 5 подов и в сумме не больше 1 CPU в запросах.
 '''
 notes = [
   "Политика узнаёт пространства имён только по меткам.",
@@ -172,12 +174,13 @@ checks = [
 
 [translation.uk]
 title = "Тонкі стіни"
+context = "Ізолюйте двох орендарів, `{{one}}` і `{{two}}`, одного від одного."
 question = '''
 Двоє мешканців ділять один кластер: `{{one}}` і `{{two}}`. Зараз кожен може зайти до квартири іншого.
 
-1. В **обох** просторах імен створіть NetworkPolicy `own-flat`: поди приймають з’єднання лише від подів свого простору імен.
-2. Комендант має потрапляти всюди. Доповніть обидві політики: входити можуть і поди з будь-якого простору імен з міткою `role=caretaker`. Комендантові належить `{{care}}`, але мітки на ньому поки немає.
-3. Ніхто не має зайняти весь будинок. Дайте `{{two}}` ResourceQuota `share`: щонайбільше 5 подів і разом 1 CPU в запитах.
+1. В **обох** просторах імен створіть NetworkPolicy `own-flat`: поди приймають з’єднання лише від подів того самого простору імен.
+2. Доповніть обидві політики: з’єднуватися можуть і поди з кожного простору імен із міткою `role=caretaker`. Простору імен `{{care}}` ця мітка потрібна, але її ще немає.
+3. Створіть у `{{two}}` ResourceQuota `share`: не більше 5 подів і разом не більше 1 CPU у запитах.
 '''
 notes = [
   "Політика впізнає простори імен лише за мітками.",

@@ -3,12 +3,13 @@ title = "Carved in stone"
 topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets", "ckad/application-environment-configuration-and-security/understand-configmaps"]
 level = "medium"
 minutes = 9
+context = "Protect configuration in the namespace `{{ns}}` against changes."
 question = '''
 Some settings in the namespace `{{ns}}` must not change unnoticed.
 
-1. The ConfigMap `login` says who checks passwords. Leave its content alone, but make it immutable.
+1. Make the ConfigMap `login` immutable. Do not change its content.
 2. Create the Secret `db-creds` with the key `password` and the value `super-secret`, immutable from the start.
-3. In the ConfigMap `rules-v1` a session lasts `24h`. It should be `{{wait}}`, but this one is already carved in stone. Make a new edition, `rules-v2`, immutable too and otherwise the same, switch the Deployment `{{app}}` over to it, and then throw `rules-v1` away.
+3. The ConfigMap `rules-v1` is immutable already and sets a session length of `24h`. It should be `{{wait}}`. Create `rules-v2`, immutable too and otherwise the same, let the Deployment `{{app}}` use it, and then delete `rules-v1`.
 '''
 setup = '''
 set -e
@@ -142,12 +143,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Высечено в камне"
+context = "Защитите настройки в пространстве имён `{{ns}}` от изменений."
 question = '''
 Некоторые настройки в пространстве имён `{{ns}}` не должны меняться незаметно.
 
-1. ConfigMap `login` говорит, кто проверяет пароли. Содержимое не трогайте, но сделайте его неизменяемым.
+1. Сделайте ConfigMap `login` неизменяемым. Содержимое не меняйте.
 2. Создайте Secret `db-creds` с ключом `password` и значением `super-secret`, неизменяемый с самого начала.
-3. По ConfigMap `rules-v1` сеанс длится `24h`. Нужно `{{wait}}`, но этот уже высечен в камне. Сделайте новую редакцию, `rules-v2`, тоже неизменяемую и в остальном такую же, переведите на неё Deployment `{{app}}`, а `rules-v1` потом выбросьте.
+3. ConfigMap `rules-v1` уже неизменяемый и задаёт длительность сеанса `24h`. Должно быть `{{wait}}`. Создайте `rules-v2`, тоже неизменяемый и в остальном такой же, переведите на него Deployment `{{app}}`, а потом удалите `rules-v1`.
 '''
 notes = [
   "Одно поле, и ConfigMap больше никогда не изменить.",
@@ -177,12 +179,13 @@ checks = [
 
 [translation.uk]
 title = "Викарбувано в камені"
+context = "Захистіть налаштування в просторі імен `{{ns}}` від змін."
 question = '''
 Деякі налаштування в просторі імен `{{ns}}` не повинні мінятися непомітно.
 
-1. ConfigMap `login` каже, хто перевіряє паролі. Вмісту не чіпайте, але зробіть його незмінним.
+1. Зробіть ConfigMap `login` незмінним. Вміст не змінюйте.
 2. Створіть Secret `db-creds` з ключем `password` і значенням `super-secret`, незмінний від самого початку.
-3. За ConfigMap `rules-v1` сеанс триває `24h`. Треба `{{wait}}`, але цей уже викарбувано в камені. Зробіть нову редакцію, `rules-v2`, теж незмінну й в усьому іншому таку саму, переведіть на неї Deployment `{{app}}`, а `rules-v1` потім викиньте.
+3. ConfigMap `rules-v1` уже незмінний і задає тривалість сеансу `24h`. Має бути `{{wait}}`. Створіть `rules-v2`, теж незмінний і в решті такий самий, переведіть на нього Deployment `{{app}}`, а потім видаліть `rules-v1`.
 '''
 notes = [
   "Одне поле, і ConfigMap більше ніколи не змінити.",

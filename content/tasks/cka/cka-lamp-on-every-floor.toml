@@ -4,13 +4,14 @@ topics = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-rob
 level = "medium"
 minutes = 8
 alone = true
+context = "A log collector must run on every node, including nodes added later. In the namespace `{{ns}}` create:"
 question = '''
 Somebody has to read the logs on every node, on those of today and on those that are bought next year. In the namespace `{{ns}}` create what is needed:
 
-1. It is called `{{ds}}` and runs **exactly one pod on each node**. If a node joins, it gets its pod without anybody's help.
+1. A DaemonSet called `{{ds}}`, which runs **exactly one pod on each node**. A node that joins later gets its pod by itself.
 2. The container uses the image `busybox:1.37` and the command `sleep infinity`, and asks for `10m` of CPU and `16Mi` of memory.
 3. The directory `/var/log` of the node appears in the container as `/host/log`. The container must **not** be able to write there.
-4. The node is reserved with a taint. It stays, and your pod runs there all the same, whatever taints a node may have.
+4. The node has a taint, which must stay. The pod has to run there all the same, whatever taints a node may have.
 '''
 setup = '''
 set -e
@@ -134,13 +135,14 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Лампа на каждом этаже"
+context = "Сборщик журналов должен работать на каждом узле, в том числе на добавленных позже. В пространстве имён `{{ns}}` создайте:"
 question = '''
 Кто-то должен читать логи на каждом узле: и на сегодняшних, и на тех, что купят через год. В пространстве имён `{{ns}}` создайте то, что для этого нужно:
 
-1. Оно называется `{{ds}}` и держит **ровно один под на каждом узле**. Новый узел получает свой под без чьей-либо помощи.
+1. DaemonSet `{{ds}}`, который держит **ровно один под на каждом узле**. Узел, добавленный позже, получает свой под автоматически.
 2. Контейнер использует образ `busybox:1.37` и команду `sleep infinity`, а запрашивает `10m` процессора и `16Mi` памяти.
 3. Каталог `/var/log` узла виден в контейнере как `/host/log`. Писать туда контейнер **не** должен.
-4. Узел зарезервирован пометкой taint. Она остаётся, а ваш под всё равно там работает, какие бы пометки на узле ни стояли.
+4. На узле стоит taint, он должен остаться. Под должен работать и там, какие бы taint ни стояли на узле.
 '''
 notes = [
   "Toleration без ключа подходит к любому taint, поэтому под будет на каждом узле. Папка узла подключена только для чтения.",
@@ -169,13 +171,14 @@ checks = [
 
 [translation.uk]
 title = "Лампа на кожному поверсі"
+context = "Збирач журналів має працювати на кожному вузлі, зокрема й на доданих пізніше. У просторі імен `{{ns}}` створіть:"
 question = '''
 Хтось має читати логи на кожному вузлі: і на сьогоднішніх, і на тих, що куплять за рік. У просторі імен `{{ns}}` створіть те, що для цього потрібно:
 
-1. Воно називається `{{ds}}` і тримає **рівно один под на кожному вузлі**. Новий вузол отримує свій под без чиєїсь допомоги.
+1. DaemonSet `{{ds}}`, який тримає **рівно один под на кожному вузлі**. Вузол, доданий пізніше, отримує свій под автоматично.
 2. Контейнер використовує образ `busybox:1.37` і команду `sleep infinity`, а запитує `10m` процесора й `16Mi` пам’яті.
 3. Каталог `/var/log` вузла видно в контейнері як `/host/log`. Писати туди контейнер **не** повинен.
-4. Вузол зарезервовано позначкою taint. Вона лишається, а ваш под однаково там працює, хоч би які позначки стояли на вузлі.
+4. На вузлі стоїть taint, він має лишитися. Под мусить працювати й там, хоч би які taint стояли на вузлі.
 '''
 notes = [
   "Toleration без ключа пасує до будь-якого taint, тож под буде на кожному вузлі. Теку вузла підключено лише для читання.",

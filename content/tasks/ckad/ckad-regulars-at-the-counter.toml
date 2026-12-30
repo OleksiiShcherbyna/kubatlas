@@ -3,12 +3,13 @@ title = "Regulars at the counter"
 topics = ["ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes", "ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies"]
 level = "hard"
 minutes = 12
+context = "The IngressRoute `{{app}}` in the namespace `{{ns}}` sends all requests for `{{app}}.example` to the Service `{{app}}-v1`. The new version is `{{app}}-v2`. Each version keeps sessions in its own memory."
 question = '''
 In the namespace `{{ns}}` the IngressRoute `{{app}}` leads everyone who asks for `{{app}}.example` to the Service `{{app}}-v1`. A new version, `{{app}}-v2`, is ready. Every program keeps the shopping basket of its visitors in its own memory.
 
-1. **A small share:** 20 of 100 new visitors get to `{{app}}-v2`, the others to `{{app}}-v1`.
-2. **Regulars:** whoever was sent somewhere once stays there. A cookie called `regular` takes care of that, otherwise the basket is empty at the next click.
-3. **Calls from another page:** the scripts from `https://app.example` may use `GET`, `POST` and `OPTIONS` here (CORS). Other origins may not.
+1. **Weights:** 20 of 100 new clients get to `{{app}}-v2`, the others to `{{app}}-v1`.
+2. **Sticky sessions:** a client stays with the version it was sent to first. Use a cookie called `regular` for that.
+3. **CORS:** scripts from `https://app.example` may use `GET`, `POST` and `OPTIONS`. Other origins may not.
 
 The kinds `TraefikService` (with `weighted`) and `Middleware` (with `headers`) will help you. Look up their fields with `kubectl explain`.
 '''
@@ -185,12 +186,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Постоянные клиенты у стойки"
+context = "IngressRoute `{{app}}` в пространстве имён `{{ns}}` отправляет все запросы к `{{app}}.example` в Service `{{app}}-v1`. Новая версия - `{{app}}-v2`. Каждая версия держит сеансы в собственной памяти."
 question = '''
 В пространстве имён `{{ns}}` IngressRoute `{{app}}` ведёт всех, кто спрашивает `{{app}}.example`, в Service `{{app}}-v1`. Готова новая версия, `{{app}}-v2`. Корзину покупателя каждая программа держит в собственной памяти.
 
-1. **Небольшая доля:** из 100 новых посетителей 20 попадают в `{{app}}-v2`, остальные в `{{app}}-v1`.
-2. **Постоянные клиенты:** кого куда направили в первый раз, тот там и остаётся. За этим следит cookie с именем `regular`, иначе при следующем щелчке корзина окажется пустой.
-3. **Обращения с другой страницы:** скриптам с `https://app.example` можно пользоваться здесь `GET`, `POST` и `OPTIONS` (CORS). Другим нельзя.
+1. **Веса:** 20 из 100 новых клиентов попадают в `{{app}}-v2`, остальные в `{{app}}-v1`.
+2. **Закреплённые сеансы:** клиент остаётся на той версии, куда попал в первый раз. Для этого используйте cookie с именем `regular`.
+3. **CORS:** скриптам с `https://app.example` разрешены `GET`, `POST` и `OPTIONS`. Другим источникам нет.
 
 Помогут типы `TraefikService` (с `weighted`) и `Middleware` (с `headers`). Их поля посмотрите через `kubectl explain`.
 '''
@@ -221,12 +223,13 @@ checks = [
 
 [translation.uk]
 title = "Постійні клієнти біля стійки"
+context = "IngressRoute `{{app}}` у просторі імен `{{ns}}` надсилає всі запити до `{{app}}.example` у Service `{{app}}-v1`. Нова версія - `{{app}}-v2`. Кожна версія тримає сеанси у власній пам’яті."
 question = '''
 У просторі імен `{{ns}}` IngressRoute `{{app}}` веде всіх, хто питає `{{app}}.example`, у Service `{{app}}-v1`. Готова нова версія, `{{app}}-v2`. Кошик покупця кожна програма тримає у власній пам’яті.
 
-1. **Невелика частка:** зі 100 нових відвідувачів 20 потрапляють у `{{app}}-v2`, решта в `{{app}}-v1`.
-2. **Постійні клієнти:** кого куди направили вперше, той там і лишається. За цим стежить cookie з ім’ям `regular`, інакше після наступного клацання кошик виявиться порожнім.
-3. **Звернення з іншої сторінки:** скриптам із `https://app.example` можна користуватися тут `GET`, `POST` і `OPTIONS` (CORS). Іншим не можна.
+1. **Ваги:** 20 зі 100 нових клієнтів потрапляють до `{{app}}-v2`, решта до `{{app}}-v1`.
+2. **Сталі сеанси:** клієнт лишається на тій версії, куди потрапив першого разу. Для цього використайте cookie з назвою `regular`.
+3. **CORS:** скриптам із `https://app.example` дозволено `GET`, `POST` і `OPTIONS`. Іншим джерелам ні.
 
 Допоможуть типи `TraefikService` (з `weighted`) і `Middleware` (з `headers`). Їхні поля подивіться через `kubectl explain`.
 '''

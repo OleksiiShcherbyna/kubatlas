@@ -3,11 +3,12 @@ title = "A name only we know"
 topics = ["cka/services-networking/understand-and-use-coredns", "ckne/service-networking-and-dns/customizing-coredns-for-services"]
 level = "hard"
 minutes = 9
+context = "A server outside of the cluster has the address `{{ip}}`. Pods must be able to resolve it as `{{host}}.{{zone}}`."
 question = '''
 An old machine outside of the cluster has the address `{{ip}}`. Everybody in the house calls it `{{host}}.{{zone}}`, but no name server in the world knows that name. The pods should know it too.
 
 1. Teach CoreDNS the name for the whole cluster: `{{host}}.{{zone}}` must lead to `{{ip}}`. The settings are in the ConfigMap `coredns` in the namespace `kube-system`. All other names have to go on working.
-2. The pods of the Deployment `{{app}}` in the namespace `{{ns}}` are lazy and say only `{{host}}`. Give them `{{zone}}` as a further search domain, with `dnsConfig`. The DNS policy stays as it is.
+2. The pods of the Deployment `{{app}}` in the namespace `{{ns}}` ask for the short name `{{host}}` only. Give them `{{zone}}` as a further search domain, with `dnsConfig`. The DNS policy stays as it is.
 '''
 setup = '''
 set -e
@@ -128,11 +129,12 @@ url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
 
 [translation.ru]
 title = "Имя, которое знаем только мы"
+context = "У сервера вне кластера адрес `{{ip}}`. Поды должны находить его по имени `{{host}}.{{zone}}`."
 question = '''
 Вне кластера стоит старая машина с адресом `{{ip}}`. Все в доме зовут её `{{host}}.{{zone}}`, но ни один сервер имён в мире этого имени не знает. Пусть его узнают и поды.
 
 1. Научите CoreDNS этому имени для всего кластера: `{{host}}.{{zone}}` должно вести на `{{ip}}`. Настройки лежат в ConfigMap `coredns` в пространстве имён `kube-system`. Все остальные имена должны работать как прежде.
-2. Поды Deployment `{{app}}` в пространстве имён `{{ns}}` ленивы и говорят просто `{{host}}`. Добавьте им `{{zone}}` как ещё один домен поиска, через `dnsConfig`. Политику DNS не меняйте.
+2. Поды Deployment `{{app}}` в пространстве имён `{{ns}}` обращаются только по короткому имени `{{host}}`. Добавьте им `{{zone}}` как ещё один домен поиска через `dnsConfig`. Политика DNS остаётся как есть.
 '''
 notes = [
   "Своей зоне нужен свой блок, под тем, что уже есть.",
@@ -160,11 +162,12 @@ checks = [
 
 [translation.uk]
 title = "Ім’я, яке знаємо лише ми"
+context = "Сервер поза кластером має адресу `{{ip}}`. Поди мають знаходити його за іменем `{{host}}.{{zone}}`."
 question = '''
 Поза кластером стоїть стара машина з адресою `{{ip}}`. Усі в домі звуть її `{{host}}.{{zone}}`, але жоден сервер імен у світі цього імені не знає. Нехай його знають і поди.
 
 1. Навчіть CoreDNS цього імені для всього кластера: `{{host}}.{{zone}}` має вести на `{{ip}}`. Налаштування лежать у ConfigMap `coredns` у просторі імен `kube-system`. Усі інші імена мають працювати, як раніше.
-2. Поди Deployment `{{app}}` у просторі імен `{{ns}}` ліниві й кажуть просто `{{host}}`. Додайте їм `{{zone}}` як іще один домен пошуку, через `dnsConfig`. Політику DNS не змінюйте.
+2. Поди Deployment `{{app}}` у просторі імен `{{ns}}` звертаються лише за коротким іменем `{{host}}`. Додайте їм `{{zone}}` як ще один домен пошуку через `dnsConfig`. Політика DNS лишається як є.
 '''
 notes = [
   "Своїй зоні потрібен свій блок, під тим, що вже є.",

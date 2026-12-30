@@ -3,14 +3,15 @@ title = "A recipe with a stain"
 topics = ["ckad/application-design-and-build/define-build-and-modify-container-images", "cks/supply-chain-security/minimize-base-image-footprint"]
 level = "medium"
 minutes = 9
+context = "Fix the file `/opt/course/{{dir}}/Dockerfile`. The first stage builds the program, the second one is delivered."
 question = '''
 The image from `/opt/course/{{dir}}/Dockerfile` is 900 MB in size, runs as root and gives away the password of the database. The first stage builds the program, the second is what gets delivered. Rewrite the file:
 
-1. **No moving ground:** no image with `latest`. Build with `golang:1.26`, deliver on `alpine:3.23`.
+1. **Fixed versions:** no image with `latest`. Build with `golang:1.26`, deliver on `alpine:3.23`.
 2. **Only the program:** nothing but `/server` from the first stage gets into the second. No tools, no source code.
 3. **No password** in any stage. `PORT` stays.
 4. **Not as root:** the program runs as user `{{uid}}`.
-5. **It hears the signal:** start `/server` directly, without a shell in between.
+5. **Signals:** start `/server` directly, without a shell in between, so that it receives them.
 
 In `rules.md` beside it the team is still told to use `USER root`. Correct that to `USER {{uid}}` too, or the next image will look just the same.
 
@@ -157,14 +158,15 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Рецепт с пятном"
+context = "Исправьте файл `/opt/course/{{dir}}/Dockerfile`. Первый этап собирает программу, второй поставляют."
 question = '''
 Образ из `/opt/course/{{dir}}/Dockerfile` весит 900 МБ, работает от root и выдаёт пароль базы данных. Первая стадия собирает программу, вторая - это то, что поставляют. Перепишите файл:
 
-1. **Твёрдая почва:** никаких образов с `latest`. Собирайте на `golang:1.26`, поставляйте на `alpine:3.23`.
+1. **Точные версии:** ни одного образа с `latest`. Собирайте на `golang:1.26`, поставляйте на `alpine:3.23`.
 2. **Только программа:** из первой стадии во вторую попадает один `/server`. Ни инструментов, ни исходников.
 3. **Никакого пароля** ни в одной стадии. `PORT` остаётся.
 4. **Не от root:** программа работает от пользователя `{{uid}}`.
-5. **Сигнал слышен:** `/server` запускается сам, без оболочки между ним и системой.
+5. **Сигналы:** запускайте `/server` напрямую, без оболочки, чтобы они до него доходили.
 
 Рядом, в `rules.md`, команде до сих пор советуют `USER root`. Исправьте и там на `USER {{uid}}`, иначе следующий образ выйдет таким же.
 
@@ -199,14 +201,15 @@ checks = [
 
 [translation.uk]
 title = "Рецепт із плямою"
+context = "Виправте файл `/opt/course/{{dir}}/Dockerfile`. Перший етап збирає програму, другий постачають."
 question = '''
 Образ із `/opt/course/{{dir}}/Dockerfile` важить 900 МБ, працює від root і видає пароль бази даних. Перша стадія збирає програму, друга - це те, що постачають. Перепишіть файл:
 
-1. **Тверда земля:** жодних образів із `latest`. Збирайте на `golang:1.26`, постачайте на `alpine:3.23`.
+1. **Точні версії:** жодного образу з `latest`. Збирайте на `golang:1.26`, постачайте на `alpine:3.23`.
 2. **Лише програма:** з першої стадії в другу потрапляє один `/server`. Ні інструментів, ні вихідного коду.
 3. **Жодного пароля** в жодній стадії. `PORT` лишається.
 4. **Не від root:** програма працює від користувача `{{uid}}`.
-5. **Сигнал чути:** `/server` запускається сам, без оболонки між ним і системою.
+5. **Сигнали:** запускайте `/server` напряму, без оболонки, щоб вони до нього доходили.
 
 Поруч, у `rules.md`, команді досі радять `USER root`. Виправте й там на `USER {{uid}}`, інакше наступний образ вийде таким самим.
 

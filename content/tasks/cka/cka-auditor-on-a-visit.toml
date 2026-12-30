@@ -3,13 +3,14 @@ title = "An auditor comes to visit"
 topics = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control"]
 level = "medium"
 minutes = 7
+context = "The ServiceAccount `{{sa}}` in the namespace `visitors` needs limited read access to the cluster."
 question = '''
 An auditor will spend a week with us. They may look at the building, but not into everyone's drawers.
 
 They work as the ServiceAccount `{{sa}}` in the namespace `visitors`.
 
-1. Create the ClusterRole `{{role}}`: `get`, `list` and `watch` for nodes, PersistentVolumes and StorageClasses. Give it to the auditor for the whole cluster with the ClusterRoleBinding `{{role}}`.
-2. In the namespace `{{ns}}`, and only there, the auditor may also look at pods and other ordinary objects. Use the ClusterRole `view`, which every cluster has, and the RoleBinding `{{role}}`.
+1. Create the ClusterRole `{{role}}`: `get`, `list` and `watch` for nodes, PersistentVolumes and StorageClasses. Bind it to the ServiceAccount for the whole cluster with the ClusterRoleBinding `{{role}}`.
+2. In the namespace `{{ns}}`, and only there, the ServiceAccount may also read pods and other ordinary objects. Use the ClusterRole `view`, which every cluster has, and the RoleBinding `{{role}}`.
 '''
 setup = '''
 set -e
@@ -117,13 +118,14 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "К нам едет аудитор"
+context = "ServiceAccount `{{sa}}` в пространстве имён `visitors` нужен ограниченный доступ к кластеру только для чтения."
 question = '''
 Аудитор проведёт у нас неделю. Осмотреть здание можно, заглядывать в чужие ящики нельзя.
 
 Аудитор работает под именем ServiceAccount `{{sa}}` в пространстве имён `visitors`.
 
-1. Создайте ClusterRole `{{role}}`: `get`, `list` и `watch` для узлов, PersistentVolume и StorageClass. Назначьте её аудитору на весь кластер через ClusterRoleBinding `{{role}}`.
-2. В пространстве имён `{{ns}}`, и только там, аудитору можно смотреть ещё и поды с другими обычными объектами. Возьмите ClusterRole `view`, которая есть в любом кластере, и RoleBinding `{{role}}`.
+1. Создайте ClusterRole `{{role}}`: `get`, `list` и `watch` для узлов, PersistentVolume и StorageClass. Назначьте её этому ServiceAccount на весь кластер через ClusterRoleBinding `{{role}}`.
+2. В пространстве имён `{{ns}}`, и только там, этот ServiceAccount может читать ещё и поды и другие обычные объекты. Возьмите ClusterRole `view`, которая есть в любом кластере, и RoleBinding `{{role}}`.
 '''
 notes = [
   "Узлы и тома не принадлежат пространствам имён, поэтому права на них дают на весь кластер.",
@@ -152,13 +154,14 @@ checks = [
 
 [translation.uk]
 title = "До нас їде аудитор"
+context = "ServiceAccount `{{sa}}` у просторі імен `visitors` потребує обмеженого доступу до кластера лише для читання."
 question = '''
 Аудитор проведе в нас тиждень. Оглянути будівлю можна, зазирати в чужі шухляди ні.
 
 Аудитор працює під іменем ServiceAccount `{{sa}}` у просторі імен `visitors`.
 
-1. Створіть ClusterRole `{{role}}`: `get`, `list` і `watch` для вузлів, PersistentVolume і StorageClass. Призначте її аудиторові на весь кластер через ClusterRoleBinding `{{role}}`.
-2. У просторі імен `{{ns}}`, і лише там, аудиторові можна дивитися ще й поди з іншими звичайними об’єктами. Візьміть ClusterRole `view`, яка є в кожному кластері, і RoleBinding `{{role}}`.
+1. Створіть ClusterRole `{{role}}`: `get`, `list` і `watch` для вузлів, PersistentVolume і StorageClass. Призначте її цьому ServiceAccount на весь кластер через ClusterRoleBinding `{{role}}`.
+2. У просторі імен `{{ns}}`, і лише там, цей ServiceAccount може читати ще й поди та інші звичайні об’єкти. Візьміть ClusterRole `view`, яка є в кожному кластері, і RoleBinding `{{role}}`.
 '''
 notes = [
   "Вузли й томи не належать до просторів імен, тож права на них дають на весь кластер.",

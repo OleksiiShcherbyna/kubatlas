@@ -3,12 +3,13 @@ title = "The queue at the oracle"
 topics = ["ckne/advanced-traffic-management/optimizing-llm-traffic"]
 level = "hard"
 minutes = 9
+context = "Route the requests to the model servers in the namespace `{{ns}}` with the Gateway API Inference Extension."
 question = '''
 In the namespace `{{ns}}` a language model answers questions. An ordinary Service hands them out in turn, and so a short question waits behind a very long one while the pod beside it is bored. The Gateway API Inference Extension does better: an endpoint picker looks at how full each server is and which one already knows the beginning of the text.
 
-1. Create the InferencePool `oracle` in `{{ns}}` for the pods with the label `app: oracle`. They listen on port `{{port}}`, and the picker is the Service `picker` on port `9002`. If the picker is silent, the questions are to be **let through** all the same.
+1. Create the InferencePool `oracle` in `{{ns}}` for the pods with the label `app: oracle`. They listen on port `{{port}}`, and the endpoint picker is the Service `picker` on port `9002`. If the picker does not answer, requests are to be **let through** all the same.
 2. A new model is ready as the pool `oracle-next`. The HTTPRoute `ask` still leads to the Service `oracle`. Turn it to the two pools: `{{old}}` parts go to `oracle`, `{{new}}` parts to `oracle-next`.
-3. An answer may take its time: give the rule a timeout of `{{wait}}s` for the whole request.
+3. Give the rule a timeout of `{{wait}}s` for the whole request.
 
 The lab has the kinds of the extension, but no picker and no graphics card. What counts is what you write down.
 '''
@@ -194,12 +195,13 @@ url = "https://gateway-api.sigs.k8s.io/reference/api-types/httproute/"
 
 [translation.ru]
 title = "Очередь к оракулу"
+context = "Направляйте запросы к серверам модели в пространстве имён `{{ns}}` через Gateway API Inference Extension."
 question = '''
 В пространстве имён `{{ns}}` на вопросы отвечает языковая модель. Обычный Service раздаёт их по очереди, поэтому короткий вопрос ждёт за очень длинным, пока соседний под скучает. Gateway API Inference Extension делает умнее: endpoint picker смотрит, насколько занят каждый сервер и какой из них уже знает начало текста.
 
-1. Создайте в `{{ns}}` InferencePool `oracle` для подов с меткой `app: oracle`. Они слушают на порту `{{port}}`, а picker - это Service `picker` на порту `9002`. Если picker молчит, вопросы всё равно должны **проходить**.
+1. Создайте в `{{ns}}` InferencePool `oracle` для подов с меткой `app: oracle`. Они слушают порт `{{port}}`, а выбирает под (endpoint picker) Service `picker` на порту `9002`. Если он не отвечает, запросы всё равно нужно **пропускать**.
 2. Новая модель готова, это пул `oracle-next`. HTTPRoute `ask` пока ведёт к Service `oracle`. Поверните его на два пула: доля `{{old}}` идёт в `oracle`, доля `{{new}}` в `oracle-next`.
-3. Ответ может занять время: дайте правилу таймаут `{{wait}}s` на весь запрос.
+3. Задайте правилу таймаут `{{wait}}s` на весь запрос.
 
 В лаборатории есть виды объектов этого расширения, но нет ни picker, ни видеокарты. Важно то, что вы запишете.
 '''
@@ -229,12 +231,13 @@ checks = [
 
 [translation.uk]
 title = "Черга до оракула"
+context = "Спрямовуйте запити до серверів моделі в просторі імен `{{ns}}` через Gateway API Inference Extension."
 question = '''
 У просторі імен `{{ns}}` на запитання відповідає мовна модель. Звичайний Service роздає їх по черзі, тому коротке запитання чекає за дуже довгим, поки сусідній под нудьгує. Gateway API Inference Extension робить розумніше: endpoint picker дивиться, наскільки зайнятий кожен сервер і який із них уже знає початок тексту.
 
-1. Створіть у `{{ns}}` InferencePool `oracle` для подів з міткою `app: oracle`. Вони слухають на порту `{{port}}`, а picker - це Service `picker` на порту `9002`. Якщо picker мовчить, запитання все одно мають **проходити**.
+1. Створіть у `{{ns}}` InferencePool `oracle` для подів із міткою `app: oracle`. Вони слухають порт `{{port}}`, а вибирає под (endpoint picker) Service `picker` на порту `9002`. Якщо він не відповідає, запити однаково треба **пропускати**.
 2. Нова модель готова, це пул `oracle-next`. HTTPRoute `ask` поки веде до Service `oracle`. Поверніть його на два пули: частка `{{old}}` іде в `oracle`, частка `{{new}}` в `oracle-next`.
-3. Відповідь може забрати час: дайте правилу тайм-аут `{{wait}}s` на весь запит.
+3. Задайте правилу таймаут `{{wait}}s` на весь запит.
 
 У лабораторії є види об’єктів цього розширення, але немає ні picker, ні відеокарти. Важить те, що ви запишете.
 '''

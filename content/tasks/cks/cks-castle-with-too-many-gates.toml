@@ -3,13 +3,14 @@ title = "A castle with too many gates"
 topics = ["cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/cluster-setup/use-cis-benchmark-to-review-the-security-configuration-of-kubernetes-components"]
 level = "hard"
 minutes = 12
+context = "The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of the cluster `{{dir}}`. Secure its API server in `manifests/kube-apiserver.yaml`:"
 question = '''
 Whoever reaches the API server of the cluster `{{dir}}` may do anything there, even without a name. The folder `/opt/course/{{dir}}` on the node is the `/etc/kubernetes` of that cluster. Close the gates in `manifests/kube-apiserver.yaml`:
 
-1. **No strangers.** Requests without a name may only ask how the server is: `/livez`, `/readyz` and `/healthz`. Write that into `auth/config.yaml` (an `AuthenticationConfiguration`) and let the server use the file. The flag `--anonymous-auth` has to go then.
-2. **Everyone is checked.** Rights are decided by `Node` and `RBAC`, by nothing else.
-3. **Every node minds its own business.** Switch on the admission plugin `NodeRestriction`. The plugins that are already there stay.
-4. **No old keys.** The list of fixed tokens (`--token-auth-file`) goes, and `--profiling` is switched off.
+1. **Anonymous requests** may only reach `/livez`, `/readyz` and `/healthz`. Write that into `auth/config.yaml` (an `AuthenticationConfiguration`) and let the server use the file. Remove the flag `--anonymous-auth`.
+2. **Authorization:** use the modes `Node` and `RBAC`, and no others.
+3. **Admission:** enable the plugin `NodeRestriction`. The plugins that are already enabled stay.
+4. **Flags:** remove the list of fixed tokens (`--token-auth-file`) and switch off `--profiling`.
 
 The server runs in a container: it has to be able to see the new file.
 '''
@@ -183,13 +184,14 @@ url = "https://kubernetes.io/docs/reference/command-line-tools-reference/kube-ap
 
 [translation.ru]
 title = "Замок, в котором слишком много ворот"
+context = "Папка `/opt/course/{{dir}}` на узле - это `/etc/kubernetes` кластера `{{dir}}`. Защитите его сервер API в `manifests/kube-apiserver.yaml`:"
 question = '''
 Любой, кто доберётся до API-сервера кластера `{{dir}}`, может делать там что угодно, даже не назвавшись. Папка `/opt/course/{{dir}}` на узле - это `/etc/kubernetes` того кластера. Закройте ворота в `manifests/kube-apiserver.yaml`:
 
-1. **Никаких незнакомцев.** Запросы без имени могут только спросить, как дела у сервера: `/livez`, `/readyz` и `/healthz`. Запишите это в `auth/config.yaml` (объект `AuthenticationConfiguration`) и укажите файл серверу. Флаг `--anonymous-auth` тогда нужно убрать.
-2. **Проверяют каждого.** Права решают `Node` и `RBAC`, и больше ничего.
-3. **Узел занимается только своими делами.** Включите плагин допуска `NodeRestriction`. Плагины, которые уже есть, остаются.
-4. **Никаких старых ключей.** Список постоянных токенов (`--token-auth-file`) убираем, `--profiling` выключаем.
+1. **Анонимные запросы** разрешены только к `/livez`, `/readyz` и `/healthz`. Запишите это в `auth/config.yaml` (`AuthenticationConfiguration`) и передайте файл серверу. Флаг `--anonymous-auth` уберите.
+2. **Авторизация:** только режимы `Node` и `RBAC`, никаких других.
+3. **Admission:** включите плагин `NodeRestriction`. Уже включённые плагины остаются.
+4. **Флаги:** уберите список постоянных токенов (`--token-auth-file`) и выключите `--profiling`.
 
 Сервер работает в контейнере, и новый файл должен быть ему виден.
 '''
@@ -219,13 +221,14 @@ notes = ["Кто не назвался, может спросить только
 
 [translation.uk]
 title = "Замок, у якому забагато брам"
+context = "Тека `/opt/course/{{dir}}` на вузлі - це `/etc/kubernetes` кластера `{{dir}}`. Захистіть його сервер API у `manifests/kube-apiserver.yaml`:"
 question = '''
 Кожен, хто дістанеться API-сервера кластера `{{dir}}`, може робити там що завгодно, навіть не назвавшись. Тека `/opt/course/{{dir}}` на вузлі - це `/etc/kubernetes` того кластера. Зачиніть брами в `manifests/kube-apiserver.yaml`:
 
-1. **Жодних незнайомців.** Запити без імені можуть лише спитати, як справи в сервера: `/livez`, `/readyz` і `/healthz`. Запишіть це в `auth/config.yaml` (об’єкт `AuthenticationConfiguration`) і вкажіть файл серверу. Прапорець `--anonymous-auth` тоді треба прибрати.
-2. **Перевіряють кожного.** Права вирішують `Node` і `RBAC`, і більше ніщо.
-3. **Вузол займається лише своїми справами.** Увімкніть плагін допуску `NodeRestriction`. Плагіни, які вже є, залишаються.
-4. **Жодних старих ключів.** Список постійних токенів (`--token-auth-file`) прибираємо, `--profiling` вимикаємо.
+1. **Анонімні запити** дозволено лише до `/livez`, `/readyz` і `/healthz`. Запишіть це в `auth/config.yaml` (`AuthenticationConfiguration`) і передайте файл серверу. Прапорець `--anonymous-auth` приберіть.
+2. **Авторизація:** лише режими `Node` і `RBAC`, жодних інших.
+3. **Admission:** увімкніть плагін `NodeRestriction`. Уже ввімкнені плагіни лишаються.
+4. **Прапорці:** приберіть список сталих токенів (`--token-auth-file`) і вимкніть `--profiling`.
 
 Сервер працює в контейнері, і новий файл має бути йому видимий.
 '''

@@ -3,12 +3,13 @@ title = "A pass for the warehouse"
 topics = ["cks/supply-chain-security/secure-your-supply-chain", "cks/cluster-hardening/exercise-caution-in-using-service-accounts-e-g-disable-defaults-minimize-permissions-on-newly-created-ones", "ckad/application-environment-configuration-and-security/create-consume-secrets"]
 level = "medium"
 minutes = 8
+context = "The pods in the namespace `{{ns}}` need credentials for the new registry `registry.company.example`."
 question = '''
 The company has a new registry for its images, `registry.company.example`. The pods in the namespace `{{ns}}` still show the pass for the old one.
 
 1. Create the Secret `warehouse-pass` for the new registry: user `ci-bot`, e-mail `ci@company.example`. The password lies on the node in `/opt/course/{{ns}}/password`.
-2. The ServiceAccount `{{sa}}` has to hand out this pass instead of `stale-pass`.
-3. The pods of the Deployment `{{app}}` have to carry it too. Do not write anything about it into the Deployment.
+2. The ServiceAccount `{{sa}}` has to use this Secret for pulling images instead of `stale-pass`.
+3. The running pods of the Deployment `{{app}}` have to use it too. Do not write anything about it into the Deployment.
 4. After that the Secret `stale-pass` can go.
 '''
 setup = '''
@@ -136,12 +137,13 @@ changes = "Written anew for Kubatlas."
 
 [translation.ru]
 title = "Пропуск на склад"
+context = "Подам в пространстве имён `{{ns}}` нужны учётные данные для нового реестра `registry.company.example`."
 question = '''
 У компании новый реестр образов, `registry.company.example`. Поды в пространстве имён `{{ns}}` всё ещё показывают пропуск от старого.
 
 1. Создайте Secret `warehouse-pass` для нового реестра: пользователь `ci-bot`, почта `ci@company.example`. Пароль лежит на узле в `/opt/course/{{ns}}/password`.
-2. ServiceAccount `{{sa}}` должен выдавать этот пропуск вместо `stale-pass`.
-3. Он должен быть и у подов Deployment `{{app}}`. В сам Deployment ничего об этом не пишите.
+2. ServiceAccount `{{sa}}` должен использовать для загрузки образов этот Secret вместо `stale-pass`.
+3. Уже работающие поды Deployment `{{app}}` тоже должны его получить. В сам Deployment ничего о нём не пишите.
 4. После этого Secret `stale-pass` можно убрать.
 '''
 notes = [
@@ -172,12 +174,13 @@ checks = [
 
 [translation.uk]
 title = "Перепустка на склад"
+context = "Подам у просторі імен `{{ns}}` потрібні облікові дані для нового реєстру `registry.company.example`."
 question = '''
 Компанія має новий реєстр образів, `registry.company.example`. Поди в просторі імен `{{ns}}` досі показують перепустку від старого.
 
 1. Створіть Secret `warehouse-pass` для нового реєстру: користувач `ci-bot`, пошта `ci@company.example`. Пароль лежить на вузлі в `/opt/course/{{ns}}/password`.
-2. ServiceAccount `{{sa}}` має видавати цю перепустку замість `stale-pass`.
-3. Вона має бути і в подів Deployment `{{app}}`. У сам Deployment нічого про це не пишіть.
+2. ServiceAccount `{{sa}}` має використовувати для завантаження образів цей Secret замість `stale-pass`.
+3. Поди Deployment `{{app}}`, які вже працюють, теж мають його отримати. У сам Deployment нічого про нього не пишіть.
 4. Після цього Secret `stale-pass` можна прибрати.
 '''
 notes = [

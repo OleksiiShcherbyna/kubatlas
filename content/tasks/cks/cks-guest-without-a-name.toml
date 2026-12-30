@@ -3,12 +3,13 @@ title = "A guest without a name"
 topics = ["cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure"]
 level = "medium"
 minutes = 7
+context = "Anonymous users have permissions in the namespace `{{ns}}` and in the whole cluster."
 question = '''
 Someone wanted a dashboard to work quickly and gave rights to people who have not even said their name. In the namespace `{{ns}}` a guest without an account may do more than they should, and there is a hole for the whole cluster too.
 
 1. Find the ClusterRoleBinding that gives something to `system:anonymous` or `system:unauthenticated` and was not made by Kubernetes itself. Write its name into `/opt/course/{{ns}}/hole.txt` and delete it.
-2. In `{{ns}}` the RoleBinding `{{bind}}` is right for the group `{{team}}`, but a second subject has crept in. Take only the stranger out; the group keeps its rights.
-3. The dashboard gets a name: create the ServiceAccount `dashboard` in `{{ns}}` and bind the existing Role `{{role}}` to it, with a new RoleBinding `dashboard`.
+2. In `{{ns}}` the RoleBinding `{{bind}}` is meant for the group `{{team}}`, but it has a second, anonymous subject. Remove only this subject; the group keeps its rights.
+3. Create the ServiceAccount `dashboard` in `{{ns}}` and bind the existing Role `{{role}}` to it, with a new RoleBinding `dashboard`.
 
 `system:public-info-viewer` comes from Kubernetes and stays.
 '''
@@ -115,12 +116,13 @@ url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
 
 [translation.ru]
 title = "Гость без имени"
+context = "У анонимных пользователей есть права в пространстве имён `{{ns}}` и во всём кластере."
 question = '''
 Кто-то хотел, чтобы панель заработала побыстрее, и дал права тем, кто даже не назвал себя. В пространстве имён `{{ns}}` гость без учётной записи может больше, чем следует, и есть дыра на весь кластер.
 
 1. Найдите ClusterRoleBinding, который даёт что-то `system:anonymous` или `system:unauthenticated` и создан не самим Kubernetes. Запишите его имя в `/opt/course/{{ns}}/hole.txt` и удалите его.
-2. В `{{ns}}` RoleBinding `{{bind}}` верен для группы `{{team}}`, но туда пробрался второй субъект. Уберите только чужого, группа сохраняет права.
-3. Панель получает имя: создайте в `{{ns}}` ServiceAccount `dashboard` и дайте ему имеющуюся Role `{{role}}` новым RoleBinding `dashboard`.
+2. В `{{ns}}` RoleBinding `{{bind}}` предназначен для группы `{{team}}`, но в нём есть ещё один, анонимный субъект. Уберите только его; группа сохраняет свои права.
+3. Создайте в `{{ns}}` ServiceAccount `dashboard` и назначьте ему существующую Role `{{role}}` через новый RoleBinding `dashboard`.
 
 `system:public-info-viewer` пришёл вместе с Kubernetes и остаётся.
 '''
@@ -153,12 +155,13 @@ checks = [
 
 [translation.uk]
 title = "Гість без імені"
+context = "Анонімні користувачі мають права в просторі імен `{{ns}}` і в усьому кластері."
 question = '''
 Хтось хотів, щоб панель запрацювала швидше, і дав права тим, хто навіть не назвався. У просторі імен `{{ns}}` гість без облікового запису може більше, ніж слід, і є дірка на весь кластер.
 
 1. Знайдіть ClusterRoleBinding, який дає щось `system:anonymous` або `system:unauthenticated` і створений не самим Kubernetes. Запишіть його ім’я в `/opt/course/{{ns}}/hole.txt` і видаліть його.
-2. У `{{ns}}` RoleBinding `{{bind}}` правильний для групи `{{team}}`, але туди пробрався другий суб’єкт. Приберіть лише чужого, група зберігає права.
-3. Панель отримує ім’я: створіть у `{{ns}}` ServiceAccount `dashboard` і дайте йому наявну Role `{{role}}` новим RoleBinding `dashboard`.
+2. У `{{ns}}` RoleBinding `{{bind}}` призначено для групи `{{team}}`, але в ньому є ще один, анонімний суб’єкт. Приберіть лише його; група зберігає свої права.
+3. Створіть у `{{ns}}` ServiceAccount `dashboard` і призначте йому наявну Role `{{role}}` через новий RoleBinding `dashboard`.
 
 `system:public-info-viewer` прийшов разом із Kubernetes і лишається.
 '''

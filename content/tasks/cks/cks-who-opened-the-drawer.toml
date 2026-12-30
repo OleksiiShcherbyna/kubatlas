@@ -3,13 +3,14 @@ title = "Who opened the drawer"
 topics = ["cks/monitoring-logging-and-runtime-security/use-kubernetes-audit-logs-to-monitor-access", "cks/monitoring-logging-and-runtime-security/investigate-and-identify-phases-of-attack-and-bad-actors-within-the-environment"]
 level = "medium"
 minutes = 8
+context = "Find out who read the Secret `{{secret}}` in the namespace `{{ns}}`. The audit log is `/opt/course/{{ns}}/audit.log`. Denied requests do not count."
 question = '''
 Somebody has read the Secret `{{secret}}` in the namespace `{{ns}}` who should not have. The API server wrote everything down: `/opt/course/{{ns}}/audit.log`, one event per line. An attempt that was refused does not count.
 
 1. Write into `who.txt` the full name of the user who really got the Secret.
 2. Write into `from.txt` the address they came from.
-3. Before that the same user made themselves a way in: they **created** something. Write its kind and name into `door.txt`, as `resource/name`, for example `roles/reader`.
-4. Shut the door in the cluster: delete that object from `{{ns}}`. The ServiceAccount itself stays for the inquiry.
+3. Before that the same user **created** an object that gave them access. Write its kind and name into `door.txt`, as `resource/name`, for example `roles/reader`.
+4. Delete that object from `{{ns}}`. Keep the ServiceAccount: it is needed for the investigation.
 
 The files belong in `/opt/course/{{ns}}`.
 '''
@@ -132,13 +133,14 @@ url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
 
 [translation.ru]
 title = "Кто открывал ящик"
+context = "Выясните, кто прочитал Secret `{{secret}}` в пространстве имён `{{ns}}`. Журнал аудита: `/opt/course/{{ns}}/audit.log`. Отклонённые запросы не считаются."
 question = '''
 Кто-то прочитал Secret `{{secret}}` в пространстве имён `{{ns}}`, хотя не должен был. API-сервер всё записал: `/opt/course/{{ns}}/audit.log`, по событию в строке. Отклонённая попытка не считается.
 
 1. Запишите в `who.txt` полное имя пользователя, который действительно получил Secret.
 2. Запишите в `from.txt` адрес, с которого он пришёл.
-3. До этого тот же пользователь сделал себе лазейку: он кое-что **создал**. Запишите вид и имя в `door.txt` как `resource/name`, например `roles/reader`.
-4. Закройте лазейку в кластере: удалите этот объект из `{{ns}}`. Сам ServiceAccount остаётся для расследования.
+3. Перед этим тот же пользователь **создал** объект, который дал ему доступ. Запишите его тип и имя в `door.txt` в виде `resource/name`, например `roles/reader`.
+4. Удалите этот объект из `{{ns}}`. ServiceAccount оставьте: он нужен для расследования.
 
 Файлы должны лежать в `/opt/course/{{ns}}`.
 '''
@@ -170,13 +172,14 @@ checks = [
 
 [translation.uk]
 title = "Хто відчиняв шухляду"
+context = "З’ясуйте, хто прочитав Secret `{{secret}}` у просторі імен `{{ns}}`. Журнал аудиту: `/opt/course/{{ns}}/audit.log`. Відхилені запити не рахуються."
 question = '''
 Хтось прочитав Secret `{{secret}}` у просторі імен `{{ns}}`, хоча не мав права. API-сервер усе записав: `/opt/course/{{ns}}/audit.log`, по події в рядку. Відхилена спроба не рахується.
 
 1. Запишіть у `who.txt` повне ім’я користувача, який справді отримав Secret.
 2. Запишіть у `from.txt` адресу, з якої він прийшов.
-3. Перед тим той самий користувач зробив собі лазівку: він дещо **створив**. Запишіть вид та ім’я в `door.txt` як `resource/name`, наприклад `roles/reader`.
-4. Закрийте лазівку в кластері: видаліть цей об’єкт із `{{ns}}`. Сам ServiceAccount лишається для розслідування.
+3. Перед тим цей самий користувач **створив** об’єкт, який дав йому доступ. Запишіть його тип та ім’я в `door.txt` у вигляді `resource/name`, наприклад `roles/reader`.
+4. Видаліть цей об’єкт із `{{ns}}`. ServiceAccount залиште: він потрібен для розслідування.
 
 Файли мають лежати в `/opt/course/{{ns}}`.
 '''

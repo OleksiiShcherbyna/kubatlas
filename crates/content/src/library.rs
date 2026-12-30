@@ -231,6 +231,16 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
             format!("a long dash in {}", language.code()),
         );
     }
+    // What needs more than the cluster does not come up in an exam.
+    if task.kind() == Kind::Task && task.needs.is_empty() {
+        for language in Language::ALL {
+            let words = task.words(language);
+            say(
+                words.context.trim().is_empty() || crate::task::items(&words.question).is_none(),
+                format!("no wording for the exam in {}", language.code()),
+            );
+        }
+    }
     say(task.docs.is_empty(), "no link to the documentation".into());
     say(task.explanation.trim().is_empty(), "no explanation".into());
     if task.kind() == Kind::Task {
