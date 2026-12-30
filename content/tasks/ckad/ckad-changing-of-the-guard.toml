@@ -1,0 +1,164 @@
+id = "ckad-changing-of-the-guard"
+title = "Changing of the guard"
+topics = [
+  "ckad/application-deployment/understand-deployments-and-how-to-perform-rolling-updates",
+]
+level = "medium"
+minutes = 7
+context = "The Deployment `guard` in the namespace `{{ns}}` has a broken release. Its revisions carry a change cause."
+question = '''
+The Deployment `guard` in the namespace `{{ns}}` has been changed three times. The third guard never arrived, and the second one is not to be trusted either.
+
+1. Bring back the version with the reason `the first guard`.
+2. From now on a release may never have fewer than all `{{n}}` pods ready, and at most one more than that at the same time.
+3. Keep `5` old versions, not more.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment guard --image=busybox:1.37 --replicas={{n}} -- sh -c 'echo first; exec sleep infinity'
+kubectl -n {{ns}} annotate deployment guard kubernetes.io/change-cause="the first guard"
+kubectl -n {{ns}} rollout status deployment guard --timeout=90s
+kubectl -n {{ns}} patch deployment guard --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["sh","-c","echo second; exec sleep infinity"]}]'
+kubectl -n {{ns}} annotate deployment guard kubernetes.io/change-cause="the second guard" --overwrite
+kubectl -n {{ns}} rollout status deployment guard --timeout=90s
+kubectl -n {{ns}} set image deployment guard busybox=busybox:1.37-nobody
+kubectl -n {{ns}} annotate deployment guard kubernetes.io/change-cause="the third guard" --overwrite
+'''
+solution = '''
+# See what there was, and what came with the first one
+kubectl -n {{ns}} rollout history deployment guard
+kubectl -n {{ns}} rollout history deployment guard --revision=1
+
+# Back to the first guard, not only one step back
+kubectl -n {{ns}} rollout undo deployment guard --to-revision=1
+
+# From now on nobody leaves before the next one stands there
+kubectl -n {{ns}} patch deployment guard -p '{"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{"maxSurge":1,"maxUnavailable":0}},"revisionHistoryLimit":5}}'
+kubectl -n {{ns}} rollout status deployment guard --timeout=90s
+'''
+explanation = '''
+Every change of the pod template makes a new **revision**, and Kubernetes keeps the ReplicaSet of the old one. `rollout undo` without a number goes one step back. That would have been the second guard here, so `--to-revision` is needed.
+
+`maxUnavailable: 0` says: nobody leaves before the next one is ready. `maxSurge: 1` says: one more may stand there meanwhile. Both on `0` is not possible, for then nobody could move. Without room on the cluster for one more pod such a release waits.
+
+After `undo` the first revision has a new number: it has become the newest one. The order of the list is the order of events.
+'''
+hints = [
+  "`kubectl -n {{ns}} rollout history deployment guard` shows the revisions with their reasons.",
+  "`kubectl rollout undo` knows the option `--to-revision`.",
+  "The two numbers stand in `spec.strategy.rollingUpdate`: `maxSurge` and `maxUnavailable`.",
+]
+
+[params]
+ns = { choice = ["palace", "fortress", "citadel"] }
+n = { choice = ["4", "5", "6"] }
+
+[[check]]
+name = "The first guard is back"
+points = 3
+why = "Only the template of revision 1 writes this word."
+kind = "script"
+run = '''kubectl -n {{ns}} rollout status deployment guard --timeout=20s >/dev/null 2>&1; kubectl -n {{ns}} logs deployment/guard 2>/dev/null | head -1  '''
+equals = "first"
+
+[[check]]
+name = "No gap during a release"
+points = 2
+why = "maxUnavailable 0 keeps all pods, maxSurge 1 gives room for the next one."
+kind = "field"
+resource = "deployment/guard"
+namespace = "{{ns}}"
+path = "{.spec.strategy.rollingUpdate.maxSurge}/{.spec.strategy.rollingUpdate.maxUnavailable}"
+equals = "1/0"
+
+[[check]]
+name = "Five old versions are kept"
+points = 1
+why = "Without a limit there are ten."
+kind = "field"
+resource = "deployment/guard"
+namespace = "{{ns}}"
+path = "{.spec.revisionHistoryLimit}"
+equals = "5"
+
+[[check]]
+name = "All pods are ready"
+points = 2
+why = "A broken release must not go on beside it."
+kind = "ready"
+resource = "deployment/guard"
+namespace = "{{ns}}"
+replicas = "{{n}}"
+
+[[doc]]
+label = "Deployments"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment"
+
+[translation.ru]
+title = "Смена караула"
+notes = [
+  "Посмотрите, что было раньше и что принесла первая версия",
+  "Назад к первому караулу, а не на один шаг",
+  "Теперь никто не уходит, пока не встал следующий",
+]
+context = "У Deployment `guard` в пространстве имён `{{ns}}` сломанная выкладка. У его ревизий записана причина изменения."
+question = '''
+Deployment `guard` в пространстве имён `{{ns}}` меняли три раза. Третий караул так и не пришёл, второму тоже нет доверия.
+
+1. Верните версию с причиной `the first guard`.
+2. Впредь во время выкладки готовых подов не должно быть меньше, чем все `{{n}}`, а одновременно их может быть самое большее на один больше.
+3. Храните `5` старых версий, не больше.
+'''
+explanation = '''
+Каждое изменение шаблона пода создаёт новую **ревизию**, а ReplicaSet старой Kubernetes сохраняет. `rollout undo` без номера делает один шаг назад. Здесь это был бы второй караул, поэтому нужен `--to-revision`.
+
+`maxUnavailable: 0` говорит: никто не уходит, пока не готов следующий. `maxSurge: 1` говорит: на это время рядом может стоять ещё один. Оба сразу `0` нельзя, иначе никто не сдвинется. Если в кластере нет места ещё для одного пода, такая выкладка будет ждать.
+
+После `undo` у первой ревизии новый номер: она стала самой свежей. Порядок в списке это порядок событий.
+'''
+hints = [
+  "Ревизии с причинами покажет `kubectl -n {{ns}} rollout history deployment guard`.",
+  "У `kubectl rollout undo` есть параметр `--to-revision`.",
+  "Оба числа стоят в `spec.strategy.rollingUpdate`: `maxSurge` и `maxUnavailable`.",
+]
+checks = [
+  ["Первый караул вернулся", "Это слово пишет только шаблон ревизии 1."],
+  ["Во время выкладки нет провала", "maxUnavailable 0 держит все поды, maxSurge 1 даёт место следующему."],
+  ["Хранится пять старых версий", "Без ограничения их десять."],
+  ["Все поды готовы", "Рядом не должна продолжаться сломанная выкладка."],
+]
+
+[translation.uk]
+title = "Зміна варти"
+notes = [
+  "Подивіться, що було раніше і що принесла перша версія",
+  "Назад до першої варти, а не на один крок",
+  "Тепер ніхто не йде, поки не став наступний",
+]
+context = "У Deployment `guard` у просторі імен `{{ns}}` зламана викладка. Його ревізії мають записану причину зміни."
+question = '''
+Deployment `guard` у просторі імен `{{ns}}` змінювали тричі. Третя варта так і не прийшла, другій теж немає довіри.
+
+1. Поверніть версію з причиною `the first guard`.
+2. Відтепер під час викладки готових подів не має бути менше, ніж усі `{{n}}`, а водночас їх може бути щонайбільше на один більше.
+3. Зберігайте `5` старих версій, не більше.
+'''
+explanation = '''
+Кожна зміна шаблону пода створює нову **ревізію**, а ReplicaSet старої Kubernetes зберігає. `rollout undo` без номера робить один крок назад. Тут це була б друга варта, тому потрібен `--to-revision`.
+
+`maxUnavailable: 0` каже: ніхто не йде, поки не готовий наступний. `maxSurge: 1` каже: на цей час поруч може стояти ще один. Обидва одразу `0` не можна, інакше ніхто не зрушить. Якщо в кластері немає місця ще для одного пода, така викладка чекатиме.
+
+Після `undo` перша ревізія має новий номер: вона стала найсвіжішою. Порядок у списку це порядок подій.
+'''
+hints = [
+  "Ревізії з причинами покаже `kubectl -n {{ns}} rollout history deployment guard`.",
+  "`kubectl rollout undo` має параметр `--to-revision`.",
+  "Обидва числа стоять у `spec.strategy.rollingUpdate`: `maxSurge` і `maxUnavailable`.",
+]
+checks = [
+  ["Перша варта повернулася", "Це слово пише лише шаблон ревізії 1."],
+  ["Під час викладки немає провалу", "maxUnavailable 0 тримає всі поди, maxSurge 1 дає місце наступному."],
+  ["Зберігається п’ять старих версій", "Без обмеження їх десять."],
+  ["Усі поди готові", "Поруч не має тривати зламана викладка."],
+]

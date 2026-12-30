@@ -1,0 +1,194 @@
+id = "ckad-the-wrong-name-tag"
+title = "The wrong name tag"
+topics = [
+  "ckad/services-and-networking/demonstrate-basic-understanding-of-networkpolicies",
+]
+level = "medium"
+minutes = 6
+context = "Access in the namespace `{{ns}}` is governed by NetworkPolicies that must not be changed."
+question = '''
+In the namespace `{{ns}}` the pod `actor` is to reach the pods `stage` and `wardrobe` at the port `8080`, but the network lets nobody through. The NetworkPolicies are right and have been checked by the security team.
+
+1. See to it that `actor` reaches both.
+2. **Do not** change, delete or add any NetworkPolicy.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: stage, labels: {run: stage}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [nc, -lk, -p, "8080", -e, echo, ok]}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: wardrobe, labels: {run: wardrobe}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [nc, -lk, -p, "8080", -e, echo, ok]}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: actor, labels: {run: actor}}
+spec: {terminationGracePeriodSeconds: 0, containers: [{name: c, image: "busybox:1.37", command: [sleep, infinity]}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: nobody}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cast}
+spec:
+  podSelector: {matchLabels: {cast: "yes"}}
+  policyTypes: [Ingress, Egress]
+  ingress: [{from: [{podSelector: {matchLabels: {cast: "yes"}}}]}]
+  egress: [{to: [{podSelector: {matchLabels: {cast: "yes"}}}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: names}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: [{ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]}]
+YAML
+for p in stage wardrobe; do kubectl -n {{ns}} expose pod $p --port=8080; done
+kubectl -n {{ns}} wait pod --all --for=condition=Ready --timeout=60s
+'''
+solution = '''
+# Read whom the policies let through
+kubectl -n {{ns}} describe networkpolicy
+
+# The actor and both rooms get the label the policy asks for
+kubectl -n {{ns}} label pod actor stage wardrobe cast=yes
+'''
+explanation = '''
+A NetworkPolicy does not know pods by name. It knows only **labels**. So there are always two ways: change the rule, or give the pod the right label. Here only the second one was open, and that is a favourite question at the exam.
+
+Read the policies like this:
+
+- `nobody` chooses all pods (`podSelector: {}`) and permits nothing. From then on everything is shut.
+- `names` permits all of them to ask the DNS.
+- `cast` permits those with `cast: yes` to speak with others who have `cast: yes`.
+
+Several policies are **added together**: whatever one of them permits is permitted. No policy can forbid what another one allows.
+
+And the label is needed at **both ends**: `actor` must be allowed to go out, `stage` must be allowed to let in.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe networkpolicy cast`: which pods does it speak of?",
+  "`kubectl -n {{ns}} get pods --show-labels`. Who has this label?",
+  "Both ends need it: the one who asks and the ones who are asked.",
+]
+
+[params]
+ns = { choice = ["theatre", "opera", "ballet"] }
+
+[[check]]
+name = "The actor reaches the stage"
+points = 3
+why = "Both pods need the label the policy names."
+kind = "traffic"
+from = "actor"
+namespace = "{{ns}}"
+host = "stage"
+port = "8080"
+allowed = true
+
+[[check]]
+name = "The actor reaches the wardrobe"
+points = 3
+why = "The wardrobe needs the label as well."
+kind = "traffic"
+from = "actor"
+namespace = "{{ns}}"
+host = "wardrobe"
+port = "8080"
+allowed = true
+
+[[check]]
+name = "The policies are untouched"
+points = 3
+why = "The way was open to pods with the right label only."
+kind = "script"
+run = '''kubectl -n {{ns}} get networkpolicies -o json | jq -r '[.items[] | "\(.metadata.name):\(.metadata.generation)"] | join(" ")'; kubectl -n {{ns}} get pod actor -o jsonpath='{.metadata.labels.cast}'   '''
+equals = "cast:1 names:1 nobody:1\nyes"
+
+[[doc]]
+label = "Network Policies"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+
+[translation.ru]
+title = "Не тот бейдж"
+notes = [
+  "Прочтите, кого пропускают правила",
+  "Актёр и обе комнаты получают метку, о которой спрашивает правило",
+]
+context = "Доступом в пространстве имён `{{ns}}` управляют NetworkPolicy, которые менять нельзя."
+question = '''
+В пространстве имён `{{ns}}` под `actor` должен попадать к подам `stage` и `wardrobe` на порт `8080`, но сеть не пускает никого. Правила NetworkPolicy верные, их проверила служба безопасности.
+
+1. Сделайте так, чтобы `actor` попадал к обоим.
+2. **Нельзя** менять, удалять и добавлять NetworkPolicy.
+'''
+explanation = '''
+NetworkPolicy не знает подов по именам. Она знает только **метки**. Поэтому путей всегда два: изменить правило или дать поду нужную метку. Здесь был открыт только второй, и это любимый вопрос на экзамене.
+
+Читайте правила так:
+
+- `nobody` выбирает все поды (`podSelector: {}`) и ничего не разрешает. С этой минуты закрыто всё.
+- `names` разрешает всем спрашивать DNS.
+- `cast` разрешает тем, у кого `cast: yes`, говорить с другими, у кого `cast: yes`.
+
+Несколько правил **складываются**: что разрешило хотя бы одно, то разрешено. Запретить то, что позволило другое, правило не может.
+
+И метка нужна на **обоих концах**: `actor` должно быть можно выйти, а `stage` должно быть можно впустить.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe networkpolicy cast`: о каких подах тут речь?",
+  "`kubectl -n {{ns}} get pods --show-labels`. У кого есть такая метка?",
+  "Она нужна на обоих концах: у того, кто спрашивает, и у тех, кого спрашивают.",
+]
+checks = [
+  ["Актёр попадает на сцену", "Обоим подам нужна метка, которую называет правило."],
+  ["Актёр попадает в костюмерную", "Костюмерной метка тоже нужна."],
+  ["Правила не тронуты", "Путь был открыт только подам с нужной меткой."],
+]
+
+[translation.uk]
+title = "Не той бейдж"
+notes = [
+  "Прочитайте, кого пропускають правила",
+  "Актор і обидві кімнати отримують мітку, про яку питає правило",
+]
+context = "Доступом у просторі імен `{{ns}}` керують NetworkPolicy, які змінювати не можна."
+question = '''
+У просторі імен `{{ns}}` под `actor` має потрапляти до подів `stage` і `wardrobe` на порт `8080`, але мережа не пускає нікого. Правила NetworkPolicy правильні, їх перевірила служба безпеки.
+
+1. Зробіть так, щоб `actor` потрапляв до обох.
+2. **Не можна** змінювати, видаляти й додавати NetworkPolicy.
+'''
+explanation = '''
+NetworkPolicy не знає подів за іменами. Вона знає лише **мітки**. Тому шляхів завжди два: змінити правило або дати поду потрібну мітку. Тут був відкритий лише другий, і це улюблене питання на іспиті.
+
+Читайте правила так:
+
+- `nobody` вибирає всі поди (`podSelector: {}`) і нічого не дозволяє. Відтоді зачинено все.
+- `names` дозволяє всім питати DNS.
+- `cast` дозволяє тим, хто має `cast: yes`, говорити з іншими, хто має `cast: yes`.
+
+Кілька правил **додаються**: що дозволило хоча б одне, те дозволено. Заборонити те, що дозволило інше, правило не може.
+
+І мітка потрібна на **обох кінцях**: `actor` має бути можна вийти, а `stage` має бути можна впустити.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe networkpolicy cast`: про які поди тут мова?",
+  "`kubectl -n {{ns}} get pods --show-labels`. Хто має таку мітку?",
+  "Вона потрібна на обох кінцях: у того, хто питає, і в тих, кого питають.",
+]
+checks = [
+  ["Актор потрапляє на сцену", "Обом подам потрібна мітка, яку називає правило."],
+  ["Актор потрапляє до костюмерної", "Костюмерній мітка теж потрібна."],
+  ["Правила не зачеплено", "Шлях був відкритий лише подам із потрібною міткою."],
+]

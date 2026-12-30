@@ -1,0 +1,205 @@
+id = "ckad-one-recipe-two-kitchens"
+title = "One recipe, two kitchens"
+topics = [
+  "ckad/application-deployment/kustomize",
+]
+level = "medium"
+minutes = 9
+context = "A Kustomize base lies in `/opt/course/menu/base`. It must not be changed."
+question = '''
+In `/opt/course/menu/base` lies the description of a kitchen for Kustomize. In the evening the same kitchen is to work in a slightly different way.
+
+Create an overlay in `/opt/course/menu/evening` that uses the base:
+
+1. Everything goes into the namespace `{{ns}}`, and all names begin with `evening-`.
+2. `{{n}}` pods, and the image `busybox:1.37`.
+3. The setting `GREETING` is `good evening`. All other settings stay as in the base.
+
+Do not change the base. Apply the overlay.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/menu/base && chmod 777 /opt/course
+cat > /opt/course/menu/base/kustomization.yaml <<'YAML'
+resources: [app.yaml]
+configMapGenerator:
+- name: settings
+  literals: [GREETING=hello, TABLES=4]
+YAML
+cat > /opt/course/menu/base/app.yaml <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kitchen}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: kitchen}}
+  template:
+    metadata: {labels: {app: kitchen}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: kitchen
+        image: busybox:1.36
+        command: [sleep, infinity]
+        envFrom: [{configMapRef: {name: settings}}]
+YAML
+chmod -R a+rwX /opt/course/menu
+'''
+solution = '''
+# Only the differences go into the overlay
+mkdir -p /opt/course/menu/evening
+cat > /opt/course/menu/evening/kustomization.yaml <<'YAML'
+namespace: {{ns}}
+namePrefix: evening-
+resources: [../base]
+replicas:
+- {name: kitchen, count: {{n}}}
+images:
+- {name: busybox, newTag: "1.37"}
+configMapGenerator:
+- name: settings
+  behavior: merge
+  literals: [GREETING=good evening]
+YAML
+
+# Look first, then apply
+kubectl kustomize /opt/course/menu/evening
+kubectl apply -k /opt/course/menu/evening
+kubectl -n {{ns}} rollout status deployment evening-kitchen --timeout=90s
+'''
+explanation = '''
+The base says what all kitchens have in common, the overlay says **only what is different**. So a correction in the base reaches all of them.
+
+- `namespace`, `namePrefix`, `replicas` and `images` are words that Kustomize knows itself. For everything else there are `patches`.
+- `behavior: merge` adds to the ConfigMap of the base. With `replace` the setting `TABLES` would be lost.
+- The ConfigMap gets an ending such as `settings-8f2k7m`, made from its content, and the Deployment is adjusted to it. A new setting means a new name, and **so the pods are made anew by themselves**. With an ordinary ConfigMap they would go on with the old values.
+
+`kubectl kustomize` shows the result without applying it. That is the quickest way to find a mistake.
+'''
+hints = [
+  "An overlay is a folder with a `kustomization.yaml` that names the base under `resources: [../base]`.",
+  "The words needed: `namespace`, `namePrefix`, `replicas`, `images`, `configMapGenerator`.",
+  "For the setting: the same name `settings` in `configMapGenerator`, with `behavior: merge`.",
+]
+
+[params]
+ns = { choice = ["trattoria", "taverna", "brasserie"] }
+n = { choice = ["2", "3", "4"] }
+
+[[check]]
+name = "The pods are ready"
+points = 3
+why = "replicas in the overlay goes before the base."
+kind = "ready"
+resource = "deployment/evening-kitchen"
+namespace = "{{ns}}"
+replicas = "{{n}}"
+
+[[check]]
+name = "The image has the new tag"
+points = 2
+why = "images changes it everywhere without a patch."
+kind = "field"
+resource = "deployment/evening-kitchen"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].image}"
+equals = "busybox:1.37"
+
+[[check]]
+name = "Only the greeting is different"
+points = 3
+why = "merge keeps the other settings of the base."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/evening-kitchen -- sh -c 'echo "$GREETING, $TABLES"' 2>/dev/null  '''
+equals = "good evening, 4"
+
+[[check]]
+name = "The base is unchanged and the overlay is there"
+points = 2
+why = "Others use the base too."
+kind = "script"
+run = '''kubectl kustomize /opt/course/menu/base | grep -cE 'replicas: 1|busybox:1.36|GREETING: hello'; kubectl kustomize /opt/course/menu/evening 2>/dev/null | grep -c 'name: evening-kitchen'   '''
+equals = "3\n1"
+
+[[doc]]
+label = "Kustomize"
+url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/"
+
+[translation.ru]
+title = "Один рецепт, две кухни"
+notes = [
+  "В оверлей попадают только различия",
+  "Сначала посмотрите, потом применяйте",
+]
+context = "Основа для Kustomize лежит в `/opt/course/menu/base`. Менять её нельзя."
+question = '''
+В `/opt/course/menu/base` лежит описание кухни для Kustomize. Вечером та же кухня должна работать чуть иначе.
+
+Создайте в `/opt/course/menu/evening` оверлей, который опирается на основу:
+
+1. Всё попадает в пространство имён `{{ns}}`, а все имена начинаются с `evening-`.
+2. Подов `{{n}}`, образ `busybox:1.37`.
+3. Настройка `GREETING` равна `good evening`. Остальные настройки как в основе.
+
+Основу не меняйте. Примените оверлей.
+'''
+explanation = '''
+Основа говорит, что общего у всех кухонь, оверлей говорит **только о различиях**. Поэтому исправление в основе доходит до всех.
+
+- `namespace`, `namePrefix`, `replicas` и `images` это слова, которые Kustomize знает сам. Для остального есть `patches`.
+- `behavior: merge` дополняет ConfigMap из основы. С `replace` настройка `TABLES` пропала бы.
+- ConfigMap получает окончание вроде `settings-8f2k7m`, оно считается по содержимому, и Deployment под него подстраивается. Новая настройка это новое имя, **поэтому поды создаются заново сами**. С обычным ConfigMap они работали бы со старыми значениями.
+
+`kubectl kustomize` показывает результат, ничего не применяя. Так ошибку найти быстрее всего.
+'''
+hints = [
+  "Оверлей это папка с файлом `kustomization.yaml`, где основа названа в `resources: [../base]`.",
+  "Нужные слова: `namespace`, `namePrefix`, `replicas`, `images`, `configMapGenerator`.",
+  "Для настройки: то же имя `settings` в `configMapGenerator` и `behavior: merge`.",
+]
+checks = [
+  ["Поды готовы", "Число replicas в оверлее важнее, чем в основе."],
+  ["У образа новый тег", "images меняет его везде без патча."],
+  ["Отличается только приветствие", "merge сохраняет остальные настройки основы."],
+  ["Основа прежняя, оверлей на месте", "Основой пользуются и другие."],
+]
+
+[translation.uk]
+title = "Один рецепт, дві кухні"
+notes = [
+  "До оверлея потрапляють лише відмінності",
+  "Спершу подивіться, потім застосовуйте",
+]
+context = "Основа для Kustomize лежить у `/opt/course/menu/base`. Змінювати її не можна."
+question = '''
+У `/opt/course/menu/base` лежить опис кухні для Kustomize. Увечері та сама кухня має працювати трохи інакше.
+
+Створіть у `/opt/course/menu/evening` оверлей, який спирається на основу:
+
+1. Усе потрапляє до простору імен `{{ns}}`, а всі імена починаються з `evening-`.
+2. Подів `{{n}}`, образ `busybox:1.37`.
+3. Налаштування `GREETING` дорівнює `good evening`. Решта налаштувань як в основі.
+
+Основу не змінюйте. Застосуйте оверлей.
+'''
+explanation = '''
+Основа каже, що спільного в усіх кухонь, оверлей каже **лише про відмінності**. Тому виправлення в основі доходить до всіх.
+
+- `namespace`, `namePrefix`, `replicas` і `images` це слова, які Kustomize знає сам. Для решти є `patches`.
+- `behavior: merge` доповнює ConfigMap з основи. З `replace` налаштування `TABLES` зникло б.
+- ConfigMap отримує закінчення на кшталт `settings-8f2k7m`, воно рахується за вмістом, і Deployment під нього підлаштовується. Нове налаштування це нове ім’я, **тому поди створюються заново самі**. Зі звичайним ConfigMap вони працювали б зі старими значеннями.
+
+`kubectl kustomize` показує результат, нічого не застосовуючи. Так помилку знайти найшвидше.
+'''
+hints = [
+  "Оверлей це тека з файлом `kustomization.yaml`, де основу названо в `resources: [../base]`.",
+  "Потрібні слова: `namespace`, `namePrefix`, `replicas`, `images`, `configMapGenerator`.",
+  "Для налаштування: те саме ім’я `settings` у `configMapGenerator` і `behavior: merge`.",
+]
+checks = [
+  ["Поди готові", "Число replicas в оверлеї важливіше, ніж в основі."],
+  ["Образ має новий тег", "images змінює його всюди без патча."],
+  ["Відрізняється лише привітання", "merge зберігає решту налаштувань основи."],
+  ["Основа та сама, оверлей на місці", "Основою користуються й інші."],
+]

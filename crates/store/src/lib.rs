@@ -176,6 +176,8 @@ pub struct Settings {
     pub map: bool,
     /// Practice exams are drawn from the harder tasks first.
     pub harder: bool,
+    /// The cluster is a container of Docker instead of a virtual machine.
+    pub docker: bool,
 }
 
 impl Default for Settings {
@@ -193,6 +195,7 @@ impl Default for Settings {
             closing: Closing::Ask,
             map: true,
             harder: false,
+            docker: false,
         }
     }
 }

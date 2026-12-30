@@ -116,10 +116,20 @@ impl App {
         let version = small(self.freshness(exam), c.faint);
         let count = strong(format!("{solved} / {all}"), theme::LARGE);
         let title = row![
-            loud(exam.label(self.language), theme::HUGE).line_height(1.0),
-            space::horizontal(),
-            count
+            // Long names give way, the count never breaks in two.
+            loud(
+                exam.label(self.language),
+                if exam.label(self.language).chars().count() > 10 {
+                    theme::TITLE
+                } else {
+                    theme::HUGE
+                }
+            )
+            .line_height(1.0)
+            .width(Fill),
+            count.wrapping(iced::widget::text::Wrapping::None)
         ]
+        .spacing(NEAR)
         .align_y(iced::Bottom);
         let share = solved as f32 / all.max(1) as f32;
         let head = column![title]

@@ -1,0 +1,166 @@
+id = "ckad-only-one-tool-in-the-pocket"
+title = "Only one tool in the pocket"
+topics = [
+  "ckad/application-environment-configuration-and-security/understand-application-security",
+]
+level = "medium"
+minutes = 7
+context = "The Deployment `clock` in the namespace `{{ns}}` runs as `root` without restrictions."
+question = '''
+The Deployment `clock` in the namespace `{{ns}}` runs as `root` and may do far more than a clock needs.
+
+1. It runs as the user `{{uid}}` in the group `{{uid}}`, and Kubernetes must refuse to start it as `root`.
+2. All capabilities are taken from the container, except `NET_BIND_SERVICE`.
+3. The container cannot get more rights later on, and its own files cannot be changed.
+4. The seccomp profile is the default one of the runtime.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create deployment clock --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment clock --timeout=60s
+'''
+solution = '''
+# What holds for the whole pod, and what for the container
+kubectl -n {{ns}} patch deployment clock -p '{"spec":{"template":{"spec":{
+  "securityContext": {"runAsUser": {{uid}}, "runAsGroup": {{uid}}, "runAsNonRoot": true, "seccompProfile": {"type": "RuntimeDefault"}},
+  "containers": [{"name": "busybox", "securityContext": {
+    "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true,
+    "capabilities": {"drop": ["ALL"], "add": ["NET_BIND_SERVICE"]}}}]}}}}'
+kubectl -n {{ns}} rollout status deployment clock --timeout=60s
+
+# Ask the running container itself, not only the manifest
+kubectl -n {{ns}} exec deploy/clock -- sh -c 'id; touch /new; grep -E "CapBnd|NoNewPrivs|Seccomp:" /proc/1/status'
+'''
+explanation = '''
+Imagine a craftsman who comes into the house. He gets the key to one room and one tool, not the whole bunch.
+
+- `runAsUser` says who it is. `runAsNonRoot: true` is the net below it: if somebody deletes the number later on, the container does not start at all, instead of quietly running as `root`.
+- **Capabilities** are the power of `root`, cut into small pieces. First take away `ALL`, then give back the one that is needed. `NET_BIND_SERVICE` permits ports below 1024.
+- `allowPrivilegeEscalation: false` closes the way up, for instance over `sudo`.
+- `readOnlyRootFilesystem: true`: whoever breaks in cannot leave anything behind. What the program has to write gets a volume of its own.
+- `seccompProfile` leaves out calls to the kernel that ordinary programs never need.
+
+`capabilities`, `allowPrivilegeEscalation` and `readOnlyRootFilesystem` exist only **at the container**, the other ones also for the whole pod.
+'''
+hints = [
+  "`kubectl explain pod.spec.securityContext` and `kubectl explain pod.spec.containers.securityContext` show what belongs where.",
+  "Capabilities: `drop: [\"ALL\"]` and `add: [\"NET_BIND_SERVICE\"]`, without `CAP_` in front.",
+  "Look inside: `kubectl -n {{ns}} exec deploy/clock -- id`, and `/proc/1/status` for the rest.",
+]
+
+[params]
+ns = { choice = ["observatory", "planetarium", "weather-station"] }
+uid = { choice = ["1200", "2300", "3400"] }
+
+[[check]]
+name = "It runs as the right user, never as root"
+points = 2
+why = "runAsNonRoot keeps it so for the future too."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/clock -- id -u 2>/dev/null; kubectl -n {{ns}} get deployment clock -o json | jq '.spec.template.spec | [.securityContext.runAsNonRoot, .containers[0].securityContext.runAsNonRoot] | any'   '''
+equals = "{{uid}}\ntrue"
+
+[[check]]
+name = "Only one capability is left"
+points = 3
+why = "First ALL is taken away, then one is given back."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/clock -- grep CapBnd /proc/1/status 2>/dev/null | awk '{print $2}'   '''
+equals = "0000000000000400"
+
+[[check]]
+name = "No way up and no way to write"
+points = 2
+why = "Both belong to the container."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/clock -- sh -c 'touch /new 2>&1; grep NoNewPrivs /proc/1/status | xargs' 2>/dev/null  '''
+contains = ["Read-only", "NoNewPrivs: 1"]
+
+[[check]]
+name = "The default seccomp profile is on"
+points = 1
+why = "Without it the container may call the kernel as it likes."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/clock -- grep Seccomp: /proc/1/status 2>/dev/null | xargs  '''
+equals = "Seccomp: 2"
+
+[[doc]]
+label = "Configure a Security Context"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+
+[translation.ru]
+title = "Только один инструмент в кармане"
+notes = [
+  "Что относится ко всему поду, а что к контейнеру",
+  "Спросите сам работающий контейнер, а не только манифест",
+]
+context = "Deployment `clock` в пространстве имён `{{ns}}` работает от `root` без ограничений."
+question = '''
+Deployment `clock` в пространстве имён `{{ns}}` работает от `root` и может гораздо больше, чем нужно часам.
+
+1. Он работает от пользователя `{{uid}}` в группе `{{uid}}`, а запускать его от `root` Kubernetes должен отказаться.
+2. У контейнера забирают все capabilities, кроме `NET_BIND_SERVICE`.
+3. Получить больше прав потом контейнер не может, и свои файлы изменить тоже.
+4. Профиль seccomp тот, что у среды выполнения по умолчанию.
+'''
+explanation = '''
+Представьте мастера, который пришёл в дом. Он получает ключ от одной комнаты и один инструмент, а не всю связку.
+
+- `runAsUser` говорит, кто это. `runAsNonRoot: true` это страховка: если номер потом кто-то удалит, контейнер не запустится совсем, вместо того чтобы тихо работать от `root`.
+- **Capabilities** это власть `root`, нарезанная на мелкие части. Сначала забирают `ALL`, потом возвращают одну нужную. `NET_BIND_SERVICE` разрешает порты ниже 1024.
+- `allowPrivilegeEscalation: false` закрывает путь наверх, например через `sudo`.
+- `readOnlyRootFilesystem: true`: кто взломал, тот ничего не сможет оставить. Для того, что программа должна писать, дают отдельный том.
+- `seccompProfile` убирает вызовы ядра, которые обычным программам никогда не нужны.
+
+`capabilities`, `allowPrivilegeEscalation` и `readOnlyRootFilesystem` бывают только **у контейнера**, остальные и у пода целиком.
+'''
+hints = [
+  "Что куда относится, покажут `kubectl explain pod.spec.securityContext` и `kubectl explain pod.spec.containers.securityContext`.",
+  "Capabilities: `drop: [\"ALL\"]` и `add: [\"NET_BIND_SERVICE\"]`, без `CAP_` в начале.",
+  "Загляните внутрь: `kubectl -n {{ns}} exec deploy/clock -- id`, а остальное в `/proc/1/status`.",
+]
+checks = [
+  ["Работает нужный пользователь, а не root", "runAsNonRoot сохранит это и на будущее."],
+  ["Осталась только одна capability", "Сначала забирают ALL, потом возвращают одну."],
+  ["Нет пути наверх и нельзя писать", "И то и другое задают у контейнера."],
+  ["Включён обычный профиль seccomp", "Без него контейнер вызывает ядро как хочет."],
+]
+
+[translation.uk]
+title = "Лише один інструмент у кишені"
+notes = [
+  "Що стосується всього пода, а що контейнера",
+  "Спитайте сам запущений контейнер, а не лише маніфест",
+]
+context = "Deployment `clock` у просторі імен `{{ns}}` працює від `root` без обмежень."
+question = '''
+Deployment `clock` у просторі імен `{{ns}}` працює від `root` і може значно більше, ніж треба годиннику.
+
+1. Він працює від користувача `{{uid}}` у групі `{{uid}}`, а запускати його від `root` Kubernetes має відмовитися.
+2. У контейнера забирають усі capabilities, крім `NET_BIND_SERVICE`.
+3. Отримати більше прав потім контейнер не може, і змінити свої файли теж.
+4. Профіль seccomp той, що в середовища виконання за замовчуванням.
+'''
+explanation = '''
+Уявіть майстра, який прийшов до оселі. Він отримує ключ від однієї кімнати й один інструмент, а не всю в’язку.
+
+- `runAsUser` каже, хто це. `runAsNonRoot: true` це страховка: якщо номер потім хтось видалить, контейнер не запуститься зовсім, замість того щоб тихо працювати від `root`.
+- **Capabilities** це влада `root`, нарізана на дрібні частини. Спершу забирають `ALL`, потім повертають одну потрібну. `NET_BIND_SERVICE` дозволяє порти нижче 1024.
+- `allowPrivilegeEscalation: false` зачиняє шлях нагору, наприклад через `sudo`.
+- `readOnlyRootFilesystem: true`: хто зламав, той нічого не зможе лишити. Для того, що програма має писати, дають окремий том.
+- `seccompProfile` прибирає виклики ядра, які звичайним програмам ніколи не потрібні.
+
+`capabilities`, `allowPrivilegeEscalation` і `readOnlyRootFilesystem` бувають лише **в контейнера**, решта й у пода загалом.
+'''
+hints = [
+  "Що куди належить, покажуть `kubectl explain pod.spec.securityContext` і `kubectl explain pod.spec.containers.securityContext`.",
+  "Capabilities: `drop: [\"ALL\"]` і `add: [\"NET_BIND_SERVICE\"]`, без `CAP_` на початку.",
+  "Зазирніть усередину: `kubectl -n {{ns}} exec deploy/clock -- id`, а решта в `/proc/1/status`.",
+]
+checks = [
+  ["Працює потрібний користувач, а не root", "runAsNonRoot збереже це й на майбутнє."],
+  ["Лишилася тільки одна capability", "Спершу забирають ALL, потім повертають одну."],
+  ["Немає шляху нагору й не можна писати", "І те, і те задають у контейнера."],
+  ["Увімкнено звичайний профіль seccomp", "Без нього контейнер викликає ядро як хоче."],
+]

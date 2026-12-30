@@ -167,7 +167,7 @@ impl App {
         let note = (hands_on && self.lab_state == LabState::Missing).then(|| {
             row![
                 icon(Icon::Hint, c.warn, 18.0),
-                small(w.start_missing, c.soft)
+                small(self.missing().start, c.soft)
             ]
             .spacing(NEAR)
         });

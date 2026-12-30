@@ -21,6 +21,14 @@ use crate::view::{
 };
 use crate::words;
 
+/// What is said while the program that carries the cluster is not there.
+pub struct Missing {
+    pub sign: &'static str,
+    pub install: &'static str,
+    pub get: &'static str,
+    pub start: &'static str,
+}
+
 impl App {
     pub fn bench(&self, size: Size) -> View<'_> {
         let Some(work) = &self.work else {
@@ -574,7 +582,7 @@ impl App {
                     LabState::Stopped => (w.start_off, true),
                     LabState::Absent => (w.start_none, true),
                     LabState::Missing if self.installing => return waiting(w.waiting),
-                    LabState::Missing => (w.start_missing, true),
+                    LabState::Missing => (self.missing().start, true),
                     LabState::Busy(_) => return waiting(w.waiting),
                     _ => ("", false),
                 };
@@ -732,13 +740,16 @@ impl App {
             }
             LabState::Missing => {
                 let get = Some(Message::LabInstall);
-                words = words.push(text(w.lab_install).size(BODY)).push(press_with(
-                    c,
-                    Look::Primary,
-                    Icon::Lab,
-                    w.lab_get,
-                    get,
-                ));
+                words = words
+                    .push(text(self.missing().install).size(BODY))
+                    .push(press_with(
+                        c,
+                        Look::Primary,
+                        Icon::Lab,
+                        self.missing().get,
+                        get,
+                    ));
+                words = words.push(self.docker_instead());
             }
             LabState::Absent => {
                 let make = Some(Message::LabUp);
@@ -752,6 +763,40 @@ impl App {
             .padding(WIDE)
             .style(theme::inlay(c, c.side))
             .into()
+    }
+
+    /// What is said while the program that carries the cluster is not there.
+    pub fn missing(&self) -> Missing {
+        let w = self.words();
+        if self.progress.settings.docker {
+            Missing {
+                sign: w.docker_missing,
+                install: w.docker_silent,
+                get: w.lab_look,
+                start: w.docker_silent,
+            }
+        } else {
+            Missing {
+                sign: w.lab_missing,
+                install: w.lab_install,
+                get: w.lab_get,
+                start: w.start_missing,
+            }
+        }
+    }
+
+    /// For those who have Docker already.
+    pub fn docker_instead(&self) -> Option<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let there = self.docker_there && !self.progress.settings.docker;
+        there.then(|| {
+            press(
+                c,
+                Look::Plain,
+                w.docker_instead,
+                Some(Message::InDocker(true)),
+            )
+        })
     }
 
     /// While the installer of Multipass is open.

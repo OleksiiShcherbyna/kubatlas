@@ -17,7 +17,7 @@ use kubatlas_grader::{Report, grade, grade_before, grade_telling};
 #[cfg(test)]
 use kubatlas_lab::Local as Machine;
 #[cfg(not(test))]
-use kubatlas_lab::Multipass as Machine;
+use kubatlas_lab::Machine;
 use kubatlas_lab::{Extra, Host, Lab, State, Step, Supply};
 use kubatlas_store::{Closing, ExamRecord, Progress, Store};
 use kubatlas_update::Release;
@@ -533,6 +533,8 @@ pub struct App {
     /// The task that stands in the cluster while another one is looked at.
     aside: Option<Work>,
     pub care: Care,
+    /// Docker could be used, and Multipass is not there.
+    pub docker_there: bool,
     /// How much memory the lab has, in gigabytes, where that can be chosen.
     pub memory: Option<u32>,
     /// What is to be tried again when the cluster is there.
@@ -735,6 +737,10 @@ pub enum Message {
     /// Find out what is wrong with the lab, and mend it.
     Care,
     Cared(Result<Vec<(kubatlas_lab::Part, kubatlas_lab::Condition)>, String>),
+    /// Docker is on this computer and answers.
+    DockerThere(bool),
+    /// The cluster is to be a container, or a virtual machine.
+    InDocker(bool),
     /// How much memory it has, and how much it is to have.
     Memory(Option<u32>),
     GiveMemory(u32),
@@ -948,6 +954,7 @@ impl App {
                     theirs.into_iter().for_each(|task| library.add(task));
                 }
                 app.store = store;
+                app.move_house();
             }
             // Not written to either: what is in there may still be saved.
             Some(Err(e)) => app.notice = Some(e.to_string()),
@@ -1013,6 +1020,7 @@ impl App {
             aside: None,
             again: Vec::new(),
             care: Care::Not,
+            docker_there: false,
             memory: None,
             arrival: Animation::new(false)
                 .quick()
@@ -1790,6 +1798,8 @@ impl App {
             | Message::Stocked(_)
             | Message::Care
             | Message::Cared(_)
+            | Message::DockerThere(_)
+            | Message::InDocker(_)
             | Message::Memory(_)
             | Message::GiveMemory(_)
             | Message::LabLook => return self.update_lab(message),
@@ -2047,6 +2057,10 @@ impl App {
                 }
             }
             Message::LabPoll if self.installing => return look_for_lab(),
+            Message::LabInstall if self.progress.settings.docker => {
+                self.notice = Some(w.docker_silent.into());
+                return self.update_lab(Message::LabLook);
+            }
             Message::LabInstall => return self.install(),
             Message::LabLook => {
                 self.lab_state = LabState::Unknown;
@@ -2117,6 +2131,22 @@ impl App {
                     }
                 };
             }
+            Message::DockerThere(there) => self.docker_there = there,
+            Message::InDocker(yes)
+                if !self.busy
+                    && !matches!(self.lab_state, LabState::Busy(_))
+                    && self.progress.settings.docker != yes =>
+            {
+                self.progress.settings.docker = yes;
+                self.save();
+                self.installing = false;
+                self.terminal = None;
+                self.forget_the_cluster();
+                self.memory = None;
+                self.care = Care::Not;
+                self.move_house();
+                return self.update_lab(Message::LabLook);
+            }
             Message::Memory(size) => self.memory = size,
             Message::GiveMemory(size) if !self.busy && self.memory != Some(size) => {
                 self.memory = Some(size);
@@ -2162,6 +2192,12 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    /// From now on the cluster is where the settings say.
+    fn move_house(&mut self) {
+        IN_DOCKER.store(self.progress.settings.docker, Order::Relaxed);
+        self.lab = Arc::new(Lab::new(machine()).with(Supply::found()));
     }
 
     /// The cluster goes, and with it what was prepared in it.
@@ -2892,10 +2928,18 @@ impl iced::advanced::widget::Operation<f32> for Seek {
     }
 }
 
+/// Whether the cluster is a container. Threads that look for it ask here.
+static IN_DOCKER: AtomicBool = AtomicBool::new(false);
+
 fn machine() -> Machine {
-    // For tests this is a type with nothing in it, for the program it is not.
-    #[allow(clippy::default_constructed_unit_structs)]
-    Machine::default()
+    #[cfg(test)]
+    return Machine;
+    #[cfg(not(test))]
+    if IN_DOCKER.load(Order::Relaxed) {
+        Machine::Container(kubatlas_lab::Container::default())
+    } else {
+        Machine::Virtual(kubatlas_lab::Multipass::default())
+    }
 }
 
 fn find_lab() -> LabState {
@@ -2915,7 +2959,17 @@ fn find_lab() -> LabState {
 }
 
 fn look_for_lab() -> Task<Message> {
-    on_thread(|tell| say(tell, Message::LabFound(find_lab())))
+    on_thread(|tell| {
+        let found = find_lab();
+        say(tell, Message::LabFound(found));
+        // Whoever has Docker need not install anything.
+        if found == LabState::Missing && !cfg!(test) && !IN_DOCKER.load(Order::Relaxed) {
+            say(
+                tell,
+                Message::DockerThere(kubatlas_lab::Container::possible()),
+            );
+        }
+    })
 }
 
 #[cfg(test)]

@@ -1,0 +1,199 @@
+id = "ckad-papers-from-another-century"
+title = "Papers from another century"
+topics = [
+  "ckad/application-observability-and-maintenance/understand-api-depreciations",
+]
+level = "medium"
+minutes = 8
+context = "The manifests in `/opt/course/old.yaml` use API versions that the cluster no longer serves."
+question = '''
+In the file `/opt/course/old.yaml` lie a CronJob, an Ingress and a PodDisruptionBudget from an old cluster. This cluster does not know their API versions any more.
+
+1. Correct the file, so that this cluster takes it. The meaning stays the same.
+2. The path of the Ingress holds for `/` and everything below it.
+3. Apply the file. Everything belongs into the namespace `{{ns}}`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course && chmod 777 /opt/course
+cat > /opt/course/old.yaml <<'YAML'
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata: {name: dusting, namespace: {{ns}}}
+spec:
+  schedule: "0 6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers: [{name: broom, image: "busybox:1.37", command: [echo, clean]}]
+---
+apiVersion: networking.k8s.io/v1beta1
+kind: Ingress
+metadata: {name: entrance, namespace: {{ns}}}
+spec:
+  rules:
+  - host: museum.local
+    http:
+      paths:
+      - path: /
+        backend: {serviceName: hall, servicePort: 80}
+---
+apiVersion: policy/v1beta1
+kind: PodDisruptionBudget
+metadata: {name: guards, namespace: {{ns}}}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: hall}}
+YAML
+chmod a+rw /opt/course/old.yaml
+'''
+solution = '''
+# Which versions does this cluster know?
+kubectl api-resources | grep -E '^(cronjobs|ingresses|poddisruptionbudgets) '
+kubectl explain ingress.spec.rules.http.paths.backend
+
+# For two of them only the version is new; the Ingress has got a new form as well
+sed -i -e 's#batch/v1beta1#batch/v1#' -e 's#policy/v1beta1#policy/v1#' -e 's#networking.k8s.io/v1beta1#networking.k8s.io/v1#' \
+  -e 's#^      - path: /$#      - path: /\n        pathType: Prefix#' \
+  -e 's#backend: .*#backend: {service: {name: hall, port: {number: 80}}}#' /opt/course/old.yaml
+kubectl apply -f /opt/course/old.yaml
+'''
+explanation = '''
+An API begins as `alpha`, becomes `beta` and at last stable (`v1`). When the stable version has been there for a while, the `beta` is taken away. Objects that are in the cluster go on living, for the API server translates them. But **your files** do not translate themselves.
+
+Often only the first line is new, as with the CronJob and the PodDisruptionBudget. With the Ingress the form has changed too:
+
+- `serviceName` and `servicePort` have become `service.name` and `service.port.number`.
+- `pathType` must be named. `Prefix` means the path and everything below it, `Exact` only the path itself.
+
+What helps at the exam: `kubectl api-resources` shows the present versions, `kubectl explain` the present form, and `--dry-run=server` asks the cluster without changing anything.
+'''
+hints = [
+  "`kubectl apply --dry-run=server -f /opt/course/old.yaml` names everything that does not fit.",
+  "`kubectl api-resources | grep -i ingress` shows the version, `kubectl explain ingress.spec.rules.http.paths` the fields.",
+  "A new backend looks like this: `service: {name: ..., port: {number: ...}}`. Beside `path` stands `pathType`.",
+]
+
+[params]
+ns = { choice = ["museum", "archive", "library"] }
+
+[[check]]
+name = "The CronJob is there"
+points = 2
+why = "Here only the version was old."
+kind = "field"
+resource = "cronjob/dusting"
+namespace = "{{ns}}"
+path = "{.spec.schedule}"
+equals = "0 6 * * *"
+
+[[check]]
+name = "The Ingress is there in its new form"
+points = 4
+why = "The backend is written differently now, and pathType must be named."
+kind = "field"
+resource = "ingress/entrance"
+namespace = "{{ns}}"
+path = "{.spec.rules[0].host} {.spec.rules[0].http.paths[0].backend.service.name}:{.spec.rules[0].http.paths[0].backend.service.port.number} {.spec.rules[0].http.paths[0].path} {.spec.rules[0].http.paths[0].pathType}"
+equals = "museum.local hall:80 / Prefix"
+
+[[check]]
+name = "The PodDisruptionBudget is there"
+points = 2
+why = "policy/v1 is the stable version."
+kind = "field"
+resource = "poddisruptionbudget/guards"
+namespace = "{{ns}}"
+path = "{.spec.minAvailable} {.spec.selector.matchLabels.app}"
+equals = "1 hall"
+
+[[check]]
+name = "The file itself is in order"
+points = 2
+why = "Next time it should work at once."
+kind = "script"
+run = '''kubectl apply --dry-run=server -f /opt/course/old.yaml >/dev/null 2>&1 && echo fits; grep -c v1beta1 /opt/course/old.yaml  '''
+equals = "fits\n0"
+
+[[doc]]
+label = "Deprecated API Migration Guide"
+url = "https://kubernetes.io/docs/reference/using-api/deprecation-guide/"
+
+[[doc]]
+label = "Ingress"
+url = "https://kubernetes.io/docs/concepts/services-networking/ingress/"
+
+[translation.ru]
+title = "Бумаги прошлого века"
+notes = [
+  "Какие версии знает этот кластер?",
+  "У двух новая только версия, а у Ingress изменилась и форма",
+]
+context = "Манифесты в `/opt/course/old.yaml` используют версии API, которых в кластере больше нет."
+question = '''
+В файле `/opt/course/old.yaml` лежат CronJob, Ingress и PodDisruptionBudget из старого кластера. Этот кластер их версий API уже не знает.
+
+1. Исправьте файл, чтобы кластер его принял. Смысл остаётся прежним.
+2. Путь в Ingress действует для `/` и всего, что ниже.
+3. Примените файл. Всё должно попасть в пространство имён `{{ns}}`.
+'''
+explanation = '''
+API начинает как `alpha`, становится `beta` и наконец стабильным (`v1`). Когда стабильная версия поживёт какое-то время, `beta` убирают. Объекты в кластере живут дальше: сервер API их переводит. А вот **ваши файлы** сами себя не переведут.
+
+Часто новая только первая строка, как у CronJob и PodDisruptionBudget. У Ingress изменилась и форма:
+
+- Вместо `serviceName` и `servicePort` теперь `service.name` и `service.port.number`.
+- `pathType` нужно назвать. `Prefix` это сам путь и всё, что ниже, `Exact` только сам путь.
+
+Что поможет на экзамене: `kubectl api-resources` показывает нынешние версии, `kubectl explain` нынешнюю форму, а `--dry-run=server` спрашивает кластер, ничего не меняя.
+'''
+hints = [
+  "Всё, что не подходит, назовёт `kubectl apply --dry-run=server -f /opt/course/old.yaml`.",
+  "Версию покажет `kubectl api-resources | grep -i ingress`, а поля `kubectl explain ingress.spec.rules.http.paths`.",
+  "Новый backend выглядит так: `service: {name: ..., port: {number: ...}}`. Рядом с `path` стоит `pathType`.",
+]
+checks = [
+  ["CronJob на месте", "Здесь устарела только версия."],
+  ["Ingress на месте в новой форме", "backend теперь пишут иначе, и pathType нужно назвать."],
+  ["PodDisruptionBudget на месте", "Стабильная версия это policy/v1."],
+  ["Сам файл в порядке", "В следующий раз он должен подойти сразу."],
+]
+
+[translation.uk]
+title = "Папери минулого століття"
+notes = [
+  "Які версії знає цей кластер?",
+  "У двох нова лише версія, а в Ingress змінилася й форма",
+]
+context = "Маніфести в `/opt/course/old.yaml` використовують версії API, яких у кластері більше немає."
+question = '''
+У файлі `/opt/course/old.yaml` лежать CronJob, Ingress і PodDisruptionBudget зі старого кластера. Цей кластер їхніх версій API вже не знає.
+
+1. Виправте файл, щоб кластер його прийняв. Зміст лишається тим самим.
+2. Шлях в Ingress діє для `/` і всього, що нижче.
+3. Застосуйте файл. Усе має потрапити до простору імен `{{ns}}`.
+'''
+explanation = '''
+API починає як `alpha`, стає `beta` і нарешті стабільним (`v1`). Коли стабільна версія поживе якийсь час, `beta` прибирають. Об’єкти в кластері живуть далі: сервер API їх перекладає. А от **ваші файли** самі себе не перекладуть.
+
+Часто новий лише перший рядок, як у CronJob і PodDisruptionBudget. В Ingress змінилася й форма:
+
+- Замість `serviceName` і `servicePort` тепер `service.name` і `service.port.number`.
+- `pathType` треба назвати. `Prefix` це сам шлях і все, що нижче, `Exact` лише сам шлях.
+
+Що допоможе на іспиті: `kubectl api-resources` показує нинішні версії, `kubectl explain` нинішню форму, а `--dry-run=server` питає кластер, нічого не змінюючи.
+'''
+hints = [
+  "Усе, що не підходить, назве `kubectl apply --dry-run=server -f /opt/course/old.yaml`.",
+  "Версію покаже `kubectl api-resources | grep -i ingress`, а поля `kubectl explain ingress.spec.rules.http.paths`.",
+  "Новий backend виглядає так: `service: {name: ..., port: {number: ...}}`. Поруч із `path` стоїть `pathType`.",
+]
+checks = [
+  ["CronJob на місці", "Тут застаріла лише версія."],
+  ["Ingress на місці в новій формі", "backend тепер пишуть інакше, і pathType треба назвати."],
+  ["PodDisruptionBudget на місці", "Стабільна версія це policy/v1."],
+  ["Сам файл у порядку", "Наступного разу він має підійти одразу."],
+]

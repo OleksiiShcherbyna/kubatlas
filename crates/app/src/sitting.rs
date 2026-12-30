@@ -78,7 +78,7 @@ impl App {
             LabState::Running => (w.exam_text, true),
             LabState::Stopped => (w.start_off, true),
             LabState::Absent => (w.start_none, true),
-            LabState::Missing => (w.start_missing, true),
+            LabState::Missing => (self.missing().start, true),
             _ => (self.lab_words().1, false),
         };
         let begin = (ready && !self.busy).then_some(Message::Begin);

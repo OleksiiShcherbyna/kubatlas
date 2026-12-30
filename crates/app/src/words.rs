@@ -246,6 +246,11 @@ words! {
     own_take: "Add", "Додати", "Добавить";
     own_go: "Open", "Відкрити", "Открыть";
     own_broken: "This is not a task that works:", "Це завдання не працюватиме:", "Это задание не заработает:";
+    house: "Where the cluster runs", "Де працює кластер", "Где работает кластер";
+    house_why: "Multipass is a virtual machine: everything works in it. Docker suits those who have it already, but a few tasks about the kernel do not work there. Each has a cluster of its own.", "Multipass це віртуальна машина: у ній працює все. Docker зручний тим, у кого він уже є, але кілька завдань про ядро там не працюють. Кластери в них окремі.", "Multipass это виртуальная машина: в ней работает всё. Docker удобен тем, у кого он уже есть, но несколько заданий про ядро там не работают. Кластеры у них отдельные.";
+    docker_missing: "needs Docker", "потрібен Docker", "нужен Docker";
+    docker_silent: "Docker does not answer. Start it and look again, or choose Multipass in the settings.", "Docker не відповідає. Запустіть його й перевірте ще раз або оберіть Multipass у налаштуваннях.", "Docker не отвечает. Запустите его и проверьте ещё раз или выберите Multipass в настройках.";
+    docker_instead: "Use my Docker instead", "Використати мій Docker", "Использовать мой Docker";
     own_exam: "Final test", "Підсумкова перевірка", "Итоговая проверка";
     own_exam_text: "No hints, no solutions, and the clock is running. The questions are drawn at random from all topics.", "Без підказок і розв’язків, а годинник іде. Питання випадають випадково з усіх тем.", "Без подсказок и решений, а часы идут. Вопросы выпадают случайно из всех тем.";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";

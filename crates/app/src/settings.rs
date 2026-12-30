@@ -242,7 +242,7 @@ impl App {
         let state = format!("{}: {}", w.lab, self.lab_words().1);
         let (name, message) = match self.lab_state {
             LabState::Unknown => (w.lab_look, Some(Message::LabLook)),
-            LabState::Missing => (w.lab_get, Some(Message::LabInstall)),
+            LabState::Missing => (self.missing().get, Some(Message::LabInstall)),
             LabState::Absent => (w.lab_make, Some(Message::LabUp)),
             LabState::Stopped => (w.lab_start, Some(Message::LabUp)),
             LabState::Running => (w.lab_stop, Some(Message::LabStop)),
@@ -283,6 +283,7 @@ impl App {
         vec![
             small(w.lab_why, c.soft).into(),
             self.line(state, files, press(c, Look::Plain, name, message)),
+            self.house_settings(),
             self.care_settings(on),
         ]
         .into_iter()
@@ -299,6 +300,18 @@ impl App {
             ),
         ])
         .collect()
+    }
+
+    /// A virtual machine or a container.
+    fn house_settings(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let docker = self.progress.settings.docker;
+        let kinds = [
+            ("Multipass", Message::InDocker(false)),
+            ("Docker", Message::InDocker(true)),
+        ];
+        let choice = segments(c, Some(usize::from(docker)), kinds);
+        self.line(w.house, w.house_why, choice)
     }
 
     /// What was found out about the lab, and the button for it.

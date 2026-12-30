@@ -1,0 +1,195 @@
+id = "ckad-two-in-ten"
+title = "Two in ten"
+topics = [
+  "ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies",
+  "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services",
+]
+level = "medium"
+minutes = 8
+context = "The Service `scoop` in the namespace `{{ns}}` leads to the Deployment `vanilla`."
+question = '''
+The Service `scoop` in the namespace `{{ns}}` sends all guests to the Deployment `vanilla`, which has `10` pods. A new flavour is to be tried by about every fifth guest.
+
+1. Create the Deployment `pistachio`: like `vanilla`, but with the label `version: v2` and the answer `pistachio` instead of `vanilla`.
+2. The Service `scoop` must lead to both.
+3. There must be `10` pods in all, and `20` percent of them are the new ones.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vanilla, labels: {app: scoop, version: v1}}
+spec:
+  replicas: 10
+  selector: {matchLabels: {app: scoop, version: v1}}
+  template:
+    metadata: {labels: {app: scoop, version: v1}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir /www; echo vanilla > /www/index.html; exec httpd -f -p 8080 -h /www']
+        ports: [{containerPort: 8080}]
+        resources: {requests: {cpu: 5m, memory: 8Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: scoop}
+spec: {selector: {app: scoop, version: v1}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+kubectl -n {{ns}} rollout status deployment vanilla --timeout=120s
+'''
+solution = '''
+# The new one is a copy with another name, another version and another taste
+kubectl -n {{ns}} get deployment vanilla -o json | jq '
+  del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.annotations, .status)
+  | .metadata.name = "pistachio" | .metadata.labels.version = "v2" | .spec.replicas = 2
+  | .spec.selector.matchLabels.version = "v2" | .spec.template.metadata.labels.version = "v2"
+  | .spec.template.spec.containers[0].command[2] |= sub("vanilla"; "pistachio")' | kubectl apply -f -
+
+# Ten pods in all: eight old, two new
+kubectl -n {{ns}} scale deployment vanilla --replicas=8
+
+# The Service must ask only for what both have in common
+kubectl -n {{ns}} patch service scoop --type=json -p '[{"op":"remove","path":"/spec/selector/version"}]'
+kubectl -n {{ns}} rollout status deployment pistachio --timeout=90s
+'''
+explanation = '''
+That is a **canary** made with nothing but Kubernetes: two Deployments behind one Service. A Service hands requests to all its pods alike, so the share of the guests follows from the share of the pods.
+
+The heart of it is the labels:
+
+- `app: scoop` is on **both**. The Service asks for it and nothing else.
+- `version` tells them **apart**. Each Deployment needs it in its selector, or the two would fight for the same pods.
+
+In the beginning the Service asked for `version: v1` too. As long as that is so, no guest ever tastes the new one, however many pods it has.
+
+If the new flavour is liked, one scales `pistachio` up and `vanilla` down. If not, `kubectl scale --replicas=0` ends the attempt in a second. For one percent one would need a hundred pods: then a mesh or the Gateway API with weights is the better tool.
+'''
+hints = [
+  "`kubectl -n {{ns}} get deployment vanilla -o yaml` is a good beginning. The name, the labels, the selector and the command have to change.",
+  "A Deployment can only find its own pods if `selector.matchLabels` and `template.metadata.labels` both say `version: v2`.",
+  "What does the Service ask for? `kubectl -n {{ns}} get service scoop -o wide`.",
+]
+
+[params]
+ns = { choice = ["icecream", "sweets", "gelato"] }
+
+[[check]]
+name = "Eight pods of the old one"
+points = 2
+why = "Eight and two make ten."
+kind = "ready"
+resource = "deployment/vanilla"
+namespace = "{{ns}}"
+replicas = "8"
+
+[[check]]
+name = "Two pods of the new one"
+points = 3
+why = "Every fifth pod gets every fifth guest."
+kind = "ready"
+resource = "deployment/pistachio"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "The Service leads to both"
+points = 4
+why = "Its selector may only name what both have in common."
+kind = "script"
+run = '''kubectl -n {{ns}} get endpointslices -l kubernetes.io/service-name=scoop -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.targetRef.name}{"\n"}{end}' | sort -u | cut -d- -f1 | uniq -c | xargs  '''
+equals = "2 pistachio 8 vanilla"
+
+[[check]]
+name = "The new one answers with its own taste"
+points = 2
+why = "The command must be changed as well."
+kind = "script"
+run = '''ip=$(kubectl -n {{ns}} get pods -l version=v2 -o jsonpath='{.items[0].status.podIP}'); [ -n "$ip" ] && curl -s -m 4 "http://$ip:8080"  '''
+equals = "pistachio"
+
+[[doc]]
+label = "Canary deployments"
+url = "https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments"
+
+[translation.ru]
+title = "Двое из десяти"
+notes = [
+  "Новый это копия с другим именем, другой версией и другим вкусом",
+  "Всего десять подов: восемь старых, два новых",
+  "Service должен спрашивать только то, что у обоих общее",
+]
+context = "Service `scoop` в пространстве имён `{{ns}}` ведёт к Deployment `vanilla`."
+question = '''
+Service `scoop` в пространстве имён `{{ns}}` отправляет всех гостей к Deployment `vanilla`, у которого `10` подов. Новый вкус должен попробовать примерно каждый пятый гость.
+
+1. Создайте Deployment `pistachio`: такой же, как `vanilla`, но с меткой `version: v2` и ответом `pistachio` вместо `vanilla`.
+2. Service `scoop` должен вести к обоим.
+3. Всего должно быть `10` подов, и `20` процентов из них новые.
+'''
+explanation = '''
+Это **канареечная выкладка** силами одного Kubernetes: два Deployment за одним Service. Service раздаёт запросы всем своим подам поровну, поэтому доля гостей следует из доли подов.
+
+Главное здесь метки:
+
+- `app: scoop` есть у **обоих**. Её и только её спрашивает Service.
+- `version` их **различает**. Она нужна в селекторе каждого Deployment, иначе они станут спорить за одни и те же поды.
+
+Сначала Service спрашивал ещё и `version: v1`. Пока это так, новый вкус не попробует никто, сколько бы подов у него ни было.
+
+Если новинка понравилась, `pistachio` увеличивают, а `vanilla` уменьшают. Если нет, `kubectl scale --replicas=0` заканчивает опыт за секунду. Для одного процента понадобилось бы сто подов: тут лучше сетка или Gateway API с весами.
+'''
+hints = [
+  "Хорошее начало: `kubectl -n {{ns}} get deployment vanilla -o yaml`. Изменить нужно имя, метки, селектор и команду.",
+  "Deployment найдёт свои поды, только если и `selector.matchLabels`, и `template.metadata.labels` говорят `version: v2`.",
+  "О чём спрашивает Service? `kubectl -n {{ns}} get service scoop -o wide`.",
+]
+checks = [
+  ["Восемь подов прежней версии", "Восемь и два дают десять."],
+  ["Два пода новой версии", "Каждый пятый под получает каждого пятого гостя."],
+  ["Service ведёт к обоим", "В его селекторе может стоять только то, что у них общее."],
+  ["Новая отвечает своим вкусом", "Команду тоже нужно изменить."],
+]
+
+[translation.uk]
+title = "Двоє з десяти"
+notes = [
+  "Новий це копія з іншим ім’ям, іншою версією й іншим смаком",
+  "Усього десять подів: вісім старих, два нові",
+  "Service має питати лише те, що в обох спільне",
+]
+context = "Service `scoop` у просторі імен `{{ns}}` веде до Deployment `vanilla`."
+question = '''
+Service `scoop` у просторі імен `{{ns}}` відправляє всіх гостей до Deployment `vanilla`, який має `10` подів. Новий смак має скуштувати приблизно кожен п’ятий гість.
+
+1. Створіть Deployment `pistachio`: такий самий, як `vanilla`, але з міткою `version: v2` і відповіддю `pistachio` замість `vanilla`.
+2. Service `scoop` має вести до обох.
+3. Усього має бути `10` подів, і `20` відсотків із них нові.
+'''
+explanation = '''
+Це **канаркова викладка** силами самого Kubernetes: два Deployment за одним Service. Service роздає запити всім своїм подам порівну, тому частка гостей випливає з частки подів.
+
+Головне тут мітки:
+
+- `app: scoop` є в **обох**. Її і лише її питає Service.
+- `version` їх **розрізняє**. Вона потрібна в селекторі кожного Deployment, інакше вони сперечатимуться за ті самі поди.
+
+Спершу Service питав ще й `version: v1`. Поки це так, новий смак не скуштує ніхто, скільки б подів він не мав.
+
+Якщо новинка сподобалася, `pistachio` збільшують, а `vanilla` зменшують. Якщо ні, `kubectl scale --replicas=0` закінчує дослід за секунду. Для одного відсотка знадобилося б сто подів: тут краще сітка або Gateway API з вагами.
+'''
+hints = [
+  "Добрий початок: `kubectl -n {{ns}} get deployment vanilla -o yaml`. Змінити треба ім’я, мітки, селектор і команду.",
+  "Deployment знайде свої поди, лише якщо і `selector.matchLabels`, і `template.metadata.labels` кажуть `version: v2`.",
+  "Про що питає Service? `kubectl -n {{ns}} get service scoop -o wide`.",
+]
+checks = [
+  ["Вісім подів попередньої версії", "Вісім і два дають десять."],
+  ["Два поди нової версії", "Кожен п’ятий под отримує кожного п’ятого гостя."],
+  ["Service веде до обох", "У його селекторі може стояти лише те, що в них спільне."],
+  ["Нова відповідає своїм смаком", "Команду теж треба змінити."],
+]

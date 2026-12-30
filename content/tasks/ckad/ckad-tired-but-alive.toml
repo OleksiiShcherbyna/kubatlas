@@ -1,0 +1,196 @@
+id = "ckad-tired-but-alive"
+title = "Tired, but alive"
+topics = [
+  "ckad/application-observability-and-maintenance/implement-probes-and-health-checks",
+  "ckad/application-observability-and-maintenance/debugging-in-kubernetes",
+]
+level = "hard"
+minutes = 9
+context = "The pods of the Deployment `oven` in the namespace `{{ns}}` are restarted again and again although the program works."
+question = '''
+Every half a minute the ovens of the Deployment `oven` in the namespace `{{ns}}` cool down for a few seconds and cannot serve anybody. That is normal, afterwards they go on. But Kubernetes restarts them each time.
+
+The program has two pages at the port `8080`: `/healthz` answers as long as it is alive, `/ready` answers only while the oven is hot.
+
+1. An oven that cools down must **not** be restarted.
+2. While it cools down it gets no requests from the Service.
+3. If the program really hangs, it is still restarted.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: oven}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: oven}}
+  template:
+    metadata: {labels: {app: oven}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: oven
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - |
+          mkdir -p /www; echo alive > /www/healthz
+          httpd -p 8080 -h /www
+          while true; do echo hot > /www/ready; sleep 20; rm /www/ready; sleep 14; done
+        ports: [{containerPort: 8080}]
+        livenessProbe:
+          httpGet: {path: /ready, port: 8080}
+          periodSeconds: 2
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata: {name: oven}
+spec: {selector: {app: oven}, ports: [{port: 80, targetPort: 8080}]}
+YAML
+'''
+solution = '''
+# The events say which probe has the container killed
+kubectl -n {{ns}} get events --field-selector reason=Unhealthy | tail -3
+
+# Alive is one question, ready for guests is another
+kubectl -n {{ns}} patch deployment oven --type=json -p '[
+  {"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe",
+   "value": {"httpGet": {"path": "/healthz", "port": 8080}, "periodSeconds": 5, "failureThreshold": 3}},
+  {"op": "add", "path": "/spec/template/spec/containers/0/readinessProbe",
+   "value": {"httpGet": {"path": "/ready", "port": 8080}, "periodSeconds": 2, "failureThreshold": 1}}]'
+kubectl -n {{ns}} rollout status deployment oven --timeout=90s
+'''
+explanation = '''
+Two questions that sound alike and have quite different consequences:
+
+- **Liveness:** "Are you alive?" No means: the container is **killed** and started anew.
+- **Readiness:** "Can you serve somebody now?" No means: the Service **leaves it out** until the answer is yes again. Nothing is killed.
+
+Here the second question had been put in the place of the first. A tired program was treated like a dead one.
+
+Remember it like this: ask liveness only for what a **restart would cure**. A slow neighbour, a database that does not answer, a long queue: a restart cures none of that, it makes it worse.
+
+For programs that need long to start there is a third question, `startupProbe`: until it is answered the other two keep silent.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pod -l app=oven`: which probe fails, and at which page does it ask?",
+  "Only liveness restarts. Readiness takes the pod out of the Service.",
+  "`/healthz` belongs to `livenessProbe`, `/ready` to `readinessProbe`.",
+]
+
+[params]
+ns = { choice = ["bakery", "patisserie", "creperie"] }
+
+[[check]]
+name = "Liveness asks whether it is alive"
+points = 3
+why = "Only what a restart would cure belongs there."
+kind = "field"
+resource = "deployment/oven"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].livenessProbe.httpGet.path}"
+equals = "/healthz"
+
+[[check]]
+name = "Readiness asks whether it can serve"
+points = 3
+why = "A pod that is not ready is left out by the Service."
+kind = "field"
+resource = "deployment/oven"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].readinessProbe.httpGet.path}"
+equals = "/ready"
+
+[[check]]
+name = "A cool oven is not restarted"
+points = 4
+why = "It was looked at while it was cooling down."
+kind = "script"
+run = '''pods() { kubectl -n {{ns}} get pods -l app=oven --field-selector status.phase=Running -o jsonpath='{range .items[*]}{.status.containerStatuses[0].restartCount} {end}'; }; tired=no; for i in $(seq 24); do for ip in $(kubectl -n {{ns}} get pods -l app=oven -o jsonpath='{.items[*].status.podIP}'); do curl -sf -m 2 http://$ip:8080/ready >/dev/null || { [ "$(curl -s -m 2 http://$ip:8080/healthz)" = alive ] && tired=yes; }; done; [ $tired = yes ] && break; sleep 1.5; done; sleep 8; echo "tired: $tired, restarts: $(pods | xargs)"  '''
+equals = "tired: yes, restarts: 0 0"
+
+[[doc]]
+label = "Configure Liveness, Readiness and Startup Probes"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+
+[translation.ru]
+title = "Устал, но жив"
+notes = [
+  "События говорят, из-за какой проверки контейнер убивают",
+  "Жив ли он, один вопрос, готов ли к гостям, другой",
+]
+context = "Поды Deployment `oven` в пространстве имён `{{ns}}` снова и снова перезапускаются, хотя программа работает."
+question = '''
+Каждые полминуты печи Deployment `oven` в пространстве имён `{{ns}}` остывают на несколько секунд и никого обслужить не могут. Это нормально, потом они работают дальше. Но Kubernetes каждый раз их перезапускает.
+
+У программы две страницы на порту `8080`: `/healthz` отвечает, пока она жива, `/ready` отвечает, только пока печь горячая.
+
+1. Остывающую печь перезапускать **нельзя**.
+2. Пока она остывает, запросов от Service она не получает.
+3. Если программа действительно зависнет, её по-прежнему перезапустят.
+'''
+explanation = '''
+Два вопроса, которые звучат похоже, а последствия у них совсем разные:
+
+- **Liveness:** «Ты жив?» Нет значит: контейнер **убивают** и запускают заново.
+- **Readiness:** «Можешь сейчас кого-то обслужить?» Нет значит: Service **обходит его**, пока ответ снова не станет «да». Никого не убивают.
+
+Здесь на место первого вопроса поставили второй. С уставшей программой обошлись как с мёртвой.
+
+Запомните так: через liveness спрашивают только о том, что **вылечит перезапуск**. Медленный сосед, база, которая не отвечает, длинная очередь: ничего из этого перезапуск не лечит, а делает хуже.
+
+Для программ, которым долго запускаться, есть третий вопрос, `startupProbe`: пока на него нет ответа, два других молчат.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pod -l app=oven`: какая проверка не проходит и какую страницу она спрашивает?",
+  "Перезапускает только liveness. Readiness убирает под из Service.",
+  "Место `/healthz` в `livenessProbe`, а `/ready` в `readinessProbe`.",
+]
+checks = [
+  ["Liveness спрашивает, жив ли он", "Сюда относится только то, что вылечит перезапуск."],
+  ["Readiness спрашивает, может ли он работать", "Под, который не готов, Service обходит."],
+  ["Остывшую печь не перезапускают", "На неё посмотрели, пока она остывала."],
+]
+
+[translation.uk]
+title = "Втомлений, але живий"
+notes = [
+  "Події кажуть, через яку перевірку контейнер убивають",
+  "Чи він живий, одне питання, чи готовий до гостей, інше",
+]
+context = "Поди Deployment `oven` у просторі імен `{{ns}}` знову й знову перезапускаються, хоча програма працює."
+question = '''
+Щопівхвилини печі Deployment `oven` у просторі імен `{{ns}}` холонуть на кілька секунд і нікого обслужити не можуть. Це нормально, потім вони працюють далі. Але Kubernetes щоразу їх перезапускає.
+
+Програма має дві сторінки на порту `8080`: `/healthz` відповідає, поки вона жива, `/ready` відповідає, лише поки піч гаряча.
+
+1. Піч, яка холоне, перезапускати **не можна**.
+2. Поки вона холоне, запитів від Service вона не отримує.
+3. Якщо програма справді зависне, її, як і раніше, перезапустять.
+'''
+explanation = '''
+Два питання, які звучать схоже, а наслідки в них зовсім різні:
+
+- **Liveness:** «Ти живий?» Ні означає: контейнер **убивають** і запускають заново.
+- **Readiness:** «Можеш зараз когось обслужити?» Ні означає: Service **оминає його**, поки відповідь знову не стане «так». Нікого не вбивають.
+
+Тут на місце першого питання поставили друге. Зі втомленою програмою повелися як із мертвою.
+
+Запам’ятайте так: через liveness питають лише про те, що **вилікує перезапуск**. Повільний сусід, база, яка не відповідає, довга черга: нічого з цього перезапуск не лікує, а робить гірше.
+
+Для програм, яким довго запускатися, є третє питання, `startupProbe`: поки на нього немає відповіді, два інші мовчать.
+'''
+hints = [
+  "`kubectl -n {{ns}} describe pod -l app=oven`: яка перевірка не проходить і яку сторінку вона питає?",
+  "Перезапускає лише liveness. Readiness прибирає под із Service.",
+  "Місце `/healthz` у `livenessProbe`, а `/ready` у `readinessProbe`.",
+]
+checks = [
+  ["Liveness питає, чи він живий", "Сюди належить лише те, що вилікує перезапуск."],
+  ["Readiness питає, чи може він працювати", "Под, який не готовий, Service оминає."],
+  ["Піч, що охолола, не перезапускають", "На неї подивилися, поки вона холола."],
+]

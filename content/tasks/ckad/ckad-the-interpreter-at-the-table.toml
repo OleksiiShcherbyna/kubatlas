@@ -1,0 +1,188 @@
+id = "ckad-the-interpreter-at-the-table"
+title = "The interpreter at the table"
+topics = [
+  "ckad/application-design-and-build/understand-multi-container-pod-design-patterns",
+  "ckad/application-observability-and-maintenance/utilize-container-logs",
+]
+level = "medium"
+minutes = 8
+context = "The Deployment `speaker` in the namespace `{{ns}}` writes its log to a file in a format of its own."
+question = '''
+The Deployment `speaker` in the namespace `{{ns}}` writes its log into the file `/talk/words.txt`, in a form of its own: `guest=7;mood=fine`. The system that collects logs reads only what a container prints, and it wants JSON. The program itself cannot be changed.
+
+1. Put an `interpreter` beside it, a sidecar from the image `busybox:1.37`. It must start **before** the speaker and run as long as the pod does.
+2. It prints every line as JSON: `{"guest": 7, "mood": "fine"}`.
+3. Both share the folder `/talk` by an `emptyDir`.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: speaker}
+spec:
+  selector: {matchLabels: {app: speaker}}
+  template:
+    metadata: {labels: {app: speaker}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: speaker
+        image: busybox:1.37
+        command: [sh, -c, 'mkdir -p /talk; n=0; while true; do n=$((n+1)); echo "guest=$n;mood=fine" >> /talk/words.txt; sleep 2; done']
+YAML
+kubectl -n {{ns}} rollout status deployment speaker --timeout=60s
+'''
+solution = '''
+# Both containers see the same folder; the interpreter reads it and speaks JSON
+cat > /tmp/speaker.yaml <<'YAML'
+spec:
+  template:
+    spec:
+      volumes: [{name: talk, emptyDir: {}}]
+      initContainers:
+      - name: interpreter
+        image: busybox:1.37
+        restartPolicy: Always
+        command:
+        - sh
+        - -c
+        - |
+          touch /talk/words.txt
+          tail -n +1 -f /talk/words.txt | sed -u 's/guest=\(.*\);mood=\(.*\)/{"guest": \1, "mood": "\2"}/'
+        volumeMounts: [{name: talk, mountPath: /talk}]
+      containers:
+      - name: speaker
+        volumeMounts: [{name: talk, mountPath: /talk}]
+YAML
+kubectl -n {{ns}} patch deployment speaker --patch-file /tmp/speaker.yaml
+kubectl -n {{ns}} rollout status deployment speaker --timeout=60s
+'''
+explanation = '''
+This is the pattern **adapter**: a second container translates, so that all programs look alike from the outside. The program does not have to know it.
+
+- A container sees only its own files. An `emptyDir` that both mount is their common table.
+- A sidecar is written among the `initContainers`, with `restartPolicy: Always`. So Kubernetes knows: start it first, but do not wait for its end, and stop it last. As an ordinary second container it might come late or, with a Job, keep the pod from ever finishing.
+- `kubectl logs -c interpreter` and every log collector see what a container **prints**. A file inside it they do not see.
+
+`sed -u` matters: without it `sed` gathers the lines and prints them only when a whole block has come together.
+'''
+hints = [
+  "A real sidecar stands under `initContainers` and has `restartPolicy: Always`.",
+  "Both containers mount the same `emptyDir` at `/talk`.",
+  "`tail -n +1 -f /talk/words.txt | sed -u \"s/.../.../\"` reads on and on and changes every line. The file must exist: `touch` it first.",
+]
+
+[params]
+ns = { choice = ["summit", "congress", "conference"] }
+
+[[check]]
+name = "The interpreter speaks JSON"
+points = 4
+why = "A log collector reads what the container prints."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6; do kubectl -n {{ns}} logs deploy/speaker -c interpreter --tail=1 2>/dev/null | jq -r 'select((.guest | type) == "number") | .mood' 2>/dev/null | grep . && exit; sleep 2; done; echo silent  '''
+equals = "fine"
+
+[[check]]
+name = "It is a real sidecar"
+points = 2
+why = "With restartPolicy Always it starts first and runs all the time."
+kind = "field"
+resource = "deployment/speaker"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.initContainers[0].restartPolicy}"
+equals = "Always"
+
+[[check]]
+name = "Both share the folder"
+points = 2
+why = "Without a common volume each sees only its own files."
+kind = "script"
+run = '''kubectl -n {{ns}} exec deploy/speaker -c speaker -- tail -1 /talk/words.txt | cut -d= -f1; kubectl -n {{ns}} get deployment speaker -o jsonpath='{.spec.template.spec.volumes[*].emptyDir}'   '''
+contains = ["guest", "{"]
+
+[[check]]
+name = "The pod is ready"
+points = 1
+why = "Both containers must run."
+kind = "ready"
+resource = "deployment/speaker"
+namespace = "{{ns}}"
+
+[[doc]]
+label = "Sidecar Containers"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/"
+
+[[doc]]
+label = "Logging Architecture"
+url = "https://kubernetes.io/docs/concepts/cluster-administration/logging/"
+
+[translation.ru]
+title = "Переводчик за столом"
+notes = [
+  "Оба контейнера видят одну папку; переводчик читает её и говорит на JSON",
+]
+context = "Deployment `speaker` в пространстве имён `{{ns}}` пишет журнал в файл в собственном формате."
+question = '''
+Deployment `speaker` в пространстве имён `{{ns}}` пишет журнал в файл `/talk/words.txt` по-своему: `guest=7;mood=fine`. Система сбора журналов читает только то, что контейнер печатает, и ждёт JSON. Саму программу менять нельзя.
+
+1. Поставьте рядом `interpreter`, сайдкар из образа `busybox:1.37`. Он должен запускаться **раньше** оратора и работать столько же, сколько под.
+2. Каждую строку он печатает как JSON: `{"guest": 7, "mood": "fine"}`.
+3. Папка `/talk` у них общая, через `emptyDir`.
+'''
+explanation = '''
+Это приём **адаптер**: второй контейнер переводит, и снаружи все программы выглядят одинаково. Самой программе знать об этом не нужно.
+
+- Контейнер видит только свои файлы. `emptyDir`, подключённый к обоим, это их общий стол.
+- Сайдкар пишут среди `initContainers`, с `restartPolicy: Always`. Тогда Kubernetes знает: запустить первым, конца не ждать, остановить последним. Обычный второй контейнер мог бы опоздать, а в Job не дал бы поду закончиться.
+- `kubectl logs -c interpreter` и любой сборщик журналов видят то, что контейнер **печатает**. Файл внутри него им не виден.
+
+Важно `sed -u`: без него `sed` копит строки и печатает, только когда наберётся целый блок.
+'''
+hints = [
+  "Настоящий сайдкар стоит в `initContainers`, и у него `restartPolicy: Always`.",
+  "Оба контейнера подключают один и тот же `emptyDir` в `/talk`.",
+  "`tail -n +1 -f /talk/words.txt | sed -u \"s/.../.../\"` читает без конца и меняет каждую строку. Файл должен существовать: сначала `touch`.",
+]
+checks = [
+  ["Переводчик говорит на JSON", "Сборщик журналов читает то, что печатает контейнер."],
+  ["Это настоящий сайдкар", "С restartPolicy Always он стартует первым и работает всё время."],
+  ["Папка у них общая", "Без общего тома каждый видит только свои файлы."],
+  ["Под готов", "Работать должны оба контейнера."],
+]
+
+[translation.uk]
+title = "Перекладач за столом"
+notes = [
+  "Обидва контейнери бачать одну теку; перекладач читає її й говорить JSON",
+]
+context = "Deployment `speaker` у просторі імен `{{ns}}` пише журнал у файл у власному форматі."
+question = '''
+Deployment `speaker` у просторі імен `{{ns}}` пише журнал у файл `/talk/words.txt` по-своєму: `guest=7;mood=fine`. Система збору журналів читає лише те, що контейнер друкує, і чекає JSON. Саму програму змінювати не можна.
+
+1. Поставте поруч `interpreter`, сайдкар з образу `busybox:1.37`. Він має запускатися **раніше** за промовця й працювати стільки ж, скільки под.
+2. Кожен рядок він друкує як JSON: `{"guest": 7, "mood": "fine"}`.
+3. Тека `/talk` у них спільна, через `emptyDir`.
+'''
+explanation = '''
+Це прийом **адаптер**: другий контейнер перекладає, і ззовні всі програми виглядають однаково. Самій програмі знати про це не треба.
+
+- Контейнер бачить лише свої файли. `emptyDir`, підключений до обох, це їхній спільний стіл.
+- Сайдкар пишуть серед `initContainers`, з `restartPolicy: Always`. Тоді Kubernetes знає: запустити першим, кінця не чекати, зупинити останнім. Звичайний другий контейнер міг би запізнитися, а в Job не дав би поду закінчитися.
+- `kubectl logs -c interpreter` і будь-який збирач журналів бачать те, що контейнер **друкує**. Файл усередині нього їм не видно.
+
+Важливо `sed -u`: без нього `sed` накопичує рядки й друкує, лише коли набереться цілий блок.
+'''
+hints = [
+  "Справжній сайдкар стоїть в `initContainers`, і в нього `restartPolicy: Always`.",
+  "Обидва контейнери підключають той самий `emptyDir` у `/talk`.",
+  "`tail -n +1 -f /talk/words.txt | sed -u \"s/.../.../\"` читає без кінця і змінює кожен рядок. Файл має існувати: спершу `touch`.",
+]
+checks = [
+  ["Перекладач говорить JSON", "Збирач журналів читає те, що друкує контейнер."],
+  ["Це справжній сайдкар", "З restartPolicy Always він стартує першим і працює весь час."],
+  ["Тека в них спільна", "Без спільного тому кожен бачить лише свої файли."],
+  ["Под готовий", "Працювати мають обидва контейнери."],
+]

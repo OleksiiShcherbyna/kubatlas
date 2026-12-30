@@ -1,0 +1,188 @@
+id = "ckad-half-of-what-is-allowed"
+title = "Half of what is allowed"
+topics = [
+  "ckad/application-environment-configuration-and-security/define-resource-requirements",
+  "ckad/application-environment-configuration-and-security/understand-requests-limits-quotas",
+]
+level = "medium"
+minutes = 7
+context = "The Deployment `lunch` in the namespace `{{ns}}` creates no pods. The namespace has a LimitRange and a ResourceQuota that must not be changed."
+question = '''
+The Deployment `lunch` in the namespace `{{ns}}` is to have `3` pods, but not a single one is made. The namespace has a LimitRange and a ResourceQuota. They stay as they are.
+
+1. Give the container of `lunch` a memory request of `30Mi`.
+2. Its memory limit must be **half** of the largest that the LimitRange permits for a container.
+3. All `3` pods must be ready.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: LimitRange
+metadata: {name: portions}
+spec: {limits: [{type: Container, max: {memory: {{max}}}, min: {memory: 10Mi}}]}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: house}
+spec: {hard: {requests.memory: 200Mi, pods: "6"}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lunch}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: lunch}}
+  template:
+    metadata: {labels: {app: lunch}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - {name: lunch, image: "busybox:1.37", command: [sleep, infinity], resources: {requests: {memory: 500Mi}, limits: {memory: 500Mi}}}
+YAML
+'''
+solution = '''
+# Nobody comes: the reason stands with the ReplicaSet
+kubectl -n {{ns}} describe replicaset -l app=lunch | tail -4
+kubectl -n {{ns}} describe limitrange,resourcequota
+
+# Half of the largest portion as the limit, and a request that fits three times into the house
+max=$(kubectl -n {{ns}} get limitrange portions -o jsonpath='{.spec.limits[0].max.memory}')
+kubectl -n {{ns}} set resources deployment lunch --requests=memory=30Mi --limits=memory=$(( ${max%Mi} / 2 ))Mi
+kubectl -n {{ns}} rollout status deployment lunch --timeout=90s
+'''
+explanation = '''
+`kubectl get pods` shows nothing at all here, not even `Pending`. The pods are refused at the entrance, before they exist. The one who tried to make them is the **ReplicaSet**, so the reason stands in its events, not with the Deployment.
+
+Two rules are at work, and they look at different things:
+
+- **LimitRange** looks at each container by itself: no more than so much, no less than so much. It can also hand out values where none were given.
+- **ResourceQuota** adds up the whole namespace. If it counts `requests.memory`, every container **must** name a request.
+
+`request` is what is set aside, and the scheduler counts with it. `limit` is where it ends: whoever takes more memory is stopped (`OOMKilled`).
+'''
+hints = [
+  "No pods at all? `kubectl -n {{ns}} describe replicaset` names who refused them.",
+  "`kubectl -n {{ns}} describe limitrange portions`: the column Max.",
+  "`kubectl set resources deployment lunch --requests=memory=... --limits=memory=...` does both in one go.",
+]
+
+[params]
+ns = { choice = ["kindergarten", "playground", "nursery"] }
+max = { choice = ["200Mi", "400Mi", "160Mi"] }
+
+[[check]]
+name = "All three pods are ready"
+points = 3
+why = "Three requests together must fit into the quota."
+kind = "ready"
+resource = "deployment/lunch"
+namespace = "{{ns}}"
+replicas = "3"
+
+[[check]]
+name = "The limit is half of the maximum"
+points = 3
+why = "The LimitRange names the largest size per container."
+kind = "script"
+run = '''kubectl -n {{ns}} get deployment lunch -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}' | awk -v m={{max}} '{sub("Mi","",m); print ($1 == m/2 "Mi") ? "half" : $1}'   '''
+equals = "half"
+
+[[check]]
+name = "The request is 30Mi"
+points = 2
+why = "The quota adds up the requests."
+kind = "field"
+resource = "deployment/lunch"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.containers[0].resources.requests.memory}"
+equals = "30Mi"
+
+[[check]]
+name = "The rules of the house are untouched"
+points = 1
+why = "The program was to fit the rules, not the other way round."
+kind = "script"
+run = '''kubectl -n {{ns}} get limitrange portions -o jsonpath='{.spec.limits[0].max.memory}'; kubectl -n {{ns}} get resourcequota house -o jsonpath=' {.spec.hard.requests\.memory}'; [ "$(kubectl -n {{ns}} get deployment lunch -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}')" = 500Mi ] && echo " nothing done"  '''
+equals = "{{max}} 200Mi"
+
+[[doc]]
+label = "Resource Quotas"
+url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/"
+
+[[doc]]
+label = "Limit Ranges"
+url = "https://kubernetes.io/docs/concepts/policy/limit-range/"
+
+[translation.ru]
+title = "Половина разрешённого"
+notes = [
+  "Никто не приходит: причина записана у ReplicaSet",
+  "Предел это половина самой большой порции, а запрос трижды помещается в доме",
+]
+context = "Deployment `lunch` в пространстве имён `{{ns}}` не создаёт подов. LimitRange и ResourceQuota этого пространства менять нельзя."
+question = '''
+У Deployment `lunch` в пространстве имён `{{ns}}` должно быть `3` пода, а не создаётся ни одного. В пространстве есть LimitRange и ResourceQuota. Их не меняйте.
+
+1. Дайте контейнеру `lunch` запрос памяти `30Mi`.
+2. Его предел памяти должен быть **половиной** самого большого, который LimitRange разрешает контейнеру.
+3. Все `3` пода должны быть готовы.
+'''
+explanation = '''
+`kubectl get pods` здесь не показывает ничего, даже `Pending`. Подам отказывают на входе, ещё до того как они появятся. Создавал их **ReplicaSet**, поэтому причина в его событиях, а не у Deployment.
+
+Работают два правила, и смотрят они на разное:
+
+- **LimitRange** смотрит на каждый контейнер отдельно: не больше стольких и не меньше стольких. Он может и сам подставить значения, если их не указали.
+- **ResourceQuota** складывает всё пространство имён. Если она считает `requests.memory`, запрос **обязан** назвать каждый контейнер.
+
+`request` это то, что отложено, и с этим считается планировщик. `limit` это граница: кто возьмёт больше памяти, того остановят (`OOMKilled`).
+'''
+hints = [
+  "Подов нет совсем? Кто им отказал, скажет `kubectl -n {{ns}} describe replicaset`.",
+  "`kubectl -n {{ns}} describe limitrange portions`: столбец Max.",
+  "`kubectl set resources deployment lunch --requests=memory=... --limits=memory=...` задаёт и то и другое.",
+]
+checks = [
+  ["Все три пода готовы", "Три запроса вместе должны помещаться в квоту."],
+  ["Предел равен половине максимума", "Самый большой размер на контейнер называет LimitRange."],
+  ["Запрос равен 30Mi", "Квота складывает запросы."],
+  ["Правила дома не тронуты", "Подстроиться должна была программа, а не правила."],
+]
+
+[translation.uk]
+title = "Половина дозволеного"
+notes = [
+  "Ніхто не приходить: причину записано в ReplicaSet",
+  "Межа це половина найбільшої порції, а запит тричі вміщується в домі",
+]
+context = "Deployment `lunch` у просторі імен `{{ns}}` не створює подів. LimitRange і ResourceQuota цього простору змінювати не можна."
+question = '''
+Deployment `lunch` у просторі імен `{{ns}}` має мати `3` поди, а не створюється жодного. У просторі є LimitRange і ResourceQuota. Їх не змінюйте.
+
+1. Дайте контейнеру `lunch` запит пам’яті `30Mi`.
+2. Його межа пам’яті має бути **половиною** найбільшої, яку LimitRange дозволяє контейнеру.
+3. Усі `3` поди мають бути готові.
+'''
+explanation = '''
+`kubectl get pods` тут не показує нічого, навіть `Pending`. Подам відмовляють на вході, ще до того як вони з’являться. Створював їх **ReplicaSet**, тому причина в його подіях, а не в Deployment.
+
+Працюють два правила, і дивляться вони на різне:
+
+- **LimitRange** дивиться на кожен контейнер окремо: не більше стількох і не менше стількох. Він може й сам підставити значення, якщо їх не вказали.
+- **ResourceQuota** додає весь простір імен. Якщо вона рахує `requests.memory`, запит **мусить** назвати кожен контейнер.
+
+`request` це те, що відкладено, і з цим рахується планувальник. `limit` це межа: хто візьме більше пам’яті, того зупинять (`OOMKilled`).
+'''
+hints = [
+  "Подів немає зовсім? Хто їм відмовив, скаже `kubectl -n {{ns}} describe replicaset`.",
+  "`kubectl -n {{ns}} describe limitrange portions`: стовпець Max.",
+  "`kubectl set resources deployment lunch --requests=memory=... --limits=memory=...` задає і те, і те.",
+]
+checks = [
+  ["Усі три поди готові", "Три запити разом мають уміщатися у квоту."],
+  ["Межа дорівнює половині максимуму", "Найбільший розмір на контейнер називає LimitRange."],
+  ["Запит дорівнює 30Mi", "Квота додає запити."],
+  ["Правила дому не зачеплено", "Пристосуватися мала програма, а не правила."],
+]

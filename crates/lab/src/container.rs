@@ -160,6 +160,8 @@ impl Host for Container {
                 "-v",
                 "/var/lib/docker",
                 "-v",
+                "/var/lib/containerd",
+                "-v",
                 "/lib/modules:/lib/modules:ro",
                 IMAGE,
             ],

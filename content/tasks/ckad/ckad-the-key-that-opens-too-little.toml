@@ -1,0 +1,190 @@
+id = "ckad-the-key-that-opens-too-little"
+title = "The key that opens too little"
+topics = [
+  "ckad/application-environment-configuration-and-security/understand-serviceaccounts",
+  "ckad/application-environment-configuration-and-security/understand-authentication-authorization-and-admission-control",
+]
+level = "medium"
+minutes = 7
+context = "The Deployment `watch` in the namespace `{{ns}}` is refused by the API. Suitable ServiceAccounts exist already."
+question = '''
+The Deployment `watch` in the namespace `{{ns}}` asks the API which pods there are, and is refused. In the namespace there are ServiceAccounts, Roles and RoleBindings already, one of them made for this very purpose.
+
+1. Read in the log of `watch` what it is not allowed to do.
+2. Give the Deployment the existing ServiceAccount that may do this, and **nothing more** than needed.
+3. Do not make or change Roles or RoleBindings.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+for a in cook keeper sailor; do kubectl -n {{ns}} create serviceaccount $a; done
+kubectl -n {{ns}} create role look-at-secrets --verb=get,list --resource=secrets
+kubectl -n {{ns}} create role look-at-pods --verb=get,list,watch --resource=pods
+kubectl -n {{ns}} create role change-pods --verb=create,delete,list --resource=pods
+kubectl -n {{ns}} create rolebinding cook --role=look-at-secrets --serviceaccount={{ns}}:cook
+kubectl -n {{ns}} create rolebinding keeper --role=look-at-pods --serviceaccount={{ns}}:keeper
+kubectl -n {{ns}} create rolebinding sailor --role=change-pods --serviceaccount={{ns}}:sailor
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: watch}
+spec:
+  selector: {matchLabels: {app: watch}}
+  template:
+    metadata: {labels: {app: watch}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: watch
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - |
+          d=/var/run/secrets/kubernetes.io/serviceaccount
+          while true; do
+            wget -qO- --no-check-certificate --header "Authorization: Bearer $(cat $d/token)" \
+              "https://kubernetes.default.svc/api/v1/namespaces/{{ns}}/pods?limit=1" 2>&1 | head -c 300 | tr -d '\n '
+            echo; sleep 3
+          done
+YAML
+kubectl -n {{ns}} rollout status deployment watch --timeout=60s
+'''
+solution = '''
+# The program says what it may not do: list pods
+kubectl -n {{ns}} logs deployment/watch --tail=2
+
+# Which account may exactly that, and nothing more?
+for a in cook keeper sailor; do echo "$a:"; kubectl -n {{ns}} auth can-i --list --as=system:serviceaccount:{{ns}}:$a | grep -E 'pods|secrets'; done
+
+# The Deployment gets that account
+kubectl -n {{ns}} set serviceaccount deployment watch keeper
+kubectl -n {{ns}} rollout status deployment watch --timeout=60s
+'''
+explanation = '''
+The way goes from the refusal to the key:
+
+1. The answer `403` names all of it: who asked (`system:serviceaccount:{{ns}}:default`), what (`list`) and for what (`pods`).
+2. `RoleBinding` ties an account to a `Role`, and the `Role` says what is permitted. `kubectl auth can-i --list --as=...` reads both at once.
+3. The Deployment gets the account in `serviceAccountName`.
+
+`sailor` could list pods too, but also delete them. If somebody breaks into the program, they can do whatever its account may do. So one always takes **the smallest key that fits**.
+
+If no account is named, a pod gets `default`, which may do next to nothing. That is good: rights should be given, not found.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs deployment/watch`: the refusal names account, verb and resource.",
+  "`kubectl -n {{ns}} get rolebindings -o wide` shows which account has which Role. `kubectl describe role` shows what it permits.",
+  "Two accounts may list pods. One of them may also delete them.",
+]
+
+[params]
+ns = { choice = ["lighthouse", "harbour", "shipyard"] }
+
+[[check]]
+name = "The right account is used"
+points = 4
+why = "It may list pods and nothing beyond that."
+kind = "field"
+resource = "deployment/watch"
+namespace = "{{ns}}"
+path = "{.spec.template.spec.serviceAccountName}"
+equals = "keeper"
+
+[[check]]
+name = "The program gets its answer"
+points = 3
+why = "With the new account the API sends the list."
+kind = "script"
+run = '''for i in 1 2 3 4 5 6 7 8; do kubectl -n {{ns}} logs deployment/watch --tail=1 2>/dev/null | grep -o PodList | head -1 | grep . && exit; sleep 2; done; echo refused  '''
+equals = "PodList"
+
+[[check]]
+name = "Roles and bindings are as they were"
+points = 2
+why = "Everything needed was there already."
+kind = "script"
+run = '''kubectl -n {{ns}} get rolebindings,roles -o name | sort | xargs; kubectl -n {{ns}} get deployment watch -o jsonpath='{.metadata.generation}' | awk '{print ($1 > 1) ? "changed" : "as before"}'   '''
+contains = ["rolebinding.rbac.authorization.k8s.io/sailor role.rbac.authorization.k8s.io/change-pods role.rbac.authorization.k8s.io/look-at-pods role.rbac.authorization.k8s.io/look-at-secrets", "changed"]
+
+[[doc]]
+label = "Configure Service Accounts for Pods"
+url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/"
+
+[[doc]]
+label = "Using RBAC"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[translation.ru]
+title = "Ключ, который открывает слишком мало"
+notes = [
+  "Программа сама говорит, чего ей нельзя: смотреть список подов",
+  "Какой записи можно именно это и ничего больше?",
+  "Эту запись получает Deployment",
+]
+context = "API отказывает Deployment `watch` в пространстве имён `{{ns}}`. Подходящие ServiceAccount уже существуют."
+question = '''
+Deployment `watch` в пространстве имён `{{ns}}` спрашивает у API, какие есть поды, и получает отказ. ServiceAccount, Role и RoleBinding там уже есть, и один набор сделан именно для этого.
+
+1. Прочтите в журнале `watch`, чего ему нельзя.
+2. Дайте Deployment существующий ServiceAccount, которому это можно, и **ничего лишнего**.
+3. Роли и привязки не создавайте и не меняйте.
+'''
+explanation = '''
+Путь ведёт от отказа к ключу:
+
+1. Ответ `403` называет всё: кто спросил (`system:serviceaccount:{{ns}}:default`), что хотел сделать (`list`) и с чем (`pods`).
+2. `RoleBinding` связывает учётную запись с `Role`, а `Role` говорит, что разрешено. `kubectl auth can-i --list --as=...` читает и то и другое сразу.
+3. Deployment получает учётную запись в `serviceAccountName`.
+
+`sailor` тоже мог бы смотреть поды, но ещё и удалять их. Кто взломает программу, сможет всё, что может её учётная запись. Поэтому всегда берут **самый маленький ключ из подходящих**.
+
+Если запись не указана, под получает `default`, а ей почти ничего нельзя. Это хорошо: права дают, а не находят.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs deployment/watch`: отказ называет учётную запись, действие и ресурс.",
+  "`kubectl -n {{ns}} get rolebindings -o wide` покажет, у какой записи какая роль. Что она разрешает, скажет `kubectl describe role`.",
+  "Смотреть поды могут две записи. Одна из них может их и удалять.",
+]
+checks = [
+  ["Выбрана нужная учётная запись", "Ей можно смотреть поды и ничего сверх того."],
+  ["Программа получает ответ", "С новой записью API присылает список."],
+  ["Роли и привязки прежние", "Всё нужное уже было."],
+]
+
+[translation.uk]
+title = "Ключ, який відчиняє замало"
+notes = [
+  "Програма сама каже, чого їй не можна: дивитися список подів",
+  "Якому запису можна саме це і нічого більше?",
+  "Цей запис отримує Deployment",
+]
+context = "API відмовляє Deployment `watch` у просторі імен `{{ns}}`. Відповідні ServiceAccount уже існують."
+question = '''
+Deployment `watch` у просторі імен `{{ns}}` питає в API, які є поди, і отримує відмову. ServiceAccount, Role і RoleBinding там уже є, і один набір зроблено саме для цього.
+
+1. Прочитайте в журналі `watch`, чого йому не можна.
+2. Дайте Deployment наявний ServiceAccount, якому це можна, і **нічого зайвого**.
+3. Ролі й прив’язки не створюйте і не змінюйте.
+'''
+explanation = '''
+Шлях веде від відмови до ключа:
+
+1. Відповідь `403` називає все: хто спитав (`system:serviceaccount:{{ns}}:default`), що хотів зробити (`list`) і з чим (`pods`).
+2. `RoleBinding` пов’язує обліковий запис із `Role`, а `Role` каже, що дозволено. `kubectl auth can-i --list --as=...` читає і те, і те одразу.
+3. Deployment отримує обліковий запис у `serviceAccountName`.
+
+`sailor` теж міг би дивитися поди, але ще й видаляти їх. Хто зламає програму, зможе все, що може її обліковий запис. Тому завжди беруть **найменший ключ із тих, що підходять**.
+
+Якщо запис не вказано, под отримує `default`, а йому майже нічого не можна. Це добре: права дають, а не знаходять.
+'''
+hints = [
+  "`kubectl -n {{ns}} logs deployment/watch`: відмова називає обліковий запис, дію та ресурс.",
+  "`kubectl -n {{ns}} get rolebindings -o wide` покаже, який запис має яку роль. Що вона дозволяє, скаже `kubectl describe role`.",
+  "Дивитися поди можуть два записи. Один із них може їх і видаляти.",
+]
+checks = [
+  ["Вибрано потрібний обліковий запис", "Йому можна дивитися поди й нічого понад те."],
+  ["Програма отримує відповідь", "З новим записом API надсилає список."],
+  ["Ролі та прив’язки ті самі", "Усе потрібне вже було."],
+]

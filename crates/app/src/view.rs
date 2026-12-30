@@ -1083,7 +1083,7 @@ impl App {
         let [good, warn, bad] = c.signs;
         match self.lab_state {
             LabState::Unknown => (c.mark, w.lab_looking),
-            LabState::Missing => (warn.bar, w.lab_missing),
+            LabState::Missing => (warn.bar, self.missing().sign),
             LabState::Absent => (c.mark, w.lab_none),
             LabState::Stopped => (c.mark, w.lab_off),
             LabState::Running => (good.bar, w.lab_on),
@@ -1180,7 +1180,7 @@ impl App {
             LabState::Running => Some((Icon::Power, w.lab_stop, Message::LabStop)),
             LabState::Stopped => Some((Icon::Power, w.lab_start, Message::LabUp)),
             LabState::Absent => Some((Icon::Lab, w.lab_make, Message::LabUp)),
-            LabState::Missing => Some((Icon::Lab, w.lab_get, Message::LabInstall)),
+            LabState::Missing => Some((Icon::Lab, self.missing().get, Message::LabInstall)),
             _ => None,
         };
         let head = row![dot(tone, 10.0), strong(w.lab, LARGE), small(state, c.soft)]
