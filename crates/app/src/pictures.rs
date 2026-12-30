@@ -970,6 +970,9 @@ fn frames_of_what_moves() {
     let mut renderer = iced_test::futures::futures::executor::block_on(made).expect("renderer");
     let ready = Message::Prepared("cka-quiet-storefront".into(), Ok(()));
     let shop = Message::Open("cka-quiet-storefront".into());
+    let lessons = kubatlas_content::Lesson::built_in();
+    let service = lessons.iter().position(|l| l.id == "kube-service");
+    let service = service.expect("a lesson with a picture");
     for (name, before, change, at) in [
         (
             "list",
@@ -986,6 +989,12 @@ fn frames_of_what_moves() {
         ("night", vec![], Message::Theme(false), None),
         ("card", vec![], Message::LabCard, None),
         ("numbers", vec![], Message::Go(Page::Progress), None),
+        (
+            "sketch",
+            vec![Message::Go(Page::Book)],
+            Message::Lesson(crate::book::Event::Open(service)),
+            None,
+        ),
         (
             "steps",
             vec![shop, ready, Message::Peek],
@@ -1045,7 +1054,7 @@ fn frames_of_what_moves() {
         drop(app.update(change));
         // The application sets its own clock when something changes.
         let since = app.frame;
-        for ms in [0, 80, 160, 260, 420, 1200] {
+        for ms in [0, 80, 160, 260, 420, 1200, 5000] {
             let now = since + Duration::from_millis(ms);
             app.frame = now;
             draw(&app, now, Some(ms));
