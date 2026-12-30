@@ -1098,6 +1098,11 @@ impl Moving {
         self.at() - Vector::new(0.0, 4.0 * gone * (1.0 - gone) * high)
     }
 
+    /// The room it takes just now.
+    fn area(&self) -> Rectangle {
+        self.thing.area() + (self.seen() - self.thing.at)
+    }
+
     /// Whether it needs a sheet of its own, above everything that stands still.
     fn apart(&self) -> bool {
         let still = self.gone() >= 1.0 && self.grown.get(1.0) >= 1.0;
@@ -1577,7 +1582,7 @@ impl Chart<'_> {
             self.draw_thing(frame, one, state.left);
         }
         for thing in &self.scene.things {
-            if self.fresh.contains(&thing.key) {
+            if self.fresh.contains(&thing.key) && !state.apart.contains(&thing.key) {
                 self.ring(frame, thing, c.hue.ink, 2.5, false);
             }
         }
@@ -1738,11 +1743,22 @@ impl Chart<'_> {
             .filter(|at| now.saturating_duration_since(*at) < SHOWER);
         let carried = state.held.as_ref().filter(|h| h.carried);
         let carried = carried.map(|h| h.thing.key.as_str());
-        let mut apart: Vec<&Moving> = state
+        let (mut apart, mut rest): (Vec<&Moving>, Vec<&Moving>) = state
             .moving
             .values()
-            .filter(|one| one.apart() || Some(one.thing.key.as_str()) == carried)
-            .collect();
+            .partition(|one| one.apart() || Some(one.thing.key.as_str()) == carried);
+        // What lies on something comes up with it, or else it would be covered.
+        let mut nth = 0;
+        while let Some(under) = apart.get(nth).copied() {
+            let room = under.area().expand(8.0);
+            let on = |one: &&Moving| {
+                one.thing.layer() > under.thing.layer() && one.area().intersects(&room)
+            };
+            let (up, stay) = rest.into_iter().partition::<Vec<_>, _>(on);
+            apart.extend(up);
+            rest = stay;
+            nth += 1;
+        }
         // What leaves lies under what comes.
         apart.sort_by_key(|one| (one.thing.layer(), !one.leaves));
         let apart: Vec<String> = apart.into_iter().map(|o| o.thing.key.clone()).collect();
@@ -1870,6 +1886,9 @@ impl canvas::Program<Message> for Chart<'_> {
                     self.ring(frame, &one.thing, self.c.mark, 0.0, true);
                 } else {
                     self.draw_thing(frame, one, state.left);
+                    if self.fresh.contains(key) {
+                        self.ring(frame, &one.thing, self.c.hue.ink, 2.5, false);
+                    }
                 }
             });
         }
@@ -2522,6 +2541,46 @@ mod tests {
                 board.world = board.goal.clone();
                 board.done = true;
                 board.next(Language::English);
+            }
+        }
+    }
+
+    /// Whatever the pointer is on comes forward, and what lies on it must not vanish behind it.
+    #[test]
+    fn nothing_vanishes_under_the_pointer() {
+        crate::load_font();
+        crate::smooth::keep_still(false);
+        let place = Size::new(860.0, 440.0);
+        for (id, board) in boards() {
+            let c = theme::colors(true);
+            let (scene, natural) = board.laid(&board.begun, c, Language::English, place);
+            let chart = Chart {
+                scene,
+                natural,
+                fresh: Vec::new(),
+                done: false,
+                sky: c.side,
+                c,
+                most: LARGEST,
+                live: Some(&board.begun),
+                picked: None,
+            };
+            let start = Instant::now();
+            for thing in &chart.scene.things {
+                let mut state = State::default();
+                chart.step(&mut state, start, place);
+                state.over = Some(thing.key.clone());
+                chart.step(&mut state, start + GOING / 9, place);
+                chart.step(&mut state, start + GOING / 5, place);
+                let nth = |key: &String| state.apart.iter().position(|k| k == key);
+                let under = nth(&thing.key).expect(&thing.key);
+                for other in &chart.scene.things {
+                    let on = other.layer() > thing.layer();
+                    if on && other.area().intersects(&thing.area()) {
+                        let up = nth(&other.key).is_some_and(|at| at > under);
+                        assert!(up, "{id}: {} hides {}", thing.key, other.key);
+                    }
+                }
             }
         }
     }
