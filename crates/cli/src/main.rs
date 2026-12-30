@@ -193,7 +193,10 @@ fn lessons(exam: &str) -> Outcome {
             // Whoever tries it with Docker sees the complaints too.
             let script = match exam {
                 "go" => script,
-                "docker" => format!("exec 2>&1\n{script}"),
+                // Without a terminal curl would draw how far it is.
+                "docker" => {
+                    format!("exec 2>&1\ncurl() {{ command curl -sS \"$@\"; }}\n{script}")
+                }
                 _ => format!("exec 2>&1\nexport KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n{script}"),
             };
             // An example that waits for something for ever must not hold up all the others.

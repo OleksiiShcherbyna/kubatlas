@@ -440,15 +440,15 @@ docs = [
 
 [[lesson.part]]
 en = '''
-The image is there, the program starts and ends at once. Kubernetes starts it again, it ends again. After each time the pause gets longer: `CrashLoopBackOff`. If you look right after a fall, you see `Error` for a moment.
+The image is there, the program starts and ends at once. Kubernetes starts it again, it ends again. After each time the pause gets longer: `CrashLoopBackOff`. After a fall you may also see `Error` in the same place: it means the same.
 
 So Kubernetes does its work, and the fault is **in the program or in the way it is called**. This shop wants to read its settings from a file that does not exist.'''
 uk = '''
-Образ є, програма запускається й одразу завершується. Kubernetes запускає її знову, вона знову завершується. Щоразу пауза довшає: `CrashLoopBackOff`. Одразу після падіння якусь мить видно `Error`.
+Образ є, програма запускається й одразу завершується. Kubernetes запускає її знову, вона знову завершується. Щоразу пауза довшає: `CrashLoopBackOff`. Після падіння на тому самому місці може стояти й `Error`: це те саме.
 
 Отже, Kubernetes свою роботу робить, а помилка **в програмі або в тому, як її викликають**. Ця крамниця хоче прочитати налаштування з файлу, якого немає.'''
 ru = '''
-Образ есть, программа запускается и сразу завершается. Kubernetes запускает её снова, она снова завершается. С каждым разом пауза длиннее: `CrashLoopBackOff`. Сразу после падения какое-то мгновение видно `Error`.
+Образ есть, программа запускается и сразу завершается. Kubernetes запускает её снова, она снова завершается. С каждым разом пауза длиннее: `CrashLoopBackOff`. После падения на том же месте может стоять и `Error`: это то же самое.
 
 Значит, Kubernetes свою работу делает, а ошибка **в программе или в том, как её вызывают**. Этот магазин хочет прочитать настройки из файла, которого нет.'''
 file = 'shop.yaml'
@@ -483,13 +483,13 @@ prints = '''
 namespace/try-crash created
 deployment.apps/shop created
 NAME …
-shop-…   0/1   CrashLoopBackOff   …'''
+shop-…   0/1   …   2 …'''
 
 [[lesson.part]]
-en = 'Now ask the program. `--previous` shows the log of the container that has already fallen over. The answer is there in plain words.'
-uk = 'Тепер запитайте програму. `--previous` показує журнал контейнера, який уже впав. Відповідь написано звичайними словами.'
-ru = 'Теперь спросите программу. `--previous` показывает журнал контейнера, который уже упал. Ответ написан обычными словами.'
-run = 'kubectl -n try-crash logs deploy/shop --previous'
+en = 'Now ask the program. The answer is there in plain words. While the container lies on the ground, `logs` shows its last words. If it happens to be running again, add `--previous`.'
+uk = 'Тепер запитайте програму. Відповідь написано звичайними словами. Поки контейнер лежить, `logs` показує його останні слова. Якщо він саме знову працює, додайте `--previous`.'
+ru = 'Теперь спросите программу. Ответ написан обычными словами. Пока контейнер лежит, `logs` показывает его последние слова. Если он как раз снова работает, добавьте `--previous`.'
+run = 'kubectl -n try-crash logs deploy/shop'
 prints = '''
 opening the shop
 cat: can't open '/etc/shop/shop.conf': No such file or directory'''
@@ -723,15 +723,15 @@ docs = [
 en = '''
 **requests** says what a pod is promised, **limits** says what it may never exceed. With CPU the program only gets slower at the limit. With memory it is **killed**: memory cannot be taken back in part. OOM stands for "out of memory".
 
-This program needs 48 megabytes at once and may use 32.'''
+This program copies in pieces of 48 megabytes, and it may use 32.'''
 uk = '''
 **requests** каже, що поду обіцяно, **limits** - чого він ніколи не може перевищити. З CPU програма на межі лише сповільнюється. З пам’яттю її **вбивають**: забрати частину пам’яті назад не можна. OOM означає «out of memory», пам’ять скінчилася.
 
-Цій програмі потрібно одразу 48 мегабайтів, а дозволено 32.'''
+Ця програма копіює шматками по 48 мегабайтів, а дозволено їй 32.'''
 ru = '''
 **requests** говорит, что поду обещано, **limits** - чего он никогда не может превысить. С CPU программа на пределе только замедляется. С памятью её **убивают**: забрать часть памяти назад нельзя. OOM означает «out of memory», память кончилась.
 
-Этой программе нужно сразу 48 мегабайт, а разрешено 32.'''
+Эта программа копирует кусками по 48 мегабайт, а разрешено ей 32.'''
 file = 'shop.yaml'
 code = '''
 apiVersion: apps/v1
@@ -751,12 +751,10 @@ spec:
       containers:
       - name: shop
         image: busybox:1.37
-        command:
-        - sh
-        - -c
-        - dd if=/dev/zero of=/dev/null bs=48M count=1 && sleep infinity
+        command: [dd, if=/dev/zero, of=/dev/null, bs=48M]
         resources:
           limits:
+            cpu: 100m
             memory: 32Mi'''
 run = '''
 kubectl create namespace try-memory
@@ -1064,7 +1062,7 @@ service/shop created
 deployment "shop" successfully rolled out
 pod/phone created
 pod/phone condition met
-wget: can't connect to remote host (10.…): Connection refused
+wget: …
 command terminated with exit code 1'''
 
 [[lesson.part]]
@@ -1092,9 +1090,9 @@ shop-… app=shop,…
 …'''
 
 [[lesson.part]]
-en = 'Correct the selector. Now there is an address in the list, but the call still fails: `Connection refused`. The words are the same, the reason is another: before, there was no pod at all. Now the pod is reached, but nobody is at home behind this door.'
-uk = 'Виправте selector. Тепер у списку є адреса, але дзвінок і далі не вдається: `Connection refused`. Слова ті самі, причина інша: раніше не було жодного пода. Тепер до пода дісталися, але за цими дверима нікого немає.'
-ru = 'Исправьте selector. Теперь в списке есть адрес, но звонок всё равно не удаётся: `Connection refused`. Слова те же, причина другая: раньше не было ни одного пода. Теперь до пода добрались, но за этой дверью никого нет.'
+en = 'Correct the selector. Now there is an address in the list, but the call still fails: `Connection refused`. In words: the pod is reached now, but nobody is at home behind this door.'
+uk = 'Виправте selector. Тепер у списку є адреса, але дзвінок і далі не вдається: `Connection refused`. Тобто: до пода тепер дісталися, але за цими дверима нікого немає.'
+ru = 'Исправьте selector. Теперь в списке есть адрес, но звонок всё равно не удаётся: `Connection refused`. То есть: до пода теперь добрались, но за этой дверью никого нет.'
 run = '''
 kubectl -n try-service set selector service shop app=shop
 sleep 3
@@ -1126,21 +1124,21 @@ So this is the whole path, and at each step one question:
 1. Does the name exist? `kubectl get service`
 2. Are there pods in the list? If not: selector, or the pods are not ready.
 3. There are pods, and still `Connection refused`? Then the port is wrong.
-4. No answer at all, just waiting? Then something throws the packets away, mostly a **NetworkPolicy**.'''
+4. There are pods, but no answer at all, just waiting? Then something throws the packets away, mostly a **NetworkPolicy**.'''
 uk = '''
 Отже, ось увесь шлях, і на кожному кроці одне запитання:
 
 1. Чи є таке ім’я? `kubectl get service`
 2. Чи є у списку поди? Якщо ні: selector, або поди не готові.
 3. Поди є, а відповідь `Connection refused`? Тоді неправильний порт.
-4. Відповіді немає зовсім, лише чекання? Тоді пакети хтось відкидає, найчастіше **NetworkPolicy**.'''
+4. Поди є, але відповіді немає зовсім, лише чекання? Тоді пакети хтось відкидає, найчастіше **NetworkPolicy**.'''
 ru = '''
 Итак, вот весь путь, и на каждом шаге один вопрос:
 
 1. Есть ли такое имя? `kubectl get service`
 2. Есть ли в списке поды? Если нет: selector, или поды не готовы.
 3. Поды есть, а ответ `Connection refused`? Тогда неправильный порт.
-4. Ответа нет совсем, только ожидание? Тогда пакеты кто-то отбрасывает, чаще всего **NetworkPolicy**.'''
+4. Поды есть, но ответа нет совсем, только ожидание? Тогда пакеты кто-то отбрасывает, чаще всего **NetworkPolicy**.'''
 
 [[lesson.try]]
 en = 'Scale the shop to three pods. Does the Service find the new ones by itself?'

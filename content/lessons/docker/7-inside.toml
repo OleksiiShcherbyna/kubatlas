@@ -108,7 +108,7 @@ uk = """
 ru = """
 Уберите одну стену: запустите контейнер, который видит все программы машины."""
 run = '''
-docker run --rm --pid host busybox:1.37 ps | head -2
+docker run --rm --pid host busybox:1.37 sh -c "ps | head -2"
 '''
 prints = '''
 PID …
@@ -809,7 +809,7 @@ run = '''
 docker swarm init --advertise-addr 127.0.0.1
 docker service create --name pages --replicas 2 -p 8090:80 nginx:alpine
 sleep 3
-curl http://localhost:8090
+curl http://127.0.0.1:8090
 docker service rm pages
 docker swarm leave --force
 '''
@@ -1019,19 +1019,18 @@ prints = '''
 
 [[lesson.part]]
 en = """
-Last the file that starts it all. The gate is the only one with a door to the outside, the book stands behind it. The title comes in as a secret, the entries lie in a volume."""
+Last the file that starts it all. The gate is the only one with a door to the outside: an nginx that passes every request on to the book behind it. Its settings stand in the same file, under `configs`. The title comes in as a secret, the entries lie in a volume."""
 uk = """
-Нарешті файл, що все запускає. Двері назовні має лише брама, книга стоїть за нею. Назва приходить як секрет, записи лежать у томі."""
+Нарешті файл, що все запускає. Двері назовні має лише брама: це nginx, який передає кожен запит книзі за ним. Його налаштування записано в тому самому файлі, під `configs`. Назва приходить як секрет, записи лежать у томі."""
 ru = """
-Наконец файл, который всё запускает. Дверь наружу есть только у ворот, книга стоит за ними. Название приходит как секрет, записи лежат в томе."""
+Наконец файл, который всё запускает. Дверь наружу есть только у ворот: это nginx, который передаёт каждый запрос книге за ним. Его настройки записаны в том же файле, под `configs`. Название приходит как секрет, записи лежат в томе."""
 file = "compose.yaml"
 code = '''
 name: guestbook
 services:
   gate:
-    image: busybox:1.37
-    init: true
-    command: nc -lk -p 80 -e nc book 8080
+    image: nginx:alpine
+    configs: [{ source: gate, target: /etc/nginx/conf.d/default.conf }]
     depends_on: { book: { condition: service_healthy } }
     networks: [front, back]
     ports: ["127.0.0.1:8086:80"]
@@ -1056,12 +1055,21 @@ volumes:
   entries:
 secrets:
   title: { file: ./title.txt }
+configs:
+  gate:
+    content: |
+      server {
+        listen 80;
+        location / { proxy_pass http://book:8080; }
+      }
 '''
 run = '''
 echo 'The Blue Door' > title.txt
 docker compose up -d --wait
+sleep 2
 curl 'http://127.0.0.1:8086/cgi-bin/book?lovely+evening'
 docker compose up -d --wait --force-recreate
+sleep 2
 curl http://127.0.0.1:8086/cgi-bin/book
 '''
 prints = '''
