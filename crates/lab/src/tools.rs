@@ -11,15 +11,7 @@ use crate::Extra;
 const BASE: &str = r#"set -e
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml HOME=/root
 mkdir -p /opt/kubatlas/tools
-# The tasks about Helm take it from the same place.
-exec 9>/opt/kubatlas/helm.lock; flock 9
-if [ ! -x /opt/kubatlas/helm ]; then
-  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
-  mkdir -p /opt/kubatlas/image
-  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
-  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
-  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
-fi
+[ -x /opt/kubatlas/helm ] || sh /usr/local/lib/kubatlas-helm
 helm() { /opt/kubatlas/helm "$@"; }
 # fetch FILE CHECKSUM ADDRESS
 fetch() {

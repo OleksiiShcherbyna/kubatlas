@@ -163,6 +163,8 @@ fn one_lesson() {
     let english = std::env::var_os("ENGLISH").is_some();
     app.language = if english {
         Language::English
+    } else if std::env::var_os("RUSSIAN").is_some() {
+        Language::Russian
     } else {
         Language::Ukrainian
     };

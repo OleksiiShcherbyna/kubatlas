@@ -21,18 +21,9 @@ set -e
 mkdir -p /opt/course/{{dir}}
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 mkdir -p /opt/kubatlas
+[ -x /opt/kubatlas/helm ] || sh /usr/local/lib/kubatlas-helm
 # Two tasks with Helm may be prepared at the same time.
-exec 9>/opt/kubatlas/helm.lock; flock 9
-if [ ! -x /opt/kubatlas/helm ]; then
-  # The image with which k3s installs its own parts has the real Helm in it.
-  image=$(k3s ctr images ls -q | grep klipper-helm | grep -v '@' | head -1)
-  mkdir -p /opt/kubatlas/image
-  k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null
-  cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm
-  k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
-fi
-[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm
-exec 9>&-
+flock /opt/kubatlas/helm.lock sh -c '[ -x /usr/local/bin/helm ] || install -m 755 /opt/kubatlas/helm /usr/local/bin/helm'
 H=/opt/kubatlas/helm; D=/opt/course/{{dir}}; mkdir -p $D/chart/templates; cd $D
 printf 'apiVersion: v2\nname: shop\ndescription: From the kitchen\nversion: 1.0.0\n' > chart/Chart.yaml
 cat > chart/values.yaml <<'YAML'

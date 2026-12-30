@@ -146,22 +146,33 @@ rm -f "$got"
 "#;
 
 /// Helm stands on the machines of the exam too. k3s carries it in one of its own images, so nothing
-/// is fetched. The tasks and the tools take it from the same place.
+/// is fetched. The tasks and the tools call this same script when it is not there yet.
+///
+/// containerd remembers a mount by its folder, even one that broke off half way, and refuses the
+/// same folder afterwards. So every try has a folder of its own.
 const HELM: &str = r#"#!/bin/sh
+mkdir -p /opt/kubatlas
 exec 9>/opt/kubatlas/helm.lock; flock 9
-image=
+said=$(mktemp)
 for i in $(seq 100); do
-  [ -x /opt/kubatlas/helm ] && exit 0
-  image=$(k3s ctr images ls -q 2>/dev/null | grep klipper-helm | grep -v '@' | head -1)
-  [ -n "$image" ] && break
+  [ -x /opt/kubatlas/helm ] && { rm -f "$said"; exit 0; }
+  image=$(k3s ctr images ls -q 2>"$said" | grep klipper-helm | grep -v '@' | head -1)
+  if [ -n "$image" ]; then
+    dir=$(mktemp -d /opt/kubatlas/image.XXXXXX)
+    if k3s ctr images mount "$image" "$dir" >/dev/null 2>"$said"; then
+      file=$(find "$dir/usr" -name 'helm*' -type f -size +10M | sort | tail -1)
+      [ -n "$file" ] && cp "$file" /opt/kubatlas/helm.part &&
+        chmod 755 /opt/kubatlas/helm.part && mv /opt/kubatlas/helm.part /opt/kubatlas/helm
+    fi
+    k3s ctr images unmount --rm "$dir" >/dev/null 2>&1
+    rmdir "$dir" 2>/dev/null
+    [ -x /opt/kubatlas/helm ] && continue
+  fi
   sleep 3
 done
-[ -n "$image" ] || exit 1
-mkdir -p /opt/kubatlas/image
-k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null || exit 1
-cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm.part &&
-  chmod 755 /opt/kubatlas/helm.part && mv /opt/kubatlas/helm.part /opt/kubatlas/helm
-k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
+echo "Helm did not come out of the image of k3s: $(tail -n 1 "$said")" >&2
+rm -f "$said"
+exit 1
 "#;
 
 /// Kinds that belong to the cluster itself or cannot be deleted in a useful way.
