@@ -1,0 +1,218 @@
+id = "observe-five-out-of-a-hundred-wait"
+title = "Five out of a hundred wait"
+topics = [
+  "observability/numbers/ask",
+]
+level = "hard"
+minutes = 12
+needs = ["prometheus"]
+question = '''
+"The average is 0.3 seconds, that is fine." And yet people write that paying takes for ever.
+
+The Deployment `site` in the namespace `{{dir}}` has two pods, and both measure how long the pages `home` and `pay` take. Prometheus collects it as the histogram `page_seconds`, with the label `page`. Prometheus answers at the Service `prometheus-server` in the namespace `monitoring`: `/api/v1/query?query=...`. Its settings are in the ConfigMap of the same name, recording rules under the key `recording_rules.yml`, alerting rules under `alerting_rules.yml`. A restart of the Deployment loads them at once.
+
+1. Write a recording rule `page:seconds:p95`: for each `page` the time that 95 of 100 visitors do not exceed, over the last minute. One number for each page, taken over **both** pods.
+2. Load it into Prometheus.
+3. Write the name of the slow page into `/opt/course/{{dir}}/slow`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  answer: |
+    while read -r line; do [ "${line%?}" ] || break; done
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nConnection: close\r\n\r\n'
+    cat /tmp/metrics
+  count: |
+    n=0
+    while true; do
+      n=$((n + 1))
+      { echo '# TYPE page_seconds histogram'
+        for row in "home 98 100 100 100 9" "pay 90 90 90 100 34"; do
+          set -- $row; page=$1; i=2
+          for le in 0.1 0.5 1 5; do
+            eval v=\${$i}; echo "page_seconds_bucket{page=\"$page\",le=\"$le\"} $((v * n))"; i=$((i + 1))
+          done
+          echo "page_seconds_bucket{page=\"$page\",le=\"+Inf\"} $((100 * n))"
+          echo "page_seconds_sum{page=\"$page\"} $(($6 * n))"; echo "page_seconds_count{page=\"$page\"} $((100 * n))"
+        done; } > /tmp/next
+      mv /tmp/next /tmp/metrics; sleep 2
+    done
+YAML
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: site}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: site}}
+  template:
+    metadata:
+      labels: {app: site}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: site
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: ME, value: site}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{dir}} rollout status deployment site --timeout=90s
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Put the buckets of all pods together, but keep `le`: out of it the quantile is worked out
+cat > /tmp/rules.yaml <<'YAML'
+groups:
+- name: pages
+  rules:
+  - record: page:seconds:p95
+    expr: histogram_quantile(0.95, sum by (page, le) (rate(page_seconds_bucket[1m])))
+YAML
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/rules.yaml '.data["recording_rules.yml"] = $rules' | kubectl replace -f -
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 40); do
+  [ "$(curl -s "$p/api/v1/query" --data-urlencode 'query=page:seconds:p95' | jq '.data.result | length')" = 2 ] && break; sleep 3
+done
+curl -s "$p/api/v1/query" --data-urlencode 'query=topk(1, page:seconds:p95)' | jq -r '.data.result[0].metric.page' > /opt/course/{{dir}}/slow
+'''
+explanation = '''
+**A histogram counts into buckets:** so many answers up to 0.1 seconds, so many up to 0.5, up to 1, up to 5. The label `le` means "less or equal". Out of this Prometheus works out in which bucket the 95th of 100 visitors stands.
+
+```
+histogram_quantile(0.95,
+  sum by (page, le) (rate(page_seconds_bucket[1m])))
+```
+
+- **`le` must stay** in the `sum by`. Without the borders of the buckets there is nothing to work out, and the answer is empty.
+- **Add up first, then the quantile.** The average of two 95th percentiles is no 95th percentile. That is the great advantage of buckets: they may be added over all pods.
+- **It is an estimate.** Prometheus only knows "between 1 and 5 seconds" and puts a straight line through it. So set borders of buckets where they matter to you, for example at the time you have promised.
+
+**Newer programs** can send native histograms. They need no borders set beforehand and are more exact; the question is then `histogram_quantile(0.95, sum by (page) (rate(page_seconds[1m])))`.
+'''
+hints = [
+  "Look at `page_seconds_bucket` first. What does `le` say?",
+  "`histogram_quantile(0.95, ...)` wants the growth of the buckets: `rate(page_seconds_bucket[1m])`.",
+  "Put the pods together, but keep the borders: `sum by (page, le) (...)`.",
+]
+
+[params]
+dir = { choice = ["ticketshop", "railway", "airfield"] }
+
+[[check]]
+name = "The slow page has been found"
+points = 2
+why = "The one where the slowest five of a hundred wait longest."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/slow'''
+equals = "pay"
+
+[[check]]
+name = "Prometheus knows the 95th percentile of each page"
+points = 5
+why = "`page:seconds:p95` must have exactly one number for each page, over both pods."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 25); do
+  a=$(curl -s -m 5 "$p/api/v1/query" --data-urlencode 'query=page:seconds:p95' | jq -r '[.data.result[] | "\(.metric.page) \((.value[1]|tonumber) as $v | if $v > 2 and $v < 4 then "about 3 seconds" elif $v < 0.2 then "about 0.1 seconds" else $v end)"] | sort | join(", ")')
+  case "$a" in *", "*) break;; esac; sleep 3
+done; echo "${a:-no such number}"'''
+equals = "home about 0.1 seconds, pay about 3 seconds"
+
+[[doc]]
+label = "Prometheus: histograms"
+url = "https://prometheus.io/docs/practices/histograms/"
+
+[[doc]]
+label = "Prometheus: histogram_quantile"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile"
+
+[translation.ru]
+title = "Ждут пятеро из ста"
+notes = [
+  "Складываем корзины всех подов, но `le` оставляем: по ней и считается процентиль",
+]
+question = '''
+«В среднем 0,3 секунды, всё хорошо». А люди пишут, что оплата тянется вечно.
+
+У Deployment `site` в пространстве имён `{{dir}}` два пода, и оба измеряют, как долго открываются страницы `home` и `pay`. Prometheus собирает это как гистограмму `page_seconds` с меткой `page`. Prometheus отвечает через Service `prometheus-server` в пространстве имён `monitoring`: `/api/v1/query?query=...`. Его настройки лежат в ConfigMap с тем же именем: правила записи под ключом `recording_rules.yml`, правила тревог под `alerting_rules.yml`. Перезапуск Deployment загружает их сразу.
+
+1. Напишите правило записи `page:seconds:p95`: для каждой `page` время, в которое укладываются 95 посетителей из 100, за последнюю минуту. Одно число на страницу, по **обоим** подам вместе.
+2. Загрузите его в Prometheus.
+3. Запишите имя медленной страницы в `/opt/course/{{dir}}/slow`.
+'''
+explanation = '''
+**Гистограмма раскладывает по корзинам:** столько-то ответов до 0,1 секунды, столько-то до 0,5, до 1, до 5. Метка `le` значит «меньше или равно». Из этого Prometheus вычисляет, в какой корзине стоит 95-й посетитель из ста.
+
+```
+histogram_quantile(0.95,
+  sum by (page, le) (rate(page_seconds_bucket[1m])))
+```
+
+- **`le` должна остаться** в `sum by`. Без границ корзин считать не из чего, и ответ будет пустым.
+- **Сначала сложить, потом процентиль.** Среднее двух 95-х процентилей - это не 95-й процентиль. В этом и сила корзин: их можно складывать по всем подам.
+- **Это оценка.** Prometheus знает только «между 1 и 5 секундами» и проводит там прямую. Поэтому ставьте границы корзин там, где они вам важны, например на обещанном времени.
+
+**Программы поновее** умеют отдавать native histograms. Им не нужны заранее заданные границы, и они точнее; вопрос тогда такой: `histogram_quantile(0.95, sum by (page) (rate(page_seconds[1m])))`.
+'''
+hints = [
+  "Сначала посмотрите на `page_seconds_bucket`. О чём говорит `le`?",
+  "`histogram_quantile(0.95, ...)` хочет прирост корзин: `rate(page_seconds_bucket[1m])`.",
+  "Сложите поды, но оставьте границы: `sum by (page, le) (...)`.",
+]
+checks = [
+  ["Медленная страница найдена", "Та, где дольше всего ждут самые медленные пять из ста."],
+  ["Prometheus знает 95-й процентиль каждой страницы", "У `page:seconds:p95` должно быть ровно одно число на страницу, по обоим подам."],
+]
+
+[translation.uk]
+title = "Чекають п’ятеро зі ста"
+notes = [
+  "Складаємо кошики всіх подів, але `le` лишаємо: за нею й рахується процентиль",
+]
+question = '''
+«У середньому 0,3 секунди, усе добре». А люди пишуть, що оплата тягнеться вічність.
+
+У Deployment `site` у просторі імен `{{dir}}` два поди, і обидва вимірюють, як довго відкриваються сторінки `home` і `pay`. Prometheus збирає це як гістограму `page_seconds` із міткою `page`. Prometheus відповідає через Service `prometheus-server` у просторі імен `monitoring`: `/api/v1/query?query=...`. Його налаштування лежать у ConfigMap з тим самим іменем: правила запису під ключем `recording_rules.yml`, правила тривог під `alerting_rules.yml`. Перезапуск Deployment завантажує їх одразу.
+
+1. Напишіть правило запису `page:seconds:p95`: для кожної `page` час, у який укладаються 95 відвідувачів зі 100, за останню хвилину. Одне число на сторінку, за **обома** подами разом.
+2. Завантажте його в Prometheus.
+3. Запишіть ім’я повільної сторінки в `/opt/course/{{dir}}/slow`.
+'''
+explanation = '''
+**Гістограма розкладає по кошиках:** стільки-то відповідей до 0,1 секунди, стільки-то до 0,5, до 1, до 5. Мітка `le` означає «менше або дорівнює». Із цього Prometheus обчислює, у якому кошику стоїть 95-й відвідувач зі ста.
+
+```
+histogram_quantile(0.95,
+  sum by (page, le) (rate(page_seconds_bucket[1m])))
+```
+
+- **`le` має лишитися** в `sum by`. Без меж кошиків рахувати немає з чого, і відповідь буде порожня.
+- **Спершу скласти, потім процентиль.** Середнє двох 95-х процентилів - це не 95-й процентиль. У цьому й сила кошиків: їх можна складати за всіма подами.
+- **Це оцінка.** Prometheus знає лише «між 1 і 5 секундами» і проводить там пряму. Тому ставте межі кошиків там, де вони вам важливі, наприклад на обіцяному часі.
+
+**Новіші програми** вміють віддавати native histograms. Їм не потрібні наперед задані межі, і вони точніші; запитання тоді таке: `histogram_quantile(0.95, sum by (page) (rate(page_seconds[1m])))`.
+'''
+hints = [
+  "Спершу подивіться на `page_seconds_bucket`. Про що каже `le`?",
+  "`histogram_quantile(0.95, ...)` хоче приріст кошиків: `rate(page_seconds_bucket[1m])`.",
+  "Складіть поди, але лишіть межі: `sum by (page, le) (...)`.",
+]
+checks = [
+  ["Повільну сторінку знайдено", "Та, де найдовше чекають найповільніші п’ять зі ста."],
+  ["Prometheus знає 95-й процентиль кожної сторінки", "У `page:seconds:p95` має бути рівно одне число на сторінку, за обома подами."],
+]

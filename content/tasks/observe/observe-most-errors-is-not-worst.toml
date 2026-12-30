@@ -1,0 +1,263 @@
+id = "observe-most-errors-is-not-worst"
+title = "The most errors are not the worst"
+topics = [
+  "observability/numbers/ask",
+]
+level = "medium"
+minutes = 12
+needs = ["prometheus"]
+question = '''
+"The service with the most errors comes first," says the boss, and points to the largest number. You suspect that it is simply the one with the most visitors.
+
+In the namespace `{{dir}}` run `cart`, `search` and `login`. Prometheus collects from them the counter `http_requests_total` with the labels `service` and `code`. Prometheus answers at the Service `prometheus-server` in the namespace `monitoring`: `/api/v1/query?query=...`. Its settings are in the ConfigMap of the same name, recording rules under the key `recording_rules.yml`, alerting rules under `alerting_rules.yml`. A restart of the Deployment loads them at once.
+
+1. Write a recording rule `service:errors:ratio`. For each `service` it holds the share of requests with a code of 5xx among all its requests, over the last minute: a number between 0 and 1.
+2. Load it into Prometheus.
+3. Write the name of the service with the greatest share into `/opt/course/{{dir}}/worst`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  answer: |
+    while read -r line; do [ "${line%?}" ] || break; done
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nConnection: close\r\n\r\n'
+    cat /tmp/metrics
+  count: |
+    ok=90000; bad=700; a=400; b=6
+    [ "$ME" = {{bad}} ] && { ok=800; bad=40; a=6; b=2; }
+    while true; do
+      ok=$((ok + a)); bad=$((bad + b))
+      { echo '# TYPE http_requests_total counter'
+        echo "http_requests_total{service=\"$ME\",code=\"200\"} $ok"
+        echo "http_requests_total{service=\"$ME\",code=\"500\"} $bad"; } > /tmp/next
+      mv /tmp/next /tmp/metrics; sleep 2
+    done
+YAML
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cart}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: cart}}
+  template:
+    metadata:
+      labels: {app: cart}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: cart
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: ME, value: cart}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: search}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: search}}
+  template:
+    metadata:
+      labels: {app: search}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: search
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: ME, value: search}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: login}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: login}}
+  template:
+    metadata:
+      labels: {app: login}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: login
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: ME, value: login}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+for d in cart search login; do kubectl -n {{dir}} rollout status deployment $d --timeout=90s; done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# A share: the errors of each service divided by all its requests
+cat > /tmp/rules.yaml <<'YAML'
+groups:
+- name: services
+  rules:
+  - record: service:errors:ratio
+    expr: |
+      sum by (service) (rate(http_requests_total{code=~"5.."}[1m]))
+        / sum by (service) (rate(http_requests_total[1m]))
+YAML
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/rules.yaml '.data["recording_rules.yml"] = $rules' | kubectl replace -f -
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+
+# After three rounds of ten seconds there is something to divide
+p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 40); do
+  worst=$(curl -s "$p/api/v1/query" --data-urlencode 'query=topk(1, service:errors:ratio)' | jq -r '.data.result[0].metric.service // empty')
+  [ "$worst" ] && break; sleep 3
+done
+echo "$worst" > /opt/course/{{dir}}/worst
+'''
+explanation = '''
+**Six errors out of four hundred requests and two out of eight.** The first number is larger, and yet in the second shop every fourth visitor stands before a closed door. So always ask for the **share**.
+
+```
+sum by (service) (rate(http_requests_total{code=~"5.."}[1m]))
+  / sum by (service) (rate(http_requests_total[1m]))
+```
+
+- **First `rate`, then `sum`,** never the other way round. When a pod restarts, its counter begins at 0. `rate` notices this in each single series, in a sum it is lost.
+- **On both sides the same labels** (`by (service)`). Prometheus divides only what fits together. If one side still has `code`, nothing comes out at all.
+- **A recording rule** works it out in advance and keeps the result under a name. Graphs become quick, and the alert and the picture speak of the same number. The usual name is `level:metric:operation`.
+
+Hint for quiet services: if there are no requests at all, this is 0 divided by 0, `NaN`. No alert rings for that.
+'''
+hints = [
+  "Ask step by step: `rate(http_requests_total[1m])`, then `sum by (service) (...)`, and only then the division.",
+  "All codes of 5xx: `{code=~\"5..\"}`. On both sides of `/` it must say `sum by (service)`.",
+  "The rule: `groups: [{name: ..., rules: [{record: service:errors:ratio, expr: ...}]}]` under `recording_rules.yml`. After the restart wait for about half a minute.",
+]
+
+[params]
+dir = { choice = ["bazaar", "arcade", "mall"] }
+bad = { choice = ["cart", "search", "login"] }
+
+[[check]]
+name = "The right one has been found"
+points = 2
+why = "Not the most errors count, but the greatest share."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/worst'''
+equals = "{{bad}}"
+
+[[check]]
+name = "Prometheus works out the share for each service"
+points = 5
+why = "`service:errors:ratio` must have one number for each of the three services: errors divided by all requests."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 25); do
+  a=$(curl -s -m 5 "$p/api/v1/query" --data-urlencode 'query=service:errors:ratio' | jq -r '[.data.result[] | "\(.metric.service) \((.value[1]|tonumber) as $v | if $v > 0.15 and $v < 0.4 then "bad" elif $v < 0.05 then "fine" else $v end)"] | sort | join(", ")')
+  case "$a" in *", "*", "*) break;; esac; sleep 3
+done; [ "$(echo "$a" | tr ',' '\n' | grep -c fine)" = 2 ] && echo "$a" | grep -o "{{bad}} bad" || echo "${a:-no such number}"'''
+equals = "{{bad}} bad"
+
+[[doc]]
+label = "Prometheus: recording rules"
+url = "https://prometheus.io/docs/practices/rules/"
+
+[[doc]]
+label = "Prometheus: operators"
+url = "https://prometheus.io/docs/prometheus/latest/querying/operators/"
+
+[translation.ru]
+title = "Больше всех не значит хуже всех"
+notes = [
+  "Доля: ошибки каждого сервиса делим на все его запросы",
+  "Через три обхода по десять секунд уже есть что делить",
+]
+question = '''
+«Начнём с сервиса, где больше всего ошибок», говорит начальник и показывает на самое большое число. А вы подозреваете, что там просто больше всего посетителей.
+
+В пространстве имён `{{dir}}` работают `cart`, `search` и `login`. Prometheus собирает с них счётчик `http_requests_total` с метками `service` и `code`. Prometheus отвечает через Service `prometheus-server` в пространстве имён `monitoring`: `/api/v1/query?query=...`. Его настройки лежат в ConfigMap с тем же именем: правила записи под ключом `recording_rules.yml`, правила тревог под `alerting_rules.yml`. Перезапуск Deployment загружает их сразу.
+
+1. Напишите правило записи `service:errors:ratio`. Для каждого `service` в нём доля запросов с кодом 5xx среди всех его запросов за последнюю минуту: число от 0 до 1.
+2. Загрузите его в Prometheus.
+3. Запишите имя сервиса с самой большой долей в `/opt/course/{{dir}}/worst`.
+'''
+explanation = '''
+**Шесть ошибок на четыреста запросов и две на восемь.** Первое число больше, но во втором магазине каждый четвёртый посетитель стоит перед закрытой дверью. Поэтому всегда спрашивайте о **доле**.
+
+```
+sum by (service) (rate(http_requests_total{code=~"5.."}[1m]))
+  / sum by (service) (rate(http_requests_total[1m]))
+```
+
+- **Сначала `rate`, потом `sum`,** и никогда наоборот. Когда под перезапускается, его счётчик начинает с 0. `rate` замечает это в каждом отдельном ряду, а в сумме это теряется.
+- **С обеих сторон одинаковые метки** (`by (service)`). Prometheus делит только то, что подходит друг к другу. Если на одной стороне осталась `code`, не выйдет вообще ничего.
+- **Правило записи** считает это заранее и хранит под своим именем. Графики становятся быстрыми, а тревога и картинка говорят об одном и том же числе. Называют обычно так: `уровень:метрика:действие`.
+
+О тихих сервисах: если запросов нет вовсе, выйдет 0 делить на 0, то есть `NaN`. От этого ни одна тревога не зазвонит.
+'''
+hints = [
+  "Спрашивайте по шагам: `rate(http_requests_total[1m])`, потом `sum by (service) (...)`, и только потом деление.",
+  "Все коды 5xx: `{code=~\"5..\"}`. С обеих сторон от `/` должно стоять `sum by (service)`.",
+  "Правило: `groups: [{name: ..., rules: [{record: service:errors:ratio, expr: ...}]}]` под ключом `recording_rules.yml`. После перезапуска подождите с полминуты.",
+]
+checks = [
+  ["Найден тот самый", "Считается не число ошибок, а самая большая доля."],
+  ["Prometheus считает долю для каждого сервиса", "У `service:errors:ratio` должно быть по числу на каждый из трёх сервисов: ошибки, делённые на все запросы."],
+]
+
+[translation.uk]
+title = "Найбільше не означає найгірше"
+notes = [
+  "Частка: помилки кожного сервісу ділимо на всі його запити",
+  "Після трьох обходів по десять секунд уже є що ділити",
+]
+question = '''
+«Почнемо із сервісу, де найбільше помилок», каже начальник і показує на найбільше число. А ви підозрюєте, що там просто найбільше відвідувачів.
+
+У просторі імен `{{dir}}` працюють `cart`, `search` і `login`. Prometheus збирає з них лічильник `http_requests_total` із мітками `service` і `code`. Prometheus відповідає через Service `prometheus-server` у просторі імен `monitoring`: `/api/v1/query?query=...`. Його налаштування лежать у ConfigMap з тим самим іменем: правила запису під ключем `recording_rules.yml`, правила тривог під `alerting_rules.yml`. Перезапуск Deployment завантажує їх одразу.
+
+1. Напишіть правило запису `service:errors:ratio`. Для кожного `service` у ньому частка запитів із кодом 5xx серед усіх його запитів за останню хвилину: число від 0 до 1.
+2. Завантажте його в Prometheus.
+3. Запишіть ім’я сервісу з найбільшою часткою в `/opt/course/{{dir}}/worst`.
+'''
+explanation = '''
+**Шість помилок на чотириста запитів і дві на вісім.** Перше число більше, але в другій крамниці кожен четвертий відвідувач стоїть перед зачиненими дверима. Тому завжди питайте про **частку**.
+
+```
+sum by (service) (rate(http_requests_total{code=~"5.."}[1m]))
+  / sum by (service) (rate(http_requests_total[1m]))
+```
+
+- **Спершу `rate`, потім `sum`,** і ніколи навпаки. Коли под перезапускається, його лічильник починає з 0. `rate` помічає це в кожному окремому ряду, а в сумі це губиться.
+- **З обох боків однакові мітки** (`by (service)`). Prometheus ділить лише те, що підходить одне до одного. Якщо з одного боку лишилася `code`, не вийде взагалі нічого.
+- **Правило запису** рахує це заздалегідь і зберігає під своїм іменем. Графіки стають швидкими, а тривога й картинка говорять про те саме число. Називають зазвичай так: `рівень:метрика:дія`.
+
+Про тихі сервіси: якщо запитів немає зовсім, вийде 0 ділити на 0, тобто `NaN`. Від цього жодна тривога не задзвонить.
+'''
+hints = [
+  "Питайте по кроках: `rate(http_requests_total[1m])`, потім `sum by (service) (...)`, і лише потім ділення.",
+  "Усі коди 5xx: `{code=~\"5..\"}`. З обох боків від `/` має стояти `sum by (service)`.",
+  "Правило: `groups: [{name: ..., rules: [{record: service:errors:ratio, expr: ...}]}]` під ключем `recording_rules.yml`. Після перезапуску зачекайте з пів хвилини.",
+]
+checks = [
+  ["Знайдено саме той", "Рахується не число помилок, а найбільша частка."],
+  ["Prometheus рахує частку для кожного сервісу", "У `service:errors:ratio` має бути по числу на кожен із трьох сервісів: помилки, поділені на всі запити."],
+]

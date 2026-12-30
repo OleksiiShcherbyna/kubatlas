@@ -1,0 +1,46 @@
+id = "observe-the-thread-breaks"
+title = "The thread breaks"
+topics = ["observability/traces/reading"]
+level = "medium"
+minutes = 2
+question = "The shop calls the payment service, yet its spans always stand in a trace of their own. What is most probably missing?\n\n```\ntrace 9c1f   shop ──> basket\ntrace 41d7   payment ──> database\n```"
+explanation = "The number of the trace travels in the header `traceparent`. If the caller does not send it, or a proxy in between throws it away, the next service begins a new trace. With message queues it happens most often: there the header must be put into the message."
+
+[[choice]]
+text = "The clocks of the two services are not equal"
+
+[[choice]]
+text = "The payment service has no Service in Kubernetes"
+
+[[choice]]
+text = "The collector is too small for both services"
+
+[[choice]]
+text = "The header `traceparent` is not passed on with the call"
+correct = true
+
+[[doc]]
+label = "OpenTelemetry: context propagation"
+url = "https://opentelemetry.io/docs/concepts/context-propagation/"
+
+[translation.ru]
+title = "Нить оборвалась"
+question = "Магазин вызывает сервис платежей, но его span всегда лежат в отдельном следе. Чего, скорее всего, не хватает?\n\n```\ntrace 9c1f   shop ──> basket\ntrace 41d7   payment ──> database\n```"
+explanation = "Номер следа едет в заголовке `traceparent`. Если его не отправили или прокси по дороге его выбросил, следующий сервис начинает новый след. Чаще всего это бывает с очередями сообщений: там заголовок надо положить в само сообщение."
+choices = [
+  "У двух сервисов по-разному идут часы",
+  "У платежей нет Service в Kubernetes",
+  "Сборщик слишком мал для двух сервисов",
+  "С вызовом не передаётся заголовок `traceparent`",
+]
+
+[translation.uk]
+title = "Нитка обірвалася"
+question = "Крамниця викликає сервіс платежів, але його span завжди лежать в окремому сліді. Чого, найімовірніше, бракує?\n\n```\ntrace 9c1f   shop ──> basket\ntrace 41d7   payment ──> database\n```"
+explanation = "Номер сліду їде в заголовку `traceparent`. Якщо його не надіслали або проксі дорогою його викинув, наступний сервіс починає новий слід. Найчастіше це трапляється з чергами повідомлень: там заголовок треба покласти в саме повідомлення."
+choices = [
+  "У двох сервісів по-різному йдуть годинники",
+  "У платежів немає Service у Kubernetes",
+  "Збирач замалий для двох сервісів",
+  "Із викликом не передається заголовок `traceparent`",
+]

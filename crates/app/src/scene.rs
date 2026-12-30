@@ -82,6 +82,8 @@ enum Kind {
     Belt,
     /// Plans on a drawing board, room by room, and a ruler above them.
     Plans,
+    /// Dials on a panel, and the line a pen draws above them.
+    Dials,
 }
 
 impl Kind {
@@ -100,6 +102,7 @@ impl Kind {
             "linux" => Self::Boilers,
             "cicd" => Self::Belt,
             "terraform" => Self::Plans,
+            "observability" => Self::Dials,
             _ => Self::Comb,
         }
     }
@@ -441,6 +444,19 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(16.0, 46.0, below + 6.0), &g)
         }
+        Kind::Dials => {
+            let g = Grid {
+                shape: [1.0, 1.0],
+                rows: 3,
+                least: 2,
+                tallest: 50.0,
+                rim: 12.0,
+                between: 30.0,
+                under: 13.0,
+                ..base
+            };
+            grid(counts, room(20.0, 56.0, below + 6.0), &g)
+        }
         Kind::Plans => {
             let g = Grid {
                 shape: [1.0, 1.3],
@@ -597,7 +613,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             shape((0..6).map(corner))
         }
         Kind::Plans => Path::rectangle(at.position(), at.size()),
-        Kind::Boilers => Path::circle(middle, w.min(h) / 2.0 - 1.5),
+        Kind::Boilers | Kind::Dials => Path::circle(middle, w.min(h) / 2.0 - 1.5),
         Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
             Path::circle(middle, w.min(h) / 2.0)
         }
@@ -661,6 +677,21 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
             frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
             frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
+        Kind::Dials => {
+            // The scale from the left over the top to the right, and a needle that differs.
+            let r = w.min(h) / 2.0 - 1.5;
+            let to = |part: f32, far: f32| {
+                let turn = (0.4 + 0.7 * part) * TAU;
+                middle + Vector::new(turn.cos() * r * far, turn.sin() * r * far)
+            };
+            for i in 0..=4_u8 {
+                let part = f32::from(i) / 4.0;
+                frame.stroke(&rod(to(part, 0.66), to(part, 0.84)), line(detail(0.6), 1.2));
+            }
+            let shown = 0.15 + ((at.x * 0.37 + at.y * 0.73) % 1.0).abs() * 0.7;
+            frame.stroke(&rod(middle, to(shown, 0.56)), line(detail(0.9), 1.6));
+            frame.fill(&Path::circle(middle, (r * 0.1).max(1.5)), detail(0.9));
         }
         Kind::Plans => {
             // The door of the room and how it swings, and a wall within.
@@ -917,6 +948,29 @@ impl<Message> Scene<Message> {
                     frame.stroke(&spoke, line(faint(0.36), 1.6));
                 }
             }
+            Kind::Dials => {
+                // The strip of paper and the pen's line: quiet, a sharp rise, quiet again.
+                let left = (first.body.x - 14.0).max(2.0);
+                let right = (last.body.x + last.body.width + 14.0).min(frame.width() - 2.0);
+                let y = first.body.y - 46.0;
+                let strip = Rectangle::new(Point::new(left, y), Size::new(right - left, 30.0));
+                frame.fill(&block(strip, 2.0), faint(0.06));
+                frame.stroke(&block(strip, 2.0), line(faint(0.24), 1.4));
+                let steps = ((right - left) / 7.0).floor().clamp(8.0, 250.0) as u8;
+                let pen = Path::new(|p| {
+                    for i in 0..=steps {
+                        let part = f32::from(i) / f32::from(steps);
+                        let calm = (part * 61.0).sin() * 2.2 + (part * 23.0).sin() * 1.8;
+                        let peak =
+                            |at: f32, high: f32| high * (-((part - at) * 46.0).powi(2)).exp();
+                        let up = calm + peak(0.31, 15.0) + peak(0.74, 11.0);
+                        let x = left + 6.0 + (right - left - 12.0) * part;
+                        let to = Point::new(x, y + 22.0 - up);
+                        if i == 0 { p.move_to(to) } else { p.line_to(to) }
+                    }
+                });
+                frame.stroke(&pen, line(faint(0.5), 1.6));
+            }
             Kind::Plans => {
                 // The ruler lies above the plans.
                 let left = (first.body.x - 14.0).max(2.0);
@@ -1095,6 +1149,19 @@ impl<Message> Scene<Message> {
                     }
                     frame.fill(&block(b, 14.0), wash);
                     frame.stroke(&block(b, 14.0), line(tone, 1.4));
+                }
+                Kind::Dials => {
+                    // A plate held by four screws.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    frame.fill(&block(b, 4.0), wash);
+                    frame.stroke(&block(b, 4.0), line(tone, 1.2));
+                    for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                        let screw = Point::new(
+                            b.x + 6.0 + (b.width - 12.0) * x,
+                            b.y + 6.0 + (b.height - 12.0) * y,
+                        );
+                        frame.fill(&Path::circle(screw, 1.6), tone);
+                    }
                 }
                 Kind::Plans => {
                     // The sheet comes off a roll; a stamp says that all of it has been built.
@@ -1463,7 +1530,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 23] = [
+        let courses: [(&str, &[usize]); 25] = [
+            ("observability", &[5, 5, 6, 3]),
+            ("observability", &[1, 9, 2, 3]),
             ("terraform", &[6, 6, 4, 5]),
             ("terraform", &[1, 9, 2, 3]),
             ("cicd", &[8, 7, 6, 6]),

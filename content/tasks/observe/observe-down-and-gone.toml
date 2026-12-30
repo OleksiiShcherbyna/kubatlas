@@ -1,0 +1,46 @@
+id = "observe-down-and-gone"
+title = "Down, or gone?"
+topics = ["observability/bells/rules"]
+level = "medium"
+minutes = 2
+question = "This alert is to ring when the kitchen fails. The Deployment `kitchen` was deleted by mistake, and nothing rang. Why?\n\n```\nup{job=\"kitchen\"} == 0\n```"
+explanation = "`up` is 0 when Prometheus has a target that does not answer. But Kubernetes no longer names the deleted pod, so there is no target and no `up` either, neither 0 nor 1. For \"it should be there and is not\", use `absent(up{job=\"kitchen\"})` beside it."
+
+[[choice]]
+text = "`up` is only updated once an hour"
+
+[[choice]]
+text = "After a deletion `up` stays at 1 for ever"
+
+[[choice]]
+text = "`== 0` must be written as text, `\"0\"`"
+
+[[choice]]
+text = "Without a pod there is no `up` at all, not even a 0"
+correct = true
+
+[[doc]]
+label = "Prometheus: jobs and instances"
+url = "https://prometheus.io/docs/concepts/jobs_instances/"
+
+[translation.ru]
+title = "Лежит или пропал?"
+question = "Эта тревога должна звонить, когда кухня откажет. Deployment `kitchen` удалили по ошибке, и ничего не зазвонило. Почему?\n\n```\nup{job=\"kitchen\"} == 0\n```"
+explanation = "`up` равен 0, когда у Prometheus есть кого спросить, но тот не отвечает. Удалённый под Kubernetes больше не называет, значит, нет ни цели, ни самого `up`: ни 0, ни 1. Для случая «должно быть, а нет» рядом нужен `absent(up{job=\"kitchen\"})`."
+choices = [
+  "`up` обновляется только раз в час",
+  "После удаления `up` навсегда остаётся 1",
+  "`== 0` надо писать текстом, `\"0\"`",
+  "Без пода нет и самого `up`, даже нуля",
+]
+
+[translation.uk]
+title = "Лежить чи зник?"
+question = "Ця тривога має дзвонити, коли кухня відмовить. Deployment `kitchen` видалили помилково, і нічого не задзвонило. Чому?\n\n```\nup{job=\"kitchen\"} == 0\n```"
+explanation = "`up` дорівнює 0, коли в Prometheus є кого спитати, але той не відповідає. Видалений под Kubernetes більше не називає, отже, немає ні цілі, ні самого `up`: ні 0, ні 1. Для випадку «має бути, а немає» поруч потрібен `absent(up{job=\"kitchen\"})`."
+choices = [
+  "`up` оновлюється лише раз на годину",
+  "Після видалення `up` назавжди лишається 1",
+  "`== 0` треба писати текстом, `\"0\"`",
+  "Без пода немає й самого `up`, навіть нуля",
+]

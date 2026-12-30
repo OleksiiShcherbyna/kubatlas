@@ -1,0 +1,191 @@
+id = "observe-who-held-it-up"
+title = "Who held it up?"
+topics = [
+  "observability/traces/reading",
+]
+level = "medium"
+minutes = 9
+context = "You are responsible for what the shop reports about itself."
+question = '''
+"Ordering takes almost three seconds." Four teams look at their own graphs, and each says: we are quick.
+
+In `/opt/course/{{dir}}/spans.jsonl` lies what the tracing has recorded, one span per line: to which `trace` it belongs, its own number `span`, the `parent` it was called from, the `service`, and when it began and ended.
+
+1. Find the request that took longest and write its trace into the file `slowest` beside it.
+2. In this request one service asks the database the same thing again and again. Write into `repeated` the name of the service and how many times it asks, for example `basket 3`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+f=/opt/course/{{dir}}/spans.jsonl
+span() { echo "{\"trace\":\"$1\",\"span\":\"$2\",\"parent\":$3,\"service\":\"$4\",\"name\":\"$5\",\"start_ms\":$6,\"end_ms\":$7}"; }
+{ for t in 3f1c 88ab c07e d219; do
+    span $t ${t}1 null shop "GET /basket" 0 180
+    span $t ${t}2 "\"${t}1\"" basket "load basket" 20 160
+    span $t ${t}3 "\"${t}2\"" database "SELECT baskets" 40 130
+  done
+  span 7be4 7be41 null shop "POST /order" 0 2700
+  span 7be4 7be42 '"7be41"' basket "load basket" 20 150
+  span 7be4 7be43 '"7be41"' payment "charge" 160 340
+  span 7be4 7be44 '"7be41"' stock "reserve" 350 2680
+  for i in $(seq {{times}}); do span 7be4 7be44$i '"7be44"' database "SELECT items" $((360 + i * 90)) $((440 + i * 90)); done
+} | shuf --random-source=/etc/passwd > $f
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# The first span of a trace has no parent, and its length is the time of the whole request
+cd /opt/course/{{dir}}
+jq -rs 'map(select(.parent == null)) | max_by(.end_ms - .start_ms) | .trace' spans.jsonl > slowest
+
+# Which question to the database is asked again and again within it, and who asks?
+jq -rs --arg t "$(cat slowest)" 'map(select(.trace == $t)) | (map({(.span): .service}) | add) as $who
+  | map(select(.service == "database")) | group_by(.parent) | max_by(length) | "\($who[.[0].parent]) \(length)"' spans.jsonl > repeated
+'''
+explanation = '''
+**A trace is the way of one request through all the rooms.** Each room writes down a span: when it came in, when it went out, and who sent it. Because all have the same trace number, the way can be put together again.
+
+```
+POST /order            2700 ms
+├ basket                130
+├ payment               180
+└ stock                2330   ← here
+  ├ SELECT items         80
+  ├ SELECT items         80
+  └ …                    80 each time
+```
+
+**Every single one was quick.** 80 ms for a question to the database upset nobody, and so the graph of the database team was green. Only the trace shows that it was asked once for each article, one after another. This pattern is called **N+1**: one question for the list and N more for its lines. The remedy is one question for all: `WHERE id IN (…)`.
+
+**How to read a trace:**
+
+1. From the top, always into the longest child.
+2. If a span is long and its children are short, the time is spent in it itself.
+3. Many equal short ones in a row: ask once instead of many times.
+4. A gap in which nobody works: somebody waits, for a lock, a free connection or a queue.
+'''
+hints = [
+  "The first span has `\"parent\": null`. Its length is `end_ms - start_ms`.",
+  "All spans of one trace: `jq -c 'select(.trace == \"...\")' spans.jsonl`. Sort them by `start_ms`.",
+  "The `parent` of the questions to the database is the number of a span. Whose is it?",
+]
+
+[params]
+dir = { choice = ["relay", "caravan", "courier"] }
+times = { choice = ["14", "17", "23"] }
+
+[[check]]
+name = "The slow request has been found"
+points = 2
+why = "Compare the spans without a parent."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/slowest'''
+equals = "7be4"
+
+[[check]]
+name = "It is clear who asks and how many times"
+points = 4
+why = "The `parent` leads to the service that asks."
+kind = "script"
+run = '''xargs < /opt/course/{{dir}}/repeated'''
+equals = "stock {{times}}"
+
+[[doc]]
+label = "OpenTelemetry: traces"
+url = "https://opentelemetry.io/docs/concepts/signals/traces/"
+
+[translation.ru]
+title = "Кто всех задержал?"
+notes = [
+  "У первого span нет родителя, и его длина это время всего запроса",
+  "Какой вопрос к базе повторяется в нём снова и снова и кто его задаёт?",
+]
+context = "Вы отвечаете за то, что магазин рассказывает о себе."
+question = '''
+«Заказ оформляется почти три секунды». Четыре команды смотрят на свои графики, и каждая говорит: мы быстрые.
+
+В `/opt/course/{{dir}}/spans.jsonl` лежит то, что записала трассировка, по одному span в строке: к какому следу (`trace`) он относится, его номер `span`, кто его вызвал (`parent`), какой это `service`, когда начался и когда закончился.
+
+1. Найдите самый долгий запрос и запишите его trace рядом, в файл `slowest`.
+2. В этом запросе один сервис снова и снова спрашивает базу об одном и том же. Запишите в `repeated` имя сервиса и сколько раз он спрашивает, например `basket 3`.
+'''
+explanation = '''
+**След - это путь одного запроса через все комнаты.** Каждая записывает span: когда вошёл, когда вышел и кто прислал. Номер следа у всех один, поэтому путь можно сложить обратно.
+
+```
+POST /order            2700 мс
+├ basket                130
+├ payment               180
+└ stock                2330   ← вот здесь
+  ├ SELECT items         80
+  ├ SELECT items         80
+  └ …                    каждый раз 80
+```
+
+**По отдельности все были быстрыми.** 80 мс на вопрос к базе никого не тревожили, и у команды базы график был зелёным. Только след показал, что спрашивают по разу на каждый товар, одного за другим. У этого есть имя, **N+1**: один вопрос за списком и ещё N за его строками. Лекарство: один вопрос обо всех сразу, `WHERE id IN (…)`.
+
+**Как читать след:**
+
+1. Сверху вниз, каждый раз в самого длинного ребёнка.
+2. Span длинный, а дети короткие: время уходит в нём самом.
+3. Много одинаковых коротких подряд: спросите один раз вместо многих.
+4. Пустое место, где никто не работает: кто-то ждёт блокировку, свободное соединение или очередь.
+'''
+hints = [
+  "У первого span стоит `\"parent\": null`. Его длина: `end_ms - start_ms`.",
+  "Все span одного следа: `jq -c 'select(.trace == \"...\")' spans.jsonl`. Расставьте их по `start_ms`.",
+  "`parent` у вопросов к базе - это номер другого span. Чей он?",
+]
+checks = [
+  ["Медленный запрос найден", "Сравните span без родителя."],
+  ["Ясно, кто спрашивает и сколько раз", "`parent` ведёт к сервису, который спрашивает."],
+]
+
+[translation.uk]
+title = "Хто всіх затримав?"
+notes = [
+  "Перший span не має батька, і його довжина це час усього запиту",
+  "Яке питання до бази повторюється в ньому знову й знову і хто його ставить?",
+]
+context = "Ви відповідаєте за те, що крамниця розповідає про себе."
+question = '''
+«Замовлення оформлюється майже три секунди». Чотири команди дивляться на свої графіки, і кожна каже: ми швидкі.
+
+У `/opt/course/{{dir}}/spans.jsonl` лежить те, що записало трасування, по одному span у рядку: до якого сліду (`trace`) він належить, його номер `span`, хто його викликав (`parent`), який це `service`, коли почався й коли закінчився.
+
+1. Знайдіть найдовший запит і запишіть його trace поруч, у файл `slowest`.
+2. У цьому запиті один сервіс знову й знову питає базу про те саме. Запишіть у `repeated` ім’я сервісу і скільки разів він питає, наприклад `basket 3`.
+'''
+explanation = '''
+**Слід - це шлях одного запиту через усі кімнати.** Кожна записує span: коли зайшов, коли вийшов і хто прислав. Номер сліду в усіх один, тому шлях можна скласти назад.
+
+```
+POST /order            2700 мс
+├ basket                130
+├ payment               180
+└ stock                2330   ← ось тут
+  ├ SELECT items         80
+  ├ SELECT items         80
+  └ …                    щоразу 80
+```
+
+**Окремо всі були швидкі.** 80 мс на питання до бази нікого не тривожили, і в команди бази графік був зелений. Лише слід показав, що питають по разу на кожен товар, одного за одним. У цього є ім’я, **N+1**: одне питання за списком і ще N за його рядками. Ліки: одне питання про всіх одразу, `WHERE id IN (…)`.
+
+**Як читати слід:**
+
+1. Згори вниз, щоразу в найдовшу дитину.
+2. Span довгий, а діти короткі: час іде в ньому самому.
+3. Багато однакових коротких поспіль: спитайте один раз замість багатьох.
+4. Порожнє місце, де ніхто не працює: хтось чекає на блокування, вільне з’єднання або чергу.
+'''
+hints = [
+  "У першого span стоїть `\"parent\": null`. Його довжина: `end_ms - start_ms`.",
+  "Усі span одного сліду: `jq -c 'select(.trace == \"...\")' spans.jsonl`. Розставте їх за `start_ms`.",
+  "`parent` у питань до бази - це номер іншого span. Чий він?",
+]
+checks = [
+  ["Повільний запит знайдено", "Порівняйте span без батька."],
+  ["Зрозуміло, хто питає і скільки разів", "`parent` веде до сервісу, який питає."],
+]

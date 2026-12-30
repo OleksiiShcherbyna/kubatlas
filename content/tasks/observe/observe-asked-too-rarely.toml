@@ -1,0 +1,46 @@
+id = "observe-asked-too-rarely"
+title = "Asked too rarely"
+topics = ["observability/numbers/ask"]
+level = "medium"
+minutes = 2
+question = "Prometheus asks the program once a minute. The graph with this question stays empty, although the counter is growing. Why?\n\n```\nscrape_interval: 60s\n\nrate(http_requests_total[1m])\n```"
+explanation = "For a growth one needs at least two points, and in a window of one minute there is mostly only one. A rule of thumb: the window at least four times as long as the interval, here `[4m]`. Then a single failed question does no harm either."
+
+[[choice]]
+text = "`rate` only works with intervals of below 30 seconds"
+
+[[choice]]
+text = "In one minute there is only one point, two are needed"
+correct = true
+
+[[choice]]
+text = "The counter must be divided by 60 beforehand"
+
+[[choice]]
+text = "A graph needs `irate`, `rate` is only for alerts"
+
+[[doc]]
+label = "Prometheus: rate"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/#rate"
+
+[translation.ru]
+title = "Спрашивали слишком редко"
+question = "Prometheus опрашивает программу раз в минуту. График с таким вопросом пуст, хотя счётчик растёт. Почему?\n\n```\nscrape_interval: 60s\n\nrate(http_requests_total[1m])\n```"
+explanation = "Чтобы увидеть прирост, нужны хотя бы две точки, а в окно длиной в минуту обычно попадает одна. Правило: окно хотя бы вчетверо длиннее промежутка между опросами, здесь `[4m]`. Тогда не страшен и один неудачный опрос."
+choices = [
+  "`rate` работает, если опрашивать чаще чем раз в 30 секунд",
+  "За минуту есть только одна точка, а нужны две",
+  "Счётчик надо сначала поделить на 60",
+  "Для графика нужен `irate`, а `rate` только для тревог",
+]
+
+[translation.uk]
+title = "Питали надто рідко"
+question = "Prometheus опитує програму раз на хвилину. Графік із таким питанням порожній, хоча лічильник росте. Чому?\n\n```\nscrape_interval: 60s\n\nrate(http_requests_total[1m])\n```"
+explanation = "Щоб побачити приріст, потрібні хоча б дві точки, а у вікно завдовжки в хвилину зазвичай потрапляє одна. Правило: вікно хоча б учетверо довше за проміжок між опитуваннями, тут `[4m]`. Тоді не страшне й одне невдале опитування."
+choices = [
+  "`rate` працює, якщо опитувати частіше ніж раз на 30 секунд",
+  "За хвилину є лише одна точка, а потрібні дві",
+  "Лічильник треба спершу поділити на 60",
+  "Для графіка потрібен `irate`, а `rate` лише для тривог",
+]

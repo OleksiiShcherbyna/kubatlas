@@ -1,0 +1,46 @@
+id = "observe-first-sum-then-rate"
+title = "First sum, then rate"
+topics = ["observability/numbers/ask"]
+level = "medium"
+minutes = 2
+question = "Ten pods count their requests. During a release they are restarted one after another. Why does B show a mountain that never was?\n\n```\nA: sum(rate(http_requests_total[5m]))\nB: rate(sum(http_requests_total)[5m:])\n```"
+explanation = "`rate` sees in each single series that a counter has fallen to 0 and takes it for a restart. In the sum only a small dent is left. `rate` takes the dent for a restart of the whole counter and adds nearly the whole sum once more. So always: first `rate`, then `sum`."
+
+[[choice]]
+text = "In the sum a restart cannot be recognised any more"
+correct = true
+
+[[choice]]
+text = "B counts each request twice, once for each second"
+
+[[choice]]
+text = "`sum` only takes the pods that are not restarting"
+
+[[choice]]
+text = "B needs a longer time span than five minutes"
+
+[[doc]]
+label = "Prometheus: rate"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/#rate"
+
+[translation.ru]
+title = "Сначала сумма, потом rate"
+question = "Десять подов считают свои запросы. При выкладке они перезапускаются один за другим. Почему B рисует гору, которой не было?\n\n```\nA: sum(rate(http_requests_total[5m]))\nB: rate(sum(http_requests_total)[5m:])\n```"
+explanation = "`rate` видит в каждом отдельном ряду, что счётчик упал до 0, и понимает: перезапуск. В сумме от этого остаётся только небольшая вмятина. `rate` принимает её за перезапуск всего счётчика и прибавляет ещё раз почти всю сумму. Поэтому всегда: сначала `rate`, потом `sum`."
+choices = [
+  "В сумме перезапуск одного пода уже не распознать",
+  "B считает каждый запрос дважды, по разу в секунду",
+  "`sum` берёт только те поды, что не перезапускаются",
+  "Для B нужен отрезок длиннее пяти минут",
+]
+
+[translation.uk]
+title = "Спершу сума, потім rate"
+question = "Десять подів рахують свої запити. Під час викладки вони перезапускаються один за одним. Чому B малює гору, якої не було?\n\n```\nA: sum(rate(http_requests_total[5m]))\nB: rate(sum(http_requests_total)[5m:])\n```"
+explanation = "`rate` бачить у кожному окремому ряду, що лічильник упав до 0, і розуміє: перезапуск. У сумі від цього лишається тільки невелика вм’ятина. `rate` сприймає її за перезапуск усього лічильника й додає ще раз майже всю суму. Тому завжди: спершу `rate`, потім `sum`."
+choices = [
+  "У сумі перезапуск одного пода вже не розпізнати",
+  "B рахує кожен запит двічі, по разу на секунду",
+  "`sum` бере лише ті поди, що не перезапускаються",
+  "Для B потрібен відрізок, довший за п’ять хвилин",
+]

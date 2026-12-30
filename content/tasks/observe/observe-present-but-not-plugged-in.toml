@@ -1,0 +1,238 @@
+id = "observe-present-but-not-plugged-in"
+title = "Present, but not plugged in"
+topics = [
+  "observability/traces/collector",
+]
+level = "medium"
+minutes = 11
+context = "You are responsible for what the shop reports about itself."
+question = '''
+Since yesterday an OpenTelemetry Collector has been running in the namespace `{{dir}}`. The pod is green, the log shows no error, and yet not a single trace arrives. The programs only say: `connection refused`.
+
+Its settings are in the ConfigMap `collector`.
+
+1. Programs in other pods must reach the collector through the Service `collector` at the port `4318`.
+2. Each trace that arrives must appear in full in the log of the collector: use the exporter `debug`, which is already described.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: collector}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: localhost:4318
+    exporters:
+      debug:
+        verbosity: detailed
+      nop:
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [nop]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: collector}
+spec:
+  selector: {app: collector}
+  ports: [{name: otlp-http, port: 4318}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: collector}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: collector}}
+  template:
+    metadata:
+      labels: {app: collector}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: collector
+        image: otel/opentelemetry-collector:0.167.0
+        args: [--config=/etc/otel/config.yaml]
+        ports: [{containerPort: 4318}]
+        volumeMounts: [{name: config, mountPath: /etc/otel}]
+      volumes: [{name: config, configMap: {name: collector}}]
+YAML
+kubectl -n {{dir}} rollout status deployment collector --timeout=180s
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# localhost would be only the pod itself: listen on all addresses
+# What no pipeline names is not used, even if it is described above
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: collector}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    exporters:
+      debug:
+        verbosity: detailed
+      nop:
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [debug]
+YAML
+
+# The collector reads its file only when it starts
+kubectl -n {{dir}} rollout restart deployment collector
+kubectl -n {{dir}} rollout status deployment collector --timeout=120s
+'''
+explanation = '''
+Two mistakes one behind the other, and neither of them turns the pod red.
+
+**1. `localhost` in a pod is the pod itself.** The collector was listening, but only to itself. Since 2024 `localhost` is even what it takes when no address is given, so that nobody opens it to the whole world by accident. In a pod you therefore write `0.0.0.0:4318` or, more narrowly, `${env:POD_IP}:4318`.
+
+**2. Described is not used.** The file has two halves:
+
+- `receivers`, `processors`, `exporters`: what there is, a cupboard full of devices.
+- `service.pipelines`: what is plugged in, and in which order.
+
+A device that does not stand in any pipeline does nothing, without a word. Here `nop` was plugged in, "take everything and throw it away".
+
+**So search from the front to the back:** does somebody listen (`connection refused`)? Does it get into the pipeline? Does it come out? For the last question `debug` is the best tool: hang it beside the real exporter for a while.
+'''
+hints = [
+  "`connection refused` with a green pod: at which address does the program listen?",
+  "Compare what stands under `exporters:` with what stands under `service.pipelines.traces.exporters`.",
+  "The file is read at the start: `kubectl -n {{dir}} rollout restart deployment collector`.",
+]
+
+[params]
+dir = { choice = ["lighthouse", "harbour", "ferry"] }
+
+[[check]]
+name = "The collector can be reached through the Service"
+points = 3
+why = "A test trace is sent to the port 4318 and must be accepted with 200."
+kind = "script"
+run = '''ip=$(kubectl -n {{dir}} get service collector -o jsonpath='{.spec.clusterIP}')
+id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); now=$(date +%s)
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' "http://$ip:4318/v1/traces" -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"proof"}}]},"scopeSpans":[{"spans":[{"traceId":"'$id'","spanId":"'${id%????????????????}'","name":"proof","kind":2,"startTimeUnixNano":"'$now'000000000","endTimeUnixNano":"'$now'500000000","attributes":[{"key":"order.id","value":{"stringValue":"A-17"}},{"key":"user.email","value":{"stringValue":"ada@example.com"}},{"key":"card.number","value":{"stringValue":"4000123412341234"}}]}]}]}]}')
+seen() { for i in $(seq 10); do l=$(kubectl -n {{dir}} logs deployment/collector --tail=400 | grep -A 25 "$id"); [ "$l" ] && break; sleep 1; done; }
+echo "$code"'''
+equals = "200"
+
+[[check]]
+name = "A trace that is sent appears in the log"
+points = 4
+why = "The check looks for the number of its own trace in the log of the collector."
+kind = "script"
+run = '''ip=$(kubectl -n {{dir}} get service collector -o jsonpath='{.spec.clusterIP}')
+id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); now=$(date +%s)
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' "http://$ip:4318/v1/traces" -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"proof"}}]},"scopeSpans":[{"spans":[{"traceId":"'$id'","spanId":"'${id%????????????????}'","name":"proof","kind":2,"startTimeUnixNano":"'$now'000000000","endTimeUnixNano":"'$now'500000000","attributes":[{"key":"order.id","value":{"stringValue":"A-17"}},{"key":"user.email","value":{"stringValue":"ada@example.com"}},{"key":"card.number","value":{"stringValue":"4000123412341234"}}]}]}]}]}')
+seen() { for i in $(seq 10); do l=$(kubectl -n {{dir}} logs deployment/collector --tail=400 | grep -A 25 "$id"); [ "$l" ] && break; sleep 1; done; }
+seen; [ "$l" ] && echo arrived || echo "nothing in the log"'''
+equals = "arrived"
+
+[[doc]]
+label = "OpenTelemetry: configuration of the collector"
+url = "https://opentelemetry.io/docs/collector/configuration/"
+
+[[doc]]
+label = "OpenTelemetry: security, endpoints"
+url = "https://opentelemetry.io/docs/security/config-best-practices/"
+
+[translation.ru]
+title = "Есть, но не включён"
+notes = [
+  "localhost это только сам под: слушаем на всех адресах",
+  "Чего нет ни в одной цепочке, то не работает, даже если оно описано",
+  "Свой файл сборщик читает только при запуске",
+]
+context = "Вы отвечаете за то, что магазин рассказывает о себе."
+question = '''
+Со вчерашнего дня в пространстве имён `{{dir}}` работает OpenTelemetry Collector. Под зелёный, ошибок в журнале нет, а ни один след (trace) не доходит. Программы говорят только: `connection refused`.
+
+Его настройки лежат в ConfigMap `collector`.
+
+1. Программы из других подов должны достучаться до сборщика через Service `collector` на порт `4318`.
+2. Каждый пришедший след должен целиком появиться в журнале сборщика: возьмите exporter `debug`, он уже описан.
+'''
+explanation = '''
+Две ошибки одна за другой, и ни от одной под не краснеет.
+
+**1. `localhost` в поде - это сам под.** Сборщик слушал, но только самого себя. С 2024 года он и без адреса берёт `localhost`, чтобы никто случайно не открыл его всему миру. Поэтому в поде пишут `0.0.0.0:4318` или, строже, `${env:POD_IP}:4318`.
+
+**2. Описан не значит включён.** В файле две половины:
+
+- `receivers`, `processors`, `exporters`: что вообще есть, шкаф с приборами.
+- `service.pipelines`: что включено в розетку и в каком порядке.
+
+Прибор, которого нет ни в одной цепочке, молча ничего не делает. Здесь был включён `nop`: «всё принять и выбросить».
+
+**Поэтому ищите от начала к концу:** слушает ли кто-нибудь (`connection refused`)? Попадает ли в цепочку? Выходит ли из неё? Для последнего вопроса лучше всего `debug`: повесьте его на время рядом с настоящим exporter.
+'''
+hints = [
+  "`connection refused` при зелёном поде: на каком адресе слушает программа?",
+  "Сравните, что стоит в `exporters:` и что в `service.pipelines.traces.exporters`.",
+  "Файл читается при запуске: `kubectl -n {{dir}} rollout restart deployment collector`.",
+]
+checks = [
+  ["До сборщика можно достучаться через Service", "Пробный след отправляется на порт 4318, ответ должен быть 200."],
+  ["Отправленный след виден в журнале", "Проверка ищет в журнале сборщика номер своего следа."],
+]
+
+[translation.uk]
+title = "Є, але не увімкнений"
+notes = [
+  "localhost це лише сам под: слухаємо на всіх адресах",
+  "Чого немає в жодному ланцюжку, те не працює, навіть якщо воно описане вище",
+  "Свій файл збирач читає лише під час запуску",
+]
+context = "Ви відповідаєте за те, що крамниця розповідає про себе."
+question = '''
+Від учора в просторі імен `{{dir}}` працює OpenTelemetry Collector. Под зелений, помилок у журналі немає, а жоден слід (trace) не доходить. Програми кажуть лише: `connection refused`.
+
+Його налаштування лежать у ConfigMap `collector`.
+
+1. Програми з інших подів мають достукатися до збирача через Service `collector` на порт `4318`.
+2. Кожен слід, що надійшов, має цілком з’явитися в журналі збирача: візьміть exporter `debug`, він уже описаний.
+'''
+explanation = '''
+Дві помилки одна за одною, і від жодної под не червоніє.
+
+**1. `localhost` у поді - це сам под.** Збирач слухав, але лише самого себе. З 2024 року він і без адреси бере `localhost`, щоб ніхто випадково не відкрив його всьому світові. Тому в поді пишуть `0.0.0.0:4318` або, суворіше, `${env:POD_IP}:4318`.
+
+**2. Описаний не означає увімкнений.** У файлі дві половини:
+
+- `receivers`, `processors`, `exporters`: що взагалі є, шафа з приладами.
+- `service.pipelines`: що увімкнено в розетку і в якому порядку.
+
+Прилад, якого немає в жодному ланцюжку, мовчки нічого не робить. Тут був увімкнений `nop`: «усе прийняти й викинути».
+
+**Тому шукайте від початку до кінця:** чи слухає хтось (`connection refused`)? Чи потрапляє в ланцюжок? Чи виходить із нього? Для останнього питання найкраще `debug`: повісьте його на час поруч зі справжнім exporter.
+'''
+hints = [
+  "`connection refused` при зеленому поді: на якій адресі слухає програма?",
+  "Порівняйте, що стоїть у `exporters:` і що в `service.pipelines.traces.exporters`.",
+  "Файл читається під час запуску: `kubectl -n {{dir}} rollout restart deployment collector`.",
+]
+checks = [
+  ["До збирача можна достукатися через Service", "Пробний слід надсилається на порт 4318, відповідь має бути 200."],
+  ["Надісланий слід видно в журналі", "Перевірка шукає в журналі збирача номер свого сліду."],
+]

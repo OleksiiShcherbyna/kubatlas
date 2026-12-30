@@ -1,0 +1,281 @@
+id = "observe-a-card-number-in-the-trace"
+title = "A card number in the trace"
+topics = [
+  "observability/traces/collector",
+]
+level = "hard"
+minutes = 12
+context = "You are responsible for what the shop reports about itself."
+question = '''
+A programmer wanted to be thorough and writes everything into the traces, even the card number of the customer. Until the shop is repaired, a week will pass. The OpenTelemetry Collector in the namespace `{{dir}}` has to hold it back today.
+
+Change its settings, the ConfigMap `collector`, with the processor `transform`:
+
+1. The attribute `card.number` of a span disappears altogether.
+2. In `user.email` stands the SHA-256 of the address instead of the address.
+3. All other attributes stay, for example `order.id`.
+
+The collector writes out what it passes on into its log. So you can see what comes out. Its Service `collector` takes traces at `http://<IP>:4318/v1/traces`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: collector}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    exporters:
+      debug:
+        verbosity: detailed
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [debug]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: collector}
+spec:
+  selector: {app: collector}
+  ports: [{name: otlp-http, port: 4318}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: collector}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: collector}}
+  template:
+    metadata:
+      labels: {app: collector}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+      - name: collector
+        image: otel/opentelemetry-collector:0.167.0
+        args: [--config=/etc/otel/config.yaml]
+        ports: [{containerPort: 4318}]
+        volumeMounts: [{name: config, mountPath: /etc/otel}]
+      volumes: [{name: config, configMap: {name: collector}}]
+YAML
+kubectl -n {{dir}} rollout status deployment collector --timeout=180s
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+kubectl delete namespace {{dir}} --ignore-not-found --wait=false
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# The card goes altogether; the address becomes a mark that is the same every time
+# The pipeline names it between the entrance and the exit, otherwise it does nothing
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: collector}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      transform:
+        trace_statements:
+        - delete_key(span.attributes, "card.number")
+        - set(span.attributes["user.email"], SHA256(span.attributes["user.email"])) where span.attributes["user.email"] != nil
+    exporters:
+      debug:
+        verbosity: detailed
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [transform]
+          exporters: [debug]
+YAML
+
+kubectl -n {{dir}} rollout restart deployment collector
+kubectl -n {{dir}} rollout status deployment collector --timeout=120s
+'''
+explanation = '''
+**Everything passes through the collector,** and so this is the place where one can stop something for all programs at once, today and without a release.
+
+```yaml
+processors:
+  transform:
+    trace_statements:
+    - delete_key(span.attributes, "card.number")
+    - set(span.attributes["user.email"], SHA256(span.attributes["user.email"])) where span.attributes["user.email"] != nil
+```
+
+- **Delete or hash?** Nobody needs the card number for finding mistakes: away with it. Of the address one wants to know "is it always the same person?". A hash answers that, for the same address gives the same mark.
+- **A hash is not anonymous.** Whoever has a list of addresses can hash them all and compare. It protects from a glance, not from somebody who searches. In the sense of data protection it is still personal data.
+- **The pipeline again:** a processor that is only described does nothing. It must stand under `service.pipelines.traces.processors`.
+
+**The better list** says what is allowed, not what is forbidden: `keep_keys(span.attributes, ["order.id", "http.route"])`. Then tomorrow's invention of the programmer does not get through either. And the real repair is in the program: what is not written down need not be hidden.
+
+What has already been stored stays there. After such a find the old traces must be deleted too.
+'''
+hints = [
+  "A new section `processors:` with `transform:` and in it `trace_statements:`, a list of commands.",
+  "The commands are called `delete_key(span.attributes, \"...\")` and `set(span.attributes[\"...\"], SHA256(...))`.",
+  "Plug it in: `processors: [transform]` in the pipeline `traces`. Then restart the Deployment and look into its log.",
+]
+
+[params]
+dir = { choice = ["boutique", "bakery", "florist"] }
+
+[[check]]
+name = "The card number does not come out"
+points = 4
+why = "The check sends a trace with a card number and searches the log for it."
+kind = "script"
+run = '''ip=$(kubectl -n {{dir}} get service collector -o jsonpath='{.spec.clusterIP}')
+id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); now=$(date +%s)
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' "http://$ip:4318/v1/traces" -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"proof"}}]},"scopeSpans":[{"spans":[{"traceId":"'$id'","spanId":"'${id%????????????????}'","name":"proof","kind":2,"startTimeUnixNano":"'$now'000000000","endTimeUnixNano":"'$now'500000000","attributes":[{"key":"order.id","value":{"stringValue":"A-17"}},{"key":"user.email","value":{"stringValue":"ada@example.com"}},{"key":"card.number","value":{"stringValue":"4000123412341234"}}]}]}]}]}')
+seen() { for i in $(seq 10); do l=$(kubectl -n {{dir}} logs deployment/collector --tail=400 | grep -A 25 "$id"); [ "$l" ] && break; sleep 1; done; }
+seen; [ "$l" ] || { echo "no trace arrives"; exit; }
+echo "$l" | grep -q 4000123412341234 && echo "the number is there" || echo gone'''
+equals = "gone"
+
+[[check]]
+name = "The address has become a mark"
+points = 3
+why = "In `user.email` must stand the SHA-256 of the address, as a hexadecimal number."
+kind = "script"
+run = '''ip=$(kubectl -n {{dir}} get service collector -o jsonpath='{.spec.clusterIP}')
+id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); now=$(date +%s)
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' "http://$ip:4318/v1/traces" -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"proof"}}]},"scopeSpans":[{"spans":[{"traceId":"'$id'","spanId":"'${id%????????????????}'","name":"proof","kind":2,"startTimeUnixNano":"'$now'000000000","endTimeUnixNano":"'$now'500000000","attributes":[{"key":"order.id","value":{"stringValue":"A-17"}},{"key":"user.email","value":{"stringValue":"ada@example.com"}},{"key":"card.number","value":{"stringValue":"4000123412341234"}}]}]}]}]}')
+seen() { for i in $(seq 10); do l=$(kubectl -n {{dir}} logs deployment/collector --tail=400 | grep -A 25 "$id"); [ "$l" ] && break; sleep 1; done; }
+seen; [ "$l" ] || { echo "no trace arrives"; exit; }
+want=$(printf ada@example.com | sha256sum | cut -d' ' -f1)
+echo "$l" | grep -q ada@example.com && { echo "readable"; exit; }
+echo "$l" | grep user.email | grep -q "$want" && echo hashed || echo "no mark"'''
+equals = "hashed"
+
+[[check]]
+name = "The rest is untouched"
+points = 1
+why = "`order.id` is needed to find an order again."
+kind = "script"
+run = '''ip=$(kubectl -n {{dir}} get service collector -o jsonpath='{.spec.clusterIP}')
+id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); now=$(date +%s)
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' "http://$ip:4318/v1/traces" -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"proof"}}]},"scopeSpans":[{"spans":[{"traceId":"'$id'","spanId":"'${id%????????????????}'","name":"proof","kind":2,"startTimeUnixNano":"'$now'000000000","endTimeUnixNano":"'$now'500000000","attributes":[{"key":"order.id","value":{"stringValue":"A-17"}},{"key":"user.email","value":{"stringValue":"ada@example.com"}},{"key":"card.number","value":{"stringValue":"4000123412341234"}}]}]}]}]}')
+seen() { for i in $(seq 10); do l=$(kubectl -n {{dir}} logs deployment/collector --tail=400 | grep -A 25 "$id"); [ "$l" ] && break; sleep 1; done; }
+seen; echo "$l" | grep -o "order.id: Str(A-17)" | head -1'''
+equals = "order.id: Str(A-17)"
+
+[[doc]]
+label = "OpenTelemetry: handling sensitive data"
+url = "https://opentelemetry.io/docs/security/handling-sensitive-data/"
+
+[[doc]]
+label = "OpenTelemetry: transforming telemetry"
+url = "https://opentelemetry.io/docs/collector/transforming-telemetry/"
+
+[translation.ru]
+title = "Номер карты в следе"
+notes = [
+  "Карту убираем совсем; адрес превращаем в отметку, каждый раз одну и ту же",
+  "В цепочке он стоит между входом и выходом, иначе ничего не делает",
+]
+context = "Вы отвечаете за то, что магазин рассказывает о себе."
+question = '''
+Программист хотел как лучше и пишет в следы (traces) всё подряд, даже номер карты покупателя. Магазин починят через неделю. А OpenTelemetry Collector в пространстве имён `{{dir}}` должен задержать это уже сегодня.
+
+Измените его настройки, ConfigMap `collector`, с помощью processor `transform`:
+
+1. Атрибут `card.number` исчезает из span совсем.
+2. В `user.email` вместо адреса стоит его SHA-256.
+3. Все остальные атрибуты остаются, например `order.id`.
+
+Всё, что сборщик передаёт дальше, он пишет в свой журнал. Там и видно, что выходит. Service `collector` принимает следы по адресу `http://<IP>:4318/v1/traces`.
+'''
+explanation = '''
+**Всё проходит через сборщик,** поэтому именно здесь можно остановить что-то сразу для всех программ, сегодня и без новой версии.
+
+```yaml
+processors:
+  transform:
+    trace_statements:
+    - delete_key(span.attributes, "card.number")
+    - set(span.attributes["user.email"], SHA256(span.attributes["user.email"])) where span.attributes["user.email"] != nil
+```
+
+- **Удалить или захешировать?** Для поиска ошибок номер карты не нужен никому: убираем. А про адрес хочется знать: «это всё время один и тот же человек?» На это хеш отвечает, ведь один и тот же адрес даёт одну и ту же отметку.
+- **Хеш - это не аноним.** У кого есть список адресов, тот захеширует их все и сравнит. Это защита от случайного взгляда, а не от того, кто ищет. По закону это всё ещё персональные данные.
+- **И снова цепочка:** processor, который только описан, ничего не делает. Он должен стоять в `service.pipelines.traces.processors`.
+
+**Лучше список разрешённого,** а не запрещённого: `keep_keys(span.attributes, ["order.id", "http.route"])`. Тогда не пройдёт и то, что программист придумает завтра. А настоящая починка в самой программе: чего не записали, то и прятать не надо.
+
+Что уже сохранено, там и осталось. После такой находки надо удалить и старые следы.
+'''
+hints = [
+  "Новый раздел `processors:`, в нём `transform:`, а в нём `trace_statements:`, список команд.",
+  "Команды называются `delete_key(span.attributes, \"...\")` и `set(span.attributes[\"...\"], SHA256(...))`.",
+  "Включите его: `processors: [transform]` в цепочке `traces`. Потом перезапустите Deployment и загляните в журнал.",
+]
+checks = [
+  ["Номер карты наружу не выходит", "Проверка шлёт след с номером карты и ищет его в журнале."],
+  ["Адрес превратился в отметку", "В `user.email` должен стоять SHA-256 адреса, шестнадцатеричным числом."],
+  ["Остальное не тронуто", "По `order.id` потом находят заказ."],
+]
+
+[translation.uk]
+title = "Номер картки у сліді"
+notes = [
+  "Картку прибираємо зовсім; адресу перетворюємо на позначку, щоразу ту саму",
+  "У ланцюжку він стоїть між входом і виходом, інакше нічого не робить",
+]
+context = "Ви відповідаєте за те, що крамниця розповідає про себе."
+question = '''
+Програміст хотів якнайкраще і пише у сліди (traces) усе підряд, навіть номер картки покупця. Крамницю полагодять за тиждень. А OpenTelemetry Collector у просторі імен `{{dir}}` має затримати це вже сьогодні.
+
+Змініть його налаштування, ConfigMap `collector`, за допомогою processor `transform`:
+
+1. Атрибут `card.number` зникає зі span зовсім.
+2. У `user.email` замість адреси стоїть її SHA-256.
+3. Усі інші атрибути лишаються, наприклад `order.id`.
+
+Усе, що збирач передає далі, він пише у свій журнал. Там і видно, що виходить. Service `collector` приймає сліди за адресою `http://<IP>:4318/v1/traces`.
+'''
+explanation = '''
+**Усе проходить через збирач,** тому саме тут можна зупинити щось одразу для всіх програм, сьогодні й без нової версії.
+
+```yaml
+processors:
+  transform:
+    trace_statements:
+    - delete_key(span.attributes, "card.number")
+    - set(span.attributes["user.email"], SHA256(span.attributes["user.email"])) where span.attributes["user.email"] != nil
+```
+
+- **Видалити чи захешувати?** Для пошуку помилок номер картки не потрібен нікому: прибираємо. А про адресу хочеться знати: «це весь час та сама людина?» На це хеш відповідає, бо та сама адреса дає ту саму позначку.
+- **Хеш - це не анонім.** Хто має список адрес, той захешує їх усі й порівняє. Це захист від випадкового погляду, а не від того, хто шукає. За законом це все ще персональні дані.
+- **І знову ланцюжок:** processor, який лише описаний, нічого не робить. Він має стояти в `service.pipelines.traces.processors`.
+
+**Краще список дозволеного,** а не забороненого: `keep_keys(span.attributes, ["order.id", "http.route"])`. Тоді не пройде й те, що програміст вигадає завтра. А справжній ремонт у самій програмі: чого не записали, того й ховати не треба.
+
+Що вже збережено, там і лишилося. Після такої знахідки треба видалити й старі сліди.
+'''
+hints = [
+  "Новий розділ `processors:`, у ньому `transform:`, а в ньому `trace_statements:`, список команд.",
+  "Команди називаються `delete_key(span.attributes, \"...\")` і `set(span.attributes[\"...\"], SHA256(...))`.",
+  "Увімкніть його: `processors: [transform]` у ланцюжку `traces`. Потім перезапустіть Deployment і загляньте в журнал.",
+]
+checks = [
+  ["Номер картки назовні не виходить", "Перевірка шле слід із номером картки й шукає його в журналі."],
+  ["Адреса перетворилася на позначку", "У `user.email` має стояти SHA-256 адреси, шістнадцятковим числом."],
+  ["Решту не зачеплено", "За `order.id` потім знаходять замовлення."],
+]

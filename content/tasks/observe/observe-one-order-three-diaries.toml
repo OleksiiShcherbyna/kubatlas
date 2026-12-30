@@ -1,0 +1,175 @@
+id = "observe-one-order-three-diaries"
+title = "One order, three diaries"
+topics = [
+  "observability/logs/structured",
+]
+level = "medium"
+minutes = 9
+context = "You are responsible for what the shop reports about itself."
+question = '''
+A customer writes: "Order {{order}} says 'payment failed', but there is enough money on my card." The payment team has looked: no error with them.
+
+In `/opt/course/{{dir}}` lie the logs of the three services, `shop.log`, `stock.log` and `payment.log`, one JSON object per line. The number of the order is only in the log of the shop.
+
+1. Gather all lines about this order, from all three files, in the order of time, and write them into `story.jsonl`: one JSON object per line, as in the logs.
+2. Write into `reason` the message (`msg`) with which the trouble really began.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+bad=5d0e
+line() { echo "{\"time\":\"2026-12-01T10:$1Z\",\"level\":\"$2\",\"trace_id\":\"$3\",\"msg\":\"$4\"$5}"; }
+i=0
+for t in a1f0 b2c9 $bad e7d4 f36a; do
+  i=$((i + 1)); m=$((10 + i))
+  o=$((1000 + i * 37)); [ $t = $bad ] && o={{order}}
+  line $m:00.100 info $t "order received" ",\"order\":$o" >> shop.log
+  line $m:00.250 info $t "reserving goods" >> stock.log
+  if [ $t = $bad ]; then
+    line $m:00.900 warn $t "no answer from the shelf, trying again" >> stock.log
+    line $m:01.900 error $t "shelf 12 is locked by the inventory" >> stock.log
+    line $m:02.000 info $t "reservation withdrawn, card released" >> payment.log
+    line $m:02.100 error $t "payment failed" >> shop.log
+  else
+    line $m:00.400 info $t "card charged" >> payment.log
+    line $m:00.500 info $t "order confirmed" >> shop.log
+  fi
+  line $m:30.000 error 0000 "newsletter: address refused" >> shop.log
+done
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# Only the shop knows the number of the order; with it stands the number of the trace
+cd /opt/course/{{dir}}
+id=$(jq -r 'select(.order == {{order}}) | .trace_id' shop.log)
+
+# With this one number through all diaries, in the order of time
+jq -sc --arg id "$id" 'map(select(.trace_id == $id)) | sort_by(.time) | .[]' shop.log stock.log payment.log > story.jsonl
+
+# The first error is the reason, those after it are its consequences
+jq -r 'select(.level == "error") | .msg' story.jsonl | head -1 > reason
+'''
+explanation = '''
+**The shop says "payment failed", and yet the payment was not to blame.** The stock could not get at the shelf, the reservation was withdrawn, and the shop had only one sentence for everything that goes wrong.
+
+**How the lines of three programs find each other:** the first one gives the request a number, the `trace_id`, and hands it on with every call, in the header `traceparent`. Each writes it into each of its lines. Without this number there remains only "it must have been about this time", and with a hundred orders a second that is no help.
+
+**Text or JSON?** `grep` finds words in both. But "all lines of this trace, sorted by time" can only be asked if time, level and number each have a field of their own. That is called structured logs.
+
+- **The first error is the reason, the last one the consequence.** The last one is the loudest and the one that customers see. So read from the front.
+- **Look at the warnings before it.** `no answer from the shelf, trying again` stood there a second earlier.
+- **All clocks in UTC,** and set by the same source. Otherwise the answer stands before the question.
+'''
+hints = [
+  "Begin with the order: `jq 'select(.order == {{order}})' shop.log`. Which other number stands there?",
+  "`jq -s` reads all files into one list. Then `map(select(...))` and `sort_by(.time)`, and at the end `.[]` with `-c`.",
+  "The errors of the newsletter have nothing to do with it: they have another `trace_id`.",
+]
+
+[params]
+dir = { choice = ["workshop", "tailor", "potter"] }
+order = { choice = ["7731", "4816", "9052"] }
+
+[[check]]
+name = "The story is complete and in order"
+points = 4
+why = "Six lines from three files, all with the same trace, sorted by time."
+kind = "script"
+run = '''cd /opt/course/{{dir}};want=$(jq -r '.msg' story.jsonl 2>/dev/null | xargs -d '\n' printf '%s; ')
+ids=$(jq -r '.trace_id' story.jsonl 2>/dev/null | sort -u | xargs)
+[ "$ids" = 5d0e ] && [ "$(jq -r .time story.jsonl)" = "$(jq -r .time story.jsonl | sort)" ] && echo "$(jq -c . story.jsonl | wc -l) lines" || echo "mixed: $want"'''
+equals = "6 lines"
+
+[[check]]
+name = "The real reason is named"
+points = 3
+why = "The first error in the story, not the loudest."
+kind = "script"
+run = '''xargs < /opt/course/{{dir}}/reason'''
+equals = "shelf 12 is locked by the inventory"
+
+[[doc]]
+label = "OpenTelemetry: logs"
+url = "https://opentelemetry.io/docs/concepts/signals/logs/"
+
+[[doc]]
+label = "OpenTelemetry: context propagation"
+url = "https://opentelemetry.io/docs/concepts/context-propagation/"
+
+[translation.ru]
+title = "Один заказ, три дневника"
+notes = [
+  "Номер заказа знает только магазин; рядом с ним стоит номер следа",
+  "С этим одним номером идём по всем дневникам, по порядку времени",
+  "Первая ошибка это причина, остальные её последствия",
+]
+context = "Вы отвечаете за то, что магазин рассказывает о себе."
+question = '''
+Покупатель пишет: «У заказа {{order}} написано "payment failed", а денег на карте хватает». Команда платежей посмотрела: у них ошибок нет.
+
+В `/opt/course/{{dir}}` лежат журналы трёх сервисов, `shop.log`, `stock.log` и `payment.log`, по одному объекту JSON в строке. Номер заказа есть только в журнале магазина.
+
+1. Соберите все строки об этом заказе из всех трёх файлов по порядку времени и запишите в `story.jsonl`: по одному объекту JSON в строке, как в журналах.
+2. Запишите в `reason` сообщение (`msg`), с которого беда на самом деле началась.
+'''
+explanation = '''
+**Магазин говорит «payment failed», а платежи ни при чём.** Склад не смог добраться до полки, бронь отменили, а у магазина на все беды была одна фраза.
+
+**Как строки трёх программ находят друг друга:** первая даёт запросу номер, `trace_id`, и передаёт его с каждым вызовом, в заголовке `traceparent`. Каждая пишет его в каждую свою строку. Без этого номера остаётся только «было примерно в это время», а при сотне заказов в секунду это не поможет.
+
+**Текст или JSON?** Слова `grep` найдёт и там и там. Но спросить «все строки этого следа по порядку времени» можно, только если у времени, уровня и номера есть свои поля. Это и называется структурированными журналами.
+
+- **Первая ошибка - причина, последняя - последствие.** Последняя громче всех, и видит её покупатель. Поэтому читайте с начала.
+- **Посмотрите на предупреждения перед ней.** `no answer from the shelf, trying again` стояло там на секунду раньше.
+- **Все часы в UTC** и по одному источнику. Иначе ответ окажется раньше вопроса.
+'''
+hints = [
+  "Начните с заказа: `jq 'select(.order == {{order}})' shop.log`. Какой ещё номер там стоит?",
+  "`jq -s` читает все файлы в один список. Потом `map(select(...))` и `sort_by(.time)`, а в конце `.[]` с ключом `-c`.",
+  "Ошибки рассылки тут ни при чём: у них другой `trace_id`.",
+]
+checks = [
+  ["История полная и по порядку", "Шесть строк из трёх файлов, у всех один след, по порядку времени."],
+  ["Названа настоящая причина", "Первая ошибка в истории, а не самая громкая."],
+]
+
+[translation.uk]
+title = "Одне замовлення, три щоденники"
+notes = [
+  "Номер замовлення знає лише крамниця; поруч із ним стоїть номер сліду",
+  "З цим одним номером ідемо по всіх щоденниках, за порядком часу",
+  "Перша помилка це причина, решта її наслідки",
+]
+context = "Ви відповідаєте за те, що крамниця розповідає про себе."
+question = '''
+Покупець пише: «У замовлення {{order}} написано "payment failed", а грошей на картці вистачає». Команда платежів подивилася: у них помилок немає.
+
+У `/opt/course/{{dir}}` лежать журнали трьох сервісів, `shop.log`, `stock.log` і `payment.log`, по одному об’єкту JSON у рядку. Номер замовлення є лише в журналі крамниці.
+
+1. Зберіть усі рядки про це замовлення з усіх трьох файлів за порядком часу і запишіть у `story.jsonl`: по одному об’єкту JSON у рядку, як у журналах.
+2. Запишіть у `reason` повідомлення (`msg`), з якого біда насправді почалася.
+'''
+explanation = '''
+**Крамниця каже «payment failed», а платежі ні до чого.** Склад не зміг дістатися полиці, бронь скасували, а в крамниці на всі біди була одна фраза.
+
+**Як рядки трьох програм знаходять одне одного:** перша дає запиту номер, `trace_id`, і передає його з кожним викликом, у заголовку `traceparent`. Кожна пише його в кожен свій рядок. Без цього номера лишається тільки «було приблизно в цей час», а за сотні замовлень на секунду це не допоможе.
+
+**Текст чи JSON?** Слова `grep` знайде і там, і там. Але спитати «усі рядки цього сліду за порядком часу» можна, лише якщо час, рівень і номер мають свої поля. Це й зветься структурованими журналами.
+
+- **Перша помилка - причина, остання - наслідок.** Остання найгучніша, і бачить її покупець. Тому читайте з початку.
+- **Подивіться на попередження перед нею.** `no answer from the shelf, trying again` стояло там на секунду раніше.
+- **Усі годинники в UTC** і за одним джерелом. Інакше відповідь опиниться раніше за питання.
+'''
+hints = [
+  "Почніть із замовлення: `jq 'select(.order == {{order}})' shop.log`. Який ще номер там стоїть?",
+  "`jq -s` читає всі файли в один список. Потім `map(select(...))` і `sort_by(.time)`, а наприкінці `.[]` з ключем `-c`.",
+  "Помилки розсилки тут ні до чого: у них інший `trace_id`.",
+]
+checks = [
+  ["Історія повна й за порядком", "Шість рядків із трьох файлів, усі з одним слідом, за порядком часу."],
+  ["Названо справжню причину", "Перша помилка в історії, а не найгучніша."],
+]

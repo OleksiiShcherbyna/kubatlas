@@ -470,6 +470,54 @@ static SITE: Ladder = Ladder {
     ],
 };
 
+/// The control room: from the ear on the door to the one who sees it coming.
+static GAUGES: Ladder = Ladder {
+    steps: [0, 8, 18, 30, 46, 62, 82, 100],
+    square: 2.6,
+    rungs: [
+        // An ear trumpet, wide at its end.
+        Rung(
+            ["Listener", "Слухач", "Слушатель"],
+            "M 4 10 L 9 10 L 18 4 L 18 20 L 9 14 L 4 14 Z M 21 9 Q 22.5 12 21 15",
+        ),
+        // A thermometer.
+        Rung(
+            ["Meter reader", "Обхідник", "Обходчик"],
+            "M 10 4 L 14 4 L 14 14 L 10 14 Z O 12 17.5 3.8 M 12 17.5 L 12 8 M 16.5 6 L 19 6 M 16.5 9.5 L 19 9.5",
+        ),
+        // A dial.
+        Rung(
+            ["Panel operator", "Щитовий", "Щитовой"],
+            "O 12 12 9 M 12 12 L 16.5 8 M 5.5 12 L 7.5 12 M 12 5.5 L 12 7.5 M 16.5 12 L 18.5 12",
+        ),
+        // A bell.
+        Rung(
+            ["Bell keeper", "Дзвонар", "Звонарь"],
+            "M 5 17 Q 7.5 14.5 7.5 9.5 Q 7.5 4.5 12 4.5 Q 16.5 4.5 16.5 9.5 Q 16.5 14.5 19 17 Z M 12 4.5 L 12 2.5 M 10 19.5 Q 12 21.5 14 19.5",
+        ),
+        // Footprints of a request: points on a winding way.
+        Rung(
+            ["Tracker", "Слідопит", "Следопыт"],
+            "O 5 19 2.2 M 7 18 Q 14 17 11 12.5 Q 8.5 8 16.5 6 O 18.7 5.2 2.2",
+        ),
+        // A pen on paper.
+        Rung(
+            ["Chronicler", "Літописець", "Летописец"],
+            "M 3 4 L 21 4 L 21 20 L 3 20 Z M 6 14 L 9 14 L 11 7.5 L 13.5 17 L 15.5 11.5 L 18 11.5",
+        ),
+        // A magnifying glass.
+        Rung(
+            ["Investigator", "Слідчий", "Следователь"],
+            "O 10.5 10.5 6.5 M 15.5 15.5 L 21 21 M 7.5 11 L 9.5 11 L 10.5 8 L 12 13 L 13.5 11",
+        ),
+        // An eye.
+        Rung(
+            ["Seer", "Провидець", "Провидец"],
+            "M 2 12 Q 12 2 22 12 Q 12 22 2 12 Z O 12 12 3.4 M 12 1.5 L 12 3.5 M 4.5 3.8 L 5.8 5.4 M 19.5 3.8 L 18.2 5.4",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
@@ -479,6 +527,7 @@ pub fn ladder(subject: &str) -> &'static Ladder {
         "linux" => &ROOM,
         "cicd" => &OFFICE,
         "terraform" => &SITE,
+        "observability" => &GAUGES,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -732,7 +781,7 @@ mod tests {
 
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
-        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE] {
+        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));
             for rung in &ladder.rungs {

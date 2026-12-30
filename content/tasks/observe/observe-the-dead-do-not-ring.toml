@@ -1,0 +1,238 @@
+id = "observe-the-dead-do-not-ring"
+title = "The dead do not ring"
+topics = [
+  "observability/bells/rules",
+]
+level = "medium"
+minutes = 11
+needs = ["prometheus"]
+question = '''
+On Saturday no order was cooked the whole day, and no alert rang. There is one: `LongQueue` watches `orders_waiting`, the queue of the kitchen. But the kitchen was not slow, it was gone.
+
+The Deployment `kitchen` in the namespace `{{dir}}` has no pod even now. Leave it that way, so that you can try out your rule. Prometheus answers at the Service `prometheus-server` in the namespace `monitoring`: `/api/v1/query?query=...`. Its settings are in the ConfigMap of the same name, recording rules under the key `recording_rules.yml`, alerting rules under `alerting_rules.yml`. A restart of the Deployment loads them at once.
+
+1. Add an alert `KitchenSilent`: it rings when there has been no number `orders_waiting` from the namespace `{{dir}}` at all for `20s`. It carries the label `severity: page`.
+2. `LongQueue` stays as it is.
+3. Load it. After a short while `KitchenSilent` must be `firing`. When the kitchen is there again, it must be quiet.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: numbers}
+data:
+  answer: |
+    while read -r line; do [ "${line%?}" ] || break; done
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nConnection: close\r\n\r\n'
+    cat /tmp/metrics
+  count: |
+    while true; do
+      { echo '# TYPE orders_waiting gauge'; echo "orders_waiting 7"; } > /tmp/next
+      mv /tmp/next /tmp/metrics; sleep 2
+    done
+YAML
+kubectl -n {{dir}} apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kitchen}
+spec:
+  replicas: 0
+  selector: {matchLabels: {app: kitchen}}
+  template:
+    metadata:
+      labels: {app: kitchen}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9102"}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: kitchen
+        image: busybox:1.37
+        command: [sh, -c, "sh /www/count & exec nc -lk -p 9102 -e sh /www/answer"]
+        env: [{name: ME, value: kitchen}]
+        volumeMounts: [{name: numbers, mountPath: /www}]
+      volumes: [{name: numbers, configMap: {name: numbers}}]
+YAML
+cat > /tmp/rules.yaml <<'YAML'
+groups:
+- name: kitchen
+  rules:
+  - alert: LongQueue
+    expr: orders_waiting{namespace="{{dir}}"} > 50
+    for: 20s
+    labels: {severity: page}
+YAML
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/rules.yaml '.data["alerting_rules.yml"] = $rules' | kubectl replace -f -
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# A number that is missing is neither large nor small. absent() makes a 1 out of nothing
+cat > /tmp/rules.yaml <<'YAML'
+groups:
+- name: kitchen
+  rules:
+  - alert: LongQueue
+    expr: orders_waiting{namespace="{{dir}}"} > 50
+    for: 20s
+    labels: {severity: page}
+  - alert: KitchenSilent
+    expr: absent(orders_waiting{namespace="{{dir}}"})
+    for: 20s
+    labels: {severity: page}
+YAML
+kubectl -n monitoring get configmap prometheus-server -o json \
+  | jq --rawfile rules /tmp/rules.yaml '.data["alerting_rules.yml"] = $rules' | kubectl replace -f -
+kubectl -n monitoring rollout restart deployment prometheus-server
+kubectl -n monitoring rollout status deployment prometheus-server --timeout=150s
+'''
+explanation = '''
+**`orders_waiting > 50` is a question about numbers.** If there is no number, there is no answer, and no answer means for Prometheus: all is well. The program that has died is the quietest of all.
+
+**`absent(x)` turns it round:** if there is no `x`, 1 comes out, otherwise nothing.
+
+Three ways to find silence, each for a different case:
+- `up == 0`: Prometheus knows the target, but it does not answer. This does **not** help when the pod is gone, because then the target is gone too.
+- `absent(orders_waiting{namespace="..."})`: the number is missing altogether. One must name what is expected, `absent` cannot guess it.
+- `kube_deployment_status_replicas_available == 0`: Kubernetes itself says that no pod is ready. Good for all Deployments at once.
+
+**And who watches the watchman?** If Prometheus is down, nothing rings either. That is why many have an alert that **always** rings (`Watchdog`), and a service outside that calls when it stops.
+'''
+hints = [
+  "Ask Prometheus for `orders_waiting`. What does the answer look like, and what would `> 50` make of it?",
+  "There is a function for \"nothing there\": `absent(...)`. Name the namespace in the braces.",
+  "Do not replace the whole rule: both alerts stand in the same group.",
+]
+
+[params]
+dir = { choice = ["foundry", "printshop", "brewery"] }
+
+[[check]]
+name = "Now the silence rings"
+points = 4
+why = "`KitchenSilent` must be `firing`, and only it."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 25); do
+  a=$(curl -s -m 5 "$p/api/v1/alerts" | jq -r '[.data.alerts[]? | select(.state == "firing") | .labels.alertname] | unique | join(" ")')
+  [ "$a" = KitchenSilent ] && break; sleep 3
+done; echo "${a:-all quiet}"'''
+equals = "KitchenSilent"
+
+[[check]]
+name = "Both rules are there, and both wait a moment"
+points = 2
+why = "`for` of at least 10 seconds and `severity: page`. `LongQueue` must not get lost."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+curl -s -m 5 "$p/api/v1/rules" | jq -r '[.data.groups[].rules[] | "\(.name) \(.duration >= 10) \(.labels.severity)"] | sort | join(", ")''''
+equals = "KitchenSilent true page, LongQueue true page"
+
+[[check]]
+name = "It is quiet while the kitchen lives"
+points = 3
+why = "The check starts a pod for a short time: then the rule must not answer."
+kind = "script"
+run = '''p=http://$(kubectl -n monitoring get service prometheus-server -o jsonpath='{.spec.clusterIP}')
+q=$(curl -s -m 5 "$p/api/v1/rules" | jq -r '.data.groups[].rules[] | select(.name == "KitchenSilent") | .query'); [ "$q" ] || { echo "no such rule"; exit; }
+for i in $(seq 25); do
+  curl -s -m 5 "$p/api/v1/alerts" | jq -e '.data.alerts[]? | select(.state == "firing" and .labels.alertname == "KitchenSilent")' >/dev/null && break; sleep 3
+done; sleep 4
+kubectl -n {{dir}} scale deployment kitchen --replicas=1 >/dev/null
+for i in $(seq 30); do
+  n=$(curl -s -m 5 "$p/api/v1/query" --data-urlencode 'query=orders_waiting{namespace="{{dir}}"}' | jq '.data.result | length')
+  [ "$n" = 1 ] && break; sleep 2
+done; sleep 2
+r=$(curl -s -m 5 "$p/api/v1/query" --data-urlencode "query=$q" | jq '.data.result | length')
+kubectl -n {{dir}} scale deployment kitchen --replicas=0 >/dev/null
+[ "$n" = 1 ] && [ "$r" = 0 ] && echo "quiet while it lives" || echo "rings all the same"'''
+equals = "quiet while it lives"
+
+[[doc]]
+label = "Prometheus: absent"
+url = "https://prometheus.io/docs/prometheus/latest/querying/functions/#absent"
+
+[[doc]]
+label = "Prometheus: alerting rules"
+url = "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/"
+
+[translation.ru]
+title = "Мёртвые не звонят"
+notes = [
+  "Число, которого нет, не большое и не маленькое. absent() делает из ничего единицу",
+]
+question = '''
+В субботу весь день не приготовили ни одного заказа, и ни одна тревога не прозвучала. А ведь она есть: `LongQueue` следит за `orders_waiting`, очередью на кухне. Только кухня не тормозила, её просто не было.
+
+У Deployment `kitchen` в пространстве имён `{{dir}}` и сейчас нет ни одного пода. Оставьте так, чтобы можно было проверить правило. Prometheus отвечает через Service `prometheus-server` в пространстве имён `monitoring`: `/api/v1/query?query=...`. Его настройки лежат в ConfigMap с тем же именем: правила записи под ключом `recording_rules.yml`, правила тревог под `alerting_rules.yml`. Перезапуск Deployment загружает их сразу.
+
+1. Добавьте тревогу `KitchenSilent`: она звонит, когда числа `orders_waiting` из пространства имён `{{dir}}` нет вообще уже `20s`. На ней метка `severity: page`.
+2. `LongQueue` остаётся как есть.
+3. Загрузите правила. Вскоре `KitchenSilent` должна стать `firing`. А когда кухня вернётся, она должна молчать.
+'''
+explanation = '''
+**`orders_waiting > 50` - это вопрос о числах.** Если числа нет, нет и ответа, а пустой ответ для Prometheus значит: всё хорошо. Тише всех ведёт себя программа, которая умерла.
+
+**`absent(x)` переворачивает вопрос:** если `x` нет, получается 1, иначе ничего.
+
+Три способа заметить тишину, каждый для своего случая:
+- `up == 0`: Prometheus знает, кого спрашивать, но тот не отвечает. Это **не** поможет, если пода нет совсем: тогда и спрашивать некого.
+- `absent(orders_waiting{namespace="..."})`: числа нет вовсе. Надо назвать, чего вы ждёте, сам `absent` не догадается.
+- `kube_deployment_status_replicas_available == 0`: сам Kubernetes говорит, что готовых подов нет. Хорошо сразу для всех Deployment.
+
+**А кто сторожит сторожа?** Если лежит сам Prometheus, тоже ничего не звонит. Поэтому у многих есть тревога, которая звонит **всегда** (`Watchdog`), и служба снаружи, которая звонит, когда та замолчит.
+'''
+hints = [
+  "Спросите у Prometheus `orders_waiting`. Как выглядит ответ и что сделает из него `> 50`?",
+  "Для «ничего нет» есть функция: `absent(...)`. Назовите в скобках пространство имён.",
+  "Не заменяйте правило целиком: обе тревоги стоят в одной группе.",
+]
+checks = [
+  ["Теперь звонит и тишина", "`KitchenSilent` должна быть `firing`, и только она."],
+  ["Оба правила на месте, и оба немного ждут", "`for` не меньше 10 секунд и `severity: page`. `LongQueue` не должна потеряться."],
+  ["Пока кухня жива, всё тихо", "Проверка ненадолго запускает под: тогда правило не должно отвечать."],
+]
+
+[translation.uk]
+title = "Мертві не дзвонять"
+notes = [
+  "Число, якого немає, не велике й не мале. absent() робить із нічого одиницю",
+]
+question = '''
+У суботу цілий день не приготували жодного замовлення, і жодна тривога не пролунала. А вона ж є: `LongQueue` стежить за `orders_waiting`, чергою на кухні. Тільки кухня не гальмувала, її просто не було.
+
+У Deployment `kitchen` у просторі імен `{{dir}}` і зараз немає жодного пода. Лишіть так, щоб можна було перевірити правило. Prometheus відповідає через Service `prometheus-server` у просторі імен `monitoring`: `/api/v1/query?query=...`. Його налаштування лежать у ConfigMap з тим самим іменем: правила запису під ключем `recording_rules.yml`, правила тривог під `alerting_rules.yml`. Перезапуск Deployment завантажує їх одразу.
+
+1. Додайте тривогу `KitchenSilent`: вона дзвонить, коли числа `orders_waiting` із простору імен `{{dir}}` немає взагалі вже `20s`. На ній мітка `severity: page`.
+2. `LongQueue` лишається як є.
+3. Завантажте правила. Невдовзі `KitchenSilent` має стати `firing`. А коли кухня повернеться, вона має мовчати.
+'''
+explanation = '''
+**`orders_waiting > 50` - це запитання про числа.** Якщо числа немає, немає й відповіді, а порожня відповідь для Prometheus означає: усе добре. Найтихіше поводиться програма, яка померла.
+
+**`absent(x)` перевертає запитання:** якщо `x` немає, виходить 1, інакше нічого.
+
+Три способи помітити тишу, кожен для свого випадку:
+- `up == 0`: Prometheus знає, кого питати, але той не відповідає. Це **не** допоможе, якщо пода немає зовсім: тоді й питати нікого.
+- `absent(orders_waiting{namespace="..."})`: числа немає взагалі. Треба назвати, чого ви чекаєте, сам `absent` не здогадається.
+- `kube_deployment_status_replicas_available == 0`: сам Kubernetes каже, що готових подів немає. Добре одразу для всіх Deployment.
+
+**А хто стереже сторожа?** Якщо лежить сам Prometheus, теж нічого не дзвонить. Тому в багатьох є тривога, яка дзвонить **завжди** (`Watchdog`), і служба ззовні, яка дзвонить, коли та замовкне.
+'''
+hints = [
+  "Спитайте в Prometheus `orders_waiting`. Який вигляд має відповідь і що зробить із неї `> 50`?",
+  "Для «нічого немає» є функція: `absent(...)`. Назвіть у дужках простір імен.",
+  "Не замінюйте правило цілком: обидві тривоги стоять в одній групі.",
+]
+checks = [
+  ["Тепер дзвонить і тиша", "`KitchenSilent` має бути `firing`, і лише вона."],
+  ["Обидва правила на місці, і обидва трохи чекають", "`for` не менше 10 секунд і `severity: page`. `LongQueue` не має загубитися."],
+  ["Поки кухня жива, усе тихо", "Перевірка ненадовго запускає под: тоді правило не має відповідати."],
+]
