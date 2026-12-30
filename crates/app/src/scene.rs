@@ -74,6 +74,8 @@ enum Kind {
     Night,
     /// Chests with drawers for tools.
     Chests,
+    /// Folders full of sheets on a desk, and a glass to look closer.
+    Folders,
 }
 
 impl Kind {
@@ -88,6 +90,7 @@ impl Kind {
             "go" => Self::Burrow,
             "oncall" => Self::Night,
             "tools" => Self::Chests,
+            "review" => Self::Folders,
             _ => Self::Comb,
         }
     }
@@ -414,6 +417,17 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(20.0, 34.0, below), &g)
         }
+        Kind::Folders => {
+            let g = Grid {
+                shape: [0.7, 0.86],
+                rows: 3,
+                tallest: 68.0,
+                rim: 13.0,
+                between: 26.0,
+                ..base
+            };
+            grid(counts, room(24.0, 74.0, below), &g)
+        }
         Kind::Chests => {
             let g = Grid {
                 shape: [2.2, 3.6],
@@ -519,7 +533,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
         }
     };
     let outline = match kind {
-        Kind::Racks | Kind::Towers | Kind::Night | Kind::Chests => block(at, 2.0),
+        Kind::Racks | Kind::Towers | Kind::Night | Kind::Chests | Kind::Folders => block(at, 2.0),
         Kind::Ship => block(at, 1.5),
         Kind::Comb => {
             let r = w / 3.0_f32.sqrt();
@@ -584,6 +598,23 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             frame.stroke(&rod(top, top + Vector::new(0.0, h)), bar);
         }
         Kind::Net => frame.fill(&Path::circle(middle, w * 0.14), detail(0.8)),
+        Kind::Folders => {
+            // Lines of writing, and a tick under what has been checked.
+            let left = at.x + w * 0.2;
+            for (y, long) in [(0.2, 0.6), (0.36, 0.44), (0.52, 0.52)] {
+                let from = Point::new(left, at.y + h * y);
+                let one = rod(from, from + Vector::new(w * long, 0.0));
+                frame.stroke(&one, soft(detail(0.45), 1.4));
+            }
+            if done {
+                let tick = Path::new(|p| {
+                    p.move_to(Point::new(middle.x - w * 0.02, at.y + h * 0.76));
+                    p.line_to(Point::new(middle.x + w * 0.1, at.y + h * 0.86));
+                    p.line_to(Point::new(middle.x + w * 0.32, at.y + h * 0.64));
+                });
+                frame.stroke(&tick, soft(detail(0.95), 2.0));
+            }
+        }
         Kind::Chests => {
             // The handle of a drawer.
             let half = (w * 0.13).clamp(3.0, 9.0);
@@ -772,6 +803,20 @@ impl<Message> Scene<Message> {
                     frame.fill(&Path::circle(star, 1.6), faint(0.3));
                 }
             }
+            Kind::Folders => {
+                // The desk, and the glass that lies on it.
+                let y = first.body.y + first.body.height + 6.0;
+                let (left, right) = (first.body.x - 30.0, last.body.x + last.body.width + 60.0);
+                let top = Path::line(Point::new(left, y), Point::new(right, y));
+                frame.stroke(&top, soft(faint(0.28), 4.0));
+                let glass = Point::new(last.body.x + last.body.width + 28.0, y - 34.0);
+                frame.stroke(&Path::circle(glass, 11.0), line(faint(0.34), 3.0));
+                let from = glass + Vector::new(8.0, 8.0);
+                frame.stroke(
+                    &Path::line(from, from + Vector::new(12.0, 14.0)),
+                    soft(faint(0.34), 5.0),
+                );
+            }
             Kind::Chests => {
                 // The bench they stand on.
                 let y = first.body.y + first.body.height + 6.0;
@@ -885,6 +930,21 @@ impl<Message> Scene<Message> {
                     ];
                     frame.fill(
                         &shape(roof),
+                        edge.scale_alpha(if whole { 0.9 } else { 0.4 }),
+                    );
+                    frame.fill(&Path::rectangle(b.position(), b.size()), wash);
+                }
+                Kind::Folders => {
+                    // The flap that sticks out at the top.
+                    let wide = (b.width * 0.42).clamp(24.0, 70.0);
+                    let flap = [
+                        Point::new(b.x, b.y + 1.0),
+                        Point::new(b.x, b.y - 9.0),
+                        Point::new(b.x + wide - 8.0, b.y - 9.0),
+                        Point::new(b.x + wide, b.y + 1.0),
+                    ];
+                    frame.fill(
+                        &shape(flap),
                         edge.scale_alpha(if whole { 0.9 } else { 0.4 }),
                     );
                     frame.fill(&Path::rectangle(b.position(), b.size()), wash);
@@ -1154,7 +1214,12 @@ impl<Message: Clone> canvas::Program<Message> for Scene<Message> {
             let p = Paint {
                 edge: self.ink,
                 area: self.ink,
-                ink: self.ground,
+                // A sheet that nobody has checked yet stays without a tick.
+                ink: if kind == Kind::Folders {
+                    self.ink
+                } else {
+                    self.ground
+                },
                 ..self.paint(i, &now)
             };
             piece(frame, kind, at, p, true, 1.0);
@@ -1205,7 +1270,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 15] = [
+        let courses: [(&str, &[usize]); 17] = [
+            ("review", &[4, 5, 3]),
+            ("review", &[12, 14, 9]),
             ("oncall", &[0, 0, 0]),
             ("tools", &[6, 4, 4, 4, 6]),
             ("cka", &[0, 2]),

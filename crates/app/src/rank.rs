@@ -274,11 +274,64 @@ static SHOP: Ladder = Ladder {
     ],
 };
 
+/// Those who look twice at what others have written.
+static DESK: Ladder = Ladder {
+    steps: [0, 5, 10, 18, 27, 37, 48, 60],
+    square: 2.6,
+    rungs: [
+        // A sheet of paper.
+        Rung(
+            ["Reader", "Читач", "Читатель"],
+            "M 5 3 L 15 3 L 19 7 L 19 21 L 5 21 Z M 15 3 L 15 7 L 19 7 M 8 11 L 16 11 M 8 15 L 14 15",
+        ),
+        // A question.
+        Rung(
+            ["Doubter", "Скептик", "Скептик"],
+            "O 12 12 9.3 M 9 9.5 Q 9 6.5 12 6.5 Q 15 6.5 15 9.3 Q 15 11.5 12 12.5 L 12 14 M 12 17 L 12 17.3",
+        ),
+        // A glass.
+        Rung(
+            ["Observer", "Спостерігач", "Наблюдатель"],
+            "O 10 10 6.5 M 14.8 14.8 L 21 21 M 7 10 Q 7 7 10 7",
+        ),
+        // A pen.
+        Rung(
+            ["Editor", "Редактор", "Редактор"],
+            "M 4 20 L 5.5 14.5 L 16.5 3.5 L 20.5 7.5 L 9.5 18.5 Z M 14 6 L 18 10 M 5.5 14.5 L 9.5 18.5",
+        ),
+        // A sieve that lets only the good through.
+        Rung(
+            ["Inspector", "Інспектор", "Инспектор"],
+            "M 3 4 L 21 4 L 14 12.5 L 14 20.5 L 10 18 L 10 12.5 Z",
+        ),
+        // Scales.
+        Rung(
+            ["Expert", "Експерт", "Эксперт"],
+            "M 12 3 L 12 20 M 7.5 20.5 L 16.5 20.5 M 4.5 6.5 L 19.5 6.5 M 1.8 14 Q 4.8 18 7.8 14 Z M 4.8 6.5 L 1.8 14 M 4.8 6.5 L 7.8 14 M 16.2 14 Q 19.2 18 22.2 14 Z M 19.2 6.5 L 16.2 14 M 19.2 6.5 L 22.2 14",
+        ),
+        // A shield with a tick.
+        Rung(
+            ["Guarantor", "Поручитель", "Поручитель"],
+            "M 12 2.5 L 20 5.5 L 20 12 Q 20 18.5 12 21.5 Q 4 18.5 4 12 L 4 5.5 Z M 8 12 L 11 15 L 16 9",
+        ),
+        // A seal with its ribbons.
+        Rung(
+            [
+                "Keeper of the seal",
+                "Хранитель печатки",
+                "Хранитель печати",
+            ],
+            "O 12 9 6.5 O 12 9 2.6 M 8 14.5 L 6 21.5 L 9.8 19.5 L 11 15.6 M 16 14.5 L 18 21.5 L 14.2 19.5 L 13 15.6",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
         "docker" => &PORT,
         "oncall" => &WATCH,
+        "review" => &DESK,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,

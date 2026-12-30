@@ -25,7 +25,8 @@ fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, p
     };
     let mut ui = iced_test::Simulator::with_size(settings, size, view);
     let shot = ui.snapshot(theme).expect("draw");
-    assert!(shot.matches_image(path).expect("write"));
+    let same = shot.matches_image(path).expect("write");
+    assert!(same, "drawn twice, and not alike: {}", path.display());
 }
 
 fn page(app: &mut App, name: &str) {
@@ -449,7 +450,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
         if let Some(work) = app.sitting.as_mut().and_then(|s| s.works.first_mut()) {
             (work.spent, work.unfolded) = (250, true);
         }
-        page(&mut app, &name("review"));
+        page(&mut app, &name("again"));
         sizes(&mut app, &name("score"));
         // Someone who has been at it for two weeks.
         let ids: Vec<String> = app.library.tasks.iter().map(|t| t.id.clone()).collect();
