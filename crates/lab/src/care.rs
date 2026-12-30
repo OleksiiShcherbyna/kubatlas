@@ -81,14 +81,17 @@ care() {
   fi
   echo "$1 bad"
 }
-right() { local d=$(( $(date +%s) - NOW - SECONDS + BEGAN )); [ ${d#-} -lt 60 ]; }
+# Not $SECONDS: bash counts it by the very clock that is wrong here.
+up() { cut -d. -f1 /proc/uptime; }
+now() { echo $((NOW + $(up) - BEGAN)); }
+right() { local d=$(( $(date +%s) - $(now) )); [ ${d#-} -lt 60 ]; }
 free() { [ "$(df --output=avail -k / | tail -1)" -gt 900000 ]; }
 room() { [ "$(awk '/MemAvailable/ {print $2}' /proc/meminfo)" -gt 250000 ]; }
 node() { kubectl get --raw=/readyz --request-timeout=4s && [ "$(kubectl get nodes --request-timeout=4s -o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].status}')" = True ]; }
 names() { [ "$(kubectl -n kube-system get deployment coredns --request-timeout=4s -o jsonpath='{.status.availableReplicas}')" -ge 1 ] && timeout 3 bash -c '</dev/tcp/10.43.0.10/53'; }
 image() { k3s crictl inspecti docker.io/library/busybox:1.37; }
-BEGAN=$SECONDS
-care clock right 'date -s "@$((NOW + SECONDS - BEGAN))"; systemctl restart systemd-timesyncd'
+BEGAN=$(up)
+care clock right 'date -s "@$(now)"; systemctl restart systemd-timesyncd'
 care disk free 'journalctl --vacuum-size=30M; apt-get clean; rm -rf /var/lib/kubatlas-download; find /var/log -name "*.gz" -delete'
 care memory room ''
 care kubernetes node 'systemctl restart --no-block k3s'

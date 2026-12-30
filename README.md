@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>218 practical tasks</b> on a live machine · <b>370 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>218 practical tasks</b> on a live machine · <b>382 questions</b> · <b>110 lessons</b> with <b>210 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -242,7 +242,7 @@ From the first `go mod init` to a service you could run at work: basics, types a
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Docker | Go | On call | Tools |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Practical tasks | 75 | 68 | 54 | 32 | | | 15 | 30 | 21 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 43 | 24 | | 12 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 43 | 24 | | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test |
 | Lessons with code | 13 | | | | | | 43 | 54 | 13 | |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 26 | 24 | | |
