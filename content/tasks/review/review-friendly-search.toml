@@ -1,0 +1,46 @@
+id = "review-friendly-search"
+title = "A friendly search"
+topics = ["review/safe/secrets"]
+level = "medium"
+minutes = 2
+question = "An AI wrote this search in Go. `name` comes from a form on the website. What do you change before it goes in?\n\n```\nq := fmt.Sprintf(\"SELECT id FROM users WHERE name = '%s'\", name)\nrows, err := db.QueryContext(ctx, q)\n```"
+explanation = "Whoever types `' OR '1'='1` gets all users: the text from the form becomes a part of the command. With a placeholder the command and the value travel separately, `db.QueryContext(ctx, \"… WHERE name = $1\", name)`. How the placeholder looks depends on the database."
+
+[[choice]]
+text = "Check the length of `name` first, then the line is safe"
+
+[[choice]]
+text = "Hand over `name` as an argument, with a placeholder in the query"
+correct = true
+
+[[choice]]
+text = "Use `%q` instead of `%s`, so that Go sets the quotes"
+
+[[choice]]
+text = "Take `db.Exec`, because it does not give back any rows"
+
+[[doc]]
+label = "Avoiding SQL injection risk"
+url = "https://go.dev/doc/database/sql-injection"
+
+[translation.ru]
+title = "Доброжелательный поиск"
+question = "AI написал этот поиск на Go. `name` приходит из формы на сайте. Что вы исправите, прежде чем принять код?\n\n```\nq := fmt.Sprintf(\"SELECT id FROM users WHERE name = '%s'\", name)\nrows, err := db.QueryContext(ctx, q)\n```"
+explanation = "Кто введёт `' OR '1'='1`, получит всех пользователей: текст из формы становится частью команды. С подстановкой команда и значение идут отдельно: `db.QueryContext(ctx, \"… WHERE name = $1\", name)`. Как выглядит знак подстановки, зависит от базы данных."
+choices = [
+  "Сначала проверить длину `name`, тогда строка безопасна",
+  "Передать `name` аргументом, а в запросе поставить знак подстановки",
+  "Взять `%q` вместо `%s`, чтобы кавычки расставил сам Go",
+  "Взять `db.Exec`, потому что он не возвращает строк",
+]
+
+[translation.uk]
+title = "Приязний пошук"
+question = "AI написав цей пошук на Go. `name` приходить із форми на сайті. Що ви виправите, перш ніж прийняти код?\n\n```\nq := fmt.Sprintf(\"SELECT id FROM users WHERE name = '%s'\", name)\nrows, err := db.QueryContext(ctx, q)\n```"
+explanation = "Хто введе `' OR '1'='1`, отримає всіх користувачів: текст із форми стає частиною команди. З підстановкою команда й значення йдуть окремо: `db.QueryContext(ctx, \"… WHERE name = $1\", name)`. Який вигляд має знак підстановки, залежить від бази даних."
+choices = [
+  "Спершу перевірити довжину `name`, тоді рядок безпечний",
+  "Передати `name` аргументом, а в запиті поставити знак підстановки",
+  "Узяти `%q` замість `%s`, щоб лапки розставив сам Go",
+  "Узяти `db.Exec`, бо він не повертає рядків",
+]

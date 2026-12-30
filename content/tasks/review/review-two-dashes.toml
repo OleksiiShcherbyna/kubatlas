@@ -1,0 +1,214 @@
+id = "review-two-dashes"
+title = "One dash too many"
+topics = [
+  "review/safe/open-doors",
+]
+level = "medium"
+minutes = 8
+context = "In the namespace `{{ns}}` the pod `db` listens on port 5432. The file `/opt/course/{{ns}}/answer.yaml` holds a proposed NetworkPolicy, which does not do what is required."
+question = '''
+Somebody asked an AI: "Write a NetworkPolicy: only the pods `app=api` from the namespace `{{ns}}-office` may reach the database on port 5432."
+
+The answer lies in `/opt/course/{{ns}}/answer.yaml`. It looks good, and Kubernetes accepts it without a word. But it lets in more than was asked for.
+
+1. Find the mistake and correct the file.
+2. Apply it in the namespace `{{ns}}`.
+3. From `{{ns}}-office` only the pods `app=api` may reach the pod `db` on port 5432.
+4. Nobody from other namespaces may reach it, and nobody from `{{ns}}` itself either.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db
+spec:
+  podSelector:
+    matchLabels:
+      app: db
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ns}}-office
+    - podSelector:
+        matchLabels:
+          app: api
+    ports:
+    - port: 5432
+AI
+kubectl create namespace {{ns}}-office
+kubectl -n {{ns}} run db --image=busybox:1.37 --labels=app=db -- httpd -f -p 5432
+kubectl -n {{ns}} expose pod db --port=5432
+kubectl -n {{ns}} run api --image=busybox:1.37 --labels=app=api -- sleep infinity
+kubectl -n {{ns}}-office run api --image=busybox:1.37 --labels=app=api -- sleep infinity
+kubectl -n {{ns}}-office run guest --image=busybox:1.37 --labels=app=guest -- sleep infinity
+kubectl -n {{ns}} wait --for=condition=Ready pod --all --timeout=120s
+kubectl -n {{ns}}-office wait --for=condition=Ready pod --all --timeout=120s
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# One dash less: now both conditions belong to the same rule and must hold together.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db
+spec:
+  podSelector:
+    matchLabels:
+      app: db
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ns}}-office
+      podSelector:
+        matchLabels:
+          app: api
+    ports:
+    - port: 5432
+YAML
+
+# Only now does it go into the cluster.
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**The mistake:** under `from` stood two items, each with a dash of its own. Several items mean **or**: "anybody from the office, **or** any `api` from the own namespace". So a guest from the office got in, and so did the `api` next door.
+
+With one dash the two conditions form **one** item, and then both must hold: from the office **and** `app=api`.
+
+**Why the AI is often wrong here:** both ways of writing are valid and differ by a single character. No tool complains.
+
+**How to check it:** do not read only what is allowed. Ask the opposite question, "who must **not** get in?", and try exactly that.
+'''
+hints = [
+  "Kubernetes says nothing, so look at the meaning. Which pods does each item under `from` let in, taken by itself?",
+  "Try somebody who must stay outside: `kubectl -n {{ns}}-office exec guest -- nc -zw 2 db.{{ns}} 5432`.",
+  "A dash begins a new item, and items are joined by \"or\". For \"and\", `namespaceSelector` and `podSelector` have to stand under the same dash.",
+]
+
+[params]
+ns = { choice = ["till", "ledger", "archive"] }
+
+[[check]]
+name = "The api of the office gets in"
+points = 3
+why = "This is what the policy is for: `app=api` from the office on port 5432."
+kind = "traffic"
+from = "api"
+namespace = "{{ns}}-office"
+host = "db.{{ns}}"
+port = "5432"
+allowed = true
+
+[[check]]
+name = "A guest from the office stays outside"
+points = 4
+why = "With a dash of its own, `namespaceSelector` lets in every pod of the office."
+kind = "traffic"
+from = "guest"
+namespace = "{{ns}}-office"
+host = "db.{{ns}}"
+port = "5432"
+allowed = false
+
+[[check]]
+name = "The api next door stays outside"
+points = 3
+why = "With a dash of its own, `podSelector` means the pods of the own namespace."
+kind = "traffic"
+from = "api"
+namespace = "{{ns}}"
+host = "db"
+port = "5432"
+allowed = false
+
+[[doc]]
+label = "Behavior of to and from selectors"
+url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors"
+
+[translation.ru]
+title = "Лишняя чёрточка"
+notes = [
+  "На одну чёрточку меньше: теперь оба условия стоят в одном правиле и должны выполняться вместе.",
+  "И только теперь файл отправляется в кластер.",
+]
+context = "В пространстве имён `{{ns}}` под `db` слушает порт 5432. В файле `/opt/course/{{ns}}/answer.yaml` лежит предложенная NetworkPolicy, которая делает не то, что требуется."
+question = '''
+Кто-то попросил AI: «Напиши NetworkPolicy: к базе данных на порт 5432 могут обращаться только поды `app=api` из пространства имён `{{ns}}-office`».
+
+Ответ лежит в `/opt/course/{{ns}}/answer.yaml`. Выглядит он хорошо, и Kubernetes принимает его без единого слова. Но пускает он больше, чем просили.
+
+1. Найдите ошибку и исправьте файл.
+2. Примените его в пространстве имён `{{ns}}`.
+3. Из `{{ns}}-office` к поду `db` на порт 5432 должны попадать только поды `app=api`.
+4. Из других пространств имён и из самого `{{ns}}` к нему не должен попадать никто.
+'''
+explanation = '''
+**Ошибка:** под `from` стояли два пункта, каждый со своей чёрточкой. Несколько пунктов означают **или**: «кто угодно из office **или** любой `api` из своего пространства имён». Поэтому проходил и гость из office, и соседний `api`.
+
+С одной чёрточкой оба условия складываются в **один** пункт, и выполняться должны оба: из office **и** `app=api`.
+
+**Почему AI здесь часто ошибается:** обе записи правильные и отличаются одним символом. Ни один инструмент не пожалуется.
+
+**Как проверять:** смотрите не только на то, что разрешено. Задайте обратный вопрос: «кто войти **не** должен?», и попробуйте именно это.
+'''
+hints = [
+  "Kubernetes молчит, значит, смотреть надо на смысл. Какие поды пускает каждый пункт под `from`, если взять его отдельно?",
+  "Попробуйте войти тем, кто должен остаться снаружи: `kubectl -n {{ns}}-office exec guest -- nc -zw 2 db.{{ns}} 5432`.",
+  "Чёрточка начинает новый пункт, а пункты соединяются через «или». Чтобы вышло «и», `namespaceSelector` и `podSelector` должны стоять под одной чёрточкой.",
+]
+checks = [
+  ["api из office проходит", "Ради этого политика и нужна: `app=api` из office на порт 5432."],
+  ["Гость из office остаётся снаружи", "Со своей чёрточкой `namespaceSelector` пускает все поды из office."],
+  ["Соседний api остаётся снаружи", "Со своей чёрточкой `podSelector` означает поды своего пространства имён."],
+]
+
+[translation.uk]
+title = "Зайва рисочка"
+notes = [
+  "На одну рисочку менше: тепер обидві умови стоять в одному правилі й мають виконуватися разом.",
+  "І лише тепер файл іде до кластера.",
+]
+context = "У просторі імен `{{ns}}` под `db` слухає порт 5432. У файлі `/opt/course/{{ns}}/answer.yaml` лежить запропонована NetworkPolicy, яка робить не те, що потрібно."
+question = '''
+Хтось попросив AI: «Напиши NetworkPolicy: до бази даних на порт 5432 можуть звертатися лише поди `app=api` з простору імен `{{ns}}-office`».
+
+Відповідь лежить у `/opt/course/{{ns}}/answer.yaml`. Виглядає вона добре, і Kubernetes приймає її без жодного слова. Але впускає вона більше, ніж просили.
+
+1. Знайдіть помилку й виправте файл.
+2. Застосуйте його в просторі імен `{{ns}}`.
+3. З `{{ns}}-office` до пода `db` на порт 5432 мають потрапляти лише поди `app=api`.
+4. З інших просторів імен і з самого `{{ns}}` до нього не має потрапляти ніхто.
+'''
+explanation = '''
+**Помилка:** під `from` стояли два пункти, кожен зі своєю рисочкою. Кілька пунктів означають **або**: «будь-хто з office **або** будь-який `api` зі свого простору імен». Тому проходив і гість з office, і сусідній `api`.
+
+З однією рисочкою обидві умови складаються в **один** пункт, і виконуватися мають обидві: з office **і** `app=api`.
+
+**Чому AI тут часто помиляється:** обидва записи правильні й відрізняються одним символом. Жоден інструмент не поскаржиться.
+
+**Як перевіряти:** дивіться не лише на те, що дозволено. Поставте зворотне запитання: «хто увійти **не** повинен?», і спробуйте саме це.
+'''
+hints = [
+  "Kubernetes мовчить, отже, дивитися треба на зміст. Які поди впускає кожен пункт під `from`, якщо взяти його окремо?",
+  "Спробуйте увійти тим, хто має лишитися зовні: `kubectl -n {{ns}}-office exec guest -- nc -zw 2 db.{{ns}} 5432`.",
+  "Рисочка починає новий пункт, а пункти з’єднуються через «або». Щоб вийшло «і», `namespaceSelector` і `podSelector` мають стояти під однією рисочкою.",
+]
+checks = [
+  ["api з office проходить", "Заради цього політика й потрібна: `app=api` з office на порт 5432."],
+  ["Гість з office лишається зовні", "Зі своєю рисочкою `namespaceSelector` впускає всі поди з office."],
+  ["Сусідній api лишається зовні", "Зі своєю рисочкою `podSelector` означає поди свого простору імен."],
+]

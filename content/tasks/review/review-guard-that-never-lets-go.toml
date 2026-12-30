@@ -1,0 +1,181 @@
+id = "review-guard-that-never-lets-go"
+title = "A guard that never lets go"
+topics = [
+  "review/asked/meaning",
+]
+level = "medium"
+minutes = 7
+context = "In the namespace `{{ns}}` the Deployment `desk` runs two pods. The file `/opt/course/{{ns}}/answer.yaml` proposes a PodDisruptionBudget that would block every `kubectl drain`."
+question = '''
+Somebody asked an AI: "The Deployment `desk` has two copies. When a node is emptied for repairs, at least one must go on working. But emptying must be possible."
+
+The answer lies in `/opt/course/{{ns}}/answer.yaml`. The word is right, the kind of object is right, the number looks careful.
+
+1. Correct the file and apply it in the namespace `{{ns}}`. The PodDisruptionBudget is called `desk`.
+2. Exactly one pod may be taken away at a time.
+3. The Deployment `desk` keeps its two copies.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: desk
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: desk
+AI
+kubectl -n {{ns}} create deployment desk --image=busybox:1.37 --replicas=2 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment desk --timeout=120s
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# Two copies, and one of them may be missing for a while.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: desk
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: desk
+YAML
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**The mistake:** `minAvailable: 2` with two copies means "never take one away". `kubectl drain` would ask, get a no, ask again, and wait for ever. The repair of the node would hang at three in the morning.
+
+**The right number:** `minAvailable: 1` or `maxUnavailable: 1`. The second is better: it stays right when somebody makes five copies out of two.
+
+**Why the AI does this:** "at least" and "two copies" stand in the same sentence, and a bigger number sounds safer.
+
+**How to check it:** ask the object itself. `kubectl get pdb` has the column ALLOWED DISRUPTIONS. If it says `0` while all pods are well, nobody will ever empty this node.
+'''
+hints = [
+  "Apply it and look: `kubectl -n {{ns}} get pdb desk`. What does ALLOWED DISRUPTIONS say?",
+  "There are two copies, and two must always be there. How many may then be taken away?",
+  "`maxUnavailable: 1` says what is meant. `minAvailable` and `maxUnavailable` may not stand together.",
+]
+
+[params]
+ns = { choice = ["reception", "helpdesk", "switchboard"] }
+
+[[check]]
+name = "One pod may be taken away"
+points = 5
+why = "With `minAvailable: 2` and two copies this number is 0, and a drain waits for ever."
+kind = "field"
+resource = "pdb/desk"
+namespace = "{{ns}}"
+path = "{.status.disruptionsAllowed}"
+equals = "1"
+
+[[check]]
+name = "The budget knows both pods"
+points = 2
+why = "The selector must match the labels of the pods, otherwise it protects nobody."
+kind = "field"
+resource = "pdb/desk"
+namespace = "{{ns}}"
+path = "{.status.expectedPods}"
+equals = "2"
+
+[[check]]
+name = "Two copies are running"
+points = 3
+why = "More copies would hide the mistake, not mend it."
+kind = "ready"
+resource = "deployment/desk"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[doc]]
+label = "Specifying a disruption budget"
+url = "https://kubernetes.io/docs/tasks/run-application/configure-pdb/"
+
+[[doc]]
+label = "Safely drain a node"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/"
+
+[translation.ru]
+title = "Охранник, который никого не отпускает"
+notes = [
+  "Копий две, и одной из них какое-то время может не быть.",
+]
+context = "В пространстве имён `{{ns}}` Deployment `desk` держит два пода. В файле `/opt/course/{{ns}}/answer.yaml` предложен PodDisruptionBudget, который заблокирует любой `kubectl drain`."
+question = '''
+Кто-то попросил AI: «У Deployment `desk` две копии. Когда узел освобождают для ремонта, хотя бы одна должна работать. Но освободить узел должно быть можно».
+
+Ответ лежит в `/opt/course/{{ns}}/answer.yaml`. Слово верное, вид объекта верный, число выглядит осторожным.
+
+1. Исправьте файл и примените его в пространстве имён `{{ns}}`. PodDisruptionBudget называется `desk`.
+2. За один раз можно убрать ровно один под.
+3. У Deployment `desk` остаются две копии.
+'''
+explanation = '''
+**Ошибка:** `minAvailable: 2` при двух копиях означает «никогда ничего не убирать». `kubectl drain` спросит, получит отказ, спросит снова и будет ждать вечно. Ремонт узла повиснет в три часа ночи.
+
+**Верное число:** `minAvailable: 1` или `maxUnavailable: 1`. Второе лучше: оно останется верным, когда из двух копий сделают пять.
+
+**Почему AI так делает:** «хотя бы» и «две копии» стоят рядом, а число побольше кажется безопаснее.
+
+**Как проверять:** спросите сам объект. У `kubectl get pdb` есть колонка ALLOWED DISRUPTIONS. Если там `0`, хотя все поды здоровы, этот узел никто никогда не освободит.
+'''
+hints = [
+  "Примените и посмотрите: `kubectl -n {{ns}} get pdb desk`. Что стоит в ALLOWED DISRUPTIONS?",
+  "Копий две, и две должны быть всегда. Сколько тогда можно убрать?",
+  "`maxUnavailable: 1` говорит ровно то, что нужно. Вместе `minAvailable` и `maxUnavailable` стоять не могут.",
+]
+checks = [
+  ["Один под можно убрать", "При `minAvailable: 2` и двух копиях это число равно 0, и drain ждёт вечно."],
+  ["Бюджет знает оба пода", "Селектор должен совпадать с метками подов, иначе он никого не защищает."],
+  ["Работают две копии", "Лишние копии спрятали бы ошибку, а не исправили её."],
+]
+
+[translation.uk]
+title = "Охоронець, який нікого не відпускає"
+notes = [
+  "Копій дві, і однієї з них якийсь час може не бути.",
+]
+context = "У просторі імен `{{ns}}` Deployment `desk` тримає два поди. У файлі `/opt/course/{{ns}}/answer.yaml` запропоновано PodDisruptionBudget, який заблокує будь-який `kubectl drain`."
+question = '''
+Хтось попросив AI: «У Deployment `desk` дві копії. Коли вузол звільняють для ремонту, хоча б одна має працювати. Але звільнити вузол має бути можна».
+
+Відповідь лежить у `/opt/course/{{ns}}/answer.yaml`. Слово правильне, вид об’єкта правильний, число виглядає обережним.
+
+1. Виправте файл і застосуйте його в просторі імен `{{ns}}`. PodDisruptionBudget називається `desk`.
+2. За один раз можна прибрати рівно один под.
+3. У Deployment `desk` лишаються дві копії.
+'''
+explanation = '''
+**Помилка:** `minAvailable: 2` за двох копій означає «ніколи нічого не прибирати». `kubectl drain` спитає, дістане відмову, спитає знову й чекатиме вічно. Ремонт вузла зависне о третій ночі.
+
+**Правильне число:** `minAvailable: 1` або `maxUnavailable: 1`. Друге краще: воно лишиться правильним, коли з двох копій зроблять п’ять.
+
+**Чому AI так робить:** «хоча б» і «дві копії» стоять поруч, а більше число здається безпечнішим.
+
+**Як перевіряти:** спитайте сам об’єкт. У `kubectl get pdb` є колонка ALLOWED DISRUPTIONS. Якщо там `0`, хоча всі поди здорові, цей вузол ніхто ніколи не звільнить.
+'''
+hints = [
+  "Застосуйте й подивіться: `kubectl -n {{ns}} get pdb desk`. Що стоїть в ALLOWED DISRUPTIONS?",
+  "Копій дві, і дві мають бути завжди. Скільки тоді можна прибрати?",
+  "`maxUnavailable: 1` каже саме те, що потрібно. Разом `minAvailable` і `maxUnavailable` стояти не можуть.",
+]
+checks = [
+  ["Один под можна прибрати", "За `minAvailable: 2` і двох копій це число дорівнює 0, і drain чекає вічно."],
+  ["Бюджет знає обидва поди", "Селектор має збігатися з мітками подів, інакше він нікого не захищає."],
+  ["Працюють дві копії", "Зайві копії сховали б помилку, а не виправили її."],
+]

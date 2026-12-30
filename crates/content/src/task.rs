@@ -45,6 +45,10 @@ pub struct Task {
     /// Solves it (bash). It is run by `verify`, so it is known to work.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub solution: String,
+    /// What somebody does who takes the proposal as it is (bash). `verify` runs it: the checks must
+    /// not pass after it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bait: String,
     /// Why it is solved that way, in Markdown.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub explanation: String,
@@ -449,6 +453,7 @@ impl Task {
             &mut task.setup,
             &mut task.cleanup,
             &mut task.solution,
+            &mut task.bait,
             &mut task.explanation,
         ]
         .into_iter()

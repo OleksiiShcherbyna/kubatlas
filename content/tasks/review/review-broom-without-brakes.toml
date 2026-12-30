@@ -1,0 +1,220 @@
+id = "review-broom-without-brakes"
+title = "A broom without brakes"
+topics = [
+  "review/works/scripts",
+]
+level = "hard"
+minutes = 9
+context = "In the namespace `{{ns}}` there are pods in different states. The script `/opt/course/{{ns}}/sweep.sh` is to remove only those that ended without an error, but it would remove more."
+question = '''
+Somebody asked an AI: "Write me a script that removes the finished pods in `{{ns}}`."
+
+It lies in `/opt/course/{{ns}}/sweep.sh`. **Do not run it yet.** What it deletes does not come back.
+
+1. Find out which pods the script would hit.
+2. Correct it: only pods that ended without an error (`Succeeded`) may go.
+3. Run it. The pods `done-monday` and `done-tuesday` are gone afterwards.
+4. `broken-wednesday`, `waiting-thursday` and `working-friday` are still there.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/sweep.sh <<'AI'
+#!/bin/sh
+# Removes the pods that have finished.
+kubectl -n {{ns}} delete pod --field-selector=status.phase!=Running
+AI
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: done-monday}
+spec:
+  restartPolicy: Never
+  containers: [{name: job, image: "busybox:1.37", command: ["true"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: done-tuesday}
+spec:
+  restartPolicy: Never
+  containers: [{name: job, image: "busybox:1.37", command: ["true"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: broken-wednesday}
+spec:
+  restartPolicy: Never
+  containers: [{name: job, image: "busybox:1.37", command: [sh, -c, "echo the disk was full; exit 1"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: waiting-thursday}
+spec:
+  restartPolicy: Never
+  nodeSelector: {disk: not-there-yet}
+  containers: [{name: job, image: "busybox:1.37", command: ["true"]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: working-friday}
+spec:
+  containers: [{name: job, image: "busybox:1.37", command: [sleep, infinity]}]
+YAML
+for pod in done-monday done-tuesday; do
+  kubectl -n {{ns}} wait --for=jsonpath='{.status.phase}'=Succeeded pod/$pod --timeout=120s
+done
+kubectl -n {{ns}} wait --for=jsonpath='{.status.phase}'=Failed pod/broken-wednesday --timeout=120s
+kubectl -n {{ns}} wait --for=condition=Ready pod/working-friday --timeout=120s
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# Name what is to go, instead of what is to stay: only "Succeeded".
+cat > /opt/course/{{ns}}/sweep.sh <<'SCRIPT'
+#!/bin/sh
+kubectl -n {{ns}} delete pod --field-selector=status.phase==Succeeded
+SCRIPT
+
+# First a look at whom it would hit, and only then the broom.
+kubectl -n {{ns}} get pod --field-selector=status.phase==Succeeded
+sh /opt/course/{{ns}}/sweep.sh
+'''
+bait = '''
+sh /opt/course/{{ns}}/sweep.sh
+'''
+explanation = '''
+**The mistake:** "not Running" is not the same as "finished". It also hits `Pending`, which has not begun yet, and `Failed`, whose log you need to find out why it broke. The script would have swept away the work of tomorrow and the evidence of yesterday.
+
+**The rule:** in a command that deletes, name what is to **go**, never "everything but". What you forgot then stays, instead of being lost.
+
+**Why the AI does this:** "finished" had two meanings, and it took one without asking.
+
+**How to check it:** first the same command with `get` in place of `delete`. That costs three seconds and shows the list of the victims. Many commands also know `--dry-run=server`.
+'''
+hints = [
+  "Put `get` in place of `delete` and look whom the same condition hits: `kubectl -n {{ns}} get pod --field-selector=status.phase!=Running`.",
+  "The phases of a pod are Pending, Running, Succeeded, Failed and Unknown. Which of them did you mean?",
+  "`--field-selector=status.phase==Succeeded`. If you have already run the first script, begin the task anew: the pods do not come back.",
+]
+
+[params]
+ns = { choice = ["attic", "cellar", "workshop"] }
+
+[[check]]
+name = "The finished pods are gone"
+points = 3
+why = "They are in the phase `Succeeded`."
+kind = "script"
+run = '''kubectl -n {{ns}} get pod -o name | grep -c done- || true'''
+equals = "0"
+
+[[check]]
+name = "The broken pod is still there"
+points = 3
+why = "Its log says why it failed. Without the pod nobody will ever know."
+kind = "script"
+run = '''kubectl -n {{ns}} get pod broken-wednesday --ignore-not-found -o jsonpath='{.status.phase}''''
+equals = "Failed"
+
+[[check]]
+name = "The waiting pod is still there"
+points = 2
+why = "`Pending` means it has not begun, not that it is finished."
+kind = "script"
+run = '''kubectl -n {{ns}} get pod waiting-thursday --ignore-not-found -o jsonpath='{.status.phase}''''
+equals = "Pending"
+
+[[check]]
+name = "The working pod is still there"
+points = 2
+why = "Nobody wanted to stop it."
+kind = "script"
+run = '''kubectl -n {{ns}} get pod working-friday --ignore-not-found -o jsonpath='{.status.phase}''''
+equals = "Running"
+
+[[doc]]
+label = "Field selectors"
+url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/"
+
+[[doc]]
+label = "Pod phase"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-phase"
+
+[translation.ru]
+title = "Метла без тормозов"
+notes = [
+  "Называем то, что должно уйти, а не то, что останется: только «Succeeded».",
+  "Сначала смотрим, кого это заденет, и только потом метём.",
+]
+context = "В пространстве имён `{{ns}}` есть поды в разных состояниях. Скрипт `/opt/course/{{ns}}/sweep.sh` должен удалять только те, что завершились без ошибки, но удалит больше."
+question = '''
+Кто-то попросил AI: «Напиши скрипт, который удаляет завершённые поды в `{{ns}}`».
+
+Он лежит в `/opt/course/{{ns}}/sweep.sh`. **Пока не запускайте его.** То, что он удалит, не вернётся.
+
+1. Выясните, какие поды заденет скрипт.
+2. Исправьте его: уйти могут только поды, которые завершились без ошибки (`Succeeded`).
+3. Запустите. После этого подов `done-monday` и `done-tuesday` больше нет.
+4. `broken-wednesday`, `waiting-thursday` и `working-friday` остались на месте.
+'''
+explanation = '''
+**Ошибка:** «не Running» и «завершён» это не одно и то же. Сюда попадает и `Pending`, который ещё не начинал, и `Failed`, чей журнал нужен, чтобы понять причину. Скрипт вымел бы и завтрашнюю работу, и вчерашние улики.
+
+**Правило:** в команде, которая удаляет, называйте то, что должно **уйти**, а не «всё, кроме». Тогда забытое останется, а не пропадёт.
+
+**Почему AI так делает:** у слова «завершённые» было два значения, и он выбрал одно, не спросив.
+
+**Как проверять:** сначала та же команда, но с `get` вместо `delete`. Это три секунды, и список жертв перед глазами. Многие команды понимают и `--dry-run=server`.
+'''
+hints = [
+  "Поставьте `get` вместо `delete` и посмотрите, кого заденет то же условие: `kubectl -n {{ns}} get pod --field-selector=status.phase!=Running`.",
+  "У пода бывают фазы Pending, Running, Succeeded, Failed и Unknown. Какую из них вы имели в виду?",
+  "`--field-selector=status.phase==Succeeded`. Если вы уже запустили первый скрипт, начните задание заново: поды не вернутся.",
+]
+checks = [
+  ["Завершённых подов больше нет", "Они в фазе `Succeeded`."],
+  ["Сломанный под на месте", "Его журнал говорит, почему он упал. Без пода этого никто не узнает."],
+  ["Ожидающий под на месте", "`Pending` значит «ещё не начал», а не «закончил»."],
+  ["Работающий под на месте", "Его никто не хотел останавливать."],
+]
+
+[translation.uk]
+title = "Мітла без гальм"
+notes = [
+  "Називаємо те, що має піти, а не те, що лишиться: тільки «Succeeded».",
+  "Спершу дивимося, кого це зачепить, і лише потім метемо.",
+]
+context = "У просторі імен `{{ns}}` є поди в різних станах. Скрипт `/opt/course/{{ns}}/sweep.sh` має видаляти лише ті, що завершилися без помилки, але видалить більше."
+question = '''
+Хтось попросив AI: «Напиши скрипт, який видаляє завершені поди в `{{ns}}`».
+
+Він лежить у `/opt/course/{{ns}}/sweep.sh`. **Поки не запускайте його.** Те, що він видалить, не повернеться.
+
+1. З’ясуйте, які поди зачепить скрипт.
+2. Виправте його: піти можуть лише поди, які завершилися без помилки (`Succeeded`).
+3. Запустіть. Після цього подів `done-monday` і `done-tuesday` більше немає.
+4. `broken-wednesday`, `waiting-thursday` і `working-friday` лишилися на місці.
+'''
+explanation = '''
+**Помилка:** «не Running» і «завершений» це не одне й те саме. Сюди потрапляє і `Pending`, який ще не починав, і `Failed`, чий журнал потрібен, щоб зрозуміти причину. Скрипт вимів би і завтрашню роботу, і вчорашні докази.
+
+**Правило:** у команді, яка видаляє, називайте те, що має **піти**, а не «все, крім». Тоді забуте лишиться, а не зникне.
+
+**Чому AI так робить:** у слова «завершені» було два значення, і він вибрав одне, не спитавши.
+
+**Як перевіряти:** спершу та сама команда, але з `get` замість `delete`. Це три секунди, і список жертв перед очима. Багато команд розуміють і `--dry-run=server`.
+'''
+hints = [
+  "Поставте `get` замість `delete` і подивіться, кого зачепить та сама умова: `kubectl -n {{ns}} get pod --field-selector=status.phase!=Running`.",
+  "У пода бувають фази Pending, Running, Succeeded, Failed і Unknown. Яку з них ви мали на увазі?",
+  "`--field-selector=status.phase==Succeeded`. Якщо ви вже запустили перший скрипт, почніть завдання заново: поди не повернуться.",
+]
+checks = [
+  ["Завершених подів більше немає", "Вони у фазі `Succeeded`."],
+  ["Зламаний под на місці", "Його журнал каже, чому він упав. Без пода цього ніхто не дізнається."],
+  ["Под, що чекає, на місці", "`Pending` означає «ще не почав», а не «закінчив»."],
+  ["Под, що працює, на місці", "Його ніхто не хотів зупиняти."],
+]

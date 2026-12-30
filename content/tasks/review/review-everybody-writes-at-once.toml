@@ -1,0 +1,46 @@
+id = "review-everybody-writes-at-once"
+title = "Everybody writes at once"
+topics = ["review/works/scripts"]
+level = "hard"
+minutes = 2
+question = "An AI made this loop faster by letting all requests run side by side. The test is green. What still can happen?\n\n```\nvar names []string\nvar all sync.WaitGroup\nfor _, u := range users {\n	all.Go(func() {\n		names = append(names, fetch(u))\n	})\n}\nall.Wait()\n```"
+explanation = "Several goroutines change the same slice at once, that is a data race. Two of them see the same length and write to the same place, and one name is gone. It happens seldom, so a test easily misses it: `go test -race` finds it. The cure: `names := make([]string, len(users))` and each goroutine writes only to its own place."
+
+[[choice]]
+text = "Now and then names are missing, because all write to the same slice"
+correct = true
+
+[[choice]]
+text = "Every goroutine gets the last `u`, so all names are the same"
+
+[[choice]]
+text = "`all.Wait()` returns before the first goroutine has begun"
+
+[[choice]]
+text = "The program does not compile, because `names` is outside the function"
+
+[[doc]]
+label = "Data race detector"
+url = "https://go.dev/doc/articles/race_detector"
+
+[translation.ru]
+title = "Все пишут сразу"
+question = "AI ускорил этот цикл: теперь все запросы идут одновременно. Тест зелёный. Что всё-таки может случиться?\n\n```\nvar names []string\nvar all sync.WaitGroup\nfor _, u := range users {\n	all.Go(func() {\n		names = append(names, fetch(u))\n	})\n}\nall.Wait()\n```"
+explanation = "Несколько горутин меняют один и тот же срез сразу, это гонка данных. Две видят одну и ту же длину, пишут в одно место, и одно имя пропадает. Бывает это редко, поэтому тест легко пропустит: находит `go test -race`. Лекарство: `names := make([]string, len(users))`, и каждая горутина пишет только на своё место."
+choices = [
+  "Иногда имена будут пропадать, потому что все пишут в один срез",
+  "Каждая горутина получит последнее `u`, и все имена будут одинаковы",
+  "`all.Wait()` вернётся раньше, чем начнётся первая горутина",
+  "Программа не соберётся, потому что `names` стоит вне функции",
+]
+
+[translation.uk]
+title = "Усі пишуть одразу"
+question = "AI пришвидшив цей цикл: тепер усі запити йдуть одночасно. Тест зелений. Що все-таки може статися?\n\n```\nvar names []string\nvar all sync.WaitGroup\nfor _, u := range users {\n	all.Go(func() {\n		names = append(names, fetch(u))\n	})\n}\nall.Wait()\n```"
+explanation = "Кілька горутин змінюють той самий зріз одразу, це перегони даних. Дві бачать ту саму довжину, пишуть в одне місце, і одне ім’я зникає. Буває це рідко, тож тест легко пропустить: знаходить `go test -race`. Ліки: `names := make([]string, len(users))`, і кожна горутина пише лише на своє місце."
+choices = [
+  "Іноді імена зникатимуть, бо всі пишуть в один зріз",
+  "Кожна горутина отримає останнє `u`, і всі імена будуть однакові",
+  "`all.Wait()` повернеться раніше, ніж почнеться перша горутина",
+  "Програма не збереться, бо `names` стоїть поза функцією",
+]

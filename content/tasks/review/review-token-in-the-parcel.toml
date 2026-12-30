@@ -1,0 +1,46 @@
+id = "review-token-in-the-parcel"
+title = "A key in the parcel"
+topics = ["review/safe/secrets"]
+level = "medium"
+minutes = 2
+question = "An AI wrote these two lines of a `Dockerfile` to fetch a file with a password. The build works. What is wrong?\n\n```\nARG TOKEN\nRUN curl -H \"Authorization: Bearer $TOKEN\" -o data.zip https://files.example.com/data.zip\n```"
+explanation = "What comes in through `ARG` and is used in `RUN` stays in the history of the image, and `docker history` shows it to everybody who has the image. For a build there is `RUN --mount=type=secret`: the value is there during this one line only."
+
+[[choice]]
+text = "`ARG` does not reach `RUN`, so the header stays empty"
+
+[[choice]]
+text = "The file has to be fetched with `ADD`, `curl` does not work in a build"
+
+[[choice]]
+text = "Whoever has the image can read the token with `docker history`"
+correct = true
+
+[[choice]]
+text = "The token is lost with the next build, so it belongs into `ENV`"
+
+[[doc]]
+label = "Build secrets"
+url = "https://docs.docker.com/build/building/secrets/"
+
+[translation.ru]
+title = "Ключ в посылке"
+question = "AI написал эти две строки `Dockerfile`, чтобы скачать файл с паролем. Сборка проходит. Что не так?\n\n```\nARG TOKEN\nRUN curl -H \"Authorization: Bearer $TOKEN\" -o data.zip https://files.example.com/data.zip\n```"
+explanation = "То, что пришло через `ARG` и использовано в `RUN`, остаётся в истории образа, и `docker history` покажет это каждому, у кого есть образ. Для сборки есть `RUN --mount=type=secret`: значение доступно только во время этой одной строки."
+choices = [
+  "`ARG` не доходит до `RUN`, и заголовок остаётся пустым",
+  "Файл надо скачивать через `ADD`, `curl` при сборке не работает",
+  "Любой, у кого есть образ, прочитает токен через `docker history`",
+  "При следующей сборке токен пропадёт, поэтому ему место в `ENV`",
+]
+
+[translation.uk]
+title = "Ключ у посилці"
+question = "AI написав ці два рядки `Dockerfile`, щоб завантажити файл із паролем. Збірка проходить. Що не так?\n\n```\nARG TOKEN\nRUN curl -H \"Authorization: Bearer $TOKEN\" -o data.zip https://files.example.com/data.zip\n```"
+explanation = "Те, що прийшло через `ARG` і використано в `RUN`, лишається в історії образу, і `docker history` покаже це кожному, хто має образ. Для збірки є `RUN --mount=type=secret`: значення доступне лише під час цього одного рядка."
+choices = [
+  "`ARG` не доходить до `RUN`, і заголовок лишається порожнім",
+  "Файл треба завантажувати через `ADD`, `curl` під час збірки не працює",
+  "Кожен, хто має образ, прочитає токен через `docker history`",
+  "Під час наступної збірки токен зникне, тож йому місце в `ENV`",
+]

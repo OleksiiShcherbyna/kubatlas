@@ -105,6 +105,16 @@ fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
     if !idle.is_empty() {
         return Err(format!("changes by itself: {idle:?}"));
     }
+    if !task.bait.trim().is_empty() {
+        let bait = format!("export KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n{}", task.bait);
+        lab.exec(&bait, Duration::from_secs(120)).map_err(text)?;
+        // Long enough for what is right by chance to show itself.
+        let taken = grade(lab, task, Duration::from_secs(25)).map_err(text)?;
+        if taken.passed() {
+            return Err("the proposal passes as it is".into());
+        }
+        prepare(lab, task).map_err(|e| format!("setup again: {e}"))?;
+    }
     solve(lab, task)?;
     let done = shot.until(&lab.shot().map_err(text)?);
     println!("      {} objects changed", done.len());

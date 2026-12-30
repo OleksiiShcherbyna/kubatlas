@@ -272,6 +272,10 @@ fn faults(task: &Task, curriculum: &Curriculum) -> Vec<String> {
     say(task.explanation.trim().is_empty(), "no explanation".into());
     if task.kind() == Kind::Task {
         say(task.solution.trim().is_empty(), "no solution".into());
+        say(
+            task.id.starts_with("review-") && task.bait.trim().is_empty(),
+            "nothing shows that the proposal fails as it is".into(),
+        );
         say(task.hints.len() < 2, "fewer than two hints".into());
         for check in &task.checks {
             say(

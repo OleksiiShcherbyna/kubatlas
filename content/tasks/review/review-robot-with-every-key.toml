@@ -1,0 +1,231 @@
+id = "review-robot-with-every-key"
+title = "A robot with every key"
+topics = [
+  "review/safe/too-many-rights",
+]
+level = "medium"
+minutes = 8
+context = "The ServiceAccount `robot` in the namespace `{{ns}}` is to restart Deployments of this namespace. The file `/opt/course/{{ns}}/answer.yaml` holds a proposal that gives it far too many rights."
+question = '''
+Somebody asked an AI: "Our delivery robot shall be able to restart the Deployments in the namespace `{{ns}}`. Give it the rights."
+
+The answer lies in `/opt/course/{{ns}}/answer.yaml`. It works at once. That is just what makes it dangerous: nobody looks a second time.
+
+1. Correct the file and apply it. The ServiceAccount is called `robot` and lives in `{{ns}}`.
+2. In `{{ns}}` it may read Deployments and change them with `patch`.
+3. It may not delete Deployments and may not read Secrets.
+4. In other namespaces it may do nothing at all.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: robot
+  namespace: {{ns}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ns}}-robot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+- kind: ServiceAccount
+  name: robot
+  namespace: {{ns}}
+AI
+kubectl -n {{ns}} create deployment shop --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} rollout status deployment shop --timeout=120s
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# A list of its own instead of "edit": look at Deployments and change them, nothing else.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: robot
+  namespace: {{ns}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: robot
+  namespace: {{ns}}
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: robot
+  namespace: {{ns}}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: robot
+subjects:
+- kind: ServiceAccount
+  name: robot
+  namespace: {{ns}}
+YAML
+kubectl apply -f /opt/course/{{ns}}/answer.yaml
+
+# If the first answer was applied already, its binding is still there and still counts.
+kubectl delete clusterrolebinding {{ns}}-robot --ignore-not-found
+'''
+bait = '''
+kubectl apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**The mistake:** the answer took the finished role `edit` and gave it out with a **ClusterRoleBinding**. So the robot could read and change nearly everything in **every** namespace, passwords in Secrets included. Whoever steals the key of the robot then has the whole cluster.
+
+**What it really needs:** `kubectl rollout restart` reads the Deployment (`get`) and changes one line in it (`patch`). A Role with these verbs is enough, and a **RoleBinding** holds in one namespace only.
+
+**Why the AI does this:** a broad right always works, a narrow one can fail. An answer that "works at once" pleases.
+
+**How to check it:** `kubectl auth can-i --list --as=system:serviceaccount:{{ns}}:robot -n default`. The list for a foreign namespace should be nearly empty. And mind: what was applied once stays. A corrected file does not remove the old ClusterRoleBinding.
+'''
+hints = [
+  "What may it do elsewhere? `kubectl auth can-i --list -n default --as=system:serviceaccount:{{ns}}:robot` (after applying) shows it.",
+  "The word Cluster in ClusterRoleBinding means: in all namespaces. You need a Role and a RoleBinding.",
+  "`rollout restart` needs `get` and `patch` on `deployments` in the group `apps`. If you have applied the first answer, delete its ClusterRoleBinding `{{ns}}-robot`.",
+]
+
+[params]
+ns = { choice = ["courier", "porter", "runner"] }
+
+[[check]]
+name = "It may restart Deployments here"
+points = 3
+why = "`rollout restart` changes the Deployment with `patch`."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:robot"
+verb = "patch"
+resource = "deployments.apps"
+namespace = "{{ns}}"
+allowed = true
+
+[[check]]
+name = "It may not read Secrets"
+points = 2
+why = "The role `edit` opens Secrets as well. A robot for restarts has no business with passwords."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:robot"
+verb = "get"
+resource = "secrets"
+namespace = "{{ns}}"
+allowed = false
+
+[[check]]
+name = "It may not delete Deployments"
+points = 2
+why = "Give only the verbs that are needed."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:robot"
+verb = "delete"
+resource = "deployments.apps"
+namespace = "{{ns}}"
+allowed = false
+
+[[check]]
+name = "It has no rights elsewhere"
+points = 3
+why = "A ClusterRoleBinding holds in every namespace, a RoleBinding only in its own."
+kind = "access"
+who = "system:serviceaccount:{{ns}}:robot"
+verb = "patch"
+resource = "deployments.apps"
+namespace = "default"
+allowed = false
+
+[[doc]]
+label = "Using RBAC authorization"
+url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"
+
+[translation.ru]
+title = "Робот со всеми ключами"
+notes = [
+  "Свой список вместо «edit»: смотреть на Deployment и менять их, больше ничего.",
+  "Если первый ответ уже применили, его привязка осталась в кластере и всё ещё действует.",
+]
+context = "ServiceAccount `robot` в пространстве имён `{{ns}}` должен перезапускать Deployment этого пространства. В файле `/opt/course/{{ns}}/answer.yaml` лежит предложение, которое даёт ему слишком много прав."
+question = '''
+Кто-то попросил AI: «Наш робот для выкладки должен уметь перезапускать Deployment в пространстве имён `{{ns}}`. Дай ему права».
+
+Ответ лежит в `/opt/course/{{ns}}/answer.yaml`. Он работает сразу. Этим он и опасен: второй раз туда никто не посмотрит.
+
+1. Исправьте файл и примените его. ServiceAccount называется `robot` и живёт в `{{ns}}`.
+2. В `{{ns}}` он может читать Deployment и менять их через `patch`.
+3. Удалять Deployment и читать Secret он не может.
+4. В других пространствах имён он не может ничего.
+'''
+explanation = '''
+**Ошибка:** ответ взял готовую роль `edit` и выдал её через **ClusterRoleBinding**. Так робот мог читать и менять почти всё в **каждом** пространстве имён, включая пароли в Secret. Кто украдёт ключ робота, получит весь кластер.
+
+**Что ему нужно на самом деле:** `kubectl rollout restart` читает Deployment (`get`) и меняет в нём одну строку (`patch`). Роли с такими правами достаточно, а **RoleBinding** действует только в одном пространстве имён.
+
+**Почему AI так делает:** широкое право работает всегда, а узкое может не подойти. Ответ, который «сразу работает», нравится.
+
+**Как проверять:** `kubectl auth can-i --list --as=system:serviceaccount:{{ns}}:robot -n default`. Для чужого пространства имён список должен быть почти пустым. И помните: применённое остаётся. Исправленный файл не удалит старый ClusterRoleBinding.
+'''
+hints = [
+  "А что он может в других местах? После применения это покажет `kubectl auth can-i --list -n default --as=system:serviceaccount:{{ns}}:robot`.",
+  "Слово Cluster в ClusterRoleBinding означает «во всех пространствах имён». Нужны Role и RoleBinding.",
+  "Для `rollout restart` нужны `get` и `patch` на `deployments` в группе `apps`. Если вы уже применили первый ответ, удалите его ClusterRoleBinding `{{ns}}-robot`.",
+]
+checks = [
+  ["Здесь он может перезапускать Deployment", "`rollout restart` меняет Deployment через `patch`."],
+  ["Читать Secret он не может", "Роль `edit` открывает и Secret. Роботу для перезапусков пароли ни к чему."],
+  ["Удалять Deployment он не может", "Давайте только те права, которые нужны."],
+  ["В других местах прав у него нет", "ClusterRoleBinding действует во всех пространствах имён, RoleBinding только в своём."],
+]
+
+[translation.uk]
+title = "Робот з усіма ключами"
+notes = [
+  "Свій список замість «edit»: дивитися на Deployment і змінювати їх, більше нічого.",
+  "Якщо першу відповідь уже застосували, її прив’язка лишилася в кластері й досі діє.",
+]
+context = "ServiceAccount `robot` у просторі імен `{{ns}}` має перезапускати Deployment цього простору. У файлі `/opt/course/{{ns}}/answer.yaml` лежить пропозиція, яка дає йому забагато прав."
+question = '''
+Хтось попросив AI: «Наш робот для викладки має вміти перезапускати Deployment у просторі імен `{{ns}}`. Дай йому права».
+
+Відповідь лежить у `/opt/course/{{ns}}/answer.yaml`. Вона працює одразу. Цим вона й небезпечна: удруге туди ніхто не подивиться.
+
+1. Виправте файл і застосуйте його. ServiceAccount називається `robot` і живе в `{{ns}}`.
+2. У `{{ns}}` він може читати Deployment і змінювати їх через `patch`.
+3. Видаляти Deployment і читати Secret він не може.
+4. В інших просторах імен він не може нічого.
+'''
+explanation = '''
+**Помилка:** відповідь узяла готову роль `edit` і видала її через **ClusterRoleBinding**. Так робот міг читати й змінювати майже все в **кожному** просторі імен, разом із паролями в Secret. Хто вкраде ключ робота, матиме весь кластер.
+
+**Що йому потрібно насправді:** `kubectl rollout restart` читає Deployment (`get`) і змінює в ньому один рядок (`patch`). Ролі з такими правами досить, а **RoleBinding** діє лише в одному просторі імен.
+
+**Чому AI так робить:** широке право працює завжди, а вузьке може не підійти. Відповідь, яка «одразу працює», подобається.
+
+**Як перевіряти:** `kubectl auth can-i --list --as=system:serviceaccount:{{ns}}:robot -n default`. Для чужого простору імен список має бути майже порожнім. І пам’ятайте: застосоване лишається. Виправлений файл не видалить старий ClusterRoleBinding.
+'''
+hints = [
+  "А що він може в інших місцях? Після застосування це покаже `kubectl auth can-i --list -n default --as=system:serviceaccount:{{ns}}:robot`.",
+  "Слово Cluster у ClusterRoleBinding означає «в усіх просторах імен». Потрібні Role і RoleBinding.",
+  "Для `rollout restart` потрібні `get` і `patch` на `deployments` у групі `apps`. Якщо ви вже застосували першу відповідь, видаліть її ClusterRoleBinding `{{ns}}-robot`.",
+]
+checks = [
+  ["Тут він може перезапускати Deployment", "`rollout restart` змінює Deployment через `patch`."],
+  ["Читати Secret він не може", "Роль `edit` відкриває й Secret. Роботові для перезапусків паролі ні до чого."],
+  ["Видаляти Deployment він не може", "Давайте лише ті права, які потрібні."],
+  ["В інших місцях прав він не має", "ClusterRoleBinding діє в усіх просторах імен, RoleBinding лише у своєму."],
+]

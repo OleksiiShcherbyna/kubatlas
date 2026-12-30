@@ -1,0 +1,202 @@
+id = "review-bill-at-half-past-two"
+title = "The bill at half past two"
+topics = [
+  "review/asked/meaning",
+]
+level = "medium"
+minutes = 8
+context = "The file `/opt/course/{{ns}}/answer.yaml` proposes a CronJob `night` for the namespace `{{ns}}`. Its schedule, its time zone and its behaviour with overlapping runs do not match what is required."
+question = '''
+Somebody asked an AI: "Write the bills every day at 02:30 Kyiv time. Never two runs at once, or the customers get two bills."
+
+The answer lies in `/opt/course/{{ns}}/answer.yaml`. The comment in it is right. What stands under the comment is not.
+
+1. Correct the file and apply it in the namespace `{{ns}}`. The CronJob is called `night`.
+2. It runs once a day, at 02:30.
+3. The hour is meant by the clock of `Europe/Kyiv`.
+4. A new run must not begin as long as the old one is working.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+mkdir -p /opt/course/{{ns}}
+cat > /opt/course/{{ns}}/answer.yaml <<'AI'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: night
+spec:
+  # Every day at 02:30
+  schedule: "*/30 2 * * *"
+  concurrencyPolicy: Allow
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: night
+            image: busybox:1.37
+            command: [sh, -c, "echo the bills are written"]
+AI
+
+chmod -R a+rwX /opt/course/{{ns}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{ns}}
+'''
+solution = '''
+# At minute 30 of hour 2, by the clock of Kyiv, and never two at a time.
+cat > /opt/course/{{ns}}/answer.yaml <<'YAML'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: night
+spec:
+  schedule: "30 2 * * *"
+  timeZone: Europe/Kyiv
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: night
+            image: busybox:1.37
+            command: [sh, -c, "echo the bills are written"]
+YAML
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+bait = '''
+kubectl -n {{ns}} apply -f /opt/course/{{ns}}/answer.yaml
+'''
+explanation = '''
+**Three mistakes behind one right comment:**
+
+- `*/30 2 * * *` is not "at half past two" but "every 30 minutes in the hour of 2": at 02:00 **and** at 02:30. Two bills each night.
+- Without `timeZone` the clock of the control plane counts, and that is usually UTC. The bills would come two or three hours late.
+- `concurrencyPolicy: Allow` lets a second run start beside a slow first one. `Forbid` skips it.
+
+**Why the AI does this:** half an hour and `*/30` look alike. And it does not know what time your server has: it did not ask, nor did it say so.
+
+**How to check it:** read the five fields aloud: minute, hour, day, month, weekday. A comment proves nothing, it was written by the same author. And ask about everything in the request: where in the file does "Kyiv" stand? If nowhere, it was forgotten.
+'''
+hints = [
+  "Take the request word by word and look for each word in the file: 02:30, Kyiv, never two at once.",
+  "`*/30` means \"every 30 minutes\". What does a plain `30` in the first field mean?",
+  "The fields are called `schedule`, `timeZone` and `concurrencyPolicy`, and all three stand directly under `spec`. `kubectl explain cronjob.spec` shows them.",
+]
+
+[params]
+ns = { choice = ["invoices", "payroll", "reports"] }
+
+[[check]]
+name = "It runs once a day at 02:30"
+points = 4
+why = "`*/30` in the field of the minutes runs at 02:00 and at 02:30."
+kind = "script"
+run = '''kubectl -n {{ns}} get cronjob night -o jsonpath='{.spec.schedule}' | tr -s ' ''''
+equals = "30 2 * * *"
+
+[[check]]
+name = "The clock of Kyiv counts"
+points = 3
+why = "Without `timeZone` the control plane goes by its own clock, usually UTC."
+kind = "field"
+resource = "cronjob/night"
+namespace = "{{ns}}"
+path = "{.spec.timeZone}"
+equals = "Europe/Kyiv"
+
+[[check]]
+name = "Never two runs at once"
+points = 3
+why = "`Allow` would start a second run beside a slow first one."
+kind = "field"
+resource = "cronjob/night"
+namespace = "{{ns}}"
+path = "{.spec.concurrencyPolicy}"
+equals = "Forbid"
+
+[[doc]]
+label = "CronJob"
+url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
+
+[translation.ru]
+title = "Счёт в половине третьего"
+notes = [
+  "В 30-ю минуту второго часа, по киевским часам, и никогда не два сразу.",
+]
+context = "В файле `/opt/course/{{ns}}/answer.yaml` предложен CronJob `night` для пространства имён `{{ns}}`. Его расписание, часовой пояс и поведение при наложении запусков не соответствуют требованиям."
+question = '''
+Кто-то попросил AI: «Выписывай счета каждый день в 02:30 по Киеву. Никогда не запускай два раза одновременно, иначе клиенты получат по два счёта».
+
+Ответ лежит в `/opt/course/{{ns}}/answer.yaml`. Комментарий в нём верный. А вот то, что под комментарием, нет.
+
+1. Исправьте файл и примените его в пространстве имён `{{ns}}`. CronJob называется `night`.
+2. Он запускается раз в день, в 02:30.
+3. Время считается по часам `Europe/Kyiv`.
+4. Новый запуск не должен начинаться, пока работает старый.
+'''
+explanation = '''
+**Три ошибки под одним верным комментарием:**
+
+- `*/30 2 * * *` это не «в половине третьего», а «каждые 30 минут в течение второго часа»: в 02:00 **и** в 02:30. Два счёта за ночь.
+- Без `timeZone` время берётся по часам управляющего узла, а там обычно UTC. Счета приходили бы на два или три часа позже.
+- `concurrencyPolicy: Allow` разрешает второй запуск рядом с медленным первым. `Forbid` его пропустит.
+
+**Почему AI так делает:** «половина» и `*/30` похожи. А который час на вашем сервере, он не знает: не спросил и не предупредил.
+
+**Как проверять:** прочитайте пять полей вслух: минута, час, день, месяц, день недели. Комментарий ничего не доказывает, у него тот же автор. И пройдите по просьбе: где в файле «Киев»? Если нигде, про него забыли.
+'''
+hints = [
+  "Возьмите просьбу слово за словом и найдите каждое в файле: 02:30, Киев, никогда не два сразу.",
+  "`*/30` означает «каждые 30 минут». А что означает просто `30` в первом поле?",
+  "Поля называются `schedule`, `timeZone` и `concurrencyPolicy`, все три стоят прямо под `spec`. Их покажет `kubectl explain cronjob.spec`.",
+]
+checks = [
+  ["Запуск раз в день, в 02:30", "`*/30` в поле минут запускает и в 02:00, и в 02:30."],
+  ["Время считается по Киеву", "Без `timeZone` управляющий узел смотрит на свои часы, обычно это UTC."],
+  ["Двух запусков сразу не бывает", "`Allow` начал бы второй запуск рядом с медленным первым."],
+]
+
+[translation.uk]
+title = "Рахунок о пів на третю"
+notes = [
+  "О 30-й хвилині другої години, за київським часом, і ніколи не два одразу.",
+]
+context = "У файлі `/opt/course/{{ns}}/answer.yaml` запропоновано CronJob `night` для простору імен `{{ns}}`. Його розклад, часовий пояс і поведінка за накладання запусків не відповідають вимогам."
+question = '''
+Хтось попросив AI: «Виписуй рахунки щодня о 02:30 за Києвом. Ніколи не запускай двічі одночасно, інакше клієнти отримають по два рахунки».
+
+Відповідь лежить у `/opt/course/{{ns}}/answer.yaml`. Коментар у ній правильний. А от те, що під коментарем, ні.
+
+1. Виправте файл і застосуйте його в просторі імен `{{ns}}`. CronJob називається `night`.
+2. Він запускається раз на день, о 02:30.
+3. Час рахується за годинником `Europe/Kyiv`.
+4. Новий запуск не має починатися, поки працює старий.
+'''
+explanation = '''
+**Три помилки під одним правильним коментарем:**
+
+- `*/30 2 * * *` це не «о пів на третю», а «кожні 30 хвилин протягом другої години»: о 02:00 **і** о 02:30. Два рахунки за ніч.
+- Без `timeZone` час береться за годинником керівного вузла, а там зазвичай UTC. Рахунки приходили б на дві чи три години пізніше.
+- `concurrencyPolicy: Allow` дозволяє другий запуск поруч із повільним першим. `Forbid` його пропустить.
+
+**Чому AI так робить:** «половина» і `*/30` схожі. А котра година на вашому сервері, він не знає: не спитав і не попередив.
+
+**Як перевіряти:** прочитайте п’ять полів уголос: хвилина, година, день, місяць, день тижня. Коментар нічого не доводить, у нього той самий автор. І пройдіть за проханням: де у файлі «Київ»? Якщо ніде, про нього забули.
+'''
+hints = [
+  "Візьміть прохання слово за словом і знайдіть кожне у файлі: 02:30, Київ, ніколи не два одразу.",
+  "`*/30` означає «кожні 30 хвилин». А що означає просто `30` у першому полі?",
+  "Поля називаються `schedule`, `timeZone` і `concurrencyPolicy`, усі три стоять просто під `spec`. Їх покаже `kubectl explain cronjob.spec`.",
+]
+checks = [
+  ["Запуск раз на день, о 02:30", "`*/30` у полі хвилин запускає і о 02:00, і о 02:30."],
+  ["Час рахується за Києвом", "Без `timeZone` керівний вузол дивиться на свій годинник, зазвичай це UTC."],
+  ["Двох запусків одразу не буває", "`Allow` почав би другий запуск поруч із повільним першим."],
+]
