@@ -83,11 +83,8 @@ impl App {
         };
         let begin = (ready && !self.busy).then_some(Message::Begin);
         let button = press_with(c, Look::Primary, Icon::Start, w.exam_start, begin);
-        // Where all tasks are equally hard there is nothing to choose.
-        let mut levels = self.library.of(&exam.id).map(|t| t.level);
-        let first = levels.next();
-        let alike = levels.all(|l| Some(l) == first);
-        let harder = self.progress.settings.harder && !alike;
+        let differ = self.levels_differ();
+        let harder = self.progress.settings.harder && differ;
         let measure = segments(
             c,
             Some(usize::from(harder)),
@@ -102,7 +99,7 @@ impl App {
             note
         };
         let mut words = column![title, facts]
-            .push((!alike).then_some(measure))
+            .push(differ.then_some(measure))
             .push(button)
             .push(small(note, c.soft))
             .spacing(ROOM);
@@ -452,7 +449,20 @@ impl App {
             tasks = tasks.push(self.exam_task(work));
         }
         let tasks = section(c, w.by_task, tasks);
-        let all = column![head].push(self.gain_card()).push(tasks);
+        let missed = self.missed().len();
+        let again = (missed > 0).then(|| {
+            let words = format!("{} ({missed})", w.exam_again);
+            let button = press_with(
+                c,
+                Look::Primary,
+                Icon::Again,
+                words,
+                Some(Message::BeginAgain),
+            );
+            let why = small(w.exam_again_why, c.soft).width(Fill);
+            row![button, why].spacing(ROOM).align_y(Center)
+        });
+        let all = column![head].push(self.gain_card()).push(again).push(tasks);
         page(c, 940.0, all.spacing(MARGIN))
     }
 

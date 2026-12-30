@@ -1,0 +1,383 @@
+id = "oncall-surprise"
+title = "Surprise: something is broken"
+topics = [
+  "oncall/traffic/requests-do-not-arrive",
+  "oncall/programs/pods-do-not-start",
+]
+level = "medium"
+minutes = 8
+context = "In the namespace `{{ns}}` the Service `web` should answer at `/cgi-bin/shop` with the stock, which `web` asks from `api`. It worked until a moment ago."
+question = '''
+A moment ago this shop was working. Then somebody changed **one** thing, and will not say which.
+
+In the namespace `{{ns}}` the Service `web` leads to the Deployment `web`. That asks the Service `api`, behind which stands the Deployment `api`.
+
+1. A request to `http://web/cgi-bin/shop` must be answered with `stock: 17` again.
+2. Both Deployments, `web` and `api`, must have `2` ready replicas.
+3. Do not delete any of the four and make it anew: find the cause.
+
+Each time you start over something else breaks.
+'''
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: web-page}
+data:
+  shop: |
+    #!/bin/sh
+    echo "Content-Type: text/plain"
+    echo
+    echo "welcome"
+    wget -qO- -T 3 "http://$API/stock" 2>/dev/null || echo "the stock is not to be reached"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: api-page}
+data: {stock: "stock: 17\n"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 2
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: web
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        env: [{name: API, value: api}]
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        volumeMounts: [{name: page, mountPath: /www/cgi-bin}]
+      volumes: [{name: page, configMap: {name: web-page, defaultMode: 0755}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api}
+spec:
+  replicas: 2
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: api
+        image: busybox:1.37
+        command: [httpd, -f, -p, "8080", -h, /www]
+        resources: {requests: {cpu: 10m}}
+        readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+        volumeMounts: [{name: page, mountPath: /www}]
+      volumes: [{name: page, configMap: {name: api-page}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+spec:
+  selector: {app: web}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api}
+spec:
+  selector: {app: api}
+  ports: [{port: 80, targetPort: 8080}]
+YAML
+kubectl -n {{ns}} rollout status deployment web --timeout=120s
+kubectl -n {{ns}} rollout status deployment api --timeout=120s
+case {{fault}} in
+1)
+kubectl -n {{ns}} patch service web -p '{"spec":{"selector":{"app":"webshop"}}}'
+;;
+2)
+kubectl -n {{ns}} patch service api -p '{"spec":{"ports":[{"port":80,"targetPort":9090}]}}'
+;;
+3)
+kubectl -n {{ns}} set image deployment api api=busybox:1.99
+;;
+4)
+kubectl -n {{ns}} scale deployment api --replicas=0
+;;
+5)
+kubectl -n {{ns}} set env deployment web API=stock
+;;
+6)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/tcpSocket/port", "value": 9999}]'
+;;
+7)
+kubectl -n {{ns}} apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tidy-up}
+spec: {podSelector: {matchLabels: {app: api}}, policyTypes: [Ingress]}
+YAML
+;;
+8)
+kubectl -n {{ns}} set resources deployment api --requests=cpu=64
+;;
+9)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/command/0", "value": "httpdd"}]'
+;;
+10)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "add", "path": "/spec/template/spec/nodeSelector", "value": {"zone": "moon"}}]'
+;;
+11)
+kubectl -n {{ns}} patch deployment web -p '{"spec":{"template":{"spec":{"dnsPolicy":"None","dnsConfig":{"nameservers":["192.0.2.53"]}}}}}'
+;;
+12)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "add", "path": "/spec/template/spec/serviceAccountName", "value": "nobody-knows"}]'
+;;
+esac
+sleep 3
+'''
+solution = '''
+# Look first: which pods are there, are they ready, and do the Services lead to them?
+kubectl -n {{ns}} get pods,endpointslices,networkpolicies
+
+# This time it was number {{fault}} of twelve.
+case {{fault}} in
+1)
+kubectl -n {{ns}} patch service web -p '{"spec":{"selector":{"app":"web"}}}'
+;;
+2)
+kubectl -n {{ns}} patch service api -p '{"spec":{"ports":[{"port":80,"targetPort":8080}]}}'
+;;
+3)
+kubectl -n {{ns}} set image deployment api api=busybox:1.37
+;;
+4)
+kubectl -n {{ns}} scale deployment api --replicas=2
+;;
+5)
+kubectl -n {{ns}} set env deployment web API=api
+;;
+6)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/tcpSocket/port", "value": 8080}]'
+;;
+7)
+kubectl -n {{ns}} delete networkpolicy tidy-up
+;;
+8)
+kubectl -n {{ns}} set resources deployment api --requests=cpu=10m
+;;
+9)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/command/0", "value": "httpd"}]'
+;;
+10)
+kubectl -n {{ns}} patch deployment api --type=json -p '[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'
+;;
+11)
+kubectl -n {{ns}} patch deployment web -p '{"spec":{"template":{"spec":{"dnsPolicy":"ClusterFirst","dnsConfig":null}}}}'
+;;
+12)
+kubectl -n {{ns}} patch deployment api -p '{"spec":{"template":{"spec":{"serviceAccountName":"default","serviceAccount":"default"}}}}'
+;;
+esac
+
+# Wait until all is up again, then ask as the customer does.
+kubectl -n {{ns}} rollout status deployment api --timeout=120s
+kubectl -n {{ns}} rollout status deployment web --timeout=120s
+'''
+explanation = '''
+**One place was broken, drawn from twelve.** Which one is told by "What you have changed" on the page of the result.
+
+This is what can go wrong here, and where it can be seen:
+
+1. the Service `web` looked for a label no pod has; `kubectl get endpointslices`
+2. the Service `api` sent requests to port `9090`, the program listens on `8080`; `kubectl describe service api`
+3. there is no image with the tag `1.99`; `kubectl describe pod`
+4. the Deployment `api` was scaled down to 0; `kubectl get deployments`
+5. `web` asked for a neighbour called `stock`, it is called `api`; `kubectl set env deployment/web --list`
+6. the readiness probe of `api` asked at port `9999`; `kubectl describe pod`
+7. a NetworkPolicy shut the way to `api`; `kubectl get networkpolicies`
+8. `api` asked for 64 cores; `kubectl describe pod`
+9. the command of `api` was called `httpdd`; `kubectl describe pod`
+10. `api` wanted a node with the label `zone=moon`; `kubectl describe pod`
+11. the pods of `web` asked a DNS server that does not exist; `kubectl exec deploy/web -- cat /etc/resolv.conf`
+12. `api` was to run as a ServiceAccount that does not exist; `kubectl describe replicaset`
+
+**The way that always leads there:**
+
+- Ask as the customer does, from the outside. What exactly is the answer: nothing, an error, or a page with a hole in it?
+- `kubectl get pods`: are there as many as there should be, and are they ready? If not, `describe` the pod, and if there is none, the ReplicaSet.
+- If all are ready, the way between them is at fault: Service, its endpoints, names, policies.
+
+Start over and another place breaks. When you find it within three minutes three times running, you are ready for a night on call.
+'''
+hints = [
+  "Ask from the inside what the customer sees: `kubectl -n {{ns}} exec deploy/web -- wget -qO- http://web/cgi-bin/shop`. Is there no answer at all, or a page without the stock?",
+  "`kubectl -n {{ns}} get pods`: are all four there and ready? If not, look at `describe` of that pod. If one is not there at all, `describe` its ReplicaSet.",
+  "If all four are ready, look between them: `kubectl -n {{ns}} get endpointslices,networkpolicies`, the ports of the Services, and the name `web` calls.",
+]
+
+[params]
+ns = { choice = ["harbour", "station", "corner"] }
+fault = { choice = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] }
+
+[[check]]
+name = "The shop shows the stock again"
+points = 5
+why = "The whole way has to be free: Service `web`, its pods, the name `api`, its Service, its pods."
+kind = "http"
+service = "web"
+namespace = "{{ns}}"
+port = "80"
+path = "/cgi-bin/shop"
+contains = "stock: 17"
+
+[[check]]
+name = "Two pods of api are ready"
+points = 2
+why = "The events of the pod or of the ReplicaSet tell what holds it up."
+kind = "ready"
+resource = "deployment/api"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "Two pods of web are ready"
+points = 2
+why = "A repair must not leave anything else behind that is broken."
+kind = "ready"
+resource = "deployment/web"
+namespace = "{{ns}}"
+replicas = "2"
+
+[[check]]
+name = "Nothing has been thrown away"
+points = 1
+why = "Making it all anew also helps, but then nobody knows what it was, and it comes back."
+kind = "script"
+run = "kubectl -n {{ns}} get deployment/web deployment/api service/web service/api -o name | wc -l | tr -d ' '"
+equals = "4"
+
+[[doc]]
+label = "Troubleshooting Applications"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/"
+
+[[doc]]
+label = "Debug Services"
+url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+
+[translation.ru]
+title = "Сюрприз: что-то сломалось"
+notes = [
+  "Сначала посмотрите: какие есть поды, готовы ли они и ведут ли к ним Service?",
+  "В этот раз выпал номер {{fault}} из двенадцати.",
+  "Дождитесь, пока всё снова поднимется, и спросите так, как спросил бы покупатель.",
+]
+context = "В пространстве имён `{{ns}}` Service `web` должен отвечать по пути `/cgi-bin/shop` и показывать остаток, который `web` запрашивает у `api`. Минуту назад всё работало."
+question = '''
+Минуту назад этот магазин работал. Потом кто-то изменил **одну** вещь и не признаётся какую.
+
+В пространстве имён `{{ns}}` Service `web` ведёт к Deployment `web`. Тот обращается к Service `api`, за которым стоит Deployment `api`.
+
+1. На запрос `http://web/cgi-bin/shop` снова должен приходить ответ `stock: 17`.
+2. У обоих Deployment, `web` и `api`, должно быть по `2` готовые реплики.
+3. Не удаляйте ни один из четырёх, чтобы создать заново: найдите причину.
+
+Каждый раз, когда вы начинаете заново, ломается что-то другое.
+'''
+explanation = '''
+**Сломано было одно место из двенадцати.** Какое именно, видно в разделе «Что вы изменили» на странице результата.
+
+Вот что здесь может сломаться и где это видно:
+
+1. Service `web` искал метку, которой нет ни у одного пода; `kubectl get endpointslices`
+2. Service `api` отправлял запросы на порт `9090`, а программа слушает `8080`; `kubectl describe service api`
+3. образа с меткой `1.99` нет; `kubectl describe pod`
+4. Deployment `api` уменьшили до 0 реплик; `kubectl get deployments`
+5. `web` обращался к соседу `stock`, а называется он `api`; `kubectl set env deployment/web --list`
+6. проверка готовности `api` обращалась к порту `9999`; `kubectl describe pod`
+7. NetworkPolicy закрыла путь к `api`; `kubectl get networkpolicies`
+8. `api` просил 64 ядра; `kubectl describe pod`
+9. команда в `api` называлась `httpdd`; `kubectl describe pod`
+10. `api` ждал узел с меткой `zone=moon`; `kubectl describe pod`
+11. поды `web` спрашивали DNS-сервер, которого нет; `kubectl exec deploy/web -- cat /etc/resolv.conf`
+12. `api` должен был работать под ServiceAccount, которого нет; `kubectl describe replicaset`
+
+**Путь, который всегда приводит к цели:**
+
+- Спросите снаружи, как покупатель. Что именно приходит в ответ: ничего, ошибка или страница, на которой чего-то не хватает?
+- `kubectl get pods`: столько ли подов, сколько нужно, и готовы ли они? Если нет, смотрите `describe` пода, а если пода нет вовсе, то ReplicaSet.
+- Если все готовы, дело в пути между ними: Service, его конечные точки, имена, политики.
+
+Начните заново, и сломается другое место. Когда три раза подряд уложитесь в три минуты, вы готовы к ночному дежурству.
+'''
+hints = [
+  "Посмотрите изнутри, что видит покупатель: `kubectl -n {{ns}} exec deploy/web -- wget -qO- http://web/cgi-bin/shop`. Ответа нет совсем или на странице не хватает остатка?",
+  "`kubectl -n {{ns}} get pods`: все ли четыре на месте и готовы? Если нет, посмотрите `describe` этого пода. Если пода нет вовсе, сделайте `describe` его ReplicaSet.",
+  "Если все четыре готовы, ищите между ними: `kubectl -n {{ns}} get endpointslices,networkpolicies`, порты у Service и имя, к которому обращается `web`.",
+]
+checks = [
+  ["Магазин снова показывает остаток", "Свободен должен быть весь путь: Service `web`, его поды, имя `api`, его Service, его поды."],
+  ["Два пода api готовы", "Что мешает, расскажут события пода или ReplicaSet."],
+  ["Два пода web готовы", "После починки не должно остаться ничего другого сломанного."],
+  ["Ничего не выброшено", "Создать всё заново тоже помогает, но тогда никто не узнает причину, и она вернётся."],
+]
+
+[translation.uk]
+title = "Сюрприз: щось зламалося"
+notes = [
+  "Спершу подивіться: які є поди, чи готові вони і чи ведуть до них Service?",
+  "Цього разу випав номер {{fault}} із дванадцяти.",
+  "Дочекайтеся, поки все знову підніметься, і запитайте так, як запитав би покупець.",
+]
+context = "У просторі імен `{{ns}}` Service `web` має відповідати за шляхом `/cgi-bin/shop` і показувати залишок, який `web` запитує в `api`. Хвилину тому все працювало."
+question = '''
+Хвилину тому ця крамниця працювала. Потім хтось змінив **одну** річ і не зізнається яку.
+
+У просторі імен `{{ns}}` Service `web` веде до Deployment `web`. Той звертається до Service `api`, за яким стоїть Deployment `api`.
+
+1. На запит `http://web/cgi-bin/shop` знову має приходити відповідь `stock: 17`.
+2. Обидва Deployment, `web` і `api`, повинні мати по `2` готові репліки.
+3. Не видаляйте жодного з чотирьох, щоб створити заново: знайдіть причину.
+
+Щоразу, коли ви починаєте заново, ламається щось інше.
+'''
+explanation = '''
+**Зламано було одне місце з дванадцяти.** Яке саме, видно в розділі «Що ви змінили» на сторінці результату.
+
+Ось що тут може зламатися і де це видно:
+
+1. Service `web` шукав мітку, якої немає в жодного пода; `kubectl get endpointslices`
+2. Service `api` надсилав запити на порт `9090`, а програма слухає `8080`; `kubectl describe service api`
+3. образу з міткою `1.99` немає; `kubectl describe pod`
+4. Deployment `api` зменшили до 0 реплік; `kubectl get deployments`
+5. `web` звертався до сусіда `stock`, а називається він `api`; `kubectl set env deployment/web --list`
+6. перевірка готовності `api` зверталася до порту `9999`; `kubectl describe pod`
+7. NetworkPolicy закрила шлях до `api`; `kubectl get networkpolicies`
+8. `api` просив 64 ядра; `kubectl describe pod`
+9. команда в `api` називалася `httpdd`; `kubectl describe pod`
+10. `api` чекав на вузол із міткою `zone=moon`; `kubectl describe pod`
+11. поди `web` питали DNS-сервер, якого немає; `kubectl exec deploy/web -- cat /etc/resolv.conf`
+12. `api` мав працювати під ServiceAccount, якого немає; `kubectl describe replicaset`
+
+**Шлях, який завжди приводить до мети:**
+
+- Запитайте ззовні, як покупець. Що саме приходить у відповідь: нічого, помилка чи сторінка, на якій чогось бракує?
+- `kubectl get pods`: чи стільки подів, скільки треба, і чи готові вони? Якщо ні, дивіться `describe` пода, а якщо пода немає взагалі, то ReplicaSet.
+- Якщо всі готові, річ у шляху між ними: Service, його кінцеві точки, імена, політики.
+
+Почніть заново, і зламається інше місце. Коли тричі поспіль вкладетеся у три хвилини, ви готові до нічного чергування.
+'''
+hints = [
+  "Подивіться зсередини, що бачить покупець: `kubectl -n {{ns}} exec deploy/web -- wget -qO- http://web/cgi-bin/shop`. Відповіді немає зовсім чи на сторінці бракує залишку?",
+  "`kubectl -n {{ns}} get pods`: чи всі чотири на місці й готові? Якщо ні, подивіться `describe` цього пода. Якщо пода немає взагалі, зробіть `describe` його ReplicaSet.",
+  "Якщо всі чотири готові, шукайте між ними: `kubectl -n {{ns}} get endpointslices,networkpolicies`, порти в Service та ім’я, до якого звертається `web`.",
+]
+checks = [
+  ["Крамниця знову показує залишок", "Вільним має бути весь шлях: Service `web`, його поди, ім’я `api`, його Service, його поди."],
+  ["Два поди api готові", "Що заважає, розкажуть події пода або ReplicaSet."],
+  ["Два поди web готові", "Після ремонту не має лишитися нічого іншого зламаного."],
+  ["Нічого не викинуто", "Створити все заново теж допомагає, але тоді ніхто не дізнається причини, і вона повернеться."],
+]

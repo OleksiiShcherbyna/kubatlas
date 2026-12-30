@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use kubatlas_content::{Curriculum, Drill, Kind, Lesson, Library, Need, Seed, Task};
+use kubatlas_content::{Curriculum, Drill, Kind, Lesson, Library, Need, Param, Seed, Task};
 use kubatlas_exam::Measure;
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
 use kubatlas_lab::{Extra, Host, Lab, Local, Multipass, Step, Supply};
@@ -83,11 +83,20 @@ fn prepare<H: Host>(lab: &Lab<H>, task: &Task) -> kubatlas_lab::Result<()> {
 fn verify_one<H: Host>(lab: &Lab<H>, task: &Task) -> Result<(), String> {
     let text = |e: kubatlas_lab::Error| e.to_string();
     prepare(lab, task).map_err(|e| format!("setup: {e}"))?;
+    // Nothing may look like the work of the learner that is not.
+    let shot = lab.shot().map_err(text)?;
     let before = grade(lab, task, Duration::ZERO).map_err(text)?;
     if before.passed() {
         return Err("passes before anything is done".into());
     }
-    solve(lab, task).map(|_| ())
+    let idle = shot.until(&lab.shot().map_err(text)?);
+    if !idle.is_empty() {
+        return Err(format!("changes by itself: {idle:?}"));
+    }
+    solve(lab, task)?;
+    let done = shot.until(&lab.shot().map_err(text)?);
+    println!("      {} objects changed", done.len());
+    Ok(())
 }
 
 fn solve<H: Host>(lab: &Lab<H>, task: &Task) -> Result<Report, String> {
@@ -129,8 +138,29 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
             continue;
         }
         let start = Instant::now();
-        let drawn = task.with(&Seed("verify".into()).draw(&task.id, &task.params));
-        match verify_one(lab, &drawn) {
+        let usual = Seed("verify".into()).draw(&task.id, &task.params);
+        // Where the fault is drawn, each of them has to be found and mended.
+        let tries: Vec<Task> = match task.params.get("fault") {
+            Some(Param::Choice { choice }) => choice
+                .iter()
+                .map(|fault| {
+                    let mut values = usual.clone();
+                    values.insert("fault".into(), fault.clone());
+                    task.with(&values)
+                })
+                .collect(),
+            _ => vec![task.with(&usual)],
+        };
+        let done = tries.iter().enumerate().try_for_each(|(i, drawn)| {
+            verify_one(lab, drawn).map_err(|e| {
+                if i > 0 {
+                    format!("the {}th: {e}", i + 1)
+                } else {
+                    e
+                }
+            })
+        });
+        match done {
             Ok(()) => {
                 good += 1;
                 println!("ok    {} ({:.0} s)", task.id, start.elapsed().as_secs_f32());

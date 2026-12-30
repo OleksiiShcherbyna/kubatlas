@@ -2,6 +2,7 @@
 //! else. The program never touches a cluster it did not make.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod change;
 mod cluster;
 mod docker;
 mod exam;
@@ -15,6 +16,7 @@ mod supply;
 
 use std::time::Duration;
 
+pub use change::{Change, Name, Shot, What};
 pub use host::{Host, Shell, Step};
 pub use local::Local;
 pub use multipass::Multipass;

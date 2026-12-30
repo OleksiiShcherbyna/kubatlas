@@ -318,6 +318,9 @@ pub struct Work {
     pub report: Option<Report>,
     /// What the checks said before anything was done.
     pub before: Option<Report>,
+    /// The objects of the cluster before the work, and what has become of them since.
+    pub shot: Option<kubatlas_lab::Shot>,
+    pub changes: Vec<kubatlas_lab::Change>,
     pub ready: Ready,
     /// When the work on it began, in seconds since 1970, and how long it took.
     pub began: Option<u64>,
@@ -345,6 +348,8 @@ impl Work {
             stage: Stage::Fresh,
             report: None,
             before: None,
+            shot: None,
+            changes: Vec::new(),
             ready: Ready::Not,
             began: None,
             took: None,
@@ -427,6 +432,8 @@ pub struct Sitting {
     pub at: usize,
     pub flags: BTreeSet<usize>,
     pub phase: Phase,
+    /// Only the mistakes of another one: it does not count as an exam.
+    pub again: bool,
     /// Set when no more tasks need to be prepared.
     stop: Arc<AtomicBool>,
 }
@@ -497,6 +504,8 @@ pub struct App {
     tired: bool,
     /// The task that stands in the cluster while another one is looked at.
     aside: Option<Work>,
+    /// What is to be tried again when the cluster is there.
+    again: Vec<String>,
     /// From a page that is just coming to one that is there.
     pub arrival: Animation<bool>,
     /// From where it comes, in points.
@@ -708,6 +717,9 @@ pub enum Message {
     Prepared(String, Result<(), String>),
     /// What the checks say before anything is done.
     Before(String, Report),
+    /// The objects of the cluster before anything is done, and later what became of them.
+    Shot(String, kubatlas_lab::Shot),
+    Changes(String, Vec<kubatlas_lab::Change>),
     Check,
     /// What was found so far; it is going to be looked at again.
     Looked(String, Report),
@@ -717,6 +729,8 @@ pub enum Message {
     Retry,
     // An exam
     Begin,
+    /// Only what went wrong in the exam that is over, with other names.
+    BeginAgain,
     ExamReady(Result<(), String>),
     /// The clock of the exam is to run.
     Clock,
@@ -942,6 +956,7 @@ impl App {
             installing: false,
             tired: false,
             aside: None,
+            again: Vec::new(),
             arrival: Animation::new(false)
                 .quick()
                 .easing(animation::Easing::EaseOutCubic)
@@ -1092,6 +1107,7 @@ impl App {
     }
 
     fn go(&mut self, page: Page) {
+        self.again.clear();
         // A window that was open over night shows the new day.
         if !self.sitting_now() {
             self.now = seconds();
@@ -1642,6 +1658,7 @@ impl App {
             | Message::Stocked(_)
             | Message::LabLook => return self.update_lab(message),
             Message::Begin
+            | Message::BeginAgain
             | Message::ExamReady(_)
             | Message::Clock
             | Message::CallOff
@@ -1660,6 +1677,8 @@ impl App {
             | Message::Check
             | Message::Looked(..)
             | Message::Checked(..)
+            | Message::Shot(..)
+            | Message::Changes(..)
             | Message::Pick(_)
             | Message::Answer
             | Message::Retry => return self.update_task(message),
@@ -1924,6 +1943,7 @@ impl App {
                 };
             }
             Message::LabReady(Err(e)) => {
+                self.again.clear();
                 self.notice = Some(e);
                 self.tired = true;
                 self.then = None;
@@ -2050,6 +2070,8 @@ impl App {
         // Somebody looks at another task meanwhile. What comes is for the one that was left.
         if let Message::Prepared(id, _)
         | Message::Before(id, _)
+        | Message::Shot(id, _)
+        | Message::Changes(id, _)
         | Message::Looked(id, _)
         | Message::Checked(id, _) = &message
             && self.work.as_ref().is_none_or(|w| w.task.id != *id)
@@ -2077,6 +2099,9 @@ impl App {
             }
             _ => {}
         }
+        if matches!(message, Message::Start) && !sitting {
+            self.break_something_else();
+        }
         let Some(work) = self.open_work_mut() else {
             return Task::none();
         };
@@ -2099,6 +2124,8 @@ impl App {
                 work.stage = Stage::Preparing;
                 work.report = None;
                 work.before = None;
+                work.shot = None;
+                work.changes.clear();
                 work.began = None;
                 work.took = None;
                 work.tab = Tab::Task;
@@ -2115,6 +2142,13 @@ impl App {
                     let good = done.is_ok();
                     let done = done.map_err(|e| w.trouble(&e));
                     say(tell, Message::Prepared(task.id.clone(), done));
+                    // Quicker than anybody can type the first command.
+                    if good
+                        && task.needs.is_empty()
+                        && let Ok(shot) = lab.shot()
+                    {
+                        say(tell, Message::Shot(task.id.clone(), shot));
+                    }
                     // Nobody has to wait for this one.
                     if good && let Ok(before) = grade_before(&lab, &task) {
                         say(tell, Message::Before(task.id, before));
@@ -2146,12 +2180,15 @@ impl App {
             {
                 work.before = Some(report);
             }
+            Message::Shot(id, shot) if work.task.id == id => work.shot = Some(shot),
+            Message::Changes(id, changes) if work.task.id == id => work.changes = changes,
             Message::Check => {
                 work.stage = Stage::Checking;
                 // At once: the list of what is being looked at.
                 work.report = None;
                 work.tab = Tab::Result;
                 let (task, before) = (work.task.clone(), work.before.clone());
+                let shot = work.shot.clone();
                 self.arrive_within(BELOW);
                 return on_thread(move |tell| {
                     let first = grade(&lab, &task, Duration::ZERO);
@@ -2171,10 +2208,16 @@ impl App {
                     } else {
                         first
                     };
+                    let id = task.id.clone();
                     say(
                         tell,
                         Message::Checked(task.id, report.map_err(|e| w.trouble(&e))),
                     );
+                    if let Some(shot) = shot
+                        && let Ok(now) = lab.shot()
+                    {
+                        say(tell, Message::Changes(id, shot.until(&now)));
+                    }
                 });
             }
             Message::Looked(id, report) if work.task.id == id && work.stage == Stage::Checking => {
@@ -2226,10 +2269,36 @@ impl App {
         Task::none()
     }
 
+    /// Where the fault is drawn at random, starting over brings another one.
+    fn break_something_else(&mut self) {
+        let Some(work) = self.work.as_ref().filter(|w| w.stage != Stage::Fresh) else {
+            return;
+        };
+        let known = self.library.get(&work.task.id);
+        let Some(task) = known.filter(|t| t.params.contains_key("fault")) else {
+            return;
+        };
+        let other = (0..20)
+            .map(|_| Work::new(task, &Seed::fresh(), self.language))
+            .find(|new| new.task.setup != work.task.setup);
+        if let Some(other) = other {
+            self.work = Some(other);
+        }
+    }
+
     fn update_exam(&mut self, message: Message) -> Task<Message> {
         let w = self.words();
         let lab = Arc::clone(&self.lab);
         if matches!(message, Message::Begin) {
+            return self.begin();
+        }
+        if matches!(message, Message::BeginAgain) {
+            let missed = self.missed();
+            if missed.is_empty() {
+                return Task::none();
+            }
+            self.go(Page::ExamIntro);
+            self.again = missed;
             return self.begin();
         }
         let Some(sitting) = &mut self.sitting else {
@@ -2347,6 +2416,18 @@ impl App {
         Task::none()
     }
 
+    /// The tasks of the exam that is over which were not solved fully.
+    pub fn missed(&self) -> Vec<String> {
+        let over = |s: &&Sitting| matches!(s.phase, Phase::Done(_));
+        let works = self.sitting.as_ref().filter(over).map(|s| &s.works);
+        works
+            .into_iter()
+            .flatten()
+            .filter(|w| w.points().share() < 1.0)
+            .map(|w| w.task.id.clone())
+            .collect()
+    }
+
     fn begin(&mut self) -> Task<Message> {
         let w = self.words();
         let hands_on = self
@@ -2364,7 +2445,13 @@ impl App {
         } else {
             Measure::Usual
         };
-        let works: Vec<Work> = sit(&self.library, exam, &seed, measure)
+        let drawn = if self.again.is_empty() {
+            sit(&self.library, exam, &seed, measure)
+        } else {
+            kubatlas_exam::sit_again(&self.library, &self.again, &seed)
+        };
+        let again = !self.again.is_empty();
+        let works: Vec<Work> = drawn
             .into_iter()
             .map(|t| Work::of(t, self.language))
             .collect();
@@ -2386,6 +2473,7 @@ impl App {
             at: 0,
             flags: BTreeSet::new(),
             phase: Phase::Preparing,
+            again,
             stop: Arc::clone(&stop),
         });
         // At an exam nobody explains anything.
@@ -2438,7 +2526,7 @@ impl App {
                 *given += u64::from(work.task.minutes) * 60;
             }
         }
-        self.progress.exams.push(ExamRecord {
+        let record = ExamRecord {
             exam: sitting.exam.clone(),
             seed: sitting.seed.0.clone(),
             finished: now,
@@ -2449,7 +2537,10 @@ impl App {
             passed: result.passed,
             domains: result.domains.clone(),
             times,
-        });
+        };
+        if !sitting.again {
+            self.progress.exams.push(record);
+        }
         let hands_on = sitting.works.iter().any(|w| w.task.kind() == Kind::Task);
         sitting.phase = Phase::Done(result);
         self.books = false;
@@ -3091,6 +3182,50 @@ mod tests {
             tasks
         };
         assert_ne!(sit(), sit(), "drawn at random every time");
+    }
+
+    #[test]
+    fn the_mistakes_of_an_exam_can_be_tried_again() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::BeginAgain);
+        assert!(app.sitting.is_none(), "there was no exam yet");
+        send(&mut app, Message::Begin);
+        send(&mut app, Message::ExamReady(Ok(())));
+        send(&mut app, Message::Clock);
+        let count = app.sitting.as_ref().unwrap().works.len();
+        assert!(app.missed().is_empty(), "it is not over");
+        send(&mut app, Message::Grade);
+        send(&mut app, Message::Graded(Ok(vec![None; count])));
+        let missed = app.missed();
+        assert_eq!((missed.len(), app.progress.exams.len()), (count, 1));
+        send(&mut app, Message::BeginAgain);
+        let again = app.sitting.as_ref().unwrap();
+        let ids: Vec<_> = again.works.iter().map(|w| w.task.id.clone()).collect();
+        assert!(again.again && ids == missed);
+        send(&mut app, Message::ExamReady(Ok(())));
+        send(&mut app, Message::Clock);
+        send(&mut app, Message::Grade);
+        send(&mut app, Message::Graded(Ok(vec![None; count])));
+        assert_eq!(app.progress.exams.len(), 1, "it is no exam of its own");
+        send(&mut app, Message::Begin);
+        assert!(!app.sitting.as_ref().unwrap().again);
+    }
+
+    #[test]
+    fn a_surprise_is_another_one_each_time() {
+        let mut app = app();
+        app.lab_state = LabState::Running;
+        let id = "oncall-surprise".to_owned();
+        send(&mut app, Message::Open(id.clone()));
+        let setup = |app: &App| app.work.as_ref().unwrap().task.setup.clone();
+        let first = setup(&app);
+        send(&mut app, Message::Start);
+        assert_eq!(setup(&app), first, "the one that was read about");
+        send(&mut app, Message::Prepared(id, Ok(())));
+        send(&mut app, Message::Start);
+        assert_ne!(setup(&app), first);
+        assert_eq!(app.work.as_ref().unwrap().stage, Stage::Preparing);
     }
 
     #[test]

@@ -265,6 +265,35 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.sight = Some(sight("web", "80", false));
         page(&mut app, &name("result"));
         sizes(&mut app, &name("result"));
+        let object = |kind: &str, of: &str| kubatlas_lab::Name {
+            namespace: "bazaar".into(),
+            kind: kind.into(),
+            name: of.into(),
+        };
+        let line = |path: &str, was: &str, is: &str| [path, was, is].map(String::from);
+        let work = app.work.as_mut().expect("open");
+        let kept = work.report.take();
+        work.report = kept.clone().map(|mut r| {
+            r.outcomes.truncate(1);
+            r
+        });
+        work.changes = vec![
+            kubatlas_lab::Change {
+                object: object("Role", "reader"),
+                what: kubatlas_lab::What::Made,
+            },
+            kubatlas_lab::Change {
+                object: object("Service", "counter"),
+                what: kubatlas_lab::What::Changed(vec![
+                    line("spec.ports[0].targetPort", "80", "http"),
+                    line("spec.selector.tier", "frontend", "web"),
+                ]),
+            },
+        ];
+        page(&mut app, &name("changes"));
+        let work = app.work.as_mut().expect("open");
+        work.changes.clear();
+        work.report = kept;
 
         let work = app.work.as_mut().expect("just opened");
         work.stage = Stage::Checking;
@@ -328,6 +357,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
             ("ckne", None),
             ("kcna", None),
             ("docker", None),
+            ("oncall", None),
             ("go", None),
             ("kcsa", Some("kubernetes-threat-model")),
         ] {

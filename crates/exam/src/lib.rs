@@ -67,7 +67,17 @@ pub enum Measure {
 /// into each other's way in one cluster.
 #[must_use]
 pub fn sit(library: &Library, exam: &Exam, seed: &Seed, measure: Measure) -> Vec<Task> {
-    let drawn = draw(library, exam, seed, measure);
+    beside(draw(library, exam, seed, measure), seed)
+}
+
+/// These tasks once more, with other names and numbers: what went wrong in an exam is tried again.
+#[must_use]
+pub fn sit_again(library: &Library, ids: &[String], seed: &Seed) -> Vec<Task> {
+    beside(ids.iter().filter_map(|id| library.get(id)).collect(), seed)
+}
+
+/// Gives each its names and numbers, so that they do not get into each other's way.
+fn beside(drawn: Vec<&Task>, seed: &Seed) -> Vec<Task> {
     let mut taken: BTreeSet<String> = drawn.iter().flat_map(|t| fixed_places(t)).collect();
     drawn
         .into_iter()

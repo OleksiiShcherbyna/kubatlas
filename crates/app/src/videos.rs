@@ -49,7 +49,12 @@ impl App {
         let subject = self.subject().map_or("", |s| s.name.as_str());
         let mut said = String::new();
         if let Some(version) = &exam.version {
-            said = format!("{subject} {version}, ");
+            // A course that is not called after its tool names it.
+            said = if version.contains(' ') {
+                format!("{version}, ")
+            } else {
+                format!("{subject} {version}, ")
+            };
         }
         let mut parts = exam.checked.split('-').map(str::parse);
         if let (Some(Ok(year)), Some(Ok(at))) = (parts.next(), parts.next()) {

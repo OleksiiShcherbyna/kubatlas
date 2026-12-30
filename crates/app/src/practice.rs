@@ -264,13 +264,20 @@ impl App {
         own && has(Kind::Task) && has(Kind::Question)
     }
 
+    /// Where all tasks are equally hard there is nothing to choose by.
+    pub fn levels_differ(&self) -> bool {
+        let mut levels = self.library.of(&self.exam).map(|t| t.level);
+        let first = levels.next();
+        levels.any(|l| Some(l) != first)
+    }
+
     fn filters(&self, slim: bool) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let mut all = vec![(w.all, Filter::All), (w.to_do, Filter::ToDo)];
         if self.mixed() {
             all.push((w.hands_on, Filter::Kind(Kind::Task)));
             all.push((w.questions, Filter::Kind(Kind::Question)));
-        } else {
+        } else if self.levels_differ() {
             all.push((w.easy, Filter::Only(Level::Easy)));
             all.push((w.medium, Filter::Only(Level::Medium)));
             all.push((w.hard, Filter::Only(Level::Hard)));

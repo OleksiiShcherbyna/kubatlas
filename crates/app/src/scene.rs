@@ -117,6 +117,8 @@ struct Grid {
     /// How wide a piece is for its height: at least, and at most.
     shape: [f32; 2],
     rows: usize,
+    /// Not flatter than this, where there are so many pieces.
+    least: usize,
     tallest: f32,
     /// Every other row is moved by this part of a piece.
     shift: f32,
@@ -133,7 +135,8 @@ fn grid(counts: &[usize], room: Rectangle, g: &Grid) -> Vec<Zone> {
     let high = room.height - 2.0 * g.rim;
     let columns = |rows: usize| counts.iter().map(move |c| c.div_ceil(rows).max(1));
     let mut best = (0.0, 1, 1.0, 1.0);
-    for rows in 1..=g.rows {
+    let most = counts.iter().copied().max().unwrap_or(1);
+    for rows in g.least.min(most)..=g.rows {
         let all: usize = columns(rows).sum();
         let all = all as f32 + g.shift * n as f32;
         let mut tall = (high / rows as f32).min(g.tallest);
@@ -334,6 +337,7 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
     let base = Grid {
         shape: [1.0, 1.0],
         rows: 14,
+        least: 1,
         tallest: 34.0,
         shift: 0.0,
         rim: 0.0,
@@ -397,7 +401,8 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
         Kind::Night => {
             let g = Grid {
                 shape: [0.8, 1.5],
-                rows: 3,
+                rows: 5,
+                least: 2,
                 tallest: 40.0,
                 rim: 12.0,
                 between: 26.0,

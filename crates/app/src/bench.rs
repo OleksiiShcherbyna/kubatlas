@@ -9,7 +9,7 @@ use iced::{Center, Color, Fill, Length, Size, padding};
 use kubatlas_content::Kind;
 use kubatlas_exam::clock_face;
 use kubatlas_grader::{Report, Verdict};
-use kubatlas_lab::Step;
+use kubatlas_lab::{Step, What};
 
 use crate::app::{App, LabState, Message, Page, Stage, Tab, Work};
 use crate::icon::{Icon, icon, popping};
@@ -488,7 +488,60 @@ impl App {
             list = list.push(smooth::rise(c.ground, 2, line));
         }
         let ends = (!checking).then(|| self.way_ends(work, report)).flatten();
-        list.push(ends).into()
+        list.push(ends).push(self.changes(work, checking)).into()
+    }
+
+    /// What has become of the cluster since the task was prepared.
+    fn changes<'a>(&'a self, work: &'a Work, checking: bool) -> Option<View<'a>> {
+        let (c, w) = (self.colors(), self.words());
+        if checking || work.changes.is_empty() {
+            return None;
+        }
+        let mut list = column![strong(w.changed, LARGE), small(w.changed_why, c.soft)].spacing(GAP);
+        for change in &work.changes {
+            let object = &change.object;
+            let place = if object.namespace.is_empty() {
+                w.whole_cluster
+            } else {
+                object.namespace.as_str()
+            };
+            let (sign, word) = match change.what {
+                What::Made => (c.signs[0], w.made),
+                What::Gone => (c.signs[2], w.gone),
+                What::Changed(_) => (c.signs[1], w.altered),
+            };
+            let head = row![
+                strong(format!("{} {}", object.kind, object.name), BODY).width(Fill),
+                small(word, sign.ink),
+            ]
+            .spacing(NEAR);
+            let mut card = column![head, small(place, c.faint)].spacing(TIGHT);
+            if let What::Changed(lines) = &change.what {
+                for [path, was, is] in lines {
+                    let line = |mark: &'static str, value: &'a str, ink| {
+                        let value = text(value)
+                            .size(SMALL)
+                            .font(theme::CODE)
+                            .color(ink)
+                            .wrapping(fragment::Wrapping::WordOrGlyph)
+                            .width(Fill);
+                        let mark = text(mark).size(SMALL).font(theme::CODE).color(ink);
+                        row![mark.width(14), value]
+                    };
+                    let value = column![small(path, c.soft).font(theme::CODE)]
+                        .push((!was.is_empty()).then(|| line("-", was, c.signs[2].ink)))
+                        .push((!is.is_empty()).then(|| line("+", is, c.signs[0].ink)));
+                    card = card.push(
+                        container(value.spacing(2))
+                            .padding([8, 12])
+                            .width(Fill)
+                            .style(theme::field(c.code.back, 4.0)),
+                    );
+                }
+            }
+            list = list.push(rule(c)).push(card);
+        }
+        Some(container(list).padding(padding::top(ROOM)).into())
     }
 
     fn actions<'a>(&'a self, work: &'a Work) -> View<'a> {

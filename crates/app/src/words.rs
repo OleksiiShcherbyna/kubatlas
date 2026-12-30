@@ -203,6 +203,14 @@ words! {
     shell_ended: "The terminal has been closed.", "Термінал закрито.", "Терминал закрыт.";
     shell_open: "Open it again", "Відкрити знову", "Открыть снова";
     exam: "Practice exam", "Пробний іспит", "Пробный экзамен";
+    changed: "What you have changed", "Що ви змінили", "Что вы изменили";
+    changed_why: "The cluster now, compared with how it was at the start. Pods that a Deployment made are left out.", "Кластер зараз порівняно з тим, яким він був на початку. Поди, які створив Deployment, не показано.", "Кластер сейчас по сравнению с тем, каким он был в начале. Поды, которые создал Deployment, не показаны.";
+    made: "new", "нове", "новое";
+    gone: "removed", "видалено", "удалено";
+    altered: "changed", "змінено", "изменено";
+    whole_cluster: "the whole cluster", "увесь кластер", "весь кластер";
+    exam_again: "Try the mistakes again", "Повторити помилки", "Повторить ошибки";
+    exam_again_why: "The same tasks with other names, and less time to match. It does not count as an exam.", "Ті самі завдання з іншими іменами й меншим часом. Іспитом це не вважається.", "Те же задания с другими именами и меньшим временем. Экзаменом это не считается.";
     own_exam: "Final test", "Підсумкова перевірка", "Итоговая проверка";
     own_exam_text: "No hints, no solutions, and the clock is running. The questions are drawn at random from all topics.", "Без підказок і розв’язків, а годинник іде. Питання випадають випадково з усіх тем.", "Без подсказок и решений, а часы идут. Вопросы выпадают случайно из всех тем.";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";
