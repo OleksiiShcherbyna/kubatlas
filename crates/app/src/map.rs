@@ -967,9 +967,8 @@ impl App {
         let work = self.work.as_ref().filter(|_| self.page == Page::Task);
         let begun = |w: &Work| matches!(w.stage, Stage::Working | Stage::Checking);
         self.lab_state == LabState::Running
-            && work.is_some_and(|w| {
-                begun(w) && w.task.kind() == TaskKind::Task && w.task.needs.is_empty()
-            })
+            && work
+                .is_some_and(|w| begun(w) && w.task.kind() == TaskKind::Task && w.task.in_cluster())
     }
 
     /// The map stands above the terminal.

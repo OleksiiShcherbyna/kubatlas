@@ -2323,7 +2323,7 @@ impl App {
                     say(tell, Message::Prepared(task.id.clone(), done));
                     // Quicker than anybody can type the first command.
                     if good
-                        && task.needs.is_empty()
+                        && task.in_cluster()
                         && let Ok(shot) = lab.shot()
                     {
                         say(tell, Message::Shot(task.id.clone(), shot));

@@ -5,6 +5,7 @@
 mod care;
 mod change;
 mod cluster;
+mod container;
 mod docker;
 mod exam;
 mod go;
@@ -20,6 +21,7 @@ use std::time::Duration;
 
 pub use care::{Condition, Part};
 pub use change::{Change, Name, Shot, What};
+pub use container::{Container, Machine};
 pub use host::{Host, Shell, Step};
 pub use local::Local;
 pub use multipass::Multipass;

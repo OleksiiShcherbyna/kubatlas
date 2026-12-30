@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use kubatlas_content::{Curriculum, Drill, Kind, Lesson, Library, Need, Param, Seed, Task};
 use kubatlas_exam::Measure;
 use kubatlas_grader::{Report, Verdict, grade, grade_before};
-use kubatlas_lab::{Extra, Host, Lab, Local, Multipass, Step, Supply};
+use kubatlas_lab::{Container, Extra, Host, Lab, Local, Multipass, Step, Supply};
 
 const HELP: &str = "\
 Kubatlas: practice for the Kubernetes exams
@@ -36,6 +36,7 @@ For those who write tasks:
   state                       whether Multipass answers, and whether there is a lab
   exam EXAM [SEED]            prepare and solve a whole practice exam in one cluster
 
+  --docker                    the lab is a container of Docker instead of a virtual machine
   --here                      the lab is this machine, which is thrown away afterwards
 ";
 
@@ -554,6 +555,8 @@ fn main_with(mut args: Vec<String>) -> Outcome {
         .iter()
         .position(|a| a == "--here")
         .map(|i| args.remove(i));
+    let docker = args.iter().position(|a| a == "--docker");
+    let docker = docker.map(|i| args.remove(i));
     let Some(command) = args.first() else {
         print!("{HELP}");
         return Ok(true);
@@ -583,6 +586,7 @@ fn main_with(mut args: Vec<String>) -> Outcome {
         }
         "state" => println!("{:?}", Multipass::default().state()?),
         _ if here.is_some() => return on(Local, &args),
+        _ if docker.is_some() => return on(Container::default(), &args),
         _ => return on(Multipass::default(), &args),
     }
     Ok(true)

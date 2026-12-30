@@ -76,6 +76,14 @@ pub fn drop(dir: &Path, task: &Task) -> Result<()> {
 }
 
 impl Task {
+    /// Whether its work is done in the cluster. Docker and Go are beside it.
+    #[must_use]
+    pub fn in_cluster(&self) -> bool {
+        use crate::Need;
+        let beside = |need: &Need| matches!(need, Need::Docker | Need::Go);
+        !self.needs.iter().any(beside)
+    }
+
     /// Whether it did not come with the program.
     #[must_use]
     pub fn own(&self) -> bool {
