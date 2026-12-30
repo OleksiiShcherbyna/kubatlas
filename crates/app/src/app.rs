@@ -10,7 +10,7 @@ use iced::widget::markdown;
 use iced::{Animation, Rectangle, Subscription, Task, Theme, Vector, animation};
 use kubatlas_content::{
     Curriculum, Exam, ExamKind, Kind, Language, Level, Library, Need, Seed, Subject,
-    Task as Exercise, Translation,
+    Task as Exercise, Translation, own,
 };
 use kubatlas_exam::{Clock, Measure, Points, Score, draw, namespaces, score, sit};
 use kubatlas_grader::{Report, grade, grade_before, grade_telling};
@@ -477,6 +477,8 @@ pub struct App {
     pub curriculum: Curriculum,
     pub progress: Progress,
     store: Option<Store>,
+    /// A task from a file, before it is taken in.
+    pub offered: Option<Box<Exercise>>,
     pub language: Language,
     pub dark: bool,
     pub page: Page,
@@ -619,6 +621,13 @@ pub enum Message {
     /// Progress goes to a file, or comes from one.
     CarryOut,
     CarryIn,
+    /// A task of one's own: chosen, read, taken in or not, deleted; and one to begin with.
+    OwnOpen,
+    OwnRead(Result<Option<Box<Exercise>>, String>),
+    OwnTake(bool),
+    OwnDrop(String),
+    OwnSample,
+    OwnSaved(Result<(), String>),
     /// Where it went, if a file was picked at all.
     CarriedOut(Result<bool, String>),
     CarriedIn(Result<Option<Box<Progress>>, String>),
@@ -926,6 +935,11 @@ impl App {
                 // Who has worked with it before knows it.
                 let new = !app.progress.settings.welcomed && app.progress.tasks.is_empty();
                 app.welcome = new.then_some(0);
+                if let Some(store) = &store {
+                    let theirs = own::all(&store.beside("tasks"), &app.curriculum);
+                    let library = Arc::make_mut(&mut app.library);
+                    theirs.into_iter().for_each(|task| library.add(task));
+                }
                 app.store = store;
             }
             // Not written to either: what is in there may still be saved.
@@ -958,6 +972,7 @@ impl App {
             curriculum: Curriculum::official(),
             progress: Progress::default(),
             store: None,
+            offered: None,
             language: Language::English,
             dark: true,
             page: Page::Practice,
@@ -1298,6 +1313,68 @@ impl App {
                     Message::CarriedIn,
                 );
             }
+            Message::OwnOpen if !cfg!(test) => {
+                let file = rfd::AsyncFileDialog::new()
+                    .add_filter("TOML", &["toml"])
+                    .pick_file();
+                return Task::perform(
+                    async move {
+                        let Some(file) = file.await else {
+                            return Ok(None);
+                        };
+                        let read = own::open(file.path(), &Curriculum::official());
+                        read.map(|t| Some(Box::new(t))).map_err(|e| e.to_string())
+                    },
+                    Message::OwnRead,
+                );
+            }
+            Message::OwnRead(Ok(read)) => self.offered = read,
+            Message::OwnRead(Err(e)) => self.notice = Some(format!("{} {e}", w.own_broken)),
+            Message::OwnTake(yes) => {
+                let Some(task) = self.offered.take().filter(|_| yes) else {
+                    return Task::none();
+                };
+                if let Some(store) = &self.store
+                    && let Err(e) = own::keep(&store.beside("tasks"), &task)
+                {
+                    self.notice = Some(e.to_string());
+                    return Task::none();
+                }
+                Arc::make_mut(&mut self.library).add(*task);
+            }
+            Message::OwnDrop(id) if !self.busy => {
+                let Some(task) = self.library.get(&id).filter(|t| t.own()) else {
+                    return Task::none();
+                };
+                if let Some(store) = &self.store
+                    && let Err(e) = own::drop(&store.beside("tasks"), task)
+                {
+                    self.notice = Some(e.to_string());
+                    return Task::none();
+                }
+                Arc::make_mut(&mut self.library)
+                    .tasks
+                    .retain(|t| t.id != id);
+                if self.work.as_ref().is_some_and(|w| w.task.id == id) {
+                    self.work = None;
+                }
+            }
+            Message::OwnSample if !cfg!(test) => {
+                let file = rfd::AsyncFileDialog::new()
+                    .set_file_name("my-task.toml")
+                    .add_filter("TOML", &["toml"])
+                    .save_file();
+                return Task::perform(
+                    async move {
+                        let Some(file) = file.await else {
+                            return Ok(());
+                        };
+                        std::fs::write(file.path(), own::SAMPLE).map_err(|e| e.to_string())
+                    },
+                    Message::OwnSaved,
+                );
+            }
+            Message::OwnSaved(done) => self.notice = done.err(),
             Message::CarriedOut(Ok(done)) => self.carried = done.then_some(w.carry_saved),
             Message::CarriedIn(Ok(Some(read))) if read.is_empty() => {
                 self.notice = Some(w.carry_empty.into());
@@ -1513,6 +1590,12 @@ impl App {
             }
             Message::CarryOut
             | Message::CarryIn
+            | Message::OwnOpen
+            | Message::OwnRead(_)
+            | Message::OwnTake(_)
+            | Message::OwnDrop(_)
+            | Message::OwnSample
+            | Message::OwnSaved(_)
             | Message::CarriedOut(_)
             | Message::CarriedIn(_) => return self.carry(message),
             Message::Film(_)
@@ -3359,6 +3442,30 @@ mod tests {
         assert!(moment(&app) == Moment::Kept && app.notice.is_some());
         send(&mut app, Message::Start);
         assert_eq!(moment(&app), Moment::Not, "a new cluster has no past");
+    }
+
+    #[test]
+    fn a_task_from_a_file_is_asked_about_first() {
+        let mut app = app();
+        let task = own::parse(own::SAMPLE, &app.curriculum).unwrap();
+        let id = task.id.clone();
+        let there = |app: &App| app.library.get(&id).is_some();
+        send(&mut app, Message::OwnRead(Ok(Some(Box::new(task.clone())))));
+        assert!(app.offered.is_some() && !there(&app));
+        send(&mut app, Message::OwnTake(false));
+        assert!(app.offered.is_none() && !there(&app));
+        send(&mut app, Message::OwnRead(Ok(Some(Box::new(task)))));
+        send(&mut app, Message::OwnTake(true));
+        assert!(there(&app));
+        send(&mut app, Message::Open(id.clone()));
+        assert_eq!(app.work.as_ref().unwrap().task.id, id);
+        send(&mut app, Message::OwnDrop(id.clone()));
+        assert!(!there(&app) && app.work.is_none());
+        send(&mut app, Message::OwnDrop("cka-quiet-storefront".into()));
+        assert!(
+            app.library.get("cka-quiet-storefront").is_some(),
+            "ours stay"
+        );
     }
 
     #[test]

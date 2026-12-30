@@ -129,6 +129,7 @@ pub fn draw<'a>(library: &'a Library, exam: &Exam, seed: &Seed, measure: Measure
                 .filter(|t| {
                     t.kind() == wanted
                         && t.needs.is_empty()
+                        && !t.own()
                         && !t.alone
                         && t.topics.iter().any(|topic| topic.starts_with(&place))
                 })

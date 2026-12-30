@@ -485,6 +485,18 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.page = Page::Settings;
         page(&mut app, &name("settings"));
         sizes(&mut app, &name("settings"));
+        app.settings_tab = 2;
+        let own = kubatlas_content::own::parse(kubatlas_content::own::SAMPLE, &app.curriculum)
+            .expect("the sample");
+        app.offered = Some(Box::new(own));
+        let out = std::env::var("PICTURES").expect("PICTURES says where to");
+        shoot(
+            app.view(),
+            &crate::theme::theme(app.dark),
+            Size::new(1400.0, 1500.0),
+            &Path::new(&out).join(name("settings-own")),
+        );
+        app.offered = None;
         app.settings_tab = 1;
         app.memory = Some(4);
         app.care = crate::app::Care::Done(

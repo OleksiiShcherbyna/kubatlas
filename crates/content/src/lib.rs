@@ -8,6 +8,7 @@ mod curriculum;
 pub mod drill;
 pub mod lesson;
 mod library;
+pub mod own;
 mod params;
 mod task;
 

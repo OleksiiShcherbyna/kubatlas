@@ -1,0 +1,57 @@
+# A task of your own for Kubatlas. It works as it is: change it, then open it in the settings,
+# under Program. All tasks of the program are written like this:
+# https://github.com/Pitchfork-us/kubatlas/tree/main/content/tasks
+
+# Only a-z, 0-9 and "-".
+id = "sample-greeting"
+title = "The greeting that nobody changed"
+# Where it stands in the list: exam / domain / topic, as in content/curriculum.toml.
+topics = ["cka/workloads-scheduling/use-configmaps-and-secrets-to-configure-applications"]
+level = "easy"            # easy, medium, hard
+minutes = 5
+
+question = '''
+In the namespace `{{ns}}` the pods of the Deployment `greeter` say `hello` from the ConfigMap `words`.
+
+1. Change the greeting to `{{word}}`.
+2. See to it that the pods say the new one.
+'''
+
+# Runs before the task, as root on the machine of the cluster.
+setup = '''
+set -e
+kubectl create namespace {{ns}}
+kubectl -n {{ns}} create configmap words --from-literal=GREETING=hello
+kubectl -n {{ns}} create deployment greeter --image=busybox:1.37 -- sleep infinity
+kubectl -n {{ns}} set env deployment/greeter --from=configmap/words
+'''
+
+solution = '''
+# Change the ConfigMap
+kubectl -n {{ns}} patch configmap words -p '{"data":{"GREETING":"{{word}}"}}'
+# A pod reads its environment only when it starts
+kubectl -n {{ns}} rollout restart deployment greeter
+kubectl -n {{ns}} rollout status deployment greeter
+'''
+explanation = "Values that reach a container as environment variables are read once, at its start. After a change of the ConfigMap the pods have to begin anew."
+hints = [
+  "Where does the pod get the word from?",
+  "When does a container read its environment?",
+]
+
+# Drawn anew for every attempt and put in place of {{ns}} and {{word}}.
+[params]
+ns = { choice = ["lobby", "foyer", "gate"] }
+word = { choice = ["welcome", "bonjour", "ahoy"] }
+
+[[check]]
+name = "The pods say the new greeting"
+points = 3
+why = "The ConfigMap alone is not enough: the running pods still know the old word."
+kind = "script"
+run = "kubectl -n {{ns}} exec deploy/greeter -- printenv GREETING"
+equals = "{{word}}"
+
+[[doc]]
+label = "ConfigMaps"
+url = "https://kubernetes.io/docs/concepts/configuration/configmap/"

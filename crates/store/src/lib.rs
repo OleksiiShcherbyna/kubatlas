@@ -374,6 +374,12 @@ impl Store {
         Self { path: path.into() }
     }
 
+    /// The folder for something that is kept beside it.
+    #[must_use]
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.path.with_file_name(name)
+    }
+
     /// Reads it. No file yet is an empty progress.
     ///
     /// # Errors

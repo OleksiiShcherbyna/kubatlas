@@ -38,6 +38,7 @@ impl App {
                 column(self.version_settings()).spacing(WIDE),
                 self.section(w.key_names, self.key_settings()),
                 self.section(w.carry, self.carry_settings()),
+                self.section(w.own_tasks, self.own_settings()),
                 self.section(w.practice, self.practice_settings()),
             ]
             .spacing(MARGIN),
@@ -157,6 +158,57 @@ impl App {
         let w = self.words();
         let any = !self.progress.tasks.is_empty() || !self.progress.exams.is_empty();
         vec![self.dangerous(w.forget, w.forget_why, Sure::ForgetProgress, any)]
+    }
+
+    /// Tasks from files.
+    fn own_settings(&self) -> Vec<View<'_>> {
+        let (c, w) = (self.colors(), self.words());
+        let mut all = vec![
+            self.line(
+                w.own_open,
+                w.own_open_why,
+                press(c, Look::Plain, w.carry_open, Some(Message::OwnOpen)),
+            ),
+            self.line(
+                w.own_sample,
+                w.own_sample_why,
+                press(c, Look::Plain, w.carry_save, Some(Message::OwnSample)),
+            ),
+        ];
+        if let Some(task) = &self.offered {
+            let answers = row![
+                press(c, Look::Primary, w.own_take, Some(Message::OwnTake(true))),
+                press(c, Look::Plain, w.cancel, Some(Message::OwnTake(false))),
+            ];
+            let line = self.line(
+                task.words(self.language).title.clone(),
+                w.own_trust,
+                answers.spacing(NEAR),
+            );
+            let card = container(line)
+                .padding(ROOM)
+                .style(theme::field(c.raised, theme::RADIUS));
+            all.push(card.into());
+        }
+        for task in self.library.own() {
+            let answers = row![
+                press(
+                    c,
+                    Look::Plain,
+                    w.own_go,
+                    Some(Message::Open(task.id.clone()))
+                ),
+                press(
+                    c,
+                    Look::Danger,
+                    w.delete,
+                    (!self.busy).then(|| Message::OwnDrop(task.id.clone())),
+                ),
+            ];
+            let title = task.words(self.language).title.clone();
+            all.push(self.line(title, "", answers.spacing(NEAR)));
+        }
+        all
     }
 
     /// To another computer, and from it.

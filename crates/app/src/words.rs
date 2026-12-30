@@ -237,6 +237,15 @@ words! {
     help_kubernetes: "Start the task over. If that does not help, delete the cluster below and make a new one.", "Почніть завдання заново. Якщо не допоможе, видаліть кластер нижче й створіть новий.", "Начните задание заново. Если не поможет, удалите кластер ниже и создайте новый.";
     help_image: "Connect to the internet and check again.", "Під’єднайтеся до інтернету й перевірте ще раз.", "Подключитесь к интернету и проверьте ещё раз.";
     help_internet: "The tasks for the exams work without it. Docker, Go and the large tools have to be fetched.", "Завдання для іспитів працюють і без нього. Docker, Go та великі інструменти треба завантажити.", "Задания для экзаменов работают и без него. Docker, Go и большие инструменты нужно скачать.";
+    own_tasks: "Own tasks", "Власні завдання", "Свои задания";
+    own_open: "Take in a task from a file", "Додати завдання з файлу", "Добавить задание из файла";
+    own_open_why: "It appears in the list of its exam, but not in practice exams.", "Воно з’явиться у списку свого іспиту, але не в пробних іспитах.", "Оно появится в списке своего экзамена, но не в пробных экзаменах.";
+    own_sample: "A sample to begin with", "Зразок для початку", "Образец для начала";
+    own_sample_why: "A small task that works, with notes on every line that matters.", "Невелике робоче завдання з поясненнями до важливих рядків.", "Небольшое рабочее задание с пояснениями к важным строкам.";
+    own_trust: "It runs its own commands as administrator in the machine of the cluster, not on your computer. Take it only from people you trust.", "Воно виконує свої команди як адміністратор у машині кластера, не на вашому комп’ютері. Беріть лише від тих, кому довіряєте.", "Оно выполняет свои команды как администратор в машине кластера, не на вашем компьютере. Берите только у тех, кому доверяете.";
+    own_take: "Add", "Додати", "Добавить";
+    own_go: "Open", "Відкрити", "Открыть";
+    own_broken: "This is not a task that works:", "Це завдання не працюватиме:", "Это задание не заработает:";
     own_exam: "Final test", "Підсумкова перевірка", "Итоговая проверка";
     own_exam_text: "No hints, no solutions, and the clock is running. The questions are drawn at random from all topics.", "Без підказок і розв’язків, а годинник іде. Питання випадають випадково з усіх тем.", "Без подсказок и решений, а часы идут. Вопросы выпадают случайно из всех тем.";
     exam_text: "No hints, no solutions, and the clock is running, just as on the day itself. Tasks are drawn at random by the official weights of the domains.", "Без підказок і розв’язків, а годинник іде, як і в день іспиту. Завдання випадають випадково, за офіційною вагою розділів.", "Без подсказок и решений, а часы идут, как и в день экзамена. Задания выпадают случайно, по официальному весу разделов.";
