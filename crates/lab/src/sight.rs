@@ -171,6 +171,13 @@ fn pod(it: &Value) -> Pod {
         .chain(containers)
         .map(|s| text(s, "/state/waiting/reason"))
         .find(|why| !usual.contains(&why.as_str()));
+    // Between two starts a program that failed is not waiting yet: it has just ended.
+    let fell = containers
+        .iter()
+        .filter(|s| number(s, "/state/terminated/exitCode").is_some_and(|code| code != 0))
+        .map(|s| text(s, "/state/terminated/reason"))
+        .next();
+    let stuck = stuck.or(fell);
     let killed = containers
         .iter()
         .map(|s| text(s, "/lastState/terminated/reason"))
@@ -349,8 +356,14 @@ fn doors(items: &[&Value], services: &[&Value]) -> Vec<Door> {
     for it in items {
         let mut ways: Vec<Way> = Vec::new();
         let mut add = |service: String, port: &str| {
-            if !service.is_empty() && !ways.iter().any(|w| w.service == service) {
-                ways.push(way(service, port, services));
+            if service.is_empty() {
+                return;
+            }
+            let new = way(service, port, services);
+            // Two paths may lead to one Service. What is wrong with either of them counts.
+            match ways.iter_mut().find(|w| w.service == new.service) {
+                Some(known) => known.fault = known.fault.take().or(new.fault),
+                None => ways.push(new),
             }
         };
         let (kind, host) = if text(it, "/kind") == "Ingress" {
@@ -609,6 +622,34 @@ mod tests {
         let service = &shop(&json!({"run": "x"}), &json!(80), true).services[0];
         let wants = "run=x".to_owned();
         assert_eq!(service.fault, Some(Fault::Label { wants, has: None }));
+    }
+
+    #[test]
+    fn a_second_path_to_the_same_service_is_looked_at_too() {
+        let path =
+            |port: u64| json!({"backend": {"service": {"name": "cart", "port": {"number": port}}}});
+        let all = json!({"items": [
+            {"kind": "Service", "metadata": {"name": "cart", "namespace": "shop"},
+                "spec": {"ports": [{"port": 80}]}},
+            {"kind": "Ingress", "metadata": {"name": "gate", "namespace": "shop"},
+                "spec": {"rules": [{"http": {"paths": [path(80), path(81)]}}]}}
+        ]});
+        let ways = &Sight::read(&all.to_string()).unwrap().places[0].doors[0].ways;
+        assert_eq!(ways.len(), 1);
+        let (name, wants) = ("cart".to_owned(), "81".to_owned());
+        assert_eq!(ways[0].fault, Some(Fault::NoPort { name, wants }));
+    }
+
+    #[test]
+    fn a_program_between_two_falls_is_not_merely_waiting() {
+        let of = |code: u64, reason: &str| {
+            let ended = json!({"terminated": {"exitCode": code, "reason": reason}});
+            let status = json!({"phase": "Running", "containerStatuses": [{"ready": false, "state": ended}]});
+            let pod = pod(&json!({"metadata": {"name": "p"}, "status": status}));
+            (pod.state, pod.why)
+        };
+        assert_eq!(of(1, "Error"), (Health::Bad, "Error".into()));
+        assert_eq!(of(0, "Completed").0, Health::Waiting);
     }
 
     #[test]

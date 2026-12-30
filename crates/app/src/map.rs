@@ -304,17 +304,27 @@ impl Plan {
             let key = format!("{ns}/{}/{}", door.kind, door.name);
             for way in &door.ways {
                 let there = middle.get(way.service.as_str());
-                let bad = way.fault.is_some();
+                // As with a Service: only a check tells of a wrong port.
+                let secret = matches!(way.fault, Some(Fault::NoPort { .. })) && !told;
+                let bad = way.fault.is_some() && !secret;
                 let end = from + Vector::new(between * 0.55, 0.0);
                 self.links.push(Link {
                     key: format!("{key}/{}", way.service),
                     from,
                     to: there.map_or(end, |s| Point::new(s.x, s.center_y())),
-                    tone: if bad { Tone::Bad } else { Tone::Good },
+                    tone: match way.fault {
+                        None => Tone::Good,
+                        Some(_) if secret => Tone::Quiet,
+                        Some(_) => Tone::Bad,
+                    },
                     cut: bad,
                 });
             }
-            let lost = door.ways.iter().any(|w| w.fault.is_some());
+            let shows = |f: &Fault| told || !matches!(f, Fault::NoPort { .. });
+            let lost = door
+                .ways
+                .iter()
+                .any(|w| w.fault.as_ref().is_some_and(shows));
             let host = if door.host.is_empty() {
                 "*"
             } else {
@@ -562,8 +572,10 @@ impl Chart {
             // Where it starts and where it arrives.
             frame.fill(&Path::circle(link.from, 3.0), edge);
             if link.cut {
-                let short = link.to.x - link.from.x < 45.0;
-                let at = if short { link.to } else { middle };
+                // On its way to a card the cross stands between the two, not under the card.
+                let inside = link.to + Vector::new(1.0, 0.0);
+                let arrives = self.plan.cards.iter().any(|card| card.at.contains(inside));
+                let at = if arrives { middle } else { link.to };
                 cross(frame, at, c, link.tone);
             } else if share > 0.98 {
                 frame.fill(&Path::circle(link.to, 3.0), edge);

@@ -353,13 +353,14 @@ impl App {
         let wanted = |d: &&Domain| self.part.as_ref().is_none_or(|p| *p == d.id);
         let all = exam.domains.iter().filter(wanted);
         let all = all.flat_map(|d| self.tasks_of(exam, d));
+        // On its own page a task is not what comes next. In the list it may well be.
+        let elsewhere = |t: &Exercise| self.page != crate::app::Page::Task || now != Some(&t.id);
         let open: Vec<&Exercise> = all
-            .filter(|t| !self.progress.solved(&t.id))
-            .filter(|t| self.page != crate::app::Page::Task || now != Some(&t.id))
+            .filter(|t| !self.progress.solved(&t.id) && elsewhere(t))
             .collect();
         if self.filter == Filter::Again {
             let mut again = self.to_repeat().into_iter();
-            if let Some(next) = again.find(|t| now != Some(&t.id)) {
+            if let Some(next) = again.find(|t| elsewhere(t)) {
                 return Some(next);
             }
         }

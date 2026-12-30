@@ -456,6 +456,16 @@ impl<'a> markdown::Viewer<'a, Message> for Prose {
     }
 }
 
+/// What the sign over the pages shows.
+struct Fit {
+    /// The name of the program beside its logo.
+    name: bool,
+    /// The points and the word for the cluster beside their signs.
+    full: bool,
+    /// How far the names of the pages are apart. Nothing: signs instead of names.
+    words: Option<f32>,
+}
+
 impl App {
     pub fn colors(&self) -> Colors {
         let (now, before) = (theme::colors(self.dark), theme::colors(!self.dark));
@@ -702,15 +712,73 @@ impl App {
         Some(self.dialog(content.spacing(20).width(520), Message::Leave(Leave::No)))
     }
 
+    /// What there is room for in the sign. The names differ from language to language and from
+    /// course to course, so they are measured, and the buttons at the right are always there.
+    fn fit(&self, wide: f32, course: &str, pages: &[(Icon, &str, Page)]) -> Fit {
+        let of = |words: &str, size| width_in(words, size, theme::STRONG);
+        let words: f32 = pages.iter().map(|p| of(p.1, theme::LABEL) + 2.0).sum();
+        let gaps = pages.len().saturating_sub(1).max(1) as f32;
+        let free = |name: bool, full: bool| {
+            let mut taken = BUTTONS + 26.0 + 4.0 * ROOM + NEAR + words;
+            taken += of(course, theme::LABEL) + 41.0;
+            // The rank, the language, the light and the settings.
+            taken += 40.0 + 3.0 * 38.0 + 3.0 * 2.0;
+            if self.needs_cluster() {
+                taken += 36.0;
+            }
+            if name {
+                taken += NEAR + width_in("Kubatlas", theme::LARGE, theme::LOUD);
+            }
+            if full {
+                taken += NEAR + of(&format!("{} {}", self.miles(), crate::words::POINTS), SMALL);
+                if self.needs_cluster() {
+                    taken += TIGHT + of(self.words().lab, SMALL);
+                }
+            }
+            (wide - taken) / gaps
+        };
+        for (name, full) in [(true, true), (false, true), (false, false)] {
+            let gap = free(name, full);
+            // The names leave only when there is no other way, what is beside them earlier.
+            if gap >= if full { 24.0 } else { 11.0 } {
+                let words = Some(gap.min(22.0).floor());
+                return Fit { name, full, words };
+            }
+        }
+        Fit {
+            name: false,
+            full: false,
+            words: None,
+        }
+    }
+
     /// The sign over the pages: what is learned, the pages, and at the right how it stands.
     fn sign(&self, wide: f32) -> View<'_> {
         let (c, w) = (self.colors().sign(), self.words());
-        let slim = wide < 900.0;
+        let course = self.current_exam().map_or("", |e| e.short.as_str());
+        let mut pages = Vec::new();
+        let taught = self.lessons_here().next().is_some();
+        if taught {
+            pages.push((Icon::Book, w.lessons, Page::Book));
+        }
+        let tasks = if taught { Icon::List } else { Icon::Book };
+        pages.push((tasks, w.practice, Page::Practice));
+        pages.push((Icon::Exam, self.exam_word(), Page::ExamIntro));
+        if self.drills().next().is_some() {
+            pages.push((Icon::Terminal, w.drill, Page::Drill));
+        }
+        pages.push((Icon::Video, w.videos, Page::Videos));
+        pages.push((Icon::Progress, w.progress, Page::Progress));
+        let Fit {
+            name,
+            full,
+            words: gap,
+        } = self.fit(wide, course, &pages);
+        let slim = gap.is_none();
         let logo = canvas(Logo { tile: false }).width(26).height(26);
-        let name = (wide >= 1240.0).then(|| loud("Kubatlas", theme::LARGE).color(c.text));
+        let name = name.then(|| loud("Kubatlas", theme::LARGE).color(c.text));
         let home = row![logo].push(name).spacing(NEAR).align_y(Center);
 
-        let course = self.current_exam().map_or("", |e| e.short.as_str());
         let look = if self.courses {
             Look::Picked
         } else {
@@ -729,26 +797,13 @@ impl App {
             .on_press(Message::Courses);
         let course = explained(self.colors(), course, w.courses, tooltip::Position::Bottom);
 
-        let mut pages = Vec::new();
-        let taught = self.lessons_here().next().is_some();
-        if taught {
-            pages.push((Icon::Book, w.lessons, Page::Book));
-        }
-        let tasks = if taught { Icon::List } else { Icon::Book };
-        pages.push((tasks, w.practice, Page::Practice));
-        pages.push((Icon::Exam, self.exam_word(), Page::ExamIntro));
-        if self.drills().next().is_some() {
-            pages.push((Icon::Terminal, w.drill, Page::Drill));
-        }
-        pages.push((Icon::Video, w.videos, Page::Videos));
-        pages.push((Icon::Progress, w.progress, Page::Progress));
         let shown = match self.page {
             Page::Task => Page::Practice,
             Page::Exam => Page::ExamIntro,
             page => page,
         };
         let here = pages.iter().position(|(_, _, page)| *page == shown);
-        let mut list = row![].spacing(if slim { TIGHT } else { 22.0 });
+        let mut list = row![].spacing(gap.unwrap_or(TIGHT));
         for (i, (which, name, page)) in pages.into_iter().enumerate() {
             let look = if Some(i) == here {
                 Look::Chosen
@@ -774,7 +829,6 @@ impl App {
         }
         let list = choice(c, here, Mark::Line, list);
 
-        let full = wide >= 1120.0;
         let mut right = row![self.rank_chip(full)].spacing(2).align_y(Center);
         if self.needs_cluster() {
             right = right.push(self.lab_chip(full));
@@ -1250,5 +1304,56 @@ pub fn name_of(language: Language) -> &'static str {
         Language::English => "English",
         Language::Ukrainian => "Українська",
         Language::Russian => "Русский",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::renderer::Headless as _;
+    use iced::advanced::{layout, widget::Tree};
+
+    /// In every language and course the settings stay in the window, and nothing is squeezed.
+    #[test]
+    fn the_buttons_of_the_sign_are_always_there() {
+        crate::load_font();
+        let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            theme::TEXT,
+            16.0.into(),
+            Some("tiny-skia"),
+        ))
+        .expect("a renderer");
+        let mut app = App::with(kubatlas_content::Library::built_in().expect("tasks"));
+        let exams: Vec<_> = app.curriculum.exams.iter().map(|e| e.id.clone()).collect();
+        for exam in exams {
+            app.exam = exam;
+            for language in Language::ALL {
+                app.language = language;
+                for wide in [700.0, 899.0, 960.0, 1000.0, 1080.0, 1130.0, 1250.0, 1400.0] {
+                    let mut sign = app.sign(wide);
+                    let mut tree = Tree::new(&sign);
+                    let limits = layout::Limits::new(Size::ZERO, Size::new(wide, TOP));
+                    let node = sign.as_widget_mut().layout(&mut tree, &renderer, &limits);
+                    let settings = last(&node, iced::Vector::ZERO);
+                    let place = format!("{} {language:?} {wide}: {settings:?}", app.exam);
+                    assert!(
+                        (settings.x + settings.width - (wide - NEAR)).abs() < 1.0,
+                        "{place}"
+                    );
+                    assert!(settings.width >= 38.0, "{place}");
+                }
+            }
+        }
+    }
+
+    /// The last button of the row.
+    fn last(node: &layout::Node, by: iced::Vector) -> iced::Rectangle {
+        let here = node.bounds() + by;
+        match node.children().last() {
+            Some(child) if here.width > 60.0 || node.children().len() == 1 && here.width > 38.5 => {
+                last(child, iced::Vector::new(here.x, here.y))
+            }
+            _ => here,
+        }
     }
 }
