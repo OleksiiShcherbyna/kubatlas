@@ -15,6 +15,8 @@ use crate::Outcome;
 
 pub const UBUNTU: &str = "https://cloud-images.ubuntu.com/releases/noble/release-20261213";
 const REGISTRY: &str = "https://registry-1.docker.io/v2";
+/// The same images at Google, for the days when Docker Hub says "too many requests".
+const MIRROR: &str = "https://mirror.gcr.io/v2";
 /// What the finished tasks start.
 const IMAGES: [(&str, &str); 1] = [("library/busybox", "1.37")];
 
@@ -80,16 +82,65 @@ fn listed(list: &str, file: &str) -> Outcome<String> {
         .ok_or_else(|| format!("no checksum for {file}").into())
 }
 
+/// Where the images come from, and the pass for it.
+struct Registry {
+    address: &'static str,
+    pass: Option<String>,
+}
+
+impl Registry {
+    fn get(&self, path: &str, kinds: &str) -> Outcome<Vec<u8>> {
+        let mut args = vec!["-H", kinds];
+        if let Some(pass) = &self.pass {
+            args.extend(["-H", pass]);
+        }
+        let url = format!("{}/{path}", self.address);
+        args.push(&url);
+        curl(&args)
+    }
+
+    fn docker_hub(name: &str) -> Outcome<Self> {
+        let auth = read(&format!(
+            "https://auth.docker.io/token?service=registry.docker.io&scope=repository:{name}:pull"
+        ))?;
+        let auth: Value = serde_json::from_str(&auth)?;
+        Ok(Self {
+            address: REGISTRY,
+            pass: Some(format!("Authorization: Bearer {}", text(&auth, "token")?)),
+        })
+    }
+}
+
+/// The entry of an image for one processor.
+fn build(from: &Registry, name: &str, tag: &str, arch: &str) -> Outcome<Value> {
+    let kinds = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
+    let all = from.get(&format!("{name}/manifests/{tag}"), kinds)?;
+    let all: Value = serde_json::from_slice(&all)?;
+    all["manifests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["platform"]["architecture"] == arch && m["platform"]["os"] == "linux")
+        .cloned()
+        .ok_or_else(|| format!("{name} has no build for {arch}").into())
+}
+
+/// An image, and the registry that gave it: Docker Hub, or else the mirror.
+fn found(name: &str, tag: &str, arch: &str) -> Outcome<(Registry, Value)> {
+    let ask = |from: Registry| build(&from, name, tag, arch).map(|entry| (from, entry));
+    Registry::docker_hub(name).and_then(ask).or_else(|e| {
+        println!("{e}now from {MIRROR}");
+        ask(Registry {
+            address: MIRROR,
+            pass: None,
+        })
+    })
+}
+
 /// Something of a registry by its digest, which is also its checksum.
-fn blob(token: &str, path: &str, digest: &str) -> Outcome<Vec<u8>> {
+fn blob(from: &Registry, path: &str, digest: &str) -> Outcome<Vec<u8>> {
     let kinds = "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
-    let bytes = curl(&[
-        "-H",
-        token,
-        "-H",
-        kinds,
-        &format!("{REGISTRY}/{path}/{digest}"),
-    ])?;
+    let bytes = from.get(&format!("{path}/{digest}"), kinds)?;
     if format!("sha256:{}", hex(Sha256::digest(&bytes))) == digest {
         Ok(bytes)
     } else {
@@ -117,37 +168,17 @@ fn images(to: &Path, arch: &str) -> Outcome {
     let mut index = Vec::new();
     for (name, tag) in IMAGES {
         println!("{name}:{tag}");
-        let auth = read(&format!(
-            "https://auth.docker.io/token?service=registry.docker.io&scope=repository:{name}:pull"
-        ))?;
-        let auth: Value = serde_json::from_str(&auth)?;
-        let token = format!("Authorization: Bearer {}", text(&auth, "token")?);
-        let kinds = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
-        let all = curl(&[
-            "-H",
-            &token,
-            "-H",
-            kinds,
-            &format!("{REGISTRY}/{name}/manifests/{tag}"),
-        ])?;
-        let all: Value = serde_json::from_slice(&all)?;
-        let mut entry = all["manifests"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|m| m["platform"]["architecture"] == arch && m["platform"]["os"] == "linux")
-            .cloned()
-            .ok_or_else(|| format!("{name} has no build for {arch}"))?;
+        let (from, mut entry) = found(name, tag, arch)?;
         let mut put =
             |digest: &str, bytes: &[u8]| add(&format!("blobs/{}", digest.replace(':', "/")), bytes);
         let digest = text(&entry, "digest")?.to_owned();
-        let manifest = blob(&token, &format!("{name}/manifests"), &digest)?;
+        let manifest = blob(&from, &format!("{name}/manifests"), &digest)?;
         put(&digest, &manifest)?;
         let manifest: Value = serde_json::from_slice(&manifest)?;
         let layers = manifest["layers"].as_array().into_iter().flatten();
         for part in std::iter::once(&manifest["config"]).chain(layers) {
             let digest = text(part, "digest")?;
-            put(digest, &blob(&token, &format!("{name}/blobs"), digest)?)?;
+            put(digest, &blob(&from, &format!("{name}/blobs"), digest)?)?;
         }
         // By this name Kubernetes looks for it.
         entry["annotations"] = json!({
@@ -229,5 +260,23 @@ mod tests {
         assert_eq!(listed(list, "ubuntu.img").unwrap(), "bb");
         assert_eq!(listed(list, "k3s").unwrap(), "cc");
         assert!(listed(list, "ubuntu").is_err());
+    }
+
+    #[test]
+    #[ignore = "asks the internet"]
+    fn the_mirror_has_the_same_images() {
+        for (name, tag) in IMAGES {
+            let mirror = Registry {
+                address: MIRROR,
+                pass: None,
+            };
+            let hub = Registry::docker_hub(name).expect("Docker Hub");
+            for arch in ["amd64", "arm64"] {
+                let [a, b] = [&hub, &mirror].map(|from| build(from, name, tag, arch).expect(arch));
+                assert_eq!(a["digest"], b["digest"], "{name} {arch}");
+                let digest = text(&b, "digest").expect("a digest");
+                blob(&mirror, &format!("{name}/manifests"), digest).expect("the manifest");
+            }
+        }
     }
 }
