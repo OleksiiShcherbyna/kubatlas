@@ -1,0 +1,390 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons postgres`.
+
+[[lesson]]
+id = "postgres-index"
+domain = "speed"
+for = ["postgres/speed/indexes"]
+en = 'An index: the register at the end of the book'
+uk = 'Індекс: покажчик наприкінці книжки'
+ru = 'Индекс: указатель в конце книги'
+docs = [
+    { label = "Indexes", url = "https://www.postgresql.org/docs/current/indexes-intro.html" },
+    { label = "CREATE INDEX", url = "https://www.postgresql.org/docs/current/sql-createindex.html" },
+    { label = "Multicolumn", url = "https://www.postgresql.org/docs/current/indexes-multicolumn.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# Without
+@person Query -> @disk Table / all 100,000
+# With
+@person Query -> *@book Index / sorted -> @disk Table / 100 rows''', uk = '''
+# Без нього
+@person Запит -> @disk Таблиця / усі 100 000
+# З ним
+@person Запит -> *@book Індекс / за порядком -> @disk Таблиця / 100 рядків''', ru = '''
+# Без него
+@person Запрос -> @disk Таблица / все 100 000
+# С ним
+@person Запрос -> *@book Индекс / по порядку -> @disk Таблица / 100 строк''' }
+en = '''
+You look for the word "yeast" in a cookbook of 800 pages. Either you leaf through all of them, or you open the register at the back: yeast, pages 112 and 340.
+
+An **index** is such a register for a table. The database keeps it in order by itself, and it is sorted, so that one finds a place in a few steps, even among millions.'''
+uk = '''
+Ви шукаєте слово «дріжджі» в кулінарній книжці на 800 сторінок. Або гортаєте всі, або відкриваєте покажчик наприкінці: дріжджі, сторінки 112 і 340.
+
+**Індекс** це такий покажчик для таблиці. База сама тримає його в порядку, і він відсортований, тож місце знаходиться за кілька кроків навіть серед мільйонів.'''
+ru = '''
+Вы ищете слово «дрожжи» в кулинарной книге на 800 страниц. Либо листаете все, либо открываете указатель в конце: дрожжи, страницы 112 и 340.
+
+**Индекс** это такой указатель для таблицы. База сама держит его в порядке, и он отсортирован, поэтому место находится за несколько шагов даже среди миллионов.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. This time with 100,000 visits: `generate_series` counts from 1 to 100,000, and `SELECT` makes a row of each number.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Цього разу зі 100 000 відвідувань: `generate_series` рахує від 1 до 100 000, а `SELECT` робить із кожного числа рядок.'''
+ru = '''
+Отдельная база для этого урока, как в первом. На этот раз со 100 000 посещений: `generate_series` считает от 1 до 100 000, а `SELECT` делает из каждого числа строку.'''
+run = '''
+kubectl run try-index --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-index --timeout=3m
+kubectl exec try-index -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-index -- psql -q <<'SQL'
+CREATE TABLE visits (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader int NOT NULL, at timestamptz NOT NULL, email text NOT NULL);
+INSERT INTO visits (reader, at, email) SELECT i % 1000, timestamptz '2026-01-01' + i * interval '1 minute', 'Reader' || i || '@example.com' FROM generate_series(1, 100000) i;
+VACUUM ANALYZE visits;
+SQL'''
+prints = '''
+pod/try-index created
+pod/try-index condition met'''
+
+[[lesson.part]]
+en = '''
+`EXPLAIN` in front of a query does not run it, but shows how the database would go about it. `COSTS OFF` leaves out the numbers, we read those in the next lesson.
+
+`Seq Scan` means: leaf through everything from the first page to the last, and throw away what does not fit the `Filter`.'''
+uk = '''
+`EXPLAIN` перед запитом не виконує його, а показує, як база взялася б до справи. `COSTS OFF` прибирає числа, їх читатимемо в наступному уроці.
+
+`Seq Scan` означає: перегорнути все від першої сторінки до останньої й викинути те, що не проходить `Filter`.'''
+ru = '''
+`EXPLAIN` перед запросом не выполняет его, а показывает, как база взялась бы за дело. `COSTS OFF` убирает числа, их будем читать в следующем уроке.
+
+`Seq Scan` значит: перелистать всё от первой страницы до последней и выбросить то, что не проходит `Filter`.'''
+run = '''
+kubectl exec -i try-index -- psql -q <<'SQL'
+SET max_parallel_workers_per_gather = 0;
+EXPLAIN (COSTS OFF) SELECT * FROM visits WHERE reader = 42;
+SQL'''
+prints = '''
+       QUERY PLAN
+-------------------------
+ Seq Scan on visits
+   Filter: (reader = 42)
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+Now the index. Its name is up to you, usual is table and column.
+
+The same question, another way: the database looks up `reader = 42` in the index and gets only the pages it needs. `Index Cond` is the word you want to see.'''
+uk = '''
+Тепер індекс. Назву вибираєте ви, зазвичай це таблиця і стовпець.
+
+Те саме питання, інша дорога: база шукає `reader = 42` в індексі й бере лише потрібні сторінки. `Index Cond` це те, що ви хочете побачити.'''
+ru = '''
+Теперь индекс. Имя выбираете вы, обычно это таблица и столбец.
+
+Тот же вопрос, другая дорога: база ищет `reader = 42` в индексе и берёт только нужные страницы. `Index Cond` это то, что вы хотите увидеть.'''
+run = '''
+kubectl exec -i try-index -- psql -q <<'SQL'
+CREATE INDEX visits_reader ON visits (reader);
+EXPLAIN (COSTS OFF) SELECT * FROM visits WHERE reader = 42;
+SQL'''
+prints = '''
+                QUERY PLAN
+------------------------------------------
+ Bitmap Heap Scan on visits
+   Recheck Cond: (reader = 42)
+   ->  Bitmap Index Scan on visits_reader
+         Index Cond: (reader = 42)
+(4 rows)'''
+
+[[lesson.part]]
+en = '''
+An index over **two** columns is like a telephone book: by surname, and within one surname by first name. Whoever knows the surname finds quickly. Whoever knows only the first name has to leaf through all of it.
+
+So the order matters: first the column compared with `=`, then the one for a range. "Reader 42 in February" needs `(reader, at)`: both conditions stand in `Index Cond`, no row is read in vain.'''
+uk = '''
+Індекс за **двома** стовпцями це як телефонна книга: за прізвищем, а в межах прізвища за ім’ям. Хто знає прізвище, знаходить швидко. Хто знає лише ім’я, гортає все.
+
+Тож порядок важливий: спершу стовпець, який порівнюють через `=`, потім той, де проміжок. «Читач 42 у лютому» потребує `(reader, at)`: обидві умови стоять в `Index Cond`, жоден рядок не читають даремно.'''
+ru = '''
+Индекс по **двум** столбцам это как телефонная книга: по фамилии, а внутри фамилии по имени. Кто знает фамилию, находит быстро. Кто знает только имя, листает всё.
+
+Поэтому порядок важен: сначала столбец, который сравнивают через `=`, потом тот, где промежуток. «Читатель 42 в феврале» требует `(reader, at)`: оба условия стоят в `Index Cond`, ни одна строка не читается зря.'''
+run = '''
+kubectl exec -i try-index -- psql -q <<'SQL'
+DROP INDEX visits_reader;
+CREATE INDEX visits_reader_at ON visits (reader, at);
+EXPLAIN (COSTS OFF) SELECT id FROM visits
+WHERE reader = 42 AND at >= '2026-02-01' AND at < '2026-03-01';
+SQL'''
+prints = '''
+                                                                            QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on visits
+   Recheck Cond: ((reader = 42) AND (at >= '2026-02-01 00:00:00+00'::timestamp with time zone) AND (at < '2026-03-01 00:00:00+00'::timestamp with time zone))
+   ->  Bitmap Index Scan on visits_reader_at
+         Index Cond: ((reader = 42) AND (at >= '2026-02-01 00:00:00+00'::timestamp with time zone) AND (at < '2026-03-01 00:00:00+00'::timestamp with time zone))
+(4 rows)'''
+
+[[lesson.part]]
+en = '''
+On a table that is in use, `CREATE INDEX` holds up everybody who wants to **write**, until it is done. On a large table that is minutes.
+
+`CREATE INDEX CONCURRENTLY` takes longer and lets everybody go on. Two things to know: it does not work between `BEGIN` and `COMMIT`, and if it is broken off, a half-made index is left behind. The second query looks for such ones, `indisvalid` says whether an index is whole.'''
+uk = '''
+На таблиці, якою користуються, `CREATE INDEX` спиняє всіх, хто хоче **писати**, доки не закінчить. На великій таблиці це хвилини.
+
+`CREATE INDEX CONCURRENTLY` триває довше, зате нікого не спиняє. Дві речі варто знати: між `BEGIN` і `COMMIT` це не працює, а якщо перервати, лишиться недороблений індекс. Другий запит шукає такі, `indisvalid` каже, чи індекс цілий.'''
+ru = '''
+На таблице, которой пользуются, `CREATE INDEX` останавливает всех, кто хочет **писать**, пока не закончит. На большой таблице это минуты.
+
+`CREATE INDEX CONCURRENTLY` идёт дольше, зато никого не останавливает. Две вещи стоит знать: между `BEGIN` и `COMMIT` это не работает, а если прервать, останется недоделанный индекс. Второй запрос ищет такие, `indisvalid` говорит, цел ли индекс.'''
+run = '''
+kubectl exec -i try-index -- psql <<'SQL'
+CREATE INDEX CONCURRENTLY visits_at ON visits (at);
+SELECT count(*) AS broken FROM pg_index WHERE NOT indisvalid;
+SQL'''
+prints = '''
+CREATE INDEX
+ broken
+--------
+      0
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+So why not an index on every column? Because each `INSERT` has to write into every register too, and all of them take up room. `pg_stat_user_indexes` counts how often each was used. One that still stands at 0 after weeks can go, unless it guards a rule such as `PRIMARY KEY`.'''
+uk = '''
+То чому б не зробити індекс на кожен стовпець? Бо кожен `INSERT` мусить записати щось і в кожен покажчик, і всі вони займають місце. `pg_stat_user_indexes` рахує, як часто користувалися кожним. Той, що й за кілька тижнів стоїть на 0, можна прибрати, якщо він не стереже правила на кшталт `PRIMARY KEY`.'''
+ru = '''
+Почему бы не сделать индекс на каждый столбец? Потому что каждый `INSERT` должен записать что-то и в каждый указатель, и все они занимают место. `pg_stat_user_indexes` считает, как часто пользовались каждым. Тот, что и через несколько недель стоит на 0, можно убрать, если он не сторожит правило вроде `PRIMARY KEY`.'''
+run = '''
+kubectl exec -i try-index -- psql <<'SQL'
+SELECT indexrelname, idx_scan FROM pg_stat_user_indexes
+WHERE relname = 'visits' AND indexrelname <> 'visits_pkey' ORDER BY 1;
+SQL'''
+prints = '''
+   indexrelname   | idx_scan
+------------------+----------
+ visits_at        | …
+ visits_reader_at | …
+(2 rows)'''
+
+[[lesson.try]]
+en = '''Make the query for one address quick, and look at the plan: `SELECT id FROM visits WHERE email = 'Reader7@example.com'`.'''
+uk = '''Зробіть швидким запит за однією адресою й гляньте на план: `SELECT id FROM visits WHERE email = 'Reader7@example.com'`.'''
+ru = '''Сделайте быстрым запрос по одному адресу и посмотрите на план: `SELECT id FROM visits WHERE email = 'Reader7@example.com'`.'''
+run = '''
+kubectl exec -i try-index -- psql -q <<'SQL'
+CREATE INDEX visits_email ON visits (email);
+EXPLAIN (COSTS OFF) SELECT id FROM visits WHERE email = 'Reader7@example.com';
+SQL'''
+prints = '''
+                     QUERY PLAN
+-----------------------------------------------------
+ Index Scan using visits_email on visits
+   Index Cond: (email = 'Reader7@example.com'::text)
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-index --now'''
+prints = '''
+pod "try-index" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-plan"
+domain = "speed"
+for = ["postgres/speed/plans"]
+en = 'Reading a plan'
+uk = 'Читати план'
+ru = 'Читать план'
+docs = [
+    { label = "Using EXPLAIN", url = "https://www.postgresql.org/docs/current/using-explain.html" },
+    { label = "Statistics", url = "https://www.postgresql.org/docs/current/planner-stats.html" },
+    { label = "Expression indexes", url = "https://www.postgresql.org/docs/current/indexes-expressional.html" },
+]
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. The same 100,000 visits.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Ті самі 100 000 відвідувань.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Те же 100 000 посещений.'''
+run = '''
+kubectl run try-plan --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-plan --timeout=3m
+kubectl exec try-plan -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-plan -- psql -q <<'SQL'
+CREATE TABLE visits (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader int NOT NULL, at timestamptz NOT NULL, email text NOT NULL);
+INSERT INTO visits (reader, at, email) SELECT i % 1000, timestamptz '2026-01-01' + i * interval '1 minute', 'Reader' || i || '@example.com' FROM generate_series(1, 100000) i;
+VACUUM ANALYZE visits;
+SQL'''
+prints = '''
+pod/try-plan created
+pod/try-plan condition met'''
+
+[[lesson.part]]
+en = '''
+`EXPLAIN` says what the database **intends**. `EXPLAIN ANALYZE` really runs the query and says what **happened**. Careful with `DELETE`: it is really carried out.
+
+Read from the inside out, the line furthest to the right comes first. And in each line two things:
+
+- `rows=…` in the first bracket: how many the database **expected**. In the second: how many **came**.
+- `Rows Removed by Filter`: read and thrown away. A large number here is the first thing to look for.'''
+uk = '''
+`EXPLAIN` каже, що база **має намір** зробити. `EXPLAIN ANALYZE` справді виконує запит і каже, що **сталося**. Обережно з `DELETE`: він справді виконається.
+
+Читають зсередини назовні, перший той рядок, що найправіше. І в кожному рядку дві речі:
+
+- `rows=…` у перших дужках: скільки база **очікувала**. У других: скільки **прийшло**.
+- `Rows Removed by Filter`: прочитано й викинуто. Велике число тут шукайте насамперед.'''
+ru = '''
+`EXPLAIN` говорит, что база **намерена** сделать. `EXPLAIN ANALYZE` действительно выполняет запрос и говорит, что **произошло**. Осторожно с `DELETE`: он действительно выполнится.
+
+Читают изнутри наружу, первая та строка, что правее всех. И в каждой строке две вещи:
+
+- `rows=…` в первых скобках: сколько база **ожидала**. Во вторых: сколько **пришло**.
+- `Rows Removed by Filter`: прочитано и выброшено. Большое число здесь ищите в первую очередь.'''
+run = '''
+kubectl exec -i try-plan -- psql -q <<'SQL'
+SET max_parallel_workers_per_gather = 0;
+EXPLAIN ANALYZE SELECT * FROM visits WHERE email = 'Reader7@example.com';
+SQL'''
+prints = '''
+                                              QUERY PLAN
+-------------------------------------------------------------------------------------------------------
+ Seq Scan on visits  (cost=…) (actual time=… rows=1.00 loops=1)
+   Filter: (email = 'Reader7@example.com'::text)
+   Rows Removed by Filter: 99999
+…
+(8 rows)'''
+
+[[lesson.part]]
+en = '''
+Now an index on `email`, and a program that ignores capitals: it asks for `lower(email)`. The plan still leafs through everything!
+
+The index is sorted by `email`, and `lower(email)` is something else. It is as if you looked for the third letter in a dictionary: the register is there, but in the wrong order. The same happens with `date(at) = …`, with `reader + 1 = 43` and with `LIKE '%son'`.'''
+uk = '''
+Тепер індекс на `email` і програма, якій байдуже до великих літер: вона питає `lower(email)`. А план усе одно гортає все!
+
+Індекс відсортовано за `email`, а `lower(email)` це щось інше. Це ніби шукати в словнику за третьою літерою: покажчик є, але порядок не той. Так само буде з `date(at) = …`, з `reader + 1 = 43` і з `LIKE '%son'`.'''
+ru = '''
+Теперь индекс на `email` и программа, которой неважны заглавные буквы: она спрашивает `lower(email)`. А план всё равно листает всё!
+
+Индекс отсортирован по `email`, а `lower(email)` это нечто другое. Это как искать в словаре по третьей букве: указатель есть, но порядок не тот. То же будет с `date(at) = …`, с `reader + 1 = 43` и с `LIKE '%son'`.'''
+run = '''
+kubectl exec -i try-plan -- psql -q <<'SQL'
+CREATE INDEX visits_email ON visits (email);
+EXPLAIN (COSTS OFF) SELECT id FROM visits WHERE lower(email) = 'reader7@example.com';
+SQL'''
+prints = '''
+                       QUERY PLAN
+--------------------------------------------------------
+ Seq Scan on visits
+   Filter: (lower(email) = 'reader7@example.com'::text)
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+Often the way out is to rewrite the query, so that the column stands alone on its side. Instead of `date(at) = '2026-03-01'` write from and to. Then a plain index on `at` helps.
+
+Where that is not possible, the index can hold the calculated value: `CREATE INDEX … ON visits (upper(email))` for a query that asks for `upper(email)`.'''
+uk = '''
+Часто вихід у тому, щоб переписати запит, аби стовпець стояв на своєму боці сам. Замість `date(at) = '2026-03-01'` пишіть від і до. Тоді допоможе звичайний індекс на `at`.
+
+Де це неможливо, індекс може зберігати обчислене значення: `CREATE INDEX … ON visits (upper(email))` для запиту, який питає `upper(email)`.'''
+ru = '''
+Часто выход в том, чтобы переписать запрос, чтобы столбец стоял на своей стороне один. Вместо `date(at) = '2026-03-01'` пишите от и до. Тогда поможет обычный индекс на `at`.
+
+Где это невозможно, индекс может хранить вычисленное значение: `CREATE INDEX … ON visits (upper(email))` для запроса, который спрашивает `upper(email)`.'''
+run = '''
+kubectl exec -i try-plan -- psql -q <<'SQL'
+CREATE INDEX visits_at ON visits (at);
+EXPLAIN (COSTS OFF) SELECT count(*) FROM visits
+WHERE at >= '2026-03-01' AND at < '2026-03-02';
+SQL'''
+prints = '''
+                                                                   QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Index Only Scan using visits_at on visits
+         Index Cond: ((at >= '2026-03-01 00:00:00+00'::timestamp with time zone) AND (at < '2026-03-02 00:00:00+00'::timestamp with time zone))
+(3 rows)'''
+
+[[lesson.part]]
+en = '''
+Sometimes the index is right, and the database leaves it aside on purpose. If half of the table is wanted, leafing through is quicker than jumping back and forth 50,000 times. That is not a mistake.
+
+It decides by **statistics**: a small sample of the table. If the sample is old, it guesses wrongly. The sign: expected 1 row, 90,000 came. The cure is `ANALYZE visits;`, it draws a new sample in a moment. Do that after each large import.'''
+uk = '''
+Часом індекс правильний, а база навмисно обходить його. Якщо потрібна половина таблиці, перегорнути все швидше, ніж 50 000 разів стрибати туди й назад. Це не помилка.
+
+Вирішує вона за **статистикою**: невеликою вибіркою з таблиці. Якщо вибірка стара, база вгадує хибно. Ознака: очікувала 1 рядок, прийшло 90 000. Ліки це `ANALYZE visits;`, він за мить робить нову вибірку. Робіть так після кожного великого завантаження.'''
+ru = '''
+Иногда индекс правильный, а база намеренно обходит его. Если нужна половина таблицы, перелистать всё быстрее, чем 50 000 раз прыгать туда и обратно. Это не ошибка.
+
+Решает она по **статистике**: небольшой выборке из таблицы. Если выборка старая, база угадывает неверно. Признак: ожидала 1 строку, пришло 90 000. Лекарство это `ANALYZE visits;`, он за мгновение делает новую выборку. Делайте так после каждой большой загрузки.'''
+run = '''
+kubectl exec -i try-plan -- psql -q <<'SQL'
+SET max_parallel_workers_per_gather = 0;
+EXPLAIN (COSTS OFF) SELECT * FROM visits WHERE at > '2026-01-05';
+EXPLAIN (COSTS OFF) SELECT * FROM visits WHERE at > '2026-03-11 10:00';
+SQL'''
+prints = '''
+                             QUERY PLAN
+---------------------------------------------------------------------
+ Seq Scan on visits
+   Filter: (at > '2026-01-05 00:00:00+00'::timestamp with time zone)
+(2 rows)
+
+                               QUERY PLAN
+-------------------------------------------------------------------------
+ Index Scan using visits_at on visits
+   Index Cond: (at > '2026-03-11 10:00:00+00'::timestamp with time zone)
+(2 rows)'''
+
+[[lesson.try]]
+en = '''This query leafs through everything although there is an index on `at`: `SELECT count(*) FROM visits WHERE date(at) = '2026-02-01'`. Rewrite it and prove with the plan.'''
+uk = '''Цей запит гортає все, хоча є індекс на `at`: `SELECT count(*) FROM visits WHERE date(at) = '2026-02-01'`. Перепишіть його й доведіть планом.'''
+ru = '''Этот запрос листает всё, хотя есть индекс на `at`: `SELECT count(*) FROM visits WHERE date(at) = '2026-02-01'`. Перепишите его и докажите планом.'''
+run = '''
+kubectl exec -i try-plan -- psql -q <<'SQL'
+EXPLAIN (COSTS OFF) SELECT count(*) FROM visits
+WHERE at >= '2026-02-01' AND at < '2026-02-02';
+SQL'''
+prints = '''
+                                                                   QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Index Only Scan using visits_at on visits
+         Index Cond: ((at >= '2026-02-01 00:00:00+00'::timestamp with time zone) AND (at < '2026-02-02 00:00:00+00'::timestamp with time zone))
+(3 rows)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-plan --now'''
+prints = '''
+pod "try-plan" deleted from default namespace'''

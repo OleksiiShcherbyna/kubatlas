@@ -1,0 +1,649 @@
+# Written by notes/trees/docker.py. The steps of the lessons on Docker, done in the small Docker.
+
+[[tree]]
+lesson = "docker-first-container"
+dock = true
+start = []
+
+[[tree.step]]
+en = "The warehouse on the left is empty: no image is here yet. Start a web server anyway: `docker run -d --name web -p 8080:80 nginx`. Docker fetches the image from the registry by itself."
+uk = "Сховище ліворуч порожнє: жодного образу ще немає. Усе одно запустіть вебсервер: `docker run -d --name web -p 8080:80 nginx`. Docker сам привезе образ із реєстру."
+ru = "Склад слева пуст: ни одного образа ещё нет. Всё равно запустите веб-сервер: `docker run -d --name web -p 8080:80 nginx`. Docker сам привезёт образ из реестра."
+way = ["docker run -d --name web -p 8080:80 nginx"]
+
+[[tree.step]]
+en = "The container stands on the pier. The plate `8080 → 80` is its door: port 8080 of your computer leads to port 80 inside. Knock: `curl localhost:8080`."
+uk = "Контейнер стоїть на причалі. Табличка `8080 → 80` це його двері: порт 8080 вашого комп’ютера веде на порт 80 всередині. Постукайте: `curl localhost:8080`."
+ru = "Контейнер стоит на причале. Табличка `8080 → 80` это его дверь: порт 8080 вашего компьютера ведёт на порт 80 внутри. Постучите: `curl localhost:8080`."
+way = ["curl localhost:8080"]
+
+[[tree.step]]
+en = "A second one from the same image. Door 8080 is taken, so this one gets 8081: `docker run -d --name web2 -p 8081:80 nginx`. Or carry the image from the warehouse onto the pier."
+uk = "Ще один із того самого образу. Двері 8080 зайняті, тож цей дістане 8081: `docker run -d --name web2 -p 8081:80 nginx`. Або перенесіть образ зі сховища на причал."
+ru = "Ещё один из того же образа. Дверь 8080 занята, поэтому этот получит 8081: `docker run -d --name web2 -p 8081:80 nginx`. Или перенесите образ со склада на причал."
+way = ["docker run -d --name web2 -p 8081:80 nginx"]
+
+[[tree.step]]
+en = "One image, two containers. Which are running? `docker ps`."
+uk = "Один образ, два контейнери. Які працюють? `docker ps`."
+ru = "Один образ, два контейнера. Какие работают? `docker ps`."
+way = ["docker ps"]
+
+[[tree.step]]
+en = "Stop `web2` and take it away. The image stays."
+uk = "Зупиніть `web2` і приберіть його. Образ лишається."
+ru = "Остановите `web2` и уберите его. Образ остаётся."
+way = ["docker stop web2", "docker rm web2"]
+
+[[tree]]
+lesson = "docker-look-inside"
+dock = true
+start = ["docker run -d --name left busybox sleep 600", "docker run -d --name right busybox sleep 600"]
+
+[[tree.step]]
+en = "Two containers from one image. Look at the programs in `left`: `docker exec left ps`. It sees only its own."
+uk = "Два контейнери з одного образу. Гляньте на програми в `left`: `docker exec left ps`. Він бачить лише свої."
+ru = "Два контейнера из одного образа. Посмотрите на программы в `left`: `docker exec left ps`. Он видит только свои."
+way = ["docker exec left ps"]
+
+[[tree.step]]
+en = "Write a note in `left`: `docker exec left sh -c 'echo hi > /note.txt'`."
+uk = "Запишіть нотатку в `left`: `docker exec left sh -c 'echo hi > /note.txt'`."
+ru = "Запишите заметку в `left`: `docker exec left sh -c 'echo hi > /note.txt'`."
+way = ["docker exec left sh -c 'echo hi > /note.txt'"]
+
+[[tree.step]]
+en = "Is it in `right` as well? Ask for the file there: `docker exec right cat /note.txt`."
+uk = "Чи є вона і в `right`? Спитайте там про файл: `docker exec right cat /note.txt`."
+ru = "Есть ли она и в `right`? Спросите там про файл: `docker exec right cat /note.txt`."
+way = ["docker exec right cat /note.txt"]
+
+[[tree.step]]
+en = "No. Each has a thin sheet of its own on top of the image. `docker diff left` shows what lies on it."
+uk = "Ні. У кожного власний тонкий аркуш поверх образу. `docker diff left` показує, що на ньому."
+ru = "Нет. У каждого свой тонкий лист поверх образа. `docker diff left` показывает, что на нём."
+way = ["docker diff left"]
+
+[[tree.step]]
+en = "Take `left` away, also while it runs. The sheet with the note goes with it."
+uk = "Приберіть `left`, хоч він і працює. Аркуш із нотаткою зникне разом із ним."
+ru = "Уберите `left`, хотя он и работает. Лист с заметкой исчезнет вместе с ним."
+way = ["docker rm -f left"]
+
+[[tree]]
+lesson = "docker-life"
+dock = true
+start = ["docker pull redis"]
+
+[[tree.step]]
+en = "A container can be made without starting: `docker create --name cache redis`. Its lamp is grey."
+uk = "Контейнер можна створити, не запускаючи: `docker create --name cache redis`. Його лампа сіра."
+ru = "Контейнер можно создать, не запуская: `docker create --name cache redis`. Его лампа серая."
+way = ["docker create --name cache redis"]
+
+[[tree.step]]
+en = "Start it."
+uk = "Запустіть його."
+ru = "Запустите его."
+way = ["docker start cache"]
+
+[[tree.step]]
+en = "Freeze it: `docker pause cache`. The program stops in the middle of a word and keeps its memory."
+uk = "Заморозьте його: `docker pause cache`. Програма завмирає на півслові й зберігає свою пам’ять."
+ru = "Заморозьте его: `docker pause cache`. Программа замирает на полуслове и сохраняет свою память."
+way = ["docker pause cache"]
+
+[[tree.step]]
+en = "Let it go on, and then ask it to end: `docker stop cache`."
+uk = "Відпустіть його далі, а потім попросіть завершитися: `docker stop cache`."
+ru = "Отпустите его дальше, а потом попросите завершиться: `docker stop cache`."
+way = ["docker unpause cache", "docker stop cache"]
+
+[[tree.step]]
+en = "`docker ps` does not show it any more. With `-a` it does: a stopped container is still there."
+uk = "`docker ps` його вже не показує. З `-a` показує: зупинений контейнер нікуди не подівся."
+ru = "`docker ps` его больше не показывает. С `-a` показывает: остановленный контейнер никуда не делся."
+way = ["docker ps -a"]
+
+[[tree.step]]
+en = "Take it away. Carry it onto the barge at the lower right, or type `docker rm cache`."
+uk = "Приберіть його. Перенесіть на баржу праворуч унизу або введіть `docker rm cache`."
+ru = "Уберите его. Перенесите на баржу справа внизу или введите `docker rm cache`."
+way = ["docker rm cache"]
+
+[[tree]]
+lesson = "docker-what-happened"
+dock = true
+start = ["@fails docker run -d --name db postgres"]
+
+[[tree.step]]
+en = "The database `db` was started, and its lamp is red. `docker ps -a` tells the number with which it ended."
+uk = "Базу `db` запустили, а лампа червона. `docker ps -a` каже, з яким номером вона завершилася."
+ru = "Базу `db` запустили, а лампа красная. `docker ps -a` говорит, с каким номером она завершилась."
+way = ["docker ps -a"]
+
+[[tree.step]]
+en = "The number says that something went wrong, the words say what. Read them: `docker logs db`."
+uk = "Номер каже, що щось пішло не так, а слова кажуть, що саме. Прочитайте: `docker logs db`."
+ru = "Номер говорит, что что-то пошло не так, а слова говорят, что именно. Прочитайте: `docker logs db`."
+way = ["docker logs db"]
+
+[[tree.step]]
+en = "It wants a password. A setting cannot be added to a finished container, so take this one away."
+uk = "Їй потрібен пароль. До готового контейнера налаштування не додати, тож приберіть цей."
+ru = "Ей нужен пароль. К готовому контейнеру настройку не добавить, поэтому уберите этот."
+way = ["docker rm db"]
+
+[[tree.step]]
+en = "Start a new one with the setting: `docker run -d --name db -e POSTGRES_PASSWORD=tea postgres`."
+uk = "Запустіть новий із цим налаштуванням: `docker run -d --name db -e POSTGRES_PASSWORD=tea postgres`."
+ru = "Запустите новый с этой настройкой: `docker run -d --name db -e POSTGRES_PASSWORD=tea postgres`."
+way = ["docker run -d --name db -e POSTGRES_PASSWORD=tea postgres"]
+
+[[tree.step]]
+en = "The lamp is green. Look at the last line of its log: `docker logs --tail 1 db`."
+uk = "Лампа зелена. Гляньте на останній рядок журналу: `docker logs --tail 1 db`."
+ru = "Лампа зелёная. Посмотрите на последнюю строку журнала: `docker logs --tail 1 db`."
+way = ["docker logs --tail 1 db"]
+
+[[tree]]
+lesson = "docker-settings"
+dock = true
+start = ["@file app.py answer hello from the app\\n# needs CITY", "@file requirements.txt flask==3.1.2", "@file Dockerfile FROM python:3.14-slim\\nWORKDIR /app\\nCOPY requirements.txt .\\nRUN pip install -r requirements.txt\\nCOPY app.py .\\nEXPOSE 8000\\nCMD [\"python\", \"app.py\"]", "docker build -t cafe ."]
+
+[[tree.step]]
+en = "The image `cafe` is ready. Its program wants to know the city. Try without: `docker run -d --name cafe cafe`."
+uk = "Образ `cafe` готовий. Його програма хоче знати місто. Спробуйте без нього: `docker run -d --name cafe cafe`."
+ru = "Образ `cafe` готов. Его программа хочет знать город. Попробуйте без него: `docker run -d --name cafe cafe`."
+way = ["docker run -d --name cafe cafe"]
+
+[[tree.step]]
+en = "It fell over. Why? `docker logs cafe`."
+uk = "Він упав. Чому? `docker logs cafe`."
+ru = "Он упал. Почему? `docker logs cafe`."
+way = ["docker logs cafe"]
+
+[[tree.step]]
+en = "Away with it, and once more with the setting: `docker run -d --name cafe -e CITY=Kyiv -p 8000:8000 cafe`."
+uk = "Приберіть його, і ще раз, уже з налаштуванням: `docker run -d --name cafe -e CITY=Kyiv -p 8000:8000 cafe`."
+ru = "Уберите его, и ещё раз, уже с настройкой: `docker run -d --name cafe -e CITY=Kyiv -p 8000:8000 cafe`."
+way = ["docker rm cafe", "docker run -d --name cafe -e CITY=Kyiv -p 8000:8000 cafe"]
+
+[[tree.step]]
+en = "See what the program sees: `docker exec cafe env`."
+uk = "Подивіться, що бачить програма: `docker exec cafe env`."
+ru = "Посмотрите, что видит программа: `docker exec cafe env`."
+way = ["docker exec cafe env"]
+
+[[tree.step]]
+en = "The same image with another setting is another café. Start `lviv` with `CITY=Lviv` at door 8001."
+uk = "Той самий образ з іншим налаштуванням це інше кафе. Запустіть `lviv` із `CITY=Lviv` на дверях 8001."
+ru = "Тот же образ с другой настройкой это другое кафе. Запустите `lviv` с `CITY=Lviv` на двери 8001."
+way = ["docker run -d --name lviv -e CITY=Lviv -p 8001:8000 cafe"]
+
+[[tree]]
+lesson = "docker-tidy-up"
+dock = true
+start = ["docker run -d --name web nginx:1.28", "docker run --name old1 busybox true", "docker run --name old2 busybox true", "docker pull ubuntu", "docker volume create forgotten"]
+
+[[tree.step]]
+en = "A lot has piled up. How much room does it take? `docker system df`."
+uk = "Назбиралося багато всього. Скільки місця воно займає? `docker system df`."
+ru = "Накопилось много всего. Сколько места оно занимает? `docker system df`."
+way = ["docker system df"]
+
+[[tree.step]]
+en = "Two containers have done their work long ago. All stopped ones at once: `docker container prune -f`."
+uk = "Два контейнери давно зробили свою роботу. Усі зупинені одразу: `docker container prune -f`."
+ru = "Два контейнера давно сделали свою работу. Все остановленные сразу: `docker container prune -f`."
+way = ["docker container prune -f"]
+
+[[tree.step]]
+en = "Try to take the image `nginx:1.28` away: `docker rmi nginx:1.28`. Docker protects what is in use."
+uk = "Спробуйте прибрати образ `nginx:1.28`: `docker rmi nginx:1.28`. Docker береже те, чим користуються."
+ru = "Попробуйте убрать образ `nginx:1.28`: `docker rmi nginx:1.28`. Docker бережёт то, чем пользуются."
+way = ["docker rmi nginx:1.28"]
+
+[[tree.step]]
+en = "All images that no container uses: `docker image prune -a -f`."
+uk = "Усі образи, якими не користується жоден контейнер: `docker image prune -a -f`."
+ru = "Все образы, которыми не пользуется ни один контейнер: `docker image prune -a -f`."
+way = ["docker image prune -a -f"]
+
+[[tree.step]]
+en = "Volumes hold data, so look before you clear away. This one is empty and nobody's: remove `forgotten`."
+uk = "У томах лежать дані, тож спершу дивіться, потім прибирайте. Цей порожній і нічий: приберіть `forgotten`."
+ru = "В томах лежат данные, поэтому сначала смотрите, потом убирайте. Этот пустой и ничей: уберите `forgotten`."
+way = ["docker volume rm forgotten"]
+
+[[tree]]
+lesson = "docker-image-inside"
+dock = true
+start = ["@file index.html <h1>Tea house</h1>", "@file Dockerfile FROM nginx:alpine\\nCOPY index.html /usr/share/nginx/html/index.html", "docker pull nginx:alpine"]
+
+[[tree.step]]
+en = "An image is a stack of sheets. Which sheets does this one have? `docker history nginx:alpine`."
+uk = "Образ це стос аркушів. Які аркуші в цього? `docker history nginx:alpine`."
+ru = "Образ это стопка листов. Какие листы у этого? `docker history nginx:alpine`."
+way = ["docker history nginx:alpine"]
+
+[[tree.step]]
+en = "Read the recipe: `cat Dockerfile`. It takes that image and lays one sheet with your page on top."
+uk = "Прочитайте рецепт: `cat Dockerfile`. Він бере той образ і кладе зверху один аркуш із вашою сторінкою."
+ru = "Прочитайте рецепт: `cat Dockerfile`. Он берёт тот образ и кладёт сверху один лист с вашей страницей."
+way = ["cat Dockerfile"]
+
+[[tree.step]]
+en = "Build it: `docker build -t site .`. The dot is the folder with the files. Or carry the `Dockerfile` into the warehouse."
+uk = "Зберіть його: `docker build -t site .`. Крапка це тека з файлами. Або перенесіть `Dockerfile` у сховище."
+ru = "Соберите его: `docker build -t site .`. Точка это папка с файлами. Или перенесите `Dockerfile` на склад."
+way = ["docker build -t site ."]
+
+[[tree.step]]
+en = "The lower sheets have the same colours: both images share them, they lie on the disk once. Compare: `docker history site`."
+uk = "Нижні аркуші тих самих кольорів: вони спільні для обох образів і лежать на диску один раз. Порівняйте: `docker history site`."
+ru = "Нижние листы тех же цветов: они общие для обоих образов и лежат на диске один раз. Сравните: `docker history site`."
+way = ["docker history site"]
+
+[[tree.step]]
+en = "Run it as `site` at door 8080 and look at your page."
+uk = "Запустіть його як `site` на дверях 8080 і подивіться на свою сторінку."
+ru = "Запустите его как `site` на двери 8080 и посмотрите на свою страницу."
+way = ["docker run -d --name site -p 8080:80 site", "curl localhost:8080"]
+
+[[tree]]
+lesson = "docker-dockerfile"
+dock = true
+start = ["@file app.py answer hello from the app", "@file requirements.txt flask==3.1.2", "@file Dockerfile FROM python:3.14-slim\\nWORKDIR /app\\nCOPY requirements.txt .\\nRUN pip install -r requirements.txt\\nCOPY app.py .\\nEXPOSE 8000\\nCMD [\"python\", \"app.py\"]"]
+
+[[tree.step]]
+en = "Read the recipe line by line: `cat Dockerfile`."
+uk = "Прочитайте рецепт рядок за рядком: `cat Dockerfile`."
+ru = "Прочитайте рецепт строка за строкой: `cat Dockerfile`."
+way = ["cat Dockerfile"]
+
+[[tree.step]]
+en = "Build the image `hello:1.0`."
+uk = "Зберіть образ `hello:1.0`."
+ru = "Соберите образ `hello:1.0`."
+way = ["docker build -t hello:1.0 ."]
+
+[[tree.step]]
+en = "Run it as `hello`, with door 8000 to port 8000, and knock."
+uk = "Запустіть його як `hello`, з дверима 8000 на порт 8000, і постукайте."
+ru = "Запустите его как `hello`, с дверью 8000 на порт 8000, и постучите."
+way = ["docker run -d --name hello -p 8000:8000 hello:1.0", "curl localhost:8000"]
+
+[[tree.step]]
+en = "The program is changed, but the container answers as before: it was made from the old image. Build `hello:1.1`."
+uk = "Програму змінили, а контейнер відповідає по-старому: він зроблений зі старого образу. Зберіть `hello:1.1`."
+ru = "Программу изменили, а контейнер отвечает по-старому: он сделан из старого образа. Соберите `hello:1.1`."
+meanwhile = ["@file app.py answer hello, version 1.1"]
+way = ["docker build -t hello:1.1 ."]
+
+[[tree.step]]
+en = "Now change the container: the old one away, the new one from `hello:1.1` in its place."
+uk = "Тепер замініть контейнер: старий приберіть, на його місце новий із `hello:1.1`."
+ru = "Теперь замените контейнер: старый уберите, на его место новый из `hello:1.1`."
+way = ["docker rm -f hello", "docker run -d --name hello -p 8000:8000 hello:1.1"]
+
+[[tree]]
+lesson = "docker-cache"
+dock = true
+start = ["@file app.py answer hello from the app", "@file requirements.txt flask==3.1.2", "@file Dockerfile FROM python:3.14-slim\\nWORKDIR /app\\nCOPY . .\\nRUN pip install -r requirements.txt\\nCMD [\"python\", \"app.py\"]", "docker build -t app ."]
+
+[[tree.step]]
+en = "Somebody has changed one word in `app.py`. Build again: `docker build -t app .`. See which lines say `CACHED`."
+uk = "Хтось змінив одне слово в `app.py`. Зберіть ще раз: `docker build -t app .`. Гляньте, у яких рядках є `CACHED`."
+ru = "Кто-то изменил одно слово в `app.py`. Соберите ещё раз: `docker build -t app .`. Посмотрите, в каких строках есть `CACHED`."
+meanwhile = ["@file app.py answer hello again"]
+way = ["docker build -t app ."]
+
+[[tree.step]]
+en = "The packages were installed anew for one word: `COPY . .` stands before them, and above a new sheet everything is new. Read the better recipe: `cat Dockerfile.fast`."
+uk = "Через одне слово пакунки ставилися заново: `COPY . .` стоїть перед ними, а вище нового аркуша все нове. Прочитайте кращий рецепт: `cat Dockerfile.fast`."
+ru = "Из-за одного слова пакеты ставились заново: `COPY . .` стоит перед ними, а выше нового листа всё новое. Прочитайте рецепт получше: `cat Dockerfile.fast`."
+meanwhile = ["@file Dockerfile.fast FROM python:3.14-slim\\nWORKDIR /app\\nCOPY requirements.txt .\\nRUN pip install -r requirements.txt\\nCOPY app.py .\\nCMD [\"python\", \"app.py\"]"]
+way = ["cat Dockerfile.fast"]
+
+[[tree.step]]
+en = "First what seldom changes, then the program. Build with it: `docker build -t app -f Dockerfile.fast .`."
+uk = "Спершу те, що рідко змінюється, потім програма. Зберіть за ним: `docker build -t app -f Dockerfile.fast .`."
+ru = "Сначала то, что редко меняется, потом программа. Соберите по нему: `docker build -t app -f Dockerfile.fast .`."
+way = ["docker build -t app -f Dockerfile.fast ."]
+
+[[tree.step]]
+en = "Once more somebody changes a word. The same command again: now only the last sheets are new."
+uk = "Знову хтось міняє слово. Та сама команда ще раз: тепер нові лише останні аркуші."
+ru = "Снова кто-то меняет слово. Та же команда ещё раз: теперь новые только последние листы."
+meanwhile = ["@file app.py answer good evening"]
+way = ["docker build -t app -f Dockerfile.fast ."]
+
+[[tree.step]]
+en = "The old builds have lost their name. Clear away such images: `docker image prune -f`."
+uk = "Старі збірки втратили ім’я. Приберіть такі образи: `docker image prune -f`."
+ru = "Старые сборки потеряли имя. Уберите такие образы: `docker image prune -f`."
+way = ["docker image prune -f"]
+
+[[tree]]
+lesson = "docker-stages"
+dock = true
+start = ["@file package.json {}", "@file src/index.js page", "@file Dockerfile.big FROM node:24\\nWORKDIR /app\\nCOPY . .\\nRUN npm ci\\nRUN npm run build\\nCMD [\"node\"]", "@file Dockerfile FROM node:24 AS build\\nWORKDIR /app\\nCOPY . .\\nRUN npm ci\\nRUN npm run build\\n\\nFROM nginx:alpine\\nCOPY --from=build /app/dist /usr/share/nginx/html"]
+
+[[tree.step]]
+en = "Build the page the simple way: `docker build -t page:big -f Dockerfile.big .`."
+uk = "Зберіть сторінку простим способом: `docker build -t page:big -f Dockerfile.big .`."
+ru = "Соберите страницу простым способом: `docker build -t page:big -f Dockerfile.big .`."
+way = ["docker build -t page:big -f Dockerfile.big ."]
+
+[[tree.step]]
+en = "Now read the other recipe: `cat Dockerfile`. There are two `FROM` in it: a workshop, and what goes to the customer."
+uk = "Тепер прочитайте інший рецепт: `cat Dockerfile`. У ньому два `FROM`: майстерня і те, що йде до покупця."
+ru = "Теперь прочитайте другой рецепт: `cat Dockerfile`. В нём два `FROM`: мастерская и то, что идёт к покупателю."
+way = ["cat Dockerfile"]
+
+[[tree.step]]
+en = "Build it as `page:small`."
+uk = "Зберіть його як `page:small`."
+ru = "Соберите его как `page:small`."
+way = ["docker build -t page:small ."]
+
+[[tree.step]]
+en = "The tools stayed in the workshop. Compare the sizes: `docker images`."
+uk = "Інструменти лишилися в майстерні. Порівняйте розміри: `docker images`."
+ru = "Инструменты остались в мастерской. Сравните размеры: `docker images`."
+way = ["docker images"]
+
+[[tree.step]]
+en = "Run the small one as `page` at door 8081, and take the big image away."
+uk = "Запустіть малий як `page` на дверях 8081, а великий образ приберіть."
+ru = "Запустите маленький как `page` на двери 8081, а большой образ уберите."
+way = ["docker run -d --name page -p 8081:80 page:small", "docker rmi page:big"]
+
+[[tree]]
+lesson = "docker-names"
+dock = true
+start = ["@file index.html <h1>Tea house</h1>", "@file Dockerfile FROM nginx:alpine\\nCOPY index.html /usr/share/nginx/html/index.html", "docker build -t site:1.0 ."]
+
+[[tree.step]]
+en = "Give the image a second name: `docker tag site:1.0 site:stable`. It does not become two images."
+uk = "Дайте образу друге ім’я: `docker tag site:1.0 site:stable`. Двох образів із цього не стане."
+ru = "Дайте образу второе имя: `docker tag site:1.0 site:stable`. Двух образов из этого не выйдет."
+way = ["docker tag site:1.0 site:stable"]
+
+[[tree.step]]
+en = "Two lines, one ID: `docker images`."
+uk = "Два рядки, один ID: `docker images`."
+ru = "Две строки, один ID: `docker images`."
+way = ["docker images"]
+
+[[tree.step]]
+en = "There is a new page. Build it as `site:1.1`."
+uk = "Є нова сторінка. Зберіть її як `site:1.1`."
+ru = "Есть новая страница. Соберите её как `site:1.1`."
+meanwhile = ["@file index.html <h1>Tea and cake</h1>"]
+way = ["docker build -t site:1.1 ."]
+
+[[tree.step]]
+en = "Move the name `site:stable` to the new image. A name is a sign on a hook, it can hang elsewhere tomorrow."
+uk = "Перевісьте ім’я `site:stable` на новий образ. Ім’я це табличка на гачку, завтра вона може висіти деінде."
+ru = "Перевесьте имя `site:stable` на новый образ. Имя это табличка на крючке, завтра она может висеть в другом месте."
+way = ["docker tag site:1.1 site:stable"]
+
+[[tree.step]]
+en = "Remove `site:1.0`. It was the last name of the old image, so the image goes too."
+uk = "Приберіть `site:1.0`. Це було останнє ім’я старого образу, тож зникне й він."
+ru = "Уберите `site:1.0`. Это было последнее имя старого образа, поэтому исчезнет и он."
+way = ["docker rmi site:1.0"]
+
+[[tree]]
+lesson = "docker-registry"
+dock = true
+start = ["@file index.html <h1>Tea house</h1>", "@file Dockerfile FROM nginx:alpine\\nCOPY index.html /usr/share/nginx/html/index.html", "docker build -t site:1.0 ."]
+
+[[tree.step]]
+en = "Send the image away: `docker push site:1.0`. The registry refuses: a name without an address means the shelf of the makers of Docker."
+uk = "Відправте образ: `docker push site:1.0`. Реєстр відмовляє: ім’я без адреси означає полицю самих авторів Docker."
+ru = "Отправьте образ: `docker push site:1.0`. Реестр отказывает: имя без адреса означает полку самих авторов Docker."
+way = ["docker push site:1.0"]
+
+[[tree.step]]
+en = "The address belongs into the name. Give it one: `docker tag site:1.0 ghcr.io/teahouse/site:1.0`."
+uk = "Адреса має бути в імені. Дайте таке ім’я: `docker tag site:1.0 ghcr.io/teahouse/site:1.0`."
+ru = "Адрес должен быть в имени. Дайте такое имя: `docker tag site:1.0 ghcr.io/teahouse/site:1.0`."
+way = ["docker tag site:1.0 ghcr.io/teahouse/site:1.0"]
+
+[[tree.step]]
+en = "And now away with it: `docker push ghcr.io/teahouse/site:1.0`. Watch the far shore."
+uk = "А тепер у дорогу: `docker push ghcr.io/teahouse/site:1.0`. Стежте за далеким берегом."
+ru = "А теперь в путь: `docker push ghcr.io/teahouse/site:1.0`. Следите за дальним берегом."
+way = ["docker push ghcr.io/teahouse/site:1.0"]
+
+[[tree.step]]
+en = "The other way round: fetch `redis:8` without starting anything."
+uk = "І навпаки: привезіть `redis:8`, нічого не запускаючи."
+ru = "И наоборот: привезите `redis:8`, ничего не запуская."
+way = ["docker pull redis:8"]
+
+[[tree]]
+lesson = "docker-networks"
+dock = true
+start = ["docker pull nginx:alpine", "docker run -d --name guest busybox sleep 600"]
+
+[[tree.step]]
+en = "On the pier `bridge` containers do not know each other's names. Build a pier of your own: `docker network create shop`."
+uk = "На причалі `bridge` контейнери не знають імен одне одного. Збудуйте власний: `docker network create shop`."
+ru = "На причале `bridge` контейнеры не знают имён друг друга. Постройте свой: `docker network create shop`."
+way = ["docker network create shop"]
+
+[[tree.step]]
+en = "Start the site there: `docker run -d --name site --network shop nginx:alpine`. Or carry the image onto the pier."
+uk = "Запустіть там сайт: `docker run -d --name site --network shop nginx:alpine`. Або перенесіть образ на причал."
+ru = "Запустите там сайт: `docker run -d --name site --network shop nginx:alpine`. Или перенесите образ на причал."
+way = ["docker run -d --name site --network shop nginx:alpine"]
+
+[[tree.step]]
+en = "The guest calls the site by name: `docker exec guest wget -qO- http://site`. It stands on the other pier and hears nothing."
+uk = "Гість кличе сайт за іменем: `docker exec guest wget -qO- http://site`. Він на іншому причалі й нічого не чує."
+ru = "Гость зовёт сайт по имени: `docker exec guest wget -qO- http://site`. Он на другом причале и ничего не слышит."
+way = ["docker exec guest wget -qO- http://site"]
+
+[[tree.step]]
+en = "Bring it over: carry `guest` onto the pier `shop`, or type `docker network connect shop guest`."
+uk = "Приведіть його: перенесіть `guest` на причал `shop` або введіть `docker network connect shop guest`."
+ru = "Приведите его: перенесите `guest` на причал `shop` или введите `docker network connect shop guest`."
+way = ["docker network connect shop guest"]
+
+[[tree.step]]
+en = "Now it stands on both, a gangway shows it. Call again."
+uk = "Тепер він на обох, це показує місток. Покличте ще раз."
+ru = "Теперь он на обоих, это показывает мостик. Позовите ещё раз."
+way = ["docker exec guest wget -qO- http://site"]
+
+[[tree.step]]
+en = "Leave the old pier: `docker network disconnect bridge guest`."
+uk = "Залиште старий причал: `docker network disconnect bridge guest`."
+ru = "Покиньте старый причал: `docker network disconnect bridge guest`."
+way = ["docker network disconnect bridge guest"]
+
+[[tree]]
+lesson = "docker-network-trouble"
+dock = true
+start = ["docker run -d --name web -p 8080:8080 nginx", "docker network create back", "docker run -d --name api --network back redis"]
+
+[[tree.step]]
+en = "`web` is running, but nobody gets through. Knock: `curl localhost:8080`."
+uk = "`web` працює, але ніхто не може достукатися. Спробуйте: `curl localhost:8080`."
+ru = "`web` работает, но никто не может достучаться. Попробуйте: `curl localhost:8080`."
+way = ["curl localhost:8080"]
+
+[[tree.step]]
+en = "There is a door, but where does it lead? `docker port web`."
+uk = "Двері є, але куди вони ведуть? `docker port web`."
+ru = "Дверь есть, но куда она ведёт? `docker port web`."
+way = ["docker port web"]
+
+[[tree.step]]
+en = "And where does the program listen? The column `PORTS` tells: `docker ps`."
+uk = "А де слухає програма? Це каже стовпець `PORTS`: `docker ps`."
+ru = "А где слушает программа? Это говорит столбец `PORTS`: `docker ps`."
+way = ["docker ps"]
+
+[[tree.step]]
+en = "It listens on 80, the door leads to 8080. A door cannot be moved: take `web` away and start it with the right one, outside still 8080."
+uk = "Вона слухає 80, а двері ведуть на 8080. Двері не пересунути: приберіть `web` і запустіть із правильними, зовні так само 8080."
+ru = "Она слушает 80, а дверь ведёт на 8080. Дверь не передвинуть: уберите `web` и запустите с правильной, снаружи так же 8080."
+way = ["docker rm -f web", "docker run -d --name web -p 8080:80 nginx"]
+
+[[tree.step]]
+en = "Second fault: `web` must reach `api` by name, but stands on another pier. Connect it."
+uk = "Друга біда: `web` має бачити `api` за іменем, але стоїть на іншому причалі. Під’єднайте його."
+ru = "Вторая беда: `web` должен видеть `api` по имени, но стоит на другом причале. Подключите его."
+way = ["docker network connect back web"]
+
+[[tree]]
+lesson = "docker-volumes"
+dock = true
+start = ["docker run -d --name cache redis", "docker exec cache redis-cli set tea green"]
+
+[[tree.step]]
+en = "In `cache` lies a value: `docker exec cache redis-cli get tea`."
+uk = "У `cache` лежить значення: `docker exec cache redis-cli get tea`."
+ru = "В `cache` лежит значение: `docker exec cache redis-cli get tea`."
+way = ["docker exec cache redis-cli get tea"]
+
+[[tree.step]]
+en = "Replace the container, as at every update: `docker rm -f cache`, then `docker run -d --name cache redis`. Then ask for the value again."
+uk = "Замініть контейнер, як під час кожного оновлення: `docker rm -f cache`, потім `docker run -d --name cache redis`. І спитайте про значення ще раз."
+ru = "Замените контейнер, как при каждом обновлении: `docker rm -f cache`, потом `docker run -d --name cache redis`. И спросите о значении ещё раз."
+way = ["docker rm -f cache", "docker run -d --name cache redis", "docker exec cache redis-cli get tea"]
+
+[[tree.step]]
+en = "Gone. Data needs a barrel outside of the container: `docker volume create tea-data`."
+uk = "Зникло. Даним потрібна бочка поза контейнером: `docker volume create tea-data`."
+ru = "Пропало. Данным нужна бочка вне контейнера: `docker volume create tea-data`."
+way = ["docker volume create tea-data"]
+
+[[tree.step]]
+en = "Once more, now with the hose to the barrel: remove `cache` and start it with `-v tea-data:/data`."
+uk = "Ще раз, тепер зі шлангом до бочки: приберіть `cache` і запустіть із `-v tea-data:/data`."
+ru = "Ещё раз, теперь со шлангом к бочке: уберите `cache` и запустите с `-v tea-data:/data`."
+way = ["docker rm -f cache", "docker run -d --name cache -v tea-data:/data redis"]
+
+[[tree.step]]
+en = "Write the value again: `docker exec cache redis-cli set tea green`. It flows into the barrel."
+uk = "Запишіть значення знову: `docker exec cache redis-cli set tea green`. Воно тече в бочку."
+ru = "Запишите значение снова: `docker exec cache redis-cli set tea green`. Оно течёт в бочку."
+way = ["docker exec cache redis-cli set tea green"]
+
+[[tree.step]]
+en = "Take the container away, by force. The barrel stays full."
+uk = "Приберіть контейнер силоміць. Бочка лишається повною."
+ru = "Уберите контейнер силой. Бочка остаётся полной."
+way = ["docker rm -f cache"]
+
+[[tree]]
+lesson = "docker-compose-file"
+dock = true
+start = ["@file compose.yaml services:\\n  web:\\n    image: nginx:alpine\\n    ports:\\n      - \"8080:80\"\\n    depends_on: [cache]\\n  cache:\\n    image: redis:8\\n    volumes:\\n      - data:/data\\nvolumes:\\n  data:"]
+
+[[tree.step]]
+en = "A whole shop in one file. Read it: `cat compose.yaml`."
+uk = "Ціла крамниця в одному файлі. Прочитайте: `cat compose.yaml`."
+ru = "Целый магазин в одном файле. Прочитайте: `cat compose.yaml`."
+way = ["cat compose.yaml"]
+
+[[tree.step]]
+en = "One command makes the pier, the barrel and both containers: `docker compose up -d`. Or carry the file onto the water."
+uk = "Одна команда робить причал, бочку й обидва контейнери: `docker compose up -d`. Або перенесіть файл на воду."
+ru = "Одна команда делает причал, бочку и оба контейнера: `docker compose up -d`. Или перенесите файл на воду."
+way = ["docker compose up -d"]
+
+[[tree.step]]
+en = "What of it is running? `docker compose ps`."
+uk = "Що з цього працює? `docker compose ps`."
+ru = "Что из этого работает? `docker compose ps`."
+way = ["docker compose ps"]
+
+[[tree.step]]
+en = "All on one pier, so `web` hears `cache` by its short name: `docker compose exec web ping -c1 cache`."
+uk = "Усі на одному причалі, тож `web` чує `cache` за коротким іменем: `docker compose exec web ping -c1 cache`."
+ru = "Все на одном причале, поэтому `web` слышит `cache` по короткому имени: `docker compose exec web ping -c1 cache`."
+way = ["docker compose exec web ping -c1 cache"]
+
+[[tree.step]]
+en = "Take everything down: `docker compose down`. See what stays."
+uk = "Приберіть усе: `docker compose down`. Подивіться, що лишилося."
+ru = "Уберите всё: `docker compose down`. Посмотрите, что осталось."
+way = ["docker compose down"]
+
+[[tree]]
+lesson = "docker-compose-daily"
+dock = true
+start = ["@file compose.yaml services:\\n  web:\\n    image: nginx:1.28\\n    ports:\\n      - \"8080:80\"\\n  cache:\\n    image: redis:8", "docker compose up -d"]
+
+[[tree.step]]
+en = "Everything runs. The web server is to become newer: write it into the file with `sed -i 's/1.28/1.29/' compose.yaml`."
+uk = "Усе працює. Вебсервер має стати новішим: впишіть це у файл через `sed -i 's/1.28/1.29/' compose.yaml`."
+ru = "Всё работает. Веб-сервер должен стать новее: впишите это в файл через `sed -i 's/1.28/1.29/' compose.yaml`."
+way = ["sed -i 's/1.28/1.29/' compose.yaml"]
+
+[[tree.step]]
+en = "Nothing has happened yet: a file is only a wish. Again `docker compose up -d`: only what differs is made anew."
+uk = "Поки нічого не сталося: файл це лише побажання. Ще раз `docker compose up -d`: заново робиться лише те, що відрізняється."
+ru = "Пока ничего не произошло: файл это только пожелание. Ещё раз `docker compose up -d`: заново делается только то, что отличается."
+way = ["docker compose up -d"]
+
+[[tree.step]]
+en = "The words of all services together: `docker compose logs`."
+uk = "Слова всіх служб разом: `docker compose logs`."
+ru = "Слова всех служб вместе: `docker compose logs`."
+way = ["docker compose logs"]
+
+[[tree.step]]
+en = "Restart only `cache`: `docker compose restart cache`. Then look whether both run."
+uk = "Перезапустіть лише `cache`: `docker compose restart cache`. Потім гляньте, чи працюють обидва."
+ru = "Перезапустите только `cache`: `docker compose restart cache`. Потом посмотрите, работают ли оба."
+way = ["docker compose restart cache", "docker compose ps"]
+
+[[tree]]
+lesson = "docker-troubleshooting"
+dock = true
+start = ["docker run -d --name shop -p 8080:80 nginx", "@fails docker run -d --name news -p 8080:80 nginx", "docker network create back", "docker run -d --name api --network back busybox cat /config.txt"]
+
+[[tree.step]]
+en = "Three things are broken here. Get an overview first: `docker ps -a`."
+uk = "Тут зламано кілька речей. Спершу огляньтеся: `docker ps -a`."
+ru = "Здесь сломано несколько вещей. Сначала осмотритесь: `docker ps -a`."
+way = ["docker ps -a"]
+
+[[tree.step]]
+en = "`news` was never started. Try it, and read what Docker says: `docker start news`."
+uk = "`news` так і не запустився. Спробуйте й прочитайте, що каже Docker: `docker start news`."
+ru = "`news` так и не запустился. Попробуйте и прочитайте, что говорит Docker: `docker start news`."
+way = ["docker start news"]
+
+[[tree.step]]
+en = "Its door is taken by `shop`. Give it another: take `news` away and start it at door 8081."
+uk = "Його двері зайняв `shop`. Дайте інші: приберіть `news` і запустіть на дверях 8081."
+ru = "Его дверь занял `shop`. Дайте другую: уберите `news` и запустите на двери 8081."
+way = ["docker rm news", "docker run -d --name news -p 8081:80 nginx"]
+
+[[tree.step]]
+en = "`api` ended with 1. Its last words: `docker logs api`."
+uk = "`api` завершився з 1. Його останні слова: `docker logs api`."
+ru = "`api` завершился с 1. Его последние слова: `docker logs api`."
+way = ["docker logs api"]
+
+[[tree.step]]
+en = "A file is missing inside. It lies beside you: hang it in. Take `api` away and start it with `docker run -d --name api --network back -v ./config.txt:/config.txt busybox sleep 600`."
+uk = "Усередині бракує файлу. Він лежить поруч із вами: приєднайте його. Приберіть `api` і запустіть через `docker run -d --name api --network back -v ./config.txt:/config.txt busybox sleep 600`."
+ru = "Внутри не хватает файла. Он лежит рядом с вами: подключите его. Уберите `api` и запустите через `docker run -d --name api --network back -v ./config.txt:/config.txt busybox sleep 600`."
+meanwhile = ["@file config.txt mode=quiet"]
+way = ["docker rm api", "docker run -d --name api --network back -v ./config.txt:/config.txt busybox sleep 600"]
+
+[[tree.step]]
+en = "Check from the inside that it sees the file: `docker exec api cat /config.txt`."
+uk = "Перевірте зсередини, що він бачить файл: `docker exec api cat /config.txt`."
+ru = "Проверьте изнутри, что он видит файл: `docker exec api cat /config.txt`."
+way = ["docker exec api cat /config.txt"]

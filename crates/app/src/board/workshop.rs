@@ -509,6 +509,7 @@ impl App {
         let empty = match board.world {
             World::Git(_) => "git …",
             World::Ice(_) => "ls -l",
+            World::Dock(_) => "docker …",
         };
         let due = self.due_of(stand, board).unwrap_or(empty);
         let entry = text_input(due, &board.typed)
@@ -679,6 +680,7 @@ impl App {
                 natural,
                 most: LARGEST,
                 live: Some(&board.world),
+                goal: &board.goal,
                 picked: board.picked.clone(),
                 fresh: Vec::new(),
                 done: board.done,
@@ -706,6 +708,7 @@ impl App {
             let mine = match board.world {
                 World::Git(_) => w.tree_mine,
                 World::Ice(_) => w.ice_mine,
+                World::Dock(_) => w.dock_mine,
             };
             let names = [
                 (mine, send(Event::Aim(false))),
@@ -774,6 +777,7 @@ impl App {
                 natural,
                 most: LARGEST,
                 live: None,
+                goal: &board.goal,
                 picked: None,
                 fresh,
                 done: false,
@@ -842,6 +846,7 @@ impl App {
                 match board.world {
                     World::Git(_) => w.tree_touch,
                     World::Ice(_) => w.ice_touch,
+                    World::Dock(_) => w.dock_touch,
                 }
             };
             line_of(false, begin.to_owned())

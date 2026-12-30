@@ -1,0 +1,46 @@
+id = "postgres-too-much-turnover"
+title = "Three times the turnover"
+topics = ["postgres/queries/join"]
+level = "hard"
+minutes = 2
+question = "The report shows three times what is in the till. Each query of a single table is right. What happens here?\n\n```\nSELECT sum(o.total)\nFROM orders o\nJOIN items i ON i.order_id = o.id\nJOIN payments p ON p.order_id = o.id;\n-- three times what the till says\n```"
+explanation = "An order with three items stands there three times after the join, and with it its `total`. `sum` then adds it up three times. Sum up each table by itself first, in a subquery, and join afterwards. `DISTINCT` would hide it, and swallow two orders of the same price."
+
+[[choice]]
+text = "`sum` rounds up, `numeric` is missing"
+
+[[choice]]
+text = "The join multiplies the order by its items"
+correct = true
+
+[[choice]]
+text = "The payments were booked three times"
+
+[[choice]]
+text = "`JOIN` needs an index, or it counts twice"
+
+[[doc]]
+label = "Subqueries in FROM"
+url = "https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-SUBQUERIES"
+
+[translation.ru]
+title = "Выручка втрое больше"
+question = "Отчёт показывает втрое больше, чем в кассе. По каждой таблице отдельно всё верно. Что происходит?\n\n```\nSELECT sum(o.total)\nFROM orders o\nJOIN items i ON i.order_id = o.id\nJOIN payments p ON p.order_id = o.id;\n-- three times what the till says\n```"
+explanation = "Заказ с тремя позициями после соединения стоит трижды, и его `total` тоже. `sum` складывает его три раза. Сначала подведите итог по каждой таблице отдельно, в подзапросе, а потом соединяйте. `DISTINCT` это спрячет и заодно съест два заказа с одинаковой ценой."
+choices = [
+  "`sum` округляет вверх, не хватает `numeric`",
+  "Соединение умножает заказ на его позиции",
+  "Платежи провели три раза",
+  "`JOIN` нужен индекс, иначе он считает дважды",
+]
+
+[translation.uk]
+title = "Виторг утричі більший"
+question = "Звіт показує втричі більше, ніж у касі. За кожною таблицею окремо все правильно. Що відбувається?\n\n```\nSELECT sum(o.total)\nFROM orders o\nJOIN items i ON i.order_id = o.id\nJOIN payments p ON p.order_id = o.id;\n-- three times what the till says\n```"
+explanation = "Замовлення з трьома позиціями після з’єднання стоїть тричі, і його `total` теж. `sum` додає його три рази. Спершу підсумуйте кожну таблицю окремо, у підзапиті, а потім з’єднуйте. `DISTINCT` це сховає й заразом з’їсть два замовлення з однаковою ціною."
+choices = [
+  "`sum` округлює вгору, бракує `numeric`",
+  "З’єднання множить замовлення на його позиції",
+  "Платежі провели тричі",
+  "`JOIN` потрібен індекс, інакше він рахує двічі",
+]

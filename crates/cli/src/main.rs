@@ -254,7 +254,10 @@ fn lessons(exam: &str) -> Outcome {
                 "docker" => {
                     format!("exec 2>&1\ncurl() {{ command curl -sS \"$@\"; }}\n{script}")
                 }
-                _ => format!("exec 2>&1\nexport KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n{script}"),
+                // As in the terminal of the lab, with the tools that stand there.
+                _ => format!(
+                    "exec 2>&1\n[ -f /etc/profile.d/kubatlas.sh ] && . /etc/profile.d/kubatlas.sh\n{script}"
+                ),
             };
             // An example that waits for something for ever must not hold up all the others.
             let mut bash = if cfg!(target_os = "linux") {

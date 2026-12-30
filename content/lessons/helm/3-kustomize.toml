@@ -1,0 +1,449 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons helm`.
+
+[[lesson]]
+id = "helm-kustomize"
+domain = "kustomize"
+for = ["helm/kustomize/patches"]
+en = 'Kustomize: one base, small changes'
+uk = 'Kustomize: одна основа, малі зміни'
+ru = 'Kustomize: одна основа, малые изменения'
+docs = [
+    { label = "Patches", url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/patches/" },
+    { label = "Declarative management", url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet base / the drawing -> *@pencil overlays/night / light: on
+@sheet base / the drawing -> *@pencil overlays/day / text: hello''', uk = '''
+@sheet base / малюнок -> *@pencil overlays/night / light: on
+@sheet base / малюнок -> *@pencil overlays/day / text: hello''', ru = '''
+@sheet base / рисунок -> *@pencil overlays/night / light: on
+@sheet base / рисунок -> *@pencil overlays/day / text: hello''' }
+en = '''
+Kustomize goes about it differently. No holes, no `{{ }}`: the YAML stays ordinary YAML that you could apply just as it is. Beside it lies a note about what is to be different, like a transparent sheet laid over a drawing.
+
+The drawing is called **base**, the sheet **overlay**. And it is built into `kubectl` already, there is nothing to install.'''
+uk = '''
+Kustomize робить інакше. Жодних дірок, жодних `{{ }}`: YAML лишається звичайним YAML, який можна застосувати просто так. Поруч лежить записка, що має бути інакше, як прозорий аркуш поверх малюнка.
+
+Малюнок зветься **base**, аркуш **overlay**. І все це вже є в `kubectl`, ставити нічого не треба.'''
+ru = '''
+Kustomize делает иначе. Никаких дырок, никаких `{{ }}`: YAML остаётся обычным YAML, который можно применить просто так. Рядом лежит записка, что должно быть иначе, как прозрачный лист поверх рисунка.
+
+Рисунок называется **base**, лист **overlay**. И всё это уже есть в `kubectl`, ставить ничего не надо.'''
+
+[[lesson.part]]
+en = '''
+The base: an ordinary object …'''
+uk = '''
+Основа: звичайний об’єкт …'''
+ru = '''
+Основа: обычный объект …'''
+file = "base/sign.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sign
+data:
+  text: open
+  light: "off"'''
+
+[[lesson.part]]
+en = '''
+… and a `kustomization.yaml` that says which files belong to it.'''
+uk = '''
+… і `kustomization.yaml`, який каже, які файли до неї належать.'''
+ru = '''
+… и `kustomization.yaml`, который говорит, какие файлы к ней относятся.'''
+file = "base/kustomization.yaml"
+code = '''
+resources:
+  - sign.yaml'''
+
+[[lesson.part]]
+en = '''
+Now the sheet for the night. A **patch** is a piece of the object: kind and name, so that one finds it, and only what becomes different. All else shines through from below.
+
+`namePrefix` puts something in front of each name, so that day and night can live side by side.'''
+uk = '''
+Тепер аркуш для ночі. **Латка** це шматок об’єкта: вид і назва, щоб його знайти, і лише те, що стане іншим. Решта просвічує знизу.
+
+`namePrefix` ставить щось перед кожною назвою, щоб день і ніч жили поруч.'''
+ru = '''
+Теперь лист для ночи. **Патч** это кусок объекта: вид и имя, чтобы его найти, и только то, что станет другим. Остальное просвечивает снизу.
+
+`namePrefix` ставит что-то перед каждым именем, чтобы день и ночь жили рядом.'''
+file = "overlays/night/kustomization.yaml"
+code = '''
+resources:
+  - ../../base
+namePrefix: try-night-
+patches:
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sign
+      data:
+        light: "on"'''
+
+[[lesson.part]]
+en = '''
+`kubectl kustomize` shows the result and does nothing, like `helm template`. `kubectl apply -k` sends it. `text` has come from the base, `light` from the sheet.'''
+uk = '''
+`kubectl kustomize` показує результат і нічого не робить, як `helm template`. `kubectl apply -k` надсилає. `text` прийшов з основи, `light` з аркуша.'''
+ru = '''
+`kubectl kustomize` показывает результат и ничего не делает, как `helm template`. `kubectl apply -k` отправляет. `text` пришёл из основы, `light` с листа.'''
+run = '''
+kubectl kustomize overlays/night
+kubectl apply -k overlays/night'''
+prints = '''
+apiVersion: v1
+data:
+  light: "on"
+  text: open
+kind: ConfigMap
+metadata:
+  name: try-night-sign
+configmap/try-night-sign created'''
+
+[[lesson.part]]
+en = '''
+The patch searches by the name **from the base**, `sign`, not by the finished one. If it finds nobody, Kustomize says so at once instead of keeping quiet.'''
+uk = '''
+Латка шукає за назвою **з основи**, `sign`, а не за готовою. Якщо нікого не знайде, Kustomize одразу про це скаже, а не змовчить.'''
+ru = '''
+Патч ищет по имени **из основы**, `sign`, а не по готовому. Если никого не найдёт, Kustomize сразу об этом скажет, а не промолчит.'''
+run = '''
+mkdir -p overlays/typo
+sed 's/name: sign/name: sing/' overlays/night/kustomization.yaml > overlays/typo/kustomization.yaml
+kubectl kustomize overlays/typo'''
+prints = '''
+error: no resource matches strategic merge patch "ConfigMap.v1.[noGrp]/sing.[noNs]": no matches for Id ConfigMap.v1.[noGrp]/sing.[noNs]; failed to find unique target for patch ConfigMap.v1.[noGrp]/sing.[noNs]'''
+
+[[lesson.part]]
+en = '''
+For small precise changes there is a second form: a list of steps. `op: replace` changes what is at this path, `remove` takes it away, `add` puts in. With a list that is often the only way: `/spec/template/spec/containers/0/args/-` means "at the end".'''
+uk = '''
+Для малих точних змін є друга форма: список кроків. `op: replace` змінює те, що лежить за цим шляхом, `remove` прибирає, `add` додає. Зі списками це часто єдиний шлях: `/spec/template/spec/containers/0/args/-` означає «наприкінці».'''
+ru = '''
+Для малых точных изменений есть вторая форма: список шагов. `op: replace` меняет то, что лежит по этому пути, `remove` убирает, `add` добавляет. Со списками это часто единственный путь: `/spec/template/spec/containers/0/args/-` значит «в конце».'''
+file = "overlays/day/kustomization.yaml"
+code = '''
+resources:
+  - ../../base
+namePrefix: try-day-
+patches:
+  - target:
+      kind: ConfigMap
+      name: sign
+    patch: |
+      - op: remove
+        path: /data/light
+      - op: replace
+        path: /data/text
+        value: hello'''
+
+[[lesson.try]]
+en = 'What comes out for the day?'
+uk = 'Що виходить для дня?'
+ru = 'Что получается для дня?'
+run = '''
+kubectl kustomize overlays/day'''
+prints = '''
+apiVersion: v1
+data:
+  text: hello
+kind: ConfigMap
+metadata:
+  name: try-day-sign'''
+
+[[lesson.try]]
+en = 'Clear up: `delete -k` takes away the same that `apply -k` has made.'
+uk = 'Приберіть за собою: `delete -k` забирає те саме, що створив `apply -k`.'
+ru = 'Уберите за собой: `delete -k` забирает то же, что создал `apply -k`.'
+run = '''
+kubectl delete -k overlays/night'''
+prints = '''
+configmap "try-night-sign" deleted from default namespace'''
+
+[[lesson]]
+id = "helm-generators"
+domain = "kustomize"
+for = ["helm/kustomize/generators"]
+en = 'New settings, new name'
+uk = 'Нові налаштування, нова назва'
+ru = 'Новые настройки, новое имя'
+docs = [
+    { label = "configMapGenerator", url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/configmapgenerator/" },
+    { label = "images", url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/images/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet text=open -> *@value sign-aaa -> @pod Pod / old
+@sheet text=closed -> *@value sign-bbb -> @pod Pod / new''', uk = '''
+@sheet text=open -> *@value sign-aaa -> @pod Под / старий
+@sheet text=closed -> *@value sign-bbb -> @pod Под / новий''', ru = '''
+@sheet text=open -> *@value sign-aaa -> @pod Под / старый
+@sheet text=closed -> *@value sign-bbb -> @pod Под / новый''' }
+en = '''
+You change a ConfigMap, and the program goes on with the old settings: it read them once, at its start. Nobody told it.
+
+Kustomize has a neat trick for that. It makes the ConfigMap itself and hangs a tail onto its name that is calculated from the content: `sign-7k2m…`. Other content, other tail. And because the Deployment names the ConfigMap, the Deployment changes too, and new pods come by themselves.'''
+uk = '''
+Ви змінюєте ConfigMap, а програма живе зі старими налаштуваннями: вона прочитала їх раз, на старті. Їй ніхто не сказав.
+
+У Kustomize є для цього гарний фокус. Він сам створює ConfigMap і чіпляє до назви хвіст, обчислений зі вмісту: `sign-7k2m…`. Інший вміст, інший хвіст. А що Deployment називає цей ConfigMap, то змінюється й Deployment, і нові поди приходять самі.'''
+ru = '''
+Вы меняете ConfigMap, а программа живёт со старыми настройками: она прочитала их один раз, на старте. Ей никто не сказал.
+
+У Kustomize есть для этого красивый фокус. Он сам создаёт ConfigMap и цепляет к имени хвост, вычисленный из содержимого: `sign-7k2m…`. Другое содержимое, другой хвост. А поскольку Deployment называет этот ConfigMap, меняется и Deployment, и новые поды приходят сами.'''
+
+[[lesson.part]]
+en = '''
+A Pod that takes its settings from `sign`. Here stands the plain name, without a tail.'''
+uk = '''
+Под, який бере налаштування з `sign`. Тут стоїть звичайна назва, без хвоста.'''
+ru = '''
+Под, который берёт настройки из `sign`. Здесь стоит обычное имя, без хвоста.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: try-porter
+spec:
+  containers:
+    - name: porter
+      image: busybox
+      envFrom:
+        - configMapRef:
+            name: sign'''
+
+[[lesson.part]]
+en = '''
+`configMapGenerator` makes the ConfigMap, from `literals` or from whole `files`. `secretGenerator` does the same for a Secret.
+
+And `images` sets the version of an image without a patch. That is what a pipeline changes with each new version.'''
+uk = '''
+`configMapGenerator` створює ConfigMap, з `literals` або з цілих `files`. `secretGenerator` робить те саме для Secret.
+
+А `images` задає версію образу без латки. Саме це конвеєр змінює з кожною новою версією.'''
+ru = '''
+`configMapGenerator` создаёт ConfigMap, из `literals` или из целых `files`. `secretGenerator` делает то же для Secret.
+
+А `images` задаёт версию образа без патча. Именно это конвейер меняет с каждой новой версией.'''
+file = "kustomization.yaml"
+code = '''
+resources:
+  - pod.yaml
+images:
+  - name: busybox
+    newTag: "1.37"
+configMapGenerator:
+  - name: sign
+    literals:
+      - text=open'''
+
+[[lesson.part]]
+en = '''
+Look at both places: the name of the ConfigMap and the one in the Pod have the same tail. You never write it yourself.'''
+uk = '''
+Гляньте на обидва місця: назва ConfigMap і та, що в Pod, мають однаковий хвіст. Самі ви його ніколи не пишете.'''
+ru = '''
+Посмотрите на оба места: имя ConfigMap и то, что в Pod, имеют одинаковый хвост. Сами вы его никогда не пишете.'''
+run = '''
+kubectl kustomize . | grep -E 'sign|image''''
+prints = '''
+  name: sign-kctbmftg4h
+        name: sign-kctbmftg4h
+    image: busybox:1.37'''
+
+[[lesson.part]]
+en = '''
+Other content, and the tail is different. The old ConfigMap stays in the cluster, by the way. That is good: if you go back, the old pods find theirs again. From time to time somebody has to clear up.'''
+uk = '''
+Інший вміст, і хвіст уже не той. Старий ConfigMap, до речі, лишається в кластері. І добре: якщо повернетеся назад, старі поди знайдуть свій. Час від часу хтось має прибирати.'''
+ru = '''
+Другое содержимое, и хвост уже не тот. Старый ConfigMap, кстати, остаётся в кластере. И хорошо: если вернётесь назад, старые поды найдут свой. Время от времени кто-то должен убирать.'''
+run = '''
+kubectl kustomize . | grep 'name: sign' | sort -u > before.txt
+sed -i 's/text=open/text=closed/' kustomization.yaml
+kubectl kustomize . | grep 'name: sign' | sort -u > after.txt
+cmp -s before.txt after.txt && echo "the same name" || echo "another name"'''
+prints = '''
+another name'''
+
+[[lesson.try]]
+en = 'Sometimes the tail is in the way, because somebody outside knows the fixed name. Add `generatorOptions: {disableNameSuffixHash: true}` and look at the name.'
+uk = 'Часом хвіст заважає, бо хтось іззовні знає сталу назву. Додайте `generatorOptions: {disableNameSuffixHash: true}` і гляньте на назву.'
+ru = 'Иногда хвост мешает, потому что кто-то снаружи знает постоянное имя. Добавьте `generatorOptions: {disableNameSuffixHash: true}` и посмотрите на имя.'
+run = '''
+echo 'generatorOptions: {disableNameSuffixHash: true}' >> kustomization.yaml
+kubectl kustomize . | grep 'name: sign''''
+prints = '''
+  name: sign
+        name: sign'''
+
+[[lesson]]
+id = "helm-components"
+domain = "kustomize"
+for = ["helm/kustomize/components"]
+en = 'Pieces to add, and which tool to take'
+uk = 'Деталі на додачу, і який інструмент узяти'
+ru = 'Детали в придачу, и какой инструмент взять'
+docs = [
+    { label = "Components", url = "https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/components/" },
+    { label = "Helm or Kustomize", url = "https://helm.sh/docs/topics/advanced/#post-rendering" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@heart glow / component -> @shop shop
+*@heart glow / component -> @workshop workshop
+@sheet base -> @computer office''', uk = '''
+*@heart glow / component -> @shop shop
+*@heart glow / component -> @workshop workshop
+@sheet base -> @computer office''', ru = '''
+*@heart glow / component -> @shop shop
+*@heart glow / component -> @workshop workshop
+@sheet base -> @computer office''' }
+en = '''
+Three signs: one for the shop, one for the workshop, one for the office. Two of them are to glow at night, the third is not. Into the base it does not belong, for then all three glow. Written into two overlays it is there twice, and soon in two versions.
+
+What **some** want, but not all, is a **component**: a piece that you add with one line.'''
+uk = '''
+Три вивіски: для крамниці, для майстерні, для контори. Дві мають світитися вночі, третя ні. В основу це не покладеш, бо тоді світитимуться всі. Записане у два overlay воно є двічі, а невдовзі й у двох варіантах.
+
+Те, чого хочуть **деякі**, але не всі, це **компонент**: деталь, яку додають одним рядком.'''
+ru = '''
+Три вывески: для магазина, для мастерской, для конторы. Две должны светиться ночью, третья нет. В основу это не положишь, потому что тогда светиться будут все. Записанное в два overlay оно есть дважды, а вскоре и в двух вариантах.
+
+То, чего хотят **некоторые**, но не все, это **компонент**: деталь, которую добавляют одной строкой.'''
+
+[[lesson.part]]
+en = '''
+The base with the sign.'''
+uk = '''
+Основа з вивіскою.'''
+ru = '''
+Основа с вывеской.'''
+file = "base/sign.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sign
+data:
+  text: open
+  light: "off"'''
+
+[[lesson.part]]
+en = '''
+And its list of files.'''
+uk = '''
+І її список файлів.'''
+ru = '''
+И её список файлов.'''
+file = "base/kustomization.yaml"
+code = '''
+resources:
+  - sign.yaml'''
+
+[[lesson.part]]
+en = '''
+The component looks like an overlay, but has `kind: Component` and no `resources`: by itself it is nothing, it only changes what somebody else brings along.'''
+uk = '''
+Компонент схожий на overlay, але має `kind: Component` і не має `resources`: сам по собі він ніщо, він лише змінює те, що приносить хтось інший.'''
+ru = '''
+Компонент похож на overlay, но имеет `kind: Component` и не имеет `resources`: сам по себе он ничто, он только меняет то, что приносит кто-то другой.'''
+file = "components/glow/kustomization.yaml"
+code = '''
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sign
+      data:
+        light: "on"'''
+
+[[lesson.part]]
+en = '''
+The shop adds it with one line.'''
+uk = '''
+Крамниця додає його одним рядком.'''
+ru = '''
+Магазин добавляет его одной строкой.'''
+file = "overlays/shop/kustomization.yaml"
+code = '''
+resources:
+  - ../../base
+namePrefix: shop-
+components:
+  - ../../components/glow'''
+
+[[lesson.part]]
+en = '''
+The office leaves it out.'''
+uk = '''
+Контора обходиться без нього.'''
+ru = '''
+Контора обходится без него.'''
+file = "overlays/office/kustomization.yaml"
+code = '''
+resources:
+  - ../../base
+namePrefix: office-'''
+
+[[lesson.part]]
+en = '''
+One glows, one does not, and the glow is written down in one place.'''
+uk = '''
+Одна світиться, друга ні, а світіння записане в одному місці.'''
+ru = '''
+Одна светится, другая нет, а свечение записано в одном месте.'''
+run = '''
+for o in shop office; do kubectl kustomize overlays/$o | grep -E 'light|name:'; done'''
+prints = '''
+  light: "on"
+  name: shop-sign
+  light: "off"
+  name: office-sign'''
+
+[[lesson.part]]
+en = '''
+Helm or Kustomize?
+
+- You give your program to **others**, who do not know your files: Helm. A chart has a version, values with a fence around them, a way back.
+- It is **your own** YAML for a few places: Kustomize. Nothing new to learn, everything stays readable.
+- Both: you take somebody's chart and want to change something the author left no hole for. `helm template` prints the YAML, Kustomize lays its sheet over it. Argo CD and Flux can do that by themselves.'''
+uk = '''
+Helm чи Kustomize?
+
+- Ви даєте програму **іншим**, хто не знає ваших файлів: Helm. Чарт має версію, значення з парканом довкола і дорогу назад.
+- Це **ваш власний** YAML для кількох місць: Kustomize. Нічого нового вчити, усе лишається читабельним.
+- Обидва: ви берете чужий чарт і хочете змінити те, для чого автор не лишив дірки. `helm template` друкує YAML, а Kustomize кладе зверху свій аркуш. Argo CD і Flux уміють це самі.'''
+ru = '''
+Helm или Kustomize?
+
+- Вы даёте программу **другим**, кто не знает ваших файлов: Helm. У чарта есть версия, значения с забором вокруг и дорога назад.
+- Это **ваш собственный** YAML для нескольких мест: Kustomize. Ничего нового учить, всё остаётся читаемым.
+- Оба: вы берёте чужой чарт и хотите изменить то, для чего автор не оставил дырки. `helm template` печатает YAML, а Kustomize кладёт сверху свой лист. Argo CD и Flux умеют это сами.'''
+
+[[lesson.try]]
+en = 'Add the workshop, glowing, and look at it.'
+uk = 'Додайте майстерню, що світиться, і гляньте на неї.'
+ru = 'Добавьте мастерскую, которая светится, и посмотрите на неё.'
+run = '''
+mkdir -p overlays/workshop
+sed 's/shop-/workshop-/' overlays/shop/kustomization.yaml > overlays/workshop/kustomization.yaml
+kubectl kustomize overlays/workshop | grep -E 'light|name:''''
+prints = '''
+  light: "on"
+  name: workshop-sign'''

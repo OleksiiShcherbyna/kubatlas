@@ -1,0 +1,545 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons postgres`.
+
+[[lesson]]
+id = "postgres-transaction"
+domain = "together"
+for = ["postgres/together/transactions"]
+en = 'All or nothing'
+uk = 'Усе або нічого'
+ru = 'Всё или ничего'
+docs = [
+    { label = "Transactions", url = "https://www.postgresql.org/docs/current/tutorial-transactions.html" },
+    { label = "Isolation", url = "https://www.postgresql.org/docs/current/transaction-iso.html" },
+    { label = "Row locks", url = "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@parcel BEGIN -> @person Mia / minus 30 -> @person Leo / plus 30 -> *@good COMMIT''', uk = '''
+*@parcel BEGIN -> @person Mia / minus 30 -> @person Leo / plus 30 -> *@good COMMIT''', ru = '''
+*@parcel BEGIN -> @person Mia / minus 30 -> @person Leo / plus 30 -> *@good COMMIT''' }
+en = '''
+Mia gives Leo 30 coins. That is two steps: take from Mia, give to Leo. If the light goes out between them, 30 coins have vanished from the world.
+
+A **transaction** packs both steps into one parcel. Either it arrives whole or not at all, and nobody ever sees it half open.'''
+uk = '''
+Mia дає Leo 30 монет. Це два кроки: забрати в Mia, дати Leo. Якщо між ними згасне світло, 30 монет зникнуть зі світу.
+
+**Транзакція** пакує обидва кроки в одну посилку. Вона приходить або ціла, або ніяка, і напіввідкритою її ніхто ніколи не бачить.'''
+ru = '''
+Mia даёт Leo 30 монет. Это два шага: забрать у Mia, дать Leo. Если между ними погаснет свет, 30 монет исчезнут из мира.
+
+**Транзакция** упаковывает оба шага в одну посылку. Она приходит либо целой, либо никак, и полуоткрытой её никто никогда не видит.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. Two accounts with 100 coins each, and no account may fall below zero.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Два рахунки по 100 монет, і жоден не може впасти нижче нуля.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Два счёта по 100 монет, и ни один не может упасть ниже нуля.'''
+run = '''
+kubectl run try-money --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-money --timeout=3m
+kubectl exec try-money -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-money -- psql -q <<'SQL'
+CREATE TABLE accounts (name text PRIMARY KEY, coins int NOT NULL CHECK (coins >= 0));
+INSERT INTO accounts VALUES ('Mia', 100), ('Leo', 100);
+SQL'''
+prints = '''
+pod/try-money created
+pod/try-money condition met'''
+
+[[lesson.part]]
+en = '''
+`BEGIN` opens the parcel, `COMMIT` closes and sends it.
+
+What if a step goes wrong in the middle? Here Leo should get 500 and Mia pay them. The rule `coins >= 0` stops it. After an error the whole transaction is broken: each further command only gets `current transaction is aborted`, and even `COMMIT` answers `ROLLBACK`. Leo has kept nothing of the 500.'''
+uk = '''
+`BEGIN` відкриває посилку, `COMMIT` закриває й відправляє.
+
+А якщо крок посередині не вдасться? Тут Leo має отримати 500, а Mia їх заплатити. Правило `coins >= 0` це спиняє. Після помилки зламана вся транзакція: кожна наступна команда отримує лише `current transaction is aborted`, і навіть `COMMIT` відповідає `ROLLBACK`. Із 500 у Leo не лишилося нічого.'''
+ru = '''
+`BEGIN` открывает посылку, `COMMIT` закрывает и отправляет.
+
+А если шаг посередине не удастся? Здесь Leo должен получить 500, а Mia их заплатить. Правило `coins >= 0` это останавливает. После ошибки сломана вся транзакция: каждая следующая команда получает только `current transaction is aborted`, и даже `COMMIT` отвечает `ROLLBACK`. Из 500 у Leo не осталось ничего.'''
+run = '''
+kubectl exec -i try-money -- psql -q <<'SQL'
+BEGIN;
+UPDATE accounts SET coins = coins + 500 WHERE name = 'Leo';
+UPDATE accounts SET coins = coins - 500 WHERE name = 'Mia';
+COMMIT;
+SQL
+kubectl exec -i try-money -- psql <<'SQL'
+SELECT * FROM accounts ORDER BY name;
+SQL'''
+prints = '''
+ERROR:  new row for relation "accounts" violates check constraint "accounts_coins_check"
+DETAIL:  Failing row contains (Mia, -400).
+ name | coins
+------+-------
+ Leo  |   100
+ Mia  |   100
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+Now two at the same time. The first one changes Mia's row and thinks for three seconds before `COMMIT`. The `&` at the end sends it into the background.
+
+Meanwhile a second one reads. It does not wait, and it does not see the unfinished 1 either: it sees what counted last, 100. In PostgreSQL **readers never wait for writers**, and the other way round.'''
+uk = '''
+Тепер двоє одночасно. Перший змінює рядок Mia й три секунди думає перед `COMMIT`. `&` наприкінці відправляє його у фон.
+
+Тим часом другий читає. Він не чекає й не бачить незавершеної 1: він бачить те, що діяло востаннє, 100. У PostgreSQL **ті, хто читає, ніколи не чекають тих, хто пише**, і навпаки.'''
+ru = '''
+Теперь двое одновременно. Первый меняет строку Mia и три секунды думает перед `COMMIT`. `&` в конце отправляет его в фон.
+
+Тем временем второй читает. Он не ждёт и не видит незавершённую 1: он видит то, что действовало последним, 100. В PostgreSQL **те, кто читает, никогда не ждут тех, кто пишет**, и наоборот.'''
+run = '''
+kubectl exec -i try-money -- psql -q -o /dev/null <<'SQL' &
+BEGIN;
+UPDATE accounts SET coins = 1 WHERE name = 'Mia';
+SELECT pg_sleep(3);
+ROLLBACK;
+SQL
+sleep 1
+kubectl exec -i try-money -- psql <<'SQL'
+SELECT coins FROM accounts WHERE name = 'Mia';
+SQL
+wait'''
+prints = '''
+ coins
+-------
+   100
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+And the classic mistake. A program **reads** 100, calculates 100 minus 10 by itself and writes 90. If two do that at once, both read 100, both write 90, and one of the two payments is lost.
+
+The easiest cure: do not calculate outside. `SET coins = coins - 10` lets the database do it, and it lines up the writers one behind the other. Here ten pay at the same moment, and all ten count.
+
+If the program has to think in between, it reads with `SELECT … FOR UPDATE`. That means: I am going to change this row, let the others wait until I am done.'''
+uk = '''
+А тепер класична помилка. Програма **читає** 100, сама рахує 100 мінус 10 і записує 90. Якщо так роблять двоє одразу, обидва читають 100, обидва пишуть 90, і один із двох платежів загублено.
+
+Найпростіші ліки: не рахуйте зовні. `SET coins = coins - 10` доручає це базі, і вона ставить тих, хто пише, у чергу. Тут десятеро платять тієї самої миті, і всі десять пораховано.
+
+Якщо програмі треба подумати посередині, вона читає через `SELECT … FOR UPDATE`. Це означає: я змінюватиму цей рядок, хай інші чекають, доки закінчу.'''
+ru = '''
+А теперь классическая ошибка. Программа **читает** 100, сама считает 100 минус 10 и записывает 90. Если так делают двое сразу, оба читают 100, оба пишут 90, и один из двух платежей потерян.
+
+Самое простое лекарство: не считайте снаружи. `SET coins = coins - 10` поручает это базе, и она ставит пишущих в очередь. Здесь десятеро платят в один миг, и все десять посчитаны.
+
+Если программе надо подумать посередине, она читает через `SELECT … FOR UPDATE`. Это значит: я буду менять эту строку, пусть остальные подождут, пока закончу.'''
+run = '''
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  kubectl exec try-money -- psql -q -c "UPDATE accounts SET coins = coins - 10 WHERE name = 'Leo'" &
+done
+wait
+kubectl exec -i try-money -- psql <<'SQL'
+SELECT * FROM accounts ORDER BY name;
+SQL'''
+prints = '''
+ name | coins
+------+-------
+ Leo  |     0
+ Mia  |   100
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Give Leo 30 coins from Mia in one transaction, and look at both afterwards.'
+uk = 'Дайте Leo 30 монет від Mia однією транзакцією і гляньте на обох.'
+ru = 'Дайте Leo 30 монет от Mia одной транзакцией и посмотрите на обоих.'
+run = '''
+kubectl exec -i try-money -- psql -q <<'SQL'
+BEGIN;
+UPDATE accounts SET coins = coins - 30 WHERE name = 'Mia';
+UPDATE accounts SET coins = coins + 30 WHERE name = 'Leo';
+COMMIT;
+SELECT * FROM accounts ORDER BY name;
+SQL'''
+prints = '''
+ name | coins
+------+-------
+ Leo  |    30
+ Mia  |    70
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-money --now'''
+prints = '''
+pod "try-money" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-locks"
+domain = "together"
+for = ["postgres/together/locks"]
+en = 'Who is waiting for whom'
+uk = 'Хто кого чекає'
+ru = 'Кто кого ждёт'
+docs = [
+    { label = "Explicit locking", url = "https://www.postgresql.org/docs/current/explicit-locking.html" },
+    { label = "pg_stat_activity", url = "https://www.postgresql.org/docs/current/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW" },
+    { label = "ALTER TABLE", url = "https://www.postgresql.org/docs/current/sql-altertable.html" },
+]
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. Again two accounts.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Знову два рахунки.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Снова два счёта.'''
+run = '''
+kubectl run try-locks --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-locks --timeout=3m
+kubectl exec try-locks -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-locks -- psql -q <<'SQL'
+CREATE TABLE accounts (name text PRIMARY KEY, coins int NOT NULL CHECK (coins >= 0));
+INSERT INTO accounts VALUES ('Mia', 100), ('Leo', 100);
+SQL'''
+prints = '''
+pod/try-locks created
+pod/try-locks condition met'''
+
+[[lesson.part]]
+picture = { en = '''
+@person First / holds the row -> *@lock Row Mia
+@person Second / waits -x *@lock Row Mia''', uk = '''
+@person Перший / тримає рядок -> *@lock Рядок Mia
+@person Другий / чекає -x *@lock Рядок Mia''', ru = '''
+@person Первый / держит строку -> *@lock Строка Mia
+@person Второй / ждёт -x *@lock Строка Mia''' }
+en = '''
+Whoever changes a row holds it until `COMMIT` or `ROLLBACK`. That is a **lock**: like the key to a changing room. The next one who wants to change the **same** row stands in front of the door. Other rows are free.
+
+Waiting has no end by itself. With `lock_timeout` you say how long you are willing to stand there. In this example the first one holds the row for four seconds, the second gives up after one.'''
+uk = '''
+Хто змінює рядок, той тримає його до `COMMIT` або `ROLLBACK`. Це **блокування**: як ключ від кабінки для перевдягання. Наступний, хто хоче змінити **той самий** рядок, стоїть перед дверима. Інші рядки вільні.
+
+Саме собою чекання не закінчується. Через `lock_timeout` ви кажете, скільки згодні стояти. У цьому прикладі перший тримає рядок чотири секунди, а другий здається за одну.'''
+ru = '''
+Кто меняет строку, тот держит её до `COMMIT` или `ROLLBACK`. Это **блокировка**: как ключ от примерочной. Следующий, кто хочет изменить **ту же** строку, стоит перед дверью. Другие строки свободны.
+
+Само собой ожидание не кончается. Через `lock_timeout` вы говорите, сколько согласны стоять. В этом примере первый держит строку четыре секунды, а второй сдаётся через одну.'''
+run = '''
+kubectl exec -i try-locks -- psql -q -o /dev/null <<'SQL' &
+BEGIN;
+UPDATE accounts SET coins = coins + 1 WHERE name = 'Mia';
+SELECT pg_sleep(4);
+COMMIT;
+SQL
+sleep 1
+kubectl exec -i try-locks -- psql -q <<'SQL'
+SET lock_timeout = '1s';
+UPDATE accounts SET coins = 0 WHERE name = 'Mia';
+SQL
+wait'''
+prints = '''
+ERROR:  canceling statement due to lock timeout
+CONTEXT:  while updating tuple (0,1) in relation "accounts"'''
+
+[[lesson.part]]
+en = '''
+When "everything hangs", do not guess, look. `pg_stat_activity` lists everybody who is connected: what they do, and since when. `pg_blocking_pids(pid)` says for whom one is waiting.
+
+Two roads lead to the culprit: whoever has nobody in front of them, but stands in the answer of others, holds up the queue. Nearly always its state is `idle in transaction`: it said `BEGIN`, changed something, and went for a coffee.'''
+uk = '''
+Коли «все зависло», не вгадуйте, а дивіться. `pg_stat_activity` перелічує всіх, хто під’єднаний: що роблять і відколи. `pg_blocking_pids(pid)` каже, кого хтось чекає.
+
+Винуватця видно так: перед ним самим нікого немає, але він стоїть у відповідях інших, отже, він тримає чергу. Майже завжди його стан `idle in transaction`: сказав `BEGIN`, щось змінив і пішов по каву.'''
+ru = '''
+Когда «всё зависло», не гадайте, а смотрите. `pg_stat_activity` перечисляет всех, кто подключён: что делают и с каких пор. `pg_blocking_pids(pid)` говорит, кого кто-то ждёт.
+
+Виновника видно так: перед ним самим никого нет, но он стоит в ответах других, значит, он держит очередь. Почти всегда его состояние `idle in transaction`: сказал `BEGIN`, что-то изменил и ушёл за кофе.'''
+run = '''
+kubectl exec -i try-locks -- psql -q -o /dev/null <<'SQL' &
+BEGIN;
+UPDATE accounts SET coins = coins + 1 WHERE name = 'Mia';
+SELECT pg_sleep(5);
+COMMIT;
+SQL
+sleep 1
+kubectl exec try-locks -- psql -q -c "UPDATE accounts SET coins = 7 WHERE name = 'Mia'" &
+sleep 1
+kubectl exec -i try-locks -- psql <<'SQL'
+SELECT left(query, 24) AS query, wait_event_type AS waits, cardinality(pg_blocking_pids(pid)) AS ahead
+FROM pg_stat_activity
+WHERE datname = 'shop' AND pid <> pg_backend_pid() ORDER BY ahead;
+SQL
+wait'''
+prints = '''
+          query           |  waits  | ahead
+--------------------------+---------+-------
+ SELECT pg_sleep(5);      | Timeout |     0
+ UPDATE accounts SET coin | Lock    |     1
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+You can end somebody: `pg_cancel_backend(pid)` breaks off the current query, `pg_terminate_backend(pid)` cuts the connection, and its open transaction is rolled back. Take the **one** in front of the queue, not all.
+
+Better still, let the database do it by itself: `idle_in_transaction_session_timeout`. You can set it for one user with `ALTER ROLE … SET`, it counts from the next login.'''
+uk = '''
+Когось можна й зупинити: `pg_cancel_backend(pid)` перериває поточний запит, `pg_terminate_backend(pid)` рве з’єднання, і його відкрита транзакція відкочується. Беріть того **одного**, що попереду черги, а не всіх.
+
+Ще краще, коли база робить це сама: `idle_in_transaction_session_timeout`. Його можна задати для одного користувача через `ALTER ROLE … SET`, діє від наступного входу.'''
+ru = '''
+Кого-то можно и остановить: `pg_cancel_backend(pid)` прерывает текущий запрос, `pg_terminate_backend(pid)` рвёт соединение, и его открытая транзакция откатывается. Берите того **одного**, что впереди очереди, а не всех.
+
+Ещё лучше, когда база делает это сама: `idle_in_transaction_session_timeout`. Его можно задать для одного пользователя через `ALTER ROLE … SET`, действует со следующего входа.'''
+run = '''
+kubectl exec -i try-locks -- psql -q <<'SQL'
+CREATE ROLE intern LOGIN;
+ALTER ROLE intern SET idle_in_transaction_session_timeout = '30s';
+SQL
+kubectl exec -i try-locks -- psql -U intern <<'SQL'
+SHOW idle_in_transaction_session_timeout;
+SQL'''
+prints = '''
+ idle_in_transaction_session_timeout
+-------------------------------------
+ 30s
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+Changes to the **table** itself, `ALTER TABLE`, need the whole house for themselves, if only for a blink. If a long query is running, `ALTER TABLE` waits, and everybody who comes after waits behind it. So one harmless line can stop a whole shop.
+
+Hence the habit: set a `lock_timeout` before it. It either gets through at once or gives up, and you try again a little later. Adding a column with a fixed default is quick in PostgreSQL, however large the table is.'''
+uk = '''
+Зміни самої **таблиці**, `ALTER TABLE`, потребують цілого дому для себе, хай навіть на мить. Якщо йде довгий запит, `ALTER TABLE` чекає, а всі, хто прийшов пізніше, чекають за ним. Так один невинний рядок може спинити цілу крамницю.
+
+Звідси звичка: перед цим задавайте `lock_timeout`. Або вийде одразу, або здасться, і ви спробуєте трохи згодом. Додати стовпець зі сталим значенням за замовчуванням у PostgreSQL швидко, хоч би якою великою була таблиця.'''
+ru = '''
+Изменения самой **таблицы**, `ALTER TABLE`, требуют целого дома для себя, пусть даже на миг. Если идёт долгий запрос, `ALTER TABLE` ждёт, а все, кто пришёл позже, ждут за ним. Так одна безобидная строка может остановить целый магазин.
+
+Отсюда привычка: перед этим задавайте `lock_timeout`. Либо получится сразу, либо сдастся, и вы попробуете чуть позже. Добавить столбец с постоянным значением по умолчанию в PostgreSQL быстро, какой бы большой ни была таблица.'''
+run = '''
+kubectl exec -i try-locks -- psql -q <<'SQL'
+SET lock_timeout = '2s';
+ALTER TABLE accounts ADD COLUMN city text NOT NULL DEFAULT 'Kyiv';
+SELECT name, city FROM accounts ORDER BY name;
+SQL'''
+prints = '''
+ name | city
+------+------
+ Leo  | Kyiv
+ Mia  | Kyiv
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+And if two wait **for each other**? The first holds Mia and wants Leo, the second holds Leo and wants Mia. That is a **deadlock**, nobody can go on any more. After a second PostgreSQL notices and throws one of the two out with `deadlock detected`. The other gets through.
+
+The remedy is a rule for the whole program: always take rows in the same order, for example by name. Then nobody can stand crosswise.'''
+uk = '''
+А якщо двоє чекають **одне одного**? Перший тримає Mia й хоче Leo, другий тримає Leo й хоче Mia. Це **взаємне блокування**, далі не може ніхто. За секунду PostgreSQL це помічає й викидає одного з двох зі словами `deadlock detected`. Другий проходить.
+
+Рятує правило для всієї програми: завжди брати рядки в тому самому порядку, наприклад за іменем. Тоді ніхто не стане впоперек.'''
+ru = '''
+А если двое ждут **друг друга**? Первый держит Mia и хочет Leo, второй держит Leo и хочет Mia. Это **взаимная блокировка**, дальше не может никто. Через секунду PostgreSQL это замечает и выбрасывает одного из двух со словами `deadlock detected`. Второй проходит.
+
+Спасает правило для всей программы: всегда брать строки в одном и том же порядке, например по имени. Тогда никто не встанет поперёк.'''
+
+[[lesson.try]]
+en = '''Let one session hold Mia's row for four seconds, and change **Leo's** row meanwhile. Does the second one have to wait? `lock_timeout` of one second gives the proof.'''
+uk = 'Хай один сеанс чотири секунди тримає рядок Mia, а ви тим часом змініть рядок **Leo**. Чи доведеться чекати? Доказ дасть `lock_timeout` в одну секунду.'
+ru = 'Пусть один сеанс четыре секунды держит строку Mia, а вы тем временем измените строку **Leo**. Придётся ли ждать? Доказательство даст `lock_timeout` в одну секунду.'
+run = '''
+kubectl exec -i try-locks -- psql -q -o /dev/null <<'SQL' &
+BEGIN;
+UPDATE accounts SET coins = coins + 1 WHERE name = 'Mia';
+SELECT pg_sleep(4);
+COMMIT;
+SQL
+sleep 1
+kubectl exec -i try-locks -- psql -q <<'SQL'
+SET lock_timeout = '1s';
+UPDATE accounts SET coins = 5 WHERE name = 'Leo' RETURNING name, coins;
+SQL
+wait'''
+prints = '''
+ name | coins
+------+-------
+ Leo  |     5
+(1 row)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-locks --now'''
+prints = '''
+pod "try-locks" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-connections"
+domain = "together"
+for = ["postgres/together/connections"]
+en = 'Connections are not free'
+uk = 'З’єднання не безкоштовні'
+ru = 'Соединения не бесплатны'
+docs = [
+    { label = "Connection settings", url = "https://www.postgresql.org/docs/current/runtime-config-connection.html" },
+    { label = "Client settings", url = "https://www.postgresql.org/docs/current/runtime-config-client.html" },
+    { label = "Activity", url = "https://www.postgresql.org/docs/current/monitoring-stats.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@container App / 200 lines -> *@worker Pooler / 20 lines -> @database PostgreSQL''', uk = '''
+@container Програма / 200 ліній -> *@worker Пулер / 20 ліній -> @database PostgreSQL''', ru = '''
+@container Программа / 200 линий -> *@worker Пулер / 20 линий -> @database PostgreSQL''' }
+en = '''
+Each connection to PostgreSQL gets a waiter of its own: a real process with real memory. Therefore there is a limit, `max_connections`, usually 100.
+
+A web program with 20 copies, each with 10 connections, wants 200. The hundred-and-first hears `too many clients already`. And most of them only stand around: a query takes milliseconds, a connection lives for hours.'''
+uk = '''
+Кожне з’єднання з PostgreSQL отримує власного офіціанта: справжній процес зі справжньою пам’яттю. Тому є межа, `max_connections`, зазвичай 100.
+
+Вебпрограма з 20 копій, у кожної по 10 з’єднань, хоче 200. Сто перше чує `too many clients already`. А більшість лише стоїть без діла: запит триває мілісекунди, з’єднання живе годинами.'''
+ru = '''
+Каждое соединение с PostgreSQL получает своего официанта: настоящий процесс с настоящей памятью. Поэтому есть предел, `max_connections`, обычно 100.
+
+Веб-программа из 20 копий, у каждой по 10 соединений, хочет 200. Сто первое слышит `too many clients already`. А большинство просто стоит без дела: запрос длится миллисекунды, соединение живёт часами.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one.'''
+uk = '''
+Окрема база для цього уроку, як у першому.'''
+ru = '''
+Отдельная база для этого урока, как в первом.'''
+run = '''
+kubectl run try-clients --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-clients --timeout=3m
+kubectl exec try-clients -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-clients -- psql -q <<'SQL'
+CREATE TABLE accounts (name text PRIMARY KEY, coins int NOT NULL CHECK (coins >= 0));
+INSERT INTO accounts VALUES ('Mia', 100), ('Leo', 100);
+SQL'''
+prints = '''
+pod/try-clients created
+pod/try-clients condition met'''
+
+[[lesson.part]]
+en = '''
+How many may come, and who is there now? `backend_type = 'client backend'` leaves out the helpers of the database itself.
+
+`idle` means: connected and doing nothing. Many of those are normal. Many `active` mean work. `idle in transaction` is the bad one, you know it from the lesson before.'''
+uk = '''
+Скільки може прийти і хто тут зараз? `backend_type = 'client backend'` відкидає помічників самої бази.
+
+`idle` означає: під’єднаний і нічого не робить. Багато таких це нормально. Багато `active` означають роботу. `idle in transaction` це поганий стан, його ви знаєте з попереднього уроку.'''
+ru = '''
+Сколько может прийти и кто здесь сейчас? `backend_type = 'client backend'` отбрасывает помощников самой базы.
+
+`idle` значит: подключён и ничего не делает. Много таких это нормально. Много `active` значат работу. `idle in transaction` это плохое состояние, его вы знаете из прошлого урока.'''
+run = '''
+kubectl exec -i try-clients -- psql <<'SQL'
+SHOW max_connections;
+SELECT state, count(*) FROM pg_stat_activity
+WHERE backend_type = 'client backend' GROUP BY state;
+SQL'''
+prints = '''
+ max_connections
+-----------------
+ 100
+(1 row)
+
+ state  | count
+--------+-------
+ active |     1
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+Let us see the limit without 100 programs: a role can have a small limit of its own. That is useful in earnest too, so that one program cannot take all seats.
+
+The first one sleeps and holds the only seat, the second stays outside.'''
+uk = '''
+Побачимо межу без 100 програм: роль може мати власну невелику межу. Це корисно й насправді, щоб одна програма не зайняла всіх місць.
+
+Перший спить і займає єдине місце, другий лишається надворі.'''
+ru = '''
+Увидим предел без 100 программ: у роли может быть свой небольшой предел. Это полезно и всерьёз, чтобы одна программа не заняла все места.
+
+Первый спит и занимает единственное место, второй остаётся снаружи.'''
+run = '''
+kubectl exec -i try-clients -- psql -q <<'SQL'
+CREATE ROLE web LOGIN CONNECTION LIMIT 1;
+SQL
+kubectl exec try-clients -- psql -U web -q -o /dev/null -c 'SELECT pg_sleep(4)' &
+sleep 1
+kubectl exec try-clients -- psql -U web -c 'SELECT 1'
+wait'''
+prints = '''
+psql: error: …FATAL:  too many connections for role "web"
+command terminated with exit code 2'''
+
+[[lesson.part]]
+en = '''
+Raising `max_connections` to 1000 is the obvious way and the wrong one: a thousand processes fight over eight cores, and all get slower.
+
+What helps, in this order:
+
+- In the program: a **pool**. A few connections are opened once and lent out again and again. As a start, two for each core of the database are often enough.
+- Many copies of the program: a **pooler** such as PgBouncer stands in between. Two hundred talk to it, twenty go on to the database.
+- Limits, so that nobody holds a seat for ever: `statement_timeout` breaks off queries that take too long.'''
+uk = '''
+Підняти `max_connections` до 1000 це очевидний шлях, і хибний: тисяча процесів б’ється за вісім ядер, і всі сповільнюються.
+
+Що допомагає, у такому порядку:
+
+- У програмі: **пул**. Кілька з’єднань відкривають один раз і позичають знову й знову. Для початку часто досить двох на кожне ядро бази.
+- Багато копій програми: між ними стає **пулер**, наприклад PgBouncer. Двісті говорять із ним, двадцять ідуть далі до бази.
+- Межі, щоб ніхто не тримав місце вічно: `statement_timeout` перериває запити, які тривають задовго.'''
+ru = '''
+Поднять `max_connections` до 1000 это очевидный путь, и неверный: тысяча процессов дерётся за восемь ядер, и все замедляются.
+
+Что помогает, в таком порядке:
+
+- В программе: **пул**. Несколько соединений открывают один раз и одалживают снова и снова. Для начала часто хватает двух на каждое ядро базы.
+- Много копий программы: между ними встаёт **пулер**, например PgBouncer. Двести говорят с ним, двадцать идут дальше к базе.
+- Пределы, чтобы никто не держал место вечно: `statement_timeout` прерывает запросы, которые длятся слишком долго.'''
+run = '''
+kubectl exec -i try-clients -- psql -q <<'SQL'
+SET statement_timeout = '500ms';
+SELECT pg_sleep(5);
+SQL'''
+prints = '''
+ERROR:  canceling statement due to statement timeout'''
+
+[[lesson.try]]
+en = 'Let the role `web` have five seats and a `statement_timeout` of two seconds from now on. Log in as `web` and show the time limit.'
+uk = 'Хай роль `web` відтепер має п’ять місць і `statement_timeout` дві секунди. Увійдіть як `web` і покажіть межу часу.'
+ru = 'Пусть у роли `web` отныне будет пять мест и `statement_timeout` две секунды. Войдите как `web` и покажите предел времени.'
+run = '''
+kubectl exec -i try-clients -- psql -q <<'SQL'
+ALTER ROLE web CONNECTION LIMIT 5;
+ALTER ROLE web SET statement_timeout = '2s';
+SQL
+kubectl exec -i try-clients -- psql -U web <<'SQL'
+SHOW statement_timeout;
+SQL'''
+prints = '''
+ statement_timeout
+-------------------
+ 2s
+(1 row)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-clients --now'''
+prints = '''
+pod "try-clients" deleted from default namespace'''

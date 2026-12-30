@@ -1,0 +1,378 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons postgres`.
+
+[[lesson]]
+id = "postgres-rules"
+domain = "safe"
+for = ["postgres/safe/constraints"]
+en = 'Rules that nobody gets past'
+uk = 'Правила, які ніхто не обійде'
+ru = 'Правила, которые никто не обойдёт'
+docs = [
+    { label = "Constraints", url = "https://www.postgresql.org/docs/current/ddl-constraints.html" },
+    { label = "Numeric types", url = "https://www.postgresql.org/docs/current/datatype-numeric.html" },
+    { label = "Exclusion", url = "https://www.postgresql.org/docs/current/rangetypes.html#RANGETYPES-CONSTRAINT" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@container Program -> *@lock Rule / price >= 0 -> @disk Table
+@person By hand -> *@lock Rule / price >= 0''', uk = '''
+@container Програма -> *@lock Правило / price >= 0 -> @disk Таблиця
+@person Руками -> *@lock Правило / price >= 0''', ru = '''
+@container Программа -> *@lock Правило / price >= 0 -> @disk Таблица
+@person Руками -> *@lock Правило / price >= 0''' }
+en = '''
+The program checks that a price is not negative. Then somebody writes a second program. Then somebody types into the database by hand. And one day a book costs minus five.
+
+A rule in the table itself is a doorman: everybody has to pass, no matter which door of the house they came in by. Such a rule is called a **constraint**.'''
+uk = '''
+Програма перевіряє, щоб ціна не була від’ємною. Потім хтось пише другу програму. Потім хтось друкує в базу руками. І одного дня книжка коштує мінус п’ять.
+
+Правило в самій таблиці це швейцар: повз нього проходять усі, хоч би якими дверима зайшли. Таке правило зветься **обмеженням**.'''
+ru = '''
+Программа проверяет, чтобы цена не была отрицательной. Потом кто-то пишет вторую программу. Потом кто-то печатает в базу руками. И однажды книга стоит минус пять.
+
+Правило в самой таблице это швейцар: мимо него проходят все, какими бы дверями ни вошли. Такое правило называется **ограничением**.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. 
+
+- `NOT NULL`: the cell must not be empty.
+- `UNIQUE`: no value twice.
+- `CHECK (…)`: the condition has to be true.
+- `REFERENCES authors (id)`: this number has to exist over there. This is called a **foreign key**.
+- `GENERATED ALWAYS AS IDENTITY`: the database hands out the numbers itself, so nobody has to count.'''
+uk = '''
+Окрема база для цього уроку, як у першому. 
+
+- `NOT NULL`: клітинка не може бути порожньою.
+- `UNIQUE`: жодного значення двічі.
+- `CHECK (…)`: умова має бути правдою.
+- `REFERENCES authors (id)`: цей номер має існувати там. Це зветься **зовнішнім ключем**.
+- `GENERATED ALWAYS AS IDENTITY`: номери роздає сама база, нікому не треба лічити.'''
+ru = '''
+Отдельная база для этого урока, как в первом. 
+
+- `NOT NULL`: клетка не может быть пустой.
+- `UNIQUE`: ни одного значения дважды.
+- `CHECK (…)`: условие должно быть верным.
+- `REFERENCES authors (id)`: этот номер должен существовать там. Это называется **внешним ключом**.
+- `GENERATED ALWAYS AS IDENTITY`: номера раздаёт сама база, никому не надо считать.'''
+run = '''
+kubectl run try-rules --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-rules --timeout=3m
+kubectl exec try-rules -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-rules -- psql -q <<'SQL'
+CREATE TABLE authors (id int PRIMARY KEY, name text NOT NULL);
+CREATE TABLE books (
+  id     int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  title  text NOT NULL,
+  isbn   text UNIQUE,
+  price  numeric(8,2) NOT NULL CHECK (price >= 0),
+  author int NOT NULL REFERENCES authors (id)
+);
+INSERT INTO authors VALUES (1, 'Lem'), (2, 'Austen');
+INSERT INTO books (title, isbn, price, author) VALUES ('Solaris', 'x-1', 9.90, 1), ('Emma', 'x-2', 7.50, 2);
+SQL'''
+prints = '''
+pod/try-rules created
+pod/try-rules condition met'''
+
+[[lesson.part]]
+en = '''
+Three attempts, three refusals. Look at the names of the rules in the messages: `books_price_check`, `books_isbn_key`, `books_author_fkey`. The database builds them from table, column and kind, so you know at once who said no.'''
+uk = '''
+Три спроби, три відмови. Гляньте на назви правил у повідомленнях: `books_price_check`, `books_isbn_key`, `books_author_fkey`. База складає їх із таблиці, стовпця й виду, тож одразу видно, хто сказав «ні».'''
+ru = '''
+Три попытки, три отказа. Посмотрите на имена правил в сообщениях: `books_price_check`, `books_isbn_key`, `books_author_fkey`. База складывает их из таблицы, столбца и вида, поэтому сразу видно, кто сказал «нет».'''
+run = '''
+kubectl exec -i try-rules -- psql <<'SQL'
+INSERT INTO books (title, price, author) VALUES ('Fiasco', -5, 1);
+INSERT INTO books (title, isbn, price, author) VALUES ('Fiasco', 'x-1', 8, 1);
+INSERT INTO books (title, price, author) VALUES ('Fiasco', 8, 99);
+SQL'''
+prints = '''
+ERROR:  new row for relation "books" violates check constraint "books_price_check"
+DETAIL:  Failing row contains (3, Fiasco, null, -5.00, 1).
+ERROR:  duplicate key value violates unique constraint "books_isbn_key"
+DETAIL:  Key (isbn)=(x-1) already exists.
+ERROR:  insert or update on table "books" violates foreign key constraint "books_author_fkey"
+DETAIL:  Key (author)=(99) is not present in table "authors".'''
+
+[[lesson.part]]
+en = '''
+The foreign key also guards the other direction: an author who still has books cannot be deleted. That is good, or else the book would point into the void.
+
+If you want the books to go along, you say so when you make the table: `ON DELETE CASCADE`. Think twice: one `DELETE` can then clear three tables.'''
+uk = '''
+Зовнішній ключ стереже й інший бік: автора, у якого ще є книжки, видалити не можна. І добре, інакше книжка вказувала б у порожнечу.
+
+Якщо книжки мають зникати разом, це кажуть, коли створюють таблицю: `ON DELETE CASCADE`. Подумайте двічі: один `DELETE` тоді може спорожнити три таблиці.'''
+ru = '''
+Внешний ключ сторожит и другую сторону: автора, у которого ещё есть книги, удалить нельзя. И хорошо, иначе книга указывала бы в пустоту.
+
+Если книги должны исчезать вместе с ним, это говорят при создании таблицы: `ON DELETE CASCADE`. Подумайте дважды: один `DELETE` тогда может опустошить три таблицы.'''
+run = '''
+kubectl exec -i try-rules -- psql <<'SQL'
+DELETE FROM authors WHERE id = 1;
+SQL'''
+prints = '''
+ERROR:  update or delete on table "authors" violates foreign key constraint "books_author_fkey" on table "books"
+DETAIL:  Key (id)=(1) is still referenced from table "books".'''
+
+[[lesson.part]]
+en = '''
+Why `numeric(8,2)` for money and not `float`? A `float` calculates like a pocket calculator with binary fingers: it cannot write 0.1 exactly. See for yourself. With `numeric` ten cents stay ten cents.'''
+uk = '''
+Чому для грошей `numeric(8,2)`, а не `float`? `float` рахує, як калькулятор із двійковими пальцями: точно записати 0.1 він не може. Гляньте самі. З `numeric` десять копійок лишаються десятьма копійками.'''
+ru = '''
+Почему для денег `numeric(8,2)`, а не `float`? `float` считает, как калькулятор с двоичными пальцами: точно записать 0.1 он не может. Посмотрите сами. С `numeric` десять копеек остаются десятью копейками.'''
+run = '''
+kubectl exec -i try-rules -- psql <<'SQL'
+SELECT 0.1::float + 0.2::float AS float, 0.1::numeric + 0.2::numeric AS numeric;
+SQL'''
+prints = '''
+        float        | numeric
+---------------------+---------
+ 0.30000000000000004 |     0.3
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+And a rule between **two** rows: a reading room must not be given twice at the same time. `CHECK` sees only its own row, it cannot do that.
+
+`EXCLUDE` can. A range such as `[09:00,11:00)` is one value: from nine up to, but not including, eleven. `&&` means "overlap". So the rule reads: no two rows whose ranges overlap. The second booking comes too early, the third begins exactly when the first ends, and that is allowed.
+
+If the room should count as well, you write `room WITH =` before it. For this PostgreSQL needs a small addition: `CREATE EXTENSION btree_gist`.'''
+uk = '''
+А тепер правило між **двома** рядками: читальну залу не можна віддати двічі на той самий час. `CHECK` бачить лише свій рядок, він так не вміє.
+
+`EXCLUDE` уміє. Проміжок на кшталт `[09:00,11:00)` це одне значення: від дев’ятої до одинадцятої, без самої одинадцятої. `&&` означає «перетинаються». Отже, правило звучить так: жодних двох рядків, чиї проміжки перетинаються. Друге бронювання зарано, третє починається рівно тоді, коли закінчується перше, і так можна.
+
+Якщо має рахуватися й зала, перед цим пишуть `room WITH =`. Для цього PostgreSQL потрібне невелике доповнення: `CREATE EXTENSION btree_gist`.'''
+ru = '''
+А теперь правило между **двумя** строками: читальный зал нельзя отдать дважды на одно время. `CHECK` видит только свою строку, он так не умеет.
+
+`EXCLUDE` умеет. Промежуток вроде `[09:00,11:00)` это одно значение: с девяти до одиннадцати, без самих одиннадцати. `&&` значит «пересекаются». Значит, правило звучит так: никаких двух строк, чьи промежутки пересекаются. Вторая бронь слишком рано, третья начинается ровно тогда, когда кончается первая, и так можно.
+
+Если должен учитываться и зал, перед этим пишут `room WITH =`. Для этого PostgreSQL нужно небольшое дополнение: `CREATE EXTENSION btree_gist`.'''
+run = '''
+kubectl exec -i try-rules -- psql -q <<'SQL'
+CREATE TABLE hall (who text, during tsrange, EXCLUDE USING gist (during WITH &&));
+INSERT INTO hall VALUES ('Mia', '[2026-05-01 09:00, 2026-05-01 11:00)');
+INSERT INTO hall VALUES ('Tom', '[2026-05-01 11:00, 2026-05-01 12:00)');
+SQL
+kubectl exec -i try-rules -- psql <<'SQL'
+INSERT INTO hall VALUES ('Leo', '[2026-05-01 10:00, 2026-05-01 12:00)');
+SQL'''
+prints = '''
+ERROR:  conflicting key value violates exclusion constraint "hall_during_excl"
+DETAIL:  Key (during)=(["2026-05-01 10:00:00","2026-05-01 12:00:00")) conflicts with existing key (during)=(["2026-05-01 09:00:00","2026-05-01 11:00:00")).'''
+
+[[lesson.try]]
+en = '''Add the rule afterwards that a title must not be empty text: `ALTER TABLE books ADD CONSTRAINT title_there CHECK (title <> '')`. Then try to break it.'''
+uk = '''Додайте згодом правило, що назва не може бути порожнім текстом: `ALTER TABLE books ADD CONSTRAINT title_there CHECK (title <> '')`. Потім спробуйте його порушити.'''
+ru = '''Добавьте позже правило, что название не может быть пустым текстом: `ALTER TABLE books ADD CONSTRAINT title_there CHECK (title <> '')`. Потом попробуйте его нарушить.'''
+run = '''
+kubectl exec -i try-rules -- psql -q <<'SQL'
+ALTER TABLE books ADD CONSTRAINT title_there CHECK (title <> '');
+SQL
+kubectl exec -i try-rules -- psql <<'SQL'
+INSERT INTO books (title, price, author) VALUES ('', 3, 1);
+SQL'''
+prints = '''
+ERROR:  new row for relation "books" violates check constraint "title_there"
+DETAIL:  Failing row contains (6, , null, 3.00, 1).'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-rules --now'''
+prints = '''
+pod "try-rules" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-rights"
+domain = "safe"
+for = ["postgres/safe/rights"]
+en = 'Who may do what'
+uk = 'Хто що може'
+ru = 'Кто что может'
+docs = [
+    { label = "Roles", url = "https://www.postgresql.org/docs/current/user-manag.html" },
+    { label = "GRANT", url = "https://www.postgresql.org/docs/current/sql-grant.html" },
+    { label = "Row security", url = "https://www.postgresql.org/docs/current/ddl-rowsecurity.html" },
+]
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. Until now we were `postgres`, the owner of the house: no door is locked for them. A program must never log in like that. One hole in it, and the finder owns everything.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Досі ми були `postgres`, господарем дому: для нього жодні двері не замкнені. Програма ніколи не має входити так. Одна діра в ній, і знахідник володіє всім.'''
+ru = '''
+Отдельная база для этого урока, как в первом. До сих пор мы были `postgres`, хозяином дома: для него ни одна дверь не заперта. Программа никогда не должна входить так. Одна дыра в ней, и нашедший владеет всем.'''
+run = '''
+kubectl run try-rights --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-rights --timeout=3m
+kubectl exec try-rights -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-rights -- psql -q <<'SQL'
+CREATE TABLE books (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text);
+CREATE TABLE salaries (name text, pay int);
+INSERT INTO books (title) VALUES ('Dune'), ('Emma');
+INSERT INTO salaries VALUES ('Ada', 4100), ('Tom', 3900);
+SQL'''
+prints = '''
+pod/try-rights created
+pod/try-rights condition met'''
+
+[[lesson.part]]
+en = '''
+`CREATE ROLE … LOGIN` makes a user. A new one may do nothing with your tables: the answer is `permission denied`. That is the right beginning, you give out only what is needed.
+
+`psql -U desk` logs in as this user.'''
+uk = '''
+`CREATE ROLE … LOGIN` створює користувача. Новий нічого не може з вашими таблицями: відповідь `permission denied`. Це правильний початок, видавайте лише потрібне.
+
+`psql -U desk` входить як цей користувач.'''
+ru = '''
+`CREATE ROLE … LOGIN` создаёт пользователя. Новый ничего не может с вашими таблицами: ответ `permission denied`. Это правильное начало, выдавайте только нужное.
+
+`psql -U desk` входит как этот пользователь.'''
+run = '''
+kubectl exec -i try-rights -- psql -q <<'SQL'
+CREATE ROLE desk LOGIN;
+SQL
+kubectl exec -i try-rights -- psql -U desk <<'SQL'
+SELECT * FROM books;
+SQL'''
+prints = '''
+ERROR:  permission denied for table books'''
+
+[[lesson.part]]
+en = '''
+`GRANT … ON … TO …` reads like a sentence: allow reading and inserting on books to desk.
+
+Now `desk` may add a book and read, but not delete, and `salaries` stays shut. If the numbers of a table came from a `serial` column, the user would also need `USAGE` on its sequence, or inserting fails with `permission denied for sequence`.'''
+uk = '''
+`GRANT … ON … TO …` читається як речення: дозволь читати й додавати в books для desk.
+
+Тепер `desk` може додати книжку й читати, але не видаляти, а `salaries` лишається замкненою. Якби номери таблиці давав стовпець `serial`, користувачеві знадобився б іще `USAGE` на її послідовність, інакше додавання скінчиться `permission denied for sequence`.'''
+ru = '''
+`GRANT … ON … TO …` читается как предложение: разреши читать и добавлять в books для desk.
+
+Теперь `desk` может добавить книгу и читать, но не удалять, а `salaries` остаётся запертой. Если бы номера таблицы давал столбец `serial`, пользователю понадобился бы ещё `USAGE` на её последовательность, иначе добавление кончится `permission denied for sequence`.'''
+run = '''
+kubectl exec -i try-rights -- psql -q <<'SQL'
+GRANT SELECT, INSERT ON books TO desk;
+SQL
+kubectl exec -i try-rights -- psql -U desk <<'SQL'
+INSERT INTO books (title) VALUES ('Solaris');
+SELECT title FROM books;
+SQL
+kubectl exec -i try-rights -- psql -U desk <<'SQL'
+DELETE FROM books;
+SQL'''
+prints = '''
+INSERT 0 1
+  title
+---------
+ Dune
+ Emma
+ Solaris
+(3 rows)
+
+ERROR:  permission denied for table books'''
+
+[[lesson.part]]
+en = '''
+Tomorrow somebody makes a new table, and the program gets `permission denied` again. `GRANT` counts only for tables that exist **now**.
+
+`ALTER DEFAULT PRIVILEGES` says: whatever **I** make here from now on, desk may read. The "I" matters: it holds only for tables made by the role that said it.
+
+`\dp` shows who may do what. `r` is read, `a` add, `w` change, `d` delete.'''
+uk = '''
+Завтра хтось створить нову таблицю, і програма знову отримає `permission denied`. `GRANT` діє лише для таблиць, що є **зараз**.
+
+`ALTER DEFAULT PRIVILEGES` каже: усе, що **я** тут створю далі, desk може читати. Це «я» важливе: діє лише для таблиць, створених тією роллю, яка це сказала.
+
+`\dp` показує, хто що може. `r` читати, `a` додавати, `w` змінювати, `d` видаляти.'''
+ru = '''
+Завтра кто-то создаст новую таблицу, и программа снова получит `permission denied`. `GRANT` действует только для таблиц, которые есть **сейчас**.
+
+`ALTER DEFAULT PRIVILEGES` говорит: всё, что **я** здесь создам дальше, desk может читать. Это «я» важно: действует только для таблиц, созданных той ролью, которая это сказала.
+
+`\dp` показывает, кто что может. `r` читать, `a` добавлять, `w` менять, `d` удалять.'''
+run = '''
+kubectl exec -i try-rights -- psql -q <<'SQL'
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO desk;
+CREATE TABLE events (what text);
+\dp events
+SQL'''
+prints = '''
+                                  Access privileges
+ Schema |  Name  | Type  |     Access privileges      | Column privileges | Policies
+--------+--------+-------+----------------------------+-------------------+----------
+ public | events | table | postgres=arwdDxtm/postgres+|                   |
+        |        |       | desk=r/postgres            |                   |
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+Sometimes a user may see the table, but only their own rows. That is called **row level security**.
+
+`ENABLE ROW LEVEL SECURITY` shuts all rows, and a **policy** opens some: here those in which the name is the name of whoever is asking, `current_user`. The query stays the same, the database adds the sieve itself.
+
+The owner of the table and superusers are not held up by it. So try it out as the user it is meant for.'''
+uk = '''
+Часом користувач може бачити таблицю, але лише свої рядки. Це зветься **захистом на рівні рядків**.
+
+`ENABLE ROW LEVEL SECURITY` замикає всі рядки, а **політика** відмикає деякі: тут ті, де ім’я збігається з тим, хто питає, `current_user`. Запит лишається той самий, сито додає сама база.
+
+Власника таблиці й суперкористувачів це не спиняє. Тож перевіряйте тим користувачем, для якого воно зроблене.'''
+ru = '''
+Иногда пользователь может видеть таблицу, но только свои строки. Это называется **защитой на уровне строк**.
+
+`ENABLE ROW LEVEL SECURITY` запирает все строки, а **политика** отпирает некоторые: здесь те, где имя совпадает с тем, кто спрашивает, `current_user`. Запрос остаётся тем же, сито добавляет сама база.
+
+Владельца таблицы и суперпользователей это не останавливает. Поэтому проверяйте тем пользователем, для которого оно сделано.'''
+run = '''
+kubectl exec -i try-rights -- psql -q <<'SQL'
+CREATE ROLE "Ada" LOGIN;
+GRANT SELECT ON salaries TO "Ada";
+ALTER TABLE salaries ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own ON salaries USING (name = current_user);
+SQL
+kubectl exec -i try-rights -- psql -U Ada <<'SQL'
+SELECT * FROM salaries;
+SQL'''
+prints = '''
+ name | pay
+------+------
+ Ada  | 4100
+(1 row)'''
+
+[[lesson.try]]
+en = 'Take the right to add books away from `desk` again (`REVOKE … FROM`) and prove that it is gone.'
+uk = 'Заберіть у `desk` право додавати книжки (`REVOKE … FROM`) і доведіть, що його немає.'
+ru = 'Заберите у `desk` право добавлять книги (`REVOKE … FROM`) и докажите, что его нет.'
+run = '''
+kubectl exec -i try-rights -- psql -q <<'SQL'
+REVOKE INSERT ON books FROM desk;
+SQL
+kubectl exec -i try-rights -- psql -U desk <<'SQL'
+INSERT INTO books (title) VALUES ('Ulysses');
+SQL'''
+prints = '''
+ERROR:  permission denied for table books'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-rights --now'''
+prints = '''
+pod "try-rights" deleted from default namespace'''

@@ -1,0 +1,618 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons helm`.
+
+[[lesson]]
+id = "helm-first"
+domain = "chart"
+for = ["helm/chart/values", "helm/release/upgrade"]
+en = 'What Helm is for'
+uk = 'Навіщо Helm'
+ru = 'Зачем нужен Helm'
+docs = [
+    { label = "Using Helm", url = "https://helm.sh/docs/intro/using_helm/" },
+    { label = "Charts", url = "https://helm.sh/docs/topics/charts/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@recipe Chart / the form -> *@worker Helm -> @pod Release / try-hall
+@sheet Values / color: red -> *@worker Helm''', uk = '''
+@recipe Чарт / форма -> *@worker Helm -> @pod Реліз / try-hall
+@sheet Значення / color: red -> *@worker Helm''', ru = '''
+@recipe Чарт / форма -> *@worker Helm -> @pod Релиз / try-hall
+@sheet Значения / color: red -> *@worker Helm''' }
+en = '''
+A program in Kubernetes is seldom one file. There is a Deployment, a Service, a ConfigMap, and all of it three times: for trying out, for testing, for the customers. Whoever copies the files soon has three that are nearly the same, and nobody knows why they differ.
+
+**Helm** is a cookie cutter. You write the form once, a **chart**, and leave holes for what changes, the **values**. What comes out and runs in the cluster is called a **release**: it has a name, and Helm remembers each of its versions.'''
+uk = '''
+Програма в Kubernetes рідко буває одним файлом. Є Deployment, Service, ConfigMap, і все це тричі: для спроб, для тестів, для клієнтів. Хто копіює файли, невдовзі має три майже однакові, і ніхто не знає, чому вони різні.
+
+**Helm** це формочка для печива. Форму, **чарт**, ви пишете один раз і лишаєте дірки для того, що змінюється, для **значень**. Те, що вийшло й працює в кластері, зветься **релізом**: він має ім’я, і Helm пам’ятає кожну його версію.'''
+ru = '''
+Программа в Kubernetes редко бывает одним файлом. Есть Deployment, Service, ConfigMap, и всё это трижды: для проб, для тестов, для клиентов. Кто копирует файлы, вскоре имеет три почти одинаковых, и никто не знает, почему они различаются.
+
+**Helm** это формочка для печенья. Форму, **чарт**, вы пишете один раз и оставляете дырки для того, что меняется, для **значений**. То, что вышло и работает в кластере, называется **релизом**: у него есть имя, и Helm помнит каждую его версию.'''
+
+[[lesson.part]]
+en = '''
+A chart is a folder. The label on it is `Chart.yaml`: name and version. `version` is the number of the chart itself, `appVersion` that of the program inside.'''
+uk = '''
+Чарт це тека. Етикетка на ній це `Chart.yaml`: назва й версія. `version` це номер самого чарту, `appVersion` номер програми всередині.'''
+ru = '''
+Чарт это папка. Этикетка на ней это `Chart.yaml`: имя и версия. `version` это номер самого чарта, `appVersion` номер программы внутри.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+`values.yaml` holds the values that count when nobody says otherwise.'''
+uk = '''
+`values.yaml` тримає значення, які діють, коли ніхто не сказав іншого.'''
+ru = '''
+`values.yaml` держит значения, которые действуют, когда никто не сказал другого.'''
+file = "lamp/values.yaml"
+code = '''
+color: white'''
+
+[[lesson.part]]
+en = '''
+And in `templates/` lies the form: ordinary YAML with holes. What stands in `{{ … }}` is filled in by Helm.
+
+- `.Release.Name` is the name given at the installation. So two releases of the same chart do not get in each other's way.
+- `.Values.color` comes from `values.yaml`.
+- `| quote` hands the value on to `quote`, which puts it in quotation marks. Do that with each text.'''
+uk = '''
+А в `templates/` лежить форма: звичайний YAML із дірками. Те, що стоїть у `{{ … }}`, заповнює Helm.
+
+- `.Release.Name` це ім’я, дане під час встановлення. Тож два релізи одного чарту не заважають один одному.
+- `.Values.color` приходить із `values.yaml`.
+- `| quote` передає значення далі до `quote`, яка бере його в лапки. Робіть так із кожним текстом.'''
+ru = '''
+А в `templates/` лежит форма: обычный YAML с дырками. То, что стоит в `{{ … }}`, заполняет Helm.
+
+- `.Release.Name` это имя, данное при установке. Поэтому два релиза одного чарта не мешают друг другу.
+- `.Values.color` приходит из `values.yaml`.
+- `| quote` передаёт значение дальше в `quote`, которая берёт его в кавычки. Делайте так с каждым текстом.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-lamp
+data:
+  color: {{ .Values.color | quote }}'''
+
+[[lesson.part]]
+en = '''
+`helm template` only fills in and prints. Nothing reaches the cluster. This is the most useful command while you write: you see what would come out.'''
+uk = '''
+`helm template` лише заповнює й друкує. До кластера нічого не доходить. Це найкорисніша команда, поки ви пишете: видно, що вийшло б.'''
+ru = '''
+`helm template` только заполняет и печатает. До кластера ничего не доходит. Это самая полезная команда, пока вы пишете: видно, что получилось бы.'''
+run = '''
+helm template try-hall lamp'''
+prints = '''
+---
+# Source: lamp/templates/lamp.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: try-hall-lamp
+data:
+  color: "white"'''
+
+[[lesson.part]]
+en = '''
+`helm install` with a name and the folder brings it into the cluster. `--set` changes a value for this release, without touching a file.'''
+uk = '''
+`helm install` з іменем і текою приносить усе в кластер. `--set` змінює значення для цього релізу, не чіпаючи файлів.'''
+ru = '''
+`helm install` с именем и папкой приносит всё в кластер. `--set` меняет значение для этого релиза, не трогая файлов.'''
+run = '''
+helm install try-hall lamp --set color=red
+kubectl get configmap try-hall-lamp -o jsonpath='{.data.color}'; echo'''
+prints = '''
+NAME: try-hall
+LAST DEPLOYED: …
+NAMESPACE: default
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+red'''
+
+[[lesson.part]]
+en = '''
+`helm list` shows the releases, `helm get values` what was set by hand, `helm get manifest` the whole YAML that was sent. With somebody else's release these three are the first thing to type.
+
+`helm upgrade` changes a release that is there. The habit of many: `helm upgrade --install`, which does both, whether it exists or not.'''
+uk = '''
+`helm list` показує релізи, `helm get values` те, що задано руками, `helm get manifest` увесь надісланий YAML. З чужим релізом починають саме з цих трьох.
+
+`helm upgrade` змінює реліз, який уже є. Звичка багатьох: `helm upgrade --install`, вона робить і те, й те, хоч би він був, хоч ні.'''
+ru = '''
+`helm list` показывает релизы, `helm get values` то, что задано руками, `helm get manifest` весь отправленный YAML. С чужим релизом начинают именно с этих трёх.
+
+`helm upgrade` меняет релиз, который уже есть. Привычка многих: `helm upgrade --install`, она делает и то и другое, есть он или нет.'''
+run = '''
+helm get values try-hall
+helm upgrade try-hall lamp --set color=green | grep REVISION
+helm list --filter try-hall --short'''
+prints = '''
+USER-SUPPLIED VALUES:
+color: red
+REVISION: 2
+try-hall'''
+
+[[lesson.try]]
+en = 'Install the same chart a second time as `try-cellar`, in blue, and show both releases with `helm list --short`.'
+uk = 'Встановіть той самий чарт удруге як `try-cellar`, синім, і покажіть обидва релізи через `helm list --short`.'
+ru = 'Установите тот же чарт второй раз как `try-cellar`, синим, и покажите оба релиза через `helm list --short`.'
+run = '''
+helm install try-cellar lamp --set color=blue | grep STATUS
+helm list --filter 'try-(hall|cellar)' --short'''
+prints = '''
+STATUS: deployed
+try-cellar
+try-hall'''
+
+[[lesson.try]]
+en = 'Clear up: `helm uninstall` takes away the release and all that belongs to it.'
+uk = 'Приберіть за собою: `helm uninstall` забирає реліз і все, що до нього належить.'
+ru = 'Уберите за собой: `helm uninstall` забирает релиз и всё, что к нему относится.'
+run = '''
+helm uninstall try-hall try-cellar'''
+prints = '''
+release "try-hall" uninstalled
+release "try-cellar" uninstalled'''
+
+[[lesson]]
+id = "helm-values"
+domain = "chart"
+for = ["helm/chart/values"]
+en = 'Values, and who has the last word'
+uk = 'Значення, і за ким останнє слово'
+ru = 'Значения, и за кем последнее слово'
+docs = [
+    { label = "Values files", url = "https://helm.sh/docs/chart_template_guide/values_files/" },
+    { label = "Schema files", url = "https://helm.sh/docs/topics/charts/#schema-files" },
+]
+
+[[lesson.part]]
+en = '''
+We begin with the little chart from the first lesson. First its label.'''
+uk = '''
+Починаємо з маленького чарту з першого уроку. Спершу його етикетка.'''
+ru = '''
+Начинаем с маленького чарта из первого урока. Сначала его этикетка.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+This time with more values. Nested ones are read with dots: `.Values.bulb.watts`.'''
+uk = '''
+Цього разу значень більше. Вкладені читають через крапку: `.Values.bulb.watts`.'''
+ru = '''
+На этот раз значений больше. Вложенные читают через точку: `.Values.bulb.watts`.'''
+file = "lamp/values.yaml"
+code = '''
+color: white
+bulb:
+  watts: 7
+  socket: "E27"'''
+
+[[lesson.part]]
+en = '''
+The template prints all three.'''
+uk = '''
+Шаблон друкує всі три.'''
+ru = '''
+Шаблон печатает все три.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-lamp
+data:
+  color: {{ .Values.color | quote }}
+  watts: {{ .Values.bulb.watts | quote }}
+  socket: {{ .Values.bulb.socket | quote }}'''
+
+[[lesson.part]]
+en = '''
+For each place where the program runs you write a small file with only what is **different** there.'''
+uk = '''
+Для кожного місця, де працює програма, пишуть невеликий файл лише з тим, що там **інакше**.'''
+ru = '''
+Для каждого места, где работает программа, пишут небольшой файл только с тем, что там **иначе**.'''
+file = "garden.yaml"
+code = '''
+color: green
+bulb:
+  watts: 20'''
+
+[[lesson.part]]
+picture = { en = '''
+@recipe values.yaml / white, 7 -> @sheet garden.yaml / green, 20 -> @terminal --set / yellow -> *@good Result / yellow, 20''', uk = '''
+@recipe values.yaml / white, 7 -> @sheet garden.yaml / green, 20 -> @terminal --set / yellow -> *@good Підсумок / yellow, 20''', ru = '''
+@recipe values.yaml / white, 7 -> @sheet garden.yaml / green, 20 -> @terminal --set / yellow -> *@good Итог / yellow, 20''' }
+en = '''
+Who wins? From weak to strong: `values.yaml` in the chart, then each `-f` from left to right, then `--set`.
+
+Nested values are merged, not replaced: `garden.yaml` says nothing about the socket, so E27 stays. Only lists are exchanged as a whole: whoever sets one entry of a list has to write down all of them.'''
+uk = '''
+Хто переможе? Від слабшого до сильнішого: `values.yaml` у чарті, потім кожен `-f` зліва направо, потім `--set`.
+
+Вкладені значення зливаються, а не замінюються: `garden.yaml` нічого не каже про цоколь, тож лишається E27. Лише списки міняються цілком: хто задає один запис списку, мусить написати всі.'''
+ru = '''
+Кто победит? От слабого к сильному: `values.yaml` в чарте, потом каждый `-f` слева направо, потом `--set`.
+
+Вложенные значения сливаются, а не заменяются: `garden.yaml` ничего не говорит о цоколе, поэтому остаётся E27. Только списки меняются целиком: кто задаёт одну запись списка, должен написать все.'''
+run = '''
+helm template try-garden lamp -f garden.yaml --set color=yellow'''
+prints = '''
+---
+# Source: lamp/templates/lamp.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: try-garden-lamp
+data:
+  color: "yellow"
+  watts: "20"
+  socket: "E27"'''
+
+[[lesson.part]]
+en = '''
+YAML likes to guess. `1.10` without quotes is a number and becomes 1.1, and `yes` can become a truth. `--set` guesses too. `--set-string` does not: everything is text.
+
+Look at the first line: the zero is gone.'''
+uk = '''
+YAML любить вгадувати. `1.10` без лапок це число, і стає воно 1.1, а `yes` може стати істиною. `--set` теж вгадує. `--set-string` ні: усе є текстом.
+
+Гляньте на перший рядок: нуля вже немає.'''
+ru = '''
+YAML любит угадывать. `1.10` без кавычек это число, и становится оно 1.1, а `yes` может стать истиной. `--set` тоже угадывает. `--set-string` нет: всё это текст.
+
+Посмотрите на первую строку: нуля уже нет.'''
+run = '''
+printf 'color: 1.10\n' > guess.yaml
+helm template try-garden lamp -f guess.yaml | grep color
+helm template try-garden lamp --set-string color=1.10 | grep color'''
+prints = '''
+  color: "1.1"
+  color: "1.10"'''
+
+[[lesson.part]]
+en = '''
+A slip of the pen in a value makes no noise: `--set colour=red` is simply ignored. A fence helps, `values.schema.json` beside `values.yaml`. It says what is allowed, and Helm checks it before each installation.
+
+`pattern` is a rule for text, `maximum` one for numbers.'''
+uk = '''
+Описка у значенні минає тихо: `--set colour=red` просто ніхто не помітить. Допомагає паркан, `values.schema.json` поруч із `values.yaml`. Він каже, що дозволено, і Helm перевіряє це перед кожним встановленням.
+
+`pattern` це правило для тексту, `maximum` для чисел.'''
+ru = '''
+Описка в значении проходит тихо: `--set colour=red` просто никто не заметит. Помогает забор, `values.schema.json` рядом с `values.yaml`. Он говорит, что разрешено, и Helm проверяет это перед каждой установкой.
+
+`pattern` это правило для текста, `maximum` для чисел.'''
+file = "lamp/values.schema.json"
+code = '''
+{
+  "type": "object",
+  "properties": {
+    "color": {"type": "string", "pattern": "^[a-z]+$"},
+    "bulb": {
+      "type": "object",
+      "properties": {"watts": {"type": "integer", "maximum": 60}}
+    }
+  }
+}'''
+
+[[lesson.part]]
+en = '''
+Now 500 watts are refused, and the message says where and why. Nothing has reached the cluster.'''
+uk = '''
+Тепер 500 ватів не пройдуть, і повідомлення каже, де й чому. До кластера нічого не дійшло.'''
+ru = '''
+Теперь 500 ватт не пройдут, и сообщение говорит, где и почему. До кластера ничего не дошло.'''
+run = '''
+helm template try-garden lamp --set bulb.watts=500'''
+prints = '''
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+lamp:
+- at '/bulb/watts': maximum: got 500, want 60'''
+
+[[lesson.try]]
+en = 'Show the lamp with 40 watts and the socket E14. `helm template` is enough.'
+uk = 'Покажіть лампу на 40 ватів із цоколем E14. Досить `helm template`.'
+ru = 'Покажите лампу на 40 ватт с цоколем E14. Достаточно `helm template`.'
+run = '''
+helm template try-garden lamp --set bulb.watts=40 --set bulb.socket=E14 | grep -A3 data'''
+prints = '''
+metadata:
+  name: try-garden-lamp
+data:
+  color: "white"
+  watts: "40"
+  socket: "E14"'''
+
+[[lesson]]
+id = "helm-templates"
+domain = "chart"
+for = ["helm/chart/templates"]
+en = 'Templates: if, lists and blocks'
+uk = 'Шаблони: умови, списки й блоки'
+ru = 'Шаблоны: условия, списки и блоки'
+docs = [
+    { label = "Flow control", url = "https://helm.sh/docs/chart_template_guide/control_structures/" },
+    { label = "Functions", url = "https://helm.sh/docs/chart_template_guide/function_list/" },
+]
+
+[[lesson.part]]
+en = '''
+We begin with the little chart from the first lesson. First its label.'''
+uk = '''
+Починаємо з маленького чарту з першого уроку. Спершу його етикетка.'''
+ru = '''
+Начинаем с маленького чарта из первого урока. Сначала его этикетка.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+A lamp with a name, a list of rooms, and a few settings that are to be handed on as they are.'''
+uk = '''
+Лампа з назвою, списком кімнат і кількома налаштуваннями, які треба передати як є.'''
+ru = '''
+Лампа с названием, списком комнат и несколькими настройками, которые надо передать как есть.'''
+file = "lamp/values.yaml"
+code = '''
+color: ""
+night: true
+rooms:
+  - hall
+  - cellar
+labels:
+  team: light
+  floor: ground'''
+
+[[lesson.part]]
+en = '''
+Read it slowly, there are five things in it:
+
+- `default "white"` steps in when the value is empty.
+- `{{- if .Values.night }}` … `{{- end }}`: what stands between is only there when it is true.
+- `{{- range .Values.rooms }}` repeats for each entry, and **inside it the dot is this one entry**. Whoever needs something from outside takes the dollar: `$.Release.Name`.
+- The minus in `{{-` eats the blank space and the line break in front of it. Without it empty lines remain.
+- `toYaml` prints a whole block, and `nindent 4` begins a new line and moves every line four to the right. YAML lives by its indents.'''
+uk = '''
+Читайте повільно, тут п’ять речей:
+
+- `default "white"` підставляється, коли значення порожнє.
+- `{{- if .Values.night }}` … `{{- end }}`: те, що між ними, є лише тоді, коли це правда.
+- `{{- range .Values.rooms }}` повторює для кожного запису, і **всередині крапка це цей один запис**. Кому треба щось іззовні, бере долар: `$.Release.Name`.
+- Мінус у `{{-` з’їдає порожнє місце й розрив рядка перед собою. Без нього лишаються порожні рядки.
+- `toYaml` друкує цілий блок, а `nindent 4` починає новий рядок і зсуває кожен рядок на чотири вправо. YAML тримається на відступах.'''
+ru = '''
+Читайте медленно, здесь пять вещей:
+
+- `default "white"` подставляется, когда значение пусто.
+- `{{- if .Values.night }}` … `{{- end }}`: то, что между ними, есть только тогда, когда это правда.
+- `{{- range .Values.rooms }}` повторяет для каждой записи, и **внутри точка это эта одна запись**. Кому нужно что-то снаружи, берёт доллар: `$.Release.Name`.
+- Минус в `{{-` съедает пустое место и перенос строки перед собой. Без него остаются пустые строки.
+- `toYaml` печатает целый блок, а `nindent 4` начинает новую строку и сдвигает каждую строку на четыре вправо. YAML держится на отступах.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-lamp
+  labels: {{- toYaml .Values.labels | nindent 4 }}
+data:
+  color: {{ .Values.color | default "white" | quote }}
+  {{- if .Values.night }}
+  dimmed: "yes"
+  {{- end }}
+  {{- range .Values.rooms }}
+  {{ . }}: "lit by {{ $.Release.Name }}"
+  {{- end }}'''
+
+[[lesson.part]]
+en = '''
+Compare line by line, what stood there and what came out.'''
+uk = '''
+Порівняйте рядок за рядком, що стояло і що вийшло.'''
+ru = '''
+Сравните строку за строкой, что стояло и что вышло.'''
+run = '''
+helm template try-house lamp'''
+prints = '''
+---
+# Source: lamp/templates/lamp.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: try-house-lamp
+  labels:
+    floor: ground
+    team: light
+data:
+  color: "white"
+  dimmed: "yes"
+  hall: "lit by try-house"
+  cellar: "lit by try-house"'''
+
+[[lesson.part]]
+en = '''
+When it breaks, the message names file and line. Here the dollar is missing on purpose: inside `range` the dot is the word `hall`, and a word has no `Release`.
+
+With `--debug` Helm prints the half-finished YAML too. That helps when the indents are wrong.'''
+uk = '''
+Коли ламається, повідомлення називає файл і рядок. Тут навмисно бракує долара: всередині `range` крапка це слово `hall`, а в слова немає `Release`.
+
+Із `--debug` Helm друкує й недороблений YAML. Це допомагає, коли збилися відступи.'''
+ru = '''
+Когда ломается, сообщение называет файл и строку. Здесь нарочно не хватает доллара: внутри `range` точка это слово `hall`, а у слова нет `Release`.
+
+С `--debug` Helm печатает и недоделанный YAML. Это помогает, когда сбились отступы.'''
+run = '''
+cp -r lamp broken
+sed -i 's/\$.Release/.Release/' broken/templates/lamp.yaml
+helm template try-house broken'''
+prints = '''
+Error: lamp/templates/lamp.yaml:12:30
+  executing "lamp/templates/lamp.yaml" at <.Release.Name>:
+    can't evaluate field Release in type interface {}
+
+Use --debug flag to render out invalid YAML'''
+
+[[lesson.try]]
+en = '''Show the lamp by day, `night=false`, and with only one room: `--set 'rooms={attic}'`.'''
+uk = '''Покажіть лампу вдень, `night=false`, і лише з однією кімнатою: `--set 'rooms={attic}'`.'''
+ru = '''Покажите лампу днём, `night=false`, и только с одной комнатой: `--set 'rooms={attic}'`.'''
+run = '''
+helm template try-house lamp --set night=false --set 'rooms={attic}' | grep -A9 data'''
+prints = '''
+metadata:
+  name: try-house-lamp
+  labels:
+    floor: ground
+    team: light
+data:
+  color: "white"
+  attic: "lit by try-house"'''
+
+[[lesson.try]]
+en = 'Let `helm lint` look over the chart.'
+uk = 'Хай `helm lint` перегляне чарт.'
+ru = 'Пусть `helm lint` просмотрит чарт.'
+run = '''
+helm lint lamp'''
+prints = '''
+==> Linting lamp
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed'''
+
+[[lesson]]
+id = "helm-helpers"
+domain = "chart"
+for = ["helm/chart/templates"]
+en = 'Write it once: named pieces'
+uk = 'Написати один раз: названі шматки'
+ru = 'Написать один раз: именованные куски'
+docs = [
+    { label = "Named templates", url = "https://helm.sh/docs/chart_template_guide/named_templates/" },
+]
+
+[[lesson.part]]
+en = '''
+We begin with the little chart from the first lesson. First its label.'''
+uk = '''
+Починаємо з маленького чарту з першого уроку. Спершу його етикетка.'''
+ru = '''
+Начинаем с маленького чарта из первого урока. Сначала его этикетка.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+Name and labels occur in each file of a chart. Whoever writes them out five times changes four of them and searches for an hour.
+
+`define` gives a piece a name. By custom it lies in `_helpers.tpl`: files that begin with an underscore are never sent to the cluster. Put the name of the chart in front, `lamp.name`, for the names count for all charts together.'''
+uk = '''
+Назва й мітки трапляються в кожному файлі чарту. Хто пише їх п’ять разів, змінить чотири й шукатиме годину.
+
+`define` дає шматкові ім’я. За звичаєм він лежить у `_helpers.tpl`: файли, що починаються з підкреслення, ніколи не йдуть у кластер. Ставте попереду назву чарту, `lamp.name`, бо імена спільні для всіх чартів.'''
+ru = '''
+Имя и метки встречаются в каждом файле чарта. Кто пишет их пять раз, поменяет четыре и будет искать час.
+
+`define` даёт куску имя. По обычаю он лежит в `_helpers.tpl`: файлы, которые начинаются с подчёркивания, никогда не идут в кластер. Ставьте впереди имя чарта, `lamp.name`, потому что имена общие для всех чартов.'''
+file = "lamp/templates/_helpers.tpl"
+code = '''
+{{- define "lamp.name" -}}
+{{ .Release.Name }}-lamp
+{{- end }}
+
+{{- define "lamp.labels" -}}
+app.kubernetes.io/name: lamp
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}'''
+
+[[lesson.part]]
+en = '''
+`include "lamp.name" .` puts the piece in. The dot at the end hands over everything the piece may need. Forget it, and `.Release.Name` is empty in there.
+
+There is also `template`, but its result cannot be sent on through `|`, so no `nindent`. Always take `include`.'''
+uk = '''
+`include "lamp.name" .` вставляє шматок. Крапка наприкінці передає все, що йому може знадобитися. Забудете її, і `.Release.Name` там порожній.
+
+Є ще `template`, але його результат не можна послати далі через `|`, отже, без `nindent`. Завжди беріть `include`.'''
+ru = '''
+`include "lamp.name" .` вставляет кусок. Точка в конце передаёт всё, что ему может понадобиться. Забудете её, и `.Release.Name` там пуст.
+
+Есть ещё `template`, но его результат нельзя послать дальше через `|`, значит, без `nindent`. Всегда берите `include`.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "lamp.name" . }}
+  labels: {{- include "lamp.labels" . | nindent 4 }}
+data:
+  color: {{ required "say which color: --set color=…" .Values.color | quote }}'''
+
+[[lesson.part]]
+en = '''
+`required` is a doorman of its own: without the value Helm stops with **your** sentence. That is kinder than a pod that falls over later.'''
+uk = '''
+`required` це окремий швейцар: без значення Helm спиняється з **вашим** реченням. Це люб’язніше, ніж под, який упаде згодом.'''
+ru = '''
+`required` это отдельный швейцар: без значения Helm останавливается с **вашей** фразой. Это любезнее, чем под, который упадёт позже.'''
+run = '''
+helm template try-attic lamp --set color=red
+helm template try-attic lamp 2>&1 | grep -o 'say which color.*''''
+prints = '''
+---
+# Source: lamp/templates/lamp.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: try-attic-lamp
+  labels:
+    app.kubernetes.io/name: lamp
+    app.kubernetes.io/instance: try-attic
+data:
+  color: "red"
+say which color: --set color=…'''
+
+[[lesson.try]]
+en = 'Print only the result of one file: `helm template … --show-only templates/lamp.yaml`. That saves scrolling in large charts.'
+uk = 'Надрукуйте результат лише одного файлу: `helm template … --show-only templates/lamp.yaml`. У великих чартах це заощаджує гортання.'
+ru = 'Напечатайте результат только одного файла: `helm template … --show-only templates/lamp.yaml`. В больших чартах это экономит прокрутку.'
+run = '''
+helm template try-attic lamp --set color=blue --show-only templates/lamp.yaml | head -4'''
+prints = '''
+---
+# Source: lamp/templates/lamp.yaml
+apiVersion: v1
+kind: ConfigMap'''

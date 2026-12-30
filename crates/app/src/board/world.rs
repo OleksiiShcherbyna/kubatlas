@@ -1,6 +1,7 @@
-//! What a board is about: a repository of Git, or a small Linux. Both are typed into, pressed and
+//! What a board is about: a repository of Git, a small Linux, or a small Docker. All are typed into, pressed and
 //! carried about in the same way.
 
+use kubatlas_dock::Harbor;
 use kubatlas_ice::{Linux, Note, Spot};
 
 use super::*;
@@ -9,6 +10,7 @@ use super::*;
 pub enum World {
     Git(Box<Repo>),
     Ice(Box<Linux>),
+    Dock(Box<Harbor>),
 }
 
 /// What a hand has hold of.
@@ -16,6 +18,7 @@ pub enum World {
 pub enum Who {
     Git(Target),
     Ice(Spot),
+    Dock(kubatlas_dock::Spot),
 }
 
 /// What a line led to.
@@ -35,6 +38,7 @@ pub enum Say {
     Told(Told),
     Oops(Oops),
     Note(Note),
+    Dock(kubatlas_dock::Note),
 }
 
 impl World {
@@ -43,6 +47,8 @@ impl World {
         let lines = lines(&tree.start);
         if tree.ice {
             Some(Self::Ice(Box::new(Linux::begin(lines).ok()?)))
+        } else if tree.dock {
+            Some(Self::Dock(Box::new(Harbor::begin(lines).ok()?)))
         } else {
             Some(Self::Git(Box::new(Repo::begin(lines).ok()?)))
         }
@@ -52,6 +58,7 @@ impl World {
         match self {
             Self::Git(repo) => repo.meanwhile(lines(all)).ok(),
             Self::Ice(linux) => linux.meanwhile(lines(all)).ok(),
+            Self::Dock(harbor) => harbor.meanwhile(lines(all)).ok(),
         }
     }
 
@@ -63,7 +70,7 @@ impl World {
                 let end = if linux.me == "root" { "#" } else { "$" };
                 format!("{} {end}", linux.host).trim_start().to_owned()
             }
-            Self::Git(_) => "$".into(),
+            Self::Git(_) | Self::Dock(_) => "$".into(),
         }
     }
 
@@ -93,6 +100,15 @@ impl World {
                     say: said.note.map_or(Say::Nothing, Say::Note),
                 }
             }
+            Self::Dock(harbor) => {
+                let said = harbor.run(line);
+                Answer {
+                    ok: said.ok,
+                    lines: said.lines,
+                    sign,
+                    say: said.note.map_or(Say::Nothing, Say::Dock),
+                }
+            }
         }
     }
 
@@ -100,6 +116,7 @@ impl World {
     pub fn same(&self, before: &Self) -> bool {
         match (self, before) {
             (Self::Ice(a), Self::Ice(b)) => a.like(b) && a.at == b.at && a.me == b.me,
+            (Self::Dock(a), Self::Dock(b)) => a.like(b),
             _ => self == before,
         }
     }
@@ -115,6 +132,9 @@ impl World {
                 let looks = goal.like(begun) && goal.at == begun.at && goal.me == begun.me;
                 linux.like(goal) && went && me && (!looks || linux.says_like(goal))
             }
+            (Self::Dock(harbor), Self::Dock(begun), Self::Dock(goal)) => {
+                harbor.like(goal) && (!goal.like(begun) || harbor.says_like(goal))
+            }
             _ => false,
         }
     }
@@ -123,6 +143,7 @@ impl World {
         match (self, what, goal) {
             (Self::Git(repo), Who::Git(what), Self::Git(goal)) => repo.offers(what, goal),
             (Self::Ice(linux), Who::Ice(what), Self::Ice(goal)) => linux.offers(what, goal),
+            (Self::Dock(harbor), Who::Dock(what), Self::Dock(goal)) => harbor.offers(what, goal),
             _ => Vec::new(),
         }
     }
@@ -131,14 +152,19 @@ impl World {
         match (self, goal) {
             (Self::Git(repo), Self::Git(goal)) => repo.at_hand(goal),
             (Self::Ice(linux), Self::Ice(goal)) => linux.at_hand(goal),
+            (Self::Dock(harbor), Self::Dock(goal)) => harbor.at_hand(goal),
             _ => Vec::new(),
         }
     }
 
-    pub fn carried(&self, what: &Who, onto: &Who) -> Option<String> {
+    pub fn carried(&self, what: &Who, onto: &Who, goal: &Self) -> Option<String> {
         match (self, what, onto) {
             (Self::Git(repo), Who::Git(what), Who::Git(onto)) => repo.carried(what, onto),
             (Self::Ice(linux), Who::Ice(what), Who::Ice(onto)) => linux.carried(what, onto),
+            (Self::Dock(harbor), Who::Dock(what), Who::Dock(onto)) => match goal {
+                Self::Dock(goal) => harbor.carried(what, onto, goal),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -149,6 +175,7 @@ impl World {
         match self {
             Self::Git(repo) => repo.targets().into_iter().map(Who::Git).collect(),
             Self::Ice(linux) => linux.spots().into_iter().map(Who::Ice).collect(),
+            Self::Dock(harbor) => harbor.spots().into_iter().map(Who::Dock).collect(),
         }
     }
 
@@ -156,14 +183,14 @@ impl World {
     pub fn todo(&self) -> Option<(&Repo, &Todo)> {
         match self {
             Self::Git(repo) => Some((repo, repo.todo.as_ref()?)),
-            Self::Ice(_) => None,
+            Self::Ice(_) | Self::Dock(_) => None,
         }
     }
 
     pub fn git(&self) -> Option<&Repo> {
         match self {
             Self::Git(repo) => Some(repo),
-            Self::Ice(_) => None,
+            Self::Ice(_) | Self::Dock(_) => None,
         }
     }
 
@@ -172,6 +199,7 @@ impl World {
         match (self, what) {
             (Self::Git(repo), Who::Git(what)) => workshop::name_of(repo, what, language),
             (Self::Ice(linux), Who::Ice(what)) => ice::name_of(linux, what, language),
+            (Self::Dock(harbor), Who::Dock(what)) => dock::name_of(harbor, what, language),
             _ => String::new(),
         }
     }
@@ -182,6 +210,7 @@ impl World {
             (Self::Git(repo), Say::Told(what)) => Some(told(repo, what, language)),
             (_, Say::Oops(why)) => Some(oops(why, language)),
             (Self::Ice(linux), Say::Note(note)) => Some(ice::noted(linux, note, language)),
+            (Self::Dock(_), Say::Dock(note)) => Some(dock::noted(note, language)),
             _ => None,
         }
     }
@@ -191,6 +220,7 @@ impl World {
         match self {
             Self::Git(_) => workshop::about(line, language),
             Self::Ice(_) => ice::about(line, language),
+            Self::Dock(_) => dock::about(line, language),
         }
     }
 }

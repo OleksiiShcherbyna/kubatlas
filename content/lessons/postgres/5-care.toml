@@ -1,0 +1,353 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons postgres`.
+
+[[lesson]]
+id = "postgres-backup"
+domain = "care"
+for = ["postgres/care/backup"]
+en = 'A backup that comes back'
+uk = 'Копія, яка повертається'
+ru = 'Копия, которая возвращается'
+docs = [
+    { label = "Backup", url = "https://www.postgresql.org/docs/current/backup-dump.html" },
+    { label = "pg_dump", url = "https://www.postgresql.org/docs/current/app-pgdump.html" },
+    { label = "pg_restore", url = "https://www.postgresql.org/docs/current/app-pgrestore.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@database shop -> *@archive shop.dump / pg_dump -> @database look / pg_restore''', uk = '''
+@database shop -> *@archive shop.dump / pg_dump -> @database look / pg_restore''', ru = '''
+@database shop -> *@archive shop.dump / pg_dump -> @database look / pg_restore''' }
+en = '''
+A backup nobody has ever put back is a hope, not a backup. So this lesson has two halves: making it, and bringing it back.
+
+And one thing beforehand: a second server that copies everything live, a **replica**, is **no** backup. If somebody deletes a table, it is gone on both within a second.'''
+uk = '''
+Копія, якої ніхто ніколи не повертав, це надія, а не копія. Тому в цьому уроці дві половини: зробити й повернути назад.
+
+І ще одне наперед: другий сервер, який наживо повторює все, **репліка**, це **не** копія. Якщо хтось видалить таблицю, за секунду її немає на обох.'''
+ru = '''
+Копия, которую никто никогда не возвращал, это надежда, а не копия. Поэтому в этом уроке две половины: сделать и вернуть назад.
+
+И ещё одно заранее: второй сервер, который вживую повторяет всё, **реплика**, это **не** копия. Если кто-то удалит таблицу, через секунду её нет на обоих.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. The library with its three tables.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Бібліотека з трьома таблицями.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Библиотека с тремя таблицами.'''
+run = '''
+kubectl run try-backup --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-backup --timeout=3m
+kubectl exec try-backup -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-backup -- psql -q <<'SQL'
+CREATE TABLE books (id int PRIMARY KEY, title text, author text, year int, shelf text);
+INSERT INTO books VALUES (1,'Dune','Herbert',1965,'B'),(2,'Emma','Austen',1815,'A'),(3,'Persuasion','Austen',1817,'A'),(4,'Solaris','Lem',1961,'B'),(5,'Fiasco','Lem',1986,NULL),(6,'Ulysses','Joyce',1922,'A');
+
+CREATE TABLE readers (id int PRIMARY KEY, name text);
+INSERT INTO readers VALUES (1,'Mia'),(2,'Leo'),(3,'Ada'),(4,'Tom');
+CREATE TABLE loans (book int, reader int, day date);
+INSERT INTO loans VALUES (1,1,'2026-03-02'),(2,1,'2026-03-05'),(4,2,'2026-03-05'),(1,3,'2026-04-01'),(3,1,'2026-04-11'),(4,3,'2026-04-20');
+SQL'''
+prints = '''
+pod/try-backup created
+pod/try-backup condition met'''
+
+[[lesson.part]]
+en = '''
+`pg_dump` writes the whole database into one file, while everybody goes on working. It takes a picture of one moment, so nothing in it is half done.
+
+`-Fc` is the packed form: smaller, and you can take out single parts of it later. `pg_restore -l` shows the list of contents without changing anything.'''
+uk = '''
+`pg_dump` записує всю базу в один файл, а всі тим часом працюють далі. Він знімає одну мить, тож напівзробленого там немає.
+
+`-Fc` це запакований вигляд: менший, і згодом із нього можна діставати окремі частини. `pg_restore -l` показує зміст, нічого не змінюючи.'''
+ru = '''
+`pg_dump` записывает всю базу в один файл, а все тем временем работают дальше. Он снимает один миг, поэтому полусделанного там нет.
+
+`-Fc` это упакованный вид: меньше, и позже из него можно доставать отдельные части. `pg_restore -l` показывает содержание, ничего не меняя.'''
+run = '''
+kubectl exec try-backup -- pg_dump -Fc -f /tmp/shop.dump shop
+kubectl exec try-backup -- pg_restore -l /tmp/shop.dump | grep 'TABLE DATA''''
+prints = '''
+… TABLE DATA public books postgres
+… TABLE DATA public loans postgres
+… TABLE DATA public readers postgres'''
+
+[[lesson.part]]
+en = '''
+Bring it back **beside** the living one, never straight over it. `createdb look` makes an empty database, `pg_restore -d look` fills it.
+
+Then count. This little proof is the most important line of the lesson: only now do you know that the file is good. Let a machine do it once a week.'''
+uk = '''
+Повертайте **поруч** із живою, ніколи не просто поверх. `createdb look` створює порожню базу, `pg_restore -d look` наповнює її.
+
+Потім порахуйте. Цей маленький доказ це найважливіший рядок уроку: лише тепер ви знаєте, що файл добрий. Хай раз на тиждень це робить машина.'''
+ru = '''
+Возвращайте **рядом** с живой, никогда не прямо поверх. `createdb look` создаёт пустую базу, `pg_restore -d look` наполняет её.
+
+Потом посчитайте. Это маленькое доказательство самая важная строка урока: только теперь вы знаете, что файл хороший. Пусть раз в неделю это делает машина.'''
+run = '''
+kubectl exec try-backup -- createdb look
+kubectl exec try-backup -- pg_restore -d look /tmp/shop.dump
+kubectl exec try-backup -- psql -d look -c 'SELECT count(*) FROM loans''''
+prints = '''
+ count
+-------
+     6
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+Now the accident: somebody empties `loans`. The rest of the database has moved on since the backup, so you do not want everything back, only this one table.
+
+`-t loans` takes out one table. `--data-only` brings only the rows: the table itself is still there, it is just empty.'''
+uk = '''
+Тепер аварія: хтось спорожнив `loans`. Решта бази відтоді пішла далі, тож назад потрібне не все, а лише ця таблиця.
+
+`-t loans` дістає одну таблицю. `--data-only` повертає самі рядки: таблиця є, вона просто порожня.'''
+ru = '''
+Теперь авария: кто-то опустошил `loans`. Остальная база с тех пор ушла вперёд, поэтому назад нужно не всё, а только эта таблица.
+
+`-t loans` достаёт одну таблицу. `--data-only` возвращает одни строки: таблица есть, она просто пустая.'''
+run = '''
+kubectl exec -i try-backup -- psql <<'SQL'
+DELETE FROM loans;
+SQL
+kubectl exec try-backup -- pg_restore -d shop --data-only -t loans /tmp/shop.dump
+kubectl exec try-backup -- psql -c 'SELECT count(*) FROM loans''''
+prints = '''
+DELETE 6
+ count
+-------
+     6
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+Three more things for real life:
+
+- The file still lies in the pod. If the pod goes, so does the backup. `kubectl cp try-backup:/tmp/shop.dump shop.dump` brings it out, and from there it belongs in another house.
+- `pg_dump` of the evening loses the day. Whoever cannot afford that keeps the log of all changes too (**WAL archiving**) and can go back to any minute.
+- From one major version to the next, say 17 to 18, the files on the disk do not fit any more. The way is the same as here: dump from the old one, restore into the new one. For large databases there is `pg_upgrade`.'''
+uk = '''
+Ще три речі для справжнього життя:
+
+- Файл досі лежить у поді. Зникне под, зникне й копія. `kubectl cp try-backup:/tmp/shop.dump shop.dump` виносить його назовні, а далі йому місце в іншому домі.
+- Вечірній `pg_dump` втрачає день. Хто не може собі цього дозволити, зберігає ще й журнал усіх змін (**архів WAL**) і може повернутися на будь-яку хвилину.
+- Від однієї головної версії до наступної, скажімо з 17 на 18, файли на диску вже не підходять. Шлях той самий, що й тут: копія зі старої, відновлення в нову. Для великих баз є `pg_upgrade`.'''
+ru = '''
+Ещё три вещи для настоящей жизни:
+
+- Файл всё ещё лежит в поде. Исчезнет под, исчезнет и копия. `kubectl cp try-backup:/tmp/shop.dump shop.dump` выносит его наружу, а дальше ему место в другом доме.
+- Вечерний `pg_dump` теряет день. Кто не может себе этого позволить, хранит ещё и журнал всех изменений (**архив WAL**) и может вернуться на любую минуту.
+- От одной главной версии к следующей, скажем с 17 на 18, файлы на диске уже не подходят. Путь тот же, что и здесь: копия из старой, восстановление в новую. Для больших баз есть `pg_upgrade`.'''
+
+[[lesson.try]]
+en = 'Somebody has dropped the table `readers` altogether: `DROP TABLE readers`. Bring back the table with its rows, and count them.'
+uk = 'Хтось узагалі видалив таблицю `readers`: `DROP TABLE readers`. Поверніть таблицю з рядками й порахуйте їх.'
+ru = 'Кто-то вообще удалил таблицу `readers`: `DROP TABLE readers`. Верните таблицу со строками и посчитайте их.'
+run = '''
+kubectl exec try-backup -- psql -q -c 'DROP TABLE readers'
+kubectl exec try-backup -- pg_restore -d shop -t readers /tmp/shop.dump
+kubectl exec try-backup -- psql -c 'SELECT count(*) FROM readers''''
+prints = '''
+ count
+-------
+     4
+(1 row)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-backup --now'''
+prints = '''
+pod "try-backup" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-vacuum"
+domain = "care"
+for = ["postgres/care/vacuum"]
+en = 'Who takes out the rubbish'
+uk = 'Хто виносить сміття'
+ru = 'Кто выносит мусор'
+docs = [
+    { label = "Routine vacuuming", url = "https://www.postgresql.org/docs/current/routine-vacuuming.html" },
+    { label = "VACUUM", url = "https://www.postgresql.org/docs/current/sql-vacuum.html" },
+    { label = "Autovacuum settings", url = "https://www.postgresql.org/docs/current/runtime-config-vacuum.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet Row / old -> *@bin Dead / crossed off -> *@worker VACUUM -> @good Free room''', uk = '''
+@sheet Рядок / старий -> *@bin Мертвий / викреслено -> *@worker VACUUM -> @good Вільне місце''', ru = '''
+@sheet Строка / старая -> *@bin Мёртвая / вычеркнута -> *@worker VACUUM -> @good Свободно''' }
+en = '''
+When you change a row, PostgreSQL does not rub anything out. It writes a **new version** beside the old one and crosses the old one off. That is why readers never have to wait: whoever began earlier still reads the old version.
+
+The price: crossed-off rows remain lying about. They are called **dead rows**, and somebody has to clear them away. That is `VACUUM`, and a helper called **autovacuum** normally does it by itself.'''
+uk = '''
+Коли ви змінюєте рядок, PostgreSQL нічого не стирає. Він пише **нову версію** поруч, а стару викреслює. Саме тому читачам ніколи не доводиться чекати: хто почав раніше, дочитує стару версію.
+
+Ціна: викреслені рядки лишаються лежати. Їх звуть **мертвими рядками**, і хтось мусить їх прибирати. Це `VACUUM`, і зазвичай помічник на ім’я **autovacuum** робить це сам.'''
+ru = '''
+Когда вы меняете строку, PostgreSQL ничего не стирает. Он пишет **новую версию** рядом, а старую вычёркивает. Именно поэтому читателям никогда не приходится ждать: кто начал раньше, дочитывает старую версию.
+
+Цена: вычеркнутые строки остаются лежать. Их зовут **мёртвыми строками**, и кто-то должен их убирать. Это `VACUUM`, и обычно помощник по имени **autovacuum** делает это сам.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. For this trial the helper is switched off for one table, so that we can watch.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Для цього досліду помічника для однієї таблиці вимкнено, щоб ми могли подивитися.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Для этого опыта помощник для одной таблицы выключен, чтобы мы могли посмотреть.'''
+run = '''
+kubectl run try-vacuum --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-vacuum --timeout=3m
+kubectl exec try-vacuum -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-vacuum -- psql -q <<'SQL'
+CREATE TABLE seats (id int PRIMARY KEY, taken boolean NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO seats SELECT i, false FROM generate_series(1, 10000) i;
+SQL'''
+prints = '''
+pod/try-vacuum created
+pod/try-vacuum condition met'''
+
+[[lesson.part]]
+en = '''
+We change every row three times. There are still 10,000 seats, but the table has grown to four times its size: `pg_table_size` before and after.'''
+uk = '''
+Змінимо кожен рядок тричі. Місць і далі 10 000, але таблиця виросла вчетверо: `pg_table_size` до й після.'''
+ru = '''
+Изменим каждую строку трижды. Мест по-прежнему 10 000, но таблица выросла вчетверо: `pg_table_size` до и после.'''
+run = '''
+kubectl exec -i try-vacuum -- psql -q <<'SQL'
+SELECT count(*), pg_size_pretty(pg_table_size('seats')) AS size FROM seats;
+UPDATE seats SET taken = true;
+UPDATE seats SET taken = false;
+UPDATE seats SET taken = true;
+SELECT count(*), pg_size_pretty(pg_table_size('seats')) AS size FROM seats;
+SQL'''
+prints = '''
+ count |  size
+-------+--------
+ 10000 | 384 kB
+(1 row)
+
+ count |  size
+-------+---------
+ 10000 | 1440 kB
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+`pg_stat_user_tables` keeps the books: how many rows live, how many are dead, and when somebody last cleaned. An empty `last_autovacuum` beside many dead rows means: nobody comes here.
+
+Why? `reloptions` in `pg_class` shows settings that somebody has given to this one table.'''
+uk = '''
+`pg_stat_user_tables` веде облік: скільки рядків живі, скільки мертві і коли востаннє прибирали. Порожнє `last_autovacuum` поруч із купою мертвих рядків означає: сюди ніхто не приходить.
+
+Чому? `reloptions` у `pg_class` показує налаштування, які хтось дав саме цій таблиці.'''
+ru = '''
+`pg_stat_user_tables` ведёт учёт: сколько строк живы, сколько мертвы и когда последний раз убирали. Пустое `last_autovacuum` рядом с кучей мёртвых строк значит: сюда никто не приходит.
+
+Почему? `reloptions` в `pg_class` показывает настройки, которые кто-то дал именно этой таблице.'''
+run = '''
+kubectl exec -i try-vacuum -- psql <<'SQL'
+SELECT n_live_tup AS live, n_dead_tup AS dead, last_autovacuum FROM pg_stat_user_tables WHERE relname = 'seats';
+SELECT reloptions FROM pg_class WHERE relname = 'seats';
+SQL'''
+prints = '''
+ live  | dead  | last_autovacuum
+-------+-------+-----------------
+ 10000 | 29870 |
+(1 row)
+
+         reloptions
+----------------------------
+ {autovacuum_enabled=false}
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+`VACUUM` clears up while everybody goes on working. Look closely: the dead rows are gone, but the file is as large as before. The room is free **inside**, new rows will move in. That is what you want.
+
+`VACUUM FULL` really makes the file smaller. But it writes the whole table anew and shuts everybody out meanwhile, readers too. On a living shop that is a closed door.
+
+`ANALYZE` in the bracket draws the sample for the planner at the same time.'''
+uk = '''
+`VACUUM` прибирає, поки всі працюють далі. Придивіться: мертвих рядків немає, а файл такий самий завбільшки. Місце вільне **всередині**, туди заселяться нові рядки. Саме це й потрібно.
+
+`VACUUM FULL` справді зменшує файл. Але він пише всю таблицю наново й тим часом не пускає нікого, навіть читачів. Для живої крамниці це зачинені двері.
+
+`ANALYZE` у дужках заразом робить вибірку для планувальника.'''
+ru = '''
+`VACUUM` убирает, пока все работают дальше. Присмотритесь: мёртвых строк нет, а файл того же размера. Место свободно **внутри**, туда заселятся новые строки. Именно это и нужно.
+
+`VACUUM FULL` действительно уменьшает файл. Но он пишет всю таблицу заново и тем временем не пускает никого, даже читателей. Для живого магазина это закрытая дверь.
+
+`ANALYZE` в скобках заодно делает выборку для планировщика.'''
+run = '''
+kubectl exec -i try-vacuum -- psql -q <<'SQL'
+VACUUM (ANALYZE) seats;
+SELECT n_dead_tup AS dead, pg_size_pretty(pg_table_size('seats')) AS size FROM pg_stat_user_tables WHERE relname = 'seats';
+SQL'''
+prints = '''
+ dead |  size
+------+---------
+    0 | 1448 kB
+(1 row)'''
+
+[[lesson.part]]
+en = '''
+When does the helper come by itself? When dead rows reach 20 percent of the table, plus 50. For a table with a hundred million rows that is twenty million dead ones: far too late. Give busy large tables a smaller number, only for them.
+
+And one more thing holds it up: a transaction that has been open for hours. As long as somebody could still read the old versions, nobody may clear them away. So `idle in transaction` is a problem for the rubbish too.'''
+uk = '''
+Коли помічник приходить сам? Коли мертвих рядків стає 20 відсотків таблиці, плюс 50. Для таблиці зі ста мільйонами рядків це двадцять мільйонів мертвих: надто пізно. Дайте великим жвавим таблицям менше число, лише для них.
+
+І ще одне його спиняє: транзакція, відкрита годинами. Доки хтось іще може читати старі версії, прибирати їх не можна. Тож `idle in transaction` заважає й виносити сміття.'''
+ru = '''
+Когда помощник приходит сам? Когда мёртвых строк становится 20 процентов таблицы, плюс 50. Для таблицы со ста миллионами строк это двадцать миллионов мёртвых: слишком поздно. Дайте большим оживлённым таблицам меньшее число, только для них.
+
+И ещё одно его останавливает: транзакция, открытая часами. Пока кто-то ещё может читать старые версии, убирать их нельзя. Так что `idle in transaction` мешает и выносить мусор.'''
+run = '''
+kubectl exec -i try-vacuum -- psql -q <<'SQL'
+ALTER TABLE seats SET (autovacuum_enabled = true, autovacuum_vacuum_scale_factor = 0.02);
+SELECT reloptions FROM pg_class WHERE relname = 'seats';
+SQL'''
+prints = '''
+                          reloptions
+---------------------------------------------------------------
+ {autovacuum_enabled=true,autovacuum_vacuum_scale_factor=0.02}
+(1 row)'''
+
+[[lesson.try]]
+en = 'Delete every second seat (`WHERE id % 2 = 0`), clean the table, and let the database say how many live rows it knows of.'
+uk = 'Видаліть кожне друге місце (`WHERE id % 2 = 0`), приберіть таблицю, і хай база скаже, про скільки живих рядків вона знає.'
+ru = 'Удалите каждое второе место (`WHERE id % 2 = 0`), уберите таблицу, и пусть база скажет, о скольких живых строках она знает.'
+run = '''
+kubectl exec -i try-vacuum -- psql -q <<'SQL'
+DELETE FROM seats WHERE id % 2 = 0;
+VACUUM (ANALYZE) seats;
+SELECT n_live_tup AS live, n_dead_tup AS dead FROM pg_stat_user_tables WHERE relname = 'seats';
+SQL'''
+prints = '''
+ live | dead
+------+------
+ 5000 |    0
+(1 row)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-vacuum --now'''
+prints = '''
+pod "try-vacuum" deleted from default namespace'''

@@ -33,7 +33,9 @@ words! {
     tree_hide: "Hide", "Сховати", "Скрыть";
     tree_touch: "Press anything here or carry it: a commit, a sign, HEAD, a file. Or type.", "Натискайте й перетягуйте що завгодно: коміт, табличку, HEAD, файл. Або друкуйте.", "Нажимайте и перетаскивайте что угодно: коммит, табличку, HEAD, файл. Или печатайте.";
     ice_mine: "Your machine", "Ваша машина", "Ваша машина";
+    dock_mine: "Your harbor", "Ваша гавань", "Ваша гавань";
     ice_looked: "The answer stands in the terminal. Nothing has changed.", "Відповідь у терміналі. Нічого не змінилося.", "Ответ в терминале. Ничего не изменилось.";
+    dock_touch: "Press anything here or carry it: a stack is an image, a box is a container, a pier is a network, a barrel is a volume. Or type.", "Натискайте й перетягуйте що завгодно: стос це образ, скриня це контейнер, причал це мережа, бочка це том. Або друкуйте.", "Нажимайте и перетаскивайте что угодно: стопка это образ, ящик это контейнер, причал это сеть, бочка это том. Или печатайте.";
     ice_touch: "Press anything here or carry it: a floe is a folder, a fish is a file, the penguin is you. Or type.", "Натискайте й перетягуйте що завгодно: крижина це тека, риба це файл, а пінгвін це ви. Або друкуйте.", "Нажимайте и перетаскивайте что угодно: льдина это папка, рыба это файл, а пингвин это вы. Или печатайте.";
     tree_undo: "Undo", "Скасувати", "Отменить";
     tree_again: "From the start", "Спочатку", "Сначала";

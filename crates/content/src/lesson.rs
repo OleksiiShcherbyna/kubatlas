@@ -46,6 +46,9 @@ pub struct Tree {
     /// It is a small Linux and no repository.
     #[serde(default)]
     pub ice: bool,
+    /// It is a small Docker.
+    #[serde(default)]
+    pub dock: bool,
     /// What was done before the lesson begins.
     pub start: Vec<String>,
     #[serde(rename = "step")]
@@ -199,7 +202,8 @@ impl Lesson {
             }
             out += &format!("cat > {file} <<'END'\n{code}\nEND\n");
         }
-        out + command + ")"
+        // On a line of its own: the command may end with the last word of a here-document.
+        out + command + "\n)"
     }
 }
 
@@ -228,6 +232,9 @@ mod tests {
                 "https://kubernetes.io/docs/",
                 "https://git-scm.com/",
                 "https://manpages.ubuntu.com/",
+                "https://helm.sh/docs/",
+                "https://kubectl.docs.kubernetes.io/",
+                "https://www.postgresql.org/docs/",
             ];
             let known = |d: &Doc| official.iter().any(|o| d.url.starts_with(o));
             assert!(
@@ -287,6 +294,6 @@ mod tests {
         let script = tests.script(2);
         assert_eq!(script.matches("cat > grade_test.go").count(), 1);
         assert!(script.contains("cat > grade.go"));
-        assert!(script.contains("too few") && script.ends_with("go test -v)"));
+        assert!(script.contains("too few") && script.ends_with("go test -v\n)"));
     }
 }

@@ -1,0 +1,807 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons postgres`.
+
+[[lesson]]
+id = "postgres-first"
+domain = "queries"
+for = ["postgres/queries/select"]
+en = 'A database, and the first table'
+uk = 'База даних і перша таблиця'
+ru = 'База данных и первая таблица'
+docs = [
+    { label = "Tutorial", url = "https://www.postgresql.org/docs/current/tutorial-start.html" },
+    { label = "CREATE TABLE", url = "https://www.postgresql.org/docs/current/sql-createtable.html" },
+    { label = "psql", url = "https://www.postgresql.org/docs/current/app-psql.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@person You / a question in SQL -> *@worker PostgreSQL / the clerk -> @disk Tables / the lists''', uk = '''
+*@person Ви / запит мовою SQL -> *@worker PostgreSQL / писар -> @disk Таблиці / списки''', ru = '''
+*@person Вы / запрос на SQL -> *@worker PostgreSQL / писарь -> @disk Таблицы / списки''' }
+en = '''
+Picture a small library. At first a sheet of paper is enough: who has which book. Then two people write on it at once, somebody spills coffee, and a page is missing.
+
+A **database** is a clerk who keeps the lists for you. You never touch the paper yourself. You say what you want, and the clerk writes it down, finds it, lets many people ask at once, and forgets nothing when the light goes out.
+
+**PostgreSQL** is such a clerk. The language you speak with it is called **SQL**.'''
+uk = '''
+Уявіть маленьку бібліотеку. Спершу досить аркуша паперу: у кого яка книжка. Потім на ньому пишуть двоє одразу, хтось розливає каву, а однієї сторінки бракує.
+
+**База даних** це писар, який веде списки за вас. Самого паперу ви не торкаєтеся. Ви кажете, що треба, а він записує, знаходить, вислуховує багатьох одразу й нічого не забуває, коли гасне світло.
+
+**PostgreSQL** це такий писар. Мова, якою з ним говорять, зветься **SQL**.'''
+ru = '''
+Представьте маленькую библиотеку. Сначала хватает листа бумаги: у кого какая книга. Потом на нём пишут двое сразу, кто-то проливает кофе, а одной страницы не хватает.
+
+**База данных** это писарь, который ведёт списки за вас. Самой бумаги вы не касаетесь. Вы говорите, что нужно, а он записывает, находит, выслушивает многих сразу и ничего не забывает, когда гаснет свет.
+
+**PostgreSQL** это такой писарь. Язык, на котором с ним говорят, называется **SQL**.'''
+
+[[lesson.part]]
+en = '''
+We start one. The database lives in a pod of its own, so that nothing of yours is touched.
+
+- `kubectl run` starts the pod, the four `--env` tell the database how to set itself up: no password (only for trying things out!), a database called `shop`, and who we are when we log in.
+- `kubectl wait` waits until the pod runs.
+- `pg_isready` asks: are you taking questions already? A database needs a few seconds after its start.'''
+uk = '''
+Запускаємо. База житиме в окремому поді, тож нічого вашого не зачепить.
+
+- `kubectl run` запускає под, а чотири `--env` кажуть базі, як налаштуватися: без пароля (лише для спроб!), база на ім’я `shop` і хто ми, коли входимо.
+- `kubectl wait` чекає, доки под працюватиме.
+- `pg_isready` питає: ви вже приймаєте запити? Після запуску базі треба кілька секунд.'''
+ru = '''
+Запускаем. База будет жить в отдельном поде, так что ничего вашего не заденет.
+
+- `kubectl run` запускает под, а четыре `--env` говорят базе, как настроиться: без пароля (только для проб!), база по имени `shop` и кто мы, когда входим.
+- `kubectl wait` ждёт, пока под заработает.
+- `pg_isready` спрашивает: вы уже принимаете запросы? После запуска базе нужно несколько секунд.'''
+run = '''
+kubectl run try-books --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-books --timeout=3m
+kubectl exec try-books -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done''''
+prints = '''
+pod/try-books created
+pod/try-books condition met'''
+
+[[lesson.part]]
+en = '''
+`psql` is the telephone to the clerk. `kubectl exec -i try-books --` means: run this inside the pod. Everything between `<<'SQL'` and `SQL` is said to the database, and every sentence ends with a semicolon.
+
+A **table** is a list with named columns. For each column you say what may stand in it:
+
+- `int` is a whole number, `text` is text of any length.
+- `PRIMARY KEY` is the number on the spine: each row has its own, and none occurs twice.'''
+uk = '''
+`psql` це телефон до писаря. `kubectl exec -i try-books --` означає: виконай це всередині пода. Усе між `<<'SQL'` і `SQL` кажуть базі, і кожне речення закінчується крапкою з комою.
+
+**Таблиця** це список із названими стовпцями. Для кожного ви кажете, що в ньому може стояти:
+
+- `int` це ціле число, `text` це текст будь-якої довжини.
+- `PRIMARY KEY` це номер на корінці: у кожного рядка свій, і жоден не трапляється двічі.'''
+ru = '''
+`psql` это телефон к писарю. `kubectl exec -i try-books --` значит: выполни это внутри пода. Всё между `<<'SQL'` и `SQL` говорится базе, и каждое предложение кончается точкой с запятой.
+
+**Таблица** это список с названными столбцами. Для каждого вы говорите, что в нём может стоять:
+
+- `int` это целое число, `text` это текст любой длины.
+- `PRIMARY KEY` это номер на корешке: у каждой строки свой, и ни один не встречается дважды.'''
+run = '''
+kubectl exec -i try-books -- psql <<'SQL'
+CREATE TABLE books (
+  id     int PRIMARY KEY,
+  title  text,
+  author text,
+  year   int
+);
+SQL'''
+prints = '''
+CREATE TABLE'''
+
+[[lesson.part]]
+en = '''
+`INSERT INTO` writes rows. The values stand in the order of the columns. Text goes in **single** quotes; double quotes would mean the name of a column.
+
+The database answers `INSERT 0 3`. The 0 is a leftover from old times, the 3 is what counts: three rows are written.'''
+uk = '''
+`INSERT INTO` записує рядки. Значення стоять у порядку стовпців. Текст беруть в **одинарні** лапки; подвійні означали б назву стовпця.
+
+База відповідає `INSERT 0 3`. Нуль лишився зі старих часів, важлива трійка: записано три рядки.'''
+ru = '''
+`INSERT INTO` записывает строки. Значения стоят в порядке столбцов. Текст берут в **одинарные** кавычки; двойные означали бы имя столбца.
+
+База отвечает `INSERT 0 3`. Ноль остался от старых времён, важна тройка: записаны три строки.'''
+run = '''
+kubectl exec -i try-books -- psql <<'SQL'
+INSERT INTO books VALUES
+  (1, 'Dune', 'Herbert', 1965),
+  (2, 'Emma', 'Austen', 1815),
+  (3, 'Solaris', 'Lem', 1961);
+SQL'''
+prints = '''
+INSERT 0 3'''
+
+[[lesson.part]]
+en = '''
+And now we ask. `SELECT` names the columns, `FROM` the table, `ORDER BY` how it is sorted.
+
+A star, `SELECT * FROM books`, means all columns. That is handy for a look by hand. In a program name the columns: otherwise a new column in the table changes what your program gets.'''
+uk = '''
+А тепер питаємо. `SELECT` називає стовпці, `FROM` таблицю, `ORDER BY` порядок.
+
+Зірочка, `SELECT * FROM books`, означає всі стовпці. Це зручно, щоб глянути руками. У програмі називайте стовпці: інакше новий стовпець у таблиці змінить те, що отримує ваша програма.'''
+ru = '''
+А теперь спрашиваем. `SELECT` называет столбцы, `FROM` таблицу, `ORDER BY` порядок.
+
+Звёздочка, `SELECT * FROM books`, значит все столбцы. Это удобно, чтобы посмотреть руками. В программе называйте столбцы: иначе новый столбец в таблице изменит то, что получает ваша программа.'''
+run = '''
+kubectl exec -i try-books -- psql <<'SQL'
+SELECT title, year FROM books ORDER BY year;
+SQL'''
+prints = '''
+  title  | year
+---------+------
+ Emma    | 1815
+ Solaris | 1961
+ Dune    | 1965
+(3 rows)'''
+
+[[lesson.part]]
+en = '''
+If something is wrong, the clerk says so and does nothing at all. Read the first line, it is nearly always enough. Here number 3 is taken already: exactly what `PRIMARY KEY` is for.
+
+At the keyboard you go in with `kubectl exec -it try-books -- psql` and get a prompt `shop=#`. There `\dt` lists the tables, `\d books` describes one, `\q` takes you out. If the prompt turns into `shop-#`, it waits for your semicolon.'''
+uk = '''
+Якщо щось не так, писар каже про це й не робить зовсім нічого. Читайте перший рядок, його майже завжди досить. Тут номер 3 уже зайнятий: саме для цього й потрібен `PRIMARY KEY`.
+
+З клавіатури заходять через `kubectl exec -it try-books -- psql` і бачать запрошення `shop=#`. Там `\dt` показує таблиці, `\d books` описує одну, `\q` виводить назад. Якщо запрошення стало `shop-#`, воно чекає на вашу крапку з комою.'''
+ru = '''
+Если что-то не так, писарь говорит об этом и не делает совсем ничего. Читайте первую строку, её почти всегда хватает. Здесь номер 3 уже занят: именно для этого и нужен `PRIMARY KEY`.
+
+С клавиатуры заходят через `kubectl exec -it try-books -- psql` и видят приглашение `shop=#`. Там `\dt` показывает таблицы, `\d books` описывает одну, `\q` выводит обратно. Если приглашение стало `shop-#`, оно ждёт вашу точку с запятой.'''
+run = '''
+kubectl exec -i try-books -- psql <<'SQL'
+INSERT INTO books VALUES (3, 'Fiasco', 'Lem', 1986);
+SQL'''
+prints = '''
+ERROR:  duplicate key value violates unique constraint "books_pkey"
+DETAIL:  Key (id)=(3) already exists.'''
+
+[[lesson.try]]
+en = 'Give `Fiasco` a free number, 4, and show all titles in alphabetical order.'
+uk = 'Дайте `Fiasco` вільний номер, 4, і покажіть усі назви за абеткою.'
+ru = 'Дайте `Fiasco` свободный номер, 4, и покажите все названия по алфавиту.'
+run = '''
+kubectl exec -i try-books -- psql <<'SQL'
+INSERT INTO books VALUES (4, 'Fiasco', 'Lem', 1986);
+SELECT title FROM books ORDER BY title;
+SQL'''
+prints = '''
+INSERT 0 1
+  title
+---------
+ Dune
+ Emma
+ Fiasco
+ Solaris
+(4 rows)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-books --now'''
+prints = '''
+pod "try-books" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-find"
+domain = "queries"
+for = ["postgres/queries/select"]
+en = 'Finding rows and changing them'
+uk = 'Знайти рядки й змінити їх'
+ru = 'Найти строки и изменить их'
+docs = [
+    { label = "SELECT", url = "https://www.postgresql.org/docs/current/sql-select.html" },
+    { label = "UPDATE", url = "https://www.postgresql.org/docs/current/sql-update.html" },
+    { label = "Comparison", url = "https://www.postgresql.org/docs/current/functions-comparison.html" },
+]
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. This library has six books, and one of them lies on no shelf yet.'''
+uk = '''
+Окрема база для цього уроку, як у першому. У цій бібліотеці шість книжок, і одна ще не стоїть на жодній полиці.'''
+ru = '''
+Отдельная база для этого урока, как в первом. В этой библиотеке шесть книг, и одна ещё не стоит ни на одной полке.'''
+run = '''
+kubectl run try-find --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-find --timeout=3m
+kubectl exec try-find -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-find -- psql -q <<'SQL'
+CREATE TABLE books (id int PRIMARY KEY, title text, author text, year int, shelf text);
+INSERT INTO books VALUES (1,'Dune','Herbert',1965,'B'),(2,'Emma','Austen',1815,'A'),(3,'Persuasion','Austen',1817,'A'),(4,'Solaris','Lem',1961,'B'),(5,'Fiasco','Lem',1986,NULL),(6,'Ulysses','Joyce',1922,'A');
+SQL'''
+prints = '''
+pod/try-find created
+pod/try-find condition met'''
+
+[[lesson.part]]
+en = '''
+`WHERE` is the sieve: only rows for which it is true come through.
+
+- `=` equal, `<>` different, `<`, `>=` as in school.
+- `AND` both must be true, `OR` one is enough. Put brackets around an `OR`, or `AND` grabs its neighbour first.
+- `LIMIT 2` stops after two rows. Without `ORDER BY` it is chance which two.'''
+uk = '''
+`WHERE` це сито: проходять лише рядки, для яких це правда.
+
+- `=` дорівнює, `<>` відрізняється, `<`, `>=` як у школі.
+- `AND` правдою має бути обидва, `OR` досить одного. Беріть `OR` у дужки, інакше `AND` першим ухопить сусіда.
+- `LIMIT 2` спиняється після двох рядків. Без `ORDER BY` які саме два, вирішує випадок.'''
+ru = '''
+`WHERE` это сито: проходят только строки, для которых это правда.
+
+- `=` равно, `<>` отличается, `<`, `>=` как в школе.
+- `AND` верно должно быть и то и другое, `OR` хватит одного. Берите `OR` в скобки, иначе `AND` первым ухватит соседа.
+- `LIMIT 2` останавливается после двух строк. Без `ORDER BY` какие именно две, решает случай.'''
+run = '''
+kubectl exec -i try-find -- psql <<'SQL'
+SELECT title, author, year FROM books
+WHERE year > 1900 AND (author = 'Lem' OR author = 'Joyce')
+ORDER BY year DESC
+LIMIT 2;
+SQL'''
+prints = '''
+  title  | author | year
+---------+--------+------
+ Fiasco  | Lem    | 1986
+ Solaris | Lem    | 1961
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+`LIKE` finds text by a pattern: `%` stands for anything of any length. `ILIKE` does the same and does not care about capitals.
+
+`IN` is a short way to write several `OR`.'''
+uk = '''
+`LIKE` шукає текст за зразком: `%` означає будь-що будь-якої довжини. `ILIKE` робить те саме, але не зважає на великі літери.
+
+`IN` це короткий запис кількох `OR`.'''
+ru = '''
+`LIKE` ищет текст по образцу: `%` значит что угодно любой длины. `ILIKE` делает то же, но не смотрит на заглавные буквы.
+
+`IN` это короткая запись нескольких `OR`.'''
+run = '''
+kubectl exec -i try-find -- psql <<'SQL'
+SELECT title FROM books WHERE title ILIKE 'e%';
+SELECT title, shelf FROM books WHERE shelf IN ('B', 'C') ORDER BY title;
+SQL'''
+prints = '''
+ title
+-------
+ Emma
+(1 row)
+
+  title  | shelf
+---------+-------
+ Dune    | B
+ Solaris | B
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+Now the trap that everybody falls into once. `Fiasco` lies on no shelf: its cell is empty. The database calls this `NULL`, and that means **unknown**, not nothing.
+
+Is something unknown different from A? Nobody can say. So the row comes through neither with `=` nor with `<>`. The first query finds only the two on B, `Fiasco` is missing. Whoever wants the empty ones has to ask for them: `IS NULL`.'''
+uk = '''
+Тепер пастка, у яку кожен потрапляє хоч раз. `Fiasco` не стоїть на жодній полиці: її клітинка порожня. База зве це `NULL`, і означає це **невідомо**, а не нічого.
+
+Чи відрізняється невідоме від A? Ніхто не скаже. Тому рядок не проходить ні з `=`, ні з `<>`. Перший запит знаходить лише дві на B, а `Fiasco` бракує. Хто хоче порожні, має про них спитати: `IS NULL`.'''
+ru = '''
+Теперь ловушка, в которую каждый попадает хоть раз. `Fiasco` не стоит ни на одной полке: её клетка пуста. База зовёт это `NULL`, и значит это **неизвестно**, а не ничего.
+
+Отличается ли неизвестное от A? Никто не скажет. Поэтому строка не проходит ни с `=`, ни с `<>`. Первый запрос находит только две на B, а `Fiasco` нет. Кто хочет пустые, должен о них спросить: `IS NULL`.'''
+run = '''
+kubectl exec -i try-find -- psql <<'SQL'
+SELECT title FROM books WHERE shelf <> 'A' ORDER BY title;
+SELECT title FROM books WHERE shelf <> 'A' OR shelf IS NULL ORDER BY title;
+SQL'''
+prints = '''
+  title
+---------
+ Dune
+ Solaris
+(2 rows)
+
+  title
+---------
+ Dune
+ Fiasco
+ Solaris
+(3 rows)'''
+
+[[lesson.part]]
+en = '''
+`UPDATE` changes rows, `DELETE` removes them, and both take the same `WHERE`. **Without `WHERE` they take the whole table.** The database does not ask whether you are sure.
+
+Two habits that save jobs:
+
+- First run a `SELECT` with the same `WHERE` and look at what comes.
+- Say `BEGIN` before it. Then nothing counts until you say `COMMIT`, and `ROLLBACK` takes everything back. Look at the number after `UPDATE`: six instead of one, so back.'''
+uk = '''
+`UPDATE` змінює рядки, `DELETE` видаляє, і обидва беруть той самий `WHERE`. **Без `WHERE` вони беруть усю таблицю.** База не питає, чи ви певні.
+
+Дві звички, що рятують роботу:
+
+- Спершу зробіть `SELECT` з тим самим `WHERE` і гляньте, що прийде.
+- Перед цим скажіть `BEGIN`. Тоді нічого не діє, доки ви не скажете `COMMIT`, а `ROLLBACK` усе поверне. Дивіться на число після `UPDATE`: шість замість одного, отже, назад.'''
+ru = '''
+`UPDATE` меняет строки, `DELETE` удаляет, и оба берут тот же `WHERE`. **Без `WHERE` они берут всю таблицу.** База не спрашивает, уверены ли вы.
+
+Две привычки, которые спасают работу:
+
+- Сначала сделайте `SELECT` с тем же `WHERE` и посмотрите, что придёт.
+- Перед этим скажите `BEGIN`. Тогда ничего не действует, пока вы не скажете `COMMIT`, а `ROLLBACK` всё вернёт. Смотрите на число после `UPDATE`: шесть вместо одной, значит, назад.'''
+run = '''
+kubectl exec -i try-find -- psql <<'SQL'
+BEGIN;
+UPDATE books SET shelf = 'C';
+ROLLBACK;
+UPDATE books SET shelf = 'C' WHERE id = 5;
+SELECT title, shelf FROM books ORDER BY id;
+SQL'''
+prints = '''
+BEGIN
+UPDATE 6
+ROLLBACK
+UPDATE 1
+   title    | shelf
+------------+-------
+ Dune       | B
+ Emma       | A
+ Persuasion | A
+ Solaris    | B
+ Fiasco     | C
+ Ulysses    | A
+(6 rows)'''
+
+[[lesson.try]]
+en = 'Show title and year of all books by Austen, the newest first.'
+uk = 'Покажіть назву й рік усіх книжок Austen, найновішу першою.'
+ru = 'Покажите название и год всех книг Austen, самую новую первой.'
+run = '''
+kubectl exec -i try-find -- psql <<'SQL'
+SELECT title, year FROM books WHERE author = 'Austen' ORDER BY year DESC;
+SQL'''
+prints = '''
+   title    | year
+------------+------
+ Persuasion | 1817
+ Emma       | 1815
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Delete `Ulysses`, and only that. Let the database show you what it removed: `RETURNING title` at the end.'
+uk = 'Видаліть `Ulysses`, і лише її. Хай база покаже, що прибрала: `RETURNING title` наприкінці.'
+ru = 'Удалите `Ulysses`, и только её. Пусть база покажет, что убрала: `RETURNING title` в конце.'
+run = '''
+kubectl exec -i try-find -- psql <<'SQL'
+DELETE FROM books WHERE id = 6 RETURNING title;
+SQL'''
+prints = '''
+  title
+---------
+ Ulysses
+(1 row)
+
+DELETE 1'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-find --now'''
+prints = '''
+pod "try-find" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-join"
+domain = "queries"
+for = ["postgres/queries/join"]
+en = 'Two tables, one answer'
+uk = 'Дві таблиці, одна відповідь'
+ru = 'Две таблицы, один ответ'
+docs = [
+    { label = "Joins", url = "https://www.postgresql.org/docs/current/tutorial-join.html" },
+    { label = "Table expressions", url = "https://www.postgresql.org/docs/current/queries-table-expressions.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person readers / 3 Ada -> *@recipe loans / book 1, reader 3 -> @book books / 1 Dune''', uk = '''
+@person readers / 3 Ada -> *@recipe loans / book 1, reader 3 -> @book books / 1 Dune''', ru = '''
+@person readers / 3 Ada -> *@recipe loans / book 1, reader 3 -> @book books / 1 Dune''' }
+en = '''
+Mia borrows three books. Should her name and address stand in three rows? Then she moves house, and you have to change three places, and forget one.
+
+So everything is written down **once**. Readers in one table, books in another, and a third one holds only numbers: book 1 went to reader 3. A **join** puts them together again when somebody asks.'''
+uk = '''
+Mia бере три книжки. Чи має її ім’я з адресою стояти в трьох рядках? Потім вона переїжджає, і міняти треба в трьох місцях, а одне забудете.
+
+Тому все записують **один раз**. Читачі в одній таблиці, книжки в другій, а третя тримає самі номери: книжку 1 взяв читач 3. **З’єднання** збирає їх докупи, коли хтось питає.'''
+ru = '''
+Mia берёт три книги. Должно ли её имя с адресом стоять в трёх строках? Потом она переезжает, и менять надо в трёх местах, а одно забудете.
+
+Поэтому всё записывают **один раз**. Читатели в одной таблице, книги в другой, а третья держит одни номера: книгу 1 взял читатель 3. **Соединение** собирает их вместе, когда кто-то спрашивает.'''
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. Now with three tables.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Тепер із трьома таблицями.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Теперь с тремя таблицами.'''
+run = '''
+kubectl run try-join --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-join --timeout=3m
+kubectl exec try-join -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-join -- psql -q <<'SQL'
+CREATE TABLE books (id int PRIMARY KEY, title text, author text, year int, shelf text);
+INSERT INTO books VALUES (1,'Dune','Herbert',1965,'B'),(2,'Emma','Austen',1815,'A'),(3,'Persuasion','Austen',1817,'A'),(4,'Solaris','Lem',1961,'B'),(5,'Fiasco','Lem',1986,NULL),(6,'Ulysses','Joyce',1922,'A');
+
+CREATE TABLE readers (id int PRIMARY KEY, name text);
+INSERT INTO readers VALUES (1,'Mia'),(2,'Leo'),(3,'Ada'),(4,'Tom');
+CREATE TABLE loans (book int, reader int, day date);
+INSERT INTO loans VALUES (1,1,'2026-03-02'),(2,1,'2026-03-05'),(4,2,'2026-03-05'),(1,3,'2026-04-01'),(3,1,'2026-04-11'),(4,3,'2026-04-20');
+SQL'''
+prints = '''
+pod/try-join created
+pod/try-join condition met'''
+
+[[lesson.part]]
+en = '''
+`JOIN readers ON …` says: put a row of `readers` beside each loan, and `ON` says which one fits. `l` and `r` are nicknames for the tables, so that you type less.
+
+Read it aloud: take the loans, beside each one the reader whose `id` is the number in `reader`.'''
+uk = '''
+`JOIN readers ON …` каже: постав поруч із кожною видачею рядок із `readers`, а `ON` каже, який саме підходить. `l` і `r` це прізвиська таблиць, щоб менше друкувати.
+
+Прочитайте вголос: візьми видачі, поруч із кожною читача, чий `id` це число в `reader`.'''
+ru = '''
+`JOIN readers ON …` говорит: поставь рядом с каждой выдачей строку из `readers`, а `ON` говорит, какая подходит. `l` и `r` это прозвища таблиц, чтобы меньше печатать.
+
+Прочитайте вслух: возьми выдачи, рядом с каждой читателя, чей `id` это число в `reader`.'''
+run = '''
+kubectl exec -i try-join -- psql <<'SQL'
+SELECT r.name, l.book, l.day
+FROM loans l
+JOIN readers r ON r.id = l.reader
+ORDER BY l.day, l.book;
+SQL'''
+prints = '''
+ name | book |    day
+------+------+------------
+ Mia  |    1 | 2026-03-02
+ Mia  |    2 | 2026-03-05
+ Leo  |    4 | 2026-03-05
+ Ada  |    1 | 2026-04-01
+ Mia  |    3 | 2026-04-11
+ Ada  |    4 | 2026-04-20
+(6 rows)'''
+
+[[lesson.part]]
+en = '''
+A second `JOIN` brings the title too. You can chain as many as you need, each with its own `ON`.
+
+If you forget what belongs together, each row is paired with each: six loans and four readers make 24 rows. Far too many rows in an answer nearly always mean an `ON` that is missing or wrong.'''
+uk = '''
+Другий `JOIN` приносить і назву. Ланцюжок може бути як завгодно довгим, у кожного свій `ON`.
+
+Якщо забути, що до чого належить, кожен рядок стане в пару з кожним: шість видач і чотири читачі дають 24 рядки. Забагато рядків у відповіді майже завжди означає, що `ON` бракує або він хибний.'''
+ru = '''
+Второй `JOIN` приносит и название. Цепочка может быть какой угодно длинной, у каждого свой `ON`.
+
+Если забыть, что к чему относится, каждая строка встанет в пару с каждой: шесть выдач и четыре читателя дают 24 строки. Слишком много строк в ответе почти всегда значит, что `ON` нет или он неверный.'''
+run = '''
+kubectl exec -i try-join -- psql <<'SQL'
+SELECT r.name, b.title
+FROM loans l
+JOIN readers r ON r.id = l.reader
+JOIN books b ON b.id = l.book
+ORDER BY r.name, b.title;
+SQL'''
+prints = '''
+ name |   title
+------+------------
+ Ada  | Dune
+ Ada  | Solaris
+ Leo  | Solaris
+ Mia  | Dune
+ Mia  | Emma
+ Mia  | Persuasion
+(6 rows)'''
+
+[[lesson.part]]
+en = '''
+Tom is missing: he has never borrowed anything, so no loan fits. A plain `JOIN` shows only what has a partner on both sides.
+
+`LEFT JOIN` keeps **all** rows of the left table. Where nothing fits, the right side stays empty, `NULL`. And that is how you find those without a partner: keep only the empty ones.'''
+uk = '''
+Бракує Tom: він ще нічого не брав, тож жодна видача не підходить. Звичайний `JOIN` показує лише те, що має пару з обох боків.
+
+`LEFT JOIN` лишає **всі** рядки лівої таблиці. Де нічого не підійшло, правий бік порожній, `NULL`. Так і знаходять тих, хто без пари: лишають самі порожні.'''
+ru = '''
+Не хватает Tom: он ещё ничего не брал, поэтому ни одна выдача не подходит. Обычный `JOIN` показывает только то, у чего есть пара с обеих сторон.
+
+`LEFT JOIN` оставляет **все** строки левой таблицы. Где ничего не подошло, правая сторона пуста, `NULL`. Так и находят тех, кто без пары: оставляют одни пустые.'''
+run = '''
+kubectl exec -i try-join -- psql <<'SQL'
+SELECT r.name
+FROM readers r
+LEFT JOIN loans l ON l.reader = r.id
+WHERE l.reader IS NULL;
+SQL'''
+prints = '''
+ name
+------
+ Tom
+(1 row)'''
+
+[[lesson.try]]
+en = 'Which books has nobody ever borrowed? Show the titles in alphabetical order.'
+uk = 'Які книжки ще ніхто не брав? Покажіть назви за абеткою.'
+ru = 'Какие книги ещё никто не брал? Покажите названия по алфавиту.'
+run = '''
+kubectl exec -i try-join -- psql <<'SQL'
+SELECT b.title
+FROM books b
+LEFT JOIN loans l ON l.book = b.id
+WHERE l.book IS NULL
+ORDER BY b.title;
+SQL'''
+prints = '''
+  title
+---------
+ Fiasco
+ Ulysses
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Who has borrowed `Dune`? Show name and day.'
+uk = 'Хто брав `Dune`? Покажіть ім’я й день.'
+ru = 'Кто брал `Dune`? Покажите имя и день.'
+run = '''
+kubectl exec -i try-join -- psql <<'SQL'
+SELECT r.name, l.day
+FROM loans l
+JOIN readers r ON r.id = l.reader
+JOIN books b ON b.id = l.book
+WHERE b.title = 'Dune'
+ORDER BY l.day;
+SQL'''
+prints = '''
+ name |    day
+------+------------
+ Mia  | 2026-03-02
+ Ada  | 2026-04-01
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-join --now'''
+prints = '''
+pod "try-join" deleted from default namespace'''
+
+[[lesson]]
+id = "postgres-count"
+domain = "queries"
+for = ["postgres/queries/join"]
+en = 'Counting and adding up'
+uk = 'Рахувати й підсумовувати'
+ru = 'Считать и подводить итог'
+docs = [
+    { label = "Aggregate functions", url = "https://www.postgresql.org/docs/current/tutorial-agg.html" },
+    { label = "GROUP BY", url = "https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-GROUP" },
+]
+
+[[lesson.part]]
+en = '''
+A database of its own for this lesson, as in the first one. The same library: six books, four readers, six loans.'''
+uk = '''
+Окрема база для цього уроку, як у першому. Та сама бібліотека: шість книжок, четверо читачів, шість видач.'''
+ru = '''
+Отдельная база для этого урока, как в первом. Та же библиотека: шесть книг, четверо читателей, шесть выдач.'''
+run = '''
+kubectl run try-count --image=postgres:18-alpine --env=POSTGRES_HOST_AUTH_METHOD=trust --env=POSTGRES_DB=shop --env=PGUSER=postgres --env=PGDATABASE=shop
+kubectl wait --for=condition=Ready pod/try-count --timeout=3m
+kubectl exec try-count -- sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
+kubectl exec -i try-count -- psql -q <<'SQL'
+CREATE TABLE books (id int PRIMARY KEY, title text, author text, year int, shelf text);
+INSERT INTO books VALUES (1,'Dune','Herbert',1965,'B'),(2,'Emma','Austen',1815,'A'),(3,'Persuasion','Austen',1817,'A'),(4,'Solaris','Lem',1961,'B'),(5,'Fiasco','Lem',1986,NULL),(6,'Ulysses','Joyce',1922,'A');
+
+CREATE TABLE readers (id int PRIMARY KEY, name text);
+INSERT INTO readers VALUES (1,'Mia'),(2,'Leo'),(3,'Ada'),(4,'Tom');
+CREATE TABLE loans (book int, reader int, day date);
+INSERT INTO loans VALUES (1,1,'2026-03-02'),(2,1,'2026-03-05'),(4,2,'2026-03-05'),(1,3,'2026-04-01'),(3,1,'2026-04-11'),(4,3,'2026-04-20');
+SQL'''
+prints = '''
+pod/try-count created
+pod/try-count condition met'''
+
+[[lesson.part]]
+en = '''
+`count(*)` counts rows, `min` and `max` find the ends, `avg` the average, `sum` adds up. Many rows go in, one comes out.
+
+Watch the second number: `count(shelf)` counts only cells that are **not** empty. Five of six books lie on a shelf.'''
+uk = '''
+`count(*)` рахує рядки, `min` і `max` знаходять краї, `avg` середнє, `sum` додає. Багато рядків заходить, один виходить.
+
+Зверніть увагу на друге число: `count(shelf)` рахує лише **не** порожні клітинки. П’ять із шести книжок стоять на полиці.'''
+ru = '''
+`count(*)` считает строки, `min` и `max` находят края, `avg` среднее, `sum` складывает. Много строк входит, одна выходит.
+
+Обратите внимание на второе число: `count(shelf)` считает только **не** пустые клетки. Пять из шести книг стоят на полке.'''
+run = '''
+kubectl exec -i try-count -- psql <<'SQL'
+SELECT count(*), count(shelf), min(year), max(year) FROM books;
+SQL'''
+prints = '''
+ count | count | min  | max
+-------+-------+------+------
+     6 |     5 | 1815 | 1986
+(1 row)'''
+
+[[lesson.part]]
+picture = { en = '''
+# Six rows, four piles
+@book Austen / 2 -> *@pod count / 2
+@book Lem / 2 -> *@pod count / 2
+@book Herbert / 1 -> *@pod count / 1
+@book Joyce / 1 -> *@pod count / 1''', uk = '''
+# Six rows, four piles
+@book Austen / 2 -> *@pod count / 2
+@book Lem / 2 -> *@pod count / 2
+@book Herbert / 1 -> *@pod count / 1
+@book Joyce / 1 -> *@pod count / 1''', ru = '''
+# Six rows, four piles
+@book Austen / 2 -> *@pod count / 2
+@book Lem / 2 -> *@pod count / 2
+@book Herbert / 1 -> *@pod count / 1
+@book Joyce / 1 -> *@pod count / 1''' }
+en = '''
+`GROUP BY` first lays the rows on piles, then counts each pile. One pile, one row in the answer.
+
+Hence the rule: beside the counting only that may stand which is the same for the whole pile. The author, yes. The title, no: a pile has several, and the database would not know which one to show. Then it says `must appear in the GROUP BY clause`.'''
+uk = '''
+`GROUP BY` спершу розкладає рядки на купки, а потім рахує кожну. Одна купка, один рядок у відповіді.
+
+Звідси правило: поруч із підрахунком може стояти лише те, що однакове для всієї купки. Автор може. Назва ні: у купці їх кілька, і база не знала б, яку показати. Тоді вона каже `must appear in the GROUP BY clause`.'''
+ru = '''
+`GROUP BY` сначала раскладывает строки на кучки, а потом считает каждую. Одна кучка, одна строка в ответе.
+
+Отсюда правило: рядом с подсчётом может стоять только то, что одинаково для всей кучки. Автор может. Название нет: в кучке их несколько, и база не знала бы, какое показать. Тогда она говорит `must appear in the GROUP BY clause`.'''
+run = '''
+kubectl exec -i try-count -- psql <<'SQL'
+SELECT author, count(*) AS books
+FROM books
+GROUP BY author
+ORDER BY books DESC, author;
+SQL'''
+prints = '''
+ author  | books
+---------+-------
+ Austen  |     2
+ Lem     |     2
+ Herbert |     1
+ Joyce   |     1
+(4 rows)'''
+
+[[lesson.part]]
+en = '''
+`WHERE` sieves the rows **before** the piles are made. `HAVING` sieves the finished piles. "Only loans since April" is `WHERE`, "only readers with more than one" is `HAVING`.'''
+uk = '''
+`WHERE` просіює рядки **до** того, як складають купки. `HAVING` просіює готові купки. «Лише видачі від квітня» це `WHERE`, «лише читачі, у яких більше ніж одна» це `HAVING`.'''
+ru = '''
+`WHERE` просеивает строки **до** того, как сложат кучки. `HAVING` просеивает готовые кучки. «Только выдачи с апреля» это `WHERE`, «только читатели, у которых больше одной» это `HAVING`.'''
+run = '''
+kubectl exec -i try-count -- psql <<'SQL'
+SELECT r.name, count(*) AS loans
+FROM loans l
+JOIN readers r ON r.id = l.reader
+GROUP BY r.name
+HAVING count(*) > 1
+ORDER BY r.name;
+SQL'''
+prints = '''
+ name | loans
+------+-------
+ Ada  |     2
+ Mia  |     3
+(2 rows)'''
+
+[[lesson.part]]
+en = '''
+For a report by month cut the day off: `to_char(day, 'YYYY-MM')`.
+
+And how do readers with **zero** get into the list? With `LEFT JOIN`, and then count a column of the right side: `count(l.book)`. The star would count Tom's empty row as one.'''
+uk = '''
+Для звіту за місяцями відріжте день: `to_char(day, 'YYYY-MM')`.
+
+А як до списку потраплять читачі з **нулем**? Через `LEFT JOIN`, а рахувати тоді стовпець правого боку: `count(l.book)`. Зірочка порахувала б порожній рядок Tom як одиницю.'''
+ru = '''
+Для отчёта по месяцам отрежьте день: `to_char(day, 'YYYY-MM')`.
+
+А как в список попадут читатели с **нулём**? Через `LEFT JOIN`, а считать тогда столбец правой стороны: `count(l.book)`. Звёздочка посчитала бы пустую строку Tom за единицу.'''
+run = '''
+kubectl exec -i try-count -- psql <<'SQL'
+SELECT to_char(day, 'YYYY-MM') AS month, count(*)
+FROM loans GROUP BY month ORDER BY month;
+
+SELECT r.name, count(l.book)
+FROM readers r LEFT JOIN loans l ON l.reader = r.id
+GROUP BY r.name ORDER BY r.name;
+SQL'''
+prints = '''
+  month  | count
+---------+-------
+ 2026-03 |     3
+ 2026-04 |     3
+(2 rows)
+
+ name | count
+------+-------
+ Ada  |     2
+ Leo  |     1
+ Mia  |     3
+ Tom  |     0
+(4 rows)'''
+
+[[lesson.try]]
+en = '''On which shelf stand how many books? The ones without a shelf should appear as `none`: `coalesce(shelf, 'none')` takes the second when the first is empty.'''
+uk = '''На якій полиці скільки книжок? Ті, що без полиці, мають бути як `none`: `coalesce(shelf, 'none')` бере друге, коли перше порожнє.'''
+ru = '''На какой полке сколько книг? Те, что без полки, должны быть как `none`: `coalesce(shelf, 'none')` берёт второе, когда первое пусто.'''
+run = '''
+kubectl exec -i try-count -- psql <<'SQL'
+SELECT coalesce(shelf, 'none') AS place, count(*)
+FROM books GROUP BY place ORDER BY place;
+SQL'''
+prints = '''
+ place | count
+-------+-------
+ A     |     3
+ B     |     2
+ none  |     1
+(3 rows)'''
+
+[[lesson.try]]
+en = 'Which book was borrowed most often? If several are equal, show them all with their number, more than once is enough.'
+uk = 'Яку книжку брали найчастіше? Якщо таких кілька, покажіть усі з числом; досить тих, що більше ніж раз.'
+ru = 'Какую книгу брали чаще всего? Если таких несколько, покажите все с числом; достаточно тех, что больше одного раза.'
+run = '''
+kubectl exec -i try-count -- psql <<'SQL'
+SELECT b.title, count(*)
+FROM loans l JOIN books b ON b.id = l.book
+GROUP BY b.title HAVING count(*) > 1
+ORDER BY b.title;
+SQL'''
+prints = '''
+  title  | count
+---------+-------
+ Dune    |     2
+ Solaris |     2
+(2 rows)'''
+
+[[lesson.try]]
+en = 'Clear up: delete the pod, and the database goes with it.'
+uk = 'Приберіть за собою: видаліть под, і база зникне разом із ним.'
+ru = 'Уберите за собой: удалите под, и база исчезнет вместе с ним.'
+run = '''
+kubectl delete pod try-count --now'''
+prints = '''
+pod "try-count" deleted from default namespace'''

@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>21</b> in a small Linux of ice · <b>493 questions</b> · <b>163 lessons</b> with <b>294 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>187 lessons</b> with <b>339 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -226,7 +226,7 @@ The real programs, not only their objects: canary releases and mutual TLS with *
 <td width="50%"><img src="docs/pages/beside.png" alt="The lesson beside the task that needs it"></td>
 </tr>
 <tr>
-<td valign="top"><b>Lessons from the first line on</b><br>54 for Go, 43 for Docker and 13 for Kubernetes, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
+<td valign="top"><b>Lessons from the first line on</b><br>54 for Go, 43 for Docker, 38 for Linux, 15 for Git, 13 each for Kubernetes and PostgreSQL and 11 for Helm, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
 <td valign="top"><b>The syntax beside the task</b><br>Each practical task of these courses has the lessons it needs in a tab of its own, on another example. One press puts the example into the terminal.</td>
 </tr>
 </table>
@@ -252,6 +252,12 @@ What lies beneath all the rest. 38 lessons begin where everybody begins, with a 
 </p>
 
 A course of its own with its own picture: images, containers, networking, storage, Compose, security, and what goes on under the hood. 43 lessons in plain words, with real programs (nginx, Python, Node, PostgreSQL, Redis) and 82 exercises whose answers wait behind a button, lead from `docker run` over fast and small images to namespaces, cgroups, supply chains and a service built from nothing. Then 15 practical tasks with a real Docker, 43 questions out of everyday work and a test at the end. The practice: write your first Dockerfile, find out why a container left, speed up a build, keep a key out of an image, join containers and shut others off, save a volume, turn a script into a Compose file. Docker is fetched into the machine of the cluster with the first of them; your own computer stays as it is.
+
+<p align="center">
+  <img src="docs/pages/harbor.png" width="940" alt="The small Docker as a harbor: images are stacks of sheets in the warehouse, containers stand on piers, a pier is a network, a barrel is a volume, the goal at the right, the terminal below">
+</p>
+
+**18 of the lessons are played in a harbor.** An image is a stack of sheets in the warehouse, and two images that share a sheet show it by its colour. A container is a steel box with its name, a lamp and the door that leads outside, a network is a pier, a volume is a barrel with a hose to whoever uses it, and far out lies the registry. Type real commands or press and carry: put an image on a pier and it runs there, carry a container onto another pier and a gangway joins the two, drop something on the barge and it is gone. A door that leads to a port where nobody listens gets a red sign, a build shows which sheets came out of the cache, and one file of Compose raises pier, barrel and boxes at once. It needs no Docker, no cluster and no internet.
 
 ## Go
 
@@ -309,13 +315,17 @@ The tasks are evenings on which something has gone wrong: bring back what a `res
 
 Packages for a cluster that others can install too. 8 practical tasks: why Norway becomes `false`, why the lines slip, why new settings change nothing, a fence around the values, a Job that must run before each upgrade, a release that got stuck in the middle, a program that moves into Helm without its pods noticing, and with Kustomize one piece for two places instead of two copies. And 12 questions.
 
+11 lessons lead there from an empty folder: the first chart, values and what beats what, templates with their brackets and dashes, helpers, going forward and back, hooks and tests, charts inside charts, taking over what is already running, and then Kustomize with its patches, generators and components. Every example was run with Helm 4 on a real cluster, which is there in the terminal from the start.
+
 ## PostgreSQL
 
 <p align="center">
   <img src="docs/pages/postgres.png" width="940" alt="The course PostgreSQL: stacks of disks on a table, joined by a cable, one disk for each task">
 </p>
 
-The database behind nearly everything. 8 practical tasks with a real PostgreSQL 18 in your cluster: the right index and one that looks on idly, a shop that stands still because somebody went to lunch in a transaction, two guests in one room, the last ticket sold twice, a program that may do too much, a guest list out of last night's backup, a table that nobody cleans. And 12 questions about plans, locks, connections and backups.
+The database behind nearly everything. 8 practical tasks with a real PostgreSQL 18 in your cluster: the right index and one that looks on idly, a shop that stands still because somebody went to lunch in a transaction, two guests in one room, the last ticket sold twice, a program that may do too much, a guest list out of last night's backup, a table that nobody cleans. And 18 questions about queries, plans, locks, connections and backups.
+
+13 lessons begin with the first table and the first question to it: finding, joining, counting, rules and rights. Then how an index works and how to read a plan, transactions, locks, connections, a backup that somebody has really tried to restore, and what `VACUUM` is for. Each runs in a pod of its own that is thrown away at the end.
 
 ## AI in Kubernetes
 
@@ -330,9 +340,9 @@ What it means to run models when the cards are dear and there are too few of the
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | CI/CD | Terraform | Observability | Git | Helm | PostgreSQL | AI in K8s | On call | Check the AI | Tools |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Practical tasks | 75 | 68 | 54 | 32 | | | 34 | 15 | 30 | 11 | 8 | 7 | 30 | 8 | 8 | 6 | 24 | 12 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 12 | 11 | | 18 | 24 |
+| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 18 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 13 |  |  |  |  |  | 38 | 43 | 54 |  |  |  | 15 |  |  |  | 13 |  |  |
+| Lessons with code | 13 |  |  |  |  |  | 38 | 43 | 54 |  |  |  | 15 | 11 | 13 |  | 13 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
@@ -408,6 +418,7 @@ kubatlas remove --yes                # delete the cluster
 | `lab` | the server and the cluster on it |
 | `grader` | checks a solution, all checks in one round trip |
 | `exam` | draws a practice exam by the official weights, keeps the time, adds up the score |
+| `tree`, `ice`, `dock` | the small Git, the small Linux and the small Docker of the living lessons |
 | `store` | progress and history |
 | `update` | finds a new version, checks it and puts it in place |
 | `get` | the installer behind the one line above |

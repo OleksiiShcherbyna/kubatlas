@@ -50,6 +50,10 @@ fn real(place: &Path, lines: &[&str]) -> (Vec<String>, BTreeMap<String, String>)
             .env("GIT_COMMITTER_EMAIL", "x@example.org")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_EDITOR", "true")
+            // On Windows Git would change the ends of the lines.
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "core.autocrlf")
+            .env("GIT_CONFIG_VALUE_0", "false")
             .output()
             .unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()

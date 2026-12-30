@@ -1,6 +1,7 @@
 //! The living tree of a lesson on Git: what is typed under it happens in it. The small Git is in
 //! `kubatlas-tree`; here it gets its looks, its movement and its words.
 
+mod dock;
 mod garden;
 mod ice;
 mod workshop;
@@ -148,7 +149,7 @@ impl Board {
         for step in &tree.steps {
             to_be.meanwhile(&step.meanwhile)?;
             for line in &step.way {
-                if !to_be.run(line).ok && !tree.ice {
+                if !to_be.run(line).ok && !tree.ice && !tree.dock {
                     return None;
                 }
                 room = room.with(Need::of(&to_be));
@@ -228,7 +229,7 @@ impl Board {
         let asked = !matches!(self.world, World::Git(_)) && self.next_line() == Some(line);
         let changed = match self.world {
             World::Git(_) => self.world != before,
-            World::Ice(_) => !self.world.same(&before),
+            World::Ice(_) | World::Dock(_) => !self.world.same(&before),
         };
         if changed || asked {
             self.back.push((before, line.to_owned()));
@@ -264,6 +265,11 @@ impl Board {
             World::Git(repo) => repo,
             World::Ice(linux) => {
                 let scene = ice::scene(linux, c, language, self.room.tree, place);
+                let size = scene.size;
+                return (scene, size);
+            }
+            World::Dock(harbor) => {
+                let scene = dock::scene(harbor, c, language, self.room.tree, place);
                 let size = scene.size;
                 return (scene, size);
             }
@@ -415,6 +421,8 @@ enum Shape {
     },
     /// Something of the small Linux.
     Ice(ice::Shape),
+    /// Something of the small Docker.
+    Dock(dock::Shape),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -446,11 +454,21 @@ impl Thing {
                 return Rectangle::new(corner, Size::new(84.0, 32.0));
             }
             Shape::Ice(shape) => return shape.area(self.at),
+            Shape::Dock(shape) => return shape.area(self.at),
             Shape::Branch { name, .. } => signed(name, theme::STRONG),
             Shape::Remote(name) | Shape::Tag(name) => signed(name, theme::TEXT),
         };
         let half = Vector::new(size.width / 2.0, size.height / 2.0);
         Rectangle::new(self.at - half, size)
+    }
+
+    /// Whether other things stand on it and go where it goes.
+    fn bears(&self) -> bool {
+        match &self.shape {
+            Shape::Ice(shape) => matches!(shape, ice::Shape::Floe { .. }),
+            Shape::Dock(shape) => shape.bears(),
+            _ => false,
+        }
     }
 
     /// Signs lie on papers, and papers on commits.
@@ -459,6 +477,7 @@ impl Thing {
             Shape::Commit { .. } => 0,
             Shape::Paper { .. } => 1,
             Shape::Ice(ref shape) => shape.layer(),
+            Shape::Dock(ref shape) => shape.layer(),
             _ => 2,
         }
     }
@@ -489,6 +508,12 @@ impl Need {
             World::Ice(linux) => {
                 return Self {
                     tree: ice::needs(linux),
+                    ..Self::default()
+                };
+            }
+            World::Dock(harbor) => {
+                return Self {
+                    tree: dock::needs(harbor),
                     ..Self::default()
                 };
             }
@@ -652,6 +677,8 @@ struct Scene {
     plank: Option<Rectangle>,
     /// Where the sky ends and the sea begins, for a small Linux.
     sea: Option<f32>,
+    /// How the harbor lies, for a small Docker.
+    port: Option<dock::Ground>,
     size: Size,
 }
 
@@ -1092,6 +1119,7 @@ impl Moving {
             Shape::Head => (far * 0.45).min(70.0),
             Shape::Paper { .. } => (far * 0.25).min(44.0),
             Shape::Ice(ref shape) => shape.bow(far),
+            Shape::Dock(ref shape) => shape.bow(far),
             _ => 0.0,
         };
         let gone = self.gone();
@@ -1196,6 +1224,7 @@ struct Chart<'a> {
     most: f32,
     /// The repository a hand works on. The goal has none, it is only looked at.
     live: Option<&'a World>,
+    goal: &'a World,
     picked: Option<Who>,
     /// What the goal has and the board has not: it gets a ring.
     fresh: Vec<String>,
@@ -1319,6 +1348,15 @@ impl Chart<'_> {
                     share,
                 };
                 ice::draw(frame, shape, at, [edge, area], pose, c);
+            }
+            Shape::Dock(shape) => {
+                let pose = ice::Pose {
+                    gone,
+                    lift,
+                    left,
+                    share,
+                };
+                dock::draw(frame, shape, at, [edge, area], pose, c);
             }
             Shape::Head => {
                 let plate = Rectangle::new(at + Vector::new(20.0, -9.0), Size::new(44.0, 20.0));
@@ -1484,9 +1522,10 @@ impl Chart<'_> {
             sky: self.sky,
             ..garden::Tones::of(c)
         };
-        match self.scene.sea {
-            Some(sea) => ice::scenery(frame, self.scene.size, sea, c),
-            None => self.scenery(frame, &t),
+        match (self.scene.sea, &self.scene.port) {
+            (Some(sea), _) => ice::scenery(frame, self.scene.size, sea, c),
+            (_, Some(port)) => dock::scenery(frame, self.scene.size, port, c),
+            _ => self.scenery(frame, &t),
         }
         for (from, to, words) in &self.scene.arrows {
             let along = *to - *from;
@@ -1551,6 +1590,10 @@ impl Chart<'_> {
                 ice::way(frame, from, to, way.lost, share, c);
                 continue;
             }
+            if self.scene.port.is_some() {
+                dock::way(frame, from, to, way.lost, share, c);
+                continue;
+            }
             let bow = garden::way(from.at(), to.at());
             if way.lost {
                 let mut stroke = line(c.mark.scale_alpha(share), 1.8);
@@ -1610,7 +1653,7 @@ impl Chart<'_> {
 
     /// What lies on a floe goes where the floe goes.
     fn riders(&self, held: &Thing) -> Vec<&Thing> {
-        if !matches!(held.shape, Shape::Ice(ice::Shape::Floe { .. })) {
+        if !held.bears() {
             return Vec::new();
         }
         let place = held.area();
@@ -1629,7 +1672,7 @@ impl Chart<'_> {
         // What lies on top comes first. Where that takes nothing, what is under it may.
         here.sort_by_key(|t| std::cmp::Reverse(t.layer()));
         for under in here {
-            if let Some(line) = repo.carried(&what.who, &under.who) {
+            if let Some(line) = repo.carried(&what.who, &under.who, self.goal) {
                 return Some((line, Some(under)));
             }
         }
@@ -1637,7 +1680,8 @@ impl Chart<'_> {
         let rooms = &self.scene.rooms;
         let ground = &rooms.iter().find(|r| r.area.contains(at))?.is;
         let ground = ground.clone()?;
-        repo.carried(&what.who, &ground).map(|line| (line, None))
+        repo.carried(&what.who, &ground, self.goal)
+            .map(|line| (line, None))
     }
 
     /// A ring around something.
@@ -1924,7 +1968,10 @@ impl canvas::Program<Message> for Chart<'_> {
                 lie.on(frame);
                 // Where it may go is shown before it is there.
                 for other in things.iter().filter(|t| t.key != held.thing.key) {
-                    if repo.carried(&held.thing.who, &other.who).is_some() {
+                    if repo
+                        .carried(&held.thing.who, &other.who, self.goal)
+                        .is_some()
+                    {
                         self.ring(frame, other, c.mark, 5.0, true);
                     }
                 }
@@ -2424,6 +2471,7 @@ mod tests {
             c: theme::colors(true),
             most: LARGEST,
             live: Some(&board.world),
+            goal: &board.goal,
             picked: None,
         };
         let bounds = Rectangle::new(Point::new(40.0, 70.0), place);
@@ -2486,7 +2534,7 @@ mod tests {
         crate::smooth::keep_still(false);
         let (_, mut board) = boards().find(|(id, _)| id == "git-tidy").expect("it");
         let place = Size::new(900.0, 520.0);
-        let chart = |board: &Board| {
+        fn chart(board: &Board, place: Size) -> Chart<'_> {
             let c = theme::colors(true);
             let (scene, natural) = board.laid(&board.world, c, Language::English, place);
             Chart {
@@ -2498,16 +2546,17 @@ mod tests {
                 c: theme::colors(true),
                 most: LARGEST,
                 live: None,
+                goal: &board.goal,
                 picked: None,
             }
-        };
+        }
         let (mut state, start) = (State::default(), Instant::now());
-        chart(&board).step(&mut state, start, place);
-        chart(&board).step(&mut state, start + 3 * GOING, place);
+        chart(&board, place).step(&mut state, start, place);
+        chart(&board, place).step(&mut state, start + 3 * GOING, place);
         drop(board.update(Event::Do("git rebase main".into()), Language::English));
-        assert!(chart(&board).step(&mut state, start + 4 * GOING, place));
+        assert!(chart(&board, place).step(&mut state, start + 4 * GOING, place));
         assert!(state.going);
-        assert!(!chart(&board).step(&mut state, start + 9 * GOING, place));
+        assert!(!chart(&board, place).step(&mut state, start + 9 * GOING, place));
         for one in state.moving.values() {
             assert!(one.at().distance(one.thing.at) < 0.1);
         }
@@ -2543,12 +2592,12 @@ mod tests {
                         c: theme::colors(true),
                         most: 1.0,
                         live: Some(repo),
+                        goal: &board.goal,
                         picked: None,
                     };
                     for thing in &chart.scene.things {
                         // On a floe lie the files, but its name is free.
-                        let floe = matches!(thing.shape, Shape::Ice(ice::Shape::Floe { .. }));
-                        let at = if floe {
+                        let at = if thing.bears() {
                             thing.area().position() + Vector::new(20.0, 18.0)
                         } else {
                             thing.at
@@ -2602,6 +2651,7 @@ mod tests {
             c,
             most: LARGEST,
             live: Some(&board.begun),
+            goal: &board.goal,
             picked: None,
         };
         let start = Instant::now();

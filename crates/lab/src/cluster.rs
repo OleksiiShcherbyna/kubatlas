@@ -97,6 +97,12 @@ pub(crate) const FREE: &str =
 /// everybody may write are blue like all others; the settings of Ubuntu come after this file.
 const PROFILE: &str = r#"export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 alias k=kubectl
+# Helm is unpacked beside everything else. Whoever is faster waits for it.
+helm() {
+  n=0
+  while [ ! -x /opt/kubatlas/helm ] && [ $n -lt 90 ]; do sleep 1; n=$((n+1)); done
+  /opt/kubatlas/helm "$@"
+}
 if [ -n "${BASH_VERSION:-}" ] && [ -t 0 ]; then
   . <(kubectl completion bash)
   complete -o default -F __start_kubectl k
@@ -137,6 +143,25 @@ got=$(mktemp)
 curl -fsSL --retry 3 --max-time 200 -o "$got" "https://github.com/mikefarah/yq/releases/download/$version/$file" &&
   echo "$sum  $got" | sha256sum -c --quiet && install -m 755 "$got" /usr/local/bin/yq
 rm -f "$got"
+"#;
+
+/// Helm stands on the machines of the exam too. k3s carries it in one of its own images, so nothing
+/// is fetched. The tasks and the tools take it from the same place.
+const HELM: &str = r#"#!/bin/sh
+exec 9>/opt/kubatlas/helm.lock; flock 9
+image=
+for i in $(seq 100); do
+  [ -x /opt/kubatlas/helm ] && exit 0
+  image=$(k3s ctr images ls -q 2>/dev/null | grep klipper-helm | grep -v '@' | head -1)
+  [ -n "$image" ] && break
+  sleep 3
+done
+[ -n "$image" ] || exit 1
+mkdir -p /opt/kubatlas/image
+k3s ctr images mount "$image" /opt/kubatlas/image >/dev/null || exit 1
+cp "$(find /opt/kubatlas/image/usr -name 'helm*' -type f -size +10M | sort | tail -1)" /opt/kubatlas/helm.part &&
+  chmod 755 /opt/kubatlas/helm.part && mv /opt/kubatlas/helm.part /opt/kubatlas/helm
+k3s ctr images unmount /opt/kubatlas/image >/dev/null; rmdir /opt/kubatlas/image
 "#;
 
 /// Kinds that belong to the cluster itself or cannot be deleted in a useful way.
@@ -456,6 +481,10 @@ impl<H: Host> Lab<H> {
                 write("/usr/local/lib/kubatlas-yq", YQ),
                 "[ -x /usr/local/bin/yq ] || systemd-run --no-block --collect --quiet \
                  sh /usr/local/lib/kubatlas-yq || true"
+                    .into(),
+                write("/usr/local/lib/kubatlas-helm", HELM),
+                "[ -x /opt/kubatlas/helm ] || systemd-run --no-block --collect --quiet \
+                 sh /usr/local/lib/kubatlas-helm || true"
                     .into(),
                 format!(
                     "grep -qxF {0} {bashrc} || echo {0} >> {bashrc}",

@@ -1,0 +1,46 @@
+id = "postgres-the-guest-who-never-ordered"
+title = "The guest who never ordered"
+topics = ["postgres/queries/join"]
+level = "medium"
+minutes = 2
+question = "The list should show all guests, also those with zero orders. They are missing. What do you change?\n\n```\nSELECT g.name, count(o.id)\nFROM guests g\nJOIN orders o ON o.guest = g.id\nGROUP BY g.name;\n```"
+explanation = "A plain `JOIN` shows only rows with a partner on both sides. `LEFT JOIN` keeps every guest and leaves the right side empty. Counting `o.id` then gives 0 for them; `count(*)` would count the empty row as one."
+
+[[choice]]
+text = "`count(o.id)` to `count(*)`"
+
+[[choice]]
+text = "`GROUP BY g.name` to `ORDER BY g.name`"
+
+[[choice]]
+text = "Add `WHERE o.id IS NOT NULL`"
+
+[[choice]]
+text = "`JOIN` to `LEFT JOIN`"
+correct = true
+
+[[doc]]
+label = "Outer joins"
+url = "https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-FROM"
+
+[translation.ru]
+title = "Гость, который ничего не заказал"
+question = "Список должен показать всех гостей, и тех, у кого ноль заказов. А их нет. Что изменить?\n\n```\nSELECT g.name, count(o.id)\nFROM guests g\nJOIN orders o ON o.guest = g.id\nGROUP BY g.name;\n```"
+explanation = "Обычный `JOIN` показывает только строки, у которых есть пара с обеих сторон. `LEFT JOIN` оставляет каждого гостя, а правую сторону пустой. Подсчёт `o.id` даёт им 0; `count(*)` посчитал бы пустую строку за одну."
+choices = [
+  "`count(o.id)` на `count(*)`",
+  "`GROUP BY g.name` на `ORDER BY g.name`",
+  "Добавить `WHERE o.id IS NOT NULL`",
+  "`JOIN` на `LEFT JOIN`",
+]
+
+[translation.uk]
+title = "Гість, який нічого не замовив"
+question = "Список має показати всіх гостей, і тих, у кого нуль замовлень. А їх немає. Що змінити?\n\n```\nSELECT g.name, count(o.id)\nFROM guests g\nJOIN orders o ON o.guest = g.id\nGROUP BY g.name;\n```"
+explanation = "Звичайний `JOIN` показує лише рядки, що мають пару з обох боків. `LEFT JOIN` лишає кожного гостя, а правий бік порожнім. Підрахунок `o.id` дає їм 0; `count(*)` порахував би порожній рядок за один."
+choices = [
+  "`count(o.id)` на `count(*)`",
+  "`GROUP BY g.name` на `ORDER BY g.name`",
+  "Додати `WHERE o.id IS NOT NULL`",
+  "`JOIN` на `LEFT JOIN`",
+]

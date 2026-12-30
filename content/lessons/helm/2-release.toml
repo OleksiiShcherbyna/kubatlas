@@ -1,0 +1,580 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons helm`.
+
+[[lesson]]
+id = "helm-upgrade"
+domain = "release"
+for = ["helm/release/upgrade"]
+en = 'Going forward, and back again'
+uk = 'Уперед і назад'
+ru = 'Вперёд и назад'
+docs = [
+    { label = "helm upgrade", url = "https://helm.sh/docs/helm/helm_upgrade/" },
+    { label = "helm rollback", url = "https://helm.sh/docs/helm/helm_rollback/" },
+]
+
+[[lesson.part]]
+en = '''
+We begin with the little chart from the first lesson. First its label.'''
+uk = '''
+Починаємо з маленького чарту з першого уроку. Спершу його етикетка.'''
+ru = '''
+Начинаем с маленького чарта из первого урока. Сначала его этикетка.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+This lamp really runs, as a Deployment.'''
+uk = '''
+Ця лампа справді працює, як Deployment.'''
+ru = '''
+Эта лампа действительно работает, как Deployment.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app: {{ .Release.Name }}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: lamp
+          image: {{ .Values.image | quote }}
+          command: [sleep, infinity]'''
+
+[[lesson.part]]
+en = '''
+One value, the image.'''
+uk = '''
+Одне значення, образ.'''
+ru = '''
+Одно значение, образ.'''
+file = "lamp/values.yaml"
+code = '''
+image: busybox:1.37'''
+
+[[lesson.part]]
+en = '''
+`--wait` makes Helm wait until the pods really run. Without it `deployed` only means: the cluster has accepted the files. Whether the program works is another question.'''
+uk = '''
+`--wait` змушує Helm чекати, доки поди справді працюватимуть. Без нього `deployed` означає лише: кластер прийняв файли. Чи працює програма, це інше питання.'''
+ru = '''
+`--wait` заставляет Helm ждать, пока поды действительно заработают. Без него `deployed` значит только: кластер принял файлы. Работает ли программа, это другой вопрос.'''
+run = '''
+helm install try-street lamp --wait --timeout 2m'''
+prints = '''
+NAME: try-street
+LAST DEPLOYED: …
+NAMESPACE: default
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None'''
+
+[[lesson.part]]
+en = '''
+Now an upgrade with a slip in the image. With `--wait` Helm notices after the time is up. And look at the pods: the old one goes on running, because a Deployment removes it only when the new one is ready. So nobody sits in the dark.'''
+uk = '''
+Тепер оновлення з опискою в образі. Із `--wait` Helm помітить це, коли мине час. І гляньте на поди: старий працює далі, бо Deployment прибирає його лише тоді, коли готовий новий. Тож у темряві ніхто не сидить.'''
+ru = '''
+Теперь обновление с опиской в образе. С `--wait` Helm заметит это, когда выйдет время. И посмотрите на поды: старый работает дальше, потому что Deployment убирает его только тогда, когда готов новый. Так что в темноте никто не сидит.'''
+run = '''
+helm upgrade try-street lamp --set image=busybox:1.0000 --wait --timeout 15s > why.txt 2>&1 || echo "it did not work"
+kubectl get pods -l app=try-street --no-headers | awk '{print $3}' | sort | sed 's/ErrImagePull/ImagePullBackOff/''''
+prints = '''
+it did not work
+ImagePullBackOff
+Running'''
+
+[[lesson.part]]
+picture = { en = '''
+@good 1 / 1.37 -> @bad 2 / 1.0000 -> *@good 3 / as in 1''', uk = '''
+@good 1 / 1.37 -> @bad 2 / 1.0000 -> *@good 3 / як у 1''', ru = '''
+@good 1 / 1.37 -> @bad 2 / 1.0000 -> *@good 3 / как в 1''' }
+en = '''
+Each step is a **revision**, and Helm keeps them all, also the ones that failed. `helm rollback try-street 1` brings back number 1. It does not wind back, it does the old thing once more: that is revision 3.'''
+uk = '''
+Кожен крок це **ревізія**, і Helm зберігає всі, і невдалі теж. `helm rollback try-street 1` повертає номер 1. Він не відмотує назад, а робить старе ще раз: це ревізія 3.'''
+ru = '''
+Каждый шаг это **ревизия**, и Helm хранит все, и неудачные тоже. `helm rollback try-street 1` возвращает номер 1. Он не отматывает назад, а делает старое ещё раз: это ревизия 3.'''
+run = '''
+helm rollback try-street 1 --wait
+helm history try-street'''
+prints = '''
+Rollback was a success! Happy Helming!
+REVISION	UPDATED                 	STATUS    	CHART     	APP VERSION	DESCRIPTION
+1       	…	superseded	lamp-0.1.0	1.0        	Install complete
+2       	…	failed    	lamp-0.1.0	1.0        	Upgrade "try-street" failed: …
+3       	…	deployed  	lamp-0.1.0	1.0        	Rollback to 1'''
+
+[[lesson.part]]
+en = '''
+Better still when nobody has to sit beside it: `--rollback-on-failure` waits by itself, and if it goes wrong, it goes back by itself. In a pipeline that is the right form.
+
+And what about values you once gave with `--set`? With the next `upgrade` you give all of them again, or you say `--reset-then-reuse-values`: the new ones of the chart, and on top what you set by hand before. The best of all: the values lie in a file in Git, and you always give `-f`.'''
+uk = '''
+Ще краще, коли нікому не треба сидіти поруч: `--rollback-on-failure` сам чекає, а якщо не вийшло, сам повертається. У конвеєрі це правильна форма.
+
+А що зі значеннями, які ви колись дали через `--set`? Під час наступного `upgrade` давайте їх усі знову або кажіть `--reset-then-reuse-values`: нові з чарту, а поверх те, що ви задавали руками. Найкраще ж, коли значення лежать у файлі в Git, і ви завжди даєте `-f`.'''
+ru = '''
+Ещё лучше, когда никому не надо сидеть рядом: `--rollback-on-failure` сам ждёт, а если не вышло, сам возвращается. В конвейере это правильная форма.
+
+А что со значениями, которые вы когда-то дали через `--set`? При следующем `upgrade` давайте их все снова или говорите `--reset-then-reuse-values`: новые из чарта, а поверх то, что вы задавали руками. А лучше всего, когда значения лежат в файле в Git, и вы всегда даёте `-f`.'''
+run = '''
+helm upgrade try-street lamp --set image=busybox:1.0000 --rollback-on-failure --timeout 15s > why.txt 2>&1 || echo "it went back by itself"
+helm history try-street | tail -n 2 | cut -f 1,3,6
+kubectl get deployment try-street -o jsonpath='{.spec.template.spec.containers[0].image}'; echo'''
+prints = '''
+it went back by itself
+4       	failed    	Upgrade "try-street" failed: …
+5       	deployed  	Rollback to 3
+busybox:1.37'''
+
+[[lesson.try]]
+en = 'What would an upgrade do? `helm upgrade … --dry-run=server` shows it and changes nothing. Look at the image line for `busybox:1.36`.'
+uk = 'Що зробило б оновлення? `helm upgrade … --dry-run=server` показує це й нічого не змінює. Гляньте на рядок образу для `busybox:1.36`.'
+ru = 'Что сделало бы обновление? `helm upgrade … --dry-run=server` показывает это и ничего не меняет. Посмотрите на строку образа для `busybox:1.36`.'
+run = '''
+helm upgrade try-street lamp --set image=busybox:1.36 --dry-run=server | grep image:'''
+prints = '''
+          image: "busybox:1.36"'''
+
+[[lesson.try]]
+en = 'Clear up.'
+uk = 'Приберіть за собою.'
+ru = 'Уберите за собой.'
+run = '''
+helm uninstall try-street --wait'''
+prints = '''
+release "try-street" uninstalled'''
+
+[[lesson]]
+id = "helm-hooks"
+domain = "release"
+for = ["helm/release/hooks"]
+en = 'Before and after: hooks'
+uk = 'До і після: хуки'
+ru = 'До и после: хуки'
+docs = [
+    { label = "Chart hooks", url = "https://helm.sh/docs/topics/charts_hooks/" },
+    { label = "Chart tests", url = "https://helm.sh/docs/topics/chart_tests/" },
+]
+
+[[lesson.part]]
+en = '''
+We begin with the little chart from the first lesson. First its label.'''
+uk = '''
+Починаємо з маленького чарту з першого уроку. Спершу його етикетка.'''
+ru = '''
+Начинаем с маленького чарта из первого урока. Сначала его этикетка.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+picture = { en = '''
+@terminal helm upgrade -> *@clock Hook / backup -> @pod New version -> @good Done''', uk = '''
+@terminal helm upgrade -> *@clock Хук / копія -> @pod Нова версія -> @good Готово''', ru = '''
+@terminal helm upgrade -> *@clock Хук / копия -> @pod Новая версия -> @good Готово''' }
+en = '''
+Sometimes something has to happen **before** the new version comes: change the database, make a backup. An ordinary Job in the chart comes at the same time as everything else, and that is too late.
+
+A **hook** is an ordinary object with a note stuck to it: call me at this moment. Helm carries it out, waits until it is finished, and only then goes on. If it fails, the whole upgrade stops, and the old version stays.'''
+uk = '''
+Часом щось має статися **до** того, як прийде нова версія: змінити базу, зробити копію. Звичайний Job у чарті приходить разом з усім іншим, а це запізно.
+
+**Хук** це звичайний об’єкт із причепленою запискою: поклич мене цієї миті. Helm виконує його, чекає, доки він закінчить, і лише тоді йде далі. Якщо він упаде, спиниться все оновлення, і лишиться стара версія.'''
+ru = '''
+Иногда что-то должно случиться **до** того, как придёт новая версия: изменить базу, сделать копию. Обычный Job в чарте приходит вместе со всем остальным, а это слишком поздно.
+
+**Хук** это обычный объект с приклеенной запиской: позови меня в этот момент. Helm выполняет его, ждёт, пока он закончит, и только потом идёт дальше. Если он упадёт, остановится всё обновление, и останется старая версия.'''
+
+[[lesson.part]]
+en = '''
+The values as always.'''
+uk = '''
+Значення як завжди.'''
+ru = '''
+Значения как всегда.'''
+file = "lamp/values.yaml"
+code = '''
+color: white'''
+
+[[lesson.part]]
+en = '''
+The lamp itself, a ConfigMap.'''
+uk = '''
+Сама лампа, ConfigMap.'''
+ru = '''
+Сама лампа, ConfigMap.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-lamp
+data:
+  color: {{ .Values.color | quote }}'''
+
+[[lesson.part]]
+en = '''
+The notes are annotations:
+
+- `helm.sh/hook` says when. `post-install` and `post-upgrade` are after it, there are also `pre-upgrade`, `pre-delete` and more.
+- `helm.sh/hook-delete-policy` says when it is cleared away. A Job cannot be changed afterwards, so the one from last time has to go first: `before-hook-creation`. `hook-succeeded` would throw it away at once, then you could not read its log.'''
+uk = '''
+Записки це анотації:
+
+- `helm.sh/hook` каже коли. `post-install` і `post-upgrade` після, а є ще `pre-upgrade`, `pre-delete` та інші.
+- `helm.sh/hook-delete-policy` каже, коли його прибрати. Job згодом змінити не можна, тож торішній має спершу піти: `before-hook-creation`. `hook-succeeded` викинув би його одразу, і журнал уже не прочитати.'''
+ru = '''
+Записки это аннотации:
+
+- `helm.sh/hook` говорит когда. `post-install` и `post-upgrade` после, а есть ещё `pre-upgrade`, `pre-delete` и другие.
+- `helm.sh/hook-delete-policy` говорит, когда его убрать. Job потом изменить нельзя, поэтому прошлый должен сначала уйти: `before-hook-creation`. `hook-succeeded` выбросил бы его сразу, и журнал уже не прочитать.'''
+file = "lamp/templates/look.yaml"
+code = '''
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-look
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: look
+          image: busybox:1.37
+          command: [echo, "the lamp is {{ .Values.color }}"]'''
+
+[[lesson.part]]
+en = '''
+Install, upgrade, and read what the hook has said. The second Job took the place of the first.'''
+uk = '''
+Встановіть, оновіть і прочитайте, що сказав хук. Другий Job став на місце першого.'''
+ru = '''
+Установите, обновите и прочитайте, что сказал хук. Второй Job встал на место первого.'''
+run = '''
+helm install try-gate lamp | grep STATUS
+kubectl logs job/try-gate-look
+helm upgrade try-gate lamp --set color=red | grep REVISION
+kubectl logs job/try-gate-look'''
+prints = '''
+STATUS: deployed
+the lamp is white
+REVISION: 2
+the lamp is red'''
+
+[[lesson.part]]
+en = '''
+Hooks do not belong to the release like the rest. `helm uninstall` leaves them lying, and `helm get manifest` does not show them, `helm get hooks` does.
+
+A special hook is `helm.sh/hook: test`. It only runs when you say `helm test try-gate`: a small pod that knocks at the door and says whether somebody opens.'''
+uk = '''
+Хуки не належать до релізу, як решта. `helm uninstall` лишає їх, а `helm get manifest` не показує, показує `helm get hooks`.
+
+Особливий хук це `helm.sh/hook: test`. Він запускається лише тоді, коли ви кажете `helm test try-gate`: невеликий под, який стукає у двері й каже, чи хтось відчинив.'''
+ru = '''
+Хуки не принадлежат релизу, как остальное. `helm uninstall` оставляет их, а `helm get manifest` не показывает, показывает `helm get hooks`.
+
+Особый хук это `helm.sh/hook: test`. Он запускается только тогда, когда вы говорите `helm test try-gate`: небольшой под, который стучит в дверь и говорит, открыл ли кто-нибудь.'''
+run = '''
+helm get manifest try-gate | grep kind
+helm get hooks try-gate | grep kind'''
+prints = '''
+kind: ConfigMap
+kind: Job'''
+
+[[lesson.try]]
+en = 'Clear up, and look: the Job of the hook is still there. Delete it by hand.'
+uk = 'Приберіть за собою і гляньте: Job хука ще тут. Видаліть його руками.'
+ru = 'Уберите за собой и посмотрите: Job хука ещё здесь. Удалите его руками.'
+run = '''
+helm uninstall try-gate
+kubectl get job try-gate-look -o name
+kubectl delete job try-gate-look'''
+prints = '''
+release "try-gate" uninstalled
+job.batch/try-gate-look
+job.batch "try-gate-look" deleted from default namespace'''
+
+[[lesson]]
+id = "helm-parts"
+domain = "release"
+for = ["helm/release/hooks"]
+en = 'A chart made of charts'
+uk = 'Чарт із чартів'
+ru = 'Чарт из чартов'
+docs = [
+    { label = "Dependencies", url = "https://helm.sh/docs/topics/charts/#chart-dependencies" },
+    { label = "Subcharts", url = "https://helm.sh/docs/chart_template_guide/subcharts_and_globals/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@house house / your chart -> @archive lamp / 0.1.0''', uk = '''
+*@house house / ваш чарт -> @archive lamp / 0.1.0''', ru = '''
+*@house house / ваш чарт -> @archive lamp / 0.1.0''' }
+en = '''
+A house needs lamps, and somebody has already written a good chart for lamps. You do not copy it, you order it: as a **dependency**.
+
+In real life the address is one of a registry, `oci://ghcr.io/…`. Here the other chart simply lies in the folder beside it, `file://../lamp`, and everything else is the same.'''
+uk = '''
+Будинкові потрібні лампи, і хтось уже написав для них добрий чарт. Ви його не копіюєте, а замовляєте: як **залежність**.
+
+У житті тут стоїть адреса реєстру, `oci://ghcr.io/…`. Тут інший чарт просто лежить у теці поруч, `file://../lamp`, а решта така сама.'''
+ru = '''
+Дому нужны лампы, и кто-то уже написал для них хороший чарт. Вы его не копируете, а заказываете: как **зависимость**.
+
+В жизни здесь стоит адрес реестра, `oci://ghcr.io/…`. Здесь другой чарт просто лежит в папке рядом, `file://../lamp`, а остальное такое же.'''
+
+[[lesson.part]]
+en = '''
+First the part that is ordered.'''
+uk = '''
+Спершу те, що замовляють.'''
+ru = '''
+Сначала то, что заказывают.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+Its values.'''
+uk = '''
+Його значення.'''
+ru = '''
+Его значения.'''
+file = "lamp/values.yaml"
+code = '''
+color: white'''
+
+[[lesson.part]]
+en = '''
+And its template.'''
+uk = '''
+І його шаблон.'''
+ru = '''
+И его шаблон.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-lamp
+data:
+  color: {{ .Values.color | quote }}'''
+
+[[lesson.part]]
+en = '''
+Now the house. `version: 0.1.x` means: take the newest one that begins with 0.1. `condition` is a switch: with `lamp.enabled=false` the part stays out.'''
+uk = '''
+Тепер будинок. `version: 0.1.x` означає: візьми найновішу, що починається з 0.1. `condition` це вимикач: із `lamp.enabled=false` ця частина не потрапить усередину.'''
+ru = '''
+Теперь дом. `version: 0.1.x` значит: возьми самую новую, что начинается с 0.1. `condition` это выключатель: с `lamp.enabled=false` эта часть не попадёт внутрь.'''
+file = "house/Chart.yaml"
+code = '''
+apiVersion: v2
+name: house
+version: 1.0.0
+dependencies:
+  - name: lamp
+    version: 0.1.x
+    repository: file://../lamp
+    condition: lamp.enabled'''
+
+[[lesson.part]]
+en = '''
+What stands under the **name of the part** goes down to it. So from above you set the color of the lamp: `.Values.color` down there is `lamp.color` up here. Only `global` is seen by all.'''
+uk = '''
+Те, що стоїть під **назвою частини**, іде до неї. Так згори ви задаєте колір лампи: `.Values.color` унизу це `lamp.color` тут. Лише `global` бачать усі.'''
+ru = '''
+То, что стоит под **именем части**, идёт к ней. Так сверху вы задаёте цвет лампы: `.Values.color` внизу это `lamp.color` здесь. Только `global` видят все.'''
+file = "house/values.yaml"
+code = '''
+lamp:
+  enabled: true
+  color: gold'''
+
+[[lesson.part]]
+en = '''
+`helm dependency update` fetches the parts into `house/charts` and writes down in `Chart.lock` exactly which version came. That file belongs in Git: `helm dependency build` then fetches the very same for everybody.'''
+uk = '''
+`helm dependency update` приносить частини до `house/charts` і записує в `Chart.lock`, яка саме версія прийшла. Цей файл має бути в Git: `helm dependency build` тоді принесе всім точно те саме.'''
+ru = '''
+`helm dependency update` приносит части в `house/charts` и записывает в `Chart.lock`, какая именно версия пришла. Этот файл должен быть в Git: `helm dependency build` тогда принесёт всем в точности то же самое.'''
+run = '''
+helm dependency update house > /dev/null
+ls house/charts
+helm template try-villa house'''
+prints = '''
+lamp-0.1.0.tgz
+---
+# Source: house/charts/lamp/templates/lamp.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: try-villa-lamp
+data:
+  color: "gold"'''
+
+[[lesson.try]]
+en = 'Show the house without lamps, by the switch. What is left?'
+uk = 'Покажіть будинок без ламп, через вимикач. Що лишилося?'
+ru = 'Покажите дом без ламп, через выключатель. Что осталось?'
+run = '''
+helm template try-villa house --set lamp.enabled=false | grep -c ConfigMap'''
+prints = '''
+0'''
+
+[[lesson.try]]
+en = 'Pack the house into one file, as one would send it to a registry: `helm package house`.'
+uk = 'Запакуйте будинок в один файл, як його посилають до реєстру: `helm package house`.'
+ru = 'Упакуйте дом в один файл, как его отправляют в реестр: `helm package house`.'
+run = '''
+helm package house'''
+prints = '''
+Successfully packaged chart and saved it to: …/house-1.0.0.tgz'''
+
+[[lesson]]
+id = "helm-adopt"
+domain = "release"
+for = ["helm/release/adopt"]
+en = 'Taking over, keeping, leaving'
+uk = 'Прийняти, зберегти, піти'
+ru = 'Принять, сохранить, уйти'
+docs = [
+    { label = "helm install", url = "https://helm.sh/docs/helm/helm_install/" },
+    { label = "Tips and tricks", url = "https://helm.sh/docs/howto/charts_tips_and_tricks/" },
+]
+
+[[lesson.part]]
+en = '''
+We begin with the little chart from the first lesson. First its label.'''
+uk = '''
+Починаємо з маленького чарту з першого уроку. Спершу його етикетка.'''
+ru = '''
+Начинаем с маленького чарта из первого урока. Сначала его этикетка.'''
+file = "lamp/Chart.yaml"
+code = '''
+apiVersion: v2
+name: lamp
+version: 0.1.0
+appVersion: "1.0"'''
+
+[[lesson.part]]
+en = '''
+Its values.'''
+uk = '''
+Його значення.'''
+ru = '''
+Его значения.'''
+file = "lamp/values.yaml"
+code = '''
+color: white'''
+
+[[lesson.part]]
+en = '''
+The template has one new line: `helm.sh/resource-policy: keep`. We come to it at the end.'''
+uk = '''
+У шаблоні один новий рядок: `helm.sh/resource-policy: keep`. До нього дійдемо наприкінці.'''
+ru = '''
+В шаблоне одна новая строка: `helm.sh/resource-policy: keep`. До неё дойдём в конце.'''
+file = "lamp/templates/lamp.yaml"
+code = '''
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-lamp
+  annotations:
+    helm.sh/resource-policy: keep
+data:
+  color: {{ .Values.color | quote }}'''
+
+[[lesson.part]]
+en = '''
+Somebody once made this ConfigMap by hand. Now the chart wants to have one of the same name, and Helm refuses: it does not touch what it did not make itself. Better so.'''
+uk = '''
+Хтось колись створив цей ConfigMap руками. Тепер чарт хоче такий самий за назвою, і Helm відмовляється: чужого він не чіпає. І добре.'''
+ru = '''
+Кто-то когда-то создал этот ConfigMap руками. Теперь чарт хочет такой же по имени, и Helm отказывается: чужого он не трогает. И хорошо.'''
+run = '''
+kubectl create configmap try-porch-lamp --from-literal=color=white
+helm install try-porch lamp 2>&1 | grep -o 'invalid ownership metadata' | head -1'''
+prints = '''
+configmap/try-porch-lamp created
+invalid ownership metadata'''
+
+[[lesson.part]]
+en = '''
+How does Helm know what belongs to it? By a label and two annotations on the object: managed by Helm, name of the release, its namespace.
+
+`--take-ownership` says: this one is mine from now on. What is there is changed to fit the chart, not deleted and made anew. So compare beforehand: `helm template … | kubectl diff -f -` shows each line that would become different.'''
+uk = '''
+Звідки Helm знає, що належить йому? За міткою й двома анотаціями на об’єкті: керує Helm, ім’я релізу, його простір імен.
+
+`--take-ownership` каже: відтепер це моє. Те, що є, змінюють під чарт, а не видаляють і створюють знову. Тож порівняйте заздалегідь: `helm template … | kubectl diff -f -` показує кожен рядок, який стане іншим.'''
+ru = '''
+Откуда Helm знает, что принадлежит ему? По метке и двум аннотациям на объекте: управляет Helm, имя релиза, его пространство имён.
+
+`--take-ownership` говорит: отныне это моё. То, что есть, меняют под чарт, а не удаляют и создают заново. Поэтому сравните заранее: `helm template … | kubectl diff -f -` показывает каждую строку, которая станет другой.'''
+run = '''
+helm install try-porch lamp --take-ownership | grep STATUS
+kubectl get configmap try-porch-lamp -o jsonpath='{.metadata.annotations.meta\.helm\.sh/release-name}'; echo'''
+prints = '''
+STATUS: deployed
+try-porch'''
+
+[[lesson.part]]
+en = '''
+And now the new line. `keep` means: when the release goes, this stays. For a volume with data, for a password, that is a life belt. Helm names what it has left behind.
+
+The other way round: volumes that a StatefulSet has made for itself are never taken away by `helm uninstall`. Whoever wants to be rid of the data deletes the PersistentVolumeClaims by hand.'''
+uk = '''
+А тепер новий рядок. `keep` означає: реліз піде, а це лишиться. Для тому з даними, для пароля це рятувальне коло. Helm називає, що він лишив.
+
+І навпаки: томи, які створив собі StatefulSet, `helm uninstall` ніколи не забирає. Хто хоче позбутися даних, видаляє PersistentVolumeClaim руками.'''
+ru = '''
+А теперь новая строка. `keep` значит: релиз уйдёт, а это останется. Для тома с данными, для пароля это спасательный круг. Helm называет, что он оставил.
+
+И наоборот: тома, которые создал себе StatefulSet, `helm uninstall` никогда не забирает. Кто хочет избавиться от данных, удаляет PersistentVolumeClaim руками.'''
+run = '''
+helm uninstall try-porch
+kubectl get configmap try-porch-lamp -o name'''
+prints = '''
+These resources were kept due to the resource policy:
+[ConfigMap] try-porch-lamp
+
+release "try-porch" uninstalled
+configmap/try-porch-lamp'''
+
+[[lesson.try]]
+en = 'Clear up by hand what was kept.'
+uk = 'Приберіть руками те, що лишилося.'
+ru = 'Уберите руками то, что осталось.'
+run = '''
+kubectl delete configmap try-porch-lamp'''
+prints = '''
+configmap "try-porch-lamp" deleted from default namespace'''
