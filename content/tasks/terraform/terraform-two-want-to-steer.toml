@@ -1,0 +1,241 @@
+id = "terraform-two-want-to-steer"
+title = "Two want to steer"
+topics = [
+  "terraform/state/drift",
+]
+level = "medium"
+minutes = 10
+needs = ["tofu"]
+question = '''
+Every evening an autoscaler raises the number of pods, and every morning at nine the pipeline runs `apply` and pushes it down to two again. Just then the visitors arrive. And today something else is in the plan as well.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. The files are in `/opt/course/{{dir}}`, and what they describe is running in the namespace `{{dir}}`.
+
+1. Look at the plan: which two things differ from the files?
+2. The number of pods belongs to the autoscaler. The files shall only set it at the beginning and from then on leave it alone. The five pods of now must stay.
+3. The price was changed by hand, and that was a mistake. It goes back to {{price}}. If somebody does it again, the plan shall show it again.
+4. In the end `tofu plan` has nothing to do.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+terraform {
+  required_providers {
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.6" }
+  }
+}
+provider "kubernetes" {
+  config_path = "/etc/rancher/k3s/k3s.yaml"
+}
+
+resource "kubernetes_config_map_v1" "prices" {
+  metadata {
+    name      = "prices"
+    namespace = "{{dir}}"
+  }
+  data = { ticket = "{{price}}" }
+}
+
+resource "kubernetes_deployment_v1" "web" {
+  wait_for_rollout = false
+  metadata {
+    name      = "web"
+    namespace = "{{dir}}"
+  }
+  spec {
+    replicas = 2
+    selector { match_labels = { app = "web" } }
+    template {
+      metadata { labels = { app = "web" } }
+      spec {
+        termination_grace_period_seconds = 1
+        container {
+          name    = "web"
+          image   = "busybox:1.37"
+          command = ["sleep", "infinity"]
+        }
+      }
+    }
+  }
+}
+T
+tofu init -input=false >/dev/null
+tofu apply -auto-approve -input=false >/dev/null
+kubectl -n {{dir}} scale deployment web --replicas=5
+kubectl -n {{dir}} patch configmap prices --type merge -p '{"data":{"ticket":"1"}}'
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# What has changed behind our back?
+tofu plan
+
+# The number of pods belongs to the autoscaler: from now on we only set it at the beginning
+sed -i 's/^  wait_for_rollout = false/&\n  lifecycle {\n    ignore_changes = [spec[0].replicas]\n  }/' main.tf
+
+# Now the plan only wants the price back, and that is right
+tofu plan
+tofu apply -auto-approve
+kubectl -n {{dir}} get deployment/web configmap/prices
+'''
+explanation = '''
+**When reality walks away from the files, this is called drift.** `tofu plan` finds it, because before each plan it looks at how things really are. For each difference there are three answers:
+
+- **Reality is wrong:** `apply` puts it back. Here the price.
+- **The file is wrong:** correct the file until the plan is quiet.
+- **This is not our business:** then say so.
+
+```
+lifecycle {
+  ignore_changes = [spec[0].replicas]
+}
+```
+
+**Name as little as possible in it.** `ignore_changes = all` silences everything, and drift is then never seen again. That is why the price must not stand in it.
+
+**`-refresh-only` helps when looking:** `tofu plan -refresh-only` shows only what has changed outside, without what your files want.
+
+**A good habit:** let a plan run every night, and let it only report. With `-detailed-exitcode` it ends with 2 if there is something to do.
+'''
+hints = [
+  "In the plan `~` stands before each thing that will be changed, with the old and the new value.",
+  "In the resource: `lifecycle { ignore_changes = [ ... ] }`. The path is written as in the plan: `spec[0].replicas`.",
+  "Only then `tofu apply`: otherwise it pushes the pods down to two.",
+]
+
+[params]
+dir = { choice = ["zoo", "aquarium", "planetarium"] }
+price = { choice = ["12", "14", "16"] }
+
+[[check]]
+name = "The price is right again"
+points = 2
+why = "In the ConfigMap `prices` there must be `ticket: \"{{price}}\"`."
+kind = "script"
+run = '''kubectl -n {{dir}} get configmap prices -o jsonpath='{.data.ticket}''''
+equals = "{{price}}"
+
+[[check]]
+name = "The number of pods is left alone"
+points = 4
+why = "The five pods must still be there. If the autoscaler sets another number, the plan must stay empty."
+kind = "script"
+run = '''was=$(kubectl -n {{dir}} get deployment web -o jsonpath='{.spec.replicas}'); echo "$was pods"
+kubectl -n {{dir}} scale deployment web --replicas=4 >/dev/null; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"; kubectl -n {{dir}} scale deployment web --replicas=$was >/dev/null'''
+equals = "5 pods\ncode 0"
+
+[[check]]
+name = "The price is still watched"
+points = 2
+why = "If somebody changes the price by hand, the plan must show it."
+kind = "script"
+run = '''kubectl -n {{dir}} patch configmap prices --type merge -p '{"data":{"ticket":"2"}}' >/dev/null; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"; kubectl -n {{dir}} patch configmap prices --type merge -p '{"data":{"ticket":"{{price}}"}}' >/dev/null'''
+equals = "code 2"
+
+[[doc]]
+label = "OpenTofu: lifecycle"
+url = "https://opentofu.org/docs/language/meta-arguments/lifecycle/"
+
+[[doc]]
+label = "OpenTofu: plan"
+url = "https://opentofu.org/docs/cli/commands/plan/"
+
+[translation.ru]
+title = "Двое хотят рулить"
+notes = [
+  "Что изменилось за нашей спиной?",
+  "Число подов принадлежит автомасштабированию: мы задаём его только в начале",
+  "Теперь план хочет вернуть только цену, и это правильно",
+]
+question = '''
+Каждый вечер автомасштабирование поднимает число подов, а каждое утро в девять конвейер запускает `apply` и возвращает его к двум. Как раз когда приходят посетители. А сегодня в плане есть и кое-что ещё.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. Файлы лежат в `/opt/course/{{dir}}`, а то, что они описывают, работает в пространстве имён `{{dir}}`.
+
+1. Посмотрите план: какие две вещи расходятся с файлами?
+2. Число подов принадлежит автомасштабированию. Файлы должны задавать его только в начале, а потом не трогать. Нынешние пять подов остаются.
+3. Цену поменяли руками, и это была ошибка. Она возвращается к {{price}}. Если кто-то сделает так снова, план должен снова это показать.
+4. В конце `tofu plan` нечего делать.
+'''
+explanation = '''
+**Когда действительность уходит от файлов, это называют дрейфом (drift).** `tofu plan` его находит, потому что перед каждым планом смотрит, как всё обстоит на самом деле. На каждое отличие есть три ответа:
+
+- **Неправа действительность:** `apply` вернёт всё назад. Здесь это цена.
+- **Неправ файл:** правьте файл, пока план не затихнет.
+- **Это не наше дело:** тогда так и скажите.
+
+```
+lifecycle {
+  ignore_changes = [spec[0].replicas]
+}
+```
+
+**Называйте там как можно меньше.** `ignore_changes = all` заглушает всё, и дрейфа вы больше никогда не увидите. Поэтому цене там не место.
+
+**Посмотреть помогает `-refresh-only`:** `tofu plan -refresh-only` показывает только то, что изменилось снаружи, без того, чего хотят ваши файлы.
+
+**Хорошая привычка:** пусть план запускается каждую ночь и только сообщает. С `-detailed-exitcode` он завершается с кодом 2, если есть что делать.
+'''
+hints = [
+  "В плане `~` стоит перед каждой вещью, которая изменится, со старым и новым значением.",
+  "В ресурсе: `lifecycle { ignore_changes = [ ... ] }`. Путь пишут как в плане: `spec[0].replicas`.",
+  "И только потом `tofu apply`: иначе он опустит число подов до двух.",
+]
+checks = [
+  ["Цена снова верна", "В ConfigMap `prices` должно быть `ticket: \"{{price}}\"`."],
+  ["Число подов никто не трогает", "Пять подов должны быть на месте. Если автомасштабирование поставит другое число, план должен остаться пустым."],
+  ["За ценой по-прежнему следят", "Если кто-то поменяет цену руками, план должен это показать."],
+]
+
+[translation.uk]
+title = "Двоє хочуть кермувати"
+notes = [
+  "Що змінилося за нашою спиною?",
+  "Число подів належить автомасштабуванню: ми задаємо його лише на початку",
+  "Тепер план хоче повернути лише ціну, і це правильно",
+]
+question = '''
+Щовечора автомасштабування підіймає число подів, а щоранку о дев’ятій конвеєр запускає `apply` і повертає його до двох. Саме коли приходять відвідувачі. А сьогодні в плані є ще дещо.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. Файли лежать у `/opt/course/{{dir}}`, а те, що вони описують, працює в просторі імен `{{dir}}`.
+
+1. Подивіться план: які дві речі розходяться з файлами?
+2. Число подів належить автомасштабуванню. Файли мають задавати його лише на початку, а потім не чіпати. Теперішні п’ять подів лишаються.
+3. Ціну змінили руками, і це була помилка. Вона повертається до {{price}}. Якщо хтось зробить так знову, план має знову це показати.
+4. Наприкінці `tofu plan` не має що робити.
+'''
+explanation = '''
+**Коли дійсність відходить від файлів, це називають дрейфом (drift).** `tofu plan` його знаходить, бо перед кожним планом дивиться, як усе є насправді. На кожну відмінність є три відповіді:
+
+- **Помиляється дійсність:** `apply` поверне все назад. Тут це ціна.
+- **Помиляється файл:** правте файл, доки план не стихне.
+- **Це не наша справа:** тоді так і скажіть.
+
+```
+lifecycle {
+  ignore_changes = [spec[0].replicas]
+}
+```
+
+**Називайте там якомога менше.** `ignore_changes = all` заглушує все, і дрейфу ви більше ніколи не побачите. Тому ціні там не місце.
+
+**Подивитися допомагає `-refresh-only`:** `tofu plan -refresh-only` показує лише те, що змінилося ззовні, без того, чого хочуть ваші файли.
+
+**Добра звичка:** хай план запускається щоночі й лише повідомляє. З `-detailed-exitcode` він завершується з кодом 2, якщо є що робити.
+'''
+hints = [
+  "У плані `~` стоїть перед кожною річчю, яка зміниться, зі старим і новим значенням.",
+  "У ресурсі: `lifecycle { ignore_changes = [ ... ] }`. Шлях пишуть як у плані: `spec[0].replicas`.",
+  "І лише потім `tofu apply`: інакше він опустить число подів до двох.",
+]
+checks = [
+  ["Ціна знову правильна", "У ConfigMap `prices` має бути `ticket: \"{{price}}\"`."],
+  ["Число подів ніхто не чіпає", "П’ять подів мають бути на місці. Якщо автомасштабування поставить інше число, план має лишитися порожнім."],
+  ["За ціною й далі стежать", "Якщо хтось змінить ціну руками, план має це показати."],
+]

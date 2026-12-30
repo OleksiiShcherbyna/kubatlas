@@ -1,0 +1,46 @@
+id = "terraform-there-or-not-there"
+title = "There or not there"
+topics = ["terraform/build/loops"]
+level = "easy"
+minutes = 2
+question = "The output ends with an error, even in `prod`. Why?\n\n```\nresource \"aws_nat_gateway\" \"out\" {\n  count = var.stage == \"prod\" ? 1 : 0\n  # ...\n}\n\noutput \"address\" {\n  value = aws_nat_gateway.out.public_ip\n}\n```"
+explanation = "With `count` the resource becomes a **list**, even if there is only one in it. `aws_nat_gateway.out[0].public_ip` would work in `prod` and break in `dev`, where the list is empty. `one(aws_nat_gateway.out[*].public_ip)` gives the address or `null` and works in both."
+
+[[choice]]
+text = "An output may not use values of a resource"
+
+[[choice]]
+text = "With `count` it is a list: `out[0]`, or better `one(out[*]...)`"
+correct = true
+
+[[choice]]
+text = "`count` accepts no condition, only a number"
+
+[[choice]]
+text = "`public_ip` has to be named in the variable first"
+
+[[doc]]
+label = "OpenTofu: count"
+url = "https://opentofu.org/docs/language/meta-arguments/count/"
+
+[translation.ru]
+title = "Есть или нет"
+question = "Вывод заканчивается ошибкой, даже в `prod`. Почему?\n\n```\nresource \"aws_nat_gateway\" \"out\" {\n  count = var.stage == \"prod\" ? 1 : 0\n  # ...\n}\n\noutput \"address\" {\n  value = aws_nat_gateway.out.public_ip\n}\n```"
+explanation = "С `count` ресурс становится **списком**, даже если в нём всего один элемент. `aws_nat_gateway.out[0].public_ip` сработал бы в `prod` и сломался в `dev`, где список пуст. `one(aws_nat_gateway.out[*].public_ip)` даёт адрес или `null` и годится для обоих."
+choices = [
+  "Вывод не может брать значения ресурса",
+  "С `count` это список: `out[0]`, а лучше `one(out[*]...)`",
+  "`count` не принимает условий, только число",
+  "`public_ip` сначала надо назвать в переменной",
+]
+
+[translation.uk]
+title = "Є або немає"
+question = "Вивід закінчується помилкою, навіть у `prod`. Чому?\n\n```\nresource \"aws_nat_gateway\" \"out\" {\n  count = var.stage == \"prod\" ? 1 : 0\n  # ...\n}\n\noutput \"address\" {\n  value = aws_nat_gateway.out.public_ip\n}\n```"
+explanation = "Із `count` ресурс стає **списком**, навіть якщо в ньому лише один елемент. `aws_nat_gateway.out[0].public_ip` спрацював би в `prod` і зламався в `dev`, де список порожній. `one(aws_nat_gateway.out[*].public_ip)` дає адресу або `null` і годиться для обох."
+choices = [
+  "Вивід не може брати значення ресурсу",
+  "Із `count` це список: `out[0]`, а краще `one(out[*]...)`",
+  "`count` не приймає умов, лише число",
+  "`public_ip` спершу треба назвати у змінній",
+]

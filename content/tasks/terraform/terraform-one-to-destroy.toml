@@ -1,0 +1,214 @@
+id = "terraform-one-to-destroy"
+title = "One to destroy"
+topics = [
+  "terraform/state/moves",
+]
+level = "medium"
+minutes = 9
+needs = ["tofu"]
+question = '''
+A colleague has only tidied up: the resource `db` is now called `orders_database`, and a report has been added. "Nothing but names," says the pull request. The plan says: `2 to add, 0 to change, 1 to destroy`.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. The files are in `/opt/course/{{dir}}`. Imagine that behind the resource stands the real database with all orders.
+
+1. Read the plan, and do **not** carry it out as it is.
+2. See to it that the new names stay and the database is not destroyed: it has to be the same one afterwards, with the same `id`.
+3. Then carry it out. After that `tofu plan` has nothing more to do.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+resource "terraform_data" "db" {
+  input = "all orders since 2019"
+}
+T
+tofu init -input=false >/dev/null
+tofu apply -auto-approve -input=false >/dev/null
+tofu show -json | jq -r '.values.root_module.resources[0].values.id' > .first-id
+cat > main.tf <<'T'
+# Tidied up: the names now say what is meant
+resource "terraform_data" "orders_database" {
+  input = "all orders since 2019"
+}
+
+resource "terraform_data" "monthly_report" {
+  input = "from ${terraform_data.orders_database.id}"
+}
+T
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# Read before you say yes
+tofu plan
+
+# The name is new, the thing is the same
+cat >> main.tf <<'T'
+
+moved {
+  from = terraform_data.db
+  to   = terraform_data.orders_database
+}
+T
+tofu plan
+tofu apply -auto-approve
+'''
+explanation = '''
+**For the program the name is the identity.** In the state stands: `terraform_data.db` belongs to the thing with the id so and so. If there is no `db` in the files any more, the thing has to go. If there is something new called `orders_database`, it has to be made. That both are the same, nobody has told it.
+
+**`moved` tells it:**
+
+```
+moved {
+  from = terraform_data.db
+  to   = terraform_data.orders_database
+}
+```
+
+The plan now says `has moved to`, and nothing is destroyed. The block goes into git together with the change, so it works for everybody and in every environment. It may stay there for a while.
+
+**`tofu state mv` does the same by hand.** It is quick, but it changes the state at once, without a plan and without a review, and has to be done anew for each environment.
+
+**For things that must never go,** write into the resource:
+
+```
+lifecycle { prevent_destroy = true }
+```
+
+Then a plan that would destroy it ends with an error.
+'''
+hints = [
+  "Look at the signs in the plan: `+` is made, `-` is destroyed, `-/+` is destroyed and made anew, `~` is changed.",
+  "There is a block that says \"this was called differently before\": `moved { from = ... to = ... }`. The names stand in it without quotes.",
+  "Do the plan once more: now it must say `0 to destroy`. Only then `tofu apply`.",
+]
+
+[params]
+dir = { choice = ["ledger", "registry", "cadastre"] }
+
+[[check]]
+name = "The database is still the same one"
+points = 5
+why = "`orders_database` must have the `id` that `db` had. A new one would be empty."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu show -json | jq -r --arg id "$(cat .first-id)" '[.values.root_module.resources[] | select(.address == "terraform_data.orders_database") | .values.id] | if . == [$id] then "the same database" elif . == [] then "not there" else "a new and empty one" end''''
+equals = "the same database"
+
+[[check]]
+name = "All names are new, and there is nothing left to do"
+points = 2
+why = "In the state are exactly `monthly_report` and `orders_database`, and the plan is empty."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu state list; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"'''
+equals = "terraform_data.monthly_report\nterraform_data.orders_database\ncode 0"
+
+[[doc]]
+label = "OpenTofu: refactoring"
+url = "https://opentofu.org/docs/language/modules/develop/refactoring/"
+
+[[doc]]
+label = "OpenTofu: state mv"
+url = "https://opentofu.org/docs/cli/commands/state/mv/"
+
+[translation.ru]
+title = "Одно будет уничтожено"
+notes = [
+  "Прочитайте, прежде чем сказать «да»",
+  "Имя новое, а вещь та же самая",
+]
+question = '''
+Коллега всего лишь навёл порядок: ресурс `db` теперь называется `orders_database`, и добавился отчёт. «Только имена», сказано в pull request. А план говорит: `2 to add, 0 to change, 1 to destroy`.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. Файлы лежат в `/opt/course/{{dir}}`. Представьте, что за ресурсом стоит настоящая база со всеми заказами.
+
+1. Прочитайте план и **не** выполняйте его в таком виде.
+2. Сделайте так, чтобы новые имена остались, а база не была уничтожена: потом это должна быть та же самая, с тем же `id`.
+3. Затем примените. После этого `tofu plan` больше нечего делать.
+'''
+explanation = '''
+**Для программы имя и есть личность.** В состоянии записано: `terraform_data.db` - это вещь с таким-то id. Если в файлах больше нет `db`, вещь надо убрать. Если появилось что-то по имени `orders_database`, это надо создать. Что это одно и то же, ей никто не сказал.
+
+**Об этом говорит `moved`:**
+
+```
+moved {
+  from = terraform_data.db
+  to   = terraform_data.orders_database
+}
+```
+
+Теперь в плане написано `has moved to`, и ничего не уничтожается. Блок попадает в git вместе с правкой, поэтому работает у всех и во всех окружениях. Он может там какое-то время постоять.
+
+**`tofu state mv` делает то же руками.** Быстро, но состояние меняется сразу, без плана и без проверки, и для каждого окружения всё надо повторять.
+
+**Для того, что не должно пропасть никогда,** напишите в ресурсе:
+
+```
+lifecycle { prevent_destroy = true }
+```
+
+Тогда план, который его уничтожил бы, закончится ошибкой.
+'''
+hints = [
+  "Смотрите на знаки в плане: `+` будет создано, `-` уничтожено, `-/+` уничтожено и создано заново, `~` изменено.",
+  "Есть блок, который говорит «раньше это называлось иначе»: `moved { from = ... to = ... }`. Имена в нём стоят без кавычек.",
+  "Сделайте план ещё раз: теперь там должно быть `0 to destroy`. Только потом `tofu apply`.",
+]
+checks = [
+  ["База всё та же", "У `orders_database` должен быть тот `id`, который был у `db`. Новая была бы пустой."],
+  ["Все имена новые, и делать больше нечего", "В состоянии ровно `monthly_report` и `orders_database`, а план пуст."],
+]
+
+[translation.uk]
+title = "Одне буде знищено"
+notes = [
+  "Прочитайте, перш ніж сказати «так»",
+  "Ім’я нове, а річ та сама",
+]
+question = '''
+Колега всього лише навів лад: ресурс `db` тепер зветься `orders_database`, і додався звіт. «Лише імена», сказано в pull request. А план каже: `2 to add, 0 to change, 1 to destroy`.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. Файли лежать у `/opt/course/{{dir}}`. Уявіть, що за ресурсом стоїть справжня база з усіма замовленнями.
+
+1. Прочитайте план і **не** виконуйте його в такому вигляді.
+2. Зробіть так, щоб нові імена лишилися, а базу не було знищено: потім це має бути та сама, з тим самим `id`.
+3. Потім застосуйте. Після цього `tofu plan` більше не має що робити.
+'''
+explanation = '''
+**Для програми ім’я і є особою.** У стані записано: `terraform_data.db` - це річ із таким-то id. Якщо у файлах більше немає `db`, річ треба прибрати. Якщо з’явилося щось на ім’я `orders_database`, це треба створити. Що це одне й те саме, їй ніхто не сказав.
+
+**Про це каже `moved`:**
+
+```
+moved {
+  from = terraform_data.db
+  to   = terraform_data.orders_database
+}
+```
+
+Тепер у плані написано `has moved to`, і ніщо не знищується. Блок потрапляє в git разом із правкою, тому працює в усіх і в усіх середовищах. Він може там якийсь час постояти.
+
+**`tofu state mv` робить те саме руками.** Швидко, але стан змінюється одразу, без плану й без перевірки, і для кожного середовища все треба повторювати.
+
+**Для того, що не має зникнути ніколи,** напишіть у ресурсі:
+
+```
+lifecycle { prevent_destroy = true }
+```
+
+Тоді план, який його знищив би, закінчиться помилкою.
+'''
+hints = [
+  "Дивіться на знаки в плані: `+` буде створено, `-` знищено, `-/+` знищено і створено заново, `~` змінено.",
+  "Є блок, який каже «раніше це звалося інакше»: `moved { from = ... to = ... }`. Імена в ньому стоять без лапок.",
+  "Зробіть план ще раз: тепер там має бути `0 to destroy`. Лише потім `tofu apply`.",
+]
+checks = [
+  ["База все та сама", "У `orders_database` має бути той `id`, який був у `db`. Нова була б порожньою."],
+  ["Усі імена нові, і робити більше нічого", "У стані рівно `monthly_report` і `orders_database`, а план порожній."],
+]

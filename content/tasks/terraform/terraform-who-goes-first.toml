@@ -1,0 +1,46 @@
+id = "terraform-who-goes-first"
+title = "Who goes first?"
+topics = ["terraform/first/resources"]
+level = "medium"
+minutes = 2
+question = "In the file the server stands first and the network last. In which order are they made?\n\n```\nresource \"aws_instance\" \"web\" {\n  subnet_id = aws_subnet.front.id\n}\nresource \"aws_subnet\" \"front\" {\n  vpc_id = aws_vpc.main.id\n}\nresource \"aws_vpc\" \"main\" {}\n```"
+explanation = "The order in the file means nothing. Whoever uses a value of another one has to wait for it: the server needs the id of the subnet, the subnet that of the VPC. Out of this the program makes a graph, and what does not depend on each other is made side by side. `depends_on` is only for the rare case that something depends without using a value."
+
+[[choice]]
+text = "As in the file, so this ends with an error"
+
+[[choice]]
+text = "VPC, subnet, server: whoever uses a value waits"
+correct = true
+
+[[choice]]
+text = "All three at once, the cloud sorts it out"
+
+[[choice]]
+text = "In alphabetical order of the names"
+
+[[doc]]
+label = "OpenTofu: resource behaviour"
+url = "https://opentofu.org/docs/language/resources/behavior/"
+
+[translation.ru]
+title = "Кто первый?"
+question = "В файле сервер стоит первым, а сеть последней. В каком порядке их создадут?\n\n```\nresource \"aws_instance\" \"web\" {\n  subnet_id = aws_subnet.front.id\n}\nresource \"aws_subnet\" \"front\" {\n  vpc_id = aws_vpc.main.id\n}\nresource \"aws_vpc\" \"main\" {}\n```"
+explanation = "Порядок в файле ничего не значит. Кто использует значение другого, тот его и ждёт: серверу нужен id подсети, подсети нужен id сети VPC. Из этого программа строит граф, а то, что друг от друга не зависит, создаёт одновременно. `depends_on` нужен лишь в редком случае, когда зависимость есть, а значение не используется."
+choices = [
+  "Как в файле, поэтому всё закончится ошибкой",
+  "VPC, подсеть, сервер: кто берёт значение, тот ждёт",
+  "Все три сразу, облако разберётся",
+  "По алфавиту имён",
+]
+
+[translation.uk]
+title = "Хто перший?"
+question = "У файлі сервер стоїть першим, а мережа останньою. У якому порядку їх створять?\n\n```\nresource \"aws_instance\" \"web\" {\n  subnet_id = aws_subnet.front.id\n}\nresource \"aws_subnet\" \"front\" {\n  vpc_id = aws_vpc.main.id\n}\nresource \"aws_vpc\" \"main\" {}\n```"
+explanation = "Порядок у файлі нічого не означає. Хто використовує значення іншого, той на нього й чекає: серверу потрібен id підмережі, підмережі потрібен id мережі VPC. Із цього програма будує граф, а те, що одне від одного не залежить, створює одночасно. `depends_on` потрібен лише в рідкісному випадку, коли залежність є, а значення не використовується."
+choices = [
+  "Як у файлі, тому все закінчиться помилкою",
+  "VPC, підмережа, сервер: хто бере значення, той чекає",
+  "Усі три одразу, хмара розбереться",
+  "За абеткою імен",
+]

@@ -364,6 +364,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
             ("review", None),
             ("linux", None),
             ("cicd", None),
+            ("terraform", None),
             ("tools", None),
             ("go", None),
             ("kcsa", Some("kubernetes-threat-model")),

@@ -1,0 +1,214 @@
+id = "terraform-it-was-here-before-us"
+title = "It was here before us"
+topics = [
+  "terraform/state/drift",
+]
+level = "medium"
+minutes = 9
+needs = ["tofu"]
+question = '''
+The ConfigMap `hours` in the namespace `{{dir}}` was made by hand three years ago. It works, and programs read it all the time. From now on it shall be looked after by your files, like everything else, but without being made anew for even a second.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. In `/opt/course/{{dir}}/main.tf` the provider `kubernetes` is already set up.
+
+1. Describe the ConfigMap as the resource `kubernetes_config_map_v1` with the name `hours`, exactly as it is now.
+2. Take the one that exists into the state. It must not be deleted and made anew.
+3. In the end `tofu plan` has nothing to do.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+kubectl create namespace {{dir}}
+kubectl -n {{dir}} create configmap hours --from-literal=open={{open}} --from-literal=closed=monday
+kubectl -n {{dir}} get configmap hours -o jsonpath='{.metadata.uid}' > /opt/course/{{dir}}/.first-uid
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+terraform {
+  required_providers {
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.6" }
+  }
+}
+provider "kubernetes" {
+  config_path = "/etc/rancher/k3s/k3s.yaml"
+}
+T
+tofu init -input=false >/dev/null
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+# How it is now
+kubectl -n {{dir}} get configmap hours -o yaml
+
+# Describe it as it is, and say which one is meant
+cd /opt/course/{{dir}}
+cat >> main.tf <<'T'
+
+import {
+  to = kubernetes_config_map_v1.hours
+  id = "{{dir}}/hours"
+}
+
+resource "kubernetes_config_map_v1" "hours" {
+  metadata {
+    name      = "hours"
+    namespace = "{{dir}}"
+  }
+  data = {
+    open   = "{{open}}"
+    closed = "monday"
+  }
+}
+T
+
+# 1 to import, 0 to add, 0 to change, 0 to destroy
+tofu plan
+tofu apply -auto-approve
+'''
+explanation = '''
+**What is not in the state does not exist for the program.** If you only wrote the resource, the plan would say `1 to add`, and `apply` would end with "already exists".
+
+**`import` joins the two:**
+
+```
+import {
+  to = kubernetes_config_map_v1.hours
+  id = "{{dir}}/hours"
+}
+```
+
+What the `id` looks like is different for each kind, it stands at the bottom of the page of the resource. Here it is `NAMESPACE/NAME`.
+
+**The aim is a plan without changes:** `1 to import, 0 to add, 0 to change, 0 to destroy`. If it says `~`, your description is not the same as reality yet: correct the **file** until there is quiet. Only then you know that you have understood what is there.
+
+**For large things** `tofu plan -generate-config-out=new.tf` writes the first draft of the resource by itself. Read it all the same, it writes down many things that nobody needs.
+
+The older command `tofu import ADDRESS ID` does the same at once and without a plan.
+'''
+hints = [
+  "`kubectl -n {{dir}} get configmap hours -o yaml` shows what has to stand under `data`.",
+  "The block `import` needs `to` (address of the resource) and `id`. For a ConfigMap the id is `NAMESPACE/NAME`.",
+  "Does the plan want to change something? Then change your file, not the ConfigMap.",
+]
+
+[params]
+dir = { choice = ["library", "museum", "gallery"] }
+open = { choice = ["10-18", "9-17", "11-19"] }
+
+[[check]]
+name = "The state knows it, and all is quiet"
+points = 3
+why = "`kubernetes_config_map_v1.hours` must be in the state, and the plan empty."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu state list; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"'''
+equals = "kubernetes_config_map_v1.hours\ncode 0"
+
+[[check]]
+name = "It is still the very same one"
+points = 3
+why = "The ConfigMap must not have been made anew, and its content must be as before."
+kind = "script"
+run = '''[ "$(kubectl -n {{dir}} get configmap hours -o jsonpath='{.metadata.uid}')" = "$(cat /opt/course/{{dir}}/.first-uid)" ] && echo "the same one" || echo "another one"; kubectl -n {{dir}} get configmap hours -o jsonpath='{.data.open} {.data.closed}''''
+equals = "the same one\n{{open}} monday"
+
+[[doc]]
+label = "OpenTofu: import"
+url = "https://opentofu.org/docs/language/import/"
+
+[[doc]]
+label = "Provider kubernetes: config_map_v1"
+url = "https://search.opentofu.org/provider/hashicorp/kubernetes/latest/docs/resources/config_map_v1"
+
+[translation.ru]
+title = "Оно было здесь до нас"
+notes = [
+  "Как оно есть сейчас",
+  "Описать как есть и сказать, о каком именно речь",
+  "1 to import, 0 to add, 0 to change, 0 to destroy",
+]
+question = '''
+ConfigMap `hours` в пространстве имён `{{dir}}` создали руками три года назад. Он работает, программы читают его всё время. Отныне за ним, как и за всем остальным, должны следить ваши файлы, но заново его создавать нельзя ни на секунду.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. В `/opt/course/{{dir}}/main.tf` провайдер `kubernetes` уже настроен.
+
+1. Опишите ConfigMap как ресурс `kubernetes_config_map_v1` с именем `hours`, ровно таким, какой он сейчас.
+2. Возьмите существующий в состояние. Удалять и создавать его заново нельзя.
+3. В конце `tofu plan` нечего делать.
+'''
+explanation = '''
+**Чего нет в состоянии, того для программы не существует.** Если просто написать ресурс, план скажет `1 to add`, а `apply` закончится словами «already exists».
+
+**Соединяет их `import`:**
+
+```
+import {
+  to = kubernetes_config_map_v1.hours
+  id = "{{dir}}/hours"
+}
+```
+
+Как выглядит `id`, у каждого вида своё, это написано внизу страницы ресурса. Здесь это `ПРОСТРАНСТВО/ИМЯ`.
+
+**Цель - план без изменений:** `1 to import, 0 to add, 0 to change, 0 to destroy`. Если там стоит `~`, ваше описание ещё не совпадает с действительностью: правьте **файл**, пока не станет тихо. Только тогда вы знаете, что поняли, как всё устроено.
+
+**Для больших вещей** `tofu plan -generate-config-out=new.tf` сам напишет первый черновик ресурса. Всё равно прочитайте его: он записывает много такого, что никому не нужно.
+
+Старая команда `tofu import АДРЕС ID` делает то же сразу и без плана.
+'''
+hints = [
+  "`kubectl -n {{dir}} get configmap hours -o yaml` покажет, что должно стоять в `data`.",
+  "Блоку `import` нужны `to` (адрес ресурса) и `id`. Для ConfigMap это `ПРОСТРАНСТВО/ИМЯ`.",
+  "План хочет что-то поменять? Тогда меняйте свой файл, а не ConfigMap.",
+]
+checks = [
+  ["Состояние о нём знает, и всё тихо", "`kubernetes_config_map_v1.hours` должен быть в состоянии, а план пуст."],
+  ["Это всё тот же самый", "ConfigMap не должны были создать заново, а его содержимое должно остаться прежним."],
+]
+
+[translation.uk]
+title = "Воно було тут до нас"
+notes = [
+  "Як воно є зараз",
+  "Описати як є і сказати, про який саме йдеться",
+  "1 to import, 0 to add, 0 to change, 0 to destroy",
+]
+question = '''
+ConfigMap `hours` у просторі імен `{{dir}}` створили руками три роки тому. Він працює, програми читають його весь час. Відтепер за ним, як і за всім іншим, мають стежити ваші файли, але заново його створювати не можна ані на секунду.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. У `/opt/course/{{dir}}/main.tf` провайдер `kubernetes` уже налаштовано.
+
+1. Опишіть ConfigMap як ресурс `kubernetes_config_map_v1` з іменем `hours`, рівно таким, який він зараз.
+2. Візьміть наявний у стан. Видаляти й створювати його заново не можна.
+3. Наприкінці `tofu plan` не має що робити.
+'''
+explanation = '''
+**Чого немає в стані, того для програми не існує.** Якщо просто написати ресурс, план скаже `1 to add`, а `apply` закінчиться словами «already exists».
+
+**Поєднує їх `import`:**
+
+```
+import {
+  to = kubernetes_config_map_v1.hours
+  id = "{{dir}}/hours"
+}
+```
+
+Який вигляд має `id`, у кожного виду своє, це написано внизу сторінки ресурсу. Тут це `ПРОСТІР/ІМ’Я`.
+
+**Мета - план без змін:** `1 to import, 0 to add, 0 to change, 0 to destroy`. Якщо там стоїть `~`, ваш опис ще не збігається з дійсністю: правте **файл**, доки не стане тихо. Лише тоді ви знаєте, що зрозуміли, як усе влаштовано.
+
+**Для великих речей** `tofu plan -generate-config-out=new.tf` сам напише першу чернетку ресурсу. Все одно прочитайте її: він записує багато такого, що нікому не потрібне.
+
+Стара команда `tofu import АДРЕСА ID` робить те саме одразу й без плану.
+'''
+hints = [
+  "`kubectl -n {{dir}} get configmap hours -o yaml` покаже, що має стояти в `data`.",
+  "Блоку `import` потрібні `to` (адреса ресурсу) і `id`. Для ConfigMap це `ПРОСТІР/ІМ’Я`.",
+  "План хоче щось змінити? Тоді змінюйте свій файл, а не ConfigMap.",
+]
+checks = [
+  ["Стан про нього знає, і все тихо", "`kubernetes_config_map_v1.hours` має бути в стані, а план порожній."],
+  ["Це все той самий", "ConfigMap не мали створити заново, а його вміст має лишитися таким, як був."],
+]

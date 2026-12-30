@@ -1,0 +1,196 @@
+id = "terraform-fifty-instead-of-five"
+title = "Fifty instead of five"
+topics = [
+  "terraform/first/variables",
+]
+level = "easy"
+minutes = 7
+needs = ["tofu"]
+question = '''
+Somebody typed one zero too many on a Friday, and on Monday the bill came: fifty servers instead of five. The file had simply believed it.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. Teach `/opt/course/{{dir}}/main.tf` to say no:
+
+1. `servers` is a number, from 1 to {{most}}. Everything else is refused before anything happens.
+2. `stage` is a text, and only `dev`, `test` and `prod` are allowed.
+3. If nobody names a `stage`, it is `dev`.
+
+Leave the resource as it is.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+variable "servers" {
+  description = "How many servers"
+}
+
+variable "stage" {
+  description = "dev, test or prod"
+}
+
+resource "terraform_data" "servers" {
+  input = "${var.servers} servers for ${var.stage}"
+}
+T
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# A type and a rule for each: what makes no sense does not even get as far as the plan
+cat > main.tf <<'T'
+variable "servers" {
+  description = "How many servers"
+  type        = number
+  validation {
+    condition     = var.servers >= 1 && var.servers <= {{most}} && floor(var.servers) == var.servers
+    error_message = "Between 1 and {{most}} servers, please."
+  }
+}
+
+variable "stage" {
+  description = "dev, test or prod"
+  type        = string
+  default     = "dev"
+  validation {
+    condition     = contains(["dev", "test", "prod"], var.stage)
+    error_message = "The stage is dev, test or prod."
+  }
+}
+
+resource "terraform_data" "servers" {
+  input = "${var.servers} servers for ${var.stage}"
+}
+T
+tofu init
+tofu plan -var servers=50 || true
+tofu plan -var servers=3
+'''
+explanation = '''
+**A variable without a type takes anything:** `50`, `many`, an empty text. The mistake then shows up somewhere at the end, in the best case as an error of the cloud, in the worst one as a bill.
+
+- `type = number` catches the words. For larger things there are `list(string)`, `map(number)` and `object({...})`.
+- `validation` has a `condition` that must be true, and an `error_message` that a person can understand. It is checked before the plan.
+- `default` makes a variable optional. **For dangerous things better leave it out:** then somebody has to say it aloud. That is why `servers` has none here, and `stage` has the most harmless one.
+
+**The rules stand where the variable stands.** So they hold for everybody: for you, for the colleague, and for the pipeline at night.
+'''
+hints = [
+  "In the block of the variable: `type = number`, and in it a block `validation { condition = ... error_message = \"...\" }`.",
+  "Both borders: `var.servers >= 1 && var.servers <= {{most}}`. For the list: `contains([\"dev\", \"test\", \"prod\"], var.stage)`.",
+  "Try it out: `tofu init`, then `tofu plan -var servers=50`.",
+]
+
+[params]
+dir = { choice = ["stadium", "arena", "racetrack"] }
+most = { choice = ["5", "6", "8"] }
+
+[[check]]
+name = "Only sensible numbers get through"
+points = 3
+why = "1 and {{most}} are fine. 0, 50 and `many` must be refused."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu init -input=false >/dev/null 2>&1; try() { tofu plan -input=false -lock=false "$@" >/dev/null 2>&1 && echo yes || echo no; }
+{ try -var servers=1 -var stage=prod; try -var servers={{most}} -var stage=test; try -var servers=0 -var stage=prod; try -var servers=50 -var stage=prod; try -var servers=many -var stage=prod; } | xargs'''
+equals = "yes yes no no no"
+
+[[check]]
+name = "Only the three stages get through"
+points = 2
+why = "`dev` is fine. `Prod` and `production` must be refused."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu init -input=false >/dev/null 2>&1; try() { tofu plan -input=false -lock=false "$@" >/dev/null 2>&1 && echo yes || echo no; }
+{ try -var servers=2 -var stage=dev; try -var servers=2 -var stage=Prod; try -var servers=2 -var stage=production; } | xargs'''
+equals = "yes no no"
+
+[[check]]
+name = "Without a stage it is dev"
+points = 2
+why = "`tofu plan -var servers=2` must work and give `2 servers for dev`."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu init -input=false >/dev/null 2>&1; tofu plan -no-color -input=false -lock=false -var servers=2 2>&1 | grep -c "2 servers for dev"'''
+equals = "1"
+
+[[doc]]
+label = "OpenTofu: custom validation"
+url = "https://opentofu.org/docs/language/values/variables/#custom-validation-rules"
+
+[[doc]]
+label = "OpenTofu: type constraints"
+url = "https://opentofu.org/docs/language/expressions/type-constraints/"
+
+[translation.ru]
+title = "Пятьдесят вместо пяти"
+notes = [
+  "Каждой переменной тип и правило: бессмыслица не дойдёт даже до плана",
+]
+question = '''
+В пятницу кто-то набрал лишний ноль, а в понедельник пришёл счёт: пятьдесят серверов вместо пяти. Файл просто поверил.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. Научите `/opt/course/{{dir}}/main.tf` говорить «нет»:
+
+1. `servers` - это число от 1 до {{most}}. Всё остальное отклоняется, прежде чем что-то произойдёт.
+2. `stage` - это текст, и разрешены только `dev`, `test` и `prod`.
+3. Если `stage` никто не назвал, это `dev`.
+
+Ресурс оставьте как есть.
+'''
+explanation = '''
+**Переменная без типа берёт что угодно:** `50`, `many`, пустой текст. Ошибка всплывает потом где-то в конце, в лучшем случае как отказ облака, в худшем как счёт.
+
+- `type = number` ловит слова. Для больших вещей есть `list(string)`, `map(number)` и `object({...})`.
+- У `validation` есть `condition`, которое должно быть верным, и `error_message`, понятное человеку. Проверка идёт до плана.
+- `default` делает переменную необязательной. **Для опасного его лучше не ставить:** тогда кому-то придётся сказать это вслух. Поэтому у `servers` здесь его нет, а у `stage` стоит самое безобидное значение.
+
+**Правила стоят там же, где переменная.** Значит, они действуют для всех: для вас, для коллеги и для ночного конвейера.
+'''
+hints = [
+  "Внутри блока переменной: `type = number`, а в нём блок `validation { condition = ... error_message = \"...\" }`.",
+  "Обе границы: `var.servers >= 1 && var.servers <= {{most}}`. Для списка: `contains([\"dev\", \"test\", \"prod\"], var.stage)`.",
+  "Попробуйте: `tofu init`, затем `tofu plan -var servers=50`.",
+]
+checks = [
+  ["Проходят только разумные числа", "1 и {{most}} годятся. 0, 50 и `many` должны быть отклонены."],
+  ["Проходят только три значения stage", "`dev` годится. `Prod` и `production` должны быть отклонены."],
+  ["Без stage это dev", "`tofu plan -var servers=2` должен работать и дать `2 servers for dev`."],
+]
+
+[translation.uk]
+title = "П’ятдесят замість п’яти"
+notes = [
+  "Кожній змінній тип і правило: нісенітниця не дійде навіть до плану",
+]
+question = '''
+У п’ятницю хтось набрав зайвий нуль, а в понеділок прийшов рахунок: п’ятдесят серверів замість п’яти. Файл просто повірив.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. Навчіть `/opt/course/{{dir}}/main.tf` казати «ні»:
+
+1. `servers` - це число від 1 до {{most}}. Усе інше відхиляється, перш ніж щось станеться.
+2. `stage` - це текст, і дозволені лише `dev`, `test` і `prod`.
+3. Якщо `stage` ніхто не назвав, це `dev`.
+
+Ресурс лишіть як є.
+'''
+explanation = '''
+**Змінна без типу бере що завгодно:** `50`, `many`, порожній текст. Помилка спливає потім десь наприкінці, у кращому разі як відмова хмари, у гіршому як рахунок.
+
+- `type = number` ловить слова. Для більших речей є `list(string)`, `map(number)` і `object({...})`.
+- У `validation` є `condition`, яка має бути правдивою, і `error_message`, зрозуміле людині. Перевірка йде до плану.
+- `default` робить змінну необов’язковою. **Для небезпечного його краще не ставити:** тоді комусь доведеться сказати це вголос. Тому в `servers` тут його немає, а в `stage` стоїть найневинніше значення.
+
+**Правила стоять там само, де змінна.** Отже, вони діють для всіх: для вас, для колеги й для нічного конвеєра.
+'''
+hints = [
+  "Усередині блоку змінної: `type = number`, а в ньому блок `validation { condition = ... error_message = \"...\" }`.",
+  "Обидві межі: `var.servers >= 1 && var.servers <= {{most}}`. Для списку: `contains([\"dev\", \"test\", \"prod\"], var.stage)`.",
+  "Спробуйте: `tofu init`, потім `tofu plan -var servers=50`.",
+]
+checks = [
+  ["Проходять лише розумні числа", "1 і {{most}} годяться. 0, 50 і `many` мають бути відхилені."],
+  ["Проходять лише три значення stage", "`dev` годиться. `Prod` і `production` мають бути відхилені."],
+  ["Без stage це dev", "`tofu plan -var servers=2` має працювати й дати `2 servers for dev`."],
+]

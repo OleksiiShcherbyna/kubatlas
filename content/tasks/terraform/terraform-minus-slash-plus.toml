@@ -1,0 +1,46 @@
+id = "terraform-minus-slash-plus"
+title = "Minus, slash, plus"
+topics = ["terraform/first/resources"]
+level = "easy"
+minutes = 2
+question = "What happens to the database if you say `yes` to this plan?\n\n```\n-/+ resource \"aws_db_instance\" \"orders\" {\n      ~ engine_version    = \"17.2\" -> \"18.1\"\n      ~ availability_zone = \"eu-central-1a\" -> \"eu-central-1b\" # forces replacement\n    }\n\nPlan: 1 to add, 0 to change, 1 to destroy.\n```"
+explanation = "`-/+` means: destroy first, then make anew. The reason stands beside it, `# forces replacement`: the zone of a database cannot be changed while it lives. The version alone would have been a change on the spot, `~`. The new one is empty. So look for `forces replacement` in every plan, before you look at anything else."
+
+[[choice]]
+text = "It is moved to the other zone together with its data"
+
+[[choice]]
+text = "Only the version is raised, the zone is left out"
+
+[[choice]]
+text = "It is deleted, and a new empty one is made"
+correct = true
+
+[[choice]]
+text = "Nothing, `1 to add` and `1 to destroy` cancel each other"
+
+[[doc]]
+label = "OpenTofu: plan"
+url = "https://opentofu.org/docs/cli/commands/plan/"
+
+[translation.ru]
+title = "Минус, черта, плюс"
+question = "Что станет с базой, если ответить на этот план `yes`?\n\n```\n-/+ resource \"aws_db_instance\" \"orders\" {\n      ~ engine_version    = \"17.2\" -> \"18.1\"\n      ~ availability_zone = \"eu-central-1a\" -> \"eu-central-1b\" # forces replacement\n    }\n\nPlan: 1 to add, 0 to change, 1 to destroy.\n```"
+explanation = "`-/+` значит: сначала уничтожить, потом создать заново. Причина стоит рядом, `# forces replacement`: зону живой базы поменять нельзя. Одна только версия была бы изменением на месте, `~`. Новая база пуста. Поэтому в каждом плане прежде всего ищите `forces replacement`."
+choices = [
+  "Она переедет в другую зону вместе с данными",
+  "Поднимется только версия, зону пропустят",
+  "Её удалят и создадут новую, пустую",
+  "Ничего: `1 to add` и `1 to destroy` взаимно гасятся",
+]
+
+[translation.uk]
+title = "Мінус, риска, плюс"
+question = "Що станеться з базою, якщо відповісти на цей план `yes`?\n\n```\n-/+ resource \"aws_db_instance\" \"orders\" {\n      ~ engine_version    = \"17.2\" -> \"18.1\"\n      ~ availability_zone = \"eu-central-1a\" -> \"eu-central-1b\" # forces replacement\n    }\n\nPlan: 1 to add, 0 to change, 1 to destroy.\n```"
+explanation = "`-/+` означає: спершу знищити, потім створити заново. Причина стоїть поруч, `# forces replacement`: зону живої бази змінити не можна. Сама лише версія була б зміною на місці, `~`. Нова база порожня. Тому в кожному плані передусім шукайте `forces replacement`."
+choices = [
+  "Вона переїде в іншу зону разом із даними",
+  "Підніметься лише версія, зону пропустять",
+  "Її видалять і створять нову, порожню",
+  "Нічого: `1 to add` і `1 to destroy` взаємно гасяться",
+]

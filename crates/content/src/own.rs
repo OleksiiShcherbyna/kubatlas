@@ -76,7 +76,7 @@ pub fn drop(dir: &Path, task: &Task) -> Result<()> {
 }
 
 impl Task {
-    /// Whether its work is done in the cluster. Docker and Go are beside it.
+    /// Whether its work is done in the cluster. Docker, Go and OpenTofu are beside it.
     #[must_use]
     pub fn in_cluster(&self) -> bool {
         use crate::Need;

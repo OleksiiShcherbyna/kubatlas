@@ -1,0 +1,191 @@
+id = "terraform-works-only-at-my-place"
+title = "Works only at my place"
+topics = [
+  "terraform/team/versions",
+]
+level = "easy"
+minutes = 7
+needs = ["tofu"]
+question = '''
+"It works at my place," says a colleague. At yours `tofu init` already ends with an error. In the colleague's folder lies an old provider that nobody can get any more, and the file that would have told it is kept out of git.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. The folder is `/opt/course/{{dir}}`. The resource `local_sensitive_file` exists only since version 2.2 of the provider `local`.
+
+1. Correct the version in `main.tf`: any 2.x is right, also a later one, but never 3.
+2. Fetch the provider and carry it out.
+3. See to it that from now on everybody gets exactly the same provider: the file which records that must get into git. The state, the folder `.terraform` and the key must stay outside, as before.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+terraform {
+  required_providers {
+    local = { source = "hashicorp/local", version = "~> 1.4" }
+  }
+}
+
+resource "local_sensitive_file" "key" {
+  filename        = "${path.module}/key.txt"
+  content         = "open sesame"
+  file_permission = "0600"
+}
+T
+cat > .gitignore <<'T'
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+key.txt
+T
+git init -q -b main . 2>/dev/null; true
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# The message names what is asked for and what there is
+tofu init || true
+
+# Any 2.x from 2.9 on, but not 3: that may break things
+sed -i 's/~> 1.4/~> 2.9/' main.tf
+tofu init
+tofu apply -auto-approve
+
+# The lock file says which version exactly, for everybody. So it belongs into git
+sed -i '/lock.hcl/d' .gitignore
+cat .terraform.lock.hcl
+'''
+explanation = '''
+**Two files share the work:**
+
+- `main.tf` says what is **allowed**. `~> 2.9` means: from 2.9 on, but below 3. With three parts it is narrower: `~> 2.9.0` allows only 2.9.x.
+- `.terraform.lock.hcl` says what **is taken**: one version and its checksums. `tofu init` keeps to it. Only `tofu init -upgrade` looks for a newer one.
+
+**The lock file belongs into git,** as `package-lock.json` or `go.sum` do. Without it each machine takes the newest one of that day, and "works at my place" is then even true.
+
+**What does not belong into git:** `.terraform/` (large, comes back with `init`) and above all the **state**. In it every value stands in plain text, also passwords. For a team it lies in a common place with a lock, for example a bucket.
+
+**If the pipeline runs on another system than you do:** `tofu providers lock -platform=linux_amd64 -platform=darwin_arm64` writes the checksums for both.
+'''
+hints = [
+  "Read what `tofu init` says: which version is asked for, and what is there?",
+  "`~> 2.9` allows 2.9, 2.10 and so on, but not 3.0.",
+  "What is kept out of git stands in `.gitignore`. Which of these lines does not belong there?",
+]
+
+[params]
+dir = { choice = ["bakery", "butcher", "dairy"] }
+
+[[check]]
+name = "The right versions are allowed"
+points = 3
+why = "A 2.x and later ones, but not 3, for example `~> 2.9`. And `tofu init` must have gone through."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && grep -oE '^ *constraints *= *"[^"]*"' .terraform.lock.hcl | grep -oE '"[^"]*"' | tr -d '" ' | grep -qxE '~>2\.[0-9]|>=2\.[0-9](\.[0-9]+)?,<3(\.0)*|<3(\.0)*,>=2\.[0-9](\.[0-9]+)?' && echo fine || echo "not this way"; tofu version -json | jq -r '.provider_selections[]' '''
+equals = "fine\n2.9.1"
+
+[[check]]
+name = "The key has been made"
+points = 2
+why = "`key.txt` with the rights 600, and the resource in the state."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && stat -c "%a" key.txt && tofu state list'''
+equals = "600\nlocal_sensitive_file.key"
+
+[[check]]
+name = "Git gets the lock file, and only that"
+points = 2
+why = "`.terraform.lock.hcl` must not be ignored any more. State, `.terraform` and key still are."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && for f in .terraform.lock.hcl terraform.tfstate .terraform/x key.txt; do git check-ignore -q $f && echo "$f stays outside" || echo "$f goes in"; done'''
+equals = ".terraform.lock.hcl goes in\nterraform.tfstate stays outside\n.terraform/x stays outside\nkey.txt stays outside"
+
+[[doc]]
+label = "OpenTofu: version constraints"
+url = "https://opentofu.org/docs/language/expressions/version-constraints/"
+
+[[doc]]
+label = "OpenTofu: dependency lock file"
+url = "https://opentofu.org/docs/language/files/dependency-lock/"
+
+[translation.ru]
+title = "Работает только у меня"
+notes = [
+  "Сообщение называет, что просят и что есть",
+  "Любая 2.x начиная с 2.9, но не 3: там может что-то сломаться",
+  "Файл блокировки говорит всем, какая именно версия. Значит, ему место в git",
+]
+question = '''
+«У меня работает», говорит коллега. А у вас уже `tofu init` заканчивается ошибкой. В папке у коллеги лежит старый провайдер, которого больше нигде не взять, а файл, который бы это показал, не пускают в git.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. Папка: `/opt/course/{{dir}}`. Ресурс `local_sensitive_file` есть только с версии 2.2 провайдера `local`.
+
+1. Исправьте версию в `main.tf`: годится любая 2.x, и более поздняя тоже, но никогда 3.
+2. Скачайте провайдер и примените.
+3. Сделайте так, чтобы отныне все получали ровно один и тот же провайдер: файл, в котором это записано, должен попасть в git. Состояние, папка `.terraform` и ключ, как и раньше, остаются снаружи.
+'''
+explanation = '''
+**Два файла делят работу:**
+
+- `main.tf` говорит, что **разрешено**. `~> 2.9` значит: от 2.9 и выше, но ниже 3. С тремя частями уже: `~> 2.9.0` разрешает только 2.9.x.
+- `.terraform.lock.hcl` говорит, что **взято**: одна версия и её контрольные суммы. `tofu init` её придерживается. Новее ищет только `tofu init -upgrade`.
+
+**Файлу блокировки место в git,** как `package-lock.json` или `go.sum`. Без него каждая машина берёт самую свежую на тот день, и «у меня работает» тогда даже правда.
+
+**Чему в git не место:** `.terraform/` (большая, вернётся с `init`) и прежде всего **состоянию**. В нём все значения лежат открытым текстом, и пароли тоже. Для команды оно хранится в общем месте с блокировкой, например в бакете.
+
+**Если конвейер работает на другой системе, чем вы:** `tofu providers lock -platform=linux_amd64 -platform=darwin_arm64` запишет контрольные суммы для обеих.
+'''
+hints = [
+  "Прочитайте, что говорит `tofu init`: какую версию просят и какие есть?",
+  "`~> 2.9` разрешает 2.9, 2.10 и дальше, но не 3.0.",
+  "Что не пускают в git, записано в `.gitignore`. Какой из этих строк там не место?",
+]
+checks = [
+  ["Разрешены нужные версии", "2.x и более поздние, но не 3, например `~> 2.9`. И `tofu init` должен был пройти."],
+  ["Ключ создан", "`key.txt` с правами 600 и ресурс в состоянии."],
+  ["В git попадает файл блокировки, и только он", "`.terraform.lock.hcl` больше не должен игнорироваться. Состояние, `.terraform` и ключ по-прежнему игнорируются."],
+]
+
+[translation.uk]
+title = "Працює лише в мене"
+notes = [
+  "Повідомлення називає, що просять і що є",
+  "Будь-яка 2.x починаючи з 2.9, але не 3: там може щось зламатися",
+  "Файл блокування каже всім, яка саме версія. Отже, йому місце в git",
+]
+question = '''
+«У мене працює», каже колега. А у вас уже `tofu init` закінчується помилкою. У теці в колеги лежить старий провайдер, якого більше ніде не взяти, а файл, який би це показав, не пускають у git.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. Тека: `/opt/course/{{dir}}`. Ресурс `local_sensitive_file` є лише з версії 2.2 провайдера `local`.
+
+1. Виправте версію в `main.tf`: годиться будь-яка 2.x, і пізніша теж, але ніколи 3.
+2. Завантажте провайдер і застосуйте.
+3. Зробіть так, щоб відтепер усі отримували рівно той самий провайдер: файл, у якому це записано, має потрапити в git. Стан, тека `.terraform` і ключ, як і раніше, лишаються зовні.
+'''
+explanation = '''
+**Два файли ділять роботу:**
+
+- `main.tf` каже, що **дозволено**. `~> 2.9` означає: від 2.9 і вище, але нижче 3. Із трьома частинами вужче: `~> 2.9.0` дозволяє лише 2.9.x.
+- `.terraform.lock.hcl` каже, що **взято**: одна версія та її контрольні суми. `tofu init` її дотримується. Новішу шукає лише `tofu init -upgrade`.
+
+**Файлу блокування місце в git,** як `package-lock.json` або `go.sum`. Без нього кожна машина бере найсвіжішу на той день, і «в мене працює» тоді навіть правда.
+
+**Чому в git не місце:** `.terraform/` (велика, повернеться з `init`) і передусім **стану**. У ньому всі значення лежать відкритим текстом, і паролі теж. Для команди він зберігається у спільному місці з блокуванням, наприклад у бакеті.
+
+**Якщо конвеєр працює на іншій системі, ніж ви:** `tofu providers lock -platform=linux_amd64 -platform=darwin_arm64` запише контрольні суми для обох.
+'''
+hints = [
+  "Прочитайте, що каже `tofu init`: яку версію просять і які є?",
+  "`~> 2.9` дозволяє 2.9, 2.10 і далі, але не 3.0.",
+  "Що не пускають у git, записано в `.gitignore`. Якому з цих рядків там не місце?",
+]
+checks = [
+  ["Дозволено потрібні версії", "2.x і пізніші, але не 3, наприклад `~> 2.9`. І `tofu init` мав пройти."],
+  ["Ключ створено", "`key.txt` із правами 600 і ресурс у стані."],
+  ["У git потрапляє файл блокування, і лише він", "`.terraform.lock.hcl` більше не має ігноруватися. Стан, `.terraform` і ключ ігноруються й далі."],
+]

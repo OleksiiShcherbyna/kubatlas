@@ -476,6 +476,7 @@ pub fn extra(need: &Need) -> Extra {
         Need::Grafana => Extra::Grafana,
         Need::Cilium => Extra::Cilium,
         Need::Argo => Extra::Argo,
+        Need::Tofu => Extra::Tofu,
     }
 }
 

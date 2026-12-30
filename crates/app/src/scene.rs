@@ -80,6 +80,8 @@ enum Kind {
     Folders,
     /// Parcels on a belt, and a lamp above each stop.
     Belt,
+    /// Plans on a drawing board, room by room, and a ruler above them.
+    Plans,
 }
 
 impl Kind {
@@ -97,6 +99,7 @@ impl Kind {
             "review" => Self::Folders,
             "linux" => Self::Boilers,
             "cicd" => Self::Belt,
+            "terraform" => Self::Plans,
             _ => Self::Comb,
         }
     }
@@ -139,6 +142,8 @@ struct Grid {
     /// At least that much between two topics.
     between: f32,
     upward: bool,
+    /// How far below the pieces the number stands.
+    under: f32,
 }
 
 fn grid(counts: &[usize], room: Rectangle, g: &Grid) -> Vec<Zone> {
@@ -182,7 +187,7 @@ fn grid(counts: &[usize], room: Rectangle, g: &Grid) -> Vec<Zone> {
         };
         zones.push(Zone {
             body,
-            head: Point::new(body.center_x(), floor + SIGN + 7.0),
+            head: Point::new(body.center_x(), floor + SIGN + g.under),
             pieces: (0..*count).map(piece).collect(),
         });
         x += body.width + between;
@@ -355,6 +360,7 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
         rim: 0.0,
         between: 10.0,
         upward: false,
+        under: 7.0,
     };
     match kind {
         Kind::Racks => {
@@ -435,6 +441,19 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(16.0, 46.0, below + 6.0), &g)
         }
+        Kind::Plans => {
+            let g = Grid {
+                shape: [1.0, 1.3],
+                rows: 3,
+                least: 2,
+                tallest: 48.0,
+                rim: 13.0,
+                between: 30.0,
+                under: 13.0,
+                ..base
+            };
+            grid(counts, room(20.0, 52.0, below + 6.0), &g)
+        }
         Kind::Belt => {
             let g = Grid {
                 shape: [1.0, 1.25],
@@ -444,9 +463,10 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
                 rim: 12.0,
                 between: 34.0,
                 upward: true,
+                under: 19.0,
                 ..base
             };
-            grid(counts, room(20.0, 44.0, below + 24.0), &g)
+            grid(counts, room(30.0, 44.0, below + 14.0), &g)
         }
         Kind::Folders => {
             let g = Grid {
@@ -576,6 +596,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             };
             shape((0..6).map(corner))
         }
+        Kind::Plans => Path::rectangle(at.position(), at.size()),
         Kind::Boilers => Path::circle(middle, w.min(h) / 2.0 - 1.5),
         Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
             Path::circle(middle, w.min(h) / 2.0)
@@ -640,6 +661,26 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
             frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
             frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
+        Kind::Plans => {
+            // The door of the room and how it swings, and a wall within.
+            let r = (w.min(h) * 0.34).max(3.0);
+            let hinge = Point::new(at.x + w * 0.2, at.y + h);
+            let open = hinge - Vector::new(0.0, r);
+            frame.stroke(&rod(hinge, open), line(detail(0.75), 1.6));
+            let swing = Path::new(|p| {
+                p.move_to(open);
+                p.quadratic_curve_to(
+                    Point::new(hinge.x + r * 0.85, hinge.y - r * 0.85),
+                    hinge + Vector::new(r, 0.0),
+                );
+            });
+            frame.stroke(&swing, line(detail(0.45), 1.0));
+            let wall = Point::new(at.x + w * 0.64, at.y);
+            frame.stroke(
+                &rod(wall, wall + Vector::new(0.0, h * 0.42)),
+                line(detail(0.5), 1.4),
+            );
         }
         Kind::Belt => {
             // The tape round the parcel, and its label.
@@ -876,17 +917,35 @@ impl<Message> Scene<Message> {
                     frame.stroke(&spoke, line(faint(0.36), 1.6));
                 }
             }
+            Kind::Plans => {
+                // The ruler lies above the plans.
+                let left = (first.body.x - 14.0).max(2.0);
+                let right = (last.body.x + last.body.width + 14.0).min(frame.width() - 2.0);
+                let y = first.body.y - 42.0;
+                let ruler = Rectangle::new(Point::new(left, y), Size::new(right - left, 18.0));
+                frame.fill(&block(ruler, 2.0), faint(0.08));
+                frame.stroke(&block(ruler, 2.0), line(faint(0.28), 1.6));
+                let marks = ((right - left) / 12.0).floor().clamp(4.0, 250.0) as u8;
+                for i in 1..marks {
+                    let x = left + (right - left) * f32::from(i) / f32::from(marks);
+                    let long = if i % 5 == 0 { 9.0 } else { 5.0 };
+                    let from = Point::new(x, y + 18.0);
+                    let mark = Path::line(from, from - Vector::new(0.0, long));
+                    frame.stroke(&mark, line(faint(0.3), 1.2));
+                }
+            }
             Kind::Belt => {
                 // The belt runs over its rollers.
                 let y = first.body.y + first.body.height;
-                let (left, right) = (first.body.x - 26.0, last.body.x + last.body.width + 26.0);
-                let belt = Rectangle::new(Point::new(left, y), Size::new(right - left, 18.0));
-                frame.fill(&block(belt, 9.0), faint(0.09));
-                frame.stroke(&block(belt, 9.0), line(faint(0.3), 2.0));
-                let many = ((right - left - 18.0) / 30.0).floor().clamp(3.0, 60.0);
+                let left = (first.body.x - 26.0).max(2.0);
+                let right = (last.body.x + last.body.width + 26.0).min(frame.width() - 2.0);
+                let belt = Rectangle::new(Point::new(left, y), Size::new(right - left, 13.0));
+                frame.fill(&block(belt, 6.5), faint(0.09));
+                frame.stroke(&block(belt, 6.5), line(faint(0.3), 1.6));
+                let many = ((right - left - 18.0) / 26.0).floor().clamp(3.0, 60.0);
                 for i in 0..=many as u8 {
                     let x = left + 9.0 + (right - left - 18.0) * f32::from(i) / many;
-                    frame.fill(&Path::circle(Point::new(x, y + 9.0), 3.6), faint(0.3));
+                    frame.fill(&Path::circle(Point::new(x, y + 6.5), 2.6), faint(0.3));
                 }
             }
             Kind::Folders => {
@@ -1036,6 +1095,18 @@ impl<Message> Scene<Message> {
                     }
                     frame.fill(&block(b, 14.0), wash);
                     frame.stroke(&block(b, 14.0), line(tone, 1.4));
+                }
+                Kind::Plans => {
+                    // The sheet comes off a roll; a stamp says that all of it has been built.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    frame.fill(&Path::rectangle(b.position(), b.size()), wash);
+                    frame.stroke(&Path::rectangle(b.position(), b.size()), line(tone, 1.2));
+                    let roll = Rectangle::new(
+                        Point::new(b.x - 5.0, b.y - 10.0),
+                        Size::new(b.width + 10.0, 10.0),
+                    );
+                    frame.fill(&block(roll, 5.0), self.ground.scale_alpha(seen));
+                    frame.fill(&block(roll, 5.0), tone);
                 }
                 Kind::Belt => {
                     // A lamp on its post: it shines once everything here has gone through.
@@ -1392,7 +1463,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 21] = [
+        let courses: [(&str, &[usize]); 23] = [
+            ("terraform", &[6, 6, 4, 5]),
+            ("terraform", &[1, 9, 2, 3]),
             ("cicd", &[8, 7, 6, 6]),
             ("cicd", &[1, 2, 9, 3]),
             ("linux", &[5, 5, 5, 5, 4, 5]),

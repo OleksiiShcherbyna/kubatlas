@@ -1,0 +1,251 @@
+id = "terraform-twice-the-same-by-hand"
+title = "Twice the same by hand"
+topics = [
+  "terraform/build/modules",
+]
+level = "medium"
+minutes = 11
+needs = ["tofu"]
+question = '''
+The settings for staging and production were made by copying. In one of the copies there has been a typing mistake for half a year, and nobody has seen it.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. In `/opt/course/{{dir}}/main.tf` stand two almost equal resources. Make one pattern out of them:
+
+1. A module in the folder `modules/site` with the variables `stage` (has to be named), `replicas` (default 1) and `log` (default `info`). It writes the file `out/STAGE.conf`, seen from the main folder, with three lines: `stage=`, `replicas=`, `log=`.
+2. `main.tf` calls it twice, as `staging` and as `prod`. Staging logs with `debug`, production has {{n}} replicas. In `main.tf` itself no resource is left.
+3. Carry it out. In the end `tofu plan` has nothing to do.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+terraform {
+  required_providers {
+    local = { source = "hashicorp/local", version = "~> 2.9" }
+  }
+}
+
+resource "local_file" "staging" {
+  filename = "${path.root}/out/staging.conf"
+  content  = "stage=staging\nreplicas=1\nlog=debug\n"
+}
+
+resource "local_file" "prod" {
+  filename = "${path.root}/out/prod.conf"
+  content  = "stage=prod\nreplicas={{n}}\nlgo=info\n"
+}
+T
+tofu init -input=false >/dev/null
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# The pattern stands once, with what differs as variables
+mkdir -p modules/site
+cat > modules/site/main.tf <<'T'
+terraform {
+  required_providers {
+    local = { source = "hashicorp/local" }
+  }
+}
+
+variable "stage" {
+  type = string
+}
+
+variable "replicas" {
+  type    = number
+  default = 1
+}
+
+variable "log" {
+  type    = string
+  default = "info"
+}
+
+resource "local_file" "conf" {
+  filename = "${path.root}/out/${var.stage}.conf"
+  content  = "stage=${var.stage}\nreplicas=${var.replicas}\nlog=${var.log}\n"
+}
+
+output "file" {
+  value = local_file.conf.filename
+}
+T
+
+# And is called twice
+cat > main.tf <<'T'
+terraform {
+  required_providers {
+    local = { source = "hashicorp/local", version = "~> 2.9" }
+  }
+}
+
+module "staging" {
+  source = "./modules/site"
+  stage  = "staging"
+  log    = "debug"
+}
+
+module "prod" {
+  source   = "./modules/site"
+  stage    = "prod"
+  replicas = {{n}}
+}
+T
+
+# A new module has to be made known first
+tofu init
+tofu apply -auto-approve
+cat out/*.conf
+'''
+explanation = '''
+**A module is a folder with files, nothing more.** What comes in are its variables, what goes out are its outputs. All the rest stays inside, and that is its worth: whoever calls it does not have to know how it works.
+
+```
+module "prod" {
+  source   = "./modules/site"
+  stage    = "prod"
+  replicas = {{n}}
+}
+```
+
+**Two paths that are easily mixed up:** `path.module` is the folder of the module itself, `path.root` the one in which you run the command.
+
+**After every new `module` a `tofu init`,** also for one from your own disk. For modules from the internet name the version: `source = "..."` and `version = "~> 5.1"`, or a tag in git with `?ref=v1.4.0`.
+
+**Do not make modules too early.** With two copies it begins to be worth it, and only if they really mean the same. A module that merely wraps one resource and passes on thirty variables helps nobody.
+'''
+hints = [
+  "Move one of the two resources to `modules/site/main.tf` and replace what differs with variables.",
+  "The path: `\"${path.root}/out/${var.stage}.conf\"`. The call: `module \"prod\" { source = \"./modules/site\" ... }`.",
+  "After a new module: `tofu init`. In the module name the provider too, without a version.",
+]
+
+[params]
+dir = { choice = ["newspaper", "magazine", "almanac"] }
+n = { choice = ["3", "4", "5"] }
+
+[[check]]
+name = "Everything comes out of the module"
+points = 3
+why = "In the state are `module.staging` and `module.prod`, no resource beside them, and the plan is empty."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu show -json | jq -r '[.values.root_module.child_modules[]? | .address] | sort | join(" ")'; tofu show -json | jq '[.values.root_module.resources[]?] | length'; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"'''
+equals = "module.prod module.staging\n0\ncode 0"
+
+[[check]]
+name = "Both files are right"
+points = 3
+why = "Three lines each. And the typing mistake is gone."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && cat out/prod.conf out/staging.conf'''
+equals = "stage=prod\nreplicas={{n}}\nlog=info\nstage=staging\nreplicas=1\nlog=debug"
+
+[[check]]
+name = "It serves for a third stage as well"
+points = 2
+why = "Called only with `stage = \"test\"`, the module must take 1 and `info`."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && t=$(mktemp -d) && cp -r modules $t/ && cd $t && printf 'module "test" {\n  source = "./modules/site"\n  stage  = "test"\n}\n' > main.tf && tofu init -input=false >/dev/null 2>&1 && tofu apply -auto-approve -input=false >/dev/null 2>&1; cat out/test.conf 2>/dev/null | xargs; rm -rf $t'''
+equals = "stage=test replicas=1 log=info"
+
+[[doc]]
+label = "OpenTofu: modules"
+url = "https://opentofu.org/docs/language/modules/"
+
+[[doc]]
+label = "OpenTofu: module blocks"
+url = "https://opentofu.org/docs/language/modules/syntax/"
+
+[translation.ru]
+title = "Дважды одно и то же руками"
+notes = [
+  "Образец стоит один раз, а всё, что отличается, вынесено в переменные",
+  "И вызывается дважды",
+  "О новом модуле сначала надо сообщить",
+]
+question = '''
+Настройки для staging и production сделали копированием. В одной из копий уже полгода опечатка, и никто её не заметил.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. В `/opt/course/{{dir}}/main.tf` стоят два почти одинаковых ресурса. Сделайте из них один образец:
+
+1. Модуль в папке `modules/site` с переменными `stage` (её надо назвать обязательно), `replicas` (по умолчанию 1) и `log` (по умолчанию `info`). Он пишет файл `out/STAGE.conf`, если смотреть из главной папки, с тремя строками: `stage=`, `replicas=`, `log=`.
+2. `main.tf` вызывает его дважды, как `staging` и как `prod`. У staging журнал `debug`, у production реплик {{n}}. В самом `main.tf` ресурсов не остаётся.
+3. Примените. В конце `tofu plan` нечего делать.
+'''
+explanation = '''
+**Модуль - это папка с файлами, и ничего больше.** Внутрь идут его переменные, наружу выводы. Всё остальное остаётся внутри, и в этом его ценность: кто его вызывает, не обязан знать, как он устроен.
+
+```
+module "prod" {
+  source   = "./modules/site"
+  stage    = "prod"
+  replicas = {{n}}
+}
+```
+
+**Два пути, которые легко перепутать:** `path.module` - папка самого модуля, `path.root` - та, в которой вы запускаете команду.
+
+**После каждого нового `module` нужен `tofu init`,** даже если он с вашего же диска. Для модулей из интернета называйте версию: `source = "..."` и `version = "~> 5.1"` или метку в git через `?ref=v1.4.0`.
+
+**Не делайте модули слишком рано.** Смысл появляется со второй копии, и только если обе действительно значат одно и то же. Модуль, который всего лишь оборачивает один ресурс и передаёт дальше тридцать переменных, никому не помогает.
+'''
+hints = [
+  "Перенесите один из двух ресурсов в `modules/site/main.tf` и замените отличия переменными.",
+  "Путь: `\"${path.root}/out/${var.stage}.conf\"`. Вызов: `module \"prod\" { source = \"./modules/site\" ... }`.",
+  "После нового модуля: `tofu init`. В модуле тоже назовите провайдер, без версии.",
+]
+checks = [
+  ["Всё выходит из модуля", "В состоянии `module.staging` и `module.prod`, рядом с ними ни одного ресурса, а план пуст."],
+  ["Оба файла верны", "В каждом три строки. И опечатки больше нет."],
+  ["Годится и для третьего окружения", "Если назвать только `stage = \"test\"`, модуль должен взять 1 и `info`."],
+]
+
+[translation.uk]
+title = "Двічі те саме руками"
+notes = [
+  "Зразок стоїть один раз, а все, що відрізняється, винесено у змінні",
+  "І викликається двічі",
+  "Про новий модуль спершу треба повідомити",
+]
+question = '''
+Налаштування для staging і production зробили копіюванням. В одній із копій уже пів року одрук, і ніхто його не помітив.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. У `/opt/course/{{dir}}/main.tf` стоять два майже однакові ресурси. Зробіть із них один зразок:
+
+1. Модуль у теці `modules/site` зі змінними `stage` (її треба назвати обов’язково), `replicas` (за замовчуванням 1) і `log` (за замовчуванням `info`). Він пише файл `out/STAGE.conf`, якщо дивитися з головної теки, з трьома рядками: `stage=`, `replicas=`, `log=`.
+2. `main.tf` викликає його двічі, як `staging` і як `prod`. У staging журнал `debug`, у production реплік {{n}}. У самому `main.tf` ресурсів не лишається.
+3. Застосуйте. Наприкінці `tofu plan` не має що робити.
+'''
+explanation = '''
+**Модуль - це тека з файлами, і нічого більше.** Усередину йдуть його змінні, назовні виводи. Усе інше лишається всередині, і в цьому його цінність: хто його викликає, не мусить знати, як він влаштований.
+
+```
+module "prod" {
+  source   = "./modules/site"
+  stage    = "prod"
+  replicas = {{n}}
+}
+```
+
+**Два шляхи, які легко переплутати:** `path.module` - тека самого модуля, `path.root` - та, у якій ви запускаєте команду.
+
+**Після кожного нового `module` потрібен `tofu init`,** навіть якщо він із вашого ж диска. Для модулів з інтернету називайте версію: `source = "..."` і `version = "~> 5.1"` або мітку в git через `?ref=v1.4.0`.
+
+**Не робіть модулі зарано.** Сенс з’являється з другої копії, і лише якщо обидві справді означають те саме. Модуль, який лише обгортає один ресурс і передає далі тридцять змінних, нікому не допомагає.
+'''
+hints = [
+  "Перенесіть один із двох ресурсів у `modules/site/main.tf` і замініть відмінності змінними.",
+  "Шлях: `\"${path.root}/out/${var.stage}.conf\"`. Виклик: `module \"prod\" { source = \"./modules/site\" ... }`.",
+  "Після нового модуля: `tofu init`. У модулі теж назвіть провайдер, без версії.",
+]
+checks = [
+  ["Усе виходить із модуля", "У стані `module.staging` і `module.prod`, поруч із ними жодного ресурсу, а план порожній."],
+  ["Обидва файли правильні", "У кожному три рядки. І одруку більше немає."],
+  ["Годиться й для третього середовища", "Якщо назвати лише `stage = \"test\"`, модуль має взяти 1 і `info`."],
+]

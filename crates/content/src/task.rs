@@ -100,6 +100,8 @@ pub enum Need {
     Cilium,
     /// Argo CD, brings into the cluster what stands in git.
     Argo,
+    /// OpenTofu, makes what is described in files.
+    Tofu,
 }
 
 /// How hard a task is.

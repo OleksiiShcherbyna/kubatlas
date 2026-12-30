@@ -184,7 +184,7 @@ pub(crate) fn ready(extra: Extra) -> Option<String> {
         Extra::Grafana => GRAFANA,
         Extra::Cilium => CILIUM,
         Extra::Argo => ARGO,
-        Extra::Docker | Extra::Go => return None,
+        Extra::Docker | Extra::Go | Extra::Tofu => return None,
     };
     Some([BASE, own].concat())
 }

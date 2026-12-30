@@ -422,6 +422,54 @@ static OFFICE: Ladder = Ladder {
     ],
 };
 
+/// The building office: from the pencil to the whole town.
+static SITE: Ladder = Ladder {
+    steps: [0, 8, 18, 32, 48, 66, 86, 106],
+    square: 2.6,
+    rungs: [
+        // A pencil.
+        Rung(
+            ["Sketcher", "Рисувальник", "Рисовальщик"],
+            "M 4 20 L 5.5 14.5 L 16.5 3.5 L 20.5 7.5 L 9.5 18.5 Z M 14 6 L 18 10 M 5.5 14.5 L 9.5 18.5",
+        ),
+        // A ruler.
+        Rung(
+            ["Surveyor", "Землемір", "Землемер"],
+            "M 2.5 8 L 21.5 8 L 21.5 16 L 2.5 16 Z M 6 16 L 6 12.5 M 9 16 L 9 13.8 M 12 16 L 12 12.5 M 15 16 L 15 13.8 M 18 16 L 18 12.5",
+        ),
+        // Bricks.
+        Rung(
+            ["Bricklayer", "Муляр", "Каменщик"],
+            "M 3 5 L 21 5 L 21 19 L 3 19 Z M 3 9.7 L 21 9.7 M 3 14.3 L 21 14.3 M 12 5 L 12 9.7 M 7.5 9.7 L 7.5 14.3 M 16.5 9.7 L 16.5 14.3 M 12 14.3 L 12 19",
+        ),
+        // A pair of compasses.
+        Rung(
+            ["Draughtsman", "Кресляр", "Чертёжник"],
+            "O 12 5 2 M 11 6.8 L 6 20 M 13 6.8 L 18 20 M 7.8 15 Q 12 17.5 16.2 15",
+        ),
+        // A crane.
+        Rung(
+            ["Crane driver", "Кранівник", "Крановщик"],
+            "M 8 21 L 8 3 M 4.5 21 L 11.5 21 M 3 7 L 21 7 M 8 3 L 20 7 M 8 3 L 3 7 M 18 7 L 18 12 M 15.5 12 L 20.5 12 L 20.5 16 L 15.5 16 Z",
+        ),
+        // A plan with its rooms.
+        Rung(
+            ["Foreman", "Виконроб", "Прораб"],
+            "M 3 4 L 21 4 L 21 20 L 3 20 Z M 12 4 L 12 11 M 3 13 L 9 13 M 14 13 L 21 13 M 14 13 L 14 20",
+        ),
+        // A house.
+        Rung(
+            ["Architect", "Архітектор", "Архитектор"],
+            "M 3 11 L 12 3.5 L 21 11 M 5.5 9.5 L 5.5 20.5 L 18.5 20.5 L 18.5 9.5 M 10 20.5 L 10 14 L 14 14 L 14 20.5",
+        ),
+        // A town.
+        Rung(
+            ["Town planner", "Містобудівник", "Градостроитель"],
+            "M 2 21 L 22 21 M 4 21 L 4 10 L 9 10 L 9 21 M 9 21 L 9 4 L 15 4 L 15 21 M 15 21 L 15 12 L 20 12 L 20 21 M 12 7.5 L 12 9 M 12 12 L 12 13.5 M 6.5 13.5 L 6.5 15 M 17.5 15.5 L 17.5 17",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
@@ -430,6 +478,7 @@ pub fn ladder(subject: &str) -> &'static Ladder {
         "review" => &DESK,
         "linux" => &ROOM,
         "cicd" => &OFFICE,
+        "terraform" => &SITE,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -683,7 +732,7 @@ mod tests {
 
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
-        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM, &OFFICE] {
+        for ladder in [&CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));
             for rung in &ladder.rungs {

@@ -1,0 +1,191 @@
+id = "terraform-the-first-plan"
+title = "The first plan"
+topics = [
+  "terraform/first/resources",
+]
+level = "easy"
+minutes = 8
+needs = ["tofu"]
+question = '''
+Everybody here changes servers by hand, and nobody knows any more what is where. You begin with something small: the menu at the door shall come out of a file that describes it.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. In `/opt/course/{{dir}}/main.tf` the provider `local` is already named. Add to it:
+
+1. A variable `dish` of the type `string` with the default `{{dish}}`.
+2. A resource `local_file` with the name `menu`. It makes the file `menu.txt` beside `main.tf` with one line: `Today: ` and the value of the variable.
+3. An output `menu` that shows the content of the file.
+4. Fetch the provider and carry it out, so that the file is there and `tofu plan` has nothing more to do.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+terraform {
+  required_providers {
+    local = { source = "hashicorp/local", version = "~> 2.9" }
+  }
+}
+T
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# What shall be there, not how to get there
+cat >> main.tf <<'T'
+
+variable "dish" {
+  type    = string
+  default = "{{dish}}"
+}
+
+resource "local_file" "menu" {
+  filename = "${path.module}/menu.txt"
+  content  = "Today: ${var.dish}\n"
+}
+
+output "menu" {
+  value = local_file.menu.content
+}
+T
+
+# init fetches the provider, plan shows, apply does
+tofu init
+tofu plan
+tofu apply -auto-approve
+cat menu.txt
+'''
+explanation = '''
+**You describe what shall be there, and the program finds out what has to be done for it.** That is the difference from a script: run it ten times, and nothing happens nine times.
+
+**Four words carry most of it:** `resource` is something that shall exist, `variable` is what comes in, `output` is what goes out, and `provider` is the plugin that knows how to talk to a cloud, a cluster or, as here, the disk.
+
+**And three commands:**
+- `tofu init` fetches the providers. Once per folder, and again when a provider or a module is added.
+- `tofu plan` compares three things: your files, the **state** (`terraform.tfstate`, its notebook) and what is really there. It changes nothing.
+- `tofu apply` shows the same plan and carries it out after a `yes`.
+
+**Get used to reading the last line of the plan first:** `Plan: 1 to add, 0 to change, 0 to destroy`. The third number is the one that costs people their weekend.
+'''
+hints = [
+  "A resource looks like this: `resource \"local_file\" \"menu\" { filename = \"...\" content = \"...\" }`.",
+  "A variable inside a text: `\"Today: ${var.dish}\\n\"`. The folder of the file: `${path.module}`.",
+  "`tofu init`, then `tofu plan`, then `tofu apply`.",
+]
+
+[params]
+dir = { choice = ["trattoria", "canteen", "teahouse"] }
+dish = { choice = ["pea soup", "plum cake", "rice pudding"] }
+
+[[check]]
+name = "The menu hangs at the door"
+points = 2
+why = "`menu.txt` must hold `Today: {{dish}}`."
+kind = "script"
+run = '''cat /opt/course/{{dir}}/menu.txt'''
+equals = "Today: {{dish}}"
+
+[[check]]
+name = "It is known to the state"
+points = 3
+why = "The resource must be called `local_file.menu`, and the output `menu` must show its content."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu state list && tofu output -raw menu'''
+equals = "local_file.menu\nToday: {{dish}}"
+
+[[check]]
+name = "It follows the variable"
+points = 2
+why = "With another `dish` the plan must want to change the file. With the same one there must be nothing to do."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu plan -no-color -input=false -lock=false -var "dish=something else" 2>&1 | grep -c "Today: something else"; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"'''
+equals = "1\ncode 0"
+
+[[doc]]
+label = "OpenTofu: resources"
+url = "https://opentofu.org/docs/language/resources/syntax/"
+
+[[doc]]
+label = "OpenTofu: input variables"
+url = "https://opentofu.org/docs/language/values/variables/"
+
+[translation.ru]
+title = "Первый план"
+notes = [
+  "Что должно быть, а не как туда прийти",
+  "init скачивает провайдер, plan показывает, apply делает",
+]
+question = '''
+Здесь все правят серверы руками, и никто уже не знает, где что стоит. Вы начинаете с малого: меню у двери должно получаться из файла, который его описывает.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. В `/opt/course/{{dir}}/main.tf` провайдер `local` уже назван. Допишите туда:
+
+1. Переменную `dish` типа `string` со значением по умолчанию `{{dish}}`.
+2. Ресурс `local_file` с именем `menu`. Он создаёт рядом с `main.tf` файл `menu.txt` с одной строкой: `Today: ` и значение переменной.
+3. Вывод `menu`, который показывает содержимое файла.
+4. Скачайте провайдер и примените всё, чтобы файл появился, а `tofu plan` больше нечего было делать.
+'''
+explanation = '''
+**Вы описываете, что должно быть, а программа сама выясняет, что для этого сделать.** В этом отличие от скрипта: запустите десять раз, и девять раз не произойдёт ничего.
+
+**Почти всё держится на четырёх словах:** `resource` - то, что должно существовать, `variable` - то, что приходит снаружи, `output` - то, что выходит наружу, а `provider` - дополнение, которое умеет говорить с облаком, кластером или, как здесь, с диском.
+
+**И на трёх командах:**
+- `tofu init` скачивает провайдеры. Один раз на папку и ещё раз, когда добавился провайдер или модуль.
+- `tofu plan` сравнивает три вещи: ваши файлы, **состояние** (`terraform.tfstate`, его записную книжку) и то, что есть на самом деле. Он ничего не меняет.
+- `tofu apply` показывает тот же план и после `yes` выполняет его.
+
+**Привыкните читать сначала последнюю строку плана:** `Plan: 1 to add, 0 to change, 0 to destroy`. Третье число стоит людям выходных.
+'''
+hints = [
+  "Ресурс выглядит так: `resource \"local_file\" \"menu\" { filename = \"...\" content = \"...\" }`.",
+  "Переменная внутри текста: `\"Today: ${var.dish}\\n\"`. Папка этого файла: `${path.module}`.",
+  "`tofu init`, потом `tofu plan`, потом `tofu apply`.",
+]
+checks = [
+  ["Меню висит у двери", "В `menu.txt` должно быть `Today: {{dish}}`."],
+  ["Состояние о нём знает", "Ресурс должен называться `local_file.menu`, а вывод `menu` показывать его содержимое."],
+  ["Оно следует за переменной", "С другим `dish` план должен захотеть поменять файл. С тем же самым делать нечего."],
+]
+
+[translation.uk]
+title = "Перший план"
+notes = [
+  "Що має бути, а не як туди прийти",
+  "init завантажує провайдер, plan показує, apply робить",
+]
+question = '''
+Тут усі правлять сервери руками, і ніхто вже не знає, де що стоїть. Ви починаєте з малого: меню біля дверей має виходити з файлу, який його описує.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. У `/opt/course/{{dir}}/main.tf` провайдер `local` уже названо. Допишіть туди:
+
+1. Змінну `dish` типу `string` зі значенням за замовчуванням `{{dish}}`.
+2. Ресурс `local_file` з іменем `menu`. Він створює поруч із `main.tf` файл `menu.txt` з одним рядком: `Today: ` і значення змінної.
+3. Вивід `menu`, який показує вміст файлу.
+4. Завантажте провайдер і застосуйте все, щоб файл з’явився, а `tofu plan` більше не мав що робити.
+'''
+explanation = '''
+**Ви описуєте, що має бути, а програма сама з’ясовує, що для цього зробити.** У цьому відмінність від скрипту: запустіть десять разів, і дев’ять разів не станеться нічого.
+
+**Майже все тримається на чотирьох словах:** `resource` - те, що має існувати, `variable` - те, що приходить ззовні, `output` - те, що виходить назовні, а `provider` - додаток, який уміє говорити з хмарою, кластером або, як тут, із диском.
+
+**І на трьох командах:**
+- `tofu init` завантажує провайдери. Один раз на теку і ще раз, коли додався провайдер або модуль.
+- `tofu plan` порівнює три речі: ваші файли, **стан** (`terraform.tfstate`, його записник) і те, що є насправді. Він нічого не змінює.
+- `tofu apply` показує той самий план і після `yes` виконує його.
+
+**Звикніть читати спершу останній рядок плану:** `Plan: 1 to add, 0 to change, 0 to destroy`. Третє число коштує людям вихідних.
+'''
+hints = [
+  "Ресурс виглядає так: `resource \"local_file\" \"menu\" { filename = \"...\" content = \"...\" }`.",
+  "Змінна всередині тексту: `\"Today: ${var.dish}\\n\"`. Тека цього файлу: `${path.module}`.",
+  "`tofu init`, потім `tofu plan`, потім `tofu apply`.",
+]
+checks = [
+  ["Меню висить біля дверей", "У `menu.txt` має бути `Today: {{dish}}`."],
+  ["Стан про нього знає", "Ресурс має зватися `local_file.menu`, а вивід `menu` показувати його вміст."],
+  ["Воно йде за змінною", "З іншим `dish` план має захотіти змінити файл. З тим самим робити нічого."],
+]

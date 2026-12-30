@@ -1,0 +1,46 @@
+id = "terraform-the-plan-you-have-read"
+title = "The plan you have read"
+topics = ["terraform/team/secrets"]
+level = "medium"
+minutes = 2
+question = "Why does the pipeline keep the plan in a file, instead of simply calling `tofu apply -auto-approve` after the approval?\n\n```\ntofu plan -out=today.plan\n# ... somebody reads it and agrees ...\ntofu apply today.plan\n```"
+explanation = "Between reading and carrying out an hour may pass. A new `apply` makes a **new** plan, and there may be something else in it. With the file exactly what was read is carried out. If the state has changed since then, it refuses: \"Saved plan is stale\". Careful with the file itself: it holds values in plain text, like the state."
+
+[[choice]]
+text = "So that exactly what was read is carried out"
+correct = true
+
+[[choice]]
+text = "Because `apply` runs faster with a file"
+
+[[choice]]
+text = "So that no provider has to be fetched"
+
+[[choice]]
+text = "Because `-auto-approve` is forbidden in pipelines"
+
+[[doc]]
+label = "OpenTofu: apply a saved plan"
+url = "https://opentofu.org/docs/cli/commands/apply/"
+
+[translation.ru]
+title = "План, который прочитали"
+question = "Зачем конвейер хранит план в файле, а не вызывает после одобрения просто `tofu apply -auto-approve`?\n\n```\ntofu plan -out=today.plan\n# ... somebody reads it and agrees ...\ntofu apply today.plan\n```"
+explanation = "Между чтением и выполнением может пройти час. Новый `apply` строит **новый** план, и в нём может оказаться что-то другое. С файлом выполняется ровно то, что прочитали. Если состояние с тех пор изменилось, он откажется: «Saved plan is stale». С самим файлом осторожно: в нём, как и в состоянии, значения лежат открытым текстом."
+choices = [
+  "Чтобы выполнилось ровно то, что прочитали",
+  "Потому что с файлом `apply` работает быстрее",
+  "Чтобы не скачивать провайдеры",
+  "Потому что `-auto-approve` в конвейерах запрещён",
+]
+
+[translation.uk]
+title = "План, який прочитали"
+question = "Навіщо конвеєр зберігає план у файлі, а не викликає після схвалення просто `tofu apply -auto-approve`?\n\n```\ntofu plan -out=today.plan\n# ... somebody reads it and agrees ...\ntofu apply today.plan\n```"
+explanation = "Між читанням і виконанням може минути година. Новий `apply` будує **новий** план, і в ньому може опинитися щось інше. Із файлом виконується рівно те, що прочитали. Якщо стан відтоді змінився, він відмовиться: «Saved plan is stale». Із самим файлом обережно: у ньому, як і в стані, значення лежать відкритим текстом."
+choices = [
+  "Щоб виконалося рівно те, що прочитали",
+  "Бо з файлом `apply` працює швидше",
+  "Щоб не завантажувати провайдери",
+  "Бо `-auto-approve` у конвеєрах заборонений",
+]

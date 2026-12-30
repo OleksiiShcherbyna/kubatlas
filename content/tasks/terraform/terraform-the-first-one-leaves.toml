@@ -1,0 +1,202 @@
+id = "terraform-the-first-one-leaves"
+title = "The first one leaves"
+topics = [
+  "terraform/build/loops",
+  "terraform/state/moves",
+]
+level = "hard"
+minutes = 12
+needs = ["tofu"]
+question = '''
+Three rooms, made with `count`. The attic is being given up, so you take `attic` out of the list. One room goes, two stay, you think. The plan says: the attic becomes the garden, the garden becomes the tower, and the tower is destroyed.
+
+The command is `tofu`. With Terraform it is `terraform`, everything else is the same. The files are in `/opt/course/{{dir}}`. Imagine that in each room there is a guest with luggage.
+
+1. Rebuild it from `count` to `for_each`, so that each room is known by its name: `terraform_data.room["garden"]`.
+2. The attic is given up. `garden` and `tower` must stay **the same ones**, with the same `id`. The `input` of each is its name, as before.
+3. Carry it out. In the end `tofu plan` has nothing to do.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+cd /opt/course/{{dir}}
+cat > main.tf <<'T'
+variable "rooms" {
+  type    = list(string)
+  default = ["attic", "garden", "tower"]
+}
+
+resource "terraform_data" "room" {
+  count = length(var.rooms)
+  input = var.rooms[count.index]
+}
+T
+tofu init -input=false >/dev/null
+tofu apply -auto-approve -input=false >/dev/null
+tofu show -json | jq -c '[.values.root_module.resources[].values | {(.input): .id}] | add' > .first-ids
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}
+# Each room gets a name instead of a number, and we say which number was which
+cat > main.tf <<'T'
+variable "rooms" {
+  type    = set(string)
+  default = ["garden", "tower"]
+}
+
+resource "terraform_data" "room" {
+  for_each = var.rooms
+  input    = each.key
+}
+
+moved {
+  from = terraform_data.room[0]
+  to   = terraform_data.room["attic"]
+}
+
+moved {
+  from = terraform_data.room[1]
+  to   = terraform_data.room["garden"]
+}
+
+moved {
+  from = terraform_data.room[2]
+  to   = terraform_data.room["tower"]
+}
+T
+
+# 0 to add, 0 to change, 1 to destroy
+tofu plan
+tofu apply -auto-approve
+'''
+explanation = '''
+**`count` gives numbers, and numbers move up.** If the first one leaves the list, the second becomes the first. For the program that is another content under the same number, so it changes or destroys what has nothing to do with it.
+
+**`for_each` gives names.** It takes a set or a map, and each thing hangs on its own key. If one goes, the others do not notice.
+
+| | good for |
+|---|---|
+| `count = 3` | things that are all alike |
+| `count = var.on ? 1 : 0` | there or not there |
+| `for_each` | everything that has a name of its own |
+
+**The move itself needs `moved`:** the state still knows `room[0]`, `room[1]` and `room[2]`. Without the three blocks all rooms would be torn down and built anew. So go in two steps with your thoughts: first who is who, then who leaves.
+
+**A list becomes a set with `toset(var.rooms)`**, if you do not want to change the type.
+'''
+hints = [
+  "First take only `attic` out of the list and look at the plan. Do not carry it out.",
+  "`for_each = toset([...])`, and within the resource `each.key` instead of `var.rooms[count.index]`.",
+  "One block for each: `moved { from = terraform_data.room[1]  to = terraform_data.room[\"garden\"] }`. Then the plan must say `1 to destroy`.",
+]
+
+[params]
+dir = { choice = ["pension", "campsite", "lodge"] }
+
+[[check]]
+name = "Each room is known by its name"
+points = 3
+why = "In the state are exactly `room[\"garden\"]` and `room[\"tower\"]`, and the plan is empty."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu state list; cd /opt/course/{{dir}} && tofu plan -detailed-exitcode -input=false -lock=false >/dev/null 2>&1; echo "code $?"'''
+equals = "terraform_data.room[\"garden\"]\nterraform_data.room[\"tower\"]\ncode 0"
+
+[[check]]
+name = "Nobody had to move out"
+points = 5
+why = "`garden` and `tower` must still have the `id` they had at the beginning."
+kind = "script"
+run = '''cd /opt/course/{{dir}} && tofu show -json | jq -r --slurpfile old .first-ids '[.values.root_module.resources[]?.values | {(.input): .id}] | add as $now | if $now == null then "nothing there" else ["garden","tower"] | map(if $now[.] == $old[0][.] then "the same" else "a new one" end) | join(", ") end''''
+equals = "the same, the same"
+
+[[doc]]
+label = "OpenTofu: for_each"
+url = "https://opentofu.org/docs/language/meta-arguments/for_each/"
+
+[[doc]]
+label = "OpenTofu: count"
+url = "https://opentofu.org/docs/language/meta-arguments/count/"
+
+[translation.ru]
+title = "Уходит первая"
+notes = [
+  "Каждой комнате имя вместо номера, и мы говорим, какой номер чьим был",
+  "0 to add, 0 to change, 1 to destroy",
+]
+question = '''
+Три комнаты, сделанные через `count`. От чердака отказываются, и вы убираете `attic` из списка. Одна уйдёт, две останутся, думаете вы. А план говорит: чердак станет садовой, садовая станет башней, а башня будет уничтожена.
+
+Команда называется `tofu`. В Terraform это `terraform`, всё остальное то же самое. Файлы лежат в `/opt/course/{{dir}}`. Представьте, что в каждой комнате живёт гость с багажом.
+
+1. Перейдите с `count` на `for_each`, чтобы каждую комнату знали по имени: `terraform_data.room["garden"]`.
+2. От чердака отказываются. `garden` и `tower` должны остаться **теми же самыми**, с тем же `id`. В `input` у каждой, как и раньше, её имя.
+3. Примените. В конце `tofu plan` нечего делать.
+'''
+explanation = '''
+**`count` раздаёт номера, а номера сдвигаются.** Если из списка уходит первый, второй становится первым. Для программы это другое содержимое под тем же номером, вот она и меняет или уничтожает то, что здесь ни при чём.
+
+**`for_each` раздаёт имена.** Он берёт множество или словарь, и каждая вещь висит на своём ключе. Если одна уходит, остальные этого не замечают.
+
+| | для чего |
+|---|---|
+| `count = 3` | для вещей, которые все одинаковы |
+| `count = var.on ? 1 : 0` | есть или нет |
+| `for_each` | для всего, у чего есть своё имя |
+
+**Самому переходу нужен `moved`:** состояние всё ещё знает `room[0]`, `room[1]` и `room[2]`. Без трёх блоков все комнаты снесли бы и построили заново. Поэтому думайте в два шага: сначала кто есть кто, потом кто уходит.
+
+**Список превращается в множество через `toset(var.rooms)`**, если тип менять не хочется.
+'''
+hints = [
+  "Сначала уберите из списка только `attic` и посмотрите план. Не выполняйте его.",
+  "`for_each = toset([...])`, а в самом ресурсе `each.key` вместо `var.rooms[count.index]`.",
+  "По блоку на каждую: `moved { from = terraform_data.room[1]  to = terraform_data.room[\"garden\"] }`. Тогда в плане должно быть `1 to destroy`.",
+]
+checks = [
+  ["Каждую комнату знают по имени", "В состоянии ровно `room[\"garden\"]` и `room[\"tower\"]`, а план пуст."],
+  ["Никому не пришлось съезжать", "У `garden` и `tower` должен быть тот же `id`, что и в начале."],
+]
+
+[translation.uk]
+title = "Іде перша"
+notes = [
+  "Кожній кімнаті ім’я замість номера, і ми кажемо, який номер чиїм був",
+  "0 to add, 0 to change, 1 to destroy",
+]
+question = '''
+Три кімнати, зроблені через `count`. Від горища відмовляються, і ви прибираєте `attic` зі списку. Одна піде, дві лишаться, думаєте ви. А план каже: горище стане садовою, садова стане вежею, а вежу буде знищено.
+
+Команда зветься `tofu`. У Terraform це `terraform`, усе інше те саме. Файли лежать у `/opt/course/{{dir}}`. Уявіть, що в кожній кімнаті живе гість із багажем.
+
+1. Перейдіть із `count` на `for_each`, щоб кожну кімнату знали за ім’ям: `terraform_data.room["garden"]`.
+2. Від горища відмовляються. `garden` і `tower` мають лишитися **тими самими**, з тим самим `id`. В `input` у кожної, як і раніше, її ім’я.
+3. Застосуйте. Наприкінці `tofu plan` не має що робити.
+'''
+explanation = '''
+**`count` роздає номери, а номери зсуваються.** Якщо зі списку йде перший, другий стає першим. Для програми це інший вміст під тим самим номером, от вона й змінює або знищує те, що тут ні до чого.
+
+**`for_each` роздає імена.** Він бере множину або словник, і кожна річ висить на своєму ключі. Якщо одна йде, решта цього не помічає.
+
+| | для чого |
+|---|---|
+| `count = 3` | для речей, які всі однакові |
+| `count = var.on ? 1 : 0` | є або немає |
+| `for_each` | для всього, що має власне ім’я |
+
+**Самому переходу потрібен `moved`:** стан усе ще знає `room[0]`, `room[1]` і `room[2]`. Без трьох блоків усі кімнати знесли б і збудували заново. Тож думайте у два кроки: спершу хто є хто, потім хто йде.
+
+**Список перетворюється на множину через `toset(var.rooms)`**, якщо тип змінювати не хочеться.
+'''
+hints = [
+  "Спершу приберіть зі списку лише `attic` і подивіться план. Не виконуйте його.",
+  "`for_each = toset([...])`, а в самому ресурсі `each.key` замість `var.rooms[count.index]`.",
+  "По блоку на кожну: `moved { from = terraform_data.room[1]  to = terraform_data.room[\"garden\"] }`. Тоді в плані має бути `1 to destroy`.",
+]
+checks = [
+  ["Кожну кімнату знають за ім’ям", "У стані рівно `room[\"garden\"]` і `room[\"tower\"]`, а план порожній."],
+  ["Нікому не довелося виїжджати", "У `garden` і `tower` має бути той самий `id`, що й на початку."],
+]
