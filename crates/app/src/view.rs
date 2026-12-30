@@ -659,7 +659,7 @@ impl App {
         } else if self.books && self.sitting_now() {
             Some(self.book_list())
         } else if self.courses {
-            Some(self.course_list())
+            Some(self.course_list(size))
         } else {
             None
         };
@@ -861,7 +861,7 @@ impl App {
     }
 
     /// Everything that can be learned, under its button: how much of it is solved, and its lines.
-    fn course_list(&self) -> View<'_> {
+    fn course_list(&self, size: Size) -> View<'_> {
         let (c, w) = (self.colors(), self.words());
         let code = self.language.code();
         // A subject with several exams has its name above them. All others stand together.
@@ -881,6 +881,9 @@ impl App {
         if !others.is_empty() {
             groups.push((w.tools, others));
         }
+        // As many beside each other as there is room for, so that all are in view at once.
+        let abreast = if size.width >= 1160.0 { 3 } else { 2 };
+        let wide = if abreast == 3 { 1040 } else { 740 };
         let mut list = column![].spacing(ROOM);
         for (name, exams) in groups {
             let head = container(strong(name, theme::LABEL).color(c.text));
@@ -889,12 +892,12 @@ impl App {
                 container(rule(c)).padding(padding::horizontal(GAP)),
             ]
             .spacing(NEAR);
-            for pair in exams.chunks(2) {
+            for pair in exams.chunks(abreast) {
                 let mut line = row![].spacing(NEAR);
                 for exam in pair {
                     line = line.push(self.course_entry(exam));
                 }
-                if pair.len() == 1 {
+                for _ in pair.len()..abreast {
                     line = line.push(space().width(Fill));
                 }
                 lines = lines.push(line);
@@ -905,7 +908,7 @@ impl App {
         let list = scrollable(list).direction(narrow()).style(theme::scroll(c));
         let card = container(list)
             .padding(NEAR)
-            .width(740)
+            .width(wide)
             .max_height(760)
             .style(theme::afloat(c));
         self.beside(card, Message::Courses, true)

@@ -181,7 +181,7 @@ The questions are worded as dryly as there: what is wrong, in which namespace, w
 <td width="50%"><img src="docs/pages/question.png" alt="A question with its explanation"></td>
 </tr>
 <tr>
-<td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal.</td>
+<td valign="top"><b>A solution you can follow</b><br>First a hint, then a better one. Then the solution in steps, and each says what it is for. One press puts a step into the clipboard or into the terminal. Once the task is solved, the commands you typed yourself stand above it, to compare. They never leave the machine you practise in.</td>
 <td valign="top"><b>Questions that explain</b><br>Right or wrong, you learn why, and a link leads to the documentation. No cluster needed.</td>
 </tr>
 </table>

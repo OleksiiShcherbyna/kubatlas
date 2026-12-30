@@ -333,7 +333,7 @@ fn pictures(code: &str, language: Language, dark: bool) {
         work.solution_shown = true;
         page(&mut app, &name("solution"));
         sizes(&mut app, &name("solution"));
-        let typed = "k -n market get pods\nk -n market describe svc storefront\nk -n market edit svc storefront\nk -n market get endpointslices";
+        let typed = "k -n bazaar get pods --show-labels\nk -n bazaar get endpointslices\nk -n bazaar describe service counter | grep Selector\nk -n bazaar edit service counter";
         let work = app.work.as_mut().expect("just opened");
         work.typed = crate::code::whole(typed);
         page(&mut app, &name("own-way"));
