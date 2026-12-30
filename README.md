@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>145 lessons</b> with <b>275 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>23</b> on a living Git tree · <b>493 questions</b> · <b>145 lessons</b> with <b>275 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
