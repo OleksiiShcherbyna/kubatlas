@@ -615,6 +615,7 @@ mod tests {
 
     #[test]
     fn everything_stays_inside_at_every_width() {
+        let mut long_ones = Vec::new();
         for lesson in Lesson::built_in() {
             for picture in lesson.pieces().filter_map(|p| p.picture.as_ref()) {
                 for language in Language::ALL {
@@ -627,12 +628,15 @@ mod tests {
                             let room = spot.at.width - if spot.heading { 0.0 } else { AIR };
                             for name in &spot.name {
                                 let long = width_in(name, BODY, theme::STRONG);
-                                assert!(long <= room, "{}: {name} at {wide}", lesson.id);
+                                if long > room {
+                                    long_ones.push(format!("{}: {name} at {wide}", lesson.id));
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        assert!(long_ones.is_empty(), "{long_ones:#?}");
     }
 }

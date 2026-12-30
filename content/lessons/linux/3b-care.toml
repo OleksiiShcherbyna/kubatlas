@@ -1,0 +1,444 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-packages"
+domain = "services"
+for = ["linux/services/units"]
+en = 'Installing programs'
+uk = 'Встановлювати програми'
+ru = 'Устанавливать программы'
+docs = [
+    { label = "apt", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/apt.8.html" },
+    { label = "dpkg", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/dpkg.1.html" },
+    { label = "sources.list", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/sources.list.5.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@warehouse Repository -> *@parcel Package / signed -> @server Your server''', uk = '''
+@warehouse Репозиторій -> *@parcel Пакунок / підписаний -> @server Ваш сервер''', ru = '''
+@warehouse Репозиторий -> *@parcel Пакет / подписан -> @server Ваш сервер''' }
+en = '''
+On a server you do not download programs from websites. There is a **repository**, a warehouse with tens of thousands of checked parcels, and `apt` fetches from it. Everything that comes from there is signed, and all of it is updated with one command.
+
+`apt update` renews only the **catalogue**, not the programs. `apt upgrade` then renews the programs. Forget the first, and the second knows nothing of new versions.'''
+uk = '''
+На сервері програм із сайтів не завантажують. Є **репозиторій**, склад із десятками тисяч перевірених пакунків, і `apt` бере їх звідти. Усе звідти підписане, і все оновлюється однією командою.
+
+`apt update` оновлює лише **каталог**, а не програми. Програми оновлює вже `apt upgrade`. Забудете перше, і друге не знатиме про нові версії.'''
+ru = '''
+На сервере программы с сайтов не скачивают. Есть **репозиторий**, склад с десятками тысяч проверенных пакетов, и `apt` берёт их оттуда. Всё оттуда подписано, и всё обновляется одной командой.
+
+`apt update` обновляет только **каталог**, а не программы. Программы обновляет уже `apt upgrade`. Забудете первое, и второе не узнает о новых версиях.'''
+run = '''
+apt-cache policy bash | head -2'''
+prints = '''
+bash:
+  Installed: …'''
+
+[[lesson.part]]
+en = '''
+`dpkg` keeps the list of what is installed. Three questions it answers again and again:
+
+- `dpkg -l bash`: is it there, and in which version? `ii` in front means "installed, all is well".
+- `dpkg -L`: which files belong to a package?
+- `dpkg -S`: to which package does this file belong?'''
+uk = '''
+`dpkg` веде список встановленого. На три запитання він відповідає знову й знову:
+
+- `dpkg -l bash`: чи він є і якої версії? `ii` попереду означає "встановлено, все гаразд".
+- `dpkg -L`: які файли належать пакунку?
+- `dpkg -S`: якому пакунку належить цей файл?'''
+ru = '''
+`dpkg` ведёт список установленного. На три вопроса он отвечает снова и снова:
+
+- `dpkg -l bash`: есть ли он и какой версии? `ii` впереди значит "установлен, всё в порядке".
+- `dpkg -L`: какие файлы принадлежат пакету?
+- `dpkg -S`: какому пакету принадлежит этот файл?'''
+run = '''
+dpkg -l bash | tail -1
+dpkg -S /etc/bash.bashrc
+dpkg -L tzdata | grep 'zoneinfo/Europe/Kyiv''''
+prints = '''
+ii  bash …
+bash: /etc/bash.bashrc
+/usr/share/zoneinfo/Europe/Kyiv'''
+
+[[lesson.part]]
+en = '''
+Try before you buy: `-s` (simulate) only says what would happen. Read the line with "Remv" most carefully. If a harmless install wants to remove half of the system, say no.
+
+`apt` itself is for people, its output may change. In scripts one writes `apt-get -y`.'''
+uk = '''
+Спробуйте, перш ніж робити: `-s` (simulate) лише каже, що сталося б. Найуважніше читайте рядки з "Remv". Якщо невинне встановлення хоче прибрати пів системи, відмовтеся.
+
+Сам `apt` для людей, його вивід може змінюватися. У скриптах пишуть `apt-get -y`.'''
+ru = '''
+Попробуйте, прежде чем делать: `-s` (simulate) только говорит, что произошло бы. Внимательнее всего читайте строки с "Remv". Если безобидная установка хочет убрать полсистемы, откажитесь.
+
+Сам `apt` для людей, его вывод может меняться. В скриптах пишут `apt-get -y`.'''
+run = '''
+apt-get -s remove nano 2>/dev/null | grep '^Remv' || echo nothing to remove'''
+prints = '''
+…'''
+
+[[lesson.part]]
+en = '''
+`remove` takes the program but leaves its settings, in case you come back. `purge` takes both. `autoremove` clears away what came along as a helper and is no longer needed.
+
+`apt-mark hold` nails a version down, for a database that must not be renewed by chance. Write down why, else in two years nobody will dare to pull the nail out.'''
+uk = '''
+`remove` забирає програму, але лишає її налаштування, раптом ви повернетеся. `purge` забирає і те, і те. `autoremove` прибирає те, що прийшло як помічник і більше не потрібне.
+
+`apt-mark hold` прибиває версію цвяхом, наприклад для бази даних, яка не має оновитися випадково. Запишіть навіщо, бо за два роки ніхто не наважиться витягти цвях.'''
+ru = '''
+`remove` забирает программу, но оставляет её настройки, вдруг вы вернётесь. `purge` забирает и то, и другое. `autoremove` убирает то, что пришло как помощник и больше не нужно.
+
+`apt-mark hold` прибивает версию гвоздём, например для базы данных, которая не должна обновиться случайно. Запишите зачем, иначе через два года никто не решится вытащить гвоздь.'''
+run = '''
+sudo apt-mark hold tzdata
+apt-mark showhold | grep tzdata
+sudo apt-mark unhold tzdata'''
+prints = '''
+tzdata set on hold.
+tzdata
+Canceled hold on tzdata.'''
+
+[[lesson.part]]
+en = '''
+Three messages you will meet:
+
+- "Unable to locate package": the catalogue is old or the name is wrong. `apt update`, then `apt search word`.
+- "Could not get lock": another apt is running, often the nightly update. Wait. Do not delete the lock file.
+- "dpkg was interrupted": the power went off in the middle. `sudo dpkg --configure -a` finishes the work.'''
+uk = '''
+Три повідомлення, які вам трапляться:
+
+- "Unable to locate package": каталог застарів або назва хибна. `apt update`, потім `apt search word`.
+- "Could not get lock": працює інший apt, часто нічне оновлення. Зачекайте. Файлу блокування не видаляйте.
+- "dpkg was interrupted": посередині зникло світло. `sudo dpkg --configure -a` доробить роботу.'''
+ru = '''
+Три сообщения, которые вам встретятся:
+
+- "Unable to locate package": каталог устарел или имя неверное. `apt update`, потом `apt search word`.
+- "Could not get lock": работает другой apt, часто ночное обновление. Подождите. Файл блокировки не удаляйте.
+- "dpkg was interrupted": посередине пропал свет. `sudo dpkg --configure -a` доделает работу.'''
+
+[[lesson.try]]
+en = 'Which package brought the program `/usr/bin/find`?'
+uk = 'Який пакунок приніс програму `/usr/bin/find`?'
+ru = 'Какой пакет принёс программу `/usr/bin/find`?'
+run = '''
+dpkg -S /usr/bin/find'''
+prints = '''
+findutils: /usr/bin/find'''
+
+[[lesson.try]]
+en = 'Has anybody changed the files of the package `tzdata`? `dpkg --verify` compares them with the list and says nothing if all is well.'
+uk = 'Чи змінював хтось файли пакунка `tzdata`? `dpkg --verify` порівнює їх зі списком і мовчить, якщо все гаразд.'
+ru = 'Менял ли кто-то файлы пакета `tzdata`? `dpkg --verify` сравнивает их со списком и молчит, если всё в порядке.'
+run = '''
+dpkg --verify tzdata && echo untouched'''
+prints = '''
+untouched'''
+
+[[lesson]]
+id = "linux-cron"
+domain = "services"
+for = ["linux/services/timers"]
+en = 'Cron: the five stars'
+uk = 'Cron: п’ять зірочок'
+ru = 'Cron: пять звёздочек'
+docs = [
+    { label = "crontab", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/crontab.5.html" },
+    { label = "cron", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/cron.8.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@clock Minute | @clock Hour | *@calendar Day | @calendar Month | @calendar Weekday''', uk = '''
+@clock Хвилина | @clock Година | *@calendar День | @calendar Місяць | @calendar День тижня''', ru = '''
+@clock Минута | @clock Час | *@calendar День | @calendar Месяц | @calendar День недели''' }
+en = '''
+Timers of systemd are the new way, cron is the old one, and it still runs on every second server you will take over. So you must be able to read it.
+
+One line, five fields, then the command: **minute, hour, day of the month, month, day of the week**. A star means "every".'''
+uk = '''
+Таймери systemd це новий спосіб, cron старий, і він досі працює на кожному другому сервері, який вам дістанеться. Тож читати його треба вміти.
+
+Один рядок, п’ять полів, потім команда: **хвилина, година, день місяця, місяць, день тижня**. Зірочка означає "кожний".'''
+ru = '''
+Таймеры systemd это новый способ, cron старый, и он до сих пор работает на каждом втором сервере, который вам достанется. Поэтому читать его нужно уметь.
+
+Одна строка, пять полей, потом команда: **минута, час, день месяца, месяц, день недели**. Звёздочка значит "каждый".'''
+
+[[lesson.part]]
+en = '''
+Read them aloud:
+
+- `30 2 * * *` every night at half past two
+- `*/10 * * * *` every ten minutes
+- `0 9 * * 1-5` at nine from Monday to Friday
+- `0 6 1 * *` at six on the first of each month
+
+The most frequent mistake: `* 2 * * *`. That is not "at two", it is **every minute** between two and three, sixty times.'''
+uk = '''
+Прочитайте вголос:
+
+- `30 2 * * *` щоночі о пів на третю
+- `*/10 * * * *` кожні десять хвилин
+- `0 9 * * 1-5` о дев’ятій з понеділка по п’ятницю
+- `0 6 1 * *` о шостій першого числа кожного місяця
+
+Найчастіша помилка: `* 2 * * *`. Це не "о другій", це **щохвилини** між другою і третьою, шістдесят разів.'''
+ru = '''
+Прочитайте вслух:
+
+- `30 2 * * *` каждую ночь в половине третьего
+- `*/10 * * * *` каждые десять минут
+- `0 9 * * 1-5` в девять с понедельника по пятницу
+- `0 6 1 * *` в шесть первого числа каждого месяца
+
+Самая частая ошибка: `* 2 * * *`. Это не "в два", это **каждую минуту** между двумя и тремя, шестьдесят раз.'''
+
+[[lesson.part]]
+en = '''
+`crontab -e` opens your own list in an editor, `crontab -l` shows it. `crontab file` replaces the whole list by a file.
+
+And `crontab -r` deletes it without asking. The r lies right beside the e on the keyboard. So keep a copy: `crontab -l > cron.bak`.'''
+uk = '''
+`crontab -e` відкриває ваш список у редакторі, `crontab -l` показує його. `crontab file` замінює весь список файлом.
+
+А `crontab -r` видаляє його без запитань. На клавіатурі r стоїть якраз поруч з e. Тож тримайте копію: `crontab -l > cron.bak`.'''
+ru = '''
+`crontab -e` открывает ваш список в редакторе, `crontab -l` показывает его. `crontab file` заменяет весь список файлом.
+
+А `crontab -r` удаляет его без вопросов. На клавиатуре r стоит прямо рядом с e. Поэтому держите копию: `crontab -l > cron.bak`.'''
+run = '''
+crontab -l > before.bak 2>/dev/null
+echo "30 2 * * * /usr/local/bin/backup.sh >> /var/log/try-backup.log 2>&1" > my.cron
+crontab my.cron
+crontab -l'''
+prints = '''
+30 2 * * * /usr/local/bin/backup.sh >> /var/log/try-backup.log 2>&1'''
+
+[[lesson.part]]
+en = '''
+"By hand it works, in cron it does not." Nearly always for one of three reasons:
+
+- cron knows only a tiny `PATH`. Write whole paths: `/usr/local/bin/backup.sh`.
+- It starts in your home folder, not where the script lies.
+- A `%` in the line means "new line" to cron. Write `\%` instead.
+
+And without a log you will never know. That is what the end of the line above is for: `>>` appends the output, `2>&1` sends the errors to the same place.'''
+uk = '''
+"Вручну працює, а в cron ні." Майже завжди причина одна з трьох:
+
+- cron знає лише крихітний `PATH`. Пишіть повні шляхи: `/usr/local/bin/backup.sh`.
+- Він стартує у вашій домашній теці, а не там, де лежить скрипт.
+- Знак `%` у рядку означає для cron "новий рядок". Пишіть натомість `\%`.
+
+А без журналу ви ніколи про це не дізнаєтеся. Для цього й кінець рядка вище: `>>` дописує вивід, `2>&1` відправляє помилки туди ж.'''
+ru = '''
+"Вручную работает, а в cron нет." Почти всегда причина одна из трёх:
+
+- cron знает только крошечный `PATH`. Пишите полные пути: `/usr/local/bin/backup.sh`.
+- Он стартует в вашей домашней папке, а не там, где лежит скрипт.
+- Знак `%` в строке значит для cron "новая строка". Пишите вместо него `\%`.
+
+А без журнала вы никогда об этом не узнаете. Для этого и конец строки выше: `>>` дописывает вывод, `2>&1` отправляет ошибки туда же.'''
+run = '''
+env -i PATH=/usr/bin:/bin sh -c 'backup.sh''''
+prints = '''
+sh: 1: backup.sh: not found'''
+
+[[lesson.part]]
+en = '''
+Cron does not only live in `crontab -l`. When you search for "who does that every night", look at all of them:
+
+- `/etc/crontab` and `/etc/cron.d/`: here a sixth field says **as whom** it runs
+- `/etc/cron.daily/` and its sisters: simply scripts in a folder
+- `systemctl list-timers`: the new ones'''
+uk = '''
+Cron живе не лише в `crontab -l`. Коли шукаєте, "хто це робить щоночі", перегляньте всі місця:
+
+- `/etc/crontab` та `/etc/cron.d/`: тут шосте поле каже, **від чийого імені** запускати
+- `/etc/cron.daily/` та її сестри: просто скрипти в теці
+- `systemctl list-timers`: нові'''
+ru = '''
+Cron живёт не только в `crontab -l`. Когда ищете, "кто это делает каждую ночь", просмотрите все места:
+
+- `/etc/crontab` и `/etc/cron.d/`: здесь шестое поле говорит, **от чьего имени** запускать
+- `/etc/cron.daily/` и её сёстры: просто скрипты в папке
+- `systemctl list-timers`: новые'''
+run = '''
+ls -d /etc/cron.d /etc/cron.daily /etc/cron.weekly'''
+prints = '''
+/etc/cron.d
+/etc/cron.daily
+/etc/cron.weekly'''
+
+[[lesson.try]]
+en = 'Add a second line to your list: `/usr/local/bin/report.sh` every Monday at 7:15.'
+uk = 'Додайте до списку другий рядок: `/usr/local/bin/report.sh` щопонеділка о 7:15.'
+ru = 'Добавьте в список вторую строку: `/usr/local/bin/report.sh` каждый понедельник в 7:15.'
+run = '''
+(crontab -l; echo "15 7 * * 1 /usr/local/bin/report.sh") | crontab -
+crontab -l | tail -1'''
+prints = '''
+15 7 * * 1 /usr/local/bin/report.sh'''
+
+[[lesson.try]]
+en = 'Clean up: put back the list from `before.bak`.'
+uk = 'Приберіть за собою: поверніть список із `before.bak`.'
+ru = 'Уберите за собой: верните список из `before.bak`.'
+run = '''
+crontab before.bak
+crontab -l | grep -c backup.sh'''
+prints = '''
+0'''
+
+[[lesson]]
+id = "linux-logrotate"
+domain = "services"
+for = ["linux/services/journal", "linux/disks/space"]
+en = 'Logs that do not eat the disk'
+uk = 'Журнали, що не з’їдають диск'
+ru = 'Журналы, которые не съедают диск'
+docs = [
+    { label = "logrotate", url = "https://manpages.ubuntu.com/manpages/noble/en/man8/logrotate.8.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@book shop.log / today -> @archive shop.log.1 / yesterday -> @archive shop.log.2 -> *@bin the oldest / away''', uk = '''
+@book shop.log / сьогодні -> @archive shop.log.1 / вчора -> @archive shop.log.2 -> *@bin найстаріший / геть''', ru = '''
+@book shop.log / сегодня -> @archive shop.log.1 / вчера -> @archive shop.log.2 -> *@bin самый старый / прочь''' }
+en = '''
+A log only ever grows. A quiet shop writes a few lines a day, a busy one gigabytes, and one night the disk is full and the database stops.
+
+`logrotate` is the caretaker who comes once a day: the full notebook goes on the shelf with a number, a new one is laid out, the oldest is thrown away.'''
+uk = '''
+Журнал уміє лише рости. Тихий магазин пише кілька рядків на день, жвавий гігабайти, і якось уночі диск повний, а база даних зупинилася.
+
+`logrotate` це доглядач, який приходить раз на день: повний зошит ставить на полицю з номером, кладе новий, а найстаріший викидає.'''
+ru = '''
+Журнал умеет только расти. Тихий магазин пишет несколько строк в день, бойкий гигабайты, и однажды ночью диск полон, а база данных остановилась.
+
+`logrotate` это смотритель, который приходит раз в день: полную тетрадь ставит на полку с номером, кладёт новую, а самую старую выбрасывает.'''
+
+[[lesson.part]]
+en = '''
+The rules are a few words in a file. Those of installed programs lie in `/etc/logrotate.d/`. We write one of our own for a log here in the folder:
+
+- `rotate 2`: keep two old ones
+- `daily`: at most once a day
+- `missingok`: no complaint if the file is not there
+- `create`: lay out a new empty one'''
+uk = '''
+Правила це кілька слів у файлі. Правила встановлених програм лежать в `/etc/logrotate.d/`. Напишемо своє для журналу тут, у теці:
+
+- `rotate 2`: тримати два старих
+- `daily`: не частіше ніж раз на день
+- `missingok`: не скаржитися, якщо файлу немає
+- `create`: покласти новий порожній'''
+ru = '''
+Правила это несколько слов в файле. Правила установленных программ лежат в `/etc/logrotate.d/`. Напишем своё для журнала здесь, в папке:
+
+- `rotate 2`: держать два старых
+- `daily`: не чаще раза в день
+- `missingok`: не жаловаться, если файла нет
+- `create`: положить новый пустой'''
+run = '''
+echo "order 1" > shop.log
+chmod 755 .
+cat > rule.conf <<EOF
+$PWD/shop.log {
+    daily
+    rotate 2
+    missingok
+    create
+}
+EOF
+/usr/sbin/logrotate --version 2>&1 | head -1'''
+prints = '''
+logrotate …'''
+
+[[lesson.part]]
+en = '''
+Nobody waits until night to find a mistake. `-d` (debug) only tells what it would do. `-f` (force) does it now, whether the day is over or not. `-s` gives it a notebook of its own, so that we do not disturb the one of the system.
+
+Turn it four times, and look: only two old ones stay.'''
+uk = '''
+Ніхто не чекає ночі, щоб знайти помилку. `-d` (debug) лише розповідає, що він зробив би. `-f` (force) робить одразу, минув день чи ні. `-s` дає йому власний зошит, щоб не чіпати системного.
+
+Проверніть чотири рази й подивіться: лишаються тільки два старих.'''
+ru = '''
+Никто не ждёт ночи, чтобы найти ошибку. `-d` (debug) только рассказывает, что он сделал бы. `-f` (force) делает сразу, прошёл день или нет. `-s` даёт ему свою тетрадь, чтобы не трогать системную.
+
+Проверните четыре раза и посмотрите: остаются только два старых.'''
+run = '''
+for i in 2 3 4 5; do
+  /usr/sbin/logrotate -f -s ./state rule.conf
+  echo "order $i" > shop.log
+done
+ls shop.log*
+cat shop.log shop.log.1 shop.log.2'''
+prints = '''
+shop.log
+shop.log.1
+shop.log.2
+order 5
+order 4
+order 3'''
+
+[[lesson.part]]
+en = '''
+Then there is a trap. A program that has its log open goes on writing into the **old** notebook, under its new name, and the new one stays empty. There are two ways out:
+
+- `postrotate`: after turning, tell the program to open the file anew, mostly with `systemctl reload`.
+- `copytruncate`: copy the log and empty the original. Works with every program, but a line may get lost in between.'''
+uk = '''
+А тут є пастка. Програма, що тримає журнал відкритим, пише далі у **старий** зошит під його новою назвою, а новий лишається порожнім. Виходів два:
+
+- `postrotate`: після заміни сказати програмі відкрити файл наново, здебільшого через `systemctl reload`.
+- `copytruncate`: скопіювати журнал і спорожнити оригінал. Працює з будь-якою програмою, але один рядок може загубитися.'''
+ru = '''
+А здесь есть ловушка. Программа, которая держит журнал открытым, пишет дальше в **старую** тетрадь под её новым именем, а новая остаётся пустой. Выходов два:
+
+- `postrotate`: после замены сказать программе открыть файл заново, чаще всего через `systemctl reload`.
+- `copytruncate`: скопировать журнал и опустошить оригинал. Работает с любой программой, но одна строка может потеряться.'''
+
+[[lesson.part]]
+en = '''
+The journal of systemd turns its pages itself. You only say how much room it may take: `SystemMaxUse=500M` in `/etc/systemd/journald.conf`. How much it has now, says `journalctl --disk-usage`.'''
+uk = '''
+Журнал systemd перегортає сторінки сам. Ви лише кажете, скільки місця йому можна: `SystemMaxUse=500M` в `/etc/systemd/journald.conf`. Скільки він займає зараз, скаже `journalctl --disk-usage`.'''
+ru = '''
+Журнал systemd перелистывает страницы сам. Вы только говорите, сколько места ему можно: `SystemMaxUse=500M` в `/etc/systemd/journald.conf`. Сколько он занимает сейчас, скажет `journalctl --disk-usage`.'''
+run = '''
+sudo journalctl --disk-usage'''
+prints = '''
+Archived and active journals take up … in the file system.'''
+
+[[lesson.try]]
+en = 'Let the old logs be packed: add `compress` to the rule, turn it once more, and look at the names.'
+uk = 'Нехай старі журнали стискаються: додайте до правила `compress`, проверніть ще раз і подивіться на назви.'
+ru = 'Пусть старые журналы сжимаются: добавьте в правило `compress`, проверните ещё раз и посмотрите на имена.'
+run = '''
+sed -i 's/daily/daily\n    compress/' rule.conf
+rm shop.log.*
+/usr/sbin/logrotate -f -s ./state rule.conf
+ls shop.log*'''
+prints = '''
+shop.log
+shop.log.1.gz'''
+
+[[lesson.try]]
+en = 'Read the packed log without unpacking it.'
+uk = 'Прочитайте стиснутий журнал, не розпаковуючи.'
+ru = 'Прочитайте сжатый журнал, не распаковывая.'
+run = '''
+zcat shop.log.1.gz'''
+prints = '''
+order 5'''

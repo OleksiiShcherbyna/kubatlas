@@ -1,0 +1,275 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-links"
+domain = "disks"
+for = ["linux/disks/space", "linux/disks/mounts"]
+en = 'One file, two names'
+uk = 'Один файл, дві назви'
+ru = 'Один файл, два имени'
+docs = [
+    { label = "ln", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/ln.1.html" },
+    { label = "inode", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/inode.7.html" },
+    { label = "symlink", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/symlink.7.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@folder Folder / name and number -> *@clipboard inode / owner, rights, size -> @disk Contents''', uk = '''
+@folder Тека / назва й номер -> *@clipboard inode / власник, права, розмір -> @disk Уміст''', ru = '''
+@folder Папка / имя и номер -> *@clipboard inode / владелец, права, размер -> @disk Содержимое''' }
+en = '''
+A name is not the file. On the disk lies a numbered card, the **inode**, with all that is known about the file: size, owner, rights, and where its contents are. A folder is only a list: this name, that number.
+
+`ls -i` shows the number.'''
+uk = '''
+Назва це ще не файл. На диску лежить картка з номером, **inode**, а на ній усе, що відомо про файл: розмір, власник, права й де лежить уміст. Тека це лише список: така назва, такий номер.
+
+`ls -i` показує цей номер.'''
+ru = '''
+Имя это ещё не файл. На диске лежит карточка с номером, **inode**, а на ней всё, что известно о файле: размер, владелец, права и где лежит содержимое. Папка это лишь список: такое имя, такой номер.
+
+`ls -i` показывает этот номер.'''
+run = '''
+echo "price: 10" > price.txt
+ls -i price.txt'''
+prints = '''
+… price.txt'''
+
+[[lesson.part]]
+en = '''
+So one card may have two names. That is a **hard link**, and `ln` makes it. Neither is the original, both are equally real. Change one, and the other shows it, for there is only one file.
+
+`stat -c %h` counts the names. The file is only gone when the last name is deleted.'''
+uk = '''
+Отже, в однієї картки може бути дві назви. Це **жорстке посилання**, його створює `ln`. Жодна з назв не головна, обидві справжні. Змініть одну, і друга це покаже, бо файл лише один.
+
+`stat -c %h` рахує назви. Файл зникає тільки тоді, коли видалено останню.'''
+ru = '''
+Значит, у одной карточки может быть два имени. Это **жёсткая ссылка**, её создаёт `ln`. Ни одно из имён не главное, оба настоящие. Измените одно, и другое это покажет, ведь файл только один.
+
+`stat -c %h` считает имена. Файл исчезает только тогда, когда удалено последнее.'''
+run = '''
+ln price.txt also.txt
+echo "price: 20" > also.txt
+cat price.txt
+stat -c %h price.txt
+rm price.txt
+cat also.txt'''
+prints = '''
+price: 20
+2
+price: 20'''
+
+[[lesson.part]]
+picture = { en = '''
+@signpost current -> *@folder v1 | @folder v2 / waits''', uk = '''
+@signpost current -> *@folder v1 | @folder v2 / чекає''', ru = '''
+@signpost current -> *@folder v1 | @folder v2 / ждёт''' }
+en = '''
+Much more often you meet the **symbolic link**, made with `ln -s`. It is a signpost: a small file in which only a path stands. The goal comes first, then the name of the signpost.
+
+`ls -l` shows with an arrow where it leads.'''
+uk = '''
+Значно частіше вам траплятиметься **символічне посилання**, його створює `ln -s`. Це дороговказ: маленький файл, у якому записано лише шлях. Спершу пишуть мету, потім назву дороговказу.
+
+`ls -l` стрілкою показує, куди він веде.'''
+ru = '''
+Гораздо чаще вам встретится **символическая ссылка**, её создаёт `ln -s`. Это указатель: маленький файл, в котором записан только путь. Сначала пишут цель, потом имя указателя.
+
+`ls -l` стрелкой показывает, куда он ведёт.'''
+run = '''
+mkdir v1 v2
+echo one > v1/page
+echo two > v2/page
+ln -s v1 current
+cat current/page
+ls -l current'''
+prints = '''
+one
+lrwxrwxrwx … current -> v1'''
+
+[[lesson.part]]
+en = '''
+That is how many programs change versions without a stop. The new one is laid beside the old one, then the signpost is turned. If something is wrong, it is turned back.
+
+`ln -sfn` turns it: `-f` replaces the old signpost, `-n` treats it as a signpost and does not walk into the folder.'''
+uk = '''
+Саме так багато програм змінюють версію без зупинки. Нову кладуть поруч зі старою, а тоді повертають дороговказ. Якщо щось не так, повертають назад.
+
+Робить це `ln -sfn`: `-f` замінює старий дороговказ, `-n` бере його саме як дороговказ і не заходить у теку.'''
+ru = '''
+Именно так многие программы меняют версию без остановки. Новую кладут рядом со старой, а потом поворачивают указатель. Если что-то не так, поворачивают назад.
+
+Делает это `ln -sfn`: `-f` заменяет старый указатель, `-n` берёт его именно как указатель и не заходит в папку.'''
+run = '''
+ln -sfn v2 current
+cat current/page'''
+prints = '''
+two'''
+
+[[lesson.part]]
+en = '''
+A signpost does not notice when its goal is gone. Then the message is confusing: the file is there in the list, yet "No such file or directory". `find -xtype l` finds such dead ones.
+
+Often the reason is a relative path: it counts from the folder in which the **link** lies, not from where you stand. When in doubt, write the whole path.'''
+uk = '''
+Дороговказ не помічає, що його мети вже немає. Тоді повідомлення збиває з пантелику: файл у списку є, а відповідь "No such file or directory". `find -xtype l` знаходить такі мертві.
+
+Часто причина у відносному шляху: він рахується від теки, де лежить **посилання**, а не від місця, де ви стоїте. Коли сумніваєтеся, пишіть повний шлях.'''
+ru = '''
+Указатель не замечает, что его цели уже нет. Тогда сообщение сбивает с толку: файл в списке есть, а ответ "No such file or directory". `find -xtype l` находит такие мёртвые.
+
+Часто причина в относительном пути: он считается от папки, где лежит **ссылка**, а не от места, где вы стоите. Когда сомневаетесь, пишите полный путь.'''
+run = '''
+rm -r v2
+cat current/page
+find . -xtype l'''
+prints = '''
+cat: current/page: No such file or directory
+./current'''
+
+[[lesson.try]]
+en = 'Turn `current` back to `v1` and read the page.'
+uk = 'Поверніть `current` назад на `v1` і прочитайте сторінку.'
+ru = 'Поверните `current` назад на `v1` и прочитайте страницу.'
+run = '''
+ln -sfn v1 current
+cat current/page'''
+prints = '''
+one'''
+
+[[lesson.try]]
+en = 'Where does the chain of signposts behind `/bin/sh` end? `readlink -f` follows it to the end.'
+uk = 'Де закінчується ланцюжок дороговказів за `/bin/sh`? `readlink -f` проходить його до кінця.'
+ru = 'Где кончается цепочка указателей за `/bin/sh`? `readlink -f` проходит её до конца.'
+run = '''
+readlink -f /bin/sh'''
+prints = '''
+/usr/bin/dash'''
+
+[[lesson]]
+id = "linux-archives"
+domain = "disks"
+for = ["linux/disks/space"]
+en = 'Pack it, and prove it can be unpacked'
+uk = 'Спакувати й довести, що розпакується'
+ru = 'Упаковать и доказать, что распакуется'
+docs = [
+    { label = "tar", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/tar.1.html" },
+    { label = "gzip", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/gzip.1.html" },
+    { label = "sha256sum", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/sha256sum.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@folder shop/ -> *@parcel tar / into one -> @archive gzip / smaller''', uk = '''
+@folder shop/ -> *@parcel tar / в один -> @archive gzip / менше''', ru = '''
+@folder shop/ -> *@parcel tar / в один -> @archive gzip / меньше''' }
+en = '''
+`tar` puts many files into one, with names, rights and owners. `gzip` makes one file smaller. Together they give the `.tar.gz` you see everywhere.
+
+Read the letters as words: `-c` create, `-z` with gzip, `-f` file, and the name of the archive comes right behind the `-f`.'''
+uk = '''
+`tar` складає багато файлів в один, із назвами, правами й власниками. `gzip` робить один файл меншим. Разом виходить `.tar.gz`, який ви бачите всюди.
+
+Читайте літери як слова: `-c` create, створити, `-z` з gzip, `-f` file, файл, і назва архіву стоїть одразу після `-f`.'''
+ru = '''
+`tar` складывает много файлов в один, с именами, правами и владельцами. `gzip` делает один файл меньше. Вместе получается `.tar.gz`, который вы видите везде.
+
+Читайте буквы как слова: `-c` create, создать, `-z` с gzip, `-f` file, файл, и имя архива стоит сразу после `-f`.'''
+run = '''
+mkdir shop
+echo "price: 10" > shop/shop.conf
+seq 1 20000 > shop/orders.csv
+tar -czf shop.tar.gz shop
+ls shop.tar.gz'''
+prints = '''
+shop.tar.gz'''
+
+[[lesson.part]]
+en = '''
+Look before you unpack: `-t` lists the contents. Some archives have no folder of their own and would strew a hundred files around you.
+
+`-x` unpacks (extract), `-C` says where to.'''
+uk = '''
+Перш ніж розпаковувати, подивіться: `-t` показує вміст. Деякі архіви не мають власної теки й розсипали б навколо вас сотню файлів.
+
+`-x` розпаковує (extract), `-C` каже куди.'''
+ru = '''
+Прежде чем распаковывать, посмотрите: `-t` показывает содержимое. У некоторых архивов нет своей папки, и они рассыпали бы вокруг вас сотню файлов.
+
+`-x` распаковывает (extract), `-C` говорит куда.'''
+run = '''
+tar -tzf shop.tar.gz | sort
+mkdir back
+tar -xzf shop.tar.gz -C back
+ls back/shop'''
+prints = '''
+shop/
+shop/orders.csv
+shop/shop.conf
+orders.csv
+shop.conf'''
+
+[[lesson.part]]
+en = '''
+Often you need only one file out of a large backup. Name it exactly as `-t` shows it. With `-O` it goes to the screen, and nothing on the disk changes.'''
+uk = '''
+Часто з великої копії потрібен лише один файл. Назвіть його точно так, як показує `-t`. З `-O` він піде на екран, а на диску нічого не зміниться.'''
+ru = '''
+Часто из большой копии нужен только один файл. Назовите его точно так, как показывает `-t`. С `-O` он пойдёт на экран, а на диске ничего не изменится.'''
+run = '''
+tar -xzOf shop.tar.gz shop/shop.conf'''
+prints = '''
+price: 10'''
+
+[[lesson.part]]
+picture = { en = '''
+@archive Backup -> *@clipboard Fingerprint / sha256sum -> @good Fits''', uk = '''
+@archive Копія -> *@clipboard Відбиток / sha256sum -> @good Збігається''', ru = '''
+@archive Копия -> *@clipboard Отпечаток / sha256sum -> @good Совпадает''' }
+en = '''
+A backup that nobody has ever unpacked is only a hope. So unpack it from time to time and compare.
+
+On the way over the net a file can be damaged. `sha256sum` counts a fingerprint: change one letter, and it is another one. Write it down beside the file, and `-c` checks later whether it still fits.'''
+uk = '''
+Резервна копія, яку ніхто ніколи не розпаковував, це лише надія. Тож час від часу розпаковуйте її та порівнюйте.
+
+Дорогою через мережу файл може пошкодитися. `sha256sum` рахує відбиток: змініть одну літеру, і він буде інший. Запишіть його поруч із файлом, і `-c` згодом перевірить, чи він ще збігається.'''
+ru = '''
+Резервная копия, которую никто никогда не распаковывал, это только надежда. Поэтому время от времени распаковывайте её и сравнивайте.
+
+По дороге через сеть файл может повредиться. `sha256sum` считает отпечаток: измените одну букву, и он будет другим. Запишите его рядом с файлом, и `-c` позже проверит, совпадает ли он ещё.'''
+run = '''
+diff -r shop back/shop && echo the same
+sha256sum shop.tar.gz > shop.sha256
+sha256sum -c shop.sha256
+echo x >> shop.tar.gz
+sha256sum -c shop.sha256'''
+prints = '''
+the same
+shop.tar.gz: OK
+shop.tar.gz: FAILED
+sha256sum: WARNING: …'''
+
+[[lesson.try]]
+en = 'Pack `shop` into `small.tar.gz`, but without `orders.csv`. (`--exclude`)'
+uk = 'Спакуйте `shop` у `small.tar.gz`, але без `orders.csv`. (`--exclude`)'
+ru = 'Упакуйте `shop` в `small.tar.gz`, но без `orders.csv`. (`--exclude`)'
+run = '''
+tar --exclude=orders.csv -czf small.tar.gz shop
+tar -tzf small.tar.gz'''
+prints = '''
+shop/
+shop/shop.conf'''
+
+[[lesson.try]]
+en = 'Make `orders.csv` smaller with `gzip` and count its lines without unpacking it. (`zcat`)'
+uk = 'Зменште `orders.csv` через `gzip` і порахуйте рядки, не розпаковуючи. (`zcat`)'
+ru = 'Уменьшите `orders.csv` через `gzip` и посчитайте строки, не распаковывая. (`zcat`)'
+run = '''
+gzip shop/orders.csv
+zcat shop/orders.csv.gz | wc -l'''
+prints = '''
+20000'''

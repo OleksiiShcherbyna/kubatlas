@@ -1,0 +1,187 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-ssh"
+domain = "network"
+for = ["linux/network/ports", "linux/network/names"]
+en = 'SSH: into another computer'
+uk = 'SSH: зайти на інший комп’ютер'
+ru = 'SSH: зайти на другой компьютер'
+docs = [
+    { label = "ssh", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/ssh.1.html" },
+    { label = "ssh-keygen", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/ssh-keygen.1.html" },
+    { label = "ssh_config", url = "https://manpages.ubuntu.com/manpages/noble/en/man5/ssh_config.5.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@key Secret key / stays with you -> *@lock Public key / on the server -> @server Server''', uk = '''
+@key Таємний ключ / лишається у вас -> *@lock Публічний ключ / на сервері -> @server Сервер''', ru = '''
+@key Секретный ключ / остаётся у вас -> *@lock Публичный ключ / на сервере -> @server Сервер''' }
+en = '''
+`ssh anna@10.0.0.5` opens the shell of another computer, and everything between you is encrypted. From then on you type here, and it happens there. `exit` brings you back.
+
+Passwords can be guessed, and robots try it day and night on every server. So one uses **keys**. A pair is made: the secret one stays with you, the public one is put on the server, like a lock that only your key opens.'''
+uk = '''
+`ssh anna@10.0.0.5` відкриває оболонку іншого комп’ютера, і все між вами зашифровано. Відтоді набираєте ви тут, а діється там. `exit` повертає назад.
+
+Паролі можна вгадати, і роботи пробують це на кожному сервері вдень і вночі. Тому користуються **ключами**. Створюють пару: таємний лишається у вас, публічний кладуть на сервер, наче замок, який відчиняє лише ваш ключ.'''
+ru = '''
+`ssh anna@10.0.0.5` открывает оболочку другого компьютера, и всё между вами зашифровано. С этой минуты набираете вы здесь, а происходит там. `exit` возвращает назад.
+
+Пароли можно угадать, и роботы пробуют это на каждом сервере днём и ночью. Поэтому пользуются **ключами**. Создают пару: секретный остаётся у вас, публичный кладут на сервер, словно замок, который открывает только ваш ключ.'''
+
+[[lesson.part]]
+en = '''
+`ssh-keygen` makes the pair. Here it goes into the folder of the lesson, so that nothing happens to your real keys. `-N ""` means "without a passphrase". That is only for the exercise: for your own key choose one, else whoever steals the file can go everywhere.
+
+The file that ends in `.pub` may be shown to anybody. The other one to nobody, not even to a colleague who "only wants to help".'''
+uk = '''
+`ssh-keygen` створює пару. Тут вона піде в теку уроку, щоб із вашими справжніми ключами нічого не сталося. `-N ""` означає "без фрази". Це лише для вправи: для свого ключа фразу оберіть, інакше той, хто вкраде файл, зайде всюди.
+
+Файл, що закінчується на `.pub`, можна показувати будь-кому. Інший нікому, навіть колезі, який "лише хоче допомогти".'''
+ru = '''
+`ssh-keygen` создаёт пару. Здесь она пойдёт в папку урока, чтобы с вашими настоящими ключами ничего не случилось. `-N ""` значит "без фразы". Это только для упражнения: для своего ключа фразу выберите, иначе тот, кто украдёт файл, зайдёт везде.
+
+Файл, который кончается на `.pub`, можно показывать кому угодно. Другой никому, даже коллеге, который "только хочет помочь".'''
+run = '''
+ssh-keygen -q -t ed25519 -N "" -C "anna@laptop" -f ./try-key
+ls try-key*
+cut -d" " -f1,3 try-key.pub'''
+prints = '''
+try-key
+try-key.pub
+ssh-ed25519 anna@laptop'''
+
+[[lesson.part]]
+en = '''
+On the server the public key belongs into `~/.ssh/authorized_keys`, one per line. `ssh-copy-id anna@10.0.0.5` does it for you.
+
+SSH is strict about rights. If others may read the secret key, it refuses to use it: "UNPROTECTED PRIVATE KEY FILE". Then `chmod 600` helps. The folder `~/.ssh` wants 700.'''
+uk = '''
+На сервері публічний ключ має лежати в `~/.ssh/authorized_keys`, по одному в рядку. `ssh-copy-id anna@10.0.0.5` зробить це за вас.
+
+До прав SSH суворий. Якщо таємний ключ можуть прочитати інші, він відмовиться ним користуватися: "UNPROTECTED PRIVATE KEY FILE". Тоді допомагає `chmod 600`. Тека `~/.ssh` хоче 700.'''
+ru = '''
+На сервере публичный ключ должен лежать в `~/.ssh/authorized_keys`, по одному в строке. `ssh-copy-id anna@10.0.0.5` сделает это за вас.
+
+К правам SSH строг. Если секретный ключ могут прочитать другие, он откажется им пользоваться: "UNPROTECTED PRIVATE KEY FILE". Тогда помогает `chmod 600`. Папка `~/.ssh` хочет 700.'''
+run = '''
+stat -c "%a %n" try-key try-key.pub
+chmod 644 try-key
+ssh-keygen -y -f try-key 2>&1 | grep -c "UNPROTECTED"
+chmod 600 try-key
+ssh-keygen -y -f try-key | cut -d" " -f1'''
+prints = '''
+600 try-key
+644 try-key.pub
+1
+ssh-ed25519'''
+
+[[lesson.part]]
+en = '''
+Nobody types addresses all day. In `~/.ssh/config` every server gets a short name, and `ssh shop` is enough.
+
+`ssh -G` shows what ssh has understood, without connecting. `-F` takes another file, here the one of the lesson.'''
+uk = '''
+Ніхто не набирає адреси весь день. У `~/.ssh/config` кожен сервер отримує коротку назву, і досить написати `ssh shop`.
+
+`ssh -G` показує, що ssh зрозумів, не з’єднуючись. `-F` бере інший файл, тут той, що з уроку.'''
+ru = '''
+Никто не набирает адреса весь день. В `~/.ssh/config` каждый сервер получает короткое имя, и достаточно написать `ssh shop`.
+
+`ssh -G` показывает, что ssh понял, не соединяясь. `-F` берёт другой файл, здесь тот, что из урока.'''
+run = '''
+cat > config <<EOF
+Host shop
+    HostName 10.0.0.5
+    User anna
+    Port 2222
+    IdentityFile ~/.ssh/shop
+EOF
+ssh -F config -G shop | grep -E '^(hostname|user|port) ' | sort'''
+prints = '''
+…
+hostname 10.0.0.5
+port 2222
+user anna'''
+
+[[lesson.part]]
+picture = { en = '''
+@folder site/ -> *@letter only what changed / rsync -> @server shop''', uk = '''
+@folder site/ -> *@letter лише змінене / rsync -> @server shop''', ru = '''
+@folder site/ -> *@letter только изменённое / rsync -> @server shop''' }
+en = '''
+Files go the same way: `scp report.txt shop:/tmp/` copies one. For whole folders `rsync -av` is better: it sends only what has changed, and you can repeat it at any time.
+
+Mind the slash at the end: `site/` means the **contents** of the folder, `site` the folder itself. `-n` shows first what would happen. It works between two folders of one computer too, so we can try it here.'''
+uk = '''
+Файли йдуть тим самим шляхом: `scp report.txt shop:/tmp/` копіює один. Для цілих тек кращий `rsync -av`: він надсилає лише змінене, і повторювати його можна будь-коли.
+
+Зважайте на риску в кінці: `site/` означає **вміст** теки, `site` саму теку. `-n` спершу показує, що сталося б. Між двома теками одного комп’ютера він теж працює, тож спробуємо тут.'''
+ru = '''
+Файлы идут тем же путём: `scp report.txt shop:/tmp/` копирует один. Для целых папок лучше `rsync -av`: он отправляет только изменённое, и повторять его можно когда угодно.
+
+Обращайте внимание на черту в конце: `site/` значит **содержимое** папки, `site` саму папку. `-n` сначала показывает, что произошло бы. Между двумя папками одного компьютера он тоже работает, поэтому попробуем здесь.'''
+run = '''
+mkdir -p site
+echo hello > site/index.html
+echo blue > site/style.css
+rsync -a site/ copy/
+ls copy
+echo hello again > site/index.html
+rsync -ai site/ copy/ | grep index'''
+prints = '''
+index.html
+style.css
+>f… index.html'''
+
+[[lesson.part]]
+en = '''
+If it does not connect, the message says where to look:
+
+- "Connection refused": the computer is there, but nobody listens on this port.
+- "Connection timed out": wrong address, or a firewall swallows everything in silence.
+- "Permission denied (publickey)": you came as far as the door, but the key does not fit. Right user? Right key? `ssh -v` tells which ones it has tried.
+- "REMOTE HOST IDENTIFICATION HAS CHANGED": another computer answers under the old address. After a new installation that is normal, else find out first who it is.'''
+uk = '''
+Якщо з’єднатися не вдалося, повідомлення каже, де шукати:
+
+- "Connection refused": комп’ютер є, але на цьому порту ніхто не слухає.
+- "Connection timed out": адреса хибна, або мережевий екран мовчки все ковтає.
+- "Permission denied (publickey)": ви дійшли до дверей, але ключ не підходить. Той користувач? Той ключ? `ssh -v` розповість, які він пробував.
+- "REMOTE HOST IDENTIFICATION HAS CHANGED": за старою адресою відповідає інший комп’ютер. Після перевстановлення це нормально, інакше спершу з’ясуйте, хто це.'''
+ru = '''
+Если соединиться не удалось, сообщение говорит, где искать:
+
+- "Connection refused": компьютер есть, но на этом порту никто не слушает.
+- "Connection timed out": адрес неверный, или сетевой экран молча всё глотает.
+- "Permission denied (publickey)": вы дошли до двери, но ключ не подходит. Тот пользователь? Тот ключ? `ssh -v` расскажет, какие он пробовал.
+- "REMOTE HOST IDENTIFICATION HAS CHANGED": по старому адресу отвечает другой компьютер. После переустановки это нормально, иначе сначала выясните, кто это.'''
+run = '''
+ssh -o ConnectTimeout=3 -p 8499 anna@127.0.0.1'''
+prints = '''
+…
+ssh: connect to host 127.0.0.1 port 8499: Connection refused'''
+
+[[lesson.try]]
+en = 'Add a second server `db` with the address 10.0.0.6 to `config` and ask ssh for its address.'
+uk = 'Додайте в `config` другий сервер `db` з адресою 10.0.0.6 і запитайте в ssh його адресу.'
+ru = 'Добавьте в `config` второй сервер `db` с адресом 10.0.0.6 и спросите у ssh его адрес.'
+run = '''
+printf 'Host db\n    HostName 10.0.0.6\n' >> config
+ssh -F config -G db | grep '^hostname''''
+prints = '''
+…
+hostname 10.0.0.6'''
+
+[[lesson.try]]
+en = 'Delete `style.css` in `site` and let the copy follow: `rsync` deletes only with `--delete`.'
+uk = 'Видаліть `style.css` у `site`, і нехай копія зробить те саме: `rsync` видаляє лише з `--delete`.'
+ru = 'Удалите `style.css` в `site`, и пусть копия сделает то же: `rsync` удаляет только с `--delete`.'
+run = '''
+rm site/style.css
+rsync -a --delete site/ copy/
+ls copy'''
+prints = '''
+index.html'''

@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>134 lessons</b> with <b>253 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>302 practical tasks</b> on a live machine · <b>508 questions</b> · <b>145 lessons</b> with <b>275 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -237,7 +237,7 @@ The real programs, not only their objects: canary releases and mutual TLS with *
   <img src="docs/pages/linux.png" width="940" alt="The course Linux: boilers with gauges, joined by a pipe, one gauge for each task">
 </p>
 
-What lies beneath all the rest. 13 lessons begin with the question what a process is and end with a script that does not lie. 13 practical tasks on the machine itself: a process that runs hot, a deleted file that still fills the disk, a disk that is full although it is not, a service of systemd that you write, one that you mend, a timer, rights for two people and not for the third, one command with `sudo` and no more, a port that somebody else holds, a name that leads to the wrong place, five thousand lines of a log, a backup that always says it went well. And 17 questions out of the same work.
+What lies beneath all the rest. 24 lessons begin where everybody begins, with a line that waits for you: walking through folders, copying and deleting, reading a long log, leaving `vim` alive, finding a file. Then processes, disks, links and archives, services, packages, cron and logs, rights, ports, names and SSH, up to a script that does not lie. Every example was run on both kinds of processors. 13 practical tasks on the machine itself: a process that runs hot, a deleted file that still fills the disk, a disk that is full although it is not, a service of systemd that you write, one that you mend, a timer, rights for two people and not for the third, one command with `sudo` and no more, a port that somebody else holds, a name that leads to the wrong place, five thousand lines of a log, a backup that always says it went well. And 17 questions out of the same work.
 
 ## Docker
 
@@ -285,7 +285,7 @@ What a system says about itself, and how to ask it. 7 practical tasks with a rea
   <img src="docs/pages/git.png" width="940" alt="The course Git: four trees on one ground, and in each a fruit for every task">
 </p>
 
-11 lessons lead from the first commit to a release: what a branch really is, how a conflict is answered, how to find what seems gone. Then the evenings on which something has gone wrong. 8 practical tasks: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the one commit out of forty that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release. And 15 questions about what git really stores and how a team works with it.
+11 lessons lead from the first commit to a release, and **the tree is alive**: under ten of them you type real commands, and at once the commits grow, the branches move, a rebase copies and what was thrown away turns pale. Each has a few small goals, any way to the same tree counts, and at the end you play freely. It needs no cluster and no internet. The lessons explain what a branch really is, how a conflict is answered, how to find what seems gone. Then the evenings on which something has gone wrong. 8 practical tasks: bring back what a `reset --hard` swept away, get a key out of the history before it is pushed, find the one commit out of forty that broke the till, settle a conflict in which both are right, make one good commit out of "wip" and "oops", carry a single repair over to a release. And 15 questions about what git really stores and how a team works with it.
 
 ## Helm and Kustomize
 

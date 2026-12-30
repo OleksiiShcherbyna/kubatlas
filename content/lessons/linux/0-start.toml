@@ -1,0 +1,822 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons linux`.
+
+[[lesson]]
+id = "linux-first-steps"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'First steps: where am I?'
+uk = 'Перші кроки: де я?'
+ru = 'Первые шаги: где я?'
+docs = [
+    { label = "ls", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/ls.1.html" },
+    { label = "hier", url = "https://manpages.ubuntu.com/manpages/noble/en/man7/hier.7.html" },
+    { label = "man", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/man.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person You -> *@terminal Shell / waits for a line -> @server Server / does it''', uk = '''
+@person Ви -> *@terminal Оболонка / чекає на рядок -> @server Сервер / виконує''', ru = '''
+@person Вы -> *@terminal Оболочка / ждёт строку -> @server Сервер / выполняет''' }
+en = '''
+A server has no windows and no mouse. There is only a line that waits for you, and it is called the **shell**. You write a word, press Enter, and it answers. That is all, and it is enough to run half of the internet.
+
+In the lessons the line begins with `$`. You do not type that sign, it only shows where you write.
+
+At any moment you are standing in one folder. `pwd` says in which.'''
+uk = '''
+Сервер не має ні вікон, ні мишки. Є лише рядок, який чекає на вас, і зветься він **оболонкою**. Пишете слово, тиснете Enter, і вона відповідає. Це все, і цього досить, щоб на ньому трималася половина інтернету.
+
+В уроках рядок починається з `$`. Цей знак не набирають, він лише показує, де писати.
+
+Кожної миті ви стоїте в якійсь одній теці. `pwd` каже, в якій.'''
+ru = '''
+У сервера нет ни окон, ни мышки. Есть только строка, которая ждёт вас, и называется она **оболочкой**. Пишете слово, нажимаете Enter, и она отвечает. Это всё, и этого хватает, чтобы на ней держалась половина интернета.
+
+В уроках строка начинается с `$`. Этот знак не набирают, он лишь показывает, где писать.
+
+В каждый момент вы стоите в какой-то одной папке. `pwd` говорит, в какой.'''
+run = '''
+pwd'''
+prints = '''
+…'''
+
+[[lesson.part]]
+en = '''
+Let us build a small house and walk through it. `mkdir -p` makes folders, also several inside each other. `touch` makes an empty file.
+
+`ls` shows what lies around you. With `-F` folders get a `/` at the end, so you can tell them apart. `ls -R` looks into every room.'''
+uk = '''
+Збудуймо невеликий будинок і пройдімося ним. `mkdir -p` створює теки, зокрема й кілька одна в одній. `touch` створює порожній файл.
+
+`ls` показує, що лежить навколо. З `-F` теки отримують наприкінці `/`, тож їх легко відрізнити. `ls -R` зазирає в кожну кімнату.'''
+ru = '''
+Построим небольшой дом и пройдёмся по нему. `mkdir -p` создаёт папки, в том числе несколько одна в другой. `touch` создаёт пустой файл.
+
+`ls` показывает, что лежит вокруг. С `-F` папки получают в конце `/`, и их легко отличить. `ls -R` заглядывает в каждую комнату.'''
+run = '''
+mkdir -p house/kitchen house/office/desk
+touch house/kitchen/recipe.txt house/office/desk/letter.txt
+ls -F house
+ls -R house'''
+prints = '''
+kitchen/
+office/
+house:
+kitchen
+office
+
+house/kitchen:
+recipe.txt
+
+house/office:
+desk
+
+house/office/desk:
+letter.txt'''
+
+[[lesson.part]]
+en = '''
+`cd` goes into a folder. Two dots mean "one up", one dot means "here". `cd` alone brings you home, `cd -` back to where you just were.
+
+There are two ways to name a place. `kitchen/recipe.txt` starts from where you stand: a **relative** path. `/etc/hosts` begins with a slash and starts from the very root: an **absolute** path. It means the same place wherever you are. Half of all "No such file" messages only mean that you are standing in another folder.'''
+uk = '''
+`cd` заходить у теку. Дві крапки означають "на рівень вище", одна крапка означає "тут". Сам `cd` приводить додому, `cd -` повертає туди, де ви щойно були.
+
+Назвати місце можна двома способами. `kitchen/recipe.txt` рахується від того місця, де ви стоїте: це **відносний** шлях. `/etc/hosts` починається з риски, тобто від самого кореня: це **абсолютний** шлях. Він означає те саме місце, хоч би де ви були. Половина повідомлень "No such file" означає лише, що ви стоїте в іншій теці.'''
+ru = '''
+`cd` заходит в папку. Две точки значат "на уровень выше", одна точка значит "здесь". Просто `cd` приводит домой, `cd -` возвращает туда, где вы только что были.
+
+Назвать место можно двумя способами. `kitchen/recipe.txt` считается от того места, где вы стоите: это **относительный** путь. `/etc/hosts` начинается с черты, то есть от самого корня: это **абсолютный** путь. Он означает одно и то же место, где бы вы ни были. Половина сообщений "No such file" значит лишь, что вы стоите в другой папке.'''
+run = '''
+cd house/office
+ls -F
+cat kitchen/recipe.txt
+ls ../kitchen
+cd desk
+ls
+cd ../../..'''
+prints = '''
+desk/
+cat: kitchen/recipe.txt: No such file or directory
+recipe.txt
+letter.txt'''
+
+[[lesson.part]]
+picture = { en = '''
+*@house / root
+@clipboard /etc / settings | @book /var/log / what happened | @person /home / people | @bin /tmp / scrap''', uk = '''
+*@house / корінь
+@clipboard /etc / налаштування | @book /var/log / що сталося | @person /home / люди | @bin /tmp / чернетки''', ru = '''
+*@house / корень
+@clipboard /etc / настройки | @book /var/log / что случилось | @person /home / люди | @bin /tmp / черновики''' }
+en = '''
+The whole system is one big tree, and its rooms have the same names on every Linux:
+
+- `/etc` settings, nearly all of them plain text
+- `/var/log` what the programs have written down
+- `/home` the people, one folder for each
+- `/tmp` scrap paper, emptied from time to time
+- `/usr/bin` the programs themselves
+
+Whoever looks for a setting begins in `/etc`. Whoever looks for a reason begins in `/var/log`.'''
+uk = '''
+Уся система це одне велике дерево, і кімнати в ньому звуться однаково в кожному Linux:
+
+- `/etc` налаштування, майже всі звичайним текстом
+- `/var/log` те, що записали програми
+- `/home` люди, кожному своя тека
+- `/tmp` чернетки, час від часу їх викидають
+- `/usr/bin` самі програми
+
+Хто шукає налаштування, починає з `/etc`. Хто шукає причину, починає з `/var/log`.'''
+ru = '''
+Вся система это одно большое дерево, и комнаты в нём называются одинаково в каждом Linux:
+
+- `/etc` настройки, почти все обычным текстом
+- `/var/log` то, что записали программы
+- `/home` люди, каждому своя папка
+- `/tmp` черновики, время от времени их выбрасывают
+- `/usr/bin` сами программы
+
+Кто ищет настройку, начинает с `/etc`. Кто ищет причину, начинает с `/var/log`.'''
+run = '''
+ls -d /etc /home /tmp /usr/bin /var/log'''
+prints = '''
+/etc
+/home
+/tmp
+/usr/bin
+/var/log'''
+
+[[lesson.part]]
+en = '''
+Nobody knows all commands by heart. Three things save you:
+
+- **Tab** finishes a name for you. Type `ls ho` and press Tab. If nothing happens, press it twice: then it shows the choices.
+- **Arrow up** brings back the last commands, **Ctrl+R** searches among them.
+- `ls --help` prints a short help, `man ls` the whole book. You leave the book with `q`.
+
+If something runs on and on, **Ctrl+C** stops it.'''
+uk = '''
+Усіх команд напам’ять не знає ніхто. Рятують три речі:
+
+- **Tab** дописує назву за вас. Наберіть `ls ho` і натисніть Tab. Якщо нічого не сталося, натисніть двічі: побачите варіанти.
+- **Стрілка вгору** повертає останні команди, **Ctrl+R** шукає серед них.
+- `ls --help` друкує коротку довідку, `man ls` цілу книжку. З книжки виходять клавішею `q`.
+
+Якщо щось працює без кінця, його зупиняє **Ctrl+C**.'''
+ru = '''
+Всех команд наизусть не знает никто. Спасают три вещи:
+
+- **Tab** дописывает имя за вас. Наберите `ls ho` и нажмите Tab. Если ничего не произошло, нажмите дважды: увидите варианты.
+- **Стрелка вверх** возвращает последние команды, **Ctrl+R** ищет среди них.
+- `ls --help` печатает короткую справку, `man ls` целую книгу. Из книги выходят клавишей `q`.
+
+Если что-то работает без конца, его останавливает **Ctrl+C**.'''
+run = '''
+ls --help | head -2'''
+prints = '''
+Usage: ls [OPTION]... [FILE]...
+List information about the FILEs (the current directory by default).'''
+
+[[lesson.try]]
+en = 'Make a folder `cellar` in the house, with a file `wine.txt` in it, and list the house again.'
+uk = 'Зробіть у будинку теку `cellar` з файлом `wine.txt` і знову покажіть будинок.'
+ru = 'Сделайте в доме папку `cellar` с файлом `wine.txt` и снова покажите дом.'
+run = '''
+mkdir house/cellar
+touch house/cellar/wine.txt
+ls -F house house/cellar'''
+prints = '''
+house:
+cellar/
+kitchen/
+office/
+
+house/cellar:
+wine.txt'''
+
+[[lesson.try]]
+en = 'Go into `house/office/desk` and look from there into the kitchen, with a relative path.'
+uk = 'Зайдіть у `house/office/desk` і звідти зазирніть у кухню відносним шляхом.'
+ru = 'Зайдите в `house/office/desk` и оттуда загляните на кухню относительным путём.'
+run = '''
+cd house/office/desk
+ls ../../kitchen'''
+prints = '''
+recipe.txt'''
+
+[[lesson]]
+id = "linux-files"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'Copy, move, delete'
+uk = 'Копіювати, переносити, видаляти'
+ru = 'Копировать, переносить, удалять'
+docs = [
+    { label = "cp", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/cp.1.html" },
+    { label = "mv", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/mv.1.html" },
+    { label = "rm", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/rm.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@recipe shop.conf -> *@copy cp / now there are two | @folder old/''', uk = '''
+@recipe shop.conf -> *@copy cp / тепер їх два | @folder old/''', ru = '''
+@recipe shop.conf -> *@copy cp / теперь их два | @folder old/''' }
+en = '''
+`cp` copies, `mv` moves. In both the source stands first and the goal second, as in "from, to".
+
+There is no command for renaming, and none is needed: to rename is to move under another name.'''
+uk = '''
+`cp` копіює, `mv` переносить. В обох спершу джерело, потім мета, як у словах "звідки, куди".
+
+Окремої команди для перейменування немає, та й не треба: перейменувати означає перенести під іншою назвою.'''
+ru = '''
+`cp` копирует, `mv` переносит. В обеих сначала источник, потом цель, как в словах "откуда, куда".
+
+Отдельной команды для переименования нет, да и не нужно: переименовать значит перенести под другим именем.'''
+run = '''
+echo "price: 10" > shop.conf
+cp shop.conf shop.conf.bak
+mkdir old
+mv shop.conf.bak old/
+mv old/shop.conf.bak old/monday.conf
+ls -R'''
+prints = '''
+.:
+old
+shop.conf
+
+./old:
+monday.conf'''
+
+[[lesson.part]]
+en = '''
+The habit that saves the most nerves: before you change a setting, make a copy beside it. If it goes wrong, you put it back in two seconds.
+
+`diff` then shows what you have changed. Lines with `<` are from the first file, those with `>` from the second.'''
+uk = '''
+Звичка, яка береже найбільше нервів: перш ніж змінювати налаштування, зробіть поруч копію. Якщо щось піде не так, повернете її за дві секунди.
+
+`diff` потім покаже, що саме ви змінили. Рядки з `<` з першого файлу, рядки з `>` із другого.'''
+ru = '''
+Привычка, которая бережёт больше всего нервов: прежде чем менять настройку, сделайте рядом копию. Если что-то пойдёт не так, вернёте её за две секунды.
+
+`diff` потом покажет, что именно вы изменили. Строки с `<` из первого файла, строки с `>` из второго.'''
+run = '''
+cp shop.conf shop.conf.bak
+echo "price: 99" > shop.conf
+diff shop.conf.bak shop.conf
+cp shop.conf.bak shop.conf
+cat shop.conf'''
+prints = '''
+1c1
+< price: 10
+---
+> price: 99
+price: 10'''
+
+[[lesson.part]]
+en = '''
+Folders are copied with `-r`, that is, with everything in them. Leave it out, and `cp` says so and does nothing.
+
+`cp -a` is the better one for backups: it keeps owner, rights and times too.'''
+uk = '''
+Теки копіюють із `-r`, тобто з усім умістом. Забудете його, і `cp` скаже про це й нічого не зробить.
+
+Для резервних копій краще `cp -a`: він зберігає ще й власника, права та час.'''
+ru = '''
+Папки копируют с `-r`, то есть со всем содержимым. Забудете его, и `cp` скажет об этом и ничего не сделает.
+
+Для резервных копий лучше `cp -a`: он сохраняет ещё и владельца, права и время.'''
+run = '''
+cp old spare
+cp -r old spare
+ls spare'''
+prints = '''
+cp: -r not specified; omitting directory 'old'
+monday.conf'''
+
+[[lesson.part]]
+en = '''
+The star means "anything": `*.log` is every name that ends in .log. A question mark is exactly one sign. The shell itself puts the names in, the command never sees the star.
+
+That gives you a safe trick: first put `echo` in front. It only prints what the command would get.'''
+uk = '''
+Зірочка означає "будь-що": `*.log` це кожна назва, що закінчується на .log. Знак питання це рівно один символ. Назви підставляє сама оболонка, команда зірочки навіть не бачить.
+
+Звідси безпечний прийом: спершу поставте попереду `echo`. Він лише надрукує те, що отримала б команда.'''
+ru = '''
+Звёздочка значит "что угодно": `*.log` это каждое имя, которое кончается на .log. Знак вопроса это ровно один символ. Имена подставляет сама оболочка, команда звёздочки даже не видит.
+
+Отсюда безопасный приём: сначала поставьте впереди `echo`. Он только напечатает то, что получила бы команда.'''
+run = '''
+touch a1.log a2.log a10.log notes.txt
+echo rm *.log
+echo rm a?.log
+rm a?.log
+ls'''
+prints = '''
+rm a1.log a10.log a2.log
+rm a1.log a2.log
+a10.log
+notes.txt
+old
+shop.conf
+shop.conf.bak
+spare'''
+
+[[lesson.part]]
+picture = { en = '''
+@folder rm -r old/* / one folder is emptied | *@bad rm -r old/ * / everything is gone''', uk = '''
+@folder rm -r old/* / спорожніє одна тека | *@bad rm -r old/ * / зникне все''', ru = '''
+@folder rm -r old/* / опустеет одна папка | *@bad rm -r old/ * / исчезнет всё''' }
+en = '''
+`rm` deletes, and there is no bin to look into afterwards. Gone is gone.
+
+`rm -r` takes a folder with all that is in it. Two rules of old hands:
+
+- Look first with `ls`, then replace `ls` by `rm` in the same line.
+- Never leave a space where none belongs. `rm -r old/*` empties one folder. `rm -r old/ *` deletes the folder **and** everything around you.'''
+uk = '''
+`rm` видаляє, і кошика, куди можна потім зазирнути, немає. Зникло, то зникло.
+
+`rm -r` забирає теку з усім умістом. Два правила бувалих:
+
+- Спершу подивіться через `ls`, а тоді в тому самому рядку замініть `ls` на `rm`.
+- Не лишайте пробілу там, де його не має бути. `rm -r old/*` спорожнює одну теку. `rm -r old/ *` видаляє теку **і** все навколо вас.'''
+ru = '''
+`rm` удаляет, и корзины, куда можно потом заглянуть, нет. Пропало так пропало.
+
+`rm -r` забирает папку со всем содержимым. Два правила бывалых:
+
+- Сначала посмотрите через `ls`, а потом в той же строке замените `ls` на `rm`.
+- Не оставляйте пробела там, где его быть не должно. `rm -r old/*` опустошает одну папку. `rm -r old/ *` удаляет папку **и** всё вокруг вас.'''
+run = '''
+ls spare
+rm -r spare
+ls spare'''
+prints = '''
+monday.conf
+ls: cannot access 'spare': No such file or directory'''
+
+[[lesson.try]]
+en = 'Rename `notes.txt` to `todo.txt`.'
+uk = 'Перейменуйте `notes.txt` на `todo.txt`.'
+ru = 'Переименуйте `notes.txt` в `todo.txt`.'
+run = '''
+mv notes.txt todo.txt
+ls *.txt'''
+prints = '''
+todo.txt'''
+
+[[lesson.try]]
+en = 'Make a copy of the folder `old` named `old-2027` that keeps the times, and compare both with `diff -r`. If it prints nothing, they are the same.'
+uk = 'Зробіть копію теки `old` з назвою `old-2027`, яка збереже час, і порівняйте обидві через `diff -r`. Якщо він нічого не надрукував, вони однакові.'
+ru = 'Сделайте копию папки `old` с именем `old-2027`, которая сохранит время, и сравните обе через `diff -r`. Если он ничего не напечатал, они одинаковы.'
+run = '''
+cp -a old old-2027
+diff -r old old-2027 && echo same'''
+prints = '''
+same'''
+
+[[lesson]]
+id = "linux-read"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'Reading a long file'
+uk = 'Прочитати довгий файл'
+ru = 'Прочитать длинный файл'
+docs = [
+    { label = "less", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/less.1.html" },
+    { label = "tail", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/tail.1.html" },
+    { label = "grep", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/grep.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+`cat` pours the whole file onto the screen. For ten lines that is fine, for a log of a million lines it is like a truck of letters in front of your door.
+
+We make ourselves a log of a shop with 500 lines. How large is it? `wc -l` counts lines.'''
+uk = '''
+`cat` висипає на екран увесь файл. Для десяти рядків це чудово, а журнал на мільйон рядків це вантажівка листів під вашими дверима.
+
+Зробімо собі журнал магазину на 500 рядків. Який він завбільшки? `wc -l` рахує рядки.'''
+ru = '''
+`cat` высыпает на экран весь файл. Для десяти строк это отлично, а журнал на миллион строк это грузовик писем у вашей двери.
+
+Сделаем себе журнал магазина на 500 строк. Какого он размера? `wc -l` считает строки.'''
+run = '''
+for i in $(seq 1 500); do echo "order $i paid"; done > shop.log
+sed -i 's/order 77 paid/order 77 ERROR card refused/; s/order 480 paid/order 480 error timeout/' shop.log
+wc -l shop.log'''
+prints = '''
+500 shop.log'''
+
+[[lesson.part]]
+en = '''
+`head` shows the beginning, `tail` the end. With `-n 3` it is three lines, else ten. In a log the newest stands at the end, so `tail` is the one you will type most.
+
+`tail -f` stays there and shows every new line as it comes. Open it in one window, press the button in the shop in another, and watch. **Ctrl+C** ends it.'''
+uk = '''
+`head` показує початок, `tail` кінець. З `-n 3` це три рядки, без нього десять. У журналі найновіше стоїть наприкінці, тож найчастіше ви набиратимете `tail`.
+
+`tail -f` лишається й показує кожен новий рядок, щойно він з’явиться. Відкрийте його в одному вікні, натисніть кнопку в магазині в іншому й дивіться. Завершує його **Ctrl+C**.'''
+ru = '''
+`head` показывает начало, `tail` конец. С `-n 3` это три строки, без него десять. В журнале самое новое стоит в конце, поэтому чаще всего вы будете набирать `tail`.
+
+`tail -f` остаётся и показывает каждую новую строку, как только она появится. Откройте его в одном окне, нажмите кнопку в магазине в другом и смотрите. Завершает его **Ctrl+C**.'''
+run = '''
+head -n 2 shop.log
+tail -n 3 shop.log'''
+prints = '''
+order 1 paid
+order 2 paid
+order 498 paid
+order 499 paid
+order 500 paid'''
+
+[[lesson.part]]
+picture = { en = '''
+@book 500 lines -> *@magnifier grep / keeps what fits -> @letter 2 lines''', uk = '''
+@book 500 рядків -> *@magnifier grep / лишає потрібне -> @letter 2 рядки''', ru = '''
+@book 500 строк -> *@magnifier grep / оставляет нужное -> @letter 2 строки''' }
+en = '''
+`less shop.log` opens the file like a book, and it does not matter how thick it is. These keys are enough:
+
+- Space: one page on, `b`: one back
+- `G`: to the end, `g`: to the beginning
+- `/ERROR` and Enter: search, `n`: the next hit
+- `q`: close the book
+
+The manual pages of `man` open in the same book, so you learn the keys only once.'''
+uk = '''
+`less shop.log` відкриває файл, як книжку, і байдуже, наскільки вона товста. Досить цих клавіш:
+
+- Пробіл: сторінка вперед, `b`: назад
+- `G`: у кінець, `g`: на початок
+- `/ERROR` та Enter: пошук, `n`: наступний збіг
+- `q`: закрити книжку
+
+Сторінки `man` відкриваються в тій самій книжці, тож клавіші вчать лише раз.'''
+ru = '''
+`less shop.log` открывает файл как книгу, и неважно, насколько она толстая. Хватит этих клавиш:
+
+- Пробел: страница вперёд, `b`: назад
+- `G`: в конец, `g`: в начало
+- `/ERROR` и Enter: поиск, `n`: следующее совпадение
+- `q`: закрыть книгу
+
+Страницы `man` открываются в той же книге, так что клавиши учат только раз.'''
+
+[[lesson.part]]
+en = '''
+Mostly you do not want to read at all, but to find. `grep` keeps only the lines in which a word stands.
+
+It takes upper and lower case seriously: the search for ERROR misses "error". With `-i` it does not care. `-n` puts the number of the line in front.'''
+uk = '''
+Здебільшого ви не хочете читати, ви хочете знайти. `grep` лишає тільки рядки, в яких є потрібне слово.
+
+Він зважає на великі й малі літери: пошук ERROR проґавить "error". З `-i` йому байдуже. `-n` ставить попереду номер рядка.'''
+ru = '''
+Чаще всего вы хотите не читать, а найти. `grep` оставляет только строки, в которых есть нужное слово.
+
+Он обращает внимание на большие и маленькие буквы: поиск ERROR пропустит "error". С `-i` ему всё равно. `-n` ставит впереди номер строки.'''
+run = '''
+grep ERROR shop.log
+grep -in error shop.log'''
+prints = '''
+order 77 ERROR card refused
+77:order 77 ERROR card refused
+480:order 480 error timeout'''
+
+[[lesson.part]]
+en = '''
+One line rarely says why. What came just before it? `-B 1` shows one line before the hit, `-A 1` one after, `-C 2` two on both sides.
+
+`-v` turns the question round: all lines **without** the word. And `-c` only counts.'''
+uk = '''
+Один рядок рідко каже чому. А що було якраз перед ним? `-B 1` показує рядок до збігу, `-A 1` рядок після, `-C 2` по два з обох боків.
+
+`-v` перевертає запитання: усі рядки **без** слова. А `-c` лише рахує.'''
+ru = '''
+Одна строка редко говорит почему. А что было прямо перед ней? `-B 1` показывает строку до совпадения, `-A 1` строку после, `-C 2` по две с обеих сторон.
+
+`-v` переворачивает вопрос: все строки **без** слова. А `-c` только считает.'''
+run = '''
+grep -B 1 -A 1 ERROR shop.log
+grep -v paid shop.log
+grep -c paid shop.log'''
+prints = '''
+order 76 paid
+order 77 ERROR card refused
+order 78 paid
+order 77 ERROR card refused
+order 480 error timeout
+498'''
+
+[[lesson.try]]
+en = 'Print the lines 99 to 101 of `shop.log` with `head` and `tail`.'
+uk = 'Виведіть рядки з 99 по 101 файлу `shop.log` за допомогою `head` і `tail`.'
+ru = 'Выведите строки с 99 по 101 файла `shop.log` с помощью `head` и `tail`.'
+run = '''
+head -n 101 shop.log | tail -n 3'''
+prints = '''
+order 99 paid
+order 100 paid
+order 101 paid'''
+
+[[lesson.try]]
+en = 'In how many lines does the word `order` stand together with a number that ends in 7? `$` means the end, a word is enough here: `7 paid`.'
+uk = 'У скількох рядках після слова `order` стоїть номер, що закінчується на 7? Знак `$` означає кінець, але тут досить шукати `7 paid`.'
+ru = 'В скольких строках после слова `order` стоит номер, который кончается на 7? Знак `$` означает конец, но здесь хватит искать `7 paid`.'
+run = '''
+grep -c '7 paid' shop.log'''
+prints = '''
+49'''
+
+[[lesson]]
+id = "linux-edit"
+domain = "shell"
+for = ["linux/shell/scripts"]
+en = 'Changing a file on a server'
+uk = 'Змінити файл на сервері'
+ru = 'Изменить файл на сервере'
+docs = [
+    { label = "nano", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/nano.1.html" },
+    { label = "vim", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/vim.1.html" },
+    { label = "sed", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/sed.1.html" },
+]
+
+[[lesson.part]]
+en = '''
+The kind editor is `nano`. `nano shop.conf` opens the file, you simply type, and the keys stand at the bottom: `^O` means Ctrl+O, "write it down". `^X` closes.
+
+Its strict brother is `vim`. It is on nearly every server, also where nano is missing, and one day it will open without being asked. So everybody should know how to get out of it.'''
+uk = '''
+Добрий редактор зветься `nano`. `nano shop.conf` відкриває файл, ви просто набираєте, а клавіші написані внизу: `^O` означає Ctrl+O, "записати". `^X` закриває.
+
+Його суворий брат це `vim`. Він є майже на кожному сервері, навіть там, де nano немає, і якось він відкриється без запрошення. Тож кожен має знати, як із нього вийти.'''
+ru = '''
+Добрый редактор называется `nano`. `nano shop.conf` открывает файл, вы просто набираете, а клавиши написаны внизу: `^O` значит Ctrl+O, "записать". `^X` закрывает.
+
+Его строгий брат это `vim`. Он есть почти на каждом сервере, даже там, где nano нет, и однажды он откроется без приглашения. Поэтому каждый должен знать, как из него выйти.'''
+
+[[lesson.part]]
+picture = { en = '''
+@terminal Normal / keys are commands -> *@pencil Writing / key i -> @terminal Normal / key Esc -> @good :wq / keep it | @bad :q! / throw away''', uk = '''
+@terminal Звичайний / клавіші це команди -> *@pencil Письмо / клавіша i -> @terminal Звичайний / клавіша Esc -> @good :wq / зберегти | @bad :q! / відкинути''', ru = '''
+@terminal Обычное / клавиши это команды -> *@pencil Письмо / клавиша i -> @terminal Обычное / клавиша Esc -> @good :wq / сохранить | @bad :q! / отбросить''' }
+en = '''
+Vim has two states, and that is the whole secret:
+
+- In **normal** state every key is a command. So you begin.
+- `i` switches to **writing**. Now the letters are letters.
+- `Esc` brings you back to normal.
+
+From there: `:wq` and Enter writes and closes, `:q!` closes and throws your changes away. `dd` deletes a line, `u` takes back, `/word` searches. If all goes wild: `Esc`, then `:q!`, and nothing has happened.'''
+uk = '''
+У vim два стани, і в цьому вся таємниця:
+
+- У **звичайному** стані кожна клавіша це команда. З нього ви починаєте.
+- `i` перемикає на **письмо**. Тепер літери це літери.
+- `Esc` повертає у звичайний стан.
+
+А звідти: `:wq` та Enter записує й закриває, `:q!` закриває й відкидає ваші зміни. `dd` видаляє рядок, `u` скасовує, `/word` шукає. Якщо все пішло шкереберть: `Esc`, потім `:q!`, і нічого не сталося.'''
+ru = '''
+У vim два состояния, и в этом весь секрет:
+
+- В **обычном** состоянии каждая клавиша это команда. С него вы начинаете.
+- `i` переключает на **письмо**. Теперь буквы это буквы.
+- `Esc` возвращает в обычное состояние.
+
+А оттуда: `:wq` и Enter записывает и закрывает, `:q!` закрывает и отбрасывает ваши изменения. `dd` удаляет строку, `u` отменяет, `/word` ищет. Если всё пошло кувырком: `Esc`, потом `:q!`, и ничего не случилось.'''
+
+[[lesson.part]]
+en = '''
+For one word in ten files nobody opens an editor. `sed` replaces: `s/old/new/`, s as in "substitute". By itself it only prints the result and leaves the file alone. So look first, then write it down with `-i`.
+
+`-i.bak` keeps the old file beside it.'''
+uk = '''
+Заради одного слова в десяти файлах редактора ніхто не відкриває. `sed` замінює: `s/old/new/`, де s це "substitute", замінити. Сам по собі він лише друкує результат, а файлу не чіпає. Тож спершу дивимося, а тоді записуємо з `-i`.
+
+`-i.bak` залишає поруч старий файл.'''
+ru = '''
+Ради одного слова в десяти файлах редактор никто не открывает. `sed` заменяет: `s/old/new/`, где s это "substitute", заменить. Сам по себе он только печатает результат, а файл не трогает. Поэтому сначала смотрим, а потом записываем с `-i`.
+
+`-i.bak` оставляет рядом старый файл.'''
+run = '''
+printf 'name: shop\nport: 8080\n# port: 9090\n' > shop.conf
+sed 's/8080/8081/' shop.conf
+sed -i.bak 's/8080/8081/' shop.conf
+diff shop.conf.bak shop.conf'''
+prints = '''
+name: shop
+port: 8081
+# port: 9090
+2c2
+< port: 8080
+---
+> port: 8081'''
+
+[[lesson.part]]
+en = '''
+A new line at the end: `>>` adds to a file, a single `>` replaces **everything** in it. That one missing sign has emptied many a settings file.
+
+And there is a trap with `sudo`: in `sudo echo x > /etc/file` the arrow belongs to you, not to the administrator, and it fails. `tee -a` writes itself, so `sudo` helps it.'''
+uk = '''
+Новий рядок наприкінці: `>>` дописує у файл, а один `>` замінює **все**, що в ньому було. Цей один забутий знак спорожнив чимало файлів із налаштуваннями.
+
+А із `sudo` є пастка: у `sudo echo x > /etc/file` стрілка належить вам, а не адміністраторові, тож нічого не вийде. `tee -a` пише сам, тому `sudo` йому допомагає.'''
+ru = '''
+Новая строка в конце: `>>` дописывает в файл, а один `>` заменяет **всё**, что в нём было. Этот один забытый знак опустошил немало файлов с настройками.
+
+А с `sudo` есть ловушка: в `sudo echo x > /etc/file` стрелка принадлежит вам, а не администратору, и ничего не выйдет. `tee -a` пишет сам, поэтому `sudo` ему помогает.'''
+run = '''
+echo "currency: EUR" >> shop.conf
+tail -n 1 shop.conf
+echo "try=1" | sudo tee -a /etc/try-shop.conf
+sudo rm /etc/try-shop.conf'''
+prints = '''
+currency: EUR
+try=1'''
+
+[[lesson.part]]
+en = '''
+Before you restart a service with a changed file, let the program itself read it. Many have a check for that: `nginx -t`, `sshd -t`, `visudo -c`, `systemd-analyze verify`. A comma forgotten at noon is better found now than after the restart at night.'''
+uk = '''
+Перш ніж перезапускати сервіс зі зміненим файлом, дайте програмі самій його прочитати. У багатьох є для цього перевірка: `nginx -t`, `sshd -t`, `visudo -c`, `systemd-analyze verify`. Кому, забуту опівдні, краще знайти зараз, а не після нічного перезапуску.'''
+ru = '''
+Прежде чем перезапускать сервис с изменённым файлом, дайте программе самой его прочитать. У многих для этого есть проверка: `nginx -t`, `sshd -t`, `visudo -c`, `systemd-analyze verify`. Запятую, забытую в полдень, лучше найти сейчас, а не после ночного перезапуска.'''
+
+[[lesson.try]]
+en = 'Take the `#` away from the line with port 9090 in `shop.conf`. (In `sed`, `^` is the beginning of a line.)'
+uk = 'Приберіть `#` з рядка з портом 9090 у `shop.conf`. (У `sed` знак `^` це початок рядка.)'
+ru = 'Уберите `#` из строки с портом 9090 в `shop.conf`. (В `sed` знак `^` это начало строки.)'
+run = '''
+sed -i 's/^# port/port/' shop.conf
+cat shop.conf'''
+prints = '''
+name: shop
+port: 8081
+port: 9090
+currency: EUR'''
+
+[[lesson.try]]
+en = 'Bring back the old file from `shop.conf.bak`.'
+uk = 'Поверніть старий файл із `shop.conf.bak`.'
+ru = 'Верните старый файл из `shop.conf.bak`.'
+run = '''
+cp shop.conf.bak shop.conf
+cat shop.conf'''
+prints = '''
+name: shop
+port: 8080
+# port: 9090'''
+
+[[lesson]]
+id = "linux-find"
+domain = "shell"
+for = ["linux/shell/pipes"]
+en = 'Where is that file?'
+uk = 'Де ж той файл?'
+ru = 'Где же этот файл?'
+docs = [
+    { label = "find", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/find.1.html" },
+    { label = "grep", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/grep.1.html" },
+    { label = "which", url = "https://manpages.ubuntu.com/manpages/noble/en/man1/which.1.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@recipe a name? / find | @letter a word inside? / grep -r | @program a program? / which''', uk = '''
+@recipe назва? / find | @letter слово всередині? / grep -r | @program програма? / which''', ru = '''
+@recipe имя? / find | @letter слово внутри? / grep -r | @program программа? / which''' }
+en = '''
+You know the name but not the place: `find`. You know a word in it but not the name: `grep -r`. You want to know where a program lies: `which`. Three questions, three tools.'''
+uk = '''
+Знаєте назву, але не знаєте місця: `find`. Знаєте слово всередині, але не назву: `grep -r`. Хочете знати, де лежить програма: `which`. Три запитання, три інструменти.'''
+ru = '''
+Знаете имя, но не знаете место: `find`. Знаете слово внутри, но не имя: `grep -r`. Хотите знать, где лежит программа: `which`. Три вопроса, три инструмента.'''
+run = '''
+mkdir -p app/conf app/logs/2025
+echo "db_host = 10.0.0.5" > app/conf/shop.conf
+echo "color = blue" > app/conf/Theme.CONF
+touch -d "40 days ago" app/logs/2025/old.log
+head -c 3M /dev/zero > app/logs/big.log
+which tar'''
+prints = '''
+/usr/bin/tar'''
+
+[[lesson.part]]
+en = '''
+`find` reads like a sentence: **where** to look, **what** it must be. "In app, a name that ends in .conf."
+
+Put the name in quotes, else the shell puts its own names in for the star. `-iname` ignores upper and lower case.'''
+uk = '''
+`find` читається як речення: **де** шукати, **що** це має бути. "В app, назва, що закінчується на .conf."
+
+Назву беріть у лапки, інакше оболонка підставить замість зірочки свої. `-iname` не зважає на великі й малі літери.'''
+ru = '''
+`find` читается как предложение: **где** искать, **чем** это должно быть. "В app, имя, которое кончается на .conf."
+
+Имя берите в кавычки, иначе оболочка подставит вместо звёздочки свои. `-iname` не смотрит на большие и маленькие буквы.'''
+run = '''
+find app -name '*.conf'
+find app -iname '*.conf' | sort'''
+prints = '''
+app/conf/shop.conf
+app/conf/Theme.CONF
+app/conf/shop.conf'''
+
+[[lesson.part]]
+en = '''
+It can ask for more than the name:
+
+- `-type f` only files, `-type d` only folders
+- `-size +1M` larger than one megabyte
+- `-mtime +30` changed more than 30 days ago, `-mmin -5` within the last five minutes
+
+Several conditions in a row all have to be true. "What has changed in /etc in the last hour?" is the best question after "but nobody has touched anything".'''
+uk = '''
+Він уміє питати не лише про назву:
+
+- `-type f` тільки файли, `-type d` тільки теки
+- `-size +1M` більше за один мегабайт
+- `-mtime +30` змінено понад 30 днів тому, `-mmin -5` за останні п’ять хвилин
+
+Кілька умов поспіль мають справдитися всі. "Що змінилося в /etc за останню годину?" це найкраще запитання після слів "та ніхто нічого не чіпав".'''
+ru = '''
+Он умеет спрашивать не только об имени:
+
+- `-type f` только файлы, `-type d` только папки
+- `-size +1M` больше одного мегабайта
+- `-mtime +30` изменён больше 30 дней назад, `-mmin -5` за последние пять минут
+
+Несколько условий подряд должны выполниться все. "Что изменилось в /etc за последний час?" это лучший вопрос после слов "да никто ничего не трогал".'''
+run = '''
+find app -type f -size +1M
+find app -type f -mtime +30
+find app -type d | sort'''
+prints = '''
+app/logs/big.log
+app/logs/2025/old.log
+app
+app/conf
+app/logs
+app/logs/2025'''
+
+[[lesson.part]]
+en = '''
+`find` can also do something with what it has found. `-exec … {} +` puts all the names where the braces stand.
+
+First always without it, only to look. Then with it.'''
+uk = '''
+`find` може й зробити щось зі знайденим. `-exec … {} +` підставляє всі назви туди, де стоять дужки.
+
+Спершу завжди без цього, просто подивитися. Тоді вже з ним.'''
+ru = '''
+`find` может и сделать что-то с найденным. `-exec … {} +` подставляет все имена туда, где стоят скобки.
+
+Сначала всегда без этого, просто посмотреть. А потом уже с ним.'''
+run = '''
+find app -name "*.log" -mtime +30
+find app -name "*.log" -mtime +30 -exec rm {} +
+find app -name "*.log"'''
+prints = '''
+app/logs/2025/old.log
+app/logs/big.log'''
+
+[[lesson.part]]
+en = '''
+The other way round: "somewhere there is the address 10.0.0.5, but in which file?" `grep -r` goes through all of them. `-l` prints only the names of the files, `-n` the line too.'''
+uk = '''
+І навпаки: "десь є адреса 10.0.0.5, але в якому файлі?" `grep -r` проходить усі. `-l` друкує лише назви файлів, `-n` ще й номер рядка.'''
+ru = '''
+И наоборот: "где-то есть адрес 10.0.0.5, но в каком файле?" `grep -r` проходит все. `-l` печатает только имена файлов, `-n` ещё и номер строки.'''
+run = '''
+grep -rn "10.0.0.5" app
+grep -rl color app'''
+prints = '''
+app/conf/shop.conf:1:db_host = 10.0.0.5
+app/conf/Theme.CONF'''
+
+[[lesson.try]]
+en = 'Find all folders in `app` whose name is a year, that is, `20` and two more signs.'
+uk = 'Знайдіть в `app` усі теки, назва яких це рік, тобто `20` і ще два символи.'
+ru = 'Найдите в `app` все папки, имя которых это год, то есть `20` и ещё два символа.'
+run = '''
+find app -type d -name '20??''''
+prints = '''
+app/logs/2025'''
+
+[[lesson.try]]
+en = 'Which files in `/etc` have the word `localhost` in them? Two are enough; hide the messages about missing rights with `2>/dev/null`.'
+uk = 'У яких файлах теки `/etc` є слово `localhost`? Досить двох, а повідомлення про брак прав сховайте через `2>/dev/null`.'
+ru = 'В каких файлах папки `/etc` есть слово `localhost`? Хватит двух, а сообщения о нехватке прав спрячьте через `2>/dev/null`.'
+run = '''
+grep -rl localhost /etc 2>/dev/null | head -2'''
+prints = '''
+…'''

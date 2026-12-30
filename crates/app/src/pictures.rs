@@ -908,7 +908,10 @@ fn a_page_at_rest_draws_nothing() {
     app.lab_state = LabState::Running;
     app.progress.checked("cka-friday-release", 100, 1);
     let mut restless = Vec::new();
+    let tree = app.lessons.iter().position(|l| l.tree.is_some());
+    let tree = tree.expect("a lesson with a tree");
     for (name, message) in [
+        ("tree", Message::Lesson(crate::book::Event::Open(tree))),
         ("tasks", Message::Go(Page::Practice)),
         ("exam", Message::Go(Page::ExamIntro)),
         ("progress", Message::Go(Page::Progress)),
