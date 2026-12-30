@@ -1,0 +1,178 @@
+id = "git-both-are-right"
+title = "Both are right"
+topics = [
+  "git/together/merge",
+]
+level = "easy"
+minutes = 6
+context = "You work in a team, and all the work lies in git."
+question = '''
+In `/opt/course/{{dir}}/work` a merge has stopped halfway. On `main` somebody wrote that the house opens at eight. On the branch `prices` somebody else raised the prices: soup 5, bread 2. Both changed the same lines of `board.txt`.
+
+1. Resolve the conflict so that **both** changes hold: opening at 8, the new prices.
+2. Finish the merge.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q /opt/course/{{dir}}/work; cd /opt/course/{{dir}}/work
+printf 'open 9 to 18\nsoup 4\nbread 1\n' > board.txt; c "The board at the door"
+git switch -qc prices; printf 'open 9 to 18, soup 5\nbread 2\n' > board.txt; c "New prices, on fewer lines"
+git switch -q main; printf 'open 8 to 18, soup 4\nbread 1\n' > board.txt; echo "ring twice" > door.txt; c "We open earlier, on fewer lines"
+git merge prices >/dev/null 2>&1 || true
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# What did both of them want? The last common state helps to understand it
+git log --oneline --graph --all
+git show $(git merge-base main prices):board.txt
+
+# We open at eight, and the new prices hold
+printf 'open 8 to 18, soup 5\nbread 2\n' > board.txt
+git add board.txt
+git commit --no-edit
+'''
+explanation = '''
+**A conflict is no mistake, but a question:** two have changed the same place, and git does not guess what is meant.
+
+```
+<<<<<<< HEAD
+open 8 to 18, soup 4      ← what we have (main)
+=======
+open 9 to 18, soup 5      ← what comes in (prices)
+>>>>>>> prices
+```
+
+Neither side is right as a whole. Whoever quickly takes "ours" or "theirs" throws away the work of somebody else without a word, and nobody notices it in the log.
+
+**How do you see what each one wanted?** With the state **before**: `git config --global merge.conflictStyle zdiff3` also shows the last common version in the middle. Then it is clear: one made 8 out of 9, the other 5 out of 4.
+
+- `git merge --abort` puts everything back as it was, if you get lost.
+- After resolving: read it, run the tests. Git only checks that you have added the file, not that it makes sense.
+- Fewer conflicts: small branches that do not live for long.
+'''
+hints = [
+  "`git status` says where you are, `git diff` shows the place.",
+  "Remove all three kinds of marks: `<<<<<<<`, `=======`, `>>>>>>>`.",
+  "`git add board.txt` says \"resolved\", `git commit` finishes the merge.",
+]
+
+[params]
+dir = { choice = ["diner", "canteen", "tavern"] }
+
+[[check]]
+name = "Both changes are on the board"
+points = 4
+why = "Opening at 8, soup 5, bread 2, and no marks of the conflict."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git show main:board.txt'''
+equals = "open 8 to 18, soup 5\nbread 2"
+
+[[check]]
+name = "The merge is finished"
+points = 2
+why = "The branch `prices` belongs to `main` now."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; [ -e .git/MERGE_HEAD ] && echo "still merging" || { git merge-base --is-ancestor prices main && echo "prices is in" || echo "prices is missing"; }'''
+equals = "prices is in"
+
+[[doc]]
+label = "git merge: how conflicts are presented"
+url = "https://git-scm.com/docs/git-merge#_how_conflicts_are_presented"
+
+[[doc]]
+label = "Pro Git: basic merging"
+url = "https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging"
+
+[translation.ru]
+title = "Оба правы"
+notes = [
+  "Чего хотел каждый? Понять это помогает последнее общее состояние",
+  "Открываемся в восемь, и новые цены в силе",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+В `/opt/course/{{dir}}/work` слияние остановилось на полпути. На `main` кто-то написал, что открываемся в восемь. На ветке `prices` кто-то другой поднял цены: суп 5, хлеб 2. Оба правили одни и те же строки `board.txt`.
+
+1. Разрешите конфликт так, чтобы остались **обе** правки: открытие в 8 и новые цены.
+2. Завершите слияние.
+'''
+explanation = '''
+**Конфликт это не ошибка, а вопрос:** двое изменили одно и то же место, а git не гадает, что имелось в виду.
+
+```
+<<<<<<< HEAD
+open 8 to 18, soup 4      ← что у нас (main)
+=======
+open 9 to 18, soup 5      ← что приходит (prices)
+>>>>>>> prices
+```
+
+Целиком не права ни одна сторона. Кто быстро берёт «наше» или «их», молча выбрасывает чужую работу, и в журнале этого никто не заметит.
+
+**Как увидеть, чего хотел каждый?** По состоянию **до**: `git config --global merge.conflictStyle zdiff3` показывает посередине ещё и последнюю общую версию. Тогда всё ясно: один сделал из 9 восемь, другой из 4 пять.
+
+- `git merge --abort` вернёт всё как было, если запутались.
+- Разрешили, значит, прочитайте и запустите тесты. Git проверяет только, что файл добавлен, а не что в нём есть смысл.
+- Чтобы конфликтов было меньше, держите ветки маленькими и недолго.
+'''
+hints = [
+  "`git status` скажет, где вы, `git diff` покажет место.",
+  "Уберите все три вида отметок: `<<<<<<<`, `=======`, `>>>>>>>`.",
+  "`git add board.txt` значит «разрешено», `git commit` завершает слияние.",
+]
+checks = [
+  ["На доске обе правки", "Открытие в 8, суп 5, хлеб 2 и никаких отметок конфликта."],
+  ["Слияние завершено", "Ветка `prices` теперь часть `main`."],
+]
+
+[translation.uk]
+title = "Обоє мають рацію"
+notes = [
+  "Чого хотів кожен? Зрозуміти це допомагає останній спільний стан",
+  "Відкриваємося о восьмій, і нові ціни в силі",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+У `/opt/course/{{dir}}/work` злиття зупинилося на півдорозі. На `main` хтось написав, що відкриваємося о восьмій. На гілці `prices` хтось інший підняв ціни: суп 5, хліб 2. Обоє правили ті самі рядки `board.txt`.
+
+1. Розв’яжіть конфлікт так, щоб лишилися **обидві** правки: відкриття о 8 і нові ціни.
+2. Завершіть злиття.
+'''
+explanation = '''
+**Конфлікт це не помилка, а питання:** двоє змінили те саме місце, а git не вгадує, що малося на увазі.
+
+```
+<<<<<<< HEAD
+open 8 to 18, soup 4      ← що в нас (main)
+=======
+open 9 to 18, soup 5      ← що надходить (prices)
+>>>>>>> prices
+```
+
+Цілком не має рації жодна сторона. Хто швидко бере «наше» чи «їхнє», мовчки викидає чужу роботу, і в журналі цього ніхто не помітить.
+
+**Як побачити, чого хотів кожен?** За станом **до**: `git config --global merge.conflictStyle zdiff3` показує посередині ще й останню спільну версію. Тоді все ясно: один зробив із 9 вісім, інший із 4 п’ять.
+
+- `git merge --abort` поверне все як було, якщо заплуталися.
+- Розв’язали, отже, прочитайте й запустіть тести. Git перевіряє лише, що файл додано, а не що в ньому є сенс.
+- Щоб конфліктів було менше, тримайте гілки малими й недовго.
+'''
+hints = [
+  "`git status` скаже, де ви, `git diff` покаже місце.",
+  "Приберіть усі три види позначок: `<<<<<<<`, `=======`, `>>>>>>>`.",
+  "`git add board.txt` означає «розв’язано», `git commit` завершує злиття.",
+]
+checks = [
+  ["На дошці обидві правки", "Відкриття о 8, суп 5, хліб 2 і жодних позначок конфлікту."],
+  ["Злиття завершено", "Гілка `prices` тепер частина `main`."],
+]

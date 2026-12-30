@@ -1,0 +1,184 @@
+id = "git-wip-wip-oops"
+title = "wip, wip 2, oops"
+topics = [
+  "git/history/rewrite",
+]
+level = "medium"
+minutes = 7
+context = "You work in a team, and all the work lies in git."
+question = '''
+The branch `receipts` in `/opt/course/{{dir}}/work` is finished, and somebody is to look through it. Its commits are called "wip", "wip 2", "oops", "now really" and "forgot the readme".
+
+1. Make a single commit out of the five, with the title `Print receipts`.
+2. Below the title, after an empty line, stands a sentence about **why** it is needed.
+3. The files on the branch must be exactly the same afterwards. `main` stays as it is.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q /opt/course/{{dir}}/work; cd /opt/course/{{dir}}/work
+echo 'echo total' > till.sh; c "The till"
+git switch -qc receipts
+echo 'echo recipt' >> till.sh; c "wip"
+echo "width=40" > paper.conf; c "wip 2"
+sed -i.x 's/recipt/receipt/' till.sh; rm -f till.sh.x; c "oops"
+echo "width=48" > paper.conf; c "now really"
+echo "receipts are 48 signs wide" > README.md; c "forgot the readme"
+git update-ref refs/keep/receipts receipts
+git switch -q main; echo "555 0142" > phone.txt; c "Telephone number"; git switch -q receipts
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# Back to where the branch began. The files stay as they are now
+git reset --soft "$(git merge-base main receipts)"
+
+# One commit that says what it is for
+git commit -m "Print receipts" -m "Guests ask for them for their tax return. The paper of the printer has 48 signs in a line."
+'''
+explanation = '''
+**A history is read far more often than it is written,** mostly by somebody who asks at midnight why a line looks like this. "oops" does not help them.
+
+```
+git reset --soft "$(git merge-base main receipts)"
+git commit
+```
+
+`--soft` moves only the branch. The files and what is prepared for the commit remain, and so the difference of all five lies ready as one. The beginning of the branch is given by `merge-base`: `main` has gone on in the meantime, and `reset --soft main` would take back the telephone number.
+
+**With more feeling:** `git rebase -i main` shows a list in which you keep some commits (`pick`), join others with the one before (`fixup`) and rename others (`reword`). Good if two separate things have come together on a branch. And while you are still working: `git commit --fixup <commit>`, later `git rebase -i --autosquash`.
+
+**What belongs into the message?** What was changed can be seen in the difference. **Why** cannot be seen anywhere, so write that down.
+
+Only on a branch that nobody else is working on.
+'''
+hints = [
+  "Which commit do `main` and `receipts` have in common? `git merge-base main receipts`.",
+  "`git reset --soft <commit>` takes back the commits and leaves the files.",
+  "A second `-m` makes the paragraph below the title.",
+]
+
+[params]
+dir = { choice = ["printer", "binder", "engraver"] }
+
+[[check]]
+name = "One commit with a title that says something"
+points = 3
+why = "`Print receipts`, and no other between it and `main`."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; echo "$(git rev-list --count main..receipts) commit: $(git log --format=%s main..receipts | head -1)"'''
+equals = "1 commit: Print receipts"
+
+[[check]]
+name = "Not a line has been lost"
+points = 3
+why = "The files are the same as with the five commits."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git diff --quiet refs/keep/receipts receipts && echo "nothing lost" || git diff --stat refs/keep/receipts receipts | tail -1'''
+equals = "nothing lost"
+
+[[check]]
+name = "The reason stands below, and `main` is untouched"
+points = 1
+why = "A sentence is enough."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; [ "$(git log --format=%b main..receipts | tr -d ' \n' | wc -c)" -ge 15 ] && echo "with a reason" || echo "no reason"; git log --format=%s main | head -1'''
+equals = "with a reason\nTelephone number"
+
+[[doc]]
+label = "git rebase: interactive mode"
+url = "https://git-scm.com/docs/git-rebase#_interactive_mode"
+
+[[doc]]
+label = "Pro Git: rewriting history"
+url = "https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History"
+
+[translation.ru]
+title = "wip, wip 2, ой"
+notes = [
+  "Назад туда, где ветка началась. Файлы остаются такими, как сейчас",
+  "Один коммит, который говорит, зачем он нужен",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+Ветка `receipts` в `/opt/course/{{dir}}/work` готова, и её должен кто-то посмотреть. А коммиты называются «wip», «wip 2», «oops», «now really» и «forgot the readme».
+
+1. Сделайте из пяти один коммит с заголовком `Print receipts`.
+2. Под заголовком, через пустую строку, стоит фраза о том, **зачем** это нужно.
+3. Файлы на ветке должны остаться точно такими же. `main` не меняется.
+'''
+explanation = '''
+**Историю читают гораздо чаще, чем пишут,** и обычно тот, кто в полночь спрашивает, почему строка именно такая. «oops» ему не поможет.
+
+```
+git reset --soft "$(git merge-base main receipts)"
+git commit
+```
+
+`--soft` двигает только ветку. Файлы и подготовленное к коммиту остаются, поэтому разница всех пяти лежит готовой как одна. Начало ветки показывает `merge-base`: `main` успел уйти вперёд, и `reset --soft main` отменил бы коммит с телефоном.
+
+**Тоньше:** `git rebase -i main` открывает список, где одни коммиты оставляют (`pick`), другие склеивают с предыдущим (`fixup`), третьи переименовывают (`reword`). Удобно, если на ветке сошлись две разные вещи. А пока работаете, пригодится `git commit --fixup <коммит>` и потом `git rebase -i --autosquash`.
+
+**Что писать в сообщении?** Что изменилось, видно по разнице. А **зачем**, не видно нигде, вот это и напишите.
+
+Только на ветке, где больше никто не работает.
+'''
+hints = [
+  "Какой коммит у `main` и `receipts` общий? `git merge-base main receipts`.",
+  "`git reset --soft <коммит>` отменяет коммиты, а файлы оставляет.",
+  "Второй `-m` делает абзац под заголовком.",
+]
+checks = [
+  ["Один коммит с понятным заголовком", "`Print receipts`, и других между ним и `main` нет."],
+  ["Ни строчки не потеряно", "Файлы такие же, как были с пятью коммитами."],
+  ["Внизу стоит причина, а `main` не тронут", "Хватит одной фразы."],
+]
+
+[translation.uk]
+title = "wip, wip 2, ой"
+notes = [
+  "Назад туди, де гілка почалася. Файли лишаються такими, як зараз",
+  "Один коміт, який каже, навіщо він потрібен",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+Гілка `receipts` у `/opt/course/{{dir}}/work` готова, і її має хтось переглянути. А коміти називаються «wip», «wip 2», «oops», «now really» і «forgot the readme».
+
+1. Зробіть із п’яти один коміт із заголовком `Print receipts`.
+2. Під заголовком, через порожній рядок, стоїть фраза про те, **навіщо** це потрібно.
+3. Файли на гілці мають лишитися точно такими самими. `main` не змінюється.
+'''
+explanation = '''
+**Історію читають значно частіше, ніж пишуть,** і зазвичай той, хто опівночі питає, чому рядок саме такий. «oops» йому не допоможе.
+
+```
+git reset --soft "$(git merge-base main receipts)"
+git commit
+```
+
+`--soft` рухає лише гілку. Файли й підготовлене до коміту лишаються, тому різниця всіх п’яти лежить готова як одна. Початок гілки показує `merge-base`: `main` устиг піти вперед, і `reset --soft main` скасував би коміт із телефоном.
+
+**Тонше:** `git rebase -i main` відкриває список, де одні коміти лишають (`pick`), інші склеюють із попереднім (`fixup`), треті перейменовують (`reword`). Зручно, якщо на гілці зійшлися дві різні речі. А поки працюєте, знадобиться `git commit --fixup <коміт>` і потім `git rebase -i --autosquash`.
+
+**Що писати в повідомленні?** Що змінилося, видно з різниці. А **навіщо**, не видно ніде, от це й напишіть.
+
+Лише на гілці, де більше ніхто не працює.
+'''
+hints = [
+  "Який коміт у `main` і `receipts` спільний? `git merge-base main receipts`.",
+  "`git reset --soft <коміт>` скасовує коміти, а файли лишає.",
+  "Другий `-m` робить абзац під заголовком.",
+]
+checks = [
+  ["Один коміт зі зрозумілим заголовком", "`Print receipts`, і інших між ним і `main` немає."],
+  ["Жодного рядка не загублено", "Файли такі самі, як були з п’ятьма комітами."],
+  ["Унизу стоїть причина, а `main` не зачеплено", "Вистачить однієї фрази."],
+]

@@ -1,0 +1,191 @@
+id = "git-deleted-and-still-there"
+title = "Deleted and still there"
+topics = [
+  "git/history/rewrite",
+]
+level = "hard"
+minutes = 9
+context = "You work in a team, and all the work lies in git."
+question = '''
+In `/opt/course/{{dir}}/work` three commits wait to be pushed. The first of them contains a key, `API_KEY={{key}}`, in `config.env`. The third takes the file out again, "so all is well".
+
+It is not: whoever clones the project finds the key in the history.
+
+1. See to it that the key is in no commit of `main` any more. The three commits may become one.
+2. Everything else stays: the new colours, the change in `app.sh` and in `README.md`. The two commits that are pushed already stay untouched.
+3. `config.env` must not be able to slip into git once more.
+
+Do not push anything yet.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q --bare /opt/course/{{dir}}/origin.git
+git clone -q /opt/course/{{dir}}/origin.git /opt/course/{{dir}}/work 2>/dev/null; cd /opt/course/{{dir}}/work
+echo "# Tickets" > README.md; c "First page"
+echo 'echo tickets' > app.sh; c "The program"
+git push -q origin main
+echo "API_KEY={{key}}" > config.env; echo 'curl -H "key: $API_KEY" stock' >> app.sh; c "Ask for the free seats"
+echo "red and gold" > colours.txt; c "New colours"
+git rm -q config.env; echo "read the key from the environment" >> README.md; c "Oops, take the key out"
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# What is not pushed yet belongs to us alone: put it together into one commit, without the detour
+git reset --soft origin/main
+git status --short
+
+# So that it cannot slip in once more
+echo "config.env" >> .gitignore
+git add .gitignore
+git commit -m "Ask for the free seats, new colours"
+
+# The proof
+git log -p origin/main..main | grep -c API_KEY= || true
+'''
+explanation = '''
+**A commit that deletes something does not delete it from the past.** `git log -p` or `git show <old commit>:config.env` still shows it. Robots look through every public project for exactly that, within minutes.
+
+**As long as nothing is pushed,** the history is yours alone, and you may write it anew:
+
+- `git reset --soft origin/main`: the branch goes back, the files stay as they are. What was put in and taken out again is simply no longer there.
+- `git rebase -i origin/main` if you want to keep the single commits: mark the first with `edit`, or join the first and the last with `fixup`.
+
+**If it has been pushed already,** the first step is another one: **declare the key invalid and make a new one.** At once, before you tidy up. Copies are in clones, forks, in the CI, with the robots. Only then does it pay to clean the history with `git filter-repo`, and everybody has to clone anew.
+
+**So that it does not happen again:** `.gitignore`, a check before each commit (gitleaks, for example), and keys that do not lie in a file beside the code at all.
+'''
+hints = [
+  "Look first: `git log -p origin/main..main | grep API_KEY`.",
+  "`git reset --soft origin/main` takes back the commits, but not your files.",
+  "Check at the end: does `git show main:app.sh` still have the change, and is `config.env` in `.gitignore`?",
+]
+
+[params]
+dir = { choice = ["cinema", "theatre", "circus"] }
+key = { choice = ["sk-live-7Qm2", "sk-live-9Kd4"] }
+
+[[check]]
+name = "The key is nowhere in the history"
+points = 5
+why = "Neither in the newest state nor in an older commit."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; n=$(git log -p main | grep -c "{{key}}"); [ "$n" = 0 ] && echo clean || echo "still found $n times"'''
+equals = "clean"
+
+[[check]]
+name = "The work is there, and what was pushed is untouched"
+points = 2
+why = "The colours, the change in `app.sh`, and `origin/main` as a part of `main`."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git merge-base --is-ancestor origin/main main && [ "$(git rev-list --count main)" -gt 2 ] && git show main:colours.txt && git show main:app.sh | grep -c "free\|stock"'''
+equals = "red and gold\n1"
+
+[[check]]
+name = "The file cannot slip in again"
+points = 1
+why = "It stands in `.gitignore`, and everything is committed."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git check-ignore -q config.env && [ -z "$(git status --porcelain)" ] && echo ignored || echo "can come back"'''
+equals = "ignored"
+
+[[doc]]
+label = "git reset"
+url = "https://git-scm.com/docs/git-reset"
+
+[[doc]]
+label = "GitHub: removing sensitive data"
+url = "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository"
+
+[translation.ru]
+title = "Удалили, а он всё ещё там"
+notes = [
+  "Что ещё не отправлено, то только наше: собираем в один коммит, без этого крюка",
+  "Чтобы он не проскочил ещё раз",
+  "Доказательство",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+В `/opt/course/{{dir}}/work` три коммита ждут отправки. В первом лежит ключ, `API_KEY={{key}}`, в файле `config.env`. Третий этот файл убирает, «так что всё хорошо».
+
+Не хорошо: кто склонирует проект, найдёт ключ в истории.
+
+1. Сделайте так, чтобы ключа не было ни в одном коммите `main`. Из трёх коммитов может стать один.
+2. Всё остальное остаётся: новые цвета, правка в `app.sh` и в `README.md`. Два уже отправленных коммита не трогайте.
+3. `config.env` не должен снова проскочить в git.
+
+Пока ничего не отправляйте.
+'''
+explanation = '''
+**Коммит, который что-то удаляет, не удаляет это из прошлого.** `git log -p` или `git show <старый коммит>:config.env` по-прежнему всё покажет. Роботы ищут именно это в каждом открытом проекте, счёт идёт на минуты.
+
+**Пока ничего не отправлено,** история только ваша, и её можно переписать:
+
+- `git reset --soft origin/main`: ветка возвращается назад, файлы остаются как есть. То, что положили и вынули, просто исчезает.
+- `git rebase -i origin/main`, если хочется сохранить отдельные коммиты: отметьте первый как `edit` или соедините первый с последним через `fixup`.
+
+**Если уже отправили,** первый шаг другой: **отозвать ключ и сделать новый.** Сразу, ещё до уборки. Копии уже в клонах, форках, в CI и у роботов. Только потом есть смысл чистить историю через `git filter-repo`, и всем придётся клонировать заново.
+
+**Чтобы не повторилось:** `.gitignore`, проверка перед каждым коммитом (например, gitleaks) и ключи, которые вообще не лежат файлом рядом с кодом.
+'''
+hints = [
+  "Сначала посмотрите: `git log -p origin/main..main | grep API_KEY`.",
+  "`git reset --soft origin/main` отменяет коммиты, но не трогает ваши файлы.",
+  "В конце проверьте: осталась ли правка в `git show main:app.sh` и есть ли `config.env` в `.gitignore`?",
+]
+checks = [
+  ["Ключа нет нигде в истории", "Ни в последнем состоянии, ни в старом коммите."],
+  ["Работа на месте, а отправленное не тронуто", "Цвета, правка в `app.sh`, и `origin/main` остаётся частью `main`."],
+  ["Файл больше не проскочит", "Он в `.gitignore`, и всё закоммичено."],
+]
+
+[translation.uk]
+title = "Видалили, а він досі там"
+notes = [
+  "Що ще не надіслано, те лише наше: збираємо в один коміт, без цього гака",
+  "Щоб він не проскочив ще раз",
+  "Доказ",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+У `/opt/course/{{dir}}/work` три коміти чекають на відправлення. У першому лежить ключ, `API_KEY={{key}}`, у файлі `config.env`. Третій цей файл прибирає, «тож усе добре».
+
+Не добре: хто склонує проєкт, знайде ключ в історії.
+
+1. Зробіть так, щоб ключа не було в жодному коміті `main`. Із трьох комітів може стати один.
+2. Усе інше лишається: нові кольори, правка в `app.sh` і в `README.md`. Два вже надіслані коміти не чіпайте.
+3. `config.env` не має знову проскочити в git.
+
+Поки нічого не надсилайте.
+'''
+explanation = '''
+**Коміт, який щось видаляє, не видаляє це з минулого.** `git log -p` або `git show <старий коміт>:config.env` так само все покаже. Роботи шукають саме це в кожному відкритому проєкті, рахунок іде на хвилини.
+
+**Поки нічого не надіслано,** історія лише ваша, і її можна переписати:
+
+- `git reset --soft origin/main`: гілка повертається назад, файли лишаються як є. Те, що поклали й вийняли, просто зникає.
+- `git rebase -i origin/main`, якщо хочеться зберегти окремі коміти: позначте перший як `edit` або з’єднайте перший з останнім через `fixup`.
+
+**Якщо вже надіслали,** перший крок інший: **відкликати ключ і зробити новий.** Одразу, ще до прибирання. Копії вже в клонах, форках, у CI і в роботів. Лише потім є сенс чистити історію через `git filter-repo`, і всім доведеться клонувати заново.
+
+**Щоб не повторилося:** `.gitignore`, перевірка перед кожним комітом (наприклад, gitleaks) і ключі, які взагалі не лежать файлом поруч із кодом.
+'''
+hints = [
+  "Спершу подивіться: `git log -p origin/main..main | grep API_KEY`.",
+  "`git reset --soft origin/main` скасовує коміти, але не чіпає ваших файлів.",
+  "Наприкінці перевірте: чи лишилася правка в `git show main:app.sh` і чи є `config.env` у `.gitignore`?",
+]
+checks = [
+  ["Ключа немає ніде в історії", "Ні в останньому стані, ні в старому коміті."],
+  ["Робота на місці, а надіслане не зачеплено", "Кольори, правка в `app.sh`, і `origin/main` лишається частиною `main`."],
+  ["Файл більше не проскочить", "Він у `.gitignore`, і все закомічено."],
+]

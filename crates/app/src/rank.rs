@@ -566,6 +566,54 @@ static HALL: Ladder = Ladder {
     ],
 };
 
+/// The orchard: from the seed to the one who keeps the old kinds.
+static ORCHARD: Ladder = Ladder {
+    steps: [0, 7, 16, 26, 38, 50, 62, 74],
+    square: 2.6,
+    rungs: [
+        // A seed that opens.
+        Rung(
+            ["Sower", "Сіяч", "Сеятель"],
+            "M 12 21 Q 5 18 7 12 Q 9 8 12 7 Q 15 8 17 12 Q 19 18 12 21 Z M 12 7 L 12 2.5 M 12 5 Q 15 5 16 2.5",
+        ),
+        // A watering can.
+        Rung(
+            ["Waterer", "Поливальник", "Поливальщик"],
+            "M 6 10 L 15 10 L 15 20 L 6 20 Z M 15 17 L 21 10 M 19.5 8.5 L 22.5 11.5 M 7.5 10 Q 7.5 4 12 4 Q 15 4 15 10",
+        ),
+        // A young tree with its stake.
+        Rung(
+            ["Planter", "Садівник", "Садовник"],
+            "M 11 21 L 11 9 M 11 13 L 6.5 9.5 M 11 11 L 15 7.5 O 6 7.5 2.4 O 16 5.8 2.4 O 11 6 2.4 M 18.5 21 L 18.5 12 M 11 16 L 18.5 14.5 M 5 21 L 21 21",
+        ),
+        // Secateurs.
+        Rung(
+            ["Pruner", "Обрізувач", "Обрезчик"],
+            "M 12 11 L 7 21 M 12 11 L 17 21 M 12 11 Q 7 8 8.5 2.5 Q 13 5 12 11 M 12 11 Q 16 8.5 15 3 O 12 11 1.4",
+        ),
+        // A graft: one branch set into another.
+        Rung(
+            ["Grafter", "Щепник", "Прививальщик"],
+            "M 9 21 L 9 3 M 9 14 Q 16 13 16 6 M 7 11.5 L 11 11.5 M 7 14 L 11 14 M 7 16.5 L 11 16.5 O 17 4.2 1.9",
+        ),
+        // A basket of apples.
+        Rung(
+            ["Harvester", "Збирач", "Сборщик урожая"],
+            "M 3 12 L 21 12 L 18.5 20.5 L 5.5 20.5 Z M 4 16 L 20 16 O 8 9 2.6 O 13.5 8.4 2.6 O 17.6 10 1.7",
+        ),
+        // The rings of a trunk.
+        Rung(
+            ["Reader of rings", "Читач кілець", "Читатель колец"],
+            "O 12 12 9.5 O 11.5 12.4 6.4 O 11.2 12.6 3.6 O 11 12.8 1.2 M 12 12.8 L 20 8.5",
+        ),
+        // An old tree with a wide crown.
+        Rung(
+            ["Keeper of the orchard", "Хранитель саду", "Хранитель сада"],
+            "M 10 21 L 10.6 13 M 14 21 L 13.4 13 M 5 21 L 19 21 M 7 13.5 Q 1.5 12.5 3.5 8 Q 4 4.5 8 5 Q 12 0.5 16 5 Q 20 4.5 20.5 8 Q 22.5 12.5 17 13.5 Z",
+        ),
+    ],
+};
+
 /// The ladder of a subject.
 pub fn ladder(subject: &str) -> &'static Ladder {
     match subject {
@@ -577,6 +625,7 @@ pub fn ladder(subject: &str) -> &'static Ladder {
         "terraform" => &SITE,
         "observability" => &GAUGES,
         "ai" => &HALL,
+        "git" => &ORCHARD,
         "tools" => &SHOP,
         "go" => &BURROW,
         _ => &CLUSTER,
@@ -831,7 +880,7 @@ mod tests {
     #[test]
     fn every_ladder_goes_up_and_every_picture_can_be_read() {
         for ladder in [
-            &CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES, &HALL,
+            &CLUSTER, &PORT, &DESK, &ROOM, &OFFICE, &SITE, &GAUGES, &HALL, &ORCHARD,
         ] {
             assert_eq!(ladder.steps[0], 0);
             assert!(ladder.steps.windows(2).all(|s| s[0] < s[1]));

@@ -86,6 +86,8 @@ enum Kind {
     Dials,
     /// Graphics cards in their slots, and those who wait for one.
     Cards,
+    /// Fruit in the crowns of trees that grow out of one ground.
+    Trees,
 }
 
 impl Kind {
@@ -106,6 +108,7 @@ impl Kind {
             "terraform" => Self::Plans,
             "observability" => Self::Dials,
             "ai" => Self::Cards,
+            "git" => Self::Trees,
             _ => Self::Comb,
         }
     }
@@ -447,6 +450,20 @@ fn zones(kind: Kind, counts: &[usize], size: Size) -> Vec<Zone> {
             };
             grid(counts, room(16.0, 46.0, below + 6.0), &g)
         }
+        Kind::Trees => {
+            let g = Grid {
+                shape: [1.0, 1.0],
+                rows: 3,
+                least: 2,
+                tallest: 40.0,
+                rim: 15.0,
+                between: 34.0,
+                under: 33.0,
+                upward: true,
+                ..base
+            };
+            grid(counts, room(20.0, 12.0, below + 28.0), &g)
+        }
         Kind::Cards => {
             let g = Grid {
                 shape: [1.1, 1.5],
@@ -638,6 +655,7 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             2.0,
         ),
         Kind::Boilers | Kind::Dials => Path::circle(middle, w.min(h) / 2.0 - 1.5),
+        Kind::Trees => Path::circle(middle, w.min(h) / 2.0 - 4.0),
         Kind::Net | Kind::Clouds | Kind::Shields | Kind::Burrow => {
             Path::circle(middle, w.min(h) / 2.0)
         }
@@ -701,6 +719,36 @@ fn piece(frame: &mut Frame, kind: Kind, at: Rectangle, p: Paint, done: bool, see
             let tip = foot + Vector::new(turn.cos() * long, turn.sin() * long);
             frame.stroke(&rod(foot, tip), soft(detail(0.8), 1.8));
             frame.fill(&Path::circle(foot, 1.9), detail(0.8));
+        }
+        Kind::Trees => {
+            // A commit hangs like a fruit on its stalk, with a leaf.
+            let r = w.min(h) / 2.0 - 4.0;
+            let top = Point::new(middle.x, middle.y - r);
+            let stalk = Path::new(|p| {
+                p.move_to(top + Vector::new(0.0, r * 0.3));
+                p.quadratic_curve_to(top, top + Vector::new(r * 0.25, -3.5));
+            });
+            frame.stroke(&stalk, line(detail(0.8), 1.5));
+            let leaf = Path::new(|p| {
+                p.move_to(top + Vector::new(0.0, r * 0.12));
+                p.quadratic_curve_to(
+                    top + Vector::new(r * 0.55, -r * 0.35),
+                    top + Vector::new(r * 0.75, r * 0.2),
+                );
+                p.quadratic_curve_to(
+                    top + Vector::new(r * 0.3, r * 0.35),
+                    top + Vector::new(0.0, r * 0.12),
+                );
+            });
+            frame.fill(&leaf, detail(0.45));
+            let shine = Path::new(|p| {
+                p.move_to(middle + Vector::new(-r * 0.58, r * 0.1));
+                p.quadratic_curve_to(
+                    middle + Vector::new(-r * 0.5, r * 0.55),
+                    middle + Vector::new(-r * 0.08, r * 0.62),
+                );
+            });
+            frame.stroke(&shine, line(detail(0.4), 1.2));
         }
         Kind::Cards => {
             // A fan on the card, and below the contacts that go into the slot.
@@ -1001,6 +1049,22 @@ impl<Message> Scene<Message> {
                     frame.stroke(&spoke, line(faint(0.36), 1.6));
                 }
             }
+            Kind::Trees => {
+                // One ground for all of them, and the roots join below it.
+                let left = (first.body.x - 14.0).max(2.0);
+                let right = (last.body.x + last.body.width + 14.0).min(frame.width() - 2.0);
+                let y = first.body.y + first.body.height + 18.0;
+                let ground = Path::line(Point::new(left, y), Point::new(right, y));
+                frame.stroke(&ground, line(faint(0.4), 1.8));
+                let tufts = ((right - left) / 38.0).floor().clamp(3.0, 80.0) as u8;
+                for i in 1..tufts {
+                    let x = left + 38.0 * f32::from(i) + f32::from(i % 3) * 6.0;
+                    for lean in [-3.0, 0.5, 4.0] {
+                        let blade = Path::line(Point::new(x, y), Point::new(x + lean, y - 5.0));
+                        frame.stroke(&blade, line(faint(0.3), 1.1));
+                    }
+                }
+            }
             Kind::Cards => {
                 // Those who wait for a card: a row on its way to the hatch at the right.
                 let left = (first.body.x - 14.0).max(2.0);
@@ -1225,6 +1289,28 @@ impl<Message> Scene<Message> {
                     }
                     frame.fill(&block(b, 14.0), wash);
                     frame.stroke(&block(b, 14.0), line(tone, 1.4));
+                }
+                Kind::Trees => {
+                    // The crown, and the trunk down to the ground.
+                    let tone = edge.scale_alpha(if whole { 0.9 } else { 0.4 });
+                    let foot = b.y + b.height + 18.0;
+                    let x = b.x + b.width / 2.0;
+                    let trunk = Path::new(|p| {
+                        p.move_to(Point::new(x - 5.0, b.y + b.height - 1.0));
+                        p.quadratic_curve_to(
+                            Point::new(x - 4.0, foot - 5.0),
+                            Point::new(x - 11.0, foot),
+                        );
+                        p.line_to(Point::new(x + 11.0, foot));
+                        p.quadratic_curve_to(
+                            Point::new(x + 4.0, foot - 5.0),
+                            Point::new(x + 5.0, b.y + b.height - 1.0),
+                        );
+                    });
+                    frame.fill(&trunk, wash);
+                    frame.stroke(&trunk, line(tone, 1.2));
+                    frame.fill(&block(b, 26.0), wash);
+                    frame.stroke(&block(b, 26.0), line(tone, 1.2));
                 }
                 Kind::Cards => {
                     // The board that carries them, with a lamp for the power.
@@ -1614,7 +1700,9 @@ mod tests {
     /// no piece covers another.
     #[test]
     fn every_task_has_its_place() {
-        let courses: [(&str, &[usize]); 27] = [
+        let courses: [(&str, &[usize]); 29] = [
+            ("git", &[5, 4, 4, 5]),
+            ("git", &[1, 9, 2, 3]),
             ("ai", &[7, 4, 6]),
             ("ai", &[1, 9, 2]),
             ("observability", &[5, 5, 6, 3]),

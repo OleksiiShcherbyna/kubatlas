@@ -1,0 +1,170 @@
+id = "git-ignored-and-yet-there"
+title = "Ignored and yet there"
+topics = [
+  "git/basics/index",
+]
+level = "easy"
+minutes = 5
+context = "You work in a team, and all the work lies in git."
+question = '''
+In `/opt/course/{{dir}}/work` `.gitignore` says that logs and the folder `cache` do not belong into git. Nevertheless `git status` shows `app.log` and `cache/page.bin` as changed all the time.
+
+1. See to it that git no longer follows the two, and commit that.
+2. The files themselves stay on the disk with their contents: the program is using them at the moment.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q /opt/course/{{dir}}/work; cd /opt/course/{{dir}}/work
+echo 'echo sunny' > app.sh; mkdir -p cache; echo "10:00 started" > app.log; echo "x" > cache/page.bin; c "The program"
+printf '*.log\ncache/\n' > .gitignore; c "Ignore logs and the cache"
+echo "10:05 asked for the forecast" >> app.log; echo "y" >> cache/page.bin
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# What does git know although it is to be ignored?
+git ls-files --cached --ignored --exclude-standard
+
+# Out of git, but not off the disk
+git rm -r -q --cached app.log cache
+git commit -m "Logs and the cache do not belong into git"
+git status --short
+'''
+explanation = '''
+**`.gitignore` only holds for files that git does not know yet.** Whatever was committed once is followed further, no matter what stands in there. Here the rule came one commit too late.
+
+```
+git rm -r --cached app.log cache
+```
+
+Without `--cached` git deletes the file from the disk as well. With it, git only forgets it.
+
+**What happens with the others?** For them the commit says "app.log is deleted", and at the next pull the file disappears from their disks. With a log that does no harm, with a file of local settings it does: tell them beforehand.
+
+**Two helpers:**
+- `git ls-files --cached --ignored --exclude-standard` lists everything that is followed although a rule says otherwise.
+- `git check-ignore -v app.log` says which line of which file is responsible.
+
+**Not a way out:** `git update-index --assume-unchanged`. It only hides the change with you, and one day it bites at a switch of the branch.
+'''
+hints = [
+  "`.gitignore` does not help with files that are in git already.",
+  "Look at `git rm --help`, at the option `--cached`.",
+  "Afterwards `git status` must show nothing any more, and `ls` still both files.",
+]
+
+[params]
+dir = { choice = ["weather", "tides", "harvest"] }
+
+[[check]]
+name = "Git no longer follows them"
+points = 3
+why = "Only the program and `.gitignore` are left, and nothing is open."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git ls-files | xargs; echo "$(git status --porcelain | wc -l | xargs) open"'''
+equals = ".gitignore app.sh\n0 open"
+
+[[check]]
+name = "The files are still there"
+points = 2
+why = "With the last lines that the program has written."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; tail -1 app.log; tail -1 cache/page.bin'''
+equals = "10:05 asked for the forecast\ny"
+
+[[doc]]
+label = "gitignore"
+url = "https://git-scm.com/docs/gitignore"
+
+[[doc]]
+label = "git rm"
+url = "https://git-scm.com/docs/git-rm"
+
+[translation.ru]
+title = "Игнорируется, а всё равно тут"
+notes = [
+  "Что git знает, хотя должен игнорировать?",
+  "Убираем из git, но не с диска",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+В `/opt/course/{{dir}}/work` файл `.gitignore` говорит, что журналам и папке `cache` в git не место. И всё-таки `git status` постоянно показывает `app.log` и `cache/page.bin` изменёнными.
+
+1. Сделайте так, чтобы git за ними больше не следил, и закоммитьте это.
+2. Сами файлы остаются на диске со своим содержимым: программа ими сейчас пользуется.
+'''
+explanation = '''
+**`.gitignore` действует только на файлы, которых git ещё не знает.** За тем, что хоть раз попало в коммит, он следит дальше, что бы там ни было написано. Здесь правило опоздало на один коммит.
+
+```
+git rm -r --cached app.log cache
+```
+
+Без `--cached` git удалит файл и с диска. А так он просто его забывает.
+
+**Что будет у остальных?** Для них этот коммит говорит «app.log удалён», и при следующем pull файл исчезнет с их дисков. С журналом не беда, а с файлом личных настроек беда: предупредите заранее.
+
+**Два помощника:**
+- `git ls-files --cached --ignored --exclude-standard` перечислит всё, за чем git следит вопреки правилу.
+- `git check-ignore -v app.log` скажет, какая строка какого файла виновата.
+
+**Не выход:** `git update-index --assume-unchanged`. Он лишь прячет изменение у вас и однажды укусит при переключении ветки.
+'''
+hints = [
+  "`.gitignore` не помогает с файлами, которые уже в git.",
+  "Загляните в `git rm --help`, ключ `--cached`.",
+  "После этого `git status` ничего не показывает, а `ls` по-прежнему показывает оба файла.",
+]
+checks = [
+  ["Git за ними больше не следит", "Остались программа и `.gitignore`, и ничего не висит."],
+  ["Файлы на месте", "С последними строками, которые написала программа."],
+]
+
+[translation.uk]
+title = "Ігнорується, а все одно тут"
+notes = [
+  "Що git знає, хоча мав би ігнорувати?",
+  "Прибираємо з git, але не з диска",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+У `/opt/course/{{dir}}/work` файл `.gitignore` каже, що журналам і теці `cache` у git не місце. І все-таки `git status` постійно показує `app.log` і `cache/page.bin` зміненими.
+
+1. Зробіть так, щоб git за ними більше не стежив, і закомітьте це.
+2. Самі файли лишаються на диску зі своїм вмістом: програма ними зараз користується.
+'''
+explanation = '''
+**`.gitignore` діє лише на файли, яких git ще не знає.** За тим, що хоч раз потрапило в коміт, він стежить далі, хай що там написано. Тут правило запізнилося на один коміт.
+
+```
+git rm -r --cached app.log cache
+```
+
+Без `--cached` git видалить файл і з диска. А так він просто його забуває.
+
+**Що буде в інших?** Для них цей коміт каже «app.log видалено», і за наступного pull файл зникне з їхніх дисків. З журналом не біда, а з файлом особистих налаштувань біда: попередьте заздалегідь.
+
+**Два помічники:**
+- `git ls-files --cached --ignored --exclude-standard` перелічить усе, за чим git стежить усупереч правилу.
+- `git check-ignore -v app.log` скаже, який рядок якого файлу винен.
+
+**Не вихід:** `git update-index --assume-unchanged`. Він лише ховає зміну у вас і одного дня вкусить під час перемикання гілки.
+'''
+hints = [
+  "`.gitignore` не допомагає з файлами, які вже в git.",
+  "Загляньте в `git rm --help`, ключ `--cached`.",
+  "Після цього `git status` нічого не показує, а `ls` так само показує обидва файли.",
+]
+checks = [
+  ["Git за ними більше не стежить", "Лишилися програма і `.gitignore`, і нічого не висить."],
+  ["Файли на місці", "З останніми рядками, які написала програма."],
+]

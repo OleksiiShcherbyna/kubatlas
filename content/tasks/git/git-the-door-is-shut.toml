@@ -1,0 +1,167 @@
+id = "git-the-door-is-shut"
+title = "The door is shut"
+topics = [
+  "git/together/remote",
+]
+level = "easy"
+minutes = 6
+context = "You work in a team, and all the work lies in git."
+question = '''
+In `/opt/course/{{dir}}/work` lies your commit "Opening hours". `git push origin main` is refused: `! [rejected] main -> main (fetch first)`. Somebody has pushed something in the meantime.
+
+1. Bring your commit to `origin`, without losing the other one.
+2. The history stays a straight line: no merge commit.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q --bare /opt/course/{{dir}}/origin.git
+git clone -q /opt/course/{{dir}}/origin.git /opt/course/{{dir}}/work 2>/dev/null; cd /opt/course/{{dir}}/work
+echo "Room 1: ships" > rooms.txt; c "The first room"; git push -q origin main
+git clone -q ../origin.git ../colleague; cd ../colleague
+echo "Room 2: maps" > maps.txt; c "The maps have arrived"; git push -q origin main
+cd ../work; echo "closed on Mondays" > hours.txt; c "Opening hours"
+rm -rf ../colleague
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# Somebody was quicker. First fetch their work and look at it
+git fetch
+git log --oneline --graph --all
+
+# Then put our commit on top of it, and send it
+git rebase origin/main
+git push origin main
+'''
+explanation = '''
+**Git protects somebody else's work here.** On the server there is a commit that you do not have. If your `main` simply took its place, that commit would hang in the air. The message advises to fetch first, and it means it.
+
+```
+git fetch                 # only look, change nothing
+git rebase origin/main    # our commit on top of the new state
+git push
+```
+
+`git pull --rebase` does the first two in one go. As a habit: `git config --global pull.rebase true`.
+
+**Why not `--force`?** It would work at once, and the maps would be gone. Whoever has written their own pushed branch anew takes `--force-with-lease`: it refuses if somebody has pushed there in the meantime. On `main` neither has any business.
+
+**Merge or rebase?** For a single commit that nobody has seen yet, a rebase gives a history that can be read. What others already have is not rebased: their copy would still contain the old commits.
+'''
+hints = [
+  "`git fetch` and then `git log --oneline --graph --all` show who has what.",
+  "Your commit is to come after that of the colleague: `git rebase origin/main`.",
+  "Without `--force`. If git asks for it, something has gone wrong before.",
+]
+
+[params]
+dir = { choice = ["gallery", "museum", "archive"] }
+
+[[check]]
+name = "Both works are on the server"
+points = 4
+why = "The maps of the colleague and your opening hours."
+kind = "script"
+run = '''git --git-dir=/opt/course/{{dir}}/origin.git log --format=%s main | sort | paste -sd, -'''
+equals = "Opening hours,The first room,The maps have arrived"
+
+[[check]]
+name = "The line is straight"
+points = 2
+why = "No merge commit, and your `main` is the same as on the server."
+kind = "script"
+run = '''echo "$(git --git-dir=/opt/course/{{dir}}/origin.git rev-list --merges --count main) merges"; cd /opt/course/{{dir}}/work; [ "$(git rev-parse main)" = "$(git --git-dir=../origin.git rev-parse main)" ] && echo "both the same"'''
+equals = "0 merges\nboth the same"
+
+[[doc]]
+label = "git push: fast-forwards"
+url = "https://git-scm.com/docs/git-push#_note_about_fast_forwards"
+
+[[doc]]
+label = "Pro Git: rebasing"
+url = "https://git-scm.com/book/en/v2/Git-Branching-Rebasing"
+
+[translation.ru]
+title = "Дверь закрыта"
+notes = [
+  "Кто-то успел раньше. Сначала забираем его работу и смотрим на неё",
+  "Потом кладём наш коммит сверху и отправляем",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+В `/opt/course/{{dir}}/work` лежит ваш коммит «Opening hours». Но `git push origin main` отвечает отказом: `! [rejected] main -> main (fetch first)`. Кто-то успел отправить что-то раньше.
+
+1. Доставьте свой коммит на `origin`, не потеряв чужой.
+2. История остаётся прямой линией: без коммита слияния.
+'''
+explanation = '''
+**Здесь git защищает чужую работу.** На сервере есть коммит, которого нет у вас. Если ваш `main` просто встанет на его место, тот коммит повиснет в воздухе. Сообщение советует сначала сделать fetch, и это всерьёз.
+
+```
+git fetch                 # только посмотреть, ничего не меняя
+git rebase origin/main    # наш коммит поверх нового состояния
+git push
+```
+
+`git pull --rebase` делает первые два шага сразу. Можно сделать это привычкой: `git config --global pull.rebase true`.
+
+**Почему не `--force`?** Он сработал бы сразу, и карты бы пропали. Если вы переписали собственную, уже отправленную ветку, берите `--force-with-lease`: он откажется, если туда кто-то успел отправить своё. На `main` не место ни тому, ни другому.
+
+**Merge или rebase?** Для одного коммита, которого ещё никто не видел, rebase даёт историю, которую можно читать. А то, что уже есть у других, не переписывают: в их копиях останутся старые коммиты.
+'''
+hints = [
+  "Кто что сделал, покажут `git fetch` и потом `git log --oneline --graph --all`.",
+  "Ваш коммит должен стать после чужого: `git rebase origin/main`.",
+  "Без `--force`. Если git его просит, что-то пошло не так раньше.",
+]
+checks = [
+  ["На сервере обе работы", "Карты коллеги и ваши часы работы."],
+  ["Линия прямая", "Без коммита слияния, и ваш `main` такой же, как на сервере."],
+]
+
+[translation.uk]
+title = "Двері зачинені"
+notes = [
+  "Хтось устиг раніше. Спершу забираємо його роботу й дивимося на неї",
+  "Потім кладемо наш коміт зверху й надсилаємо",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+У `/opt/course/{{dir}}/work` лежить ваш коміт «Opening hours». Але `git push origin main` відповідає відмовою: `! [rejected] main -> main (fetch first)`. Хтось устиг надіслати щось раніше.
+
+1. Доставте свій коміт на `origin`, не загубивши чужий.
+2. Історія лишається прямою лінією: без коміту злиття.
+'''
+explanation = '''
+**Тут git захищає чужу роботу.** На сервері є коміт, якого немає у вас. Якщо ваш `main` просто стане на його місце, той коміт повисне в повітрі. Повідомлення радить спершу зробити fetch, і це всерйоз.
+
+```
+git fetch                 # лише подивитися, нічого не змінюючи
+git rebase origin/main    # наш коміт поверх нового стану
+git push
+```
+
+`git pull --rebase` робить перші два кроки одразу. Можна зробити це звичкою: `git config --global pull.rebase true`.
+
+**Чому не `--force`?** Він спрацював би одразу, і карти б пропали. Якщо ви переписали власну, вже надіслану гілку, беріть `--force-with-lease`: він відмовиться, якщо туди хтось устиг надіслати своє. На `main` не місце ні тому, ні іншому.
+
+**Merge чи rebase?** Для одного коміту, якого ще ніхто не бачив, rebase дає історію, яку можна читати. А те, що вже є в інших, не переписують: у їхніх копіях лишаться старі коміти.
+'''
+hints = [
+  "Хто що зробив, покажуть `git fetch` і потім `git log --oneline --graph --all`.",
+  "Ваш коміт має стати після чужого: `git rebase origin/main`.",
+  "Без `--force`. Якщо git його просить, щось пішло не так раніше.",
+]
+checks = [
+  ["На сервері обидві роботи", "Карти колеги й ваші години роботи."],
+  ["Лінія пряма", "Без коміту злиття, і ваш `main` такий самий, як на сервері."],
+]

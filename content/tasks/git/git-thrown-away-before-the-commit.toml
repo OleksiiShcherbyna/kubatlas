@@ -1,0 +1,46 @@
+id = "git-thrown-away-before-the-commit"
+title = "Never in a commit"
+topics = ["git/rescue/reflog"]
+level = "hard"
+minutes = 2
+question = "`report.txt` was new and was never committed, only added. After the `reset --hard` it is gone from the disk. Is there still a chance?\n\n```\n$ git add report.txt\n$ git reset --hard\n```"
+explanation = "`git add` already stores the contents as an object. After the `reset` nothing points to it, but it lies there until the next cleaning. `git fsck --lost-found` puts such objects into `.git/lost-found/other`, without their names, so one looks inside. The reflog does not help: it only knows commits. Whatever was never added is lost."
+
+[[choice]]
+text = "Yes, `git reflog` shows the file with its hash"
+
+[[choice]]
+text = "Yes, `git revert` takes back the last command"
+
+[[choice]]
+text = "Yes, `git fsck --lost-found` finds the contents"
+correct = true
+
+[[choice]]
+text = "No, without a commit git has never seen it"
+
+[[doc]]
+label = "git fsck --lost-found"
+url = "https://git-scm.com/docs/git-fsck#Documentation/git-fsck.txt---lost-found"
+
+[translation.ru]
+title = "В коммите не был ни разу"
+question = "`report.txt` был новым, его ни разу не коммитили, только добавили через add. После `reset --hard` его нет на диске. Есть ли ещё шанс?\n\n```\n$ git add report.txt\n$ git reset --hard\n```"
+explanation = "Уже `git add` сохраняет содержимое как объект. После `reset` на него ничто не указывает, но до ближайшей уборки он лежит. `git fsck --lost-found` складывает такие объекты в `.git/lost-found/other`, правда без имён, так что придётся заглянуть внутрь. Reflog не поможет: он знает только коммиты. А то, что ни разу не добавляли, пропало."
+choices = [
+  "Да, `git reflog` покажет файл и его хеш",
+  "Да, `git revert` отменит последнюю команду",
+  "Да, `git fsck --lost-found` найдёт содержимое",
+  "Нет, без коммита git его никогда не видел",
+]
+
+[translation.uk]
+title = "У коміті не був жодного разу"
+question = "`report.txt` був новим, його жодного разу не комітили, лише додали через add. Після `reset --hard` його немає на диску. Чи є ще шанс?\n\n```\n$ git add report.txt\n$ git reset --hard\n```"
+explanation = "Уже `git add` зберігає вміст як об’єкт. Після `reset` на нього ніщо не вказує, але до найближчого прибирання він лежить. `git fsck --lost-found` складає такі об’єкти в `.git/lost-found/other`, щоправда без імен, тож доведеться зазирнути всередину. Reflog не допоможе: він знає лише коміти. А те, що жодного разу не додавали, пропало."
+choices = [
+  "Так, `git reflog` покаже файл і його хеш",
+  "Так, `git revert` скасує останню команду",
+  "Так, `git fsck --lost-found` знайде вміст",
+  "Ні, без коміту git його ніколи не бачив",
+]

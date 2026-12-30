@@ -1,0 +1,194 @@
+id = "git-only-this-one-repair"
+title = "Only this one repair"
+topics = [
+  "git/together/release",
+]
+level = "medium"
+minutes = 7
+context = "You work in a team, and all the work lies in git."
+question = '''
+At the harbour version {{v}} is running, and it calculates without the discount. On `main` that has been repaired, "Subtract the discount". But there also lies a new departure board that is only half finished and must not go out yet.
+
+In `/opt/course/{{dir}}/work`:
+
+1. Bring only the repair onto the branch `release-{{v}}`. The commit is to say from which one it comes.
+2. Mark the new state of the branch with an annotated tag `v{{v}}.1`.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q /opt/course/{{dir}}/work; cd /opt/course/{{dir}}/work
+printf 'price=4\ntotal=$((price * n))\n' > till.sh; c "The till"
+echo "one line" > board.txt; c "Departures"; git tag -a "v{{v}}.0" -m "Release {{v}}.0"
+git branch "release-{{v}}"
+echo "new board, half finished" > board.txt; c "Begin the new board"
+printf 'price=4\ntotal=$((price * n - discount))\n' > till.sh; c "Subtract the discount"
+echo "lights" >> board.txt; c "Lights for the new board"
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# Only the repair, not the half-finished board. -x writes down where it comes from
+fix=$(git log --format=%h --grep="Subtract the discount" main)
+git switch release-{{v}}
+git cherry-pick -x "$fix"
+
+# A name that stays: with a date, a person and a reason
+git tag -a v{{v}}.1 -m "Discount is subtracted again"
+git log --oneline --decorate -3
+'''
+explanation = '''
+**A release branch is a side road** from the moment at which the version went out. Only repairs go there, one by one, and no new things.
+
+```
+git switch release-{{v}}
+git cherry-pick -x <commit>
+```
+
+Cherry-pick takes the **change** of a commit and makes a new commit with it here. It has another hash, so later nobody can see that both are the same. For that there is `-x`: it writes `(cherry picked from commit …)` below.
+
+**First repair on `main`, then bring it to the release.** The other way round it is forgotten, and the mistake comes back with the next version.
+
+**Two kinds of tags:**
+- `git tag v1` is only a name for a commit.
+- `git tag -a v1 -m "…"` is an object of its own with date, person and message; `git describe` and most release tools look for that one. With `-s` it is signed as well.
+
+A tag that has been pushed is never moved: others already have it, and git does not fetch it a second time. Rather make `.2`.
+'''
+hints = [
+  "Which commit is it? `git log --oneline main`.",
+  "`git switch release-{{v}}`, and only then `git cherry-pick -x <commit>`.",
+  "Annotated means: with `-a` and a message.",
+]
+
+[params]
+dir = { choice = ["ferry", "tram", "bus"] }
+v = { choice = ["1.4", "2.1", "3.0"] }
+
+[[check]]
+name = "The release has the repair and only that"
+points = 4
+why = "The board must remain as it was."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git show release-{{v}}:till.sh | grep -c discount; git show release-{{v}}:board.txt'''
+equals = "1\none line"
+
+[[check]]
+name = "The tag marks the new state"
+points = 2
+why = "Annotated, on the last commit of the release branch."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; echo "$(git cat-file -t v{{v}}.1 2>/dev/null) $([ "$(git rev-parse -q --verify "v{{v}}.1^{commit}")" = "$(git rev-parse release-{{v}})" ] && echo "on the release")"'''
+equals = "tag on the release"
+
+[[check]]
+name = "One can see where the repair comes from"
+points = 1
+why = "The line that `-x` writes."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git log --format=%b release-{{v}} | grep -c "cherry picked from commit $(git log --format=%H --grep="Subtract the discount" main)"'''
+equals = "1"
+
+[[doc]]
+label = "git cherry-pick"
+url = "https://git-scm.com/docs/git-cherry-pick"
+
+[[doc]]
+label = "git tag"
+url = "https://git-scm.com/docs/git-tag"
+
+[translation.ru]
+title = "Только одна починка"
+notes = [
+  "Только починка, без недоделанного табло. -x записывает, откуда она взялась",
+  "Имя, которое останется: с датой, автором и причиной",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+В порту работает версия {{v}}, и считает она без скидки. На `main` это уже починили, коммит «Subtract the discount». Но там же лежит новое табло, готовое наполовину, и выпускать его рано.
+
+В `/opt/course/{{dir}}/work`:
+
+1. Перенесите на ветку `release-{{v}}` только починку. Коммит должен говорить, из какого он взят.
+2. Отметьте новое состояние ветки аннотированным тегом `v{{v}}.1`.
+'''
+explanation = '''
+**Ветка релиза это боковая дорога** от того места, где версия вышла. Туда попадают только починки, по одной, и ничего нового.
+
+```
+git switch release-{{v}}
+git cherry-pick -x <коммит>
+```
+
+Cherry-pick берёт **изменение** коммита и делает с ним здесь новый коммит. У него другой хеш, поэтому потом не видно, что это одно и то же. Для этого и нужен `-x`: он дописывает внизу `(cherry picked from commit …)`.
+
+**Сначала чинят на `main`, потом переносят в релиз.** Наоборот забывают, и ошибка возвращается со следующей версией.
+
+**Теги бывают двух видов:**
+- `git tag v1` это просто имя для коммита.
+- `git tag -a v1 -m "…"` это отдельный объект с датой, автором и сообщением; его ищут `git describe` и большинство инструментов для релизов. С `-s` он ещё и подписан.
+
+Отправленный тег никогда не передвигают: у других он уже есть, и второй раз git его не заберёт. Лучше сделайте `.2`.
+'''
+hints = [
+  "Какой это коммит? `git log --oneline main`.",
+  "`git switch release-{{v}}`, и только потом `git cherry-pick -x <коммит>`.",
+  "Аннотированный значит с `-a` и сообщением.",
+]
+checks = [
+  ["В релизе есть починка, и только она", "Табло должно остаться прежним."],
+  ["Тег отмечает новое состояние", "Аннотированный, на последнем коммите ветки релиза."],
+  ["Видно, откуда взялась починка", "Строка, которую дописывает `-x`."],
+]
+
+[translation.uk]
+title = "Лише один ремонт"
+notes = [
+  "Лише ремонт, без недоробленого табло. -x записує, звідки він узявся",
+  "Ім’я, яке лишиться: з датою, автором і причиною",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+У порту працює версія {{v}}, і рахує вона без знижки. На `main` це вже полагодили, коміт «Subtract the discount». Але там само лежить нове табло, готове наполовину, і випускати його рано.
+
+У `/opt/course/{{dir}}/work`:
+
+1. Перенесіть на гілку `release-{{v}}` лише ремонт. Коміт має казати, з якого він узятий.
+2. Позначте новий стан гілки анотованим тегом `v{{v}}.1`.
+'''
+explanation = '''
+**Гілка релізу це бічна дорога** від того місця, де версія вийшла. Туди потрапляють лише ремонти, по одному, і нічого нового.
+
+```
+git switch release-{{v}}
+git cherry-pick -x <коміт>
+```
+
+Cherry-pick бере **зміну** коміту й робить із нею тут новий коміт. У нього інший хеш, тому потім не видно, що це те саме. Для цього й потрібен `-x`: він дописує внизу `(cherry picked from commit …)`.
+
+**Спершу лагодять на `main`, потім переносять у реліз.** Навпаки забувають, і помилка повертається з наступною версією.
+
+**Теги бувають двох видів:**
+- `git tag v1` це просто ім’я для коміту.
+- `git tag -a v1 -m "…"` це окремий об’єкт із датою, автором і повідомленням; його шукають `git describe` і більшість інструментів для релізів. З `-s` він ще й підписаний.
+
+Надісланий тег ніколи не пересувають: в інших він уже є, і вдруге git його не забере. Краще зробіть `.2`.
+'''
+hints = [
+  "Який це коміт? `git log --oneline main`.",
+  "`git switch release-{{v}}`, і лише потім `git cherry-pick -x <коміт>`.",
+  "Анотований означає з `-a` і повідомленням.",
+]
+checks = [
+  ["У релізі є ремонт, і лише він", "Табло має лишитися таким, як було."],
+  ["Тег позначає новий стан", "Анотований, на останньому коміті гілки релізу."],
+  ["Видно, звідки взявся ремонт", "Рядок, який дописує `-x`."],
+]

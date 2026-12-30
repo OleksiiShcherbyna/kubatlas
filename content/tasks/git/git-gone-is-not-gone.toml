@@ -1,0 +1,176 @@
+id = "git-gone-is-not-gone"
+title = "Gone is not gone"
+topics = [
+  "git/rescue/reflog",
+]
+level = "easy"
+minutes = 7
+context = "You work in a team, and all the work lies in git."
+question = '''
+Somebody wanted to tidy up and typed `git reset --hard HEAD~2`. Since then the menu for May and the photos of the terrace are missing. After that one more commit was made, with the new telephone number.
+
+In `/opt/course/{{dir}}/work`:
+
+1. Bring the two lost commits, "Menu for May" and "Photos of the terrace", back onto `main`.
+2. The commit with the telephone number stays too.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q /opt/course/{{dir}}/work; cd /opt/course/{{dir}}/work
+echo "open 9 to 18" > hours.txt; c "Opening hours"
+echo "soup 4" > prices.txt; c "Price list"
+printf 'asparagus\nstrawberries\n' > may.txt; c "Menu for May"
+echo "terrace in the evening light" > terrace.txt; c "Photos of the terrace"
+git reset -q --hard HEAD~2
+echo "555 0142" > phone.txt; c "New telephone number"
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# Git writes down each place where HEAD has been, and keeps the commits for some weeks
+git reflog
+lost=$(git reflog --format='%h %gs' | grep "Photos of the terrace" | head -1 | cut -d' ' -f1)
+
+# The two lost ones on top of what has come since
+git cherry-pick "$lost~2..$lost"
+git log --oneline
+'''
+explanation = '''
+**A commit does not disappear when no branch points to it any more.** It is only hard to find. Git keeps a diary of every place where `HEAD` has been:
+
+```
+git reflog
+a1b2c3d HEAD@{0}: commit: New telephone number
+9f8e7d6 HEAD@{1}: reset: moving to HEAD~2
+4c5b6a7 HEAD@{2}: commit: Photos of the terrace   ← there it is
+```
+
+`git cherry-pick A..B` applies the commits after `A` up to and including `B`. Whoever has made nothing new since takes the shorter way: `git reset --hard 4c5b6a7`. Here this would have thrown away the telephone number.
+
+**How long does it last?** Entries without a branch live for 30 days, the others for 90. After that `git gc` cleans up.
+
+**What is really gone:** changes that were never in a commit. `reset --hard` overwrites them, and no diary knows them. So better commit once too often: it can be tidied up later, and `git reset --keep` refuses rather than overwriting something.
+'''
+hints = [
+  "`git reflog` shows where `HEAD` was before the `reset`.",
+  "You need the two commits, not the old state: otherwise the telephone number is lost.",
+  "`git cherry-pick <first>^..<last>` takes several at once.",
+]
+
+[params]
+dir = { choice = ["cafe", "kiosk", "teahouse"] }
+
+[[check]]
+name = "Everything is there again"
+points = 4
+why = "Five files on `main`, among them `may.txt` and `terrace.txt`."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git ls-tree --name-only main | xargs'''
+equals = "hours.txt may.txt phone.txt prices.txt terrace.txt"
+
+[[check]]
+name = "All three commits are in the history"
+points = 2
+why = "The two lost ones and the one with the telephone number."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git log --format=%s main | grep -cx 'Menu for May\|Photos of the terrace\|New telephone number''''
+equals = "3"
+
+[[doc]]
+label = "git reflog"
+url = "https://git-scm.com/docs/git-reflog"
+
+[[doc]]
+label = "Pro Git: data recovery"
+url = "https://git-scm.com/book/en/v2/Git-Internals-Maintenance-and-Data-Recovery"
+
+[translation.ru]
+title = "Пропало не значит исчезло"
+notes = [
+  "Git записывает каждое место, где был HEAD, и хранит коммиты ещё несколько недель",
+  "Два потерянных кладём поверх того, что появилось позже",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+Кто-то хотел навести порядок и набрал `git reset --hard HEAD~2`. С тех пор нет ни меню на май, ни фотографий террасы. А после этого сделали ещё один коммит, с новым телефоном.
+
+В `/opt/course/{{dir}}/work`:
+
+1. Верните на `main` два потерянных коммита, «Menu for May» и «Photos of the terrace».
+2. Коммит с телефоном тоже остаётся.
+'''
+explanation = '''
+**Коммит не исчезает, когда на него больше не указывает ни одна ветка.** Его просто трудно найти. Git ведёт дневник всех мест, где побывал `HEAD`:
+
+```
+git reflog
+a1b2c3d HEAD@{0}: commit: New telephone number
+9f8e7d6 HEAD@{1}: reset: moving to HEAD~2
+4c5b6a7 HEAD@{2}: commit: Photos of the terrace   ← вот он
+```
+
+`git cherry-pick A..B` применяет коммиты после `A` и до `B` включительно. Если с тех пор ничего нового не сделали, путь короче: `git reset --hard 4c5b6a7`. Здесь он выбросил бы телефон.
+
+**Надолго ли это?** Записи без ветки живут 30 дней, остальные 90. Потом `git gc` наводит порядок.
+
+**Что пропадает по-настоящему:** правки, которые ни разу не были в коммите. `reset --hard` их перезаписывает, и ни в каком дневнике их нет. Поэтому лучше лишний коммит: прибраться можно потом. А `git reset --keep` откажется, если что-то пришлось бы перезаписать.
+'''
+hints = [
+  "Где был `HEAD` до `reset`, покажет `git reflog`.",
+  "Нужны два коммита, а не старое состояние: иначе пропадёт телефон.",
+  "`git cherry-pick <первый>^..<последний>` берёт сразу несколько.",
+]
+checks = [
+  ["Всё снова на месте", "Пять файлов на `main`, среди них `may.txt` и `terrace.txt`."],
+  ["В истории все три коммита", "Два потерянных и тот, что с телефоном."],
+]
+
+[translation.uk]
+title = "Пропало не означає зникло"
+notes = [
+  "Git записує кожне місце, де був HEAD, і зберігає коміти ще кілька тижнів",
+  "Два загублені кладемо поверх того, що з’явилося пізніше",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+Хтось хотів навести лад і набрав `git reset --hard HEAD~2`. Відтоді немає ні меню на травень, ні фотографій тераси. А після цього зробили ще один коміт, з новим телефоном.
+
+У `/opt/course/{{dir}}/work`:
+
+1. Поверніть на `main` два загублені коміти, «Menu for May» і «Photos of the terrace».
+2. Коміт із телефоном теж лишається.
+'''
+explanation = '''
+**Коміт не зникає, коли на нього більше не вказує жодна гілка.** Його просто важко знайти. Git веде щоденник усіх місць, де побував `HEAD`:
+
+```
+git reflog
+a1b2c3d HEAD@{0}: commit: New telephone number
+9f8e7d6 HEAD@{1}: reset: moving to HEAD~2
+4c5b6a7 HEAD@{2}: commit: Photos of the terrace   ← ось він
+```
+
+`git cherry-pick A..B` застосовує коміти після `A` і до `B` включно. Якщо відтоді нічого нового не зробили, шлях коротший: `git reset --hard 4c5b6a7`. Тут він викинув би телефон.
+
+**Чи надовго це?** Записи без гілки живуть 30 днів, решта 90. Потім `git gc` наводить лад.
+
+**Що пропадає по-справжньому:** правки, які жодного разу не були в коміті. `reset --hard` їх перезаписує, і в жодному щоденнику їх немає. Тому краще зайвий коміт: прибрати можна потім. А `git reset --keep` відмовиться, якщо щось довелося б перезаписати.
+'''
+hints = [
+  "Де був `HEAD` до `reset`, покаже `git reflog`.",
+  "Потрібні два коміти, а не старий стан: інакше пропаде телефон.",
+  "`git cherry-pick <перший>^..<останній>` бере одразу кілька.",
+]
+checks = [
+  ["Усе знову на місці", "П’ять файлів на `main`, серед них `may.txt` і `terrace.txt`."],
+  ["В історії всі три коміти", "Два загублені й той, що з телефоном."],
+]

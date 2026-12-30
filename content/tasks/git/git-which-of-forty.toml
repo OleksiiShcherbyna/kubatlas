@@ -1,0 +1,185 @@
+id = "git-which-of-forty"
+title = "Which of forty?"
+topics = [
+  "git/rescue/bisect",
+]
+level = "medium"
+minutes = 8
+context = "You work in a team, and all the work lies in git."
+question = '''
+The till adds too much tax. At `v1` it was still right, since then there have been 39 commits with names such as "Small things". Nobody knows when it happened.
+
+In `/opt/course/{{dir}}/work` lies the program, beside it `/opt/course/{{dir}}/test.sh`. It is run in the folder of the program and ends with 0 if the till calculates correctly.
+
+1. Find the first commit in which the till calculates wrongly, and write its hash into `/opt/course/{{dir}}/culprit`.
+2. At the end the project must stand on `main` again.
+'''
+setup = '''
+set -e
+mkdir -p /opt/course/{{dir}}
+git config --system --replace-all safe.directory '*'
+git config --system user.name >/dev/null || git config --system user.name Learner
+git config --system user.email >/dev/null || git config --system user.email learner@example.com
+git config --system init.defaultBranch main
+c() { git add -A; git commit -qm "$1"; }
+git init -q /opt/course/{{dir}}/work; cd /opt/course/{{dir}}/work
+for i in $(seq 40); do
+  p=12; [ $i -ge {{bad}} ] && p=21
+  printf '#!/bin/bash\n# state %s\nprice=$1\necho $((price + price * %s / 100))\n' $i $p > till.sh; echo "note $i" >> notes.txt
+  case $((i % 4)) in 0) m="Tidy up";; 1) m="Notes of the day";; 2) m="Small things";; *) m="Wording";; esac
+  c "$m ($i)"; [ $i = 1 ] && git tag v1
+done
+cat > /opt/course/{{dir}}/test.sh <<'T'
+#!/bin/bash
+# Is right when 100 with tax make 112
+[ "$(bash till.sh 100)" = 112 ]
+T
+chmod 755 /opt/course/{{dir}}/test.sh
+chmod -R a+rwX /opt/course/{{dir}}
+'''
+cleanup = '''
+rm -rf /opt/course/{{dir}}
+'''
+solution = '''
+cd /opt/course/{{dir}}/work
+# The newest is broken, v1 was right. Git halves what lies between and runs the test
+git bisect start main v1
+git bisect run ../test.sh
+
+# The first broken one is noted, then back to where we were
+git rev-parse refs/bisect/bad > ../culprit
+git bisect reset
+'''
+explanation = '''
+**Forty commits, six attempts.** Git takes the one in the middle. If it is right, the mistake came later, otherwise earlier: each answer throws half away. With a thousand commits it is ten attempts.
+
+```
+git bisect start main v1      # broken, right
+git bisect run ../test.sh     # 0 = right, 1 to 127 = broken, 125 = cannot be tested
+git bisect reset
+```
+
+By hand it goes the same way, with `git bisect good` and `git bisect bad` after each look.
+
+**What makes it work:**
+- **Small commits.** At the end you have ten lines in front of you or two thousand.
+- **Each commit must run.** Whoever commits half-finished things gets lots of 125.
+- **The test lies outside the project,** otherwise it changes with each step back too.
+
+`git log -S'* 21 /'` finds the commit in which this text came or went. That is even quicker if you know already what to look for.
+'''
+hints = [
+  "Three words: which one is broken, which one was right, how do you find out?",
+  "`git bisect start <broken> <right>`, then `git bisect run <script>`.",
+  "Before `git bisect reset` the culprit is called `refs/bisect/bad`.",
+]
+
+[params]
+dir = { choice = ["bakery", "brewery", "dairy"] }
+bad = { choice = ["17", "23", "29"] }
+
+[[check]]
+name = "The right commit is found"
+points = 5
+why = "Its hash stands in `culprit`."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; want=$(git log --reverse --format=%H -S'* 21 /' main -- till.sh | head -1); got=$(git rev-parse -q --verify "$(xargs < ../culprit)^{commit}" 2>/dev/null); [ "$got" ] || { echo "no commit"; exit; }; [ "$got" = "$want" ] && echo found || echo "$(git rev-list --count $want..$got) after, $(git rev-list --count $got..$want) before"'''
+equals = "found"
+
+[[check]]
+name = "The project stands on `main` again"
+points = 1
+why = "`git bisect reset` ends the search."
+kind = "script"
+run = '''cd /opt/course/{{dir}}/work; git symbolic-ref --short HEAD; [ -e .git/BISECT_START ] && echo "still searching" || echo done'''
+equals = "main\ndone"
+
+[[doc]]
+label = "git bisect"
+url = "https://git-scm.com/docs/git-bisect"
+
+[translation.ru]
+title = "Который из сорока?"
+notes = [
+  "Самый новый сломан, v1 был верным. Git делит пополам то, что между ними, и запускает проверку",
+  "Записываем первый сломанный и возвращаемся туда, где были",
+]
+context = "Вы работаете в команде, и вся работа лежит в git."
+question = '''
+Касса начисляет слишком большой налог. В `v1` всё было верно, с тех пор прошло 39 коммитов с названиями вроде «Small things». Когда это случилось, не знает никто.
+
+В `/opt/course/{{dir}}/work` лежит программа, рядом `/opt/course/{{dir}}/test.sh`. Его запускают в папке программы, и он заканчивается кодом 0, если касса считает верно.
+
+1. Найдите первый коммит, в котором касса считает неверно, и запишите его хеш в `/opt/course/{{dir}}/culprit`.
+2. В конце проект должен снова стоять на `main`.
+'''
+explanation = '''
+**Сорок коммитов, шесть попыток.** Git берёт средний. Если он верный, ошибка появилась позже, иначе раньше: каждый ответ отбрасывает половину. Для тысячи коммитов хватит десяти попыток.
+
+```
+git bisect start main v1      # сломан, верен
+git bisect run ../test.sh     # 0 = верен, 1..127 = сломан, 125 = проверить нельзя
+git bisect reset
+```
+
+Руками всё то же самое: после каждого взгляда `git bisect good` или `git bisect bad`.
+
+**Что для этого нужно:**
+- **Небольшие коммиты.** В конце перед вами окажется десять строк или две тысячи.
+- **Каждый коммит должен запускаться.** Кто коммитит недоделанное, получит много 125.
+- **Проверка лежит вне проекта,** иначе и она меняется с каждым шагом назад.
+
+`git log -S'* 21 /'` находит коммит, где этот текст появился или исчез. Это ещё быстрее, если уже знаете, что искать.
+'''
+hints = [
+  "Нужны три ответа: какой сломан, какой был верным, как это узнать?",
+  "`git bisect start <сломанный> <верный>`, потом `git bisect run <скрипт>`.",
+  "До `git bisect reset` виновник называется `refs/bisect/bad`.",
+]
+checks = [
+  ["Найден тот самый коммит", "Его хеш записан в `culprit`."],
+  ["Проект снова на `main`", "Поиск заканчивает `git bisect reset`."],
+]
+
+[translation.uk]
+title = "Котрий із сорока?"
+notes = [
+  "Найновіший зламаний, v1 був правильний. Git ділить навпіл те, що між ними, і запускає перевірку",
+  "Записуємо перший зламаний і повертаємося туди, де були",
+]
+context = "Ви працюєте в команді, і вся робота лежить у git."
+question = '''
+Каса нараховує завеликий податок. У `v1` усе було правильно, відтоді минуло 39 комітів із назвами на кшталт «Small things». Коли це сталося, не знає ніхто.
+
+У `/opt/course/{{dir}}/work` лежить програма, поруч `/opt/course/{{dir}}/test.sh`. Його запускають у теці програми, і він закінчується кодом 0, якщо каса рахує правильно.
+
+1. Знайдіть перший коміт, у якому каса рахує неправильно, і запишіть його хеш у `/opt/course/{{dir}}/culprit`.
+2. Наприкінці проєкт має знову стояти на `main`.
+'''
+explanation = '''
+**Сорок комітів, шість спроб.** Git бере середній. Якщо він правильний, помилка з’явилася пізніше, інакше раніше: кожна відповідь відкидає половину. Для тисячі комітів вистачить десяти спроб.
+
+```
+git bisect start main v1      # зламаний, правильний
+git bisect run ../test.sh     # 0 = правильний, 1..127 = зламаний, 125 = перевірити не можна
+git bisect reset
+```
+
+Руками все те саме: після кожного погляду `git bisect good` або `git bisect bad`.
+
+**Що для цього потрібно:**
+- **Невеликі коміти.** Наприкінці перед вами буде десять рядків або дві тисячі.
+- **Кожен коміт має запускатися.** Хто комітить недороблене, отримає багато 125.
+- **Перевірка лежить поза проєктом,** інакше й вона змінюється з кожним кроком назад.
+
+`git log -S'* 21 /'` знаходить коміт, де цей текст з’явився або зник. Це ще швидше, якщо вже знаєте, що шукати.
+'''
+hints = [
+  "Потрібні три відповіді: який зламаний, який був правильний, як це дізнатися?",
+  "`git bisect start <зламаний> <правильний>`, потім `git bisect run <скрипт>`.",
+  "До `git bisect reset` винуватець називається `refs/bisect/bad`.",
+]
+checks = [
+  ["Знайдено саме той коміт", "Його хеш записано в `culprit`."],
+  ["Проєкт знову на `main`", "Пошук закінчує `git bisect reset`."],
+]
