@@ -8,6 +8,7 @@ use iced::{Center, Fill, Size, Task, padding};
 use kubatlas_content::{Kind, Lesson, Task as Exercise};
 
 use crate::app::{App, LIST, Message, Page, Stage, Tab, Work, to_the_top};
+use crate::board::{self, Board};
 use crate::code::{self, Kind as Ink};
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
@@ -27,6 +28,8 @@ pub struct Open {
     parts: Vec<Part>,
     /// The answers that were asked for, by their place among the parts.
     shown: BTreeSet<usize>,
+    /// The living tree, if the lesson has one.
+    board: Option<Board>,
 }
 
 #[derive(Debug)]
@@ -46,6 +49,8 @@ pub enum Event {
     Read,
     /// The answer to one of the small things at the end is shown or hidden.
     Answer(usize),
+    /// Something in the living tree.
+    Board(board::Event),
 }
 
 impl App {
@@ -114,11 +119,23 @@ impl App {
         };
         let parts = lesson.pieces().enumerate().map(part).collect();
         let before = self.lesson.take().filter(|o| o.which == which);
-        let shown = before.map(|o| o.shown).unwrap_or_default();
+        let (shown, board) = before.map(|o| (o.shown, o.board)).unwrap_or_default();
+        // The tree stays as it is when only the language changes.
+        let board = match board {
+            Some(mut board) => {
+                board.read(language);
+                Some(board)
+            }
+            None => lesson
+                .tree
+                .as_ref()
+                .and_then(|tree| Board::new(tree, language)),
+        };
         self.lesson = Some(Open {
             which,
             parts,
             shown,
+            board,
         });
     }
 
@@ -139,6 +156,11 @@ impl App {
                 }
                 // The page stays where it is.
                 return Task::none();
+            }
+            Event::Board(event) => {
+                let language = self.language;
+                let board = self.lesson.as_mut().and_then(|o| o.board.as_mut());
+                return board.map_or_else(Task::none, |b| b.update(event, language));
             }
             Event::Open(which) => {
                 self.show_lesson(which);
@@ -283,13 +305,12 @@ impl App {
         let more = self.lesson_after(open.which).is_some();
         let name = if more { w.lesson_got } else { w.lesson_last };
         let done = Some(Message::Lesson(Event::Read));
-        let mut content = column![
-            title,
-            self.lesson_parts(open, false),
-            self.papers(lesson),
-            press_with(c, Look::Primary, Icon::Check, name, done)
-        ]
-        .spacing(WIDE);
+        let mut content = column![title]
+            .push(open.board.as_ref().map(|b| self.board(b)))
+            .push(self.lesson_parts(open, false))
+            .push(self.papers(lesson))
+            .push(press_with(c, Look::Primary, Icon::Check, name, done))
+            .spacing(WIDE);
         // What was just read is best tried at once.
         let mut own = column![];
         let tasks = self.library.tasks.iter();

@@ -543,7 +543,7 @@ fn cut(words: &str, size: f32, bold: bool, room: f32) -> String {
     String::new()
 }
 
-fn said(content: String, position: Point, size: f32, bold: bool, color: Color) -> Text {
+pub fn said(content: String, position: Point, size: f32, bold: bool, color: Color) -> Text {
     Text {
         content,
         position,
@@ -804,7 +804,7 @@ struct Break {
     why: String,
 }
 
-fn pick(language: Language, all: [&str; 3]) -> &str {
+pub fn pick(language: Language, all: [&str; 3]) -> &str {
     let [en, uk, ru] = all;
     match language {
         Language::English => en,

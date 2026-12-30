@@ -30,6 +30,40 @@ pub struct Lesson {
     /// until somebody asks for it.
     #[serde(rename = "try", default)]
     pub tries: Vec<Part>,
+    /// A tree of commits that answers to what is typed.
+    pub tree: Option<Tree>,
+}
+
+/// A small repository to play with, and what is to be done in it, one thing after another.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tree {
+    /// What was done before the lesson begins.
+    pub start: Vec<String>,
+    #[serde(rename = "step")]
+    pub steps: Vec<Step>,
+}
+
+/// One thing to do in a tree.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    en: String,
+    uk: String,
+    ru: String,
+    /// What others have done in the meantime.
+    #[serde(default)]
+    pub meanwhile: Vec<String>,
+    /// One way to do it.
+    pub way: Vec<String>,
+}
+
+impl Step {
+    /// What is asked for, as Markdown.
+    #[must_use]
+    pub fn words(&self, language: Language) -> &str {
+        said(language, [&self.en, &self.uk, &self.ru])
+    }
 }
 
 /// Some words, and mostly the code they are about.
@@ -166,6 +200,18 @@ mod tests {
                 !lesson.docs.is_empty() && lesson.docs.iter().all(known),
                 "{id}"
             );
+            let steps = lesson.tree.iter().flat_map(|t| &t.steps);
+            for step in steps {
+                let words = Language::ALL.map(|l| step.words(l));
+                assert!(words.iter().all(|w| !w.contains(['—', '–'])), "{id}");
+                let code = words.map(|w| {
+                    let mut code: Vec<&str> = w.split('`').skip(1).step_by(2).collect();
+                    code.sort_unstable();
+                    code
+                });
+                assert!(code.iter().all(|c| *c == code[0]), "{id}: {code:?}");
+                assert!(!step.way.is_empty(), "{id}");
+            }
             for part in lesson.pieces() {
                 let words = Language::ALL.map(|l| part.words(l));
                 assert!(

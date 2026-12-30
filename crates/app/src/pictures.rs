@@ -166,6 +166,14 @@ fn one_lesson() {
     let at = app.lessons.iter().position(|l| l.id == id).expect(&id);
     app.exam = app.lessons[at].exam.clone();
     drop(app.update(Message::Lesson(crate::book::Event::Open(at))));
+    // `TREE=5` types the first five commands that lead through the living tree.
+    let tree = |event| Message::Lesson(crate::book::Event::Board(event));
+    let steps = std::env::var("TREE").map_or(0, |n| n.parse().expect("a number"));
+    for _ in 0..steps {
+        drop(app.update(tree(crate::board::Event::Next)));
+        drop(app.update(tree(crate::board::Event::Show)));
+        drop(app.update(tree(crate::board::Event::Enter)));
+    }
     let parts = app.lessons[at].parts.len();
     for answer in 0..app.lessons[at].tries.len() {
         drop(app.update(Message::Lesson(crate::book::Event::Answer(parts + answer))));
@@ -994,6 +1002,10 @@ fn frames_of_what_moves() {
     let lessons = kubatlas_content::Lesson::built_in();
     let service = lessons.iter().position(|l| l.id == "kube-service");
     let service = service.expect("a lesson with a picture");
+    let tidy = lessons.iter().position(|l| l.id == "git-tidy");
+    let tidy = tidy.expect("a lesson with a tree");
+    let tree = |event| Message::Lesson(crate::book::Event::Board(event));
+    let typed = |line: &str| tree(crate::board::Event::Type(line.into()));
     for (name, before, change, at) in [
         (
             "list",
@@ -1014,6 +1026,16 @@ fn frames_of_what_moves() {
             "sketch",
             vec![Message::Go(Page::Book)],
             Message::Lesson(crate::book::Event::Open(service)),
+            None,
+        ),
+        (
+            "tree",
+            vec![
+                Message::Go(Page::Book),
+                Message::Lesson(crate::book::Event::Open(tidy)),
+                typed("git rebase main"),
+            ],
+            tree(crate::board::Event::Enter),
             None,
         ),
         (

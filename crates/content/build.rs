@@ -50,6 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     collect(&content.join("lessons"), &mut files)?;
     files.sort();
+    let mut trees = read(&content.join("trees/git.toml"))?;
+    let trees = trees["tree"].as_array_mut().ok_or("no trees")?;
     let mut lessons = Vec::new();
     for file in &files {
         let exam = file.parent().and_then(Path::file_name);
@@ -58,9 +60,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for lesson in sheet["lesson"].as_array_mut().into_iter().flatten() {
             if let Some(lesson) = lesson.as_table_mut() {
                 lesson.insert("exam".into(), exam.into());
+                let own = trees
+                    .iter()
+                    .position(|t| t.get("lesson") == lesson.get("id"));
+                if let Some(mut tree) = own.map(|at| trees.remove(at)) {
+                    if let Some(tree) = tree.as_table_mut() {
+                        tree.remove("lesson");
+                    }
+                    lesson.insert("tree".into(), tree);
+                }
             }
         }
         lessons.extend(sheet["lesson"].as_array().cloned().unwrap_or_default());
+    }
+    if let Some(tree) = trees.first() {
+        return Err(format!("a tree without its lesson: {:?}", tree.get("lesson")).into());
     }
     put("lessons", serde_json::to_vec(&lessons)?)?;
     let mut curriculum = read(&content.join("curriculum.toml"))?;
