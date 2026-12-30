@@ -2313,6 +2313,7 @@ impl App {
             }
             _ => {}
         }
+        let shared_kernel = self.progress.settings.docker;
         if matches!(message, Message::Start) && !sitting {
             self.break_something_else();
         }
@@ -2346,6 +2347,10 @@ impl App {
                 work.tab = Tab::Task;
                 let task = &work.task;
                 let task = task.clone();
+                if task.machine && shared_kernel {
+                    let why = w.needs_machine.to_owned();
+                    return Task::done(Message::Prepared(task.id, Err(why)));
+                }
                 return on_thread(move |tell| {
                     let _alone = alone();
                     let done = if !task.needs.is_empty() {
@@ -2692,7 +2697,11 @@ impl App {
             Measure::Usual
         };
         let drawn = if self.again.is_empty() {
-            sit(&self.library, exam, &seed, measure)
+            if self.progress.settings.docker {
+                sit(&self.library.for_container(), exam, &seed, measure)
+            } else {
+                sit(&self.library, exam, &seed, measure)
+            }
         } else {
             kubatlas_exam::sit_again(&self.library, &self.again, &seed)
         };

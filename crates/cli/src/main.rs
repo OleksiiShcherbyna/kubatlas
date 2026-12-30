@@ -20,7 +20,8 @@ Kubatlas: practice for the Kubernetes exams
   check TASK [SEED]           check the solution
   solution TASK [SEED]        show how it is solved
   fetch                       gets Docker and Go now, for tasks without the internet
-  care                        find out what is wrong with the lab, and mend it
+  care                        find out what is wrong with the lab, and mend it;
+                              with the seconds since 1970 where this clock is wrong too
   keep                        keep the cluster as it is now
   back                        make it what it was when it was kept
   look                        what is in the cluster, and where a way ends
@@ -144,7 +145,7 @@ fn verify<H: Host>(lab: &Lab<H>, prefix: &str) -> Outcome {
         if task.kind() == Kind::Question {
             continue;
         }
-        if task.solution.is_empty() {
+        if task.solution.is_empty() || (task.machine && !lab.own_kernel()) {
             skipped += 1;
             continue;
         }
@@ -497,7 +498,10 @@ fn on<H: Host>(host: H, args: &[String]) -> Outcome {
             );
         }
         "care" => {
-            let all = lab.care()?;
+            let all = match args.get(1).map(|now| now.parse()) {
+                Some(now) => lab.care_at(now?)?,
+                None => lab.care()?,
+            };
             for (part, how) in &all {
                 println!("{part:?}: {how:?}");
             }

@@ -27,6 +27,9 @@ pub struct Task {
     /// It changes the node for everyone on it, so nothing else can stand beside it in an exam.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
+    /// It needs a kernel of its own, so it cannot be done where the lab is a container.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub machine: bool,
     /// How the exam begins the question: what there is and what to do, without the story. The items
     /// of the question follow it.
     #[serde(default, skip_serializing_if = "String::is_empty")]

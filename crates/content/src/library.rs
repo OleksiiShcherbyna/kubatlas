@@ -89,6 +89,15 @@ impl Library {
             .map(|i| &self.tasks[i])
     }
 
+    /// Without the tasks that need a kernel of their own.
+    #[must_use]
+    pub fn for_container(&self) -> Self {
+        let tasks = self.tasks.iter().filter(|t| !t.machine);
+        Self {
+            tasks: tasks.cloned().collect(),
+        }
+    }
+
     /// Tasks for an exam.
     pub fn of<'a>(&'a self, exam: &'a str) -> impl Iterator<Item = &'a Task> {
         self.tasks

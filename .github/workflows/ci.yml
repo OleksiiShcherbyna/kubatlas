@@ -117,9 +117,8 @@ jobs:
           kubectl -n "$ns" run asks --image=busybox:1.37 --restart=Never --command -- nslookup kubernetes.default.svc.cluster.local
           kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded pod/asks --timeout=60s
           kubectl -n kube-system scale deployment coredns --replicas=0
-          sudo timedatectl set-ntp false; sudo date -s '-3 hours'
-          sudo systemctl stop k3s
-          target/debug/kubatlas-cli care --here | tee care.txt
+          sudo systemctl stop k3s; sudo timedatectl set-ntp false; right=$(date +%s); sudo date -s '-3 hours'
+          target/debug/kubatlas-cli care $right --here | tee care.txt
           grep 'Clock: Mended' care.txt; grep 'Kubernetes: Mended' care.txt; grep 'Names: Mended' care.txt; grep 'Image: Good' care.txt
           target/debug/kubatlas-cli care --here | tee care.txt; ! grep Mended care.txt
       # What one meets in the terminal: the editors start without a complaint, and yq is there.

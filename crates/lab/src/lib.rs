@@ -204,6 +204,11 @@ impl<H: Host> Lab<H> {
         }
     }
 
+    /// Whether the lab has a kernel of its own, which a few tasks need.
+    pub fn own_kernel(&self) -> bool {
+        self.host.own_kernel()
+    }
+
     /// Makes the lab, or starts the one that is there, and waits until it can be used.
     ///
     /// # Errors

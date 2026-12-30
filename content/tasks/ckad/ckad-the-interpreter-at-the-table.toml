@@ -50,7 +50,9 @@ spec:
         - -c
         - |
           touch /talk/words.txt
-          tail -n +1 -f /talk/words.txt | sed -u 's/guest=\(.*\);mood=\(.*\)/{"guest": \1, "mood": "\2"}/'
+          tail -n +1 -f /talk/words.txt | while IFS='=;' read -r _ guest _ mood; do
+            echo "{\"guest\": $guest, \"mood\": \"$mood\"}"
+          done
         volumeMounts: [{name: talk, mountPath: /talk}]
       containers:
       - name: speaker
@@ -66,12 +68,12 @@ This is the pattern **adapter**: a second container translates, so that all prog
 - A sidecar is written among the `initContainers`, with `restartPolicy: Always`. So Kubernetes knows: start it first, but do not wait for its end, and stop it last. As an ordinary second container it might come late or, with a Job, keep the pod from ever finishing.
 - `kubectl logs -c interpreter` and every log collector see what a container **prints**. A file inside it they do not see.
 
-`sed -u` matters: without it `sed` gathers the lines and prints them only when a whole block has come together.
+`IFS='=;'` cuts each line at `=` and `;`, and `read` puts the pieces into names. Many use `sed` for this, but then it needs `-u`: otherwise it gathers the lines and prints them only when a whole block has come together. The `sed` of busybox has no `-u`.
 '''
 hints = [
   "A real sidecar stands under `initContainers` and has `restartPolicy: Always`.",
   "Both containers mount the same `emptyDir` at `/talk`.",
-  "`tail -n +1 -f /talk/words.txt | sed -u \"s/.../.../\"` reads on and on and changes every line. The file must exist: `touch` it first.",
+  "`tail -n +1 -f /talk/words.txt | while IFS='=;' read -r ...` reads on and on and changes every line. The file must exist: `touch` it first.",
 ]
 
 [params]
@@ -139,12 +141,12 @@ explanation = '''
 - Сайдкар пишут среди `initContainers`, с `restartPolicy: Always`. Тогда Kubernetes знает: запустить первым, конца не ждать, остановить последним. Обычный второй контейнер мог бы опоздать, а в Job не дал бы поду закончиться.
 - `kubectl logs -c interpreter` и любой сборщик журналов видят то, что контейнер **печатает**. Файл внутри него им не виден.
 
-Важно `sed -u`: без него `sed` копит строки и печатает, только когда наберётся целый блок.
+`IFS='=;'` режет строку на знаках `=` и `;`, а `read` раскладывает куски по именам. Часто для этого берут `sed`, но тогда нужен `-u`: иначе он копит строки и печатает, только когда наберётся целый блок. А у `sed` из busybox параметра `-u` нет.
 '''
 hints = [
   "Настоящий сайдкар стоит в `initContainers`, и у него `restartPolicy: Always`.",
   "Оба контейнера подключают один и тот же `emptyDir` в `/talk`.",
-  "`tail -n +1 -f /talk/words.txt | sed -u \"s/.../.../\"` читает без конца и меняет каждую строку. Файл должен существовать: сначала `touch`.",
+  "`tail -n +1 -f /talk/words.txt | while IFS='=;' read -r ...` читает без конца и меняет каждую строку. Файл должен существовать: сначала `touch`.",
 ]
 checks = [
   ["Переводчик говорит на JSON", "Сборщик журналов читает то, что печатает контейнер."],
@@ -173,12 +175,12 @@ explanation = '''
 - Сайдкар пишуть серед `initContainers`, з `restartPolicy: Always`. Тоді Kubernetes знає: запустити першим, кінця не чекати, зупинити останнім. Звичайний другий контейнер міг би запізнитися, а в Job не дав би поду закінчитися.
 - `kubectl logs -c interpreter` і будь-який збирач журналів бачать те, що контейнер **друкує**. Файл усередині нього їм не видно.
 
-Важливо `sed -u`: без нього `sed` накопичує рядки й друкує, лише коли набереться цілий блок.
+`IFS='=;'` ріже рядок на знаках `=` і `;`, а `read` розкладає шматки за іменами. Часто для цього беруть `sed`, але тоді потрібен `-u`: інакше він накопичує рядки й друкує, лише коли набереться цілий блок. А `sed` з busybox параметра `-u` не має.
 '''
 hints = [
   "Справжній сайдкар стоїть в `initContainers`, і в нього `restartPolicy: Always`.",
   "Обидва контейнери підключають той самий `emptyDir` у `/talk`.",
-  "`tail -n +1 -f /talk/words.txt | sed -u \"s/.../.../\"` читає без кінця і змінює кожен рядок. Файл має існувати: спершу `touch`.",
+  "`tail -n +1 -f /talk/words.txt | while IFS='=;' read -r ...` читає без кінця і змінює кожен рядок. Файл має існувати: спершу `touch`.",
 ]
 checks = [
   ["Перекладач говорить JSON", "Збирач журналів читає те, що друкує контейнер."],

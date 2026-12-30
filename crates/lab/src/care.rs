@@ -91,9 +91,9 @@ BEGAN=$SECONDS
 care clock right 'date -s "@$((NOW + SECONDS - BEGAN))"; systemctl restart systemd-timesyncd'
 care disk free 'journalctl --vacuum-size=30M; apt-get clean; rm -rf /var/lib/kubatlas-download; find /var/log -name "*.gz" -delete'
 care memory room ''
-care kubernetes node 'systemctl restart k3s'
-care names names 'kubectl -n kube-system scale deployment coredns --replicas=1; kubectl -n kube-system delete pod -l k8s-app=kube-dns --force --grace-period=0'
-care image image 'k3s crictl pull docker.io/library/busybox:1.37'
+care kubernetes node 'systemctl restart --no-block k3s'
+care names names 'kubectl --request-timeout=9s -n kube-system scale deployment coredns --replicas=1; kubectl --request-timeout=9s -n kube-system delete pod -l k8s-app=kube-dns --force --grace-period=0'
+care image image 'timeout 90 k3s crictl pull docker.io/library/busybox:1.37'
 care internet 'curl -fsS -m 6 -o /dev/null https://github.com' ''
 "#;
 
@@ -119,7 +119,14 @@ impl<H: Host> Lab<H> {
     /// The machine does not answer.
     pub fn care(&self) -> Result<Vec<(Part, Condition)>> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        let now = now.map_or(0, |d| d.as_secs());
+        self.care_at(now.map_or(0, |d| d.as_secs()))
+    }
+
+    /// The same where somebody else knows what time it is: in seconds since 1970.
+    ///
+    /// # Errors
+    /// The machine does not answer.
+    pub fn care_at(&self, now: u64) -> Result<Vec<(Part, Condition)>> {
         let script = format!("NOW={now}\n{CARE}");
         Ok(read(&self.must(&script, Duration::from_secs(8 * 60))?))
     }

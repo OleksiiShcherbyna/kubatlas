@@ -50,6 +50,10 @@ spec:
             volumeMounts: [{name: books, mountPath: /books}, {name: safe, mountPath: /safe, readOnly: true}]
           volumes: [{name: books, configMap: {name: books}}, {name: safe, persistentVolumeClaim: {claimName: safe}}]
 YAML
+# The volume is made when somebody first asks for it.
+kubectl -n {{ns}} run opening --image=busybox:1.37 --restart=Never --overrides='{"spec":{"containers":[{"name":"opening","image":"busybox:1.37","command":["true"],"volumeMounts":[{"name":"s","mountPath":"/safe"}]}],"volumes":[{"name":"s","persistentVolumeClaim":{"claimName":"safe"}}]}}'
+kubectl -n {{ns}} wait pod/opening --for=jsonpath='{.status.phase}'=Succeeded --timeout=90s
+kubectl -n {{ns}} delete pod opening
 '''
 solution = '''
 # Has it ever run, and when will it?

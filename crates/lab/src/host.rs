@@ -36,6 +36,10 @@ pub trait Host: Send + Sync {
     fn noted(&self) -> bool {
         false
     }
+    /// Whether it has a kernel of its own. A container shares that of the computer.
+    fn own_kernel(&self) -> bool {
+        true
+    }
     /// How much memory it has, in gigabytes. `None` where that cannot be chosen.
     fn memory(&self) -> Option<u32> {
         None

@@ -23,12 +23,12 @@ ENV container=docker
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
   systemd systemd-sysv systemd-timesyncd dbus sudo ca-certificates curl jq tmux vim nano less openssl \
   iptables nftables iproute2 iputils-ping kmod procps psmisc lsof python3 python3-yaml bash-completion git \
-  netcat-openbsd tcpdump bind9-dnsutils apparmor apparmor-utils openssh-client cron file xz-utils \
+  netcat-openbsd tcpdump bind9-dnsutils apparmor apparmor-utils openssh-client openssh-server cron file xz-utils \
   && rm -rf /var/lib/apt/lists/*
 RUN userdel -r ubuntu 2>/dev/null; useradd -m -s /bin/bash -G sudo ubuntu \
   && echo 'ubuntu ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ubuntu && touch /home/ubuntu/.hushlogin \
   && install -D /dev/null {MARK} && systemctl set-default multi-user.target \
-  && systemctl mask getty.target console-getty.service systemd-logind.service \
+  && systemctl disable ssh.socket ssh.service; systemctl mask getty.target console-getty.service systemd-logind.service \
      systemd-udevd.service systemd-networkd-wait-online.service apt-daily.timer apt-daily-upgrade.timer
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
@@ -107,6 +107,9 @@ impl Container {
 }
 
 impl Host for Container {
+    fn own_kernel(&self) -> bool {
+        false
+    }
     fn state(&self) -> Result<State> {
         let find = format!("name=^/?{}$", self.name);
         let args = [
@@ -286,6 +289,9 @@ macro_rules! either {
 }
 
 impl Host for Machine {
+    fn own_kernel(&self) -> bool {
+        either!(self, h => h.own_kernel())
+    }
     fn state(&self) -> Result<State> {
         either!(self, h => h.state())
     }

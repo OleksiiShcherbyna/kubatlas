@@ -104,8 +104,8 @@ name = "Roles and bindings are as they were"
 points = 2
 why = "Everything needed was there already."
 kind = "script"
-run = '''kubectl -n {{ns}} get rolebindings,roles -o name | sort | xargs; kubectl -n {{ns}} get deployment watch -o jsonpath='{.metadata.generation}' | awk '{print ($1 > 1) ? "changed" : "as before"}'   '''
-contains = ["rolebinding.rbac.authorization.k8s.io/sailor role.rbac.authorization.k8s.io/change-pods role.rbac.authorization.k8s.io/look-at-pods role.rbac.authorization.k8s.io/look-at-secrets", "changed"]
+run = '''kubectl -n {{ns}} get rolebindings,roles -o name | LC_ALL=C sort | xargs; kubectl -n {{ns}} get deployment watch -o jsonpath='{.metadata.generation}' | awk '{print ($1 > 1) ? "changed" : "as before"}'   '''
+contains = ["role.rbac.authorization.k8s.io/change-pods role.rbac.authorization.k8s.io/look-at-pods role.rbac.authorization.k8s.io/look-at-secrets rolebinding.rbac.authorization.k8s.io/cook rolebinding.rbac.authorization.k8s.io/keeper rolebinding.rbac.authorization.k8s.io/sailor", "changed"]
 
 [[doc]]
 label = "Configure Service Accounts for Pods"
