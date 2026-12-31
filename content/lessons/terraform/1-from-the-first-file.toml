@@ -1007,15 +1007,17 @@ Saved plan is stale'''
 
 [[lesson.part]]
 en = '''
-The last thing for a team: the same version for everybody. The block says which one you agreed on. The file `.terraform.lock.hcl`, which `init` writes as soon as you use a cloud, belongs in git: in it stand the exact versions of the parts.'''
+The last thing for a team: the same version for everybody. The block says which one you agreed on. OpenTofu reads it from `language`; Terraform has `required_version` in a block `terraform` for it, and a file with the ending `.tofu` it does not look at. The file `.terraform.lock.hcl`, which `init` writes as soon as you use a cloud, belongs in git: in it stand the exact versions of the parts.'''
 uk = '''
-Останнє для команди: однакова версія в усіх. Блок каже, про яку ви домовилися. Файл `.terraform.lock.hcl`, який `init` пише, щойно ви користуєтеся хмарою, належить у git: у ньому стоять точні версії частин.'''
+Останнє для команди: однакова версія в усіх. Блок каже, про яку ви домовилися. OpenTofu читає її з `language`; у Terraform для цього є `required_version` у блоці `terraform`, а файлів із закінченням `.tofu` він не бачить. Файл `.terraform.lock.hcl`, який `init` пише, щойно ви користуєтеся хмарою, належить у git: у ньому стоять точні версії частин.'''
 ru = '''
-Последнее для команды: одинаковая версия у всех. Блок говорит, о какой вы договорились. Файл `.terraform.lock.hcl`, который `init` пишет, как только вы пользуетесь облаком, должен лежать в git: в нём стоят точные версии частей.'''
-file = "versions.tf"
+Последнее для команды: одинаковая версия у всех. Блок говорит, о какой вы договорились. OpenTofu читает её из `language`; у Terraform для этого есть `required_version` в блоке `terraform`, а файлов с окончанием `.tofu` он не видит. Файл `.terraform.lock.hcl`, который `init` пишет, как только вы пользуетесь облаком, должен лежать в git: в нём стоят точные версии частей.'''
+file = "versions.tofu"
 code = '''
-terraform {
-  required_version = ">= 1.5"
+language {
+  compatible_with {
+    opentofu = ">= 1.12"
+  }
 }'''
 run = '''
 tofu validate'''
@@ -1027,7 +1029,7 @@ en = 'Demand a version that does not exist yet, `>= 99.0`. Does the plan still c
 uk = 'Вимагайте версію, якої ще немає, `>= 99.0`. Чи з’явиться ще план?'
 ru = 'Потребуйте версию, которой ещё нет, `>= 99.0`. Появится ли ещё план?'
 run = '''
-sed -i.bak 's/1.5/99.0/' versions.tf
+sed -i.bak 's/1.12/99.0/' versions.tofu
 tofu plan > /dev/null 2>&1 || echo stopped'''
 prints = '''
 stopped'''
@@ -1037,7 +1039,7 @@ en = 'A pipeline wants a number and no words: `-detailed-exitcode` gives 0 for n
 uk = 'Конвеєр хоче число, а не слова: `-detailed-exitcode` дає 0, коли робити нічого, і 2, коли є зміни.'
 ru = 'Конвейер хочет число, а не слова: `-detailed-exitcode` даёт 0, когда делать нечего, и 2, когда есть изменения.'
 run = '''
-sed -i.bak 's/99.0/1.5/' versions.tf
+sed -i.bak 's/99.0/1.12/' versions.tofu
 tofu apply -auto-approve > /dev/null
 tofu plan -detailed-exitcode > /dev/null; echo "code $?"'''
 prints = '''

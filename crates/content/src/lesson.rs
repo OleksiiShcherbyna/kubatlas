@@ -297,6 +297,7 @@ mod tests {
                 "https://opentofu.org/docs/",
                 "https://kubernetes.io/releases/",
                 "https://gateway-api.sigs.k8s.io/",
+                "https://falco.org/docs/",
                 "https://prometheus.io/docs/",
                 "https://opentelemetry.io/docs/",
             ];

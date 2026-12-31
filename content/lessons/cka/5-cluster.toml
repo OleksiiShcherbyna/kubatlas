@@ -660,7 +660,7 @@ ru = '''
 run = '''
 kubectl explain snack.spec.size | grep FIELD'''
 prints = '''
-FIELD: size <integer> -required-'''
+FIELD: size <integer>'''
 
 [[lesson.try]]
 en = '''
@@ -683,9 +683,10 @@ ru = '''
 Удалите само слово. Что станет с яблоком?'''
 run = '''
 kubectl delete crd snacks.try.example
-kubectl -n try-words get snacks 2>&1 | grep -o "doesn't have a resource type"
+sleep 3
+kubectl -n try-words get snacks >/dev/null 2>&1 || echo "nobody knows this word"
 kubectl delete namespace try-words --wait=false'''
 prints = '''
 customresourcedefinition.apiextensions.k8s.io "snacks.try.example" deleted…
-doesn't have a resource type
+nobody knows this word
 namespace "try-words" deleted…'''

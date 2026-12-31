@@ -86,13 +86,18 @@ kubectl create namespace try-doors
 kubectl apply -f shop.yaml
 kubectl -n try-doors rollout status deployment shop
 kubectl -n try-doors expose deployment shop --port=80 --target-port=8080
-kubectl -n try-doors run guest --image=busybox:1.37 --restart=Never --rm -i --quiet -- wget -qO- http://shop'''
+kubectl -n try-doors run guest --image=busybox:1.37 -- sleep infinity
+kubectl -n try-doors wait --for=condition=Ready pod/guest --timeout=60s
+sleep 2
+kubectl -n try-doors exec guest -- wget -qO- http://shop'''
 prints = '''
 namespace/try-doors created
 deployment.apps/shop created
 …
 deployment "shop" successfully rolled out
 service/shop exposed
+pod/guest created
+pod/guest condition met
 open'''
 
 [[lesson.part]]

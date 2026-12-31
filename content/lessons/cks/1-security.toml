@@ -1,0 +1,805 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cks`.
+
+[[lesson]]
+id = "kube-real-file"
+domain = "cluster-setup"
+for = ["cks/cluster-setup/verify-platform-binaries-before-deploying", "cks/supply-chain-security/secure-your-supply-chain"]
+en = 'Is it the real file? Check before you start it'
+uk = 'Чи це справжній файл? Перевірте до запуску'
+ru = 'Это настоящий файл? Проверьте до запуска'
+docs = [
+    { label = "Install kubectl on Linux", url = "https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/" },
+    { label = "Verify Signed Kubernetes Artifacts", url = "https://kubernetes.io/docs/tasks/administer-cluster/verify-signed-artifacts/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@parcel kubelet -> *@magnifier sha512sum -> @good Same number
+@parcel kubelet / one byte off -> @magnifier sha512sum -x @server Node''', uk = '''
+@parcel kubelet -> *@magnifier sha512sum -> @good Те саме число
+@parcel kubelet / інший байт -> @magnifier sha512sum -x @server Вузол''', ru = '''
+@parcel kubelet -> *@magnifier sha512sum -> @good То же число
+@parcel kubelet / другой байт -> @magnifier sha512sum -x @server Узел''' }
+en = '''
+You fetch `kubelet` from the internet and run it as root. Is it what its makers put there? They publish a **checksum** with it: a long number computed from every byte. If a single byte differs, the number is a wholly different one.
+
+At the CKS this is a gift: two commands, sure points.'''
+uk = '''
+Ви берете `kubelet` з інтернету й запускаєте його від root. Чи це те, що виклали автори? Поруч вони публікують **контрольну суму**: довге число, пораховане з кожного байта. Відрізняється один байт, і число зовсім інше.
+
+На CKS це подарунок: дві команди, і бали ваші.'''
+ru = '''
+Вы берёте `kubelet` из интернета и запускаете его от root. Это то, что выложили авторы? Рядом они публикуют **контрольную сумму**: длинное число, посчитанное из каждого байта. Отличается один байт, и число совсем другое.
+
+На CKS это подарок: две команды, и баллы ваши.'''
+
+[[lesson.part]]
+en = '''
+We make a file and note its sum. `sha512sum --check` reads the list and compares by itself: nobody has to look at 128 characters.'''
+uk = '''
+Робимо файл і записуємо його суму. `sha512sum --check` читає список і порівнює сам: ніхто не мусить дивитися на 128 знаків.'''
+ru = '''
+Делаем файл и записываем его сумму. `sha512sum --check` читает список и сравнивает сам: никто не должен смотреть на 128 знаков.'''
+run = '''
+echo 'I am the kubelet' > kubelet
+sha512sum kubelet > kubelet.sha512
+sha512sum --check kubelet.sha512'''
+prints = '''
+kubelet: OK'''
+
+[[lesson.part]]
+en = '''
+Now somebody has been at it. One character is enough.'''
+uk = '''
+Тепер хтось до нього дістався. Досить одного знака.'''
+ru = '''
+Теперь кто-то до него добрался. Достаточно одного знака.'''
+run = '''
+echo 'I am the kubelet!' > kubelet
+sha512sum --check kubelet.sha512 2>/dev/null'''
+prints = '''
+kubelet: FAILED'''
+
+[[lesson.part]]
+en = '''
+With the real files it looks like this. The published file holds only the number, so the name is added: **two spaces** between them.'''
+uk = '''
+Зі справжніми файлами це виглядає так. В опублікованому файлі лише число, тож ім’я дописують: між ними **два пробіли**.'''
+ru = '''
+С настоящими файлами это выглядит так. В опубликованном файле только число, поэтому имя дописывают: между ними **два пробела**.'''
+file = "check.sh"
+code = '''
+v=$(kubectl version -o json | jq -r .serverVersion.gitVersion)
+curl -LO https://dl.k8s.io/$v/bin/linux/amd64/kubelet.sha256
+echo "$(cat kubelet.sha256)  /usr/bin/kubelet" | sha256sum --check'''
+
+[[lesson.try]]
+en = '''
+Four files, one of them is not in order. Find it with one command.'''
+uk = '''
+Чотири файли, один не в порядку. Знайдіть його однією командою.'''
+ru = '''
+Четыре файла, один не в порядке. Найдите его одной командой.'''
+run = '''
+for f in api etcd proxy scheduler; do echo $f > $f; done
+sha256sum api etcd proxy scheduler > sums
+echo 'something else' > proxy
+sha256sum --check sums 2>/dev/null | grep FAILED'''
+prints = '''
+proxy: FAILED'''
+
+[[lesson]]
+id = "kube-secret-secret"
+domain = "minimize-microservice-vulnerabilities"
+for = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets", "kcsa/kubernetes-security-fundamentals/secrets", "kcsa/kubernetes-cluster-component-security/etcd"]
+en = 'A Secret is not secret yet'
+uk = 'Secret ще не таємниця'
+ru = 'Secret это ещё не тайна'
+docs = [
+    { label = "Secrets", url = "https://kubernetes.io/docs/concepts/configuration/secret/" },
+    { label = "Encrypting Confidential Data at Rest", url = "https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/" },
+    { label = "Good practices for Secrets", url = "https://kubernetes.io/docs/concepts/security/secrets-good-practices/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person kubectl -> @shield RBAC -> *@key Secret -> @lock etcd / encrypted''', uk = '''
+@person kubectl -> @shield RBAC -> *@key Secret -> @lock etcd / зашифровано''', ru = '''
+@person kubectl -> @shield RBAC -> *@key Secret -> @lock etcd / зашифровано''' }
+en = '''
+What stands in a Secret is not encrypted. It is written in `base64`, and that is only another way of writing, like capital letters. Everyone can turn it back.
+
+So three doors must be locked: who may **read** the object (RBAC), who sees it in the **pod**, and who gets at the **disk** of etcd.'''
+uk = '''
+Те, що лежить у Secret, не зашифроване. Воно записане в `base64`, а це лише інший спосіб запису, як великі літери. Повернути назад може кожен.
+
+Тож замкнути треба троє дверей: хто може **читати** об’єкт (RBAC), хто бачить його в **поді** і хто дістанеться до **диска** etcd.'''
+ru = '''
+То, что лежит в Secret, не зашифровано. Оно записано в `base64`, а это лишь другой способ записи, как большие буквы. Вернуть обратно может каждый.
+
+Поэтому закрыть надо три двери: кто может **читать** объект (RBAC), кто видит его в **поде** и кто доберётся до **диска** etcd.'''
+
+[[lesson.part]]
+en = '''
+See for yourself. No password, no trick.'''
+uk = '''
+Переконайтеся самі. Жодного пароля, жодної хитрості.'''
+ru = '''
+Убедитесь сами. Никакого пароля, никакой хитрости.'''
+run = '''
+kubectl create namespace try-secret
+kubectl -n try-secret create secret generic door --from-literal=code=4711
+kubectl -n try-secret get secret door -o jsonpath='{.data.code}{"\n"}'
+kubectl -n try-secret get secret door -o jsonpath='{.data.code}' | base64 -d; echo'''
+prints = '''
+namespace/try-secret created
+secret/door created
+NDcxMQ==
+4711'''
+
+[[lesson.part]]
+en = '''
+Give it to a pod as a **file**, not as a variable. Variables land in crash reports and in the output of `env`, and they are handed on to every child process. A file you can make readable for its owner only, and it changes by itself when the Secret changes.'''
+uk = '''
+Давайте його поду як **файл**, а не як змінну. Змінні потрапляють у звіти про збої і у вивід `env`, їх успадковує кожен дочірній процес. Файл можна зробити читабельним лише для власника, і він сам оновлюється, коли змінюється Secret.'''
+ru = '''
+Давайте его поду как **файл**, а не как переменную. Переменные попадают в отчёты о сбоях и в вывод `env`, их наследует каждый дочерний процесс. Файл можно сделать читаемым только для владельца, и он сам обновляется, когда меняется Secret.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: guard
+  namespace: try-secret
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]
+      volumeMounts:
+        - name: door
+          mountPath: /etc/door
+          readOnly: true
+  volumes:
+    - name: door
+      secret:
+        secretName: door
+        defaultMode: 0400'''
+run = '''
+kubectl apply -f pod.yaml
+kubectl -n try-secret wait --for=condition=Ready pod/guard --timeout=90s
+kubectl -n try-secret exec guard -- cat /etc/door/code; echo
+kubectl -n try-secret exec guard -- stat -L -c %a /etc/door/code'''
+prints = '''
+pod/guard created
+pod/guard condition met
+4711
+400'''
+
+[[lesson.part]]
+en = '''
+The disk. The API server encrypts before it writes, if you give it an `EncryptionConfiguration` and the flag `--encryption-provider-config`. The **first** provider in the list writes, all of them may read. `identity` means "not at all", so it stands last.
+
+The old Secrets stay as they were until somebody writes them anew: this is what the last line is for, and it is often forgotten.'''
+uk = '''
+Диск. API server шифрує перед записом, якщо дати йому `EncryptionConfiguration` і прапорець `--encryption-provider-config`. Пише **перший** провайдер у списку, читати можуть усі. `identity` означає «ніяк», тому стоїть останнім.
+
+Старі Secret лишаються, як були, доки їх хтось не перезапише: саме для цього останній рядок, і саме його часто забувають.'''
+ru = '''
+Диск. API server шифрует перед записью, если дать ему `EncryptionConfiguration` и флаг `--encryption-provider-config`. Пишет **первый** провайдер в списке, читать могут все. `identity` значит «никак», поэтому стоит последним.
+
+Старые Secret остаются, как были, пока их кто-нибудь не перезапишет: именно для этого последняя строка, и именно её часто забывают.'''
+file = "enc.yaml"
+code = '''
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources: [secrets]
+    providers:
+      - secretbox:
+          keys:
+            - name: key1
+              secret: # head -c 32 /dev/urandom | base64
+      - identity: {}
+
+# kubectl get secrets -A -o json | kubectl replace -f -'''
+
+[[lesson.try]]
+en = '''
+Who may read Secrets here? Ask whether the default account of the namespace can.'''
+uk = '''
+Хто тут може читати Secret? Спитайте, чи може стандартний акаунт простору імен.'''
+ru = '''
+Кто здесь может читать Secret? Спросите, может ли стандартный аккаунт пространства имён.'''
+run = '''
+kubectl -n try-secret auth can-i get secrets --as=system:serviceaccount:try-secret:default'''
+prints = '''
+no'''
+
+[[lesson.try]]
+en = '''
+Make the Secret unchangeable, and try to change it. Then tidy up.'''
+uk = '''
+Зробіть Secret незмінним і спробуйте змінити. Потім приберіть.'''
+ru = '''
+Сделайте Secret неизменяемым и попробуйте изменить. Потом уберите.'''
+run = '''
+kubectl -n try-secret patch secret door -p '{"immutable":true}'
+kubectl -n try-secret patch secret door -p '{"stringData":{"code":"0000"}}' 2>&1 | grep -o 'field is immutable when .immutable. is set' | head -n 1
+kubectl delete namespace try-secret --wait=false'''
+prints = '''
+secret/door patched
+field is immutable when `immutable` is set
+namespace "try-secret" deleted…'''
+
+[[lesson]]
+id = "kube-fewer-calls"
+domain = "system-hardening"
+for = ["cks/system-hardening/appropriately-use-kernel-hardening-tools-such-as-apparmor-seccomp", "cks/system-hardening/minimize-host-os-footprint", "cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques", "kcsa/overview-of-cloud-native-security/isolation-techniques", "kcsa/kubernetes-cluster-component-security/container-runtime"]
+en = 'One kernel for all: seccomp, AppArmor, sandboxes'
+uk = 'Одне ядро на всіх: seccomp, AppArmor, пісочниці'
+ru = 'Одно ядро на всех: seccomp, AppArmor, песочницы'
+docs = [
+    { label = "Seccomp", url = "https://kubernetes.io/docs/tutorials/security/seccomp/" },
+    { label = "AppArmor", url = "https://kubernetes.io/docs/tutorials/security/apparmor/" },
+    { label = "Runtime Class", url = "https://kubernetes.io/docs/concepts/containers/runtime-class/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Program -> *@shield seccomp | @shield AppArmor -> @server Kernel / shared by all''', uk = '''
+@pod Програма -> *@shield seccomp | @shield AppArmor -> @server Ядро / спільне для всіх''', ru = '''
+@pod Программа -> *@shield seccomp | @shield AppArmor -> @server Ядро / общее для всех''' }
+en = '''
+A container is no machine of its own. All containers of a node talk to the **same kernel**, and whoever finds a hole in it is out. So we make the way to the kernel narrower:
+
+- **seccomp**: which calls to the kernel the program may make at all.
+- **AppArmor**: which files and powers it may use.
+- **A sandbox** (gVisor, Kata): the container gets a kernel of its own to talk to.'''
+uk = '''
+Контейнер це не окрема машина. Усі контейнери вузла говорять з **тим самим ядром**, і хто знайде в ньому діру, той уже зовні. Тож звужуємо дорогу до ядра:
+
+- **seccomp**: які виклики до ядра програма взагалі може робити.
+- **AppArmor**: якими файлами й повноваженнями вона може користуватися.
+- **Пісочниця** (gVisor, Kata): контейнер дістає для розмови власне ядро.'''
+ru = '''
+Контейнер это не отдельная машина. Все контейнеры узла говорят с **одним и тем же ядром**, и кто найдёт в нём дыру, тот уже снаружи. Поэтому сужаем дорогу к ядру:
+
+- **seccomp**: какие вызовы к ядру программа вообще может делать.
+- **AppArmor**: какими файлами и полномочиями она может пользоваться.
+- **Песочница** (gVisor, Kata): контейнер получает для разговора собственное ядро.'''
+
+[[lesson.part]]
+en = '''
+In `/proc/self/status` a process sees its own filter: `Seccomp: 0` is none, `2` is a filter. Without a word in the YAML a pod usually runs without. `RuntimeDefault` switches on the list of the runtime, which forbids the calls that hardly anybody needs.'''
+uk = '''
+У `/proc/self/status` процес бачить власний фільтр: `Seccomp: 0` немає, `2` є. Якщо в YAML нічого не сказано, под зазвичай працює без нього. `RuntimeDefault` вмикає список середовища, що забороняє виклики, які майже нікому не потрібні.'''
+ru = '''
+В `/proc/self/status` процесс видит свой фильтр: `Seccomp: 0` нет, `2` есть. Если в YAML ничего не сказано, под обычно работает без него. `RuntimeDefault` включает список среды, который запрещает вызовы, почти никому не нужные.'''
+file = "two.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: open
+  namespace: try-kernel
+spec:
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    seccompProfile:
+      type: Unconfined
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: narrow
+  namespace: try-kernel
+spec:
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]'''
+run = '''
+kubectl create namespace try-kernel
+kubectl apply -f two.yaml
+kubectl -n try-kernel wait --for=condition=Ready pod --all --timeout=90s >/dev/null
+kubectl -n try-kernel exec open -- grep Seccomp: /proc/self/status
+kubectl -n try-kernel exec narrow -- grep Seccomp: /proc/self/status'''
+prints = '''
+namespace/try-kernel created
+pod/open created
+pod/narrow created
+Seccomp: 0
+Seccomp: 2'''
+
+[[lesson.part]]
+en = '''
+A profile of your own is a JSON file, and it lies on the **node**, under `/var/lib/kubelet/seccomp/`. `localhostProfile` is the path from there. Not absolute: that is the most frequent mistake.
+
+AppArmor likewise: the profile must be loaded on the node (`apparmor_parser -q file`, look with `aa-status`), and the pod names it. Until 1.30 this was an annotation, now it is a field.'''
+uk = '''
+Власний профіль це файл JSON, і лежить він на **вузлі**, у `/var/lib/kubelet/seccomp/`. `localhostProfile` це шлях звідти. Не абсолютний: це найчастіша помилка.
+
+З AppArmor так само: профіль має бути завантажений на вузлі (`apparmor_parser -q file`, глянути через `aa-status`), а под його називає. До 1.30 це була анотація, тепер це поле.'''
+ru = '''
+Собственный профиль это файл JSON, и лежит он на **узле**, в `/var/lib/kubelet/seccomp/`. `localhostProfile` это путь оттуда. Не абсолютный: это самая частая ошибка.
+
+С AppArmor так же: профиль должен быть загружен на узле (`apparmor_parser -q file`, посмотреть через `aa-status`), а под его называет. До 1.30 это была аннотация, теперь это поле.'''
+file = "profiles.yaml"
+code = '''
+securityContext:
+  seccompProfile:
+    type: Localhost
+    localhostProfile: profiles/audit.json     # /var/lib/kubelet/seccomp/profiles/audit.json
+  appArmorProfile:
+    type: Localhost
+    localhostProfile: k8s-deny-write          # the name inside the profile, not the file'''
+
+[[lesson.part]]
+en = '''
+A sandbox is chosen with a **RuntimeClass**. The `handler` is the name that containerd on the node knows. The pod says `runtimeClassName: gvisor`, and `dmesg` in it then shows another kernel.'''
+uk = '''
+Пісочницю обирають через **RuntimeClass**. `handler` це ім’я, яке знає containerd на вузлі. Под каже `runtimeClassName: gvisor`, і `dmesg` у ньому показує вже інше ядро.'''
+ru = '''
+Песочницу выбирают через **RuntimeClass**. `handler` это имя, которое знает containerd на узле. Под говорит `runtimeClassName: gvisor`, и `dmesg` в нём показывает уже другое ядро.'''
+file = "gvisor.yaml"
+code = '''
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc'''
+
+[[lesson.part]]
+en = '''
+And the node itself: what is not there cannot be broken into. `ss -tlnp` shows who listens, `systemctl disable --now` switches off what nobody needs, `apt purge` takes it away.'''
+uk = '''
+І сам вузол: чого немає, того не зламають. `ss -tlnp` показує, хто слухає, `systemctl disable --now` вимикає непотрібне, `apt purge` прибирає його.'''
+ru = '''
+И сам узел: чего нет, того не взломают. `ss -tlnp` показывает, кто слушает, `systemctl disable --now` выключает ненужное, `apt purge` убирает его.'''
+
+[[lesson.try]]
+en = '''
+Both pods see the same kernel as the node. Prove it.'''
+uk = '''
+Обидва поди бачать те саме ядро, що й вузол. Доведіть.'''
+ru = '''
+Оба пода видят то же ядро, что и узел. Докажите.'''
+run = '''
+[ "$(kubectl -n try-kernel exec open -- uname -r)" = "$(uname -r)" ] && echo "the same kernel"'''
+prints = '''
+the same kernel'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-kernel --wait=false'''
+prints = '''
+namespace "try-kernel" deleted…'''
+
+[[lesson]]
+id = "kube-at-the-gate"
+domain = "supply-chain-security"
+for = ["cks/supply-chain-security/secure-your-supply-chain", "cks/supply-chain-security/understand-your-supply-chain", "cks/supply-chain-security/perform-static-analysis-of-user-workloads-and-container-images", "cks/supply-chain-security/minimize-base-image-footprint", "kcsa/platform-security/admission-control", "kcsa/platform-security/image-repository", "kcsa/overview-of-cloud-native-security/artifact-repository-and-image-security"]
+en = 'Which images may come in? Rules at the gate'
+uk = 'Які образи пустити? Правила на вході'
+ru = 'Какие образы пустить? Правила на входе'
+docs = [
+    { label = "Validating Admission Policy", url = "https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/" },
+    { label = "Admission Controllers", url = "https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/" },
+    { label = "Images", url = "https://kubernetes.io/docs/concepts/containers/images/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@parcel image:latest -x *@shield Admission
+@parcel image:1.37 -> *@shield Admission -> @server Cluster''', uk = '''
+@parcel image:latest -x *@shield Admission
+@parcel image:1.37 -> *@shield Admission -> @server Кластер''', ru = '''
+@parcel image:latest -x *@shield Admission
+@parcel image:1.37 -> *@shield Admission -> @server Кластер''' }
+en = '''
+An image is foreign code that you run. Before it starts, three questions:
+
+- **What is in it?** A small image has few holes. `trivy image` lists the known ones.
+- **Is it the one I checked?** A tag such as `latest` can be moved. A digest (`@sha256:...`) can not.
+- **Who lets it in?** A rule at the API server, so that nobody has to think of it.'''
+uk = '''
+Образ це чужий код, який ви запускаєте. До старту три запитання:
+
+- **Що всередині?** У малому образі мало дір. Відомі перелічує `trivy image`.
+- **Чи це той, який я перевіряв?** Тег, як-от `latest`, можна пересунути. Дайджест (`@sha256:...`) ні.
+- **Хто його впускає?** Правило на API server, щоб ніхто не мусив про це пам’ятати.'''
+ru = '''
+Образ это чужой код, который вы запускаете. До старта три вопроса:
+
+- **Что внутри?** В маленьком образе мало дыр. Известные перечисляет `trivy image`.
+- **Это тот, который я проверял?** Тег, например `latest`, можно передвинуть. Дайджест (`@sha256:...`) нет.
+- **Кто его впускает?** Правило на API server, чтобы никто не должен был об этом помнить.'''
+
+[[lesson.part]]
+en = '''
+Looking for holes. `--severity` keeps the list short, `--ignore-unfixed` hides what nobody can repair yet. At the exam you are often asked: which of these images has a critical one? Then delete those pods.'''
+uk = '''
+Шукаємо діри. `--severity` вкорочує список, `--ignore-unfixed` ховає те, чого ще ніхто не може полагодити. На іспиті часто питають: у якому з цих образів є критична? Такі поди видаляють.'''
+ru = '''
+Ищем дыры. `--severity` укорачивает список, `--ignore-unfixed` прячет то, что ещё никто не может починить. На экзамене часто спрашивают: в каком из этих образов есть критическая? Такие поды удаляют.'''
+file = "scan.sh"
+code = '''
+trivy image --severity CRITICAL --ignore-unfixed nginx:1.29
+trivy image --format cyclonedx --output nginx.json nginx:1.29     # the list of everything inside, an SBOM
+trivy config .                                                    # mistakes in Dockerfiles and YAML
+kubesec scan pod.yaml'''
+
+[[lesson.part]]
+en = '''
+The rule at the gate, built into Kubernetes since 1.30: a **ValidatingAdmissionPolicy**. It holds an expression in CEL that must be true. A **binding** says where it counts. This one lets in no image without a version, and none with `latest`.'''
+uk = '''
+Правило на вході, вбудоване в Kubernetes від 1.30: **ValidatingAdmissionPolicy**. У ньому вираз мовою CEL, який має бути істинним. **Прив’язка** каже, де воно діє. Це правило не пускає образів без версії і з `latest`.'''
+ru = '''
+Правило на входе, встроенное в Kubernetes с 1.30: **ValidatingAdmissionPolicy**. В нём выражение на языке CEL, которое должно быть истинным. **Привязка** говорит, где оно действует. Это правило не пускает образы без версии и с `latest`.'''
+file = "gate.yaml"
+code = '''
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: try-no-latest
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+      message: an image needs a version
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: try-no-latest
+spec:
+  policyName: try-no-latest
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: try-gatekeeper'''
+run = '''
+kubectl create namespace try-gatekeeper
+kubectl apply -f gate.yaml
+sleep 10
+kubectl -n try-gatekeeper run loose --image=busybox:latest -- sleep 1 2>&1 | grep -o 'an image needs a version'
+kubectl -n try-gatekeeper run tidy --image=busybox:1.37 -- sleep infinity'''
+prints = '''
+namespace/try-gatekeeper created
+validatingadmissionpolicy.admissionregistration.k8s.io/try-no-latest created
+validatingadmissionpolicybinding.admissionregistration.k8s.io/try-no-latest created
+an image needs a version
+pod/tidy created'''
+
+[[lesson.part]]
+en = '''
+Older and still asked: the **ImagePolicyWebhook**. The API server asks a foreign service about each image. Three things have to be right: the plugin is in `--enable-admission-plugins`, its file is in `--admission-control-config-file`, and `defaultAllow: false`, or else everything comes in as soon as the service is silent. And the folder must be mounted into the pod of the API server.'''
+uk = '''
+Старіший, але досі питають: **ImagePolicyWebhook**. API server питає про кожен образ зовнішню службу. Правильними мають бути три речі: плагін є в `--enable-admission-plugins`, його файл у `--admission-control-config-file`, а `defaultAllow: false`, інакше пройде все, щойно служба замовкне. І теку треба підключити в под API server.'''
+ru = '''
+Старше, но до сих пор спрашивают: **ImagePolicyWebhook**. API server спрашивает о каждом образе внешнюю службу. Правильными должны быть три вещи: плагин есть в `--enable-admission-plugins`, его файл в `--admission-control-config-file`, а `defaultAllow: false`, иначе пройдёт всё, как только служба замолчит. И папку надо подключить в под API server.'''
+file = "admission.yaml"
+code = '''
+apiVersion: apiserver.config.k8s.io/v1
+kind: AdmissionConfiguration
+plugins:
+  - name: ImagePolicyWebhook
+    configuration:
+      imagePolicy:
+        kubeConfigFile: /etc/kubernetes/policy/kubeconfig.yaml
+        defaultAllow: false'''
+
+[[lesson.try]]
+en = '''
+Which exact image runs in `tidy`? Its digest stands in `imageID`.'''
+uk = '''
+Який саме образ працює в `tidy`? Його дайджест стоїть в `imageID`.'''
+ru = '''
+Какой именно образ работает в `tidy`? Его дайджест стоит в `imageID`.'''
+run = '''
+kubectl -n try-gatekeeper wait --for=condition=Ready pod/tidy --timeout=60s
+kubectl -n try-gatekeeper get pod tidy -o jsonpath='{.status.containerStatuses[0].imageID}{"\n"}' | grep -o '@sha256:....''''
+prints = '''
+pod/tidy condition met
+@sha256:…'''
+
+[[lesson.try]]
+en = '''
+Tidy up: the policy belongs to no namespace.'''
+uk = '''
+Приберіть: політика не належить жодному простору імен.'''
+ru = '''
+Уберите: политика не принадлежит никакому пространству имён.'''
+run = '''
+kubectl delete -f gate.yaml
+kubectl delete namespace try-gatekeeper --wait=false'''
+prints = '''
+validatingadmissionpolicy.admissionregistration.k8s.io "try-no-latest" deleted
+validatingadmissionpolicybinding.admissionregistration.k8s.io "try-no-latest" deleted
+namespace "try-gatekeeper" deleted…'''
+
+[[lesson]]
+id = "kube-who-was-it"
+domain = "monitoring-logging-and-runtime-security"
+for = ["cks/monitoring-logging-and-runtime-security/use-kubernetes-audit-logs-to-monitor-access", "cks/monitoring-logging-and-runtime-security/perform-behavioral-analytics-to-detect-malicious-activities", "cks/monitoring-logging-and-runtime-security/detect-threats-within-physical-infrastructure-apps-networks-data-users-and-workloads", "cks/monitoring-logging-and-runtime-security/investigate-and-identify-phases-of-attack-and-bad-actors-within-the-environment", "cks/monitoring-logging-and-runtime-security/ensure-immutability-of-containers-at-runtime", "kcsa/kubernetes-security-fundamentals/audit-logging"]
+en = 'Who was it? Audit log and Falco'
+uk = 'Хто це був? Журнал аудиту і Falco'
+ru = 'Кто это был? Журнал аудита и Falco'
+docs = [
+    { label = "Auditing", url = "https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/" },
+    { label = "Falco", url = "https://falco.org/docs/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person Somebody -> @server API server -> *@book Audit log
+@person Somebody -> @pod Container -> *@magnifier Falco''', uk = '''
+@person Хтось -> @server API server -> *@book Журнал аудиту
+@person Хтось -> @pod Контейнер -> *@magnifier Falco''', ru = '''
+@person Кто-то -> @server API server -> *@book Журнал аудита
+@person Кто-то -> @pod Контейнер -> *@magnifier Falco''' }
+en = '''
+Two witnesses, and they see different things.
+
+- The **audit log** sees every request to the API: who, when, what. "The robot has read a Secret at three in the morning."
+- **Falco** sees what happens inside the containers: "In the web server somebody has started a shell."
+
+Neither stops anybody. They tell you afterwards, and only if you have asked them before.'''
+uk = '''
+Два свідки, і бачать вони різне.
+
+- **Журнал аудиту** бачить кожен запит до API: хто, коли, що. «Робот о третій ночі прочитав Secret».
+- **Falco** бачить, що діється в контейнерах: «У вебсервері хтось запустив оболонку».
+
+Жоден нікого не зупиняє. Вони розкажуть потім, і лише якщо ви спитали їх заздалегідь.'''
+ru = '''
+Два свидетеля, и видят они разное.
+
+- **Журнал аудита** видит каждый запрос к API: кто, когда, что. «Робот в три часа ночи прочитал Secret».
+- **Falco** видит, что происходит в контейнерах: «В веб-сервере кто-то запустил оболочку».
+
+Ни один никого не останавливает. Они расскажут потом, и только если вы попросили их заранее.'''
+
+[[lesson.part]]
+en = '''
+The audit policy is read from top to bottom, and the **first** rule that fits wins. The levels: `None`, `Metadata` (who and what), `Request` (also what was sent), `RequestResponse` (also the answer). For Secrets take `Metadata`, otherwise the passwords themselves stand in the log.'''
+uk = '''
+Політику аудиту читають згори вниз, і перемагає **перше** правило, що підходить. Рівні: `None`, `Metadata` (хто і що), `Request` (ще й що надіслали), `RequestResponse` (ще й відповідь). Для Secret беріть `Metadata`, інакше в журналі опиняться самі паролі.'''
+ru = '''
+Политику аудита читают сверху вниз, и побеждает **первое** подходящее правило. Уровни: `None`, `Metadata` (кто и что), `Request` (ещё и что послали), `RequestResponse` (ещё и ответ). Для Secret берите `Metadata`, иначе в журнале окажутся сами пароли.'''
+file = "policy.yaml"
+code = '''
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: [secrets, configmaps]
+  - level: RequestResponse
+    namespaces: [prod]
+    resources:
+      - group: apps
+        resources: [deployments]
+  - level: None
+
+# kube-apiserver.yaml: the two flags, and both paths mounted as hostPath
+#   --audit-policy-file=/etc/kubernetes/audit/policy.yaml
+#   --audit-log-path=/var/log/kubernetes/audit.log
+#   --audit-log-maxage=30 --audit-log-maxbackup=5 --audit-log-maxsize=100'''
+
+[[lesson.part]]
+en = '''
+Each line of the log is one JSON. With `jq` you ask it like a person: who has read the Secret `door`?'''
+uk = '''
+Кожен рядок журналу це окремий JSON. Через `jq` питаєте його, як людину: хто читав Secret `door`?'''
+ru = '''
+Каждая строка журнала это отдельный JSON. Через `jq` спрашиваете его, как человека: кто читал Secret `door`?'''
+file = "audit.log"
+code = '''
+{"verb":"get","user":{"username":"anna"},"objectRef":{"resource":"pods","name":"web","namespace":"prod"},"responseStatus":{"code":200}}
+{"verb":"get","user":{"username":"system:serviceaccount:prod:robot"},"objectRef":{"resource":"secrets","name":"door","namespace":"prod"},"responseStatus":{"code":200}}
+{"verb":"list","user":{"username":"guest"},"objectRef":{"resource":"secrets","namespace":"prod"},"responseStatus":{"code":403}}'''
+run = '''
+jq -r 'select(.objectRef.resource == "secrets" and .objectRef.name == "door") | .user.username' audit.log'''
+prints = '''
+system:serviceaccount:prod:robot'''
+
+[[lesson.part]]
+en = '''
+Falco works with rules: a `condition`, and an `output` that you may shape. Your own ones and changes belong into `/etc/falco/falco_rules.local.yaml`, for the other file is overwritten with every update. At the exam you are asked to change the output, or to find the pod that has set off an alarm.'''
+uk = '''
+Falco працює за правилами: `condition` і `output`, який можна оформити по-своєму. Власні правила та зміни кладуть у `/etc/falco/falco_rules.local.yaml`, бо інший файл перезаписує кожне оновлення. На іспиті просять змінити вивід або знайти под, що викликав тривогу.'''
+ru = '''
+Falco работает по правилам: `condition` и `output`, который можно оформить по-своему. Свои правила и изменения кладут в `/etc/falco/falco_rules.local.yaml`, потому что другой файл перезаписывает каждое обновление. На экзамене просят изменить вывод или найти под, который вызвал тревогу.'''
+file = "falco_rules.local.yaml"
+code = '''
+- rule: Shell in a container
+  desc: Somebody opens a shell where none is needed
+  condition: spawned_process and container and proc.name in (sh, bash)
+  output: "%evt.time,%k8s.ns.name,%k8s.pod.name,%user.name,%proc.cmdline"
+  priority: WARNING
+
+# journalctl -u falco | grep WARNING'''
+
+[[lesson.part]]
+en = '''
+If you find such a pod: do not delete it at once, or the traces are gone. Cut it off with a NetworkPolicy that allows nothing, look, and only then remove it. And make it hard for the next one: `readOnlyRootFilesystem: true`, so that nothing can be laid down in the container.'''
+uk = '''
+Знайшли такий под: не видаляйте одразу, бо зникнуть сліди. Відріжте його через NetworkPolicy, що не дозволяє нічого, роздивіться, і лише потім приберіть. А наступному ускладніть справу: `readOnlyRootFilesystem: true`, щоб у контейнер нічого не можна було покласти.'''
+ru = '''
+Нашли такой под: не удаляйте сразу, иначе пропадут следы. Отрежьте его через NetworkPolicy, которая не разрешает ничего, осмотритесь, и только потом уберите. А следующему усложните дело: `readOnlyRootFilesystem: true`, чтобы в контейнер ничего нельзя было положить.'''
+
+[[lesson.try]]
+en = '''
+Who has knocked and was turned away? The code for that is `403`.'''
+uk = '''
+Хто стукав і дістав відмову? Код для цього `403`.'''
+ru = '''
+Кто стучался и получил отказ? Код для этого `403`.'''
+run = '''
+jq -r 'select(.responseStatus.code == 403) | .user.username' audit.log'''
+prints = '''
+guest'''
+
+[[lesson]]
+id = "kube-shut-the-doors"
+domain = "cluster-hardening"
+for = ["cks/cluster-hardening/restrict-access-to-kubernetes-api", "cks/cluster-hardening/exercise-caution-in-using-service-accounts-e-g-disable-defaults-minimize-permissions-on-newly-created-ones", "cks/cluster-setup/use-cis-benchmark-to-review-the-security-configuration-of-kubernetes-components", "cks/cluster-setup/protect-node-metadata-and-endpoints", "cks/system-hardening/minimize-external-access-to-the-network", "cks/system-hardening/using-least-privilege-identity-and-access-management", "kcsa/kubernetes-cluster-component-security/api-server", "kcsa/kubernetes-cluster-component-security/kubelet"]
+en = 'Shut the doors of the cluster: CIS, API, kubelet'
+uk = 'Зачинити двері кластера: CIS, API, kubelet'
+ru = 'Закрыть двери кластера: CIS, API, kubelet'
+docs = [
+    { label = "Controlling Access to the Kubernetes API", url = "https://kubernetes.io/docs/concepts/security/controlling-access/" },
+    { label = "Kubelet authentication/authorization", url = "https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/" },
+    { label = "Securing a Cluster", url = "https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person Request -> @seat Who? -> @shield May he? -> *@clipboard Like this? -> @server API''', uk = '''
+@person Запит -> @seat Хто? -> @shield Чи можна? -> *@clipboard Чи так? -> @server API''', ru = '''
+@person Запрос -> @seat Кто? -> @shield Можно? -> *@clipboard Так ли? -> @server API''' }
+en = '''
+Every request to the API passes three guards: **authentication** (who are you?), **authorization** (may you?), **admission** (is it in order like this?). Behind them stands the whole cluster.
+
+But there are back doors: the kubelet on port 10250, etcd on 2379, the address of the cloud `169.254.169.254` that hands out keys. Whoever locks only the front has locked nothing.'''
+uk = '''
+Кожен запит до API минає трьох вартових: **автентифікація** (хто ти?), **авторизація** (чи можна тобі?), **admission** (чи так узагалі годиться?). За ними весь кластер.
+
+Але є й чорні ходи: kubelet на порту 10250, etcd на 2379, адреса хмари `169.254.169.254`, що роздає ключі. Хто замкнув лише парадні двері, не замкнув нічого.'''
+ru = '''
+Каждый запрос к API проходит трёх стражей: **аутентификация** (кто ты?), **авторизация** (можно ли тебе?), **admission** (годится ли это так?). За ними весь кластер.
+
+Но есть и чёрные ходы: kubelet на порту 10250, etcd на 2379, адрес облака `169.254.169.254`, который раздаёт ключи. Кто закрыл только парадную дверь, не закрыл ничего.'''
+
+[[lesson.part]]
+en = '''
+**kube-bench** goes through the CIS list and says for each point PASS or FAIL, and below it how to repair it. You need not know the list by heart: read the number, find it under Remediations, do what stands there, run it again.'''
+uk = '''
+**kube-bench** проходить список CIS і до кожного пункту каже PASS або FAIL, а нижче, як полагодити. Знати список напам’ять не треба: прочитайте номер, знайдіть його в Remediations, зробіть, що написано, і запустіть ще раз.'''
+ru = '''
+**kube-bench** проходит список CIS и к каждому пункту говорит PASS или FAIL, а ниже, как починить. Знать список наизусть не надо: прочитайте номер, найдите его в Remediations, сделайте, что написано, и запустите ещё раз.'''
+file = "bench.sh"
+code = '''
+kube-bench run --targets master | grep FAIL
+kube-bench run --targets master --check 1.2.16      # one point, with its remedy
+
+# what you mostly change
+#   /etc/kubernetes/manifests/kube-apiserver.yaml
+#     --anonymous-auth=false   --authorization-mode=Node,RBAC   --profiling=false
+#     --enable-admission-plugins=NodeRestriction
+#   /var/lib/kubelet/config.yaml, then: systemctl restart kubelet
+#     authentication.anonymous.enabled: false
+#     authorization.mode: Webhook'''
+
+[[lesson.part]]
+en = '''
+Is the back door locked? The kubelet of the node, asked without a key, must refuse.'''
+uk = '''
+Чи замкнений чорний хід? kubelet вузла, якщо спитати без ключа, має відмовити.'''
+ru = '''
+Закрыт ли чёрный ход? kubelet узла, если спросить без ключа, должен отказать.'''
+run = '''
+curl -sk -o /dev/null -w '%{http_code}\n' https://localhost:10250/pods'''
+prints = '''
+401'''
+
+[[lesson.part]]
+en = '''
+And the metadata of the cloud: no pod needs it. The rule allows everything **except** this one address. `except` works only inside `ipBlock`.'''
+uk = '''
+А метадані хмари не потрібні жодному поду. Правило дозволяє все, **крім** цієї адреси. `except` працює лише всередині `ipBlock`.'''
+ru = '''
+А метаданные облака не нужны ни одному поду. Правило разрешает всё, **кроме** этого адреса. `except` работает только внутри `ipBlock`.'''
+file = "metadata.yaml"
+code = '''
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: no-metadata
+  namespace: try-doors2
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]'''
+run = '''
+kubectl create namespace try-doors2
+kubectl apply -f metadata.yaml
+kubectl -n try-doors2 describe networkpolicy no-metadata | grep Except'''
+prints = '''
+namespace/try-doors2 created
+networkpolicy.networking.k8s.io/no-metadata created
+Except: 169.254.169.254/32'''
+
+[[lesson.part]]
+en = '''
+Every namespace has an account `default`, and every pod gets its key without having asked. Switch that off at the account. A program that really needs the API gets an account of its own, with a role of its own.'''
+uk = '''
+У кожному просторі імен є акаунт `default`, і кожен под дістає його ключ, хоч і не просив. Вимкніть це на самому акаунті. Програма, якій API справді потрібен, отримує власний акаунт і власну роль.'''
+ru = '''
+В каждом пространстве имён есть аккаунт `default`, и каждый под получает его ключ, хотя и не просил. Выключите это на самом аккаунте. Программа, которой API правда нужен, получает собственный аккаунт и собственную роль.'''
+run = '''
+kubectl -n try-doors2 patch serviceaccount default -p '{"automountServiceAccountToken":false}'
+kubectl -n try-doors2 run plain --image=busybox:1.37 -- sleep infinity
+kubectl -n try-doors2 wait --for=condition=Ready pod/plain --timeout=60s
+kubectl -n try-doors2 exec plain -- ls /var/run/secrets/kubernetes.io 2>&1 | grep -o 'No such file or directory''''
+prints = '''
+serviceaccount/default patched
+pod/plain created
+pod/plain condition met
+No such file or directory'''
+
+[[lesson.try]]
+en = '''
+What may somebody do here who has not signed in at all? Ask for `system:anonymous`.'''
+uk = '''
+Що може тут той, хто взагалі не увійшов? Спитайте за `system:anonymous`.'''
+ru = '''
+Что может здесь тот, кто вообще не вошёл? Спросите за `system:anonymous`.'''
+run = '''
+kubectl auth can-i list pods -A --as=system:anonymous'''
+prints = '''
+no'''
+
+[[lesson.try]]
+en = '''
+Who holds `cluster-admin`? Is the standard binding among them? Then tidy up.'''
+uk = '''
+Хто має `cluster-admin`? Чи є серед прив’язок стандартна? Потім приберіть.'''
+ru = '''
+У кого есть `cluster-admin`? Есть ли среди привязок стандартная? Потом уберите.'''
+run = '''
+kubectl get clusterrolebindings -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{.metadata.name}{"\n"}{end}' | grep -x cluster-admin
+kubectl delete namespace try-doors2 --wait=false'''
+prints = '''
+cluster-admin
+namespace "try-doors2" deleted…'''
