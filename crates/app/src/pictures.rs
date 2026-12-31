@@ -332,7 +332,7 @@ fn frames_of_a_hand() {
     let mut cache = Cache::default();
     let mut now = Instant::now();
     let mut pointer = mouse::Cursor::Unavailable;
-    let mut step = |ms: u64, events: &[(Event, Point)], shot: Option<String>| {
+    let mut step = |app: &App, ms: u64, events: &[(Event, Point)], shot: Option<String>| {
         now += Duration::from_millis(ms);
         let kept = std::mem::take(&mut cache);
         let mut ui = UserInterface::build(app.view(), size, kept, &mut renderer);
@@ -371,13 +371,37 @@ fn frames_of_a_hand() {
         }
     };
     for _ in 0..4 {
-        step(1000, &[], None);
+        step(&app, 1000, &[], None);
+    }
+    // `TIME=1` says what a frame costs, without the graphics card: words, places and shapes.
+    if std::env::var_os("TIME").is_some() {
+        for moving in [false, true] {
+            let mut costs = Vec::new();
+            for nth in 0..120 {
+                // Every third of a second a command, so that something always moves.
+                if moving && nth % 20 == 0 {
+                    for event in [
+                        crate::board::Event::Next,
+                        crate::board::Event::Show,
+                        crate::board::Event::Enter,
+                    ] {
+                        drop(app.update(Message::Lesson(crate::book::Event::Board(event))));
+                    }
+                }
+                let began = Instant::now();
+                step(&app, 16, &[], None);
+                costs.push(began.elapsed());
+            }
+            costs.sort_unstable();
+            let (middle, most) = (costs[60], costs[119]);
+            println!("moving {moving}: a frame {middle:?}, the slowest {most:?}");
+        }
     }
     for (name, events) in &acts {
-        step(16, events, None);
-        step(60, &[], Some(format!("{name}-way")));
-        step(500, &[], None);
-        step(16, &[], Some(format!("{name}-rest")));
+        step(&app, 16, events, None);
+        step(&app, 60, &[], Some(format!("{name}-way")));
+        step(&app, 500, &[], None);
+        step(&app, 16, &[], Some(format!("{name}-rest")));
     }
 }
 
