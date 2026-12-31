@@ -298,6 +298,9 @@ mod tests {
                 "https://kubernetes.io/releases/",
                 "https://gateway-api.sigs.k8s.io/",
                 "https://falco.org/docs/",
+                "https://metallb.io/",
+                "https://docs.cilium.io/en/stable/",
+                "https://gateway-api-inference-extension.sigs.k8s.io/",
                 "https://prometheus.io/docs/",
                 "https://opentelemetry.io/docs/",
             ];

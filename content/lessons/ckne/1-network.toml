@@ -1,0 +1,980 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons ckne`.
+
+[[lesson]]
+id = "kube-pod-address"
+domain = "core-infrastructure-and-cni"
+for = ["ckne/core-infrastructure-and-cni/installing-and-configuring-cni-plugins", "ckne/core-infrastructure-and-cni/managing-ipam-and-pod-cidr-allocation", "ckne/core-infrastructure-and-cni/troubleshooting-pod-connectivity", "kcsa/kubernetes-cluster-component-security/container-networking"]
+en = 'How a pod gets its address'
+uk = 'Звідки в пода адреса'
+ru = 'Откуда у пода адрес'
+docs = [
+    { label = "Network Plugins", url = "https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/" },
+    { label = "Cluster Networking", url = "https://kubernetes.io/docs/concepts/cluster-administration/networking/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Pod / eth0 -> *@pipe veth / the cable -> @server Node / cni0 -> @globe other nodes''', uk = '''
+@pod Под / eth0 -> *@pipe veth / кабель -> @server Вузол / cni0 -> @globe інші вузли''', ru = '''
+@pod Под / eth0 -> *@pipe veth / кабель -> @server Узел / cni0 -> @globe другие узлы''' }
+en = '''
+Kubernetes demands only this: every pod has an address of its own, and every pod reaches every other without translation. **How** is the business of the CNI plugin.
+
+When a pod is born, containerd calls the plugin: "here is an empty network room, furnish it". The plugin lays a cable (a pair of `veth`: one end in the pod, one on the node), takes a free address from the store of this node, and writes a route. If it fails, the pod stays in `ContainerCreating`.'''
+uk = '''
+Kubernetes вимагає лише одного: кожен под має власну адресу і досягає кожного іншого без трансляції. **Як** саме, це справа плагіна CNI.
+
+Коли народжується под, containerd кличе плагін: «ось порожня мережева кімната, обстав її». Плагін кладе кабель (пара `veth`: один кінець у поді, другий на вузлі), бере вільну адресу із запасу цього вузла і пише маршрут. Якщо не вийшло, под лишається в `ContainerCreating`.'''
+ru = '''
+Kubernetes требует только одного: у каждого пода свой адрес, и он достаёт до каждого другого без трансляции. **Как** именно, это дело плагина CNI.
+
+Когда рождается под, containerd зовёт плагин: «вот пустая сетевая комната, обставь её». Плагин кладёт кабель (пара `veth`: один конец в поде, другой на узле), берёт свободный адрес из запаса этого узла и пишет маршрут. Если не вышло, под остаётся в `ContainerCreating`.'''
+
+[[lesson.part]]
+en = '''
+Look from inside. One card, one address, and a way out by way of the node.'''
+uk = '''
+Погляньте зсередини. Одна карта, одна адреса і вихід через вузол.'''
+ru = '''
+Посмотрите изнутри. Одна карта, один адрес и выход через узел.'''
+run = '''
+kubectl create namespace try-cable
+kubectl -n try-cable run a --image=busybox:1.37 -- sleep infinity
+kubectl -n try-cable wait --for=condition=Ready pod/a --timeout=60s
+kubectl -n try-cable exec a -- ip -4 addr show eth0 | grep inet
+kubectl -n try-cable exec a -- ip route | grep default'''
+prints = '''
+namespace/try-cable created
+pod/a created
+pod/a condition met
+inet 10.42.… eth0
+default via 10.42.… dev eth0'''
+
+[[lesson.part]]
+en = '''
+Two stores of addresses, and they must never overlap, neither with each other nor with the network of your firm:
+
+- the **pod CIDR**, cut into pieces: every node gets one, usually a `/24`. This makes about 250 pods. A smaller piece, and the addresses run out before the memory does.
+- the **service CIDR**, for the Services. These addresses belong to no card at all.'''
+uk = '''
+Два запаси адрес, і вони ніколи не мають перетинатися ні між собою, ні з мережею вашої фірми:
+
+- **pod CIDR**, порізаний на шматки: кожен вузол дістає один, зазвичай `/24`. Це десь 250 подів. Менший шматок, і адреси закінчаться раніше за пам’ять.
+- **service CIDR**, для Service. Ці адреси не належать жодній карті.'''
+ru = '''
+Два запаса адресов, и они никогда не должны пересекаться ни между собой, ни с сетью вашей фирмы:
+
+- **pod CIDR**, порезанный на куски: каждый узел получает один, обычно `/24`. Это около 250 подов. Кусок поменьше, и адреса кончатся раньше, чем память.
+- **service CIDR**, для Service. Эти адреса не принадлежат никакой карте.'''
+run = '''
+kubectl get nodes -o jsonpath='{.items[0].spec.podCIDR}{"\n"}'
+kubectl get servicecidrs -o jsonpath='{.items[0].spec.cidrs[0]}{"\n"}''''
+prints = '''
+10.42.…/24
+10.43.0.0/16'''
+
+[[lesson.part]]
+en = '''
+When a pod does not get its address, go where the plugin lives, on the **node**:
+
+- `/etc/cni/net.d/`: the settings. The first file by alphabet wins, so an old one lying about can take over.
+- `/opt/cni/bin/`: the programs.
+- `kubectl describe pod`: the event `FailedCreatePodSandBox` carries the very words of the plugin.
+- `kubectl -n kube-system get pods -o wide`: does the plugin run on this node at all?'''
+uk = '''
+Якщо под не дістає адреси, ідіть туди, де живе плагін, на **вузол**:
+
+- `/etc/cni/net.d/`: налаштування. Перемагає перший файл за абеткою, тож забутий старий може перехопити.
+- `/opt/cni/bin/`: програми.
+- `kubectl describe pod`: подія `FailedCreatePodSandBox` несе дослівні слова плагіна.
+- `kubectl -n kube-system get pods -o wide`: чи плагін узагалі працює на цьому вузлі?'''
+ru = '''
+Если под не получает адреса, идите туда, где живёт плагин, на **узел**:
+
+- `/etc/cni/net.d/`: настройки. Побеждает первый файл по алфавиту, поэтому забытый старый может перехватить.
+- `/opt/cni/bin/`: программы.
+- `kubectl describe pod`: событие `FailedCreatePodSandBox` несёт дословные слова плагина.
+- `kubectl -n kube-system get pods -o wide`: работает ли плагин на этом узле вообще?'''
+
+[[lesson.part]]
+en = '''
+One pod, several cards: this is done by **Multus**. It stands in front of the real plugin and calls further ones. The networks are described in a `NetworkAttachmentDefinition`, and the pod asks for them in an annotation. Afterwards there is a `net1` beside `eth0`.'''
+uk = '''
+Один под, кілька карт: це робить **Multus**. Він стоїть перед справжнім плагіном і кличе ще й інші. Мережі описують у `NetworkAttachmentDefinition`, а под просить їх в анотації. Тоді поруч з `eth0` з’являється `net1`.'''
+ru = '''
+Один под, несколько карт: это делает **Multus**. Он стоит перед настоящим плагином и зовёт ещё и другие. Сети описывают в `NetworkAttachmentDefinition`, а под просит их в аннотации. Тогда рядом с `eth0` появляется `net1`.'''
+file = "second-card.yaml"
+code = '''
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: storage-net
+spec:
+  config: |
+    {"cniVersion": "1.0.0", "type": "macvlan", "master": "eth1",
+     "ipam": {"type": "host-local", "subnet": "192.168.50.0/24"}}
+---
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/networks: storage-net'''
+
+[[lesson.try]]
+en = '''
+A second pod: does the first reach it directly, without any Service?'''
+uk = '''
+Другий под: чи досягне його перший напряму, без жодного Service?'''
+ru = '''
+Второй под: достанет ли до него первый напрямую, без всякого Service?'''
+run = '''
+kubectl -n try-cable run b --image=busybox:1.37 -- sleep infinity
+kubectl -n try-cable wait --for=condition=Ready pod/b --timeout=60s
+ip=$(kubectl -n try-cable get pod b -o jsonpath='{.status.podIP}')
+kubectl -n try-cable exec a -- ping -c 1 -W 2 $ip | grep -o '0% packet loss''''
+prints = '''
+pod/b created
+pod/b condition met
+0% packet loss'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-cable --wait=false'''
+prints = '''
+namespace "try-cable" deleted…'''
+
+[[lesson]]
+id = "kube-behind-service"
+domain = "service-networking-and-dns"
+for = ["ckne/service-networking-and-dns/understanding-kube-proxy-and-cni-alternatives", "ckne/service-networking-and-dns/configuring-pod-endpoint-availability", "ckne/service-networking-and-dns/troubleshooting-service-network-traffic", "ckne/service-networking-and-dns/configuring-l4-services", "kcsa/kubernetes-cluster-component-security/kubeproxy"]
+en = 'An address that belongs to nobody: kube-proxy'
+uk = 'Адреса, що не належить нікому: kube-proxy'
+ru = 'Адрес, который не принадлежит никому: kube-proxy'
+docs = [
+    { label = "Virtual IPs and Service Proxies", url = "https://kubernetes.io/docs/reference/networking/virtual-ips/" },
+    { label = "Service Internal Traffic Policy", url = "https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Pod / to 10.43.0.7:80 -> *@signpost Rules in the kernel -> @pod 10.42.0.5:8080 | @pod 10.42.1.9:8080''', uk = '''
+@pod Под / на 10.43.0.7:80 -> *@signpost Правила в ядрі -> @pod 10.42.0.5:8080 | @pod 10.42.1.9:8080''', ru = '''
+@pod Под / на 10.43.0.7:80 -> *@signpost Правила в ядре -> @pod 10.42.0.5:8080 | @pod 10.42.1.9:8080''' }
+en = '''
+Try to `ping` a Service, and mostly nobody answers. It is not broken: its address belongs to no card in the world. **kube-proxy** writes rules on every node: "whoever wants to this address and this port, send him to one of those pods". The kernel does it, on the node of the sender.
+
+The rules may be `iptables`, `nftables` (the modern way) or `ipvs`. Cilium does without kube-proxy altogether and does the work with eBPF.'''
+uk = '''
+Спробуйте зробити `ping` на Service, і здебільшого не відповість ніхто. Він не зламаний: його адреса не належить жодній карті у світі. **kube-proxy** пише на кожному вузлі правила: «хто хоче на цю адресу й цей порт, веди до одного з тих подів». Робить це ядро, на вузлі відправника.
+
+Правила бувають `iptables`, `nftables` (сучасний спосіб) або `ipvs`. Cilium обходиться зовсім без kube-proxy і робить це через eBPF.'''
+ru = '''
+Попробуйте сделать `ping` на Service, и чаще всего не ответит никто. Он не сломан: его адрес не принадлежит никакой карте в мире. **kube-proxy** пишет на каждом узле правила: «кто хочет на этот адрес и этот порт, веди к одному из тех подов». Делает это ядро, на узле отправителя.
+
+Правила бывают `iptables`, `nftables` (современный способ) или `ipvs`. Cilium обходится совсем без kube-proxy и делает это через eBPF.'''
+
+[[lesson.part]]
+en = '''
+Only **ready** pods get into the rules. In the EndpointSlice there are three marks for each address: `ready`, `serving` and `terminating`. A pod that is just going is `terminating`, but may still be `serving` and so finish what it has begun.'''
+uk = '''
+До правил потрапляють лише **готові** поди. В EndpointSlice при кожній адресі три позначки: `ready`, `serving` і `terminating`. Под, що саме йде, має `terminating`, але ще може бути `serving` і тому закінчити почате.'''
+ru = '''
+В правила попадают только **готовые** поды. В EndpointSlice у каждого адреса три отметки: `ready`, `serving` и `terminating`. Под, который как раз уходит, имеет `terminating`, но ещё может быть `serving` и поэтому закончить начатое.'''
+file = "shop.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-rules
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo hello > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 2'''
+run = '''
+kubectl create namespace try-rules
+kubectl apply -f shop.yaml
+kubectl -n try-rules rollout status deployment shop
+kubectl -n try-rules expose deployment shop --port=80 --target-port=8080
+sleep 2
+kubectl -n try-rules get endpointslices -l kubernetes.io/service-name=shop -o jsonpath='{.items[0].endpoints[0].conditions}{"\n"}''''
+prints = '''
+namespace/try-rules created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out
+service/shop exposed
+{"ready":true,"serving":true,"terminating":false}'''
+
+[[lesson.part]]
+en = '''
+Three switches that decide where the traffic goes:
+
+- `externalTrafficPolicy: Local`: from outside only to pods on **this** node. The address of the visitor is kept. But a node without a pod answers nobody.
+- `internalTrafficPolicy: Local`: the same for visitors from inside.
+- `trafficDistribution: PreferSameZone`: near ones first, if there are any. Saves money between the zones of a cloud.'''
+uk = '''
+Три перемикачі, що вирішують, куди піде потік:
+
+- `externalTrafficPolicy: Local`: ззовні лише до подів на **цьому** вузлі. Адреса відвідувача зберігається. Але вузол без пода не відповідає нікому.
+- `internalTrafficPolicy: Local`: те саме для відвідувачів зсередини.
+- `trafficDistribution: PreferSameZone`: спершу до близьких, якщо вони є. Заощаджує гроші між зонами хмари.'''
+ru = '''
+Три переключателя, которые решают, куда пойдёт поток:
+
+- `externalTrafficPolicy: Local`: снаружи только к подам на **этом** узле. Адрес посетителя сохраняется. Но узел без пода не отвечает никому.
+- `internalTrafficPolicy: Local`: то же для посетителей изнутри.
+- `trafficDistribution: PreferSameZone`: сначала к близким, если они есть. Экономит деньги между зонами облака.'''
+run = '''
+kubectl -n try-rules patch service shop -p '{"spec":{"type":"NodePort","externalTrafficPolicy":"Local","trafficDistribution":"PreferSameZone"}}'
+kubectl -n try-rules get service shop -o jsonpath='{.spec.externalTrafficPolicy} {.spec.trafficDistribution}{"\n"}''''
+prints = '''
+service/shop patched
+Local PreferSameZone'''
+
+[[lesson.part]]
+en = '''
+A Service that does not answer is searched **from behind**. Each step excludes one thing:
+
+1. The pod itself: `wget http://<pod address>:8080`. No? Then it is the program.
+2. The slice: `get endpointslices`. Empty? Selector or readiness.
+3. The address of the Service. No? kube-proxy or a policy.
+4. The name. No? DNS.'''
+uk = '''
+Service, який не відповідає, шукають **ззаду**. Кожен крок щось відкидає:
+
+1. Сам под: `wget http://<адреса пода>:8080`. Ні? Тоді річ у програмі.
+2. Список: `get endpointslices`. Порожньо? Селектор або readiness.
+3. Адреса Service. Ні? kube-proxy або політика.
+4. Ім’я. Ні? DNS.'''
+ru = '''
+Service, который не отвечает, ищут **сзади**. Каждый шаг что-то исключает:
+
+1. Сам под: `wget http://<адрес пода>:8080`. Нет? Тогда дело в программе.
+2. Список: `get endpointslices`. Пусто? Селектор или readiness.
+3. Адрес Service. Нет? kube-proxy или политика.
+4. Имя. Нет? DNS.'''
+
+[[lesson.try]]
+en = '''
+Break it on purpose: a wrong `targetPort`. The slice is full, and yet nobody answers. Which step shows it?'''
+uk = '''
+Зламайте навмисно: хибний `targetPort`. Список повний, а не відповідає ніхто. Який крок це покаже?'''
+ru = '''
+Сломайте нарочно: неверный `targetPort`. Список полон, а не отвечает никто. Какой шаг это покажет?'''
+run = '''
+kubectl -n try-rules patch service shop --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":9999}]'
+sleep 2
+kubectl -n try-rules get endpointslices -l kubernetes.io/service-name=shop -o jsonpath='{.items[0].ports[0].port}{"\n"}''''
+prints = '''
+service/shop patched
+9999'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-rules --wait=false'''
+prints = '''
+namespace "try-rules" deleted…'''
+
+[[lesson]]
+id = "kube-coredns"
+domain = "service-networking-and-dns"
+for = ["ckne/service-networking-and-dns/customizing-coredns-for-services", "cka/services-networking/understand-and-use-coredns"]
+en = 'CoreDNS: the phone book, and how to add to it'
+uk = 'CoreDNS: телефонна книга і як до неї дописати'
+ru = 'CoreDNS: телефонная книга и как в неё дописать'
+docs = [
+    { label = "DNS for Services and Pods", url = "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/" },
+    { label = "Customizing DNS Service", url = "https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Pod / shop? -> *@book CoreDNS -> @signpost Service / 10.43.0.7
+@pod Pod / example.com? -> *@book CoreDNS -> @globe forward''', uk = '''
+@pod Под / shop? -> *@book CoreDNS -> @signpost Service / 10.43.0.7
+@pod Под / example.com? -> *@book CoreDNS -> @globe forward''', ru = '''
+@pod Под / shop? -> *@book CoreDNS -> @signpost Service / 10.43.0.7
+@pod Под / example.com? -> *@book CoreDNS -> @globe forward''' }
+en = '''
+A name in the cluster has four parts: `shop.garden.svc.cluster.local`, that is Service, namespace, kind, cluster. In the same namespace `shop` is enough, from another `shop.garden`.
+
+How does it come that the short name works? In every pod there is an `/etc/resolv.conf` with a list `search`: these endings are tried one after another.'''
+uk = '''
+Ім’я в кластері має чотири частини: `shop.garden.svc.cluster.local`, тобто Service, простір імен, вид, кластер. У тому самому просторі досить `shop`, з іншого `shop.garden`.
+
+Чому працює коротке ім’я? У кожному поді є `/etc/resolv.conf` зі списком `search`: ці закінчення пробують одне за одним.'''
+ru = '''
+Имя в кластере состоит из четырёх частей: `shop.garden.svc.cluster.local`, то есть Service, пространство имён, вид, кластер. В том же пространстве хватит `shop`, из другого `shop.garden`.
+
+Почему работает короткое имя? В каждом поде есть `/etc/resolv.conf` со списком `search`: эти окончания пробуют одно за другим.'''
+
+[[lesson.part]]
+en = '''
+See the list. `ndots:5` means: a name with fewer than five dots first goes through all the endings. That is why `example.com` asks several times in vain. A dot at the end (`example.com.`) saves the detour.'''
+uk = '''
+Погляньте на список. `ndots:5` означає: ім’я, у якому менше п’яти крапок, спершу проходить усі закінчення. Тому `example.com` кілька разів питає марно. Крапка в кінці (`example.com.`) вкорочує дорогу.'''
+ru = '''
+Посмотрите на список. `ndots:5` значит: имя, в котором меньше пяти точек, сначала проходит все окончания. Поэтому `example.com` несколько раз спрашивает зря. Точка в конце (`example.com.`) сокращает дорогу.'''
+run = '''
+kubectl create namespace try-names
+kubectl -n try-names run a --image=busybox:1.37 -- sleep infinity
+kubectl -n try-names wait --for=condition=Ready pod/a --timeout=60s
+kubectl -n try-names exec a -- grep -oE 'try-names.svc.cluster.local|ndots:5' /etc/resolv.conf'''
+prints = '''
+namespace/try-names created
+pod/a created
+pod/a condition met
+try-names.svc.cluster.local
+ndots:5'''
+
+[[lesson.part]]
+en = '''
+The settings of CoreDNS lie in the ConfigMap `coredns` of `kube-system`, in the **Corefile**. Each line is a plugin: `kubernetes` answers for the cluster, `forward` sends everything else on, `cache` remembers. Is your firm's zone to be asked elsewhere? Then it gets a block of its own. `rewrite` answers one name with another.
+
+After the change: `kubectl -n kube-system rollout restart deployment coredns`. And look into its log at once, for a typing mistake stops the names of the whole cluster.'''
+uk = '''
+Налаштування CoreDNS лежать у ConfigMap `coredns` у `kube-system`, у **Corefile**. Кожен рядок це плагін: `kubernetes` відповідає за кластер, `forward` передає решту далі, `cache` запам’ятовує. Зону фірми треба питати деінде? Тоді вона дістає власний блок. `rewrite` на одне ім’я відповідає іншим.
+
+Після зміни: `kubectl -n kube-system rollout restart deployment coredns`. І одразу гляньте в його лог, бо описка зупиняє імена всього кластера.'''
+ru = '''
+Настройки CoreDNS лежат в ConfigMap `coredns` в `kube-system`, в **Corefile**. Каждая строка это плагин: `kubernetes` отвечает за кластер, `forward` передаёт остальное дальше, `cache` запоминает. Зону фирмы надо спрашивать в другом месте? Тогда она получает собственный блок. `rewrite` на одно имя отвечает другим.
+
+После изменения: `kubectl -n kube-system rollout restart deployment coredns`. И сразу посмотрите в его лог, потому что описка останавливает имена всего кластера.'''
+file = "Corefile"
+code = '''
+.:53 {
+    errors
+    health
+    ready
+    rewrite name old-shop.garden.svc.cluster.local shop.garden.svc.cluster.local
+    kubernetes cluster.local in-addr.arpa ip6.arpa {
+        pods insecure
+        fallthrough in-addr.arpa ip6.arpa
+    }
+    forward . /etc/resolv.conf
+    cache 30
+    reload
+    loadbalance
+}
+firm.example:53 {
+    forward . 10.0.0.53
+}'''
+
+[[lesson.part]]
+en = '''
+For one pod alone you need not touch CoreDNS. `hostAliases` writes into its `/etc/hosts`, `dnsConfig` changes its list. And a Service of the type `ExternalName` is a nickname for an address outside.'''
+uk = '''
+Заради одного пода чіпати CoreDNS не треба. `hostAliases` пише в його `/etc/hosts`, `dnsConfig` змінює його список. А Service типу `ExternalName` це прізвисько для адреси зовні.'''
+ru = '''
+Ради одного пода трогать CoreDNS не надо. `hostAliases` пишет в его `/etc/hosts`, `dnsConfig` меняет его список. А Service типа `ExternalName` это прозвище для адреса снаружи.'''
+file = "alias.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: knows
+  namespace: try-names
+spec:
+  terminationGracePeriodSeconds: 1
+  hostAliases:
+    - ip: 10.0.0.53
+      hostnames: [printer.firm]
+  dnsConfig:
+    options:
+      - {name: ndots, value: "2"}
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]'''
+run = '''
+kubectl apply -f alias.yaml
+kubectl -n try-names wait --for=condition=Ready pod/knows --timeout=60s
+kubectl -n try-names exec knows -- grep printer /etc/hosts
+kubectl -n try-names exec knows -- grep -o 'ndots:2' /etc/resolv.conf'''
+prints = '''
+pod/knows created
+pod/knows condition met
+10.0.0.53 printer.firm
+ndots:2'''
+
+[[lesson.try]]
+en = '''
+Which address does the name `kubernetes.default` have? It is always the first of the service CIDR.'''
+uk = '''
+Яку адресу має ім’я `kubernetes.default`? Це завжди перша зі service CIDR.'''
+ru = '''
+Какой адрес у имени `kubernetes.default`? Это всегда первый из service CIDR.'''
+run = '''
+kubectl -n try-names exec a -- nslookup kubernetes.default.svc.cluster.local | grep -o '10.43.0.1$''''
+prints = '''
+10.43.0.1'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-names --wait=false'''
+prints = '''
+namespace "try-names" deleted…'''
+
+[[lesson]]
+id = "kube-listen-in"
+domain = "core-infrastructure-and-cni"
+for = ["ckne/core-infrastructure-and-cni/using-linux-tools-for-packet-level-issues", "ckne/observability/troubleshooting-end-to-end-network-performance-with-tracing"]
+en = 'Where does the packet get lost? tcpdump and friends'
+uk = 'Де губиться пакет? tcpdump і товариші'
+ru = 'Где теряется пакет? tcpdump и товарищи'
+docs = [
+    { label = "Debug Running Pods", url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/" },
+    { label = "Debug Services", url = "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Pod A / yes -> @server Node 1 / yes -x *@magnifier Node 2 / no -> @pod Pod B''', uk = '''
+@pod Под A / так -> @server Вузол 1 / так -x *@magnifier Вузол 2 / ні -> @pod Под B''', ru = '''
+@pod Под A / да -> @server Узел 1 / да -x *@magnifier Узел 2 / нет -> @pod Под B''' }
+en = '''
+Whoever guesses in the network guesses long. Better listen at several points of the way: does the packet arrive here? And here? Between the last yes and the first no lies the fault.
+
+First, though, the words of the error. They already say much:
+
+- **Connection refused**: arrived, but nobody listens on this port.
+- **Timed out**: nobody answers. A policy, a firewall, a wrong route.
+- **No route to host**: the way itself is missing.
+- **Bad address / NXDOMAIN**: it never got to the network. DNS.'''
+uk = '''
+Хто в мережі вгадує, той вгадує довго. Краще слухати в кількох точках дороги: чи доходить пакет сюди? А сюди? Між останнім «так» і першим «ні» лежить несправність.
+
+Але спершу слова помилки. Вони вже кажуть багато:
+
+- **Connection refused**: дійшло, але на цьому порту ніхто не слухає.
+- **Timed out**: ніхто не відповідає. Політика, фаєрвол, хибний маршрут.
+- **No route to host**: немає самої дороги.
+- **Bad address / NXDOMAIN**: до мережі навіть не дійшло. DNS.'''
+ru = '''
+Кто в сети угадывает, тот угадывает долго. Лучше слушать в нескольких точках дороги: доходит ли пакет сюда? А сюда? Между последним «да» и первым «нет» лежит неисправность.
+
+Но сначала слова ошибки. Они уже говорят многое:
+
+- **Connection refused**: дошло, но на этом порту никто не слушает.
+- **Timed out**: никто не отвечает. Политика, файрвол, неверный маршрут.
+- **No route to host**: нет самой дороги.
+- **Bad address / NXDOMAIN**: до сети даже не дошло. DNS.'''
+
+[[lesson.part]]
+en = '''
+Three of the four on purpose. Read each one and say aloud where you would look.'''
+uk = '''
+Три з чотирьох навмисно. Прочитайте кожну і скажіть уголос, де шукали б.'''
+ru = '''
+Три из четырёх нарочно. Прочитайте каждую и скажите вслух, где искали бы.'''
+run = '''
+kubectl create namespace try-listen
+kubectl -n try-listen run a --image=busybox:1.37 -- sleep infinity
+kubectl -n try-listen wait --for=condition=Ready pod/a --timeout=60s
+kubectl -n try-listen exec a -- wget -T 3 -qO- http://localhost:81 2>&1 | grep -o 'Connection refused'
+kubectl -n try-listen exec a -- wget -T 3 -qO- http://192.0.2.1 2>&1 | grep -o 'timed out'
+kubectl -n try-listen exec a -- wget -T 3 -qO- http://nobody 2>&1 | grep -o 'bad address''''
+prints = '''
+namespace/try-listen created
+pod/a created
+pod/a condition met
+Connection refused
+timed out
+bad address'''
+
+[[lesson.part]]
+en = '''
+The tools are seldom in the pod, and they need not be. `kubectl debug` puts a second container beside it that shares its network. `kubectl debug node/...` does the same with a whole node.'''
+uk = '''
+Інструментів у поді зазвичай немає, та й не треба. `kubectl debug` ставить поруч другий контейнер, що ділить із ним мережу. `kubectl debug node/...` робить те саме з цілим вузлом.'''
+ru = '''
+Инструментов в поде обычно нет, да и не надо. `kubectl debug` ставит рядом второй контейнер, который делит с ним сеть. `kubectl debug node/...` делает то же с целым узлом.'''
+file = "listen.sh"
+code = '''
+kubectl debug -it shop-abc --image=nicolaka/netshoot --target=web
+
+tcpdump -ni any host 10.42.1.9 and port 8080    # does it arrive, does it go back?
+#   Flags [S] and again [S], no answer:  dropped on the way
+#   Flags [S], then [R.]:                nobody listens
+ss -tlnp                                        # who listens, and on which address?
+ip route get 10.42.1.9                          # which way would it take?
+ping -M do -s 1472 10.42.1.9                    # does a large packet fit through?
+conntrack -L -d 10.43.0.7                       # which pod did the rules choose?'''
+
+[[lesson.part]]
+en = '''
+A classic: small requests go, large ones hang. This is the **MTU**. A tunnel between the nodes puts its own envelope around each packet (VXLAN takes 50 bytes), and then it no longer fits. The card in the pod must be set smaller by that much: `1450` instead of `1500`.
+
+The other one: the program listens on `127.0.0.1` instead of `0.0.0.0`. In the pod itself all is well, from outside "refused".'''
+uk = '''
+Класика: малі запити проходять, великі зависають. Це **MTU**. Тунель між вузлами одягає на кожен пакет власний конверт (VXLAN бере 50 байтів), і той уже не влазить. Карту в поді треба зробити на стільки ж меншою: `1450` замість `1500`.
+
+Інша: програма слухає `127.0.0.1` замість `0.0.0.0`. У самому поді все гаразд, ззовні «refused».'''
+ru = '''
+Классика: маленькие запросы проходят, большие зависают. Это **MTU**. Туннель между узлами надевает на каждый пакет собственный конверт (VXLAN берёт 50 байт), и тот уже не влезает. Карту в поде надо сделать на столько же меньше: `1450` вместо `1500`.
+
+Другая: программа слушает `127.0.0.1` вместо `0.0.0.0`. В самом поде всё в порядке, снаружи «refused».'''
+run = '''
+kubectl -n try-listen exec a -- cat /sys/class/net/eth0/mtu'''
+prints = '''
+1450'''
+
+[[lesson.try]]
+en = '''
+Which way would a packet from the pod to `1.1.1.1` take? One command, one word: the card.'''
+uk = '''
+Якою дорогою пішов би пакет із пода до `1.1.1.1`? Одна команда, одне слово: карта.'''
+ru = '''
+Какой дорогой пошёл бы пакет из пода к `1.1.1.1`? Одна команда, одно слово: карта.'''
+run = '''
+kubectl -n try-listen exec a -- ip route get 1.1.1.1 | grep -o 'dev eth0''''
+prints = '''
+dev eth0'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-listen --wait=false'''
+prints = '''
+namespace "try-listen" deleted…'''
+
+[[lesson]]
+id = "kube-encrypted"
+domain = "network-security-and-policy"
+for = ["ckne/network-security-and-policy/implementing-node-and-pod-level-encryption", "ckne/network-security-and-policy/managing-tls-certificates-for-gateway-api", "ckne/network-security-and-policy/implementing-pod-level-authentication-and-authorization", "cks/minimize-microservice-vulnerabilities/implement-pod-to-pod-encryption", "cks/cluster-setup/properly-set-up-ingress-objects-with-tls", "kcsa/platform-security/service-mesh", "kcsa/platform-security/pki"]
+en = 'Nobody reads along: TLS, WireGuard, mesh'
+uk = 'Ніхто не читає чужого: TLS, WireGuard, mesh'
+ru = 'Никто не читает чужое: TLS, WireGuard, mesh'
+docs = [
+    { label = "Gateway API: TLS", url = "https://gateway-api.sigs.k8s.io/guides/tls/" },
+    { label = "TLS Secrets", url = "https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@browser Browser -> *@lock Gateway / TLS -> @pod Pod -> *@lock WireGuard / mTLS -> @pod Pod''', uk = '''
+@browser Браузер -> *@lock Gateway / TLS -> @pod Под -> *@lock WireGuard / mTLS -> @pod Под''', ru = '''
+@browser Браузер -> *@lock Gateway / TLS -> @pod Под -> *@lock WireGuard / mTLS -> @pod Под''' }
+en = '''
+Inside the cluster everything goes in plain text if you do nothing. There are three places to lock:
+
+- **At the entrance**: TLS at the Gateway. From the browser to the cluster.
+- **Between the nodes**: WireGuard or IPsec of the CNI. No program notices it.
+- **Between the programs**: mutual TLS of a service mesh. Both sides show a badge, so you also know **who** is speaking.'''
+uk = '''
+Усередині кластера все йде відкритим текстом, якщо нічого не робити. Замкнути можна в трьох місцях:
+
+- **На вході**: TLS на Gateway. Від браузера до кластера.
+- **Між вузлами**: WireGuard або IPsec від CNI. Жодна програма цього не помітить.
+- **Між програмами**: взаємний TLS у service mesh. Обидві сторони показують перепустку, тож відомо ще й **хто** говорить.'''
+ru = '''
+Внутри кластера всё идёт открытым текстом, если ничего не делать. Закрыть можно в трёх местах:
+
+- **На входе**: TLS на Gateway. От браузера до кластера.
+- **Между узлами**: WireGuard или IPsec от CNI. Ни одна программа этого не заметит.
+- **Между программами**: взаимный TLS в service mesh. Обе стороны показывают пропуск, поэтому известно ещё и **кто** говорит.'''
+
+[[lesson.part]]
+en = '''
+At the Gateway the certificate is named in the listener: `certificateRefs`. `Terminate` opens the envelope here, `Passthrough` hands it on closed (with a `TLSRoute`). If the Secret lies in **another** namespace, that one has to agree: with a `ReferenceGrant`.'''
+uk = '''
+На Gateway сертифікат називають у listener: `certificateRefs`. `Terminate` відкриває конверт тут, `Passthrough` передає його закритим (з `TLSRoute`). Якщо Secret лежить в **іншому** просторі імен, той має погодитися: через `ReferenceGrant`.'''
+ru = '''
+На Gateway сертификат называют в listener: `certificateRefs`. `Terminate` открывает конверт здесь, `Passthrough` передаёт его закрытым (с `TLSRoute`). Если Secret лежит в **другом** пространстве имён, то должно согласиться: через `ReferenceGrant`.'''
+file = "gateway.yaml"
+code = '''
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: safe
+  namespace: try-tls
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: safe.try
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: safe-cert'''
+run = '''
+kubectl create namespace try-tls
+openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj /CN=safe.try -addext subjectAltName=DNS:safe.try -keyout key.pem -out cert.pem 2>/dev/null
+kubectl -n try-tls create secret tls safe-cert --cert=cert.pem --key=key.pem
+kubectl apply -f gateway.yaml
+sleep 5
+kubectl -n try-tls get gateway safe -o jsonpath='{.status.listeners[0].conditions[?(@.type=="ResolvedRefs")].status}{"\n"}''''
+prints = '''
+namespace/try-tls created
+secret/safe-cert created
+gateway.gateway.networking.k8s.io/safe created
+True'''
+
+[[lesson.part]]
+en = '''
+Between the nodes, with Cilium: one switch when installing. How do you know it works? Ask it, and listen with `tcpdump`: on the wire only UDP on port 51871 is to be seen.'''
+uk = '''
+Між вузлами, з Cilium: один перемикач під час установки. Звідки знати, що працює? Спитайте його і послухайте через `tcpdump`: у дроті видно лише UDP на порту 51871.'''
+ru = '''
+Между узлами, с Cilium: один переключатель при установке. Откуда знать, что работает? Спросите его и послушайте через `tcpdump`: в проводе видно только UDP на порту 51871.'''
+file = "wireguard.sh"
+code = '''
+cilium install --set encryption.enabled=true --set encryption.type=wireguard
+kubectl -n kube-system exec ds/cilium -- cilium-dbg encrypt status
+tcpdump -ni eth0 udp port 51871'''
+
+[[lesson.part]]
+en = '''
+In the mesh (here Istio) two sentences: "in this namespace only with a badge", and "the shop may be visited only by the account `web`, only with GET". That is a wall by **name**, not by address. A NetworkPolicy can not do it.'''
+uk = '''
+У mesh (тут Istio) два речення: «у цьому просторі імен лише з перепусткою» і «до крамниці може лише акаунт `web`, лише з GET». Це стіна за **іменем**, а не за адресою. NetworkPolicy так не вміє.'''
+ru = '''
+В mesh (здесь Istio) два предложения: «в этом пространстве имён только с пропуском» и «к магазину может только аккаунт `web`, только с GET». Это стена по **имени**, а не по адресу. NetworkPolicy так не умеет.'''
+file = "mesh.yaml"
+code = '''
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: default, namespace: shop}
+spec:
+  mtls: {mode: STRICT}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: only-web, namespace: shop}
+spec:
+  selector: {matchLabels: {app: shop}}
+  action: ALLOW
+  rules:
+    - from:
+        - source: {principals: [cluster.local/ns/shop/sa/web]}
+      to:
+        - operation: {methods: [GET]}'''
+
+[[lesson.try]]
+en = '''
+For which name does the certificate count? The browser reads `subjectAltName`, no longer `CN`.'''
+uk = '''
+Для якого імені діє сертифікат? Браузер читає `subjectAltName`, а вже не `CN`.'''
+ru = '''
+Для какого имени действует сертификат? Браузер читает `subjectAltName`, а уже не `CN`.'''
+run = '''
+kubectl -n try-tls get secret safe-cert -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -ext subjectAltName | tail -n 1'''
+prints = '''
+DNS:safe.try'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-tls --wait=false'''
+prints = '''
+namespace "try-tls" deleted…'''
+
+[[lesson]]
+id = "kube-in-and-out"
+domain = "advanced-traffic-management"
+for = ["ckne/advanced-traffic-management/optimizing-llm-traffic", "ckne/advanced-traffic-management/implementing-routing-to-expose-networks", "ckne/advanced-traffic-management/configuring-egress-gateways-for-cluster-exit-traffic", "ckne/advanced-traffic-management/implementing-cross-cluster-service-discovery-and-load-balancing"]
+en = 'In and out in the grand manner: BGP, egress, several clusters, LLM'
+uk = 'Вхід і вихід по-великому: BGP, egress, кілька кластерів, LLM'
+ru = 'Вход и выход по-крупному: BGP, egress, несколько кластеров, LLM'
+docs = [
+    { label = "MetalLB", url = "https://metallb.io/configuration/" },
+    { label = "Cilium: Egress Gateway", url = "https://docs.cilium.io/en/stable/network/egress-gateway/egress-gateway/" },
+    { label = "Gateway API Inference Extension", url = "https://gateway-api-inference-extension.sigs.k8s.io/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@globe Internet -> *@signpost BGP / way in -> @server Cluster -> *@door Egress / way out -> @house Partner''', uk = '''
+@globe Інтернет -> *@signpost BGP / вхід -> @server Кластер -> *@door Egress / вихід -> @house Партнер''', ru = '''
+@globe Интернет -> *@signpost BGP / вход -> @server Кластер -> *@door Egress / выход -> @house Партнёр''' }
+en = '''
+Four questions that a small cluster never asks, and a large one does every day:
+
+- Who gives the `LoadBalancer` an address if there is no cloud? **BGP**.
+- With which address do we go out, if the partner lets in only one? **Egress gateway**.
+- How does one cluster find the Service of another? **Multi-cluster Services**.
+- Why is an ordinary load balancer bad for language models? **InferencePool**.
+
+These need a network of several machines. So you read them here; they do not run in the lab.'''
+uk = '''
+Чотири запитання, яких малий кластер не ставить ніколи, а великий щодня:
+
+- Хто дасть `LoadBalancer` адресу, якщо хмари немає? **BGP**.
+- З якою адресою ми виходимо, якщо партнер пускає лише одну? **Egress gateway**.
+- Як один кластер знайде Service іншого? **Multi-cluster Services**.
+- Чому звичайний балансувальник поганий для мовних моделей? **InferencePool**.
+
+Для цього потрібна мережа з кількох машин. Тож тут їх читають, у лабораторії вони не працюють.'''
+ru = '''
+Четыре вопроса, которых маленький кластер не задаёт никогда, а большой каждый день:
+
+- Кто даст `LoadBalancer` адрес, если облака нет? **BGP**.
+- С каким адресом мы выходим, если партнёр пускает только один? **Egress gateway**.
+- Как один кластер найдёт Service другого? **Multi-cluster Services**.
+- Почему обычный балансировщик плох для языковых моделей? **InferencePool**.
+
+Для этого нужна сеть из нескольких машин. Поэтому здесь их читают, в лаборатории они не работают.'''
+
+[[lesson.part]]
+en = '''
+**Way in.** BGP is the language in which routers tell each other: "the way to these addresses leads by way of me". MetalLB or Cilium say this to the router of the data centre. Each side has a number, its ASN. If it does not work, look first whether the session is `Established`.'''
+uk = '''
+**Вхід.** BGP це мова, якою маршрутизатори кажуть один одному: «дорога до цих адрес веде через мене». MetalLB або Cilium кажуть це маршрутизатору датацентру. Кожна сторона має номер, свій ASN. Якщо не працює, спершу гляньте, чи сесія в стані `Established`.'''
+ru = '''
+**Вход.** BGP это язык, на котором маршрутизаторы говорят друг другу: «дорога к этим адресам ведёт через меня». MetalLB или Cilium говорят это маршрутизатору датацентра. У каждой стороны есть номер, свой ASN. Если не работает, сначала посмотрите, в состоянии ли сессия `Established`.'''
+file = "metallb.yaml"
+code = '''
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata: {name: public, namespace: metallb-system}
+spec:
+  addresses: [203.0.113.0/28]
+---
+apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata: {name: router, namespace: metallb-system}
+spec: {myASN: 64512, peerASN: 64513, peerAddress: 10.0.0.1}
+---
+apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata: {name: public, namespace: metallb-system}
+spec:
+  ipAddressPools: [public]'''
+
+[[lesson.part]]
+en = '''
+**Way out.** A pod normally leaves with the address of its node, that is, each time with another. The partner wants one. The egress gateway sends the traffic of the chosen pods first to one node, and out from there.'''
+uk = '''
+**Вихід.** Под зазвичай виходить з адресою свого вузла, тобто щоразу з іншою. Партнер хоче одну. Egress gateway веде потік обраних подів спершу на один вузол, а звідти назовні.'''
+ru = '''
+**Выход.** Под обычно выходит с адресом своего узла, то есть каждый раз с другим. Партнёр хочет один. Egress gateway ведёт поток выбранных подов сначала на один узел, а оттуда наружу.'''
+file = "egress.yaml"
+code = '''
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata: {name: to-the-bank}
+spec:
+  selectors:
+    - podSelector: {matchLabels: {app: payments}}
+  destinationCIDRs: [198.51.100.0/24]
+  egressGateway:
+    nodeSelector: {matchLabels: {role: exit}}
+    egressIP: 203.0.113.10'''
+
+[[lesson.part]]
+en = '''
+**Several clusters.** Whoever wants to offer his Service writes a `ServiceExport` with the same name. In the others it then appears under `clusterset.local`. The condition is always the same: the pod networks of the clusters must not overlap. This cannot be repaired afterwards.'''
+uk = '''
+**Кілька кластерів.** Хто хоче запропонувати свій Service, пише `ServiceExport` з тим самим ім’ям. В інших він тоді з’являється під `clusterset.local`. Умова завжди та сама: мережі подів різних кластерів не мають перетинатися. Потім цього вже не виправити.'''
+ru = '''
+**Несколько кластеров.** Кто хочет предложить свой Service, пишет `ServiceExport` с тем же именем. В других он тогда появляется под `clusterset.local`. Условие всегда одно: сети подов разных кластеров не должны пересекаться. Потом этого уже не исправить.'''
+file = "export.yaml"
+code = '''
+apiVersion: multicluster.x-k8s.io/v1alpha1
+kind: ServiceExport
+metadata:
+  name: shop
+  namespace: garden
+
+# in the other cluster:
+#   curl http://shop.garden.svc.clusterset.local'''
+
+[[lesson.part]]
+en = '''
+**LLM.** Requests to a language model are not alike: one takes 50 milliseconds, the next 30 seconds. Whoever deals them out in turn sends the short one to stand behind the long one. An **InferencePool** therefore asks an *endpoint picker*: which pod has a short queue, which has the beginning of this conversation still in its memory? The HTTPRoute names the pool instead of a Service.'''
+uk = '''
+**LLM.** Запити до мовної моделі неоднакові: один триває 50 мілісекунд, наступний 30 секунд. Хто роздає їх по черзі, ставить короткий за довгим. Тому **InferencePool** питає *endpoint picker*: у якого пода коротка черга, а хто ще має в пам’яті початок цієї розмови? HTTPRoute називає пул замість Service.'''
+ru = '''
+**LLM.** Запросы к языковой модели неодинаковы: один длится 50 миллисекунд, следующий 30 секунд. Кто раздаёт их по очереди, ставит короткий за длинным. Поэтому **InferencePool** спрашивает *endpoint picker*: у какого пода короткая очередь, а у кого ещё в памяти начало этого разговора? HTTPRoute называет пул вместо Service.'''
+file = "pool.yaml"
+code = '''
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata: {name: llama}
+spec:
+  selector:
+    matchLabels: {app: vllm-llama}
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: llama-picker
+    port: {number: 9002}
+---
+# in the HTTPRoute
+backendRefs:
+  - group: inference.networking.k8s.io
+    kind: InferencePool
+    name: llama'''
+
+[[lesson.try]]
+en = '''
+Do `10.42.0.0/16` and `10.42.128.0/17` overlap? Let Python say it, before two clusters are joined.'''
+uk = '''
+Чи перетинаються `10.42.0.0/16` і `10.42.128.0/17`? Хай скаже Python, перш ніж з’єднувати два кластери.'''
+ru = '''
+Пересекаются ли `10.42.0.0/16` и `10.42.128.0/17`? Пусть скажет Python, прежде чем соединять два кластера.'''
+run = '''
+python3 -c 'from ipaddress import ip_network as n; print(n("10.42.0.0/16").overlaps(n("10.42.128.0/17")))''''
+prints = '''
+True'''
+
+[[lesson]]
+id = "kube-who-talks"
+domain = "observability"
+for = ["ckne/observability/analyzing-network-health-using-metrics", "ckne/observability/auditing-traffic-with-logs", "ckne/observability/troubleshooting-end-to-end-network-performance-with-tracing"]
+en = 'Seeing the traffic: numbers, flows, traces'
+uk = 'Бачити потік: числа, потоки, трейси'
+ru = 'Видеть поток: числа, потоки, трейсы'
+docs = [
+    { label = "Cilium: Hubble", url = "https://docs.cilium.io/en/stable/observability/hubble/" },
+    { label = "Metrics For Kubernetes System Components", url = "https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet Numbers / is it? -> *@magnifier Flows / who? -> @pipe Trace / where?''', uk = '''
+@sheet Числа / чи є? -> *@magnifier Потоки / хто? -> @pipe Трейс / де?''', ru = '''
+@sheet Числа / есть ли? -> *@magnifier Потоки / кто? -> @pipe Трейс / где?''' }
+en = '''
+Three questions, three tools:
+
+- **Is something wrong?** Numbers. Lost packets, errors, waiting time.
+- **Who is it between?** Flows. Every line: from, to, port, allowed or dropped.
+- **Where on the way is the time lost?** A trace through all the services.
+
+In this order. Whoever begins with single packets drowns.'''
+uk = '''
+Три запитання, три інструменти:
+
+- **Чи щось не так?** Числа. Загублені пакети, помилки, час очікування.
+- **Між ким?** Потоки. Кожен рядок: звідки, куди, порт, дозволено чи відкинуто.
+- **Де на шляху губиться час?** Трейс крізь усі сервіси.
+
+Саме в такому порядку. Хто починає з окремих пакетів, той тоне.'''
+ru = '''
+Три вопроса, три инструмента:
+
+- **Что-то не так?** Числа. Потерянные пакеты, ошибки, время ожидания.
+- **Между кем?** Потоки. Каждая строка: откуда, куда, порт, разрешено или отброшено.
+- **Где на пути теряется время?** Трейс сквозь все сервисы.
+
+Именно в таком порядке. Кто начинает с отдельных пакетов, тот тонет.'''
+
+[[lesson.part]]
+en = '''
+CoreDNS counts everything itself. Its numbers can be fetched straight through the API server. `SERVFAIL` that rises means: the server further on does not answer.'''
+uk = '''
+CoreDNS рахує все сам. Його числа можна взяти просто через API server. Якщо росте `SERVFAIL`, це означає: сервер далі не відповідає.'''
+ru = '''
+CoreDNS считает всё сам. Его числа можно взять прямо через API server. Если растёт `SERVFAIL`, это значит: сервер дальше не отвечает.'''
+run = '''
+pod=$(kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[0].metadata.name}')
+kubectl get --raw /api/v1/namespaces/kube-system/pods/$pod:9153/proxy/metrics | grep -m 1 -o '^coredns_dns_requests_total''''
+prints = '''
+coredns_dns_requests_total'''
+
+[[lesson.part]]
+en = '''
+With Cilium the flows are shown by **Hubble**. `--verdict DROPPED` is the quickest way to find a policy that is too strict: it names both sides and the port.'''
+uk = '''
+З Cilium потоки показує **Hubble**. `--verdict DROPPED` це найшвидша дорога до надто суворої політики: він називає обидві сторони й порт.'''
+ru = '''
+С Cilium потоки показывает **Hubble**. `--verdict DROPPED` это самая быстрая дорога к слишком строгой политике: он называет обе стороны и порт.'''
+file = "flows.sh"
+code = '''
+cilium hubble port-forward &
+hubble observe --namespace shop --verdict DROPPED --last 20
+#   shop/web-1:41234 -> shop/db-0:5432  policy-verdict:none INGRESS DENIED (TCP Flags: SYN)
+hubble observe --protocol dns --verdict DROPPED      # somebody forgot port 53
+hubble observe --protocol http --http-status 500'''
+
+[[lesson.part]]
+en = '''
+The numbers for the alarm. Not the average but the slowest hundredth, for these are the visitors who call you. And always as a rate: `rate(...[5m])`, for a counter alone only ever rises.'''
+uk = '''
+Числа для тривоги. Не середнє, а найповільніша сота, бо саме ці відвідувачі вам і телефонують. І завжди як швидкість: `rate(...[5m])`, бо сам лічильник лише росте.'''
+ru = '''
+Числа для тревоги. Не среднее, а самая медленная сотая, потому что именно эти посетители вам и звонят. И всегда как скорость: `rate(...[5m])`, потому что сам счётчик только растёт.'''
+file = "alarm.promql"
+code = '''
+# packets dropped per second, by reason
+sum by (reason) (rate(cilium_drop_count_total[5m]))
+# share of DNS answers with a fault
+sum(rate(coredns_dns_responses_total{rcode="SERVFAIL"}[5m])) / sum(rate(coredns_dns_responses_total[5m]))
+# the slowest hundredth
+histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))'''
+
+[[lesson.part]]
+en = '''
+A log of the entrance, one JSON for each visit. Who gets the most errors? `jq` and three old friends answer it.'''
+uk = '''
+Журнал входу, один JSON на кожен візит. Хто дістає найбільше помилок? Відповідають `jq` і троє давніх друзів.'''
+ru = '''
+Журнал входа, один JSON на каждый визит. Кто получает больше всего ошибок? Отвечают `jq` и трое старых друзей.'''
+file = "access.log"
+code = '''
+{"from":"10.42.0.5","path":"/cart","status":200,"ms":12}
+{"from":"10.42.0.9","path":"/pay","status":503,"ms":3001}
+{"from":"10.42.0.9","path":"/pay","status":503,"ms":3000}
+{"from":"10.42.0.5","path":"/pay","status":503,"ms":3002}
+{"from":"10.42.0.7","path":"/","status":200,"ms":4}'''
+run = '''
+jq -r 'select(.status >= 500) | .from' access.log | sort | uniq -c | sort -rn | head -n 1'''
+prints = '''
+2 10.42.0.9'''
+
+[[lesson.try]]
+en = '''
+Three thousand milliseconds each time: that is no slow program but a time limit. Which path is it?'''
+uk = '''
+Щоразу три тисячі мілісекунд: це не повільна програма, а ліміт часу. Який це шлях?'''
+ru = '''
+Каждый раз три тысячи миллисекунд: это не медленная программа, а предел времени. Какой это путь?'''
+run = '''
+jq -r 'select(.ms >= 3000) | .path' access.log | sort -u'''
+prints = '''
+/pay'''
