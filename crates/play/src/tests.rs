@@ -104,11 +104,102 @@ fn a_broken_note_is_read_as_far_as_it_goes() {
 #[ignore = "writes a picture; run by hand"]
 fn a_picture() {
     let var = |name| std::env::var(name).unwrap_or_default();
-    let mut app = App::with(Language::Russian, &var("LESSON"));
+    let tongue = var("TONGUE");
+    let tongue = Language::ALL.into_iter().find(|l| l.code() == tongue);
+    let mut app = App::with(tongue.unwrap_or(Language::English), &var("LESSON"));
     app.dark = !var("DARK").is_empty();
     let side = |name, or| var(name).parse().unwrap_or(or);
     let size = Size::new(side("WIDE", 1387.0), side("TALL", 820.0));
     let mut ui = shown(&app, size);
     let picture = ui.snapshot(&app.theme()).unwrap();
     picture.matches_image(var("PICTURE")).unwrap();
+}
+
+/// Films a board while commands are done: `FILM` is the file for ffmpeg, `DO` the commands with
+/// the second each comes at (`1.2 git commit;3 git switch main`), `LONG` the seconds in all.
+#[test]
+#[ignore = "writes a film; run by hand"]
+fn a_film() {
+    use iced::advanced::renderer::Headless as _;
+    use iced::advanced::{clipboard, mouse, renderer::Style};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use std::io::Write as _;
+    use std::time::{Duration, Instant};
+
+    let var = |name| std::env::var(name).unwrap_or_default();
+    let number = |name, or: f32| var(name).parse().unwrap_or(or);
+    let tongue = var("TONGUE");
+    let tongue = Language::ALL.into_iter().find(|l| l.code() == tongue);
+    let mut app = App::with(tongue.unwrap_or(Language::English), &var("LESSON"));
+    app.dark = !var("DARK").is_empty();
+    let size = Size::new(number("WIDE", 1600.0), number("TALL", 640.0));
+    let scale = number("SCALE", 1.0);
+    let (across, down) = ((size.width * scale) as u32, (size.height * scale) as u32);
+    let done = var("DO");
+    let mut todo: Vec<(f32, &str)> = done
+        .split(';')
+        .filter_map(|one| one.trim().split_once(' '))
+        .map(|(at, line)| (at.parse().unwrap(), line))
+        .collect();
+
+    crate::fonts::load_font();
+    crate::smooth::keep_still(false);
+    let mut renderer = iced_test::futures::futures::executor::block_on(iced::Renderer::new(
+        crate::fonts::SANS,
+        16.into(),
+        None,
+    ))
+    .unwrap();
+    let mut film = std::process::Command::new("ffmpeg")
+        .args([
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+        ])
+        .args(["-s", &format!("{across}x{down}"), "-r", "30", "-i", "-"])
+        .args(["-an", "-c:v", "libx264", "-preset", "slow", "-crf", "23"])
+        .args(["-vf", "scale=out_color_matrix=bt709:out_range=tv"])
+        .args(["-colorspace", "bt709", "-color_primaries", "bt709"])
+        .args(["-color_trc", "iec61966-2-1", "-pix_fmt", "yuv420p"])
+        .args(["-movflags", "+faststart"])
+        .arg(var("FILM"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let mut cache = Cache::default();
+    for nth in 0..(number("LONG", 10.0) * 30.0) as u32 {
+        let time = nth as f32 / 30.0;
+        while todo.first().is_some_and(|(at, _)| *at <= time) {
+            let (_, line) = todo.remove(0);
+            let what = crate::board::Event::Do(line.to_owned());
+            let _ = app.update(Message::Lesson(Event::Board(what)));
+        }
+        let theme = app.theme();
+        let board = app.lesson.as_ref().and_then(|o| o.board()).unwrap();
+        let mut ui = UserInterface::build(app.stage(board, size), size, cache, &mut renderer);
+        let now = start + Duration::from_secs_f32(time);
+        let tick = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+        let _ = ui.update(
+            &[tick],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+        let style = Style {
+            text_color: iced::Color::BLACK,
+        };
+        ui.draw(&mut renderer, &theme, &style, mouse::Cursor::Unavailable);
+        cache = ui.into_cache();
+        let look = iced::theme::Base::base(&theme).background_color;
+        let picture = renderer.screenshot(Size::new(across, down), scale, look);
+        film.stdin.as_mut().unwrap().write_all(&picture).unwrap();
+    }
+    drop(film.stdin.take());
+    assert!(film.wait().unwrap().success());
 }

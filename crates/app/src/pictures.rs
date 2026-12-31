@@ -33,7 +33,18 @@ fn shoot<'a>(view: impl Into<Element<'a, Message>>, theme: &Theme, size: Size, p
     assert!(same, "drawn twice, and not alike: {}", path.display());
 }
 
+/// `ONLY=street,practice` draws nothing but these.
+fn wanted(name: &str) -> bool {
+    std::env::var("ONLY").map_or(true, |only| {
+        let page = name.split('-').skip(1).collect::<Vec<_>>().join("-");
+        only.split(',').any(|one| page == format!("{one}.png"))
+    })
+}
+
 fn page(app: &mut App, name: &str) {
+    if !wanted(name) {
+        return;
+    }
     // Everything has arrived.
     app.frame = Instant::now() + Duration::from_secs(5);
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
@@ -48,6 +59,9 @@ fn page(app: &mut App, name: &str) {
 
 /// The same page in the smallest window, a middling and a large one.
 fn sizes(app: &mut App, name: &str) {
+    if std::env::var("ONLY").is_ok() {
+        return;
+    }
     app.frame = Instant::now() + Duration::from_secs(5);
     let out = std::env::var("PICTURES").expect("PICTURES says where to");
     for (width, height) in [(960.0, 620.0), (1080.0, 760.0), (1920.0, 1080.0)] {
@@ -372,6 +386,16 @@ fn frames_of_a_hand() {
 #[ignore = "writes files; run by hand"]
 fn english() {
     pictures("en", Language::English, true);
+}
+
+/// For the page of all programs: `ONLY`, in every language, by day and by night.
+#[test]
+#[ignore = "writes files; run by hand"]
+fn for_the_site() {
+    for language in Language::ALL {
+        pictures(&format!("{}0", language.code()), language, false);
+        pictures(&format!("{}1", language.code()), language, true);
+    }
 }
 
 #[test]

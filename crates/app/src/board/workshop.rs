@@ -766,6 +766,30 @@ impl App {
             .into()
     }
 
+    /// The tree alone, as large as it gets: for the moving pictures of the site.
+    #[cfg(test)]
+    #[allow(dead_code)] // Only the tests of the page in a browser film it.
+    pub fn stage<'a>(&'a self, board: &'a Board, size: Size) -> View<'a> {
+        let c = self.colors();
+        let (scene, natural) = board.laid(&board.world, c, self.language, size);
+        let chart = Chart {
+            scene,
+            c,
+            natural,
+            most: 3.0,
+            live: Some(&board.world),
+            goal: &board.goal,
+            picked: None,
+            fresh: Vec::new(),
+            done: false,
+            sky: garden::Tones::of(c).sky,
+        };
+        let sky = garden::Tones::of(c).sky;
+        container(layers(chart, Fill))
+            .style(theme::plain(sky))
+            .into()
+    }
+
     /// Either one's own or the goal, where there is no room for both.
     fn aim_of<'a>(&'a self, board: &'a Board) -> View<'a> {
         let c = self.colors();
