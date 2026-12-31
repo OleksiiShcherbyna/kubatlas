@@ -728,13 +728,14 @@ mod tests {
         drop(app.update(Message::Alarm));
         assert!(app.on_alarm() && app.page == Page::Book);
         assert!(app.alarm_result().is_some());
-        // The next command is asked for until it is mended.
-        for _ in 0..60 {
-            let open = app.lesson.as_ref().unwrap();
-            if open.board.as_ref().unwrap().won {
-                break;
+        let which = app.lesson.as_ref().unwrap().which;
+        let tree = app.lessons[which].tree.clone().unwrap();
+        for line in &tree.steps[0].way {
+            let hand = |event| Message::Lesson(Event::Board(event));
+            drop(app.update(hand(board::Event::Do(line.clone()))));
+            for _ in 0..60 {
+                drop(app.update(hand(board::Event::Tick)));
             }
-            drop(app.update(Message::Lesson(Event::Board(board::Event::Show))));
         }
         assert!(app.alarm_done());
         let told = app.alarm_result().unwrap();
