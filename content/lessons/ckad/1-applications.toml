@@ -1,0 +1,697 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons ckad`.
+
+[[lesson]]
+id = "kube-helpers"
+domain = "application-design-and-build"
+for = ["ckad/application-design-and-build/understand-multi-container-pod-design-patterns"]
+en = 'Helpers in the pod: init and sidecar'
+uk = 'Помічники в поді: init і sidecar'
+ru = 'Помощники в поде: init и sidecar'
+docs = [
+    { label = "Init Containers", url = "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/" },
+    { label = "Sidecar Containers", url = "https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@recipe init / writes the menu -> *@shop web / serves it | @worker sidecar / reads along''', uk = '''
+@recipe init / пише меню -> *@shop web / подає | @worker sidecar / читає поруч''', ru = '''
+@recipe init / пишет меню -> *@shop web / подаёт | @worker sidecar / читает рядом''' }
+en = '''
+Most pods have one container. Sometimes the program needs a helper that must be very near: the same network address, the same folder. There are two kinds:
+
+- An **init container** comes first, does its work and goes. Only then the program starts. "Wait for the database", "fetch the files".
+- A **sidecar** runs beside it the whole time. "Send the log away", "renew the certificate".
+
+What does not have to be that near gets a pod of its own.'''
+uk = '''
+Більшість подів має один контейнер. Інколи програмі потрібен помічник зовсім поруч: та сама мережева адреса, та сама тека. Є два види:
+
+- **Init-контейнер** приходить першим, робить свою роботу і йде. Лише тоді стартує програма. «Дочекайся бази», «забери файли».
+- **Sidecar** працює поруч увесь час. «Відсилай лог», «поновлюй сертифікат».
+
+Що не мусить бути так близько, те отримує власний под.'''
+ru = '''
+У большинства подов один контейнер. Иногда программе нужен помощник совсем рядом: тот же сетевой адрес, та же папка. Есть два вида:
+
+- **Init-контейнер** приходит первым, делает свою работу и уходит. Только тогда стартует программа. «Дождись базы», «забери файлы».
+- **Sidecar** работает рядом всё время. «Отсылай лог», «обновляй сертификат».
+
+Что не обязано быть так близко, то получает собственный под.'''
+
+[[lesson.part]]
+en = '''
+All three in one pod. They share a folder: an `emptyDir`, mounted in each. The sidecar stands among the `initContainers` and has `restartPolicy: Always`: this little line makes a helper out of it that starts before the program and stays.'''
+uk = '''
+Усі три в одному поді. Вони ділять теку: `emptyDir`, підключений у кожному. Sidecar стоїть серед `initContainers` і має `restartPolicy: Always`: цей рядочок робить із нього помічника, що стартує до програми й лишається.'''
+ru = '''
+Все три в одном поде. Они делят папку: `emptyDir`, подключённый в каждом. Sidecar стоит среди `initContainers` и имеет `restartPolicy: Always`: эта строчка делает из него помощника, который стартует до программы и остаётся.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cafe
+  namespace: try-helpers
+spec:
+  terminationGracePeriodSeconds: 1
+  volumes:
+    - name: shared
+      emptyDir: {}
+  initContainers:
+    - name: menu
+      image: busybox:1.37
+      command: [sh, -c, "echo soup > /shared/index.html"]
+      volumeMounts: [{name: shared, mountPath: /shared}]
+    - name: reader
+      image: busybox:1.37
+      restartPolicy: Always
+      command: [sh, -c, "touch /shared/log; exec tail -f /shared/log"]
+      volumeMounts: [{name: shared, mountPath: /shared}]
+  containers:
+    - name: web
+      image: busybox:1.37
+      command: [sh, -c, "echo open >> /shared/log; exec httpd -f -p 8080 -h /shared"]
+      volumeMounts: [{name: shared, mountPath: /shared}]'''
+run = '''
+kubectl create namespace try-helpers
+kubectl apply -f pod.yaml
+kubectl -n try-helpers wait --for=condition=Ready pod/cafe --timeout=120s
+kubectl -n try-helpers get pod cafe'''
+prints = '''
+namespace/try-helpers created
+pod/cafe created
+pod/cafe condition met
+NAME READY STATUS …
+cafe 2/2 Running …'''
+
+[[lesson.part]]
+en = '''
+`2/2`: the program and the sidecar count, the init container is long gone. If there are several, name the one you mean with `-c`. The sidecar has read what the program wrote.'''
+uk = '''
+`2/2`: рахуються програма і sidecar, init-контейнера давно немає. Якщо їх кілька, назвіть потрібний через `-c`. Sidecar прочитав те, що записала програма.'''
+ru = '''
+`2/2`: считаются программа и sidecar, init-контейнера давно нет. Если их несколько, назовите нужный через `-c`. Sidecar прочитал то, что записала программа.'''
+run = '''
+sleep 2
+kubectl -n try-helpers logs cafe -c reader
+kubectl -n try-helpers exec cafe -c web -- wget -qO- http://localhost:8080'''
+prints = '''
+open
+soup'''
+
+[[lesson.part]]
+en = '''
+In STATUS you can see where a pod hangs. `Init:0/2`: the first helper is still at work. `Init:Error` or `Init:CrashLoopBackOff`: it fails, and the program will never start. Then ask for the log of the **helper**, not of the program.'''
+uk = '''
+По STATUS видно, де под застряг. `Init:0/2`: перший помічник ще працює. `Init:Error` або `Init:CrashLoopBackOff`: він падає, і програма ніколи не стартує. Тоді питайте лог **помічника**, а не програми.'''
+ru = '''
+По STATUS видно, где под застрял. `Init:0/2`: первый помощник ещё работает. `Init:Error` или `Init:CrashLoopBackOff`: он падает, и программа никогда не стартует. Тогда спрашивайте лог **помощника**, а не программы.'''
+
+[[lesson.try]]
+en = '''
+How did the init container end? The word stands in `initContainerStatuses`.'''
+uk = '''
+Чим закінчився init-контейнер? Слово стоїть в `initContainerStatuses`.'''
+ru = '''
+Чем закончился init-контейнер? Слово стоит в `initContainerStatuses`.'''
+run = '''
+kubectl -n try-helpers get pod cafe -o jsonpath='{.status.initContainerStatuses[0].state.terminated.reason}{"\n"}''''
+prints = '''
+Completed'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-helpers --wait=false'''
+prints = '''
+namespace "try-helpers" deleted…'''
+
+[[lesson]]
+id = "kube-how-are-you"
+domain = "application-observability-and-maintenance"
+for = ["ckad/application-observability-and-maintenance/implement-probes-and-health-checks", "cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+en = 'How are you? Three probes, three consequences'
+uk = 'Як справи? Три проби, три наслідки'
+ru = 'Как дела? Три пробы, три последствия'
+docs = [
+    { label = "Liveness, Readiness, and Startup Probes", url = "https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/" },
+    { label = "Configure probes", url = "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@clock readiness -x @person Visitors
+@clock liveness -x *@pod-new Start anew''', uk = '''
+@clock readiness -x @person Відвідувачі
+@clock liveness -x *@pod-new Новий старт''', ru = '''
+@clock readiness -x @person Посетители
+@clock liveness -x *@pod-new Новый старт''' }
+en = '''
+A process that runs may still be of no use: it hangs, or has not finished loading. So Kubernetes asks. The question is the same, the consequence is not:
+
+- **readiness** fails: no visitors for a while. The pod stays.
+- **liveness** fails: the container is started anew.
+- **startup**: as long as it has not succeeded, the other two wait. For programs that need long to get up.
+
+A wrong liveness probe is worse than none: it kills healthy programs just when they have much to do.'''
+uk = '''
+Процес, який працює, може все одно бути без користі: завис або ще не завантажився. Тому Kubernetes питає. Запитання те саме, наслідок різний:
+
+- **readiness** не вдалася: якийсь час без відвідувачів. Под лишається.
+- **liveness** не вдалася: контейнер перезапускають.
+- **startup**: поки вона не вдалася, дві інші чекають. Для програм, які довго встають.
+
+Неправильна liveness гірша за жодну: вона вбиває здорові програми саме тоді, коли в них багато роботи.'''
+ru = '''
+Процесс, который работает, может всё равно быть без пользы: завис или ещё не загрузился. Поэтому Kubernetes спрашивает. Вопрос тот же, последствие разное:
+
+- **readiness** не удалась: какое-то время без посетителей. Под остаётся.
+- **liveness** не удалась: контейнер перезапускают.
+- **startup**: пока она не удалась, две другие ждут. Для программ, которые долго встают.
+
+Неправильная liveness хуже, чем никакой: она убивает здоровые программы именно тогда, когда у них много работы.'''
+
+[[lesson.part]]
+en = '''
+There are three ways to ask: `httpGet` (answer 200 to 399 is good), `tcpSocket` (somebody listens), `exec` (a command ends with 0). `periodSeconds` is how often, `failureThreshold` how many times in a row it may fail.'''
+uk = '''
+Питати можна трьома способами: `httpGet` (відповідь від 200 до 399 добра), `tcpSocket` (хтось слухає), `exec` (команда закінчується з 0). `periodSeconds` це як часто, `failureThreshold` скільки разів поспіль може не вдатися.'''
+ru = '''
+Спрашивать можно тремя способами: `httpGet` (ответ от 200 до 399 хороший), `tcpSocket` (кто-то слушает), `exec` (команда кончается с 0). `periodSeconds` это как часто, `failureThreshold` сколько раз подряд может не получиться.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: oven
+  namespace: try-probes
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sh, -c, "touch /tmp/alive; exec sleep infinity"]
+      readinessProbe:
+        exec:
+          command: [test, -e, /tmp/ready]
+        periodSeconds: 2
+      livenessProbe:
+        exec:
+          command: [test, -e, /tmp/alive]
+        periodSeconds: 2
+        failureThreshold: 2'''
+run = '''
+kubectl create namespace try-probes
+kubectl apply -f pod.yaml
+sleep 8
+kubectl -n try-probes get pod oven'''
+prints = '''
+namespace/try-probes created
+pod/oven created
+NAME READY STATUS …
+oven 0/1 Running 0 …'''
+
+[[lesson.part]]
+en = '''
+`0/1`, `Running`: it lives, but is not ready. We put the file there that readiness asks for, and it opens.'''
+uk = '''
+`0/1`, `Running`: живий, але не готовий. Кладемо файл, про який питає readiness, і він відчиняється.'''
+ru = '''
+`0/1`, `Running`: жив, но не готов. Кладём файл, о котором спрашивает readiness, и он открывается.'''
+run = '''
+kubectl -n try-probes exec oven -- touch /tmp/ready
+kubectl -n try-probes wait --for=condition=Ready pod/oven --timeout=30s'''
+prints = '''
+pod/oven condition met'''
+
+[[lesson.part]]
+en = '''
+Now we take away what liveness asks for. After two failures the container is started anew, and RESTARTS counts it. The files in `/tmp` are gone with the old container.'''
+uk = '''
+Тепер забираємо те, про що питає liveness. Після двох невдач контейнер стартує наново, і RESTARTS це рахує. Файли в `/tmp` зникли разом зі старим контейнером.'''
+ru = '''
+Теперь забираем то, о чём спрашивает liveness. После двух неудач контейнер стартует заново, и RESTARTS это считает. Файлы в `/tmp` исчезли вместе со старым контейнером.'''
+run = '''
+kubectl -n try-probes exec oven -- rm /tmp/alive
+sleep 15
+kubectl -n try-probes get pod oven -o jsonpath='{.status.containerStatuses[0].restartCount}{"\n"}''''
+prints = '''
+1'''
+
+[[lesson.try]]
+en = '''
+Where does it stand that the probe has failed? Look at the events.'''
+uk = '''
+Де написано, що проба не вдалася? Погляньте на події.'''
+ru = '''
+Где написано, что проба не удалась? Посмотрите на события.'''
+run = '''
+kubectl -n try-probes get events --field-selector reason=Unhealthy | grep -c 'probe failed' > /dev/null && echo found'''
+prints = '''
+found'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-probes --wait=false'''
+prints = '''
+namespace "try-probes" deleted…'''
+
+[[lesson]]
+id = "kube-two-versions"
+domain = "application-deployment"
+for = ["ckad/application-deployment/use-kubernetes-primitives-to-implement-common-deployment-strategies"]
+en = 'Two versions at once: blue-green and canary'
+uk = 'Дві версії водночас: blue-green і canary'
+ru = 'Две версии одновременно: blue-green и canary'
+docs = [
+    { label = "Labels and Selectors", url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/" },
+    { label = "Canary deployments", url = "https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# Blue-green
+@person Guest -> *@signpost version: green -> @shop green / all
+# Canary
+@person Guest -> @signpost app: shop -> @shop old / 9 | *@pod-new new / 1''', uk = '''
+# Blue-green
+@person Гість -> *@signpost version: green -> @shop green / усі
+# Canary
+@person Гість -> @signpost app: shop -> @shop стара / 9 | *@pod-new нова / 1''', ru = '''
+# Blue-green
+@person Гость -> *@signpost version: green -> @shop green / все
+# Canary
+@person Гость -> @signpost app: shop -> @shop старая / 9 | *@pod-new новая / 1''' }
+en = '''
+A rolling update exchanges everything step by step. Sometimes you want more control:
+
+- **Blue-green**: the new version stands complete beside the old one. Then one switch, and all visitors go there. Back is just as quick.
+- **Canary**: only a few visitors get the new version. If they do not complain, more follow.
+
+For both you need nothing new: two Deployments and one Service. The trick lies in the **labels**.'''
+uk = '''
+Поступове оновлення міняє все крок за кроком. Інколи хочеться більше контролю:
+
+- **Blue-green**: нова версія повністю стоїть поруч зі старою. Потім один перемикач, і всі відвідувачі йдуть туди. Назад так само швидко.
+- **Canary**: нову версію бачить лише частина відвідувачів. Якщо вони не скаржаться, додають інших.
+
+Для обох не треба нічого нового: два Deployment і один Service. Уся хитрість у **мітках**.'''
+ru = '''
+Постепенное обновление меняет всё шаг за шагом. Иногда хочется больше контроля:
+
+- **Blue-green**: новая версия полностью стоит рядом со старой. Потом один переключатель, и все посетители идут туда. Назад так же быстро.
+- **Canary**: новую версию видит только часть посетителей. Если они не жалуются, добавляют остальных.
+
+Для обоих не нужно ничего нового: два Deployment и один Service. Вся хитрость в **метках**.'''
+
+[[lesson.part]]
+en = '''
+Two Deployments. Both carry `app: shop`, but each has its own `version`. The Service asks for **both** labels, so for now only blue answers.'''
+uk = '''
+Два Deployment. Обидва мають `app: shop`, але кожен свою `version`. Service питає **обидві** мітки, тож поки відповідає лише blue.'''
+ru = '''
+Два Deployment. Оба несут `app: shop`, но у каждого своя `version`. Service спрашивает **обе** метки, поэтому пока отвечает только blue.'''
+file = "two.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blue
+  namespace: try-two
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: shop, version: blue}
+  template:
+    metadata:
+      labels: {app: shop, version: blue}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo blue > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: green
+  namespace: try-two
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: shop, version: green}
+  template:
+    metadata:
+      labels: {app: shop, version: green}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo green > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: try-two
+spec:
+  selector: {app: shop, version: blue}
+  ports:
+    - port: 80
+      targetPort: 8080'''
+run = '''
+kubectl create namespace try-two
+kubectl apply -f two.yaml
+kubectl -n try-two rollout status deployment blue
+kubectl -n try-two rollout status deployment green
+kubectl -n try-two run guest --image=busybox:1.37 -- sleep infinity
+kubectl -n try-two wait --for=condition=Ready pod/guest --timeout=60s
+sleep 2
+kubectl -n try-two exec guest -- wget -qO- http://shop'''
+prints = '''
+namespace/try-two created
+deployment.apps/blue created
+deployment.apps/green created
+service/shop created
+…
+deployment "blue" successfully rolled out
+…
+deployment "green" successfully rolled out
+pod/guest created
+pod/guest condition met
+blue'''
+
+[[lesson.part]]
+en = '''
+**Blue-green**: turn the switch. Only the selector of the Service changes, not one pod is started or stopped.'''
+uk = '''
+**Blue-green**: повертаємо перемикач. Змінюється лише селектор Service, жоден под не стартує й не зупиняється.'''
+ru = '''
+**Blue-green**: поворачиваем переключатель. Меняется только селектор Service, ни один под не стартует и не останавливается.'''
+run = '''
+kubectl -n try-two patch service shop -p '{"spec":{"selector":{"version":"green"}}}'
+sleep 3
+kubectl -n try-two exec guest -- wget -qO- http://shop'''
+prints = '''
+service/shop patched
+green'''
+
+[[lesson.part]]
+en = '''
+**Canary**: take `version` out of the selector altogether. Now the Service finds all four pods, three blue and one green, so about a quarter of the visitors sees the new version. How many is decided by the number of replicas. Finer shares, such as one per cent, are the business of a Gateway.'''
+uk = '''
+**Canary**: приберіть `version` із селектора зовсім. Тепер Service знаходить усі чотири поди, три blue й один green, тож нову версію бачить десь чверть відвідувачів. Скільки саме, вирішує кількість реплік. Дрібніші частки, як-от один відсоток, це вже справа Gateway.'''
+ru = '''
+**Canary**: уберите `version` из селектора совсем. Теперь Service находит все четыре пода, три blue и один green, поэтому новую версию видит примерно четверть посетителей. Сколько именно, решает число реплик. Более мелкие доли, например один процент, это уже дело Gateway.'''
+run = '''
+kubectl -n try-two patch service shop --type=json -p '[{"op":"remove","path":"/spec/selector/version"}]'
+sleep 3
+kubectl -n try-two exec guest -- sh -c 'for i in $(seq 60); do wget -qO- http://shop; done' | sort -u'''
+prints = '''
+service/shop patched
+blue
+green'''
+
+[[lesson.try]]
+en = '''
+All are content. Make the new version large and the old one empty, without deleting it.'''
+uk = '''
+Усі задоволені. Збільште нову версію, а стару спорожніть, не видаляючи.'''
+ru = '''
+Все довольны. Увеличьте новую версию, а старую опустошите, не удаляя.'''
+run = '''
+kubectl -n try-two scale deployment green --replicas=3
+kubectl -n try-two scale deployment blue --replicas=0'''
+prints = '''
+deployment.apps/green scaled
+deployment.apps/blue scaled'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-two --wait=false'''
+prints = '''
+namespace "try-two" deleted…'''
+
+[[lesson]]
+id = "kube-old-spelling"
+domain = "application-observability-and-maintenance"
+for = ["ckad/application-observability-and-maintenance/understand-api-depreciations"]
+en = 'Old spelling: when an API is taken away'
+uk = 'Старий правопис: коли API прибирають'
+ru = 'Старое правописание: когда API убирают'
+docs = [
+    { label = "Deprecated API Migration Guide", url = "https://kubernetes.io/docs/reference/using-api/deprecation-guide/" },
+    { label = "Deprecation Policy", url = "https://kubernetes.io/docs/reference/using-api/deprecation-policy/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@letter v1beta1 / until 1.22 -x *@server Kubernetes 1.37
+@letter v1 -> *@server Kubernetes 1.37''', uk = '''
+@letter v1beta1 / до 1.22 -x *@server Kubernetes 1.37
+@letter v1 -> *@server Kubernetes 1.37''', ru = '''
+@letter v1beta1 / до 1.22 -x *@server Kubernetes 1.37
+@letter v1 -> *@server Kubernetes 1.37''' }
+en = '''
+At the top of every file stands an `apiVersion`. `v1alpha1` is an experiment, `v1beta1` a promise with a date, `v1` stays. When a beta goes, your file suddenly does not work any more, although nobody has touched it. It happens at the upgrade, so look **before** it.'''
+uk = '''
+Угорі кожного файлу стоїть `apiVersion`. `v1alpha1` це дослід, `v1beta1` обіцянка з датою, `v1` лишається. Коли beta зникає, ваш файл раптом не працює, хоча ніхто його не чіпав. Стається це під час оновлення, тож дивіться **до** нього.'''
+ru = '''
+Наверху каждого файла стоит `apiVersion`. `v1alpha1` это опыт, `v1beta1` обещание с датой, `v1` остаётся. Когда beta исчезает, ваш файл вдруг не работает, хотя никто его не трогал. Случается это при обновлении, поэтому смотрите **до** него.'''
+
+[[lesson.part]]
+en = '''
+A file from another time. The message is exact: this kind does not exist in this version.'''
+uk = '''
+Файл з іншого часу. Повідомлення точне: такого виду в цій версії немає.'''
+ru = '''
+Файл из другого времени. Сообщение точное: такого вида в этой версии нет.'''
+file = "old.yaml"
+code = '''
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata:
+  name: tidy
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: main
+              image: busybox:1.37
+              command: [echo, swept]'''
+run = '''
+kubectl apply -f old.yaml 2>&1 | grep -o 'no matches for kind.*''''
+prints = '''
+no matches for kind "CronJob" in version "batch/v1beta1"'''
+
+[[lesson.part]]
+en = '''
+What is it called today? `api-resources` shows the group and version of every kind, `explain` puts it in its first lines. For a CronJob the version is all that has changed.'''
+uk = '''
+Як це зветься сьогодні? `api-resources` показує групу й версію кожного виду, `explain` пише їх у перших рядках. Для CronJob змінилася лише версія.'''
+ru = '''
+Как это называется сегодня? `api-resources` показывает группу и версию каждого вида, `explain` пишет их в первых строках. Для CronJob изменилась только версия.'''
+run = '''
+kubectl api-resources | grep -w cronjobs
+sed 's|batch/v1beta1|batch/v1|' old.yaml | kubectl apply --dry-run=server -f -'''
+prints = '''
+cronjobs cj batch/v1 true CronJob
+cronjob.batch/tidy created (server dry run)'''
+
+[[lesson.part]]
+en = '''
+Not every time is it so easy. When Ingress went from `v1beta1` to `v1`, the shape changed too: `serviceName: shop` became `service: {name: shop, port: {number: 80}}`, and `pathType` became a duty. So always check with `--dry-run=server`: the server then reads the file really, and changes nothing.'''
+uk = '''
+Не завжди так легко. Коли Ingress перейшов із `v1beta1` на `v1`, змінилася й форма: `serviceName: shop` стало `service: {name: shop, port: {number: 80}}`, а `pathType` став обов’язковим. Тож завжди перевіряйте через `--dry-run=server`: тоді сервер справді читає файл, але нічого не змінює.'''
+ru = '''
+Не всегда так легко. Когда Ingress перешёл с `v1beta1` на `v1`, изменилась и форма: `serviceName: shop` стало `service: {name: shop, port: {number: 80}}`, а `pathType` стал обязательным. Поэтому всегда проверяйте через `--dry-run=server`: тогда сервер действительно читает файл, но ничего не меняет.'''
+
+[[lesson.try]]
+en = '''
+In which version does the cluster speak about autoscaling? Show the versions of the group `autoscaling`.'''
+uk = '''
+У яких версіях кластер говорить про автомасштабування? Покажіть версії групи `autoscaling`.'''
+ru = '''
+В каких версиях кластер говорит об автомасштабировании? Покажите версии группы `autoscaling`.'''
+run = '''
+kubectl api-versions | grep ^autoscaling'''
+prints = '''
+autoscaling/v1
+autoscaling/v2'''
+
+[[lesson]]
+id = "kube-locked-kitchen"
+domain = "application-environment-configuration-and-security"
+for = ["ckad/application-environment-configuration-and-security/understand-application-security", "ckad/application-environment-configuration-and-security/understand-serviceaccounts", "cks/minimize-microservice-vulnerabilities/use-appropriate-pod-security-standards"]
+en = 'As few rights as possible: securityContext and ServiceAccount'
+uk = 'Якнайменше прав: securityContext і ServiceAccount'
+ru = 'Как можно меньше прав: securityContext и ServiceAccount'
+docs = [
+    { label = "Security Context", url = "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/" },
+    { label = "Service Accounts", url = "https://kubernetes.io/docs/concepts/security/service-accounts/" },
+    { label = "Pod Security Standards", url = "https://kubernetes.io/docs/concepts/security/pod-security-standards/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Program -> *@shield securityContext -> @server Node''', uk = '''
+@pod Програма -> *@shield securityContext -> @server Вузол''', ru = '''
+@pod Программа -> *@shield securityContext -> @server Узел''' }
+en = '''
+If somebody breaks into your program, he can do what the program can. So give it only what it needs. In the `securityContext` you say it:
+
+- `runAsNonRoot`, `runAsUser`: not as root.
+- `allowPrivilegeEscalation: false`: it cannot become more than it is.
+- `readOnlyRootFilesystem: true`: nobody lays down his tools here.
+- `capabilities: {drop: [ALL]}`: the single powers of root are taken away.
+
+It can stand at the pod (for all) and at the container. The container wins.'''
+uk = '''
+Якщо хтось зламає вашу програму, він зможе те, що може вона. Тож дайте їй лише потрібне. Про це кажуть у `securityContext`:
+
+- `runAsNonRoot`, `runAsUser`: не від root.
+- `allowPrivilegeEscalation: false`: більшою, ніж є, вона не стане.
+- `readOnlyRootFilesystem: true`: ніхто не покладе сюди свій інструмент.
+- `capabilities: {drop: [ALL]}`: окремі повноваження root відібрано.
+
+Він може стояти біля пода (для всіх) і біля контейнера. Перемагає контейнер.'''
+ru = '''
+Если кто-то взломает вашу программу, он сможет то, что может она. Поэтому дайте ей только нужное. Об этом говорят в `securityContext`:
+
+- `runAsNonRoot`, `runAsUser`: не от root.
+- `allowPrivilegeEscalation: false`: большей, чем есть, она не станет.
+- `readOnlyRootFilesystem: true`: никто не положит сюда свой инструмент.
+- `capabilities: {drop: [ALL]}`: отдельные полномочия root отобраны.
+
+Он может стоять у пода (для всех) и у контейнера. Побеждает контейнер.'''
+
+[[lesson.part]]
+en = '''
+The strict version. A folder for scratch paper it still needs: an `emptyDir` on `/tmp`. And the key to the API that every pod gets without being asked stays out: `automountServiceAccountToken: false`.'''
+uk = '''
+Сувора версія. Тека для чернеток їй усе ж потрібна: `emptyDir` на `/tmp`. А ключ до API, який кожен под дістає без прохання, лишається зовні: `automountServiceAccountToken: false`.'''
+ru = '''
+Строгая версия. Папка для черновиков ей всё же нужна: `emptyDir` на `/tmp`. А ключ к API, который каждый под получает без просьбы, остаётся снаружи: `automountServiceAccountToken: false`.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: strict
+  namespace: try-strict
+spec:
+  terminationGracePeriodSeconds: 1
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 2000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: scratch
+          mountPath: /tmp
+  volumes:
+    - name: scratch
+      emptyDir: {}'''
+run = '''
+kubectl create namespace try-strict
+kubectl apply -f pod.yaml
+kubectl -n try-strict wait --for=condition=Ready pod/strict --timeout=90s
+kubectl -n try-strict exec strict -- id -u
+kubectl -n try-strict exec strict -- touch /tmp/note && echo "scratch: yes"
+kubectl -n try-strict exec strict -- touch /etc/note 2>&1 | grep -o 'Read-only file system'
+kubectl -n try-strict exec strict -- ls /var/run/secrets 2>&1 | grep -o 'No such file or directory''''
+prints = '''
+namespace/try-strict created
+pod/strict created
+pod/strict condition met
+1000
+scratch: yes
+Read-only file system
+No such file or directory'''
+
+[[lesson.part]]
+en = '''
+So that nobody forgets it, the namespace itself can demand it: **Pod Security Admission**. A label is enough. `restricted` is the strictest of three levels, `baseline` keeps out the worst, `privileged` lets everything in.
+
+First only with `warn` and see who would be hit, then with `enforce`.'''
+uk = '''
+Щоб ніхто про це не забув, вимагати може сам простір імен: **Pod Security Admission**. Досить мітки. `restricted` це найсуворіший із трьох рівнів, `baseline` не пускає найгірше, `privileged` пускає все.
+
+Спершу лише з `warn`, щоб побачити, кого це зачепить, потім із `enforce`.'''
+ru = '''
+Чтобы никто об этом не забыл, требовать может само пространство имён: **Pod Security Admission**. Достаточно метки. `restricted` это самый строгий из трёх уровней, `baseline` не пускает худшее, `privileged` пускает всё.
+
+Сначала только с `warn`, чтобы увидеть, кого это заденет, потом с `enforce`.'''
+run = '''
+kubectl label namespace try-strict pod-security.kubernetes.io/enforce=restricted
+kubectl -n try-strict run sloppy --image=busybox:1.37 -- sleep infinity 2>&1 | grep -o 'violates PodSecurity "restricted:latest"''''
+prints = '''
+namespace/try-strict labeled
+violates PodSecurity "restricted:latest"'''
+
+[[lesson.try]]
+en = '''
+Does the strict pod pass under the new rule? Delete it and make it anew.'''
+uk = '''
+Чи пройде суворий под за новим правилом? Видаліть його й створіть наново.'''
+ru = '''
+Пройдёт ли строгий под по новому правилу? Удалите его и создайте заново.'''
+run = '''
+kubectl -n try-strict delete pod strict
+kubectl apply -f pod.yaml'''
+prints = '''
+pod "strict" deleted…
+pod/strict created'''
+
+[[lesson.try]]
+en = '''
+A program does need the API. Make a ServiceAccount and a token for it that is good for ten minutes. How many parts does it have, divided by dots?'''
+uk = '''
+Програмі таки потрібен API. Створіть ServiceAccount і токен для нього на десять хвилин. Зі скількох частин він складається, розділених крапками?'''
+ru = '''
+Программе всё же нужен API. Создайте ServiceAccount и токен для него на десять минут. Из скольких частей он состоит, разделённых точками?'''
+run = '''
+kubectl -n try-strict create serviceaccount caller
+kubectl -n try-strict create token caller --duration=10m | tr '.' '\n' | wc -l | tr -d ' '
+kubectl delete namespace try-strict --wait=false'''
+prints = '''
+serviceaccount/caller created
+3
+namespace "try-strict" deleted…'''
