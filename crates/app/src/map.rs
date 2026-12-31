@@ -17,7 +17,7 @@ use crate::app::{App, LabState, Message, Page, Stage, Work};
 use crate::scene::line;
 use crate::smooth::{Glide, frame};
 use crate::theme::{self, BODY, Colors, GAP, NEAR, ROOM, SMALL, TIGHT};
-use crate::view::{View, icon_of_break, narrow, small, strong, text, width_in};
+use crate::view::{View, icon_of_break, narrow, pick, said, small, strong, text, width_in};
 
 /// How long something new grows, and a line is drawn.
 const GROWING: Duration = Duration::from_millis(420);
@@ -543,18 +543,6 @@ fn cut(words: &str, size: f32, bold: bool, room: f32) -> String {
     String::new()
 }
 
-pub fn said(content: String, position: Point, size: f32, bold: bool, color: Color) -> Text {
-    Text {
-        content,
-        position,
-        color,
-        size: size.into(),
-        font: if bold { theme::STRONG } else { theme::TEXT },
-        align_y: iced::alignment::Vertical::Center,
-        ..Text::default()
-    }
-}
-
 impl Chart {
     fn find(&self, cursor: Point) -> Option<usize> {
         self.plan.spots.iter().position(|s| s.at.contains(cursor))
@@ -802,15 +790,6 @@ struct Break {
     from: String,
     to: String,
     why: String,
-}
-
-pub fn pick(language: Language, all: [&str; 3]) -> &str {
-    let [en, uk, ru] = all;
-    match language {
-        Language::English => en,
-        Language::Ukrainian => uk,
-        Language::Russian => ru,
-    }
 }
 
 /// Why the way ends here, in words.

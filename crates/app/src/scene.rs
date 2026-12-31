@@ -2,9 +2,9 @@
 //! it: a blade in a rack, a pod in a comb, a brick in a tower, a container on a ship. What is
 //! solved has its colour. A press on a piece opens the task, one beside it shows the topic alone.
 
+use iced::time::{Duration, Instant};
 use std::cell::RefCell;
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::time::{Duration, Instant};
 
 use iced::advanced::text::Paragraph as _;
 use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Stroke, Text};
@@ -123,7 +123,7 @@ impl Kind {
 /// How large the sign with the number of a topic is.
 const SIGN: f32 = 11.0;
 const GAP: f32 = 3.0;
-const DRAWING: Duration = Duration::from_millis(900);
+const DRAWING: Duration = Duration::from_millis(500);
 
 /// One topic in the picture.
 #[derive(Debug, Clone)]

@@ -19,6 +19,10 @@ use crate::Outcome;
 use words::Words;
 
 const REPOSITORY: &str = "https://github.com/Pitchfork-us/kubatlas";
+/// Pictures of them, which the page of all programs shows too.
+const PICTURES: &str = "https://pitchfork-us.github.io/i";
+/// The living lessons, made by `cargo play`.
+const PLAY: &str = "play/index.html";
 const ADDRESS: &str = "https://pitchfork-us.github.io/kubatlas";
 
 /// Letters that mean something in HTML.
@@ -403,6 +407,10 @@ fn lesson(
         w.lesson,
         line(this.title(l))
     );
+    if this.tree.is_some() {
+        let to = format!("../../{PLAY}#{}/{}", l.code(), this.id);
+        write!(out, "<p><a class=\"go\" href=\"{to}\">{}</a></p>", w.living)?;
+    }
     for part in &this.parts {
         out += &piece(part, l, w, false)?;
     }
@@ -519,6 +527,7 @@ fn about(exam: &Exam, l: Language) -> String {
 
 fn home(
     courses: &[Course],
+    lessons: &[Lesson],
     practices: usize,
     questions: usize,
     l: Language,
@@ -545,6 +554,18 @@ fn home(
             about(c.exam, l)
         )?;
     }
+    let mut living = String::new();
+    for (world, said) in ["git", "linux", "docker"].iter().zip(w.worlds) {
+        let first = lessons
+            .iter()
+            .find(|l| l.tree.is_some() && l.exam == *world);
+        let first = first.map_or("", |l| &l.id);
+        let code = l.code();
+        write!(
+            living,
+            "<a href=\"../{PLAY}#{code}/{first}\"><img src=\"{PICTURES}/{world}-{code}.webp\" alt=\"\" width=\"1000\" height=\"520\"><b>{said}</b></a>"
+        )?;
+    }
     let points = w.points.iter().fold(String::new(), |mut s, (name, what)| {
         let _ = write!(s, "<li><b>{name}</b>{what}</li>");
         s
@@ -552,9 +573,20 @@ fn home(
     Ok(format!(
         "<main><section class=\"first\"><div><h1>{}</h1><p>{}</p><p><a class=\"go\" href=\"{REPOSITORY}/releases/latest\">{}</a><a href=\"#courses\">{}</a></p></div>\
          <img src=\"../map.png\" alt=\"{}\" width=\"2720\" height=\"1710\"></section>\
+         <h2>{}</h2><p class=\"meta\">{}</p><div class=\"living\">{living}</div>\
          <h2 id=\"courses\">{}</h2><p class=\"meta\">{}: {questions}. {}: {practices}.</p><div class=\"courses\">{grid}</div>\
          <h2>{}</h2><ul class=\"more\">{points}</ul></main>",
-        w.headline, w.lead, w.get, w.here, w.map_alt, w.courses, w.questions, w.practices, w.only
+        w.headline,
+        w.lead,
+        w.get,
+        w.here,
+        w.map_alt,
+        w.living_title,
+        w.living_lead,
+        w.courses,
+        w.questions,
+        w.practices,
+        w.only
     ))
 }
 
@@ -604,7 +636,14 @@ pub fn make(root: &Path, out: &Path) -> Outcome {
             }
             .write(out, body)
         };
-        let body = home(&courses, count(Kind::Task), count(Kind::Question), l, w)?;
+        let body = home(
+            &courses,
+            &lessons,
+            count(Kind::Task),
+            count(Kind::Question),
+            l,
+            w,
+        )?;
         write("index.html", w.headline, w.lead, &body)?;
         for c in &courses {
             let id = &c.exam.id;
@@ -654,7 +693,8 @@ mod tests {
     fn no_link_leads_into_the_void() {
         let out = std::env::temp_dir().join(format!("kubatlas-web-{}", std::process::id()));
         make(&crate::root(), &out).unwrap();
-        let mut looked = 0;
+        let lessons = Lesson::built_in();
+        let (mut looked, mut living) = (0, 0);
         for l in Language::ALL {
             for dir in std::fs::read_dir(out.join(l.code())).unwrap().flatten() {
                 let dir = dir.path();
@@ -684,6 +724,14 @@ mod tests {
                         if link.starts_with("http") {
                             continue;
                         }
+                        // Made by `cargo play`; here only the name of the lesson can be wrong.
+                        if let Some((_, there)) = link.split_once(PLAY) {
+                            let id = there.rsplit('/').next();
+                            let named = |l: &&Lesson| l.tree.is_some() && Some(&*l.id) == id;
+                            assert!(lessons.iter().any(|l| named(&l)), "{link}");
+                            living += 1;
+                            continue;
+                        }
                         let (to, at) = link.split_once('#').unwrap_or((link, ""));
                         let to = if to.is_empty() {
                             file.clone()
@@ -704,6 +752,7 @@ mod tests {
             }
         }
         assert!(looked > 5000, "{looked}");
+        assert!(living > 200, "{living}");
         std::fs::remove_dir_all(out).unwrap();
     }
 

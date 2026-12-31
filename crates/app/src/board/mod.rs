@@ -11,8 +11,8 @@ pub use workshop::Stand;
 pub use world::Who;
 use world::{Answer, World};
 
+use iced::time::{Duration, Instant};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 
 use iced::widget::canvas::{self, Cache, Frame, Geometry, LineDash, Path, Text};
 use iced::widget::{
@@ -29,17 +29,16 @@ use kubatlas_tree::{Act, Flag, Mark, Oops, Plan, Repo, Shelf, Sort, Target, Todo
 
 use crate::app::{App, Message};
 use crate::icon::{Icon, icon};
-use crate::map::{pick, said};
 use crate::scene::line;
 use crate::smooth::{self, Glide, frame};
 use crate::theme::{self, BODY, Colors, GAP, LABEL, LARGE, Look, NEAR, ROOM, SMALL, TIGHT};
-use crate::view::{View, press_with, small, strong, text, width_in};
+use crate::view::{View, pick, press_with, said, small, strong, text, width_in};
 
 const FIELD: &str = "tree-command";
 /// How long something is on its way: long enough to see where it goes.
-const GOING: Duration = Duration::from_millis(680);
+const GOING: Duration = Duration::from_millis(360);
 /// How long leaves fall when a step is done.
-const SHOWER: Duration = Duration::from_millis(2600);
+const SHOWER: Duration = Duration::from_millis(1400);
 const ROUND: f32 = 23.0;
 /// From one commit to the next, and where there are many.
 const PITCH: f32 = 102.0;
@@ -211,7 +210,7 @@ impl Board {
                 ],
             ),
         };
-        self.reading = markdown::parse(&crate::app::apart(words)).collect();
+        self.reading = markdown::parse(&crate::view::apart(words)).collect();
     }
 
     fn enter(&mut self) {
@@ -240,6 +239,12 @@ impl Board {
             drop(self.story.remove(0));
         }
         self.look();
+    }
+
+    /// Whether something is to be found here that the goal would give away.
+    fn searches(&self) -> bool {
+        let search = self.goal.git().and_then(|r| r.search.as_ref());
+        search.is_some_and(|s| s.found.is_some())
     }
 
     /// Whether anything was done at all.

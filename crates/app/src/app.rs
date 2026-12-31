@@ -176,8 +176,8 @@ pub enum Stage {
 }
 
 /// How long day takes to turn into night, and a number to count up.
-const TURN: Duration = Duration::from_millis(280);
-const COUNT: Duration = Duration::from_millis(800);
+const TURN: Duration = Duration::from_millis(180);
+const COUNT: Duration = Duration::from_millis(400);
 
 fn part_of(since: Instant, now: Instant, whole: Duration) -> f32 {
     let gone = now.saturating_duration_since(since).as_secs_f32();
@@ -240,49 +240,6 @@ fn commands_at_end(line: &str) -> Option<(&str, Vec<&str>)> {
     (whole && commands.iter().any(long)).then_some((rest, commands))
 }
 
-/// Text in which code and the signs beside it are told apart. A word of Latin letters and signs
-/// alone is drawn in one font, so without this the full stop after code would look like code. The
-/// character between them is not seen and does not let the line break.
-pub fn apart(text: &str) -> String {
-    const JOIN: char = '\u{2060}';
-    let mut out = String::with_capacity(text.len());
-    let mut fenced = false;
-    for line in text.split_inclusive('\n') {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        } else if !fenced {
-            let mut parts = line.split('`').enumerate().peekable();
-            while let Some((i, part)) = parts.next() {
-                // Every second part is code.
-                let words = i % 2 == 0;
-                if words && i > 0 && part.starts_with(|c: char| c.is_ascii_punctuation()) {
-                    out.push(JOIN);
-                }
-                if words {
-                    out.push_str(part);
-                } else {
-                    // A line may end between the words of a command, but not within `-n`.
-                    let mut part = part.replace('-', &format!("-{JOIN}"));
-                    // Nor within a path, unless it is as long as a line.
-                    if part.chars().count() < 40 {
-                        part = part.replace('/', &format!("/{JOIN}"));
-                    }
-                    out.push_str(&part);
-                }
-                if parts.peek().is_some() {
-                    if words && part.ends_with(|c: char| c.is_ascii_punctuation()) {
-                        out.push(JOIN);
-                    }
-                    out.push('`');
-                }
-            }
-            continue;
-        }
-        out.push_str(line);
-    }
-    out
-}
-
 /// The words of a task, ready to be drawn.
 pub struct Reading {
     pub title: String,
@@ -295,7 +252,7 @@ pub struct Reading {
 
 impl Reading {
     fn of(words: &Translation) -> Self {
-        let read = |text: &str| markdown::parse(&apart(&lifted(text))).collect();
+        let read = |text: &str| markdown::parse(&crate::view::apart(&lifted(text))).collect();
         Self {
             title: words.title.clone(),
             question: read(&words.question),
@@ -1217,7 +1174,7 @@ impl App {
         self.counting = now;
         self.frame = now;
         self.arrival = Animation::new(self.progress.settings.calm)
-            .duration(Duration::from_millis(280))
+            .duration(Duration::from_millis(180))
             .easing(animation::Easing::EaseOutCubic)
             .go(true, now);
     }
@@ -1496,7 +1453,7 @@ impl App {
     fn read_tips(&mut self) {
         let exam = self.current_exam();
         let words = exam.and_then(|e| e.tips.get(self.language.code()));
-        let words = words.map(|w| apart(w)).unwrap_or_default();
+        let words = words.map(|w| crate::view::apart(w)).unwrap_or_default();
         self.tips = markdown::parse(&words).collect();
     }
 
@@ -3279,11 +3236,14 @@ mod tests {
 
     #[test]
     fn signs_beside_code_are_told_apart_from_it() {
-        assert_eq!(apart("a (`b`), c"), "a (\u{2060}`b`\u{2060}), c");
-        assert_eq!(apart("a `b` c\n"), "a `b` c\n");
-        assert_eq!(apart("`k -n b`"), "`k -\u{2060}n b`");
+        assert_eq!(
+            crate::view::apart("a (`b`), c"),
+            "a (\u{2060}`b`\u{2060}), c"
+        );
+        assert_eq!(crate::view::apart("a `b` c\n"), "a `b` c\n");
+        assert_eq!(crate::view::apart("`k -n b`"), "`k -\u{2060}n b`");
         let code = "```bash\necho `x`.\n```\n";
-        assert_eq!(apart(code), code);
+        assert_eq!(crate::view::apart(code), code);
     }
 
     #[test]

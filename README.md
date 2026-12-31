@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b><a href="https://pitchfork-us.github.io/kubatlas/en/index.html">Try it in the browser</a></b>: the questions and the lessons, without installing anything
+  <b><a href="https://pitchfork-us.github.io/kubatlas/en/index.html">Try it in the browser</a></b>: the questions, the lessons and the living boards of Git, Linux and Docker, without installing anything
 </p>
 
 <p align="center">
@@ -423,6 +423,7 @@ kubatlas remove --yes                # delete the cluster
 | `update` | finds a new version, checks it and puts it in place |
 | `get` | the installer behind the one line above |
 | `cli` | all of it from the command line |
+| `play` | the living lessons of Git, Linux and Docker as a page: the same board as in the program |
 | `xtask` | makes the icons, the files of a release and the pages to try it in a browser |
 
 The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).

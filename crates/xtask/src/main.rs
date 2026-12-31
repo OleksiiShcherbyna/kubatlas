@@ -8,6 +8,8 @@ mod icons;
 mod key;
 mod lab;
 mod pack;
+#[cfg(feature = "play")]
+mod play;
 mod web;
 
 use std::path::{Path, PathBuf};
@@ -31,6 +33,8 @@ fn main() -> Outcome {
             _ => Err("cargo xtask frame <picture> <finished picture>".into()),
         },
         Some("web") => web::make(&root(), &root().join("dist/web")),
+        #[cfg(feature = "play")]
+        Some("play") => play::make(&root(), &root().join("dist/web/play")),
         Some("describe") => pack::describe(
             &root().join("dist"),
             std::env::args().nth(2).as_deref() == Some("signed"),
@@ -50,7 +54,8 @@ fn main() -> Outcome {
                   cargo xtask fresh: versions, links, videos and curricula that have grown old;\n\
                   \x20                with `fix` small new versions are taken over\n\
                   cargo xtask frame: a picture of a page as it is in the README\n\
-                  cargo xtask web: the pages to try it in a browser, in dist/web"
+                  cargo xtask web: the pages to try it in a browser, in dist/web\n\
+                  cargo play: the living lessons for a browser, in dist/web/play"
             .into()),
     }
 }

@@ -1,8 +1,8 @@
 //! Widgets that move softly: a button whose colours flow, a mark that glides to what is chosen, a
 //! bar that grows. A new frame is asked for only while something is still on its way.
 
+use iced::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{
@@ -18,9 +18,9 @@ use crate::icon::Play;
 use crate::theme::{self, Colors, Look, Paint};
 
 /// How long a colour or a mark is on its way.
-pub const QUICK: Duration = Duration::from_millis(170);
+pub const QUICK: Duration = Duration::from_millis(110);
 /// How long a bar grows.
-const CALM: Duration = Duration::from_millis(550);
+const CALM: Duration = Duration::from_millis(280);
 
 /// Whether nothing is to move: some people get dizzy.
 #[cfg(not(test))]
@@ -178,8 +178,9 @@ fn fill(renderer: &mut Renderer, bounds: Rectangle, back: Color, edge: Border) {
     }
 }
 
-/// What only says that something is going on needs no more than thirty frames a second.
-const UNHURRIED: Duration = Duration::from_millis(33);
+/// What only says that something is going on needs no more than sixty frames a second. At thirty
+/// it looked as if the program could not keep up.
+const UNHURRIED: Duration = Duration::from_millis(16);
 
 /// A button whose colours flow from one state to the next.
 pub struct Press<'a, Message> {
@@ -900,7 +901,7 @@ impl<Message> canvas::Program<Message> for Columns {
 }
 
 /// How long something new is on its way to its place, and how far it comes.
-const RISING: Duration = Duration::from_millis(320);
+const RISING: Duration = Duration::from_millis(200);
 const RISE: f32 = 10.0;
 
 /// Something new that comes out of the ground and up into its place. On one page what stands

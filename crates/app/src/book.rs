@@ -103,7 +103,7 @@ impl App {
         };
         let language = self.language;
         let part = |(at, part): (usize, &kubatlas_content::lesson::Part)| Part {
-            reading: markdown::parse(&crate::app::apart(part.words(language))).collect(),
+            reading: markdown::parse(&crate::view::apart(part.words(language))).collect(),
             code: if part.code.is_empty() {
                 Vec::new()
             } else {

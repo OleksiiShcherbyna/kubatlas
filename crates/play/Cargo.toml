@@ -1,0 +1,30 @@
+[package]
+name = "kubatlas-play"
+description = "The living lessons of Kubatlas in a browser: Git, Linux and Docker"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kubatlas-content.workspace = true
+kubatlas-dock.workspace = true
+kubatlas-ice.workspace = true
+kubatlas-tree.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+iced.workspace = true
+open.workspace = true
+
+# A page has no threads and no windows of a system, so it takes less of iced.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+iced = { version = "0.14", default-features = false, features = ["advanced", "advanced-shaping", "wgpu", "webgl", "canvas", "svg", "crisp", "web-colors", "markdown"] }
+web-sys = { version = "0.3", features = ["Document", "Element", "History", "Location", "MediaQueryList", "Navigator", "Window"] }
+
+[dev-dependencies]
+iced_test = "0.14"

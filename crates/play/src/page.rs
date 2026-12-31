@@ -1,0 +1,83 @@
+//! The page around the lesson: its address, its language, its links. In a window there is none of
+//! it, so there the name of the lesson comes from `LESSON`.
+
+use kubatlas_content::Language;
+
+/// What the address asks for: `#ru/docker-networks`, or a part of it.
+pub fn read(address: &str) -> (Option<Language>, &str) {
+    let address = address.trim_start_matches('#');
+    let (first, rest) = address.split_once('/').unwrap_or((address, ""));
+    match Language::ALL.into_iter().find(|l| l.code() == first) {
+        Some(language) => (Some(language), rest),
+        None => (None, address),
+    }
+}
+
+/// The address of a lesson, as `read` understands it.
+pub fn written(language: Language, lesson: &str) -> String {
+    format!("#{}/{lesson}", language.code())
+}
+
+#[cfg(target_arch = "wasm32")]
+mod place {
+    use web_sys::window;
+
+    pub fn address() -> String {
+        let hash = window().and_then(|w| w.location().hash().ok());
+        hash.unwrap_or_default()
+    }
+
+    /// `ru-RU`, as the browser is set.
+    pub fn tongue() -> String {
+        let tongue = window().and_then(|w| w.navigator().language());
+        tongue.unwrap_or_default()
+    }
+
+    pub fn dark() -> bool {
+        let asked = window().and_then(|w| w.match_media("(prefers-color-scheme: dark)").ok()?);
+        asked.is_some_and(|m| m.matches())
+    }
+
+    /// The address and the name of the tab follow the lesson, so that it can be sent and found.
+    pub fn tell(address: &str, title: &str) {
+        if let Some(document) = window().and_then(|w| w.document()) {
+            document.set_title(title);
+        }
+        let history = window().and_then(|w| w.history().ok());
+        if let Some(history) = history {
+            let nothing = web_sys::wasm_bindgen::JsValue::NULL;
+            // A page opened from a file may refuse it. The lesson goes on without an address.
+            let _ = history.replace_state_with_url(&nothing, "", Some(address));
+        }
+    }
+
+    pub fn open(link: &str) {
+        if let Some(window) = window() {
+            let _ = window.open_with_url_and_target(link, "_blank");
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod place {
+    pub fn address() -> String {
+        std::env::var("LESSON").unwrap_or_default()
+    }
+
+    pub fn tongue() -> String {
+        std::env::var("LANG").unwrap_or_default()
+    }
+
+    pub fn dark() -> bool {
+        false
+    }
+
+    pub fn tell(_: &str, _: &str) {}
+
+    pub fn open(link: &str) {
+        // Without a browser the link simply does not open.
+        let _ = open::that_detached(link);
+    }
+}
+
+pub use place::*;

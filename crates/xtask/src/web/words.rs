@@ -24,6 +24,11 @@ pub struct Words {
     pub checked: &'static str,
     pub try_it: &'static str,
     pub yourself: &'static str,
+    pub living: &'static str,
+    pub living_title: &'static str,
+    pub living_lead: &'static str,
+    /// What Git, Linux and Docker look like there.
+    pub worlds: [&'static str; 3],
     pub answer: &'static str,
     pub only: &'static str,
     pub points: [(&'static str, &'static str); 6],
@@ -53,6 +58,14 @@ const ENGLISH: Words = Words {
     checked: "What the program looks at",
     try_it: "In the program this practice is set up for you in a real cluster, and your work is checked there point by point.",
     yourself: "Try it yourself",
+    living: "Open the living lesson",
+    living_title: "Lessons you can touch",
+    living_lead: "Type a real command or press a ready one, and the picture answers at once. Nothing to install, nothing can break.",
+    worlds: [
+        "Git grows like an apple tree",
+        "Linux lives among ice floes",
+        "Docker is a harbor",
+    ],
     answer: "Show the answer",
     only: "What only the program can do",
     points: [
@@ -107,6 +120,14 @@ const RUSSIAN: Words = Words {
     checked: "Что проверяет программа",
     try_it: "В программе эта практика уже подготовлена в настоящем кластере, и работу там проверяют по пунктам.",
     yourself: "Попробуйте сами",
+    living: "Открыть живой урок",
+    living_title: "Уроки, которые можно потрогать",
+    living_lead: "Введите настоящую команду или нажмите готовую, и картина ответит сразу. Ничего ставить не нужно, ничего не сломается.",
+    worlds: [
+        "Git растёт как яблоня",
+        "Linux лежит во льдах",
+        "Docker это гавань",
+    ],
     answer: "Показать ответ",
     only: "Что умеет только программа",
     points: [
@@ -161,6 +182,14 @@ const UKRAINIAN: Words = Words {
     checked: "Що перевіряє програма",
     try_it: "У програмі ця практика вже підготовлена в справжньому кластері, і роботу там перевіряють за пунктами.",
     yourself: "Спробуйте самі",
+    living: "Відкрити живий урок",
+    living_title: "Уроки, яких можна торкнутися",
+    living_lead: "Введіть справжню команду або натисніть готову, і картина відповість одразу. Нічого не треба ставити, нічого не зламається.",
+    worlds: [
+        "Git росте як яблуня",
+        "Linux лежить у кригах",
+        "Docker це гавань",
+    ],
     answer: "Показати відповідь",
     only: "Що вміє лише програма",
     points: [

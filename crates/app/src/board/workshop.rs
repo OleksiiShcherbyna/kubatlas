@@ -10,6 +10,9 @@ use iced::Length::FillPortion;
 use iced::widget::column;
 use iced::widget::tooltip::Position;
 
+/// A phone, held upright: one thing below the other. The window of the program is never so narrow.
+const SLIM: f32 = 620.0;
+
 fn send(event: Event) -> Message {
     Message::Lesson(Reading::Board(event))
 }
@@ -327,9 +330,11 @@ impl App {
     /// The whole page of a lesson with a tree.
     pub fn workshop<'a>(&'a self, stand: Stand<'a>, board: &'a Board, size: Size) -> View<'a> {
         let c = self.colors();
-        let head = container(self.bench_of(stand, board))
+        let slim = size.width < SLIM;
+        let edge_of = if slim { GAP } else { ROOM };
+        let head = container(self.bench_of(stand, board, slim))
             .width(Fill)
-            .padding(padding::horizontal(ROOM).top(GAP).bottom(GAP));
+            .padding(padding::horizontal(edge_of).top(GAP).bottom(GAP));
         let edge = container(space()).width(Fill).height(1);
         let below = match stand {
             Stand::Lesson(open) if board.words => self.lesson_page(open),
@@ -342,12 +347,15 @@ impl App {
             }
             _ => {
                 let list = (board.listed && matches!(stand, Stand::Lesson(_)))
-                    .then(|| container(self.lesson_list()).width(330).height(Fill));
+                    .then(|| container(self.lesson_list()).height(Fill))
+                    .map(|list| list.width(if slim { Fill } else { 330.into() }));
+                // There is no room for the list and the tree side by side.
+                let table = (!slim || list.is_none()).then(|| self.table(stand, board, size));
                 row![]
                     .push(list)
-                    .push(self.table(stand, board, size))
+                    .push(table)
                     .spacing(ROOM)
-                    .padding(padding::all(ROOM).top(GAP))
+                    .padding(padding::all(edge_of).top(GAP))
                     .into()
             }
         };
@@ -355,7 +363,7 @@ impl App {
     }
 
     /// Where one is, and the task.
-    fn bench_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board) -> View<'a> {
+    fn bench_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board, slim: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let look = |on| if on { Look::Picked } else { Look::Quiet };
         let own = board.tree.title.as_ref().map(|t| t.words(self.language));
@@ -363,7 +371,7 @@ impl App {
             Stand::Lesson(open) => {
                 let lesson = self.lessons.get(open.which);
                 (
-                    self.levels_of(open, board),
+                    self.levels_of(open, board, slim),
                     lesson.map(|l| l.title(self.language)),
                 )
             }
@@ -438,6 +446,14 @@ impl App {
         let dots = (board.tree.steps.len() > 1).then_some(dots);
         let title = row![].push(title).push(dots).spacing(ROOM).align_y(Center);
         let task = column![title, self.prose(&board.reading)].spacing(TIGHT);
+        if slim {
+            // In an exam and in a practice nothing is searched for that the goal would tell.
+            let any = board.step < board.tree.steps.len() && !board.searches();
+            let aim = any.then(|| self.aim_of(board));
+            let head = row![container(head).width(Fill)].push(aim);
+            let head = head.spacing(GAP).align_y(Center);
+            return column![head, task].spacing(NEAR).into();
+        }
         let edge = container(space()).width(1).height(52);
         row![
             container(head).width(200),
@@ -450,15 +466,16 @@ impl App {
     }
 
     /// Which lesson of how many, the way to all of them, and the words.
-    fn levels_of<'a>(&'a self, open: &'a Open, board: &'a Board) -> View<'a> {
+    fn levels_of<'a>(&'a self, open: &'a Open, board: &'a Board, slim: bool) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
         let place = self.lessons_here().position(|(i, _)| i == open.which);
-        let level = format!(
-            "{} {} / {}",
-            w.tree_level,
-            place.unwrap_or_default() + 1,
-            self.lessons_here().count()
-        );
+        let (nth, all) = (place.unwrap_or_default() + 1, self.lessons_here().count());
+        // On a phone the word would push the switch beside it out of the line.
+        let level = if slim {
+            format!("{nth} / {all}")
+        } else {
+            format!("{} {nth} / {all}", w.tree_level)
+        };
         let look = |on| if on { Look::Picked } else { Look::Quiet };
         row![
             explained(
@@ -694,28 +711,12 @@ impl App {
             .clip(true)
             .style(theme::inlay(c, garden::Tones::of(c).sky));
         // Where something is searched for, the goal would tell the answer.
-        let found = board
-            .goal
-            .git()
-            .and_then(|r| r.search.as_ref())
-            .is_some_and(|s| s.found.is_some());
-        let any = !found && board.step < board.tree.steps.len();
+        let any = !board.searches() && board.step < board.tree.steps.len();
         // Beside the tree where there is room for both. Or else one of the two, as one likes.
         let many = board.room.tree.width > 940.0;
         let beside = size.width >= 1080.0 && !many;
-        let turn = (any && !beside).then(|| {
-            let w = self.words();
-            let mine = match board.world {
-                World::Git(_) => w.tree_mine,
-                World::Ice(_) => w.ice_mine,
-                World::Dock(_) => w.dock_mine,
-            };
-            let names = [
-                (mine, send(Event::Aim(false))),
-                (w.tree_goal_name, send(Event::Aim(true))),
-            ];
-            crate::view::segments(c, Some(usize::from(board.aimed)), names)
-        });
+        let slim = size.width < SLIM;
+        let turn = (any && !beside && !slim).then(|| self.aim_of(board));
         let instead = any && !beside && board.aimed;
         let goal = (any && beside && !board.hidden).then(|| self.goal_of(board, true));
         let picture = if instead {
@@ -734,6 +735,22 @@ impl App {
         });
         let picture = stack![picture].push(turn);
         let low = (size.height * 0.26).clamp(150.0, 236.0);
+        // The words and the commands to press come first: on a phone they are the quicker way.
+        if slim {
+            let low = (size.height * 0.23).clamp(140.0, 200.0);
+            // On the smallest phones the tree needs the room more; the bird says the same.
+            let shell = (size.height > 600.0).then(|| {
+                container(self.shell_of(stand, board))
+                    .height((size.height * 0.16).clamp(96.0, 150.0))
+            });
+            return column![
+                container(picture).height(Fill),
+                container(self.voice_of(stand, board, false)).height(low),
+            ]
+            .push(shell)
+            .spacing(NEAR)
+            .into();
+        }
         let below = row![
             container(self.shell_of(stand, board)).width(FillPortion(9)),
             container(self.voice_of(stand, board, any && beside && board.hidden))
@@ -747,6 +764,22 @@ impl App {
             .spacing(GAP)
             .width(Fill)
             .into()
+    }
+
+    /// Either one's own or the goal, where there is no room for both.
+    fn aim_of<'a>(&'a self, board: &'a Board) -> View<'a> {
+        let c = self.colors();
+        let w = self.words();
+        let mine = match board.world {
+            World::Git(_) => w.tree_mine,
+            World::Ice(_) => w.ice_mine,
+            World::Dock(_) => w.dock_mine,
+        };
+        let names = [
+            (mine, send(Event::Aim(false))),
+            (w.tree_goal_name, send(Event::Aim(true))),
+        ];
+        crate::view::segments(c, Some(usize::from(board.aimed)), names)
     }
 
     /// The bird: what just happened, and what can be done now.

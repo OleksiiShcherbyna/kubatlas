@@ -243,7 +243,7 @@ impl App {
         if let Some(run) = &mut self.run
             && let Some(drill) = run.ahead.last().and_then(|i| self.drill_book.get(*i))
         {
-            run.reading = markdown::parse(&crate::app::apart(drill.words(language))).collect();
+            run.reading = markdown::parse(&crate::view::apart(drill.words(language))).collect();
         }
     }
 

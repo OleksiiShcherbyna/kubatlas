@@ -26,6 +26,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
       - name: Linux libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libxkbcommon-dev libwayland-dev libx11-xcb-dev libvulkan-dev
@@ -35,6 +36,11 @@ jobs:
         run: |
           set -o pipefail
           cargo clippy --color never --workspace --all-targets --locked -- -D warnings 2>&1 | tee clippy.log || { echo "::error title=clippy::$(grep -E -A6 '^error' clippy.log | head -c 3000 | tr '\n' ' ')"; exit 1; }
+      # The living lessons for a browser, and what makes a page of them. The page itself is built by `Pages`.
+      - if: runner.os == 'Linux'
+        run: |
+          cargo clippy --locked -p kubatlas-play --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --locked -p xtask --features play -- -D warnings
       # The tests draw from several threads at once. The graphics card of these machines is a program,
       # and once it fell over in the middle of them.
       - if: runner.os == 'Windows'

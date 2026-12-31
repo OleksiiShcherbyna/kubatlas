@@ -1,9 +1,9 @@
 //! Small line drawings beside the words. They are from Lucide (ISC licence, see
 //! `assets/icons/LICENSE`).
 
+use iced::time::{Duration, Instant};
 use std::any::Any;
 use std::f32::consts::{PI, TAU};
-use std::time::{Duration, Instant};
 
 use iced::advanced::svg::{Handle, Renderer as _, Svg};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
@@ -112,8 +112,8 @@ impl Icon {
     /// How long its movement takes.
     fn time(self) -> Duration {
         Duration::from_millis(match self {
-            Self::Settings | Self::Sun | Self::Moon | Self::Again | Self::Exam | Self::Flag => 700,
-            _ => 450,
+            Self::Settings | Self::Sun | Self::Moon | Self::Again | Self::Exam | Self::Flag => 420,
+            _ => 280,
         })
     }
 
@@ -219,7 +219,7 @@ pub fn popping<'a>(which: Icon, color: Color, size: f32, nth: usize) -> View<'a>
         which,
         color,
         size,
-        pops: Some(Duration::from_millis(70) * nth.min(12) as u32),
+        pops: Some(Duration::from_millis(35) * nth.min(12) as u32),
     })
 }
 
@@ -256,7 +256,7 @@ impl Moving {
         let gone = at.saturating_duration_since(start);
         let (gone, time) = match what {
             Move::Gesture => (gone, self.which.time()),
-            Move::Pop(wait) => (gone.saturating_sub(wait), Duration::from_millis(320)),
+            Move::Pop(wait) => (gone.saturating_sub(wait), Duration::from_millis(200)),
         };
         self.t = (gone.as_secs_f32() / time.as_secs_f32()).min(1.0);
         if self.t >= 1.0 {

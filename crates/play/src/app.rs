@@ -1,0 +1,256 @@
+//! What stands around the board: the bar at the top, and which lesson is open.
+
+use iced::widget::{canvas, column, container, markdown, responsive, row, space};
+use iced::{Center, Fill, Task, Theme, padding};
+use kubatlas_content::{Language, Lesson, Task as Exercise};
+
+use crate::board::Stand;
+use crate::book::{Event as Reading, Open};
+use crate::icon::Icon;
+use crate::logo::Logo;
+use crate::page;
+use crate::say::{self, Words};
+use crate::theme::{self, Colors, GAP, LARGE, Look, NEAR, ROOM};
+use crate::view::{View, loud, pick, press, prose, round, segments};
+
+const HOME: &str = "https://github.com/Pitchfork-us/kubatlas/releases/latest";
+/// How high the bar is.
+const BAR: f32 = 56.0;
+/// The courses that have living lessons, as their folders are called, and their names.
+const COURSES: [(&str, &str); 3] = [("git", "Git"), ("linux", "Linux"), ("docker", "Docker")];
+
+const GET: [&str; 3] = [
+    "Get the program",
+    "Завантажити програму",
+    "Скачать программу",
+];
+
+/// The board of the program also stands in a practice and in an exam. Here it never does, and
+/// these are the names it asks for.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub enum Page {
+    Practice,
+}
+
+#[derive(Debug)]
+pub struct Work {
+    pub task: Exercise,
+    pub reading: Told,
+}
+
+#[derive(Debug)]
+pub struct Told {
+    pub explanation: Vec<markdown::Item>,
+}
+
+#[derive(Debug)]
+pub struct Sitting {
+    pub at: usize,
+    pub works: Vec<Work>,
+    pub flags: Vec<usize>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub enum Message {
+    Lesson(Reading),
+    Course(usize),
+    Speak(Language),
+    Turned,
+    Link(String),
+    Home,
+    // Of the practice and the exam.
+    Go(Page),
+    Open(String),
+    Turn(usize),
+    Flag,
+    Finish(bool),
+}
+
+pub struct App {
+    pub language: Language,
+    pub dark: bool,
+    pub lessons: Vec<Lesson>,
+    pub lesson: Option<Open>,
+}
+
+impl App {
+    pub fn boot() -> (Self, Task<Message>) {
+        let address = page::address();
+        let (language, lesson) = page::read(&address);
+        let tongue = page::tongue();
+        let own = Language::ALL
+            .into_iter()
+            .find(|l| tongue.starts_with(l.code()));
+        let mut app = Self::with(language.or(own).unwrap_or(Language::English), lesson);
+        app.dark = page::dark();
+        app.tell();
+        (app, Task::none())
+    }
+
+    /// Opens the lesson of this name, or the first one.
+    pub fn with(language: Language, asked: &str) -> Self {
+        let mut lessons = Lesson::built_in();
+        lessons.retain(|l| l.tree.is_some());
+        lessons.sort_by_key(|l| COURSES.iter().position(|(id, _)| *id == l.exam));
+        let which = lessons.iter().position(|l| l.id == asked);
+        let mut app = Self {
+            language,
+            dark: false,
+            lessons,
+            lesson: None,
+        };
+        app.show_lesson(which.unwrap_or_default());
+        app
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Lesson(event) => return self.update_book(event),
+            Message::Course(nth) => {
+                let name = COURSES.get(nth).map(|(id, _)| *id);
+                let first = self
+                    .lessons
+                    .iter()
+                    .position(|l| Some(l.exam.as_str()) == name);
+                if let Some(first) = first {
+                    self.show_lesson(first);
+                    self.tell();
+                }
+            }
+            Message::Speak(language) => {
+                self.language = language;
+                self.read_lesson();
+                self.tell();
+            }
+            Message::Turned => self.dark = !self.dark,
+            Message::Link(link) => page::open(&link),
+            Message::Home => page::open(HOME),
+            Message::Go(_)
+            | Message::Open(_)
+            | Message::Turn(_)
+            | Message::Flag
+            | Message::Finish(_) => {}
+        }
+        Task::none()
+    }
+
+    /// Tells the page around it which lesson is open.
+    pub fn tell(&self) {
+        page::tell(&self.address(), &self.title_of_window());
+    }
+
+    /// The address of the lesson that is open.
+    pub fn address(&self) -> String {
+        let here = self.lesson.as_ref().and_then(|o| self.lessons.get(o.which));
+        page::written(self.language, here.map_or("", |l| &l.id))
+    }
+
+    pub fn view(&self) -> View<'_> {
+        let below: View<'_> = match &self.lesson {
+            Some(open) => responsive(move |size| match open.board() {
+                Some(board) => self.workshop(Stand::Lesson(open), board, size),
+                None => self.lesson_page(open),
+            })
+            .into(),
+            None => space().into(),
+        };
+        let bar = responsive(|size| self.bar(size.width < 760.0));
+        column![container(bar).height(BAR), below].into()
+    }
+
+    /// On a phone the bar holds only what one cannot do without.
+    fn bar(&self, slim: bool) -> View<'_> {
+        let c = self.colors();
+        let sign = canvas(Logo { tile: false }).width(26).height(26);
+        let name = (!slim).then(|| loud("Kubatlas", LARGE));
+        let here = self.lesson.as_ref().and_then(|o| self.lessons.get(o.which));
+        let here = here.and_then(|l| COURSES.iter().position(|(id, _)| *id == l.exam));
+        let courses = COURSES.iter().enumerate();
+        let courses = courses.map(|(nth, (_, name))| (*name, Message::Course(nth)));
+        let tongue = Language::ALL.iter().position(|l| *l == self.language);
+        let tongues = Language::ALL.map(|l| (short(l), Message::Speak(l)));
+        let turn = if self.dark { Icon::Sun } else { Icon::Moon };
+        let turn = round(c, Look::Quiet, turn, Some(Message::Turned));
+        let end = if slim {
+            // One language after the other.
+            let next = Language::ALL
+                .iter()
+                .cycle()
+                .skip(tongue.unwrap_or_default() + 1);
+            let next = next.copied().next().unwrap_or(self.language);
+            row![
+                press(c, Look::Quiet, short(next), Some(Message::Speak(next))),
+                turn
+            ]
+        } else {
+            let get = pick(self.language, GET);
+            row![
+                segments(c, tongue, tongues),
+                turn,
+                press(c, Look::Primary, get, Some(Message::Home)),
+            ]
+            .spacing(GAP)
+        };
+        let line = row![sign]
+            .push(name)
+            .push(segments(c, here, courses))
+            .push(space().width(Fill))
+            .push(end.align_y(Center))
+            .spacing(if slim { NEAR } else { GAP })
+            .align_y(Center);
+        container(line)
+            .padding(padding::horizontal(if slim { GAP } else { ROOM }))
+            .center_y(Fill)
+            .width(Fill)
+            .style(theme::plain(c.side))
+            .into()
+    }
+
+    pub fn colors(&self) -> Colors {
+        theme::colors(self.dark)
+    }
+
+    pub fn words(&self) -> &'static Words {
+        say::of(self.language)
+    }
+
+    pub fn theme(&self) -> Theme {
+        theme::theme(self.dark)
+    }
+
+    pub fn title_of_window(&self) -> String {
+        let here = self.lesson.as_ref().and_then(|o| self.lessons.get(o.which));
+        let title = here.map_or("Kubatlas", |l| l.title(self.language));
+        format!("{title} · Kubatlas")
+    }
+
+    pub fn style(&self, _: &Theme) -> iced::theme::Style {
+        let c = self.colors();
+        iced::theme::Style {
+            background_color: c.ground,
+            text_color: c.text,
+        }
+    }
+
+    pub fn prose<'a>(&self, items: &'a [markdown::Item]) -> View<'a> {
+        prose(self.colors(), items)
+    }
+
+    pub fn title<'a>(&self, task: &'a Exercise) -> &'a str {
+        &task.title
+    }
+
+    pub fn next_trial(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+fn short(language: Language) -> &'static str {
+    match language {
+        Language::English => "EN",
+        Language::Ukrainian => "УК",
+        Language::Russian => "РУ",
+    }
+}

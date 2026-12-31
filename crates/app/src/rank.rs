@@ -1,6 +1,6 @@
 //! Ranks: every subject has a ladder of its own, and every rung a sign of its own.
 
-use std::time::{Duration, Instant};
+use iced::time::{Duration, Instant};
 
 use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path};
 use iced::{Color, Event, Point, Rectangle, Renderer, Theme, Vector, mouse};

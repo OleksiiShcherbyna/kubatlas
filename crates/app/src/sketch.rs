@@ -2,7 +2,7 @@
 //! things happen. Then parcels run along the ways a few times. A click plays it once more, and the
 //! pointer over it lets the parcels run again.
 
-use std::time::{Duration, Instant};
+use iced::time::{Duration, Instant};
 
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::svg::{Handle, Renderer as _, Svg};
@@ -19,9 +19,9 @@ use crate::theme::{self, BODY, Colors, SMALL};
 use crate::view::width_in;
 
 /// From one box to the next.
-const STEP: Duration = Duration::from_millis(420);
+const STEP: Duration = Duration::from_millis(220);
 /// How long one takes to appear.
-const COMING: Duration = Duration::from_millis(360);
+const COMING: Duration = Duration::from_millis(220);
 /// The widest a picture and one box of it get.
 const WIDEST: f32 = 720.0;
 const BOX: f32 = 210.0;
