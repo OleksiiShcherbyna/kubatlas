@@ -28,6 +28,7 @@ mod pieces;
 mod player;
 mod practice;
 mod rank;
+mod review;
 mod say;
 mod scene;
 mod settings;

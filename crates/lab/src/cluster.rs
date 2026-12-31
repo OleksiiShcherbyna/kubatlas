@@ -107,6 +107,8 @@ if [ -n "${BASH_VERSION:-}" ] && [ -t 0 ]; then
   . <(kubectl completion bash)
   complete -o default -F __start_kubectl k
   # After each command it is noted, so that the way can be read again when the task is solved.
+  # Set, though empty, it lets the hour be written beside each command.
+  HISTTIMEFORMAT=
   PROMPT_COMMAND='export LS_COLORS="$LS_COLORS:ow=01;34:tw=01;34"
     PROMPT_COMMAND="history -a /opt/kubatlas/typed/$UID 2>/dev/null"'
 fi

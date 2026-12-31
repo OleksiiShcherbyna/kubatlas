@@ -407,7 +407,24 @@ impl App {
             .padding([GAP, ROOM])
             .width(Fill)
             .style(theme::field(c.code.back, theme::RADIUS));
-        column![strong(w.your_way, LARGE), code].spacing(GAP).into()
+        let mut whole = column![strong(w.your_way, LARGE), code].spacing(GAP);
+        if let Some((seconds, line)) = &work.review.pause {
+            let said = crate::review::paused(self.language, *seconds);
+            let line = crate::code::block(line).into_iter().next();
+            whole = whole.push(
+                column![small(said, c.soft)].push(line.map(|l| crate::view::code_line(c, &l))),
+            );
+        }
+        if !work.review.tips.is_empty() {
+            whole = whole.push(strong(w.shorter, LARGE));
+        }
+        for tip in &work.review.tips {
+            let lines = crate::code::block(tip.command()).into_iter();
+            let lines = lines.map(|l| crate::view::code_line(c, &l));
+            let words = crate::view::note(c, tip.words(self.language));
+            whole = whole.push(column![words, column(lines)].spacing(TIGHT));
+        }
+        whole.into()
     }
 
     fn result<'a>(&'a self, work: &'a Work) -> View<'a> {

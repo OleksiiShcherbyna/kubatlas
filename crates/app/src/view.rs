@@ -51,7 +51,7 @@ pub fn exam_of(task: &Exercise) -> &str {
 }
 
 /// A sentence in which code stands between backticks.
-fn note<'a>(c: Colors, words: &str) -> View<'a> {
+pub fn note<'a>(c: Colors, words: &str) -> View<'a> {
     let part = |(i, part): (usize, &str)| {
         let part = iced::widget::span::<(), iced::Font>(part.to_owned());
         if i % 2 == 1 {

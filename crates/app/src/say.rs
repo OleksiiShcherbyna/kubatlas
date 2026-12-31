@@ -218,6 +218,7 @@ words! {
     peek: "Try it yourself first: that is how it sticks. The solution stays right here.", "Спершу спробуйте самі, так краще запам’ятовується. Розв’язок чекатиме тут.", "Сначала попробуйте сами, так лучше запоминается. Решение подождёт здесь.";
     show_solution: "Show the solution", "Показати розв’язок", "Показать решение";
     your_way: "Your way", "Ваш шлях", "Ваш путь";
+    shorter: "Shorter next time", "Наступного разу коротше", "В следующий раз короче";
     our_way: "One good way", "Один добрий шлях", "Один хороший путь";
     no_solution: "The solution to this task is still being written.", "Розв’язок цього завдання ще пишеться.", "Решение этого задания ещё пишется.";
     docs: "Documentation allowed at the exam", "Документація, дозволена на іспиті", "Документация, разрешённая на экзамене";

@@ -273,6 +273,8 @@ pub struct Work {
     pub solution: Vec<crate::code::Step>,
     /// What the learner typed, once it was right. Empty until then.
     pub typed: Vec<crate::code::Step>,
+    /// What the lines tell about it.
+    pub review: crate::review::Review,
     pub tab: Tab,
     pub hints: usize,
     pub solution_shown: bool,
@@ -306,6 +308,7 @@ impl Work {
             reading: Reading::of(&task.words(language)),
             solution: crate::code::steps(&task.solution_in(language)),
             typed: Vec::new(),
+            review: crate::review::Review::default(),
             tab: Tab::Task,
             hints: 0,
             solution_shown: false,
@@ -773,7 +776,7 @@ pub enum Message {
     Shot(String, kubatlas_lab::Shot),
     Changes(String, Vec<kubatlas_lab::Change>),
     /// What was typed on the way to a solved task.
-    Typed(String, Vec<String>),
+    Typed(String, Vec<kubatlas_lab::Typed>),
     /// The cluster is to be kept as it is now, or to become again what was kept.
     Keep,
     Return,
@@ -2544,6 +2547,8 @@ impl App {
             Message::Shot(id, shot) if work.task.id == id => work.shot = Some(shot),
             Message::Changes(id, changes) if work.task.id == id => work.changes = changes,
             Message::Typed(id, lines) if work.task.id == id => {
+                work.review = crate::review::review(&lines);
+                let lines: Vec<_> = lines.into_iter().map(|t| t.line).collect();
                 work.typed = crate::code::whole(&lines.join("\n"));
             }
             Message::Check => {

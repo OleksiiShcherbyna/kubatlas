@@ -542,9 +542,19 @@ fn pictures(code: &str, language: Language, dark: bool) {
         work.solution_shown = true;
         page(&mut app, &name("solution"));
         sizes(&mut app, &name("solution"));
-        let typed = "k -n bazaar get pods --show-labels\nk -n bazaar get endpointslices\nk -n bazaar describe service counter | grep Selector\nk -n bazaar edit service counter";
+        let typed = "k -n bazaar get pods --show-labels\nk -n bazaar get endpointslices\nk -n bazaar describe service counter | grep Selector\nk -n bazaar edit service counter\nk -n bazaar get endpointslices";
+        let hours = [100, 120, 135, 160, 384];
+        let lines = typed.lines().zip(hours);
+        let lines: Vec<_> = lines
+            .map(|(line, at)| kubatlas_lab::Typed {
+                line: line.to_owned(),
+                at: Some(at),
+                times: 1,
+            })
+            .collect();
         let work = app.work.as_mut().expect("just opened");
         work.typed = crate::code::whole(typed);
+        work.review = crate::review::review(&lines);
         page(&mut app, &name("own-way"));
         app.work.as_mut().expect("just opened").typed.clear();
         app.lab_card = true;

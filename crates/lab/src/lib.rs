@@ -30,6 +30,7 @@ pub use multipass::Multipass;
 pub use run::{Output, run};
 pub use sight::{Door, Fault, Group, Health, Place, Pod, Service, Sight, Way};
 pub use supply::Supply;
+pub use typed::Typed;
 
 /// The version of k3s the lab runs: the Kubernetes of the current exams.
 pub const K3S: &str = "v1.37.4+k3s1";
