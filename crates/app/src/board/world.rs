@@ -1,7 +1,8 @@
-//! What a board is about: a repository of Git, a small Linux, or a small Docker. All are typed into, pressed and
-//! carried about in the same way.
+//! What a board is about: a repository of Git, a small Linux, a small Docker or a small
+//! Kubernetes. All are typed into, pressed and carried about in the same way.
 
 use kubatlas_dock::Harbor;
+use kubatlas_hive::Cluster;
 use kubatlas_ice::{Linux, Note, Spot};
 
 use super::*;
@@ -11,6 +12,7 @@ pub enum World {
     Git(Box<Repo>),
     Ice(Box<Linux>),
     Dock(Box<Harbor>),
+    Hive(Box<Cluster>),
 }
 
 /// What a hand has hold of.
@@ -19,6 +21,7 @@ pub enum Who {
     Git(Target),
     Ice(Spot),
     Dock(kubatlas_dock::Spot),
+    Hive(kubatlas_hive::Spot),
 }
 
 /// What a line led to.
@@ -39,6 +42,7 @@ pub enum Say {
     Oops(Oops),
     Note(Note),
     Dock(kubatlas_dock::Note),
+    Hive(kubatlas_hive::Note),
 }
 
 impl World {
@@ -49,6 +53,8 @@ impl World {
             Some(Self::Ice(Box::new(Linux::begin(lines).ok()?)))
         } else if tree.dock {
             Some(Self::Dock(Box::new(Harbor::begin(lines).ok()?)))
+        } else if tree.hive {
+            Some(Self::Hive(Box::new(Cluster::begin(lines).ok()?)))
         } else {
             Some(Self::Git(Box::new(Repo::begin(lines).ok()?)))
         }
@@ -59,6 +65,27 @@ impl World {
             Self::Git(repo) => repo.meanwhile(lines(all)).ok(),
             Self::Ice(linux) => linux.meanwhile(lines(all)).ok(),
             Self::Dock(harbor) => harbor.meanwhile(lines(all)).ok(),
+            Self::Hive(cluster) => cluster.meanwhile(lines(all)).ok(),
+        }
+    }
+
+    /// Whether something here goes on by itself.
+    pub fn moves(&self) -> bool {
+        matches!(self, Self::Hive(cluster) if cluster.moves())
+    }
+
+    /// One small step of what goes on by itself. Says whether there was one.
+    pub fn tick(&mut self) -> bool {
+        match self {
+            Self::Hive(cluster) => cluster.tick(),
+            _ => false,
+        }
+    }
+
+    /// Lets everything come to rest.
+    pub fn settle(&mut self) {
+        if let Self::Hive(cluster) = self {
+            cluster.settle();
         }
     }
 
@@ -70,7 +97,7 @@ impl World {
                 let end = if linux.me == "root" { "#" } else { "$" };
                 format!("{} {end}", linux.host).trim_start().to_owned()
             }
-            Self::Git(_) | Self::Dock(_) => "$".into(),
+            Self::Git(_) | Self::Dock(_) | Self::Hive(_) => "$".into(),
         }
     }
 
@@ -109,6 +136,15 @@ impl World {
                     say: said.note.map_or(Say::Nothing, Say::Dock),
                 }
             }
+            Self::Hive(cluster) => {
+                let said = cluster.run(line);
+                Answer {
+                    ok: said.ok,
+                    lines: said.lines,
+                    sign,
+                    say: said.note.map_or(Say::Nothing, Say::Hive),
+                }
+            }
         }
     }
 
@@ -117,6 +153,7 @@ impl World {
         match (self, before) {
             (Self::Ice(a), Self::Ice(b)) => a.like(b) && a.at == b.at && a.me == b.me,
             (Self::Dock(a), Self::Dock(b)) => a.like(b),
+            (Self::Hive(a), Self::Hive(b)) => a.same(b),
             _ => self == before,
         }
     }
@@ -135,6 +172,12 @@ impl World {
             (Self::Dock(harbor), Self::Dock(begun), Self::Dock(goal)) => {
                 harbor.like(goal) && (!goal.like(begun) || harbor.says_like(goal))
             }
+            (Self::Hive(cluster), Self::Hive(begun), Self::Hive(goal)) => {
+                // Whoever only looked has to have asked, and so has whoever took a pod away: another
+                // one is there already, as if nothing had been.
+                let looks = goal.like(begun);
+                !cluster.moves() && cluster.like(goal) && (!looks || cluster.says_like(goal))
+            }
             _ => false,
         }
     }
@@ -144,6 +187,7 @@ impl World {
             (Self::Git(repo), Who::Git(what), Self::Git(goal)) => repo.offers(what, goal),
             (Self::Ice(linux), Who::Ice(what), Self::Ice(goal)) => linux.offers(what, goal),
             (Self::Dock(harbor), Who::Dock(what), Self::Dock(goal)) => harbor.offers(what, goal),
+            (Self::Hive(cluster), Who::Hive(what), Self::Hive(goal)) => cluster.offers(what, goal),
             _ => Vec::new(),
         }
     }
@@ -153,6 +197,7 @@ impl World {
             (Self::Git(repo), Self::Git(goal)) => repo.at_hand(goal),
             (Self::Ice(linux), Self::Ice(goal)) => linux.at_hand(goal),
             (Self::Dock(harbor), Self::Dock(goal)) => harbor.at_hand(goal),
+            (Self::Hive(cluster), Self::Hive(goal)) => cluster.at_hand(goal),
             _ => Vec::new(),
         }
     }
@@ -165,6 +210,7 @@ impl World {
                 Self::Dock(goal) => harbor.carried(what, onto, goal),
                 _ => None,
             },
+            (Self::Hive(cluster), Who::Hive(what), Who::Hive(onto)) => cluster.carried(what, onto),
             _ => None,
         }
     }
@@ -176,6 +222,7 @@ impl World {
             Self::Git(repo) => repo.targets().into_iter().map(Who::Git).collect(),
             Self::Ice(linux) => linux.spots().into_iter().map(Who::Ice).collect(),
             Self::Dock(harbor) => harbor.spots().into_iter().map(Who::Dock).collect(),
+            Self::Hive(cluster) => cluster.spots().into_iter().map(Who::Hive).collect(),
         }
     }
 
@@ -183,14 +230,14 @@ impl World {
     pub fn todo(&self) -> Option<(&Repo, &Todo)> {
         match self {
             Self::Git(repo) => Some((repo, repo.todo.as_ref()?)),
-            Self::Ice(_) | Self::Dock(_) => None,
+            Self::Ice(_) | Self::Dock(_) | Self::Hive(_) => None,
         }
     }
 
     pub fn git(&self) -> Option<&Repo> {
         match self {
             Self::Git(repo) => Some(repo),
-            Self::Ice(_) | Self::Dock(_) => None,
+            Self::Ice(_) | Self::Dock(_) | Self::Hive(_) => None,
         }
     }
 
@@ -200,6 +247,7 @@ impl World {
             (Self::Git(repo), Who::Git(what)) => workshop::name_of(repo, what, language),
             (Self::Ice(linux), Who::Ice(what)) => ice::name_of(linux, what, language),
             (Self::Dock(harbor), Who::Dock(what)) => dock::name_of(harbor, what, language),
+            (Self::Hive(cluster), Who::Hive(what)) => hive::name_of(cluster, what, language),
             _ => String::new(),
         }
     }
@@ -211,6 +259,7 @@ impl World {
             (_, Say::Oops(why)) => Some(oops(why, language)),
             (Self::Ice(linux), Say::Note(note)) => Some(ice::noted(linux, note, language)),
             (Self::Dock(_), Say::Dock(note)) => Some(dock::noted(note, language)),
+            (Self::Hive(_), Say::Hive(note)) => Some(hive::noted(note, language)),
             _ => None,
         }
     }
@@ -221,6 +270,7 @@ impl World {
             Self::Git(_) => workshop::about(line, language),
             Self::Ice(_) => ice::about(line, language),
             Self::Dock(_) => dock::about(line, language),
+            Self::Hive(_) => hive::about(line, language),
         }
     }
 }

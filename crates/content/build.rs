@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tasks.extend(levels(name)?);
     }
     put("trees", serde_json::to_vec(&tasks)?)?;
-    for name in ["git", "linux", "docker"] {
+    for name in ["git", "linux", "docker", "kube"] {
         trees.extend(levels(name)?);
     }
     let mut lessons = Vec::new();

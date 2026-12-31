@@ -8,6 +8,6 @@ mod inside;
 mod model;
 mod run;
 mod show;
-mod words;
+pub mod words;
 
-pub use model::{Freight, Harbor, Image, Mount, Net, Note, Said, Sheet, Spot, State};
+pub use model::{Freight, Harbor, Image, Mount, Net, Note, Said, Sheet, Spot, State, sum};

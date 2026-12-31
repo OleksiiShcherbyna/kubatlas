@@ -527,6 +527,7 @@ impl App {
             World::Git(_) => "git …",
             World::Ice(_) => "ls -l",
             World::Dock(_) => "docker …",
+            World::Hive(_) => "kubectl …",
         };
         let due = self.due_of(stand, board).unwrap_or(empty);
         let entry = text_input(due, &board.typed)
@@ -798,6 +799,7 @@ impl App {
             World::Git(_) => w.tree_mine,
             World::Ice(_) => w.ice_mine,
             World::Dock(_) => w.dock_mine,
+            World::Hive(_) => w.hive_mine,
         };
         let names = [
             (mine, send(Event::Aim(false))),
@@ -904,6 +906,7 @@ impl App {
                     World::Git(_) => w.tree_touch,
                     World::Ice(_) => w.ice_touch,
                     World::Dock(_) => w.dock_touch,
+                    World::Hive(_) => w.hive_touch,
                 }
             };
             line_of(false, begin.to_owned())

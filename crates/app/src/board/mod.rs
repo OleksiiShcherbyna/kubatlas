@@ -3,6 +3,7 @@
 
 mod dock;
 mod garden;
+mod hive;
 mod ice;
 mod workshop;
 mod world;
@@ -70,6 +71,8 @@ const SEAM: f32 = 40.0;
 const ACROSS: f32 = 72.0;
 /// So many lines of an answer are shown; the rest is said by a number.
 const LINES: usize = 12;
+/// From one small step of a cluster to the next.
+const BEAT: Duration = Duration::from_millis(620);
 /// So many commands stay in the terminal.
 const STORY: usize = 40;
 /// How large and how small the tree gets to fill its place.
@@ -100,6 +103,8 @@ pub enum Event {
     List,
     /// The words of the lesson instead of the tree.
     Words,
+    /// A cluster lives by itself: its next small step.
+    Tick,
     /// Writes the next command into the line.
     Show,
     Next,
@@ -148,10 +153,13 @@ impl Board {
         for step in &tree.steps {
             to_be.meanwhile(&step.meanwhile)?;
             for line in &step.way {
-                if !to_be.run(line).ok && !tree.ice && !tree.dock {
+                if !to_be.run(line).ok && !tree.ice && !tree.dock && !tree.hive {
                     return None;
                 }
                 room = room.with(Need::of(&to_be));
+                while to_be.tick() {
+                    room = room.with(Need::of(&to_be));
+                }
             }
         }
         let mut board = Self {
@@ -207,8 +215,10 @@ impl Board {
             self.goal = self.world.clone();
             for line in &step.way {
                 let _ = self.goal.run(line);
+                self.goal.settle();
             }
         }
+        self.world.settle();
         self.begun = self.world.clone();
         self.read(language);
     }
@@ -244,7 +254,7 @@ impl Board {
         let asked = !matches!(self.world, World::Git(_)) && self.next_line() == Some(line);
         let changed = match self.world {
             World::Git(_) => self.world != before,
-            World::Ice(_) | World::Dock(_) => !self.world.same(&before),
+            World::Ice(_) | World::Dock(_) | World::Hive(_) => !self.world.same(&before),
         };
         if changed || asked {
             self.back.push((before, line.to_owned()));
@@ -291,6 +301,11 @@ impl Board {
             }
             World::Dock(harbor) => {
                 let scene = dock::scene(harbor, c, language, self.room.tree, place);
+                let size = scene.size;
+                return (scene, size);
+            }
+            World::Hive(cluster) => {
+                let scene = hive::scene(cluster, c, language, self.room.tree, place);
                 let size = scene.size;
                 return (scene, size);
             }
@@ -410,6 +425,13 @@ impl Board {
                 self.picked = None;
                 return Task::none();
             }
+            Event::Tick => {
+                // Whoever is typing goes on typing.
+                if self.world.tick() {
+                    self.look();
+                }
+                return Task::none();
+            }
             Event::Show => self.show(),
             Event::Next => self.next(language),
         }
@@ -444,6 +466,8 @@ enum Shape {
     Ice(ice::Shape),
     /// Something of the small Docker.
     Dock(dock::Shape),
+    /// Something of the small Kubernetes.
+    Hive(hive::Shape),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -476,6 +500,7 @@ impl Thing {
             }
             Shape::Ice(shape) => return shape.area(self.at),
             Shape::Dock(shape) => return shape.area(self.at),
+            Shape::Hive(shape) => return shape.area(self.at),
             Shape::Branch { name, .. } => signed(name, theme::STRONG),
             Shape::Remote(name) | Shape::Tag(name) => signed(name, theme::TEXT),
         };
@@ -488,6 +513,7 @@ impl Thing {
         match &self.shape {
             Shape::Ice(shape) => matches!(shape, ice::Shape::Floe { .. }),
             Shape::Dock(shape) => shape.bears(),
+            Shape::Hive(shape) => shape.bears(),
             _ => false,
         }
     }
@@ -499,6 +525,7 @@ impl Thing {
             Shape::Paper { .. } => 1,
             Shape::Ice(ref shape) => shape.layer(),
             Shape::Dock(ref shape) => shape.layer(),
+            Shape::Hive(ref shape) => shape.layer(),
             _ => 2,
         }
     }
@@ -535,6 +562,12 @@ impl Need {
             World::Dock(harbor) => {
                 return Self {
                     tree: dock::needs(harbor),
+                    ..Self::default()
+                };
+            }
+            World::Hive(cluster) => {
+                return Self {
+                    tree: hive::needs(cluster),
                     ..Self::default()
                 };
             }
@@ -700,6 +733,8 @@ struct Scene {
     sea: Option<f32>,
     /// How the harbor lies, for a small Docker.
     port: Option<dock::Ground>,
+    /// How the apiary lies, for a small Kubernetes.
+    comb: Option<hive::Ground>,
     size: Size,
 }
 
@@ -966,7 +1001,7 @@ impl Scene {
     /// What this one has and `other` has not, or has elsewhere.
     fn beyond(&self, other: &Self) -> Vec<String> {
         let there = |t: &&Thing| {
-            let cold = self.sea.is_some();
+            let cold = self.sea.is_some() || self.comb.is_some();
             let same = |o: &Thing| (cold || o.key == t.key) && o.from.last() == t.from.last();
             !other.things.iter().any(same)
         };
@@ -1141,6 +1176,7 @@ impl Moving {
             Shape::Paper { .. } => (far * 0.25).min(44.0),
             Shape::Ice(ref shape) => shape.bow(far),
             Shape::Dock(ref shape) => shape.bow(far),
+            Shape::Hive(ref shape) => shape.bow(far),
             _ => 0.0,
         };
         let gone = self.gone();
@@ -1235,6 +1271,8 @@ struct State {
     /// When the last leaves began to fall, and the time of this frame.
     shower: Option<Instant>,
     now: Option<Instant>,
+    /// When the next small step of a cluster is due.
+    beat: Option<Instant>,
     picture: Cache,
 }
 
@@ -1378,6 +1416,15 @@ impl Chart<'_> {
                     share,
                 };
                 dock::draw(frame, shape, at, [edge, area], pose, c);
+            }
+            Shape::Hive(shape) => {
+                let pose = ice::Pose {
+                    gone,
+                    lift,
+                    left,
+                    share,
+                };
+                hive::draw(frame, shape, at, [edge, area], pose, c);
             }
             Shape::Head => {
                 let plate = Rectangle::new(at + Vector::new(20.0, -9.0), Size::new(44.0, 20.0));
@@ -1544,6 +1591,11 @@ impl Chart<'_> {
             ..garden::Tones::of(c)
         };
         match (self.scene.sea, &self.scene.port) {
+            _ if self.scene.comb.is_some() => {
+                if let Some(ground) = &self.scene.comb {
+                    hive::scenery(frame, self.scene.size, ground, c);
+                }
+            }
             (Some(sea), _) => ice::scenery(frame, self.scene.size, sea, c),
             (_, Some(port)) => dock::scenery(frame, self.scene.size, port, c),
             _ => self.scenery(frame, &t),
@@ -1613,6 +1665,10 @@ impl Chart<'_> {
             }
             if self.scene.port.is_some() {
                 dock::way(frame, from, to, way.lost, share, c);
+                continue;
+            }
+            if self.scene.comb.is_some() {
+                hive::way(frame, from, to, way.lost, share, c);
                 continue;
             }
             let bow = garden::way(from.at(), to.at());
@@ -1863,6 +1919,21 @@ impl canvas::Program<Message> for Chart<'_> {
     ) -> Option<canvas::Action<Message>> {
         if let Some(now) = frame(event) {
             let moves = self.step(state, now, bounds.size());
+            // What lives by itself takes its next step when it is time.
+            if self.live.is_some_and(World::moves) {
+                let due = *state.beat.get_or_insert(now + BEAT);
+                if now >= due {
+                    state.beat = Some(now + BEAT);
+                    let message = Message::Lesson(crate::book::Event::Board(Event::Tick));
+                    return Some(canvas::Action::publish(message));
+                }
+                return Some(if moves {
+                    canvas::Action::request_redraw()
+                } else {
+                    canvas::Action::request_redraw_at(due)
+                });
+            }
+            state.beat = None;
             return moves.then(canvas::Action::request_redraw);
         }
         self.live?;
@@ -2447,6 +2518,10 @@ mod tests {
                 }
                 drop(board.update(Event::Show, Language::English));
                 drop(board.update(Event::Enter, Language::English));
+                while board.world.moves() {
+                    assert!(!board.done, "{id}: done before it is at rest");
+                    drop(board.update(Event::Tick, Language::English));
+                }
             }
             assert_eq!(board.step, board.tree.steps.len(), "{id}");
         }

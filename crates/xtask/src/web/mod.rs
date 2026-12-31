@@ -546,10 +546,18 @@ fn home(
         )?;
     }
     let mut living = String::new();
-    for (world, said) in ["git", "linux", "docker"].iter().zip(w.worlds) {
+    for ((course, world), said) in [
+        ("git", "git"),
+        ("linux", "linux"),
+        ("docker", "docker"),
+        ("cka", "kube"),
+    ]
+    .iter()
+    .zip(w.worlds)
+    {
         let first = lessons
             .iter()
-            .find(|l| l.tree.is_some() && l.exam == *world);
+            .find(|l| l.tree.is_some() && l.exam == *course);
         let first = first.map_or("", |l| &l.id);
         let code = l.code();
         write!(

@@ -1,0 +1,392 @@
+# The living cluster: hives are nodes, honeycombs are pods. Written by notes/kube/trees.py.
+
+[[tree]]
+lesson = "kube-heal"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+]
+
+[[tree.step]]
+en = "Two hives stand on the meadow: these are your nodes, the machines. Order two pods: `kubectl create deployment shop --image=shop:1.0 --replicas=2`. Watch where they fly."
+uk = "На лузі стоять два вулики: це ваші вузли, тобто машини. Замовте два поди: `kubectl create deployment shop --image=shop:1.0 --replicas=2`. Подивіться, куди вони полетять."
+ru = "На лугу стоят два улья: это ваши узлы, то есть машины. Закажите два пода: `kubectl create deployment shop --image=shop:1.0 --replicas=2`. Посмотрите, куда они полетят."
+way = ["kubectl create deployment shop --image=shop:1.0 --replicas=2"]
+
+[[tree.step]]
+en = "Each hive took one: the scheduler spreads them. What does Kubernetes say about them? `kubectl get pods`."
+uk = "Кожен вулик узяв по одному: планувальник їх розподіляє. Що каже про них Kubernetes? `kubectl get pods`."
+ru = "Каждый улей взял по одному: планировщик их распределяет. Что говорит о них Kubernetes? `kubectl get pods`."
+way = ["kubectl get pods"]
+
+[[tree.step]]
+en = "Now take one away: press a pod, or type `kubectl delete pod shop-rp5krxlvkw-2tpj9`. Watch what happens to the place it leaves."
+uk = "Тепер приберіть один: натисніть на под або введіть `kubectl delete pod shop-rp5krxlvkw-2tpj9`. Подивіться, що станеться з його місцем."
+ru = "Теперь уберите один: нажмите на под или введите `kubectl delete pod shop-rp5krxlvkw-2tpj9`. Посмотрите, что станет с его местом."
+way = ["kubectl delete pod shop-rp5krxlvkw-2tpj9"]
+
+[[tree.step]]
+en = "Another one rose, with a new name. You ordered two, so there are two: the Deployment sees to it day and night. Now four: `kubectl scale deployment shop --replicas=4`."
+uk = "Замість нього виріс інший, з новим ім’ям. Ви замовили два, тож їх два: Deployment стежить за цим удень і вночі. Тепер чотири: `kubectl scale deployment shop --replicas=4`."
+ru = "Вместо него вырос другой, с новым именем. Вы заказали два, значит их два: Deployment следит за этим днём и ночью. Теперь четыре: `kubectl scale deployment shop --replicas=4`."
+way = ["kubectl scale deployment shop --replicas=4"]
+
+[[tree.step]]
+en = "And back to one. The superfluous pods go by themselves."
+uk = "І назад до одного. Зайві поди підуть самі."
+ru = "И обратно до одного. Лишние поды уйдут сами."
+way = ["kubectl scale deployment shop --replicas=1"]
+
+[[tree.step]]
+en = "How do you get rid of the last one for good? Not by deleting the pod, it would come back. Delete the order itself: `kubectl delete deployment shop`."
+uk = "Як позбутися останнього назавжди? Видаляти под марно, він повернеться. Видаліть саме замовлення: `kubectl delete deployment shop`."
+ru = "Как избавиться от последнего насовсем? Удалять под бесполезно, он вернётся. Удалите сам заказ: `kubectl delete deployment shop`."
+way = ["kubectl delete deployment shop"]
+
+[[tree]]
+lesson = "kube-where-to-look"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=2",
+    "kubectl create deployment till --image=shop:2.1",
+]
+
+[[tree.step]]
+en = "Somebody calls: the till is broken. First the patient: what is wrong? `kubectl get pods`."
+uk = "Дзвонять: каса зламалася. Спершу пацієнт: що не так? `kubectl get pods`."
+ru = "Звонят: касса сломалась. Сначала пациент: что не так? `kubectl get pods`."
+way = ["kubectl get pods"]
+
+[[tree.step]]
+en = "Two are well, one falls over again and again. Now its chart: `kubectl describe pod -l app=till`. Read the end, Events."
+uk = "Двоє здорові, один весь час падає. Тепер його картка: `kubectl describe pod -l app=till`. Читайте кінець, Events."
+ru = "Двое здоровы, один всё время падает. Теперь его карта: `kubectl describe pod -l app=till`. Читайте конец, Events."
+way = ["kubectl describe pod -l app=till"]
+
+[[tree.step]]
+en = "Kubernetes did all it could: the image is there, the container was started. So the program itself must talk: `kubectl logs deploy/till`."
+uk = "Kubernetes зробив усе, що міг: образ є, контейнер запущено. Отже, хай говорить сама програма: `kubectl logs deploy/till`."
+ru = "Kubernetes сделал всё, что мог: образ есть, контейнер запущен. Значит, пусть говорит сама программа: `kubectl logs deploy/till`."
+way = ["kubectl logs deploy/till"]
+
+[[tree.step]]
+en = "It misses a setting. The version before did not need it, so help first: `kubectl set image deployment till shop=shop:2.0`."
+uk = "Їй бракує налаштування. Попередня версія обходилася без нього, тож спершу допоможіть: `kubectl set image deployment till shop=shop:2.0`."
+ru = "Ей не хватает настройки. Прошлая версия обходилась без неё, поэтому сначала помогите: `kubectl set image deployment till shop=shop:2.0`."
+way = ["kubectl set image deployment till shop=shop:2.0"]
+
+[[tree]]
+lesson = "kube-pending"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=1",
+    "kubectl set resources deployment shop --requests=cpu=3",
+]
+
+[[tree.step]]
+en = "The new pod sits under the cloud: no hive takes it. The old one goes on working. Ask why: `kubectl describe pod -l app=shop`, the last line."
+uk = "Новий под сидить під хмарою: жоден вулик його не бере. Старий працює далі. Спитайте чому: `kubectl describe pod -l app=shop`, останній рядок."
+ru = "Новый под сидит под облаком: ни один улей его не берёт. Старый работает дальше. Спросите почему: `kubectl describe pod -l app=shop`, последняя строка."
+way = ["kubectl describe pod -l app=shop"]
+
+[[tree.step]]
+en = "`Insufficient cpu`: it asks for more than a hive has. How much has one? `kubectl describe node node-1`."
+uk = "`Insufficient cpu`: він просить більше, ніж є у вулику. А скільки там є? `kubectl describe node node-1`."
+ru = "`Insufficient cpu`: он просит больше, чем есть в улье. А сколько там есть? `kubectl describe node node-1`."
+way = ["kubectl describe node node-1"]
+
+[[tree.step]]
+en = "Two processors, and somebody wrote `3` instead of `300m`. Make the wish honest: `kubectl set resources deployment shop --requests=cpu=300m`."
+uk = "Два процесори, а хтось написав `3` замість `300m`. Зробіть прохання чесним: `kubectl set resources deployment shop --requests=cpu=300m`."
+ru = "Два процессора, а кто-то написал `3` вместо `300m`. Сделайте просьбу честной: `kubectl set resources deployment shop --requests=cpu=300m`."
+way = ["kubectl set resources deployment shop --requests=cpu=300m"]
+
+[[tree]]
+lesson = "kube-image"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=2",
+    "kubectl set image deployment shop shop=shop:1.2",
+]
+
+[[tree.step]]
+en = "A new version was sent off, and its first pod does not come up. What does STATUS say? `kubectl get pods`."
+uk = "Відправили нову версію, а її перший под не запускається. Що каже STATUS? `kubectl get pods`."
+ru = "Отправили новую версию, а её первый под не поднимается. Что говорит STATUS? `kubectl get pods`."
+way = ["kubectl get pods"]
+
+[[tree.step]]
+en = "`ImagePullBackOff`: the image does not come. The reason stands in the events: `kubectl describe pod -l app=shop`."
+uk = "`ImagePullBackOff`: образ не завантажується. Причина в подіях: `kubectl describe pod -l app=shop`."
+ru = "`ImagePullBackOff`: образ не скачивается. Причина в событиях: `kubectl describe pod -l app=shop`."
+way = ["kubectl describe pod -l app=shop"]
+
+[[tree.step]]
+en = "`not found`: there is no `shop:1.2`. Meant was `2.0`. Correct it in the Deployment, never in the pod: `kubectl set image deployment shop shop=shop:2.0`."
+uk = "`not found`: `shop:1.2` не існує. Малася на увазі `2.0`. Виправляйте в Deployment, а не в поді: `kubectl set image deployment shop shop=shop:2.0`."
+ru = "`not found`: `shop:1.2` не существует. Имелась в виду `2.0`. Исправляйте в Deployment, а не в поде: `kubectl set image deployment shop shop=shop:2.0`."
+way = ["kubectl set image deployment shop shop=shop:2.0"]
+
+[[tree]]
+lesson = "kube-crash"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:2.1 --replicas=1",
+]
+
+[[tree.step]]
+en = "The pod is there, but it has crosses for eyes: the program starts and falls. Its last words: `kubectl logs deploy/shop`."
+uk = "Под є, але замість очей хрестики: програма стартує й падає. Її останні слова: `kubectl logs deploy/shop`."
+ru = "Под есть, но вместо глаз крестики: программа стартует и падает. Её последние слова: `kubectl logs deploy/shop`."
+way = ["kubectl logs deploy/shop"]
+
+[[tree.step]]
+en = "`MENU is not set`. The exit code says the same in one digit: `kubectl describe pod -l app=shop`, line Last State."
+uk = "`MENU is not set`. Код виходу каже те саме однією цифрою: `kubectl describe pod -l app=shop`, рядок Last State."
+ru = "`MENU is not set`. Код выхода говорит то же одной цифрой: `kubectl describe pod -l app=shop`, строка Last State."
+way = ["kubectl describe pod -l app=shop"]
+
+[[tree.step]]
+en = "Code 1: an error of the program itself. Give it what it wants, in a jar of settings: `kubectl create configmap menu --from-literal=MENU=soup`."
+uk = "Код 1: помилка самої програми. Дайте їй бажане, у баночці з налаштуваннями: `kubectl create configmap menu --from-literal=MENU=soup`."
+ru = "Код 1: ошибка самой программы. Дайте ей желаемое, в баночке с настройками: `kubectl create configmap menu --from-literal=MENU=soup`."
+way = ["kubectl create configmap menu --from-literal=MENU=soup"]
+
+[[tree.step]]
+en = "The jar stands there, and nobody has opened it yet. Carry it onto the Deployment, or type `kubectl set env deployment shop --from=configmap/menu`."
+uk = "Баночка стоїть, але її ще ніхто не відкрив. Перенесіть її на Deployment або введіть `kubectl set env deployment shop --from=configmap/menu`."
+ru = "Баночка стоит, но её ещё никто не открыл. Перенесите её на Deployment или введите `kubectl set env deployment shop --from=configmap/menu`."
+way = ["kubectl set env deployment shop --from=configmap/menu"]
+
+[[tree.step]]
+en = "It stands. Has it really read the menu? `kubectl exec deploy/shop -- env`."
+uk = "Стоїть. Чи справді програма прочитала меню? `kubectl exec deploy/shop -- env`."
+ru = "Стоит. Правда ли программа прочитала меню? `kubectl exec deploy/shop -- env`."
+way = ["kubectl exec deploy/shop -- env"]
+
+[[tree]]
+lesson = "kube-missing-config"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "@file shop.yaml apiVersion: apps/v1\\nkind: Deployment\\nmetadata:\\n  name: shop\\nspec:\\n  replicas: 1\\n  selector:\\n    matchLabels:\\n      app: shop\\n  template:\\n    metadata:\\n      labels:\\n        app: shop\\n    spec:\\n      containers:\\n      - name: shop\\n        image: shop:2.1\\n        envFrom:\\n        - configMapRef:\\n            name: shop-settings",
+    "kubectl apply -f shop.yaml",
+]
+
+[[tree.step]]
+en = "The pod has a node and an image, and still no container. Ask the events: `kubectl describe pod -l app=shop`."
+uk = "Под має вузол і образ, а контейнера все одно немає. Спитайте події: `kubectl describe pod -l app=shop`."
+ru = "У пода есть узел и образ, а контейнера всё равно нет. Спросите события: `kubectl describe pod -l app=shop`."
+way = ["kubectl describe pod -l app=shop"]
+
+[[tree.step]]
+en = "`configmap \"shop-settings\" not found`. Who wants it? Look into the file: `cat shop.yaml`, at the very end."
+uk = "`configmap \"shop-settings\" not found`. Хто його хоче? Загляньте у файл: `cat shop.yaml`, у самому кінці."
+ru = "`configmap \"shop-settings\" not found`. Кто его хочет? Загляните в файл: `cat shop.yaml`, в самом конце."
+way = ["cat shop.yaml"]
+
+[[tree.step]]
+en = "The file is right, the jar is missing. Create it: `kubectl create configmap shop-settings --from-literal=MENU=soup`. Do not touch the pod, only watch it."
+uk = "Файл правильний, бракує баночки. Створіть її: `kubectl create configmap shop-settings --from-literal=MENU=soup`. Под не чіпайте, лише дивіться на нього."
+ru = "Файл правильный, не хватает баночки. Создайте её: `kubectl create configmap shop-settings --from-literal=MENU=soup`. Под не трогайте, только смотрите на него."
+way = ["kubectl create configmap shop-settings --from-literal=MENU=soup"]
+
+[[tree]]
+lesson = "kube-memory"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=2",
+    "kubectl set resources deployment shop --limits=memory=32Mi",
+]
+
+[[tree.step]]
+en = "The new pod may take 32 MiB, and it does not live long. How did it end? `kubectl describe pod -l app=shop`, line Last State."
+uk = "Новому поду дозволено 32 МіБ, і живе він недовго. Як він закінчив? `kubectl describe pod -l app=shop`, рядок Last State."
+ru = "Новому поду разрешено 32 МиБ, и живёт он недолго. Как он кончил? `kubectl describe pod -l app=shop`, строка Last State."
+way = ["kubectl describe pod -l app=shop"]
+
+[[tree.step]]
+en = "`OOMKilled`, code 137: killed from outside, because memory cannot be taken back in part. The shop needs about 60 MiB. Leave some reserve: `kubectl set resources deployment shop --limits=memory=96Mi`."
+uk = "`OOMKilled`, код 137: убито ззовні, бо пам’ять не можна забрати частково. Крамниці треба близько 60 МіБ. Лишіть запас: `kubectl set resources deployment shop --limits=memory=96Mi`."
+ru = "`OOMKilled`, код 137: убито снаружи, потому что память нельзя забрать частично. Магазину нужно около 60 МиБ. Оставьте запас: `kubectl set resources deployment shop --limits=memory=96Mi`."
+way = ["kubectl set resources deployment shop --limits=memory=96Mi"]
+
+[[tree]]
+lesson = "kube-not-ready"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "@file shop.yaml apiVersion: apps/v1\\nkind: Deployment\\nmetadata:\\n  name: shop\\nspec:\\n  replicas: 2\\n  selector:\\n    matchLabels:\\n      app: shop\\n  template:\\n    metadata:\\n      labels:\\n        app: shop\\n    spec:\\n      containers:\\n      - name: shop\\n        image: shop:2.0\\n        readinessProbe:\\n          httpGet:\\n            path: /ready\\n            port: 8080",
+    "kubectl apply -f shop.yaml",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+]
+
+[[tree.step]]
+en = "Both pods run, and yet no way leads to them from the signpost. A visitor knocks: `kubectl exec visitor -- curl -s http://shop`."
+uk = "Обидва поди працюють, але від указівника до них не веде жодна стежка. Відвідувач стукає: `kubectl exec visitor -- curl -s http://shop`."
+ru = "Оба пода работают, но от указателя к ним не ведёт ни одна тропинка. Посетитель стучит: `kubectl exec visitor -- curl -s http://shop`."
+way = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "Nobody gets in. Kubernetes asks each pod \"are you ready?\" and does not like the answer: `kubectl describe pod -l app=shop`."
+uk = "Ніхто не потрапляє. Kubernetes питає кожен под «ти готовий?», і відповідь йому не подобається: `kubectl describe pod -l app=shop`."
+ru = "Никто не попадает. Kubernetes спрашивает каждый под «ты готов?», и ответ ему не нравится: `kubectl describe pod -l app=shop`."
+way = ["kubectl describe pod -l app=shop"]
+
+[[tree.step]]
+en = "`404`: the shop answers, but it has no page `/ready`. The question is wrong. Correct it in the file: `sed -i 's|/ready|/|' shop.yaml`."
+uk = "`404`: крамниця відповідає, але сторінки `/ready` в неї немає. Неправильне саме питання. Виправте його у файлі: `sed -i 's|/ready|/|' shop.yaml`."
+ru = "`404`: магазин отвечает, но страницы `/ready` у него нет. Неправильный сам вопрос. Исправьте его в файле: `sed -i 's|/ready|/|' shop.yaml`."
+way = ["sed -i 's|/ready|/|' shop.yaml"]
+
+[[tree.step]]
+en = "Now give the cluster the new file: carry it onto a hive, or type `kubectl apply -f shop.yaml`."
+uk = "Тепер віддайте новий файл кластеру: перенесіть його на вулик або введіть `kubectl apply -f shop.yaml`."
+ru = "Теперь отдайте новый файл кластеру: перенесите его на улей или введите `kubectl apply -f shop.yaml`."
+way = ["kubectl apply -f shop.yaml"]
+
+[[tree.step]]
+en = "The paths are there. Let the visitor knock once more."
+uk = "Стежки з’явилися. Хай відвідувач постукає ще раз."
+ru = "Тропинки появились. Пусть посетитель постучит ещё раз."
+way = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree]]
+lesson = "kube-service"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+]
+
+[[tree.step]]
+en = "The shop has three pods, and each has another address. Give them one signpost: `kubectl expose deployment shop --port=80`."
+uk = "У крамниці три поди, і в кожного своя адреса. Поставте їм один указівник: `kubectl expose deployment shop --port=80`."
+ru = "У магазина три пода, и у каждого свой адрес. Поставьте им один указатель: `kubectl expose deployment shop --port=80`."
+way = ["kubectl expose deployment shop --port=80"]
+
+[[tree.step]]
+en = "The signpost found all three by their label `app=shop`. Send a visitor: `kubectl exec visitor -- curl -s http://shop`."
+uk = "Указівник знайшов усі три за міткою `app=shop`. Відправте відвідувача: `kubectl exec visitor -- curl -s http://shop`."
+ru = "Указатель нашёл все три по метке `app=shop`. Отправьте посетителя: `kubectl exec visitor -- curl -s http://shop`."
+way = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "Nobody opens. The way ends at door 80, but the shop listens on 8080. Lead it to the right door: `kubectl patch service shop -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'`."
+uk = "Ніхто не відчиняє. Стежка веде до дверей 80, а крамниця слухає 8080. Поведіть її до правильних дверей: `kubectl patch service shop -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'`."
+ru = "Никто не открывает. Тропинка ведёт к двери 80, а магазин слушает 8080. Поведите её к правильной двери: `kubectl patch service shop -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'`."
+way = ["kubectl patch service shop -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'"]
+
+[[tree.step]]
+en = "And once more: `kubectl exec visitor -- curl -s http://shop`."
+uk = "І ще раз: `kubectl exec visitor -- curl -s http://shop`."
+ru = "И ещё раз: `kubectl exec visitor -- curl -s http://shop`."
+way = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "A colleague was here in the meantime, and all paths are gone. Lay the two side by side: `kubectl get service shop -o wide`. What does it look for?"
+uk = "Тим часом тут побував колега, і всі стежки зникли. Гляньте: `kubectl get service shop -o wide`. Що він шукає?"
+ru = "Тем временем здесь побывал коллега, и все тропинки пропали. Посмотрите: `kubectl get service shop -o wide`. Что он ищет?"
+meanwhile = ["kubectl set selector service shop app=store"]
+way = ["kubectl get service shop -o wide"]
+
+[[tree.step]]
+en = "It looks for `app=store`, the pods carry `app=shop`. Carry the signpost onto a pod, or type `kubectl set selector service shop app=shop`."
+uk = "Він шукає `app=store`, а поди носять `app=shop`. Перенесіть указівник на под або введіть `kubectl set selector service shop app=shop`."
+ru = "Он ищет `app=store`, а поды носят `app=shop`. Перенесите указатель на под или введите `kubectl set selector service shop app=shop`."
+way = ["kubectl set selector service shop app=shop"]
+
+[[tree]]
+lesson = "kube-rollout"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+]
+
+[[tree.step]]
+en = "Version 1.0 serves its visitors. Send version 2.0 and watch the colours: `kubectl set image deployment shop shop=shop:2.0`."
+uk = "Версія 1.0 обслуговує відвідувачів. Відправте версію 2.0 і стежте за кольорами: `kubectl set image deployment shop shop=shop:2.0`."
+ru = "Версия 1.0 обслуживает посетителей. Отправьте версию 2.0 и следите за цветами: `kubectl set image deployment shop shop=shop:2.0`."
+way = ["kubectl set image deployment shop shop=shop:2.0"]
+
+[[tree.step]]
+en = "First a new one, then an old one goes: at no moment were there less than three. How does that look in words? `kubectl rollout status deployment shop`."
+uk = "Спершу новий, потім іде старий: їх жодної миті не було менше трьох. Як це виглядає словами? `kubectl rollout status deployment shop`."
+ru = "Сначала новый, потом уходит старый: ни на миг их не было меньше трёх. Как это выглядит словами? `kubectl rollout status deployment shop`."
+way = ["kubectl rollout status deployment shop"]
+
+[[tree.step]]
+en = "On Friday evening somebody sends version 2.1: `kubectl set image deployment shop shop=shop:2.1`. Do it yourself and see what happens."
+uk = "У п’ятницю ввечері хтось відправляє версію 2.1: `kubectl set image deployment shop shop=shop:2.1`. Зробіть це самі й подивіться, що буде."
+ru = "В пятницу вечером кто-то отправляет версию 2.1: `kubectl set image deployment shop shop=shop:2.1`. Сделайте это сами и посмотрите, что будет."
+way = ["kubectl set image deployment shop shop=shop:2.1"]
+
+[[tree.step]]
+en = "The first new pod falls over, and the update stops. The three old ones go on working, no visitor noticed anything. First help: `kubectl rollout undo deployment shop`."
+uk = "Перший новий под падає, і оновлення зупиняється. Три старі працюють далі, відвідувачі нічого не помітили. Спершу допомога: `kubectl rollout undo deployment shop`."
+ru = "Первый новый под падает, и обновление останавливается. Три старых работают дальше, посетители ничего не заметили. Сначала помощь: `kubectl rollout undo deployment shop`."
+way = ["kubectl rollout undo deployment shop"]
+
+[[tree.step]]
+en = "The past versions are remembered: `kubectl rollout history deployment shop`."
+uk = "Минулі версії не забуто: `kubectl rollout history deployment shop`."
+ru = "Прошлые версии не забыты: `kubectl rollout history deployment shop`."
+way = ["kubectl rollout history deployment shop"]
+
+[[tree]]
+lesson = "kube-node"
+hive = true
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=4",
+]
+
+[[tree.step]]
+en = "The left machine gets new memory today. How do the nodes stand? `kubectl get nodes`."
+uk = "Ліва машина сьогодні отримає нову пам’ять. Як почуваються вузли? `kubectl get nodes`."
+ru = "Левая машина сегодня получит новую память. Как чувствуют себя узлы? `kubectl get nodes`."
+way = ["kubectl get nodes"]
+
+[[tree.step]]
+en = "Close it for new pods: `kubectl cordon node-1`. Those that are inside stay."
+uk = "Закрийте її для нових подів: `kubectl cordon node-1`. Ті, що всередині, лишаються."
+ru = "Закройте её для новых подов: `kubectl cordon node-1`. Те, что внутри, остаются."
+way = ["kubectl cordon node-1"]
+
+[[tree.step]]
+en = "Now send those away too: `kubectl drain node-1 --ignore-daemonsets`. They come up again in the other hive."
+uk = "Тепер відправте геть і їх: `kubectl drain node-1 --ignore-daemonsets`. Вони з’являться в іншому вулику."
+ru = "Теперь отправьте прочь и их: `kubectl drain node-1 --ignore-daemonsets`. Они поднимутся в другом улье."
+way = ["kubectl drain node-1 --ignore-daemonsets"]
+
+[[tree.step]]
+en = "The memory is in, the machine runs. Do not forget the most important thing: `kubectl uncordon node-1`."
+uk = "Пам’ять на місці, машина працює. Не забудьте найважливіше: `kubectl uncordon node-1`."
+ru = "Память на месте, машина работает. Не забудьте самое важное: `kubectl uncordon node-1`."
+way = ["kubectl uncordon node-1"]
+
+[[tree.step]]
+en = "Nobody came back? Kubernetes moves no running pod. Only new ones find the open hive: `kubectl scale deployment shop --replicas=6`."
+uk = "Ніхто не повернувся? Kubernetes не переселяє поди, які працюють. Відкритий вулик знайдуть лише нові: `kubectl scale deployment shop --replicas=6`."
+ru = "Никто не вернулся? Kubernetes не переселяет работающие поды. Открытый улей найдут только новые: `kubectl scale deployment shop --replicas=6`."
+way = ["kubectl scale deployment shop --replicas=6"]

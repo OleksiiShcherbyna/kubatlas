@@ -1,4 +1,5 @@
-//! The living lessons in a browser: the apple tree of Git, the ice of Linux, the harbor of Docker.
+//! The living lessons in a browser: the apple tree of Git, the ice of Linux, the harbor of Docker,
+//! the apiary of Kubernetes.
 //!
 //! The board, its drawings and the pieces of the page are the very files of the program
 //! (`crates/app/src`). Here is only what stands around them: which lesson is open, and the bar.

@@ -1,0 +1,97 @@
+# The very first lesson on Kubernetes. Every part with `prints` is run by `kubatlas-cli lessons cka`.
+
+[[lesson]]
+id = "kube-heal"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments"]
+en = 'A pod falls, another one rises'
+uk = 'Один под падає, інший піднімається'
+ru = 'Один под падает, другой поднимается'
+docs = [
+    { label = "Deployments", url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/" },
+    { label = "Pod lifecycle", url = "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@order Deployment / I want two -> *@robot Controller / counts all the time -> @pod Pod / one | @pod-new Pod / a new one''', uk = '''
+@order Deployment / хочу два -> *@robot Контролер / весь час рахує -> @pod Под / один | @pod-new Под / новий''', ru = '''
+@order Deployment / хочу два -> *@robot Контроллер / всё время считает -> @pod Под / один | @pod-new Под / новый''' }
+en = '''
+A **pod** is a program that runs on one of the machines of the cluster. Such a machine is called a **node**. Pods are not made to last: a node breaks, somebody deletes the pod, and it is gone.
+
+So you do not start pods by hand. You place an order, a **Deployment**: "I want two of these." Kubernetes counts all the time. If there is one too few, it makes another; if there is one too many, one goes.
+
+This is the main idea of Kubernetes: you say **how it should be**, not what is to be done.'''
+uk = '''
+**Под** це програма, що працює на одній з машин кластера. Така машина зветься **вузлом**. Поди не вічні: вузол зламався, хтось видалив под, і його немає.
+
+Тому поди не запускають руками. Ви робите замовлення, **Deployment**: «хочу два таких». Kubernetes весь час рахує. Бракує одного: він створить іще. Один зайвий: він його прибере.
+
+Це головна думка Kubernetes: ви кажете, **як має бути**, а не що робити.'''
+ru = '''
+**Под** это программа, которая работает на одной из машин кластера. Такая машина называется **узлом**. Поды не вечны: узел сломался, кто-то удалил под, и его нет.
+
+Поэтому поды не запускают руками. Вы делаете заказ, **Deployment**: «хочу два таких». Kubernetes всё время считает. Одного не хватает: он создаст ещё. Один лишний: он его уберёт.
+
+Это главная мысль Kubernetes: вы говорите, **как должно быть**, а не что делать.'''
+
+[[lesson.part]]
+en = 'Order two pods and look at them. `2/2` means: two are wanted, two are ready.'
+uk = 'Замовте два поди й погляньте на них. `2/2` означає: два бажані, два готові.'
+ru = 'Закажите два пода и посмотрите на них. `2/2` значит: два нужны, два готовы.'
+run = '''
+kubectl create namespace try-heal
+kubectl -n try-heal create deployment shop --image=busybox:1.37 --replicas=2 -- sleep infinity
+kubectl -n try-heal rollout status deployment shop
+kubectl -n try-heal get deployment shop'''
+prints = '''
+namespace/try-heal created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out
+NAME …
+shop   2/2   2   2   …'''
+
+[[lesson.part]]
+en = 'Now delete both at once. A moment later there are two again, with other names. Nobody had to be woken for that.'
+uk = 'Тепер видаліть обидва разом. За мить їх знову два, з іншими іменами. Нікого не довелося будити.'
+ru = 'Теперь удалите оба сразу. Через миг их снова два, с другими именами. Никого не пришлось будить.'
+run = '''
+kubectl -n try-heal delete pod -l app=shop --now
+kubectl -n try-heal rollout status deployment shop
+kubectl -n try-heal get deployment shop'''
+prints = '''
+…
+deployment "shop" successfully rolled out
+NAME …
+shop   2/2   2   2   …'''
+
+[[lesson.part]]
+en = 'More visitors are coming? Change the number in the order. It works in both directions.'
+uk = 'Відвідувачів більшає? Змініть число в замовленні. Це працює в обидва боки.'
+ru = 'Посетителей всё больше? Измените число в заказе. Это работает в обе стороны.'
+run = '''
+kubectl -n try-heal scale deployment shop --replicas=4
+kubectl -n try-heal rollout status deployment shop
+kubectl -n try-heal get deployment shop'''
+prints = '''
+deployment.apps/shop scaled
+…
+deployment "shop" successfully rolled out
+NAME …
+shop   4/4   4   4   …'''
+
+[[lesson.try]]
+en = 'Let the shop shrink to one pod.'
+uk = 'Зменште крамницю до одного пода.'
+ru = 'Уменьшите магазин до одного пода.'
+run = 'kubectl -n try-heal scale deployment shop --replicas=1'
+prints = 'deployment.apps/shop scaled'
+
+[[lesson.try]]
+en = 'Tidy up: delete the namespace `try-heal` with everything in it.'
+uk = 'Приберіть за собою: видаліть простір імен `try-heal` з усім, що в ньому.'
+ru = 'Уберите за собой: удалите пространство имён `try-heal` со всем, что в нём.'
+run = 'kubectl delete namespace try-heal --wait=false'
+prints = 'namespace "try-heal" deleted…'

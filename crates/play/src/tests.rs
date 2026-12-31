@@ -68,6 +68,11 @@ fn a_lesson_goes_on_where_it_was_left() {
             for line in &step.way {
                 let event = crate::board::Event::Do(line.clone());
                 let _ = app.update(Message::Lesson(Event::Board(event)));
+                // A cluster comes to rest by itself.
+                for _ in 0..if lesson.exam == "cka" { 60 } else { 0 } {
+                    let event = crate::board::Event::Tick;
+                    let _ = app.update(Message::Lesson(Event::Board(event)));
+                }
             }
             let board = app.lesson.as_ref().and_then(|o| o.board()).unwrap();
             assert_eq!(board.step(), nth + 1, "{} step {nth}", lesson.id);
@@ -190,18 +195,23 @@ fn a_film() {
         let mut ui = UserInterface::build(seen, size, cache, &mut renderer);
         let now = start + Duration::from_secs_f32(time);
         let tick = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+        let mut sent = Vec::new();
         let _ = ui.update(
             &[tick],
             mouse::Cursor::Unavailable,
             &mut renderer,
             &mut clipboard::Null,
-            &mut Vec::new(),
+            &mut sent,
         );
         let style = Style {
             text_color: iced::Color::BLACK,
         };
         ui.draw(&mut renderer, &theme, &style, mouse::Cursor::Unavailable);
         cache = ui.into_cache();
+        // What lives by itself asks for its next step.
+        for message in sent {
+            let _ = app.update(message);
+        }
         let look = iced::theme::Base::base(&theme).background_color;
         let picture = renderer.screenshot(Size::new(across, down), scale, look);
         film.stdin.as_mut().unwrap().write_all(&picture).unwrap();

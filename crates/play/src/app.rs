@@ -18,7 +18,12 @@ const HOME: &str = "https://github.com/Pitchfork-us/kubatlas/releases/latest";
 /// How high the bar is.
 const BAR: f32 = 56.0;
 /// The courses that have living lessons, as their folders are called, and their names.
-const COURSES: [(&str, &str); 3] = [("git", "Git"), ("linux", "Linux"), ("docker", "Docker")];
+const COURSES: [(&str, &str); 4] = [
+    ("git", "Git"),
+    ("linux", "Linux"),
+    ("docker", "Docker"),
+    ("cka", "Kubernetes"),
+];
 
 const GET: [&str; 3] = [
     "Get the program",

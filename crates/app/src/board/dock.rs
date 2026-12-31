@@ -638,7 +638,14 @@ fn mono(words: &str, at: Point, size: f32, color: Color) -> Text {
 }
 
 /// Words that get smaller, and then shorter, instead of running over the edge.
-fn fitting(words: &str, at: Point, room: f32, size: f32, bold: bool, color: Color) -> Text {
+pub(super) fn fitting(
+    words: &str,
+    at: Point,
+    room: f32,
+    size: f32,
+    bold: bool,
+    color: Color,
+) -> Text {
     let font = if bold { theme::STRONG } else { theme::CODE };
     let mut words = words.to_owned();
     let mut needs = width_in(&words, size, font);
@@ -885,7 +892,7 @@ fn stack(
 }
 
 /// A plate at the side of a container, with a lamp or words on it.
-fn plate(frame: &mut Frame, center: Point, size: Size, back: Color, edge: Color) {
+pub(super) fn plate(frame: &mut Frame, center: Point, size: Size, back: Color, edge: Color) {
     let corner = center - Vector::new(size.width / 2.0, size.height / 2.0);
     let body = Path::rounded_rectangle(corner, size, 3.0.into());
     frame.fill(&body, back);

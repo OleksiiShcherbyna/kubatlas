@@ -49,6 +49,9 @@ pub struct Tree {
     /// It is a small Docker.
     #[serde(default)]
     pub dock: bool,
+    /// It is a small Kubernetes.
+    #[serde(default)]
+    pub hive: bool,
     /// What was done before the lesson begins.
     pub start: Vec<String>,
     #[serde(rename = "step")]
