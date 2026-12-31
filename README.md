@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>256 lessons</b> with <b>461 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>522 questions</b> · <b>264 lessons</b> with <b>476 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -135,6 +135,10 @@ Tell Kubatlas when your exam is. It spreads what is left over the days and says 
 </p>
 
 Every course has a picture of what it is about, and every task is a piece of it. The CKA is a row of racks with servers, the CKAD a comb of pods, the CKS a wall with its towers, the CKNE a network, the KCNA clouds, the KCSA shields, Docker a ship with containers, and Go the burrow of a gopher. What you have solved gets its colour, so one look tells you where you stand. Point at a piece to read its name, press it to open the task. Press the number of a topic to see it alone. **Continue** takes you to the next task.
+
+When a task is solved, your own commands stand beside the solution, and Kubatlas looks back with you: where you paused longest, and what goes with less typing next time, such as setting the namespace once or letting `kubectl` draw the file. At the exam these are the minutes that are missing in the end.
+
+**Two computers, one progress.** Pick the same folder on each, in iCloud, Dropbox, OneDrive or on a shared disk, and they keep each other up to date. No account, no server of ours. Or carry a file across by hand.
 
 Every solved task brings points, one for each minute it is worth, and they carry you from newcomer to helmsman, which is what the Greek word Kubernetes means. Docker and Go have ranks of their own, from loader to head of the port and from beginner to gopher. The sign of your rank is always in sight, and the journal shows all eight, so you know what comes next. What you do especially well earns an award: five tasks without a hint, a hard one, three days in a row, a whole topic, a passed exam.
 
@@ -358,9 +362,9 @@ What it means to run models when the cards are dear and there are too few of the
 | | CKA | CKAD | CKS | CKNE | KCNA | KCSA | Linux | Docker | Go | CI/CD | Terraform | Observability | Git | Helm | PostgreSQL | AI in K8s | On call | Check the AI | Tools |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Practical tasks | 75 | 68 | 54 | 32 | | | 34 | 15 | 30 | 11 | 8 | 7 | 30 | 8 | 8 | 6 | 24 | 12 | 12 |
-| Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 18 | 11 | | 18 | 24 |
+| Questions | 29 | 16 | 21 | 12 | 148 | 148 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 18 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 34 | 24 | 13 | 12 | 18 | 13 | 38 | 43 | 54 | 7 | 7 | 8 | 15 | 11 | 13 |  | 14 |  |  |
+| Lessons with code | 34 | 24 | 13 | 12 | 18 | 13 | 38 | 43 | 54 | 7 | 7 | 8 | 15 | 11 | 13 | 8 | 14 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
