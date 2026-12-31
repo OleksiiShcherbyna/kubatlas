@@ -16,8 +16,8 @@ use crate::icon::{Icon, icon, popping};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, WIDE};
 use crate::view::{
-    View, bullet, disc, dot, effort, exam_of, explained, link, loud, press, press_with, ring,
-    round, rule, scrolling, small, strong, tabs, text, working,
+    View, bullet, disc, dot, effort, explained, link, loud, press, press_with, ring, round, rule,
+    scrolling, small, strong, tabs, text, working,
 };
 use crate::words;
 
@@ -68,7 +68,7 @@ impl App {
         .align_y(Center);
         if task.kind() == Kind::Question {
             // How far one is with all the questions of this exam.
-            let (all, solved) = self.standing(exam_of(task));
+            let (all, solved) = self.standing(self.exam_here(task));
             let share = solved as f32 / all.max(1) as f32;
             head = head
                 .push(container(meter(share, c.line, tone, 4.0)).width(120))

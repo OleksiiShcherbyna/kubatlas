@@ -2060,6 +2060,16 @@ impl App {
         self.update(message)
     }
 
+    /// The exam a task counts for just now. Who learns for the KCSA stays there, even if a question
+    /// is asked at two exams and was written for the other.
+    pub fn exam_here<'a>(&'a self, task: &'a Exercise) -> &'a str {
+        if task.exams().any(|e| e == self.exam) {
+            &self.exam
+        } else {
+            crate::view::exam_of(task)
+        }
+    }
+
     /// Another question of the same exam, drawn at random.
     pub fn another(&self, work: &Work) -> Option<String> {
         if matches!(self.filter, Filter::Again | Filter::Course)
@@ -2067,7 +2077,7 @@ impl App {
         {
             return Some(next.id.clone());
         }
-        let exam = work.task.topics.first()?.split('/').next()?;
+        let exam = self.exam_here(&work.task);
         self.any(exam, Some(Kind::Question), Some(&work.task.id))
     }
 
