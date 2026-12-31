@@ -69,7 +69,11 @@ fn a_lesson_goes_on_where_it_was_left() {
                 let event = crate::board::Event::Do(line.clone());
                 let _ = app.update(Message::Lesson(Event::Board(event)));
                 // A cluster comes to rest by itself.
-                for _ in 0..if lesson.exam == "cka" { 60 } else { 0 } {
+                for _ in 0..if lesson.tree.as_ref().unwrap().hive {
+                    60
+                } else {
+                    0
+                } {
                     let event = crate::board::Event::Tick;
                     let _ = app.update(Message::Lesson(Event::Board(event)));
                 }
@@ -92,6 +96,38 @@ fn a_lesson_goes_on_where_it_was_left() {
     };
     assert_eq!(open(""), last);
     assert_eq!(open("git-branches"), "git-branches");
+}
+
+#[test]
+fn a_breakage_is_counted_and_told_without_its_secret() {
+    let mut app = App::with(Language::Russian, "daily");
+    let id = app.lessons[app.lesson.as_ref().unwrap().which].id.clone();
+    assert_eq!(app.address(), format!("#ru/{id}"));
+    let tree = app.lessons[app.today().unwrap()].tree.clone().unwrap();
+    let send = |app: &mut App, event| {
+        let _ = app.update(Message::Lesson(Event::Board(event)));
+    };
+    use crate::board::Event as Hand;
+    send(&mut app, Hand::Show);
+    send(&mut app, Hand::Do("ls".into()));
+    for line in &tree.steps[0].way {
+        send(&mut app, Hand::Do(line.clone()));
+        for _ in 0..60 {
+            send(&mut app, Hand::Tick);
+        }
+    }
+    let told = app.result().unwrap();
+    assert!(told.contains("✅") && told.contains("0:0") && told.contains("с подсказкой"));
+    assert!(told.ends_with(&format!("#ru/{id}")), "{told}");
+    assert!(!told.contains(&tree.steps[0].way[0]) && !told.contains(&tree.task));
+    // What is played afterwards does not change the result.
+    send(&mut app, Hand::Do("ls".into()));
+    assert_eq!(app.result().unwrap(), told);
+    send(&mut app, Hand::Share);
+    assert!(app.lesson.as_ref().unwrap().board().unwrap().copied);
+    // One that is long gone is that of today.
+    let app = App::with(Language::English, "daily-0");
+    assert_eq!(app.address(), format!("#en/{id}"));
 }
 
 #[test]

@@ -29,6 +29,8 @@ pub struct Words {
     pub living_lead: &'static str,
     /// What Git, Linux, Docker and Kubernetes look like there.
     pub worlds: [&'static str; 4],
+    /// The breakage of the day: its name, and what it is.
+    pub daily: [&'static str; 2],
     pub answer: &'static str,
     pub only: &'static str,
     pub points: [(&'static str, &'static str); 6],
@@ -66,6 +68,10 @@ const ENGLISH: Words = Words {
         "Linux lives among ice floes",
         "Docker is a harbor",
         "Kubernetes is an apiary",
+    ],
+    daily: [
+        "Breakage of the day",
+        "One fault a day, the same for everybody: only the complaint is told. Find it, mend it, and send your result to a friend.",
     ],
     answer: "Show the answer",
     only: "What only the program can do",
@@ -130,6 +136,10 @@ const RUSSIAN: Words = Words {
         "Docker это гавань",
         "Kubernetes это пасека",
     ],
+    daily: [
+        "Авария дня",
+        "Каждый день одна поломка, одинаковая для всех: известна только жалоба. Найдите, почините и отправьте результат другу.",
+    ],
     answer: "Показать ответ",
     only: "Что умеет только программа",
     points: [
@@ -192,6 +202,10 @@ const UKRAINIAN: Words = Words {
         "Linux лежить у кригах",
         "Docker це гавань",
         "Kubernetes це пасіка",
+    ],
+    daily: [
+        "Аварія дня",
+        "Щодня одна поломка, однакова для всіх: відома лише скарга. Знайдіть, полагодьте й надішліть результат другові.",
     ],
     answer: "Показати відповідь",
     only: "Що вміє лише програма",

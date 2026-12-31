@@ -107,6 +107,8 @@ pub enum Event {
     Tick,
     /// Writes the next command into the line.
     Show,
+    /// The result of a breakage goes to the clipboard. The page around the board does it.
+    Share,
     Next,
 }
 
@@ -135,6 +137,15 @@ pub struct Board {
     words: bool,
     /// Everything was done once, whatever is played afterwards.
     pub won: bool,
+    /// Each command until it was done: whether it changed something.
+    pub marks: Vec<bool>,
+    /// So often the next command was asked for.
+    pub helped: usize,
+    /// How it went, and whether that was copied. Written by the page around the board.
+    pub score: String,
+    pub copied: bool,
+    /// What it was, for the end of a breakage.
+    why: Vec<markdown::Item>,
     reading: Vec<markdown::Item>,
     /// Room for everything that is to come, so that nothing jumps.
     room: Need,
@@ -179,6 +190,11 @@ impl Board {
             listed: false,
             words: false,
             won: false,
+            marks: Vec::new(),
+            helped: 0,
+            score: String::new(),
+            copied: false,
+            why: Vec::new(),
             reading: Vec::new(),
             room,
         };
@@ -237,6 +253,9 @@ impl Board {
             ),
         };
         self.reading = markdown::parse(&crate::view::apart(words)).collect();
+        let why = self.tree.why.as_ref().map(|w| w.words(language));
+        let why = crate::view::apart(why.unwrap_or_default());
+        self.why = markdown::parse(&why).collect();
     }
 
     fn enter(&mut self) {
@@ -256,6 +275,9 @@ impl Board {
             World::Git(_) => self.world != before,
             World::Ice(_) | World::Dock(_) | World::Hive(_) => !self.world.same(&before),
         };
+        if !self.won {
+            self.marks.push(changed);
+        }
         if changed || asked {
             self.back.push((before, line.to_owned()));
         }
@@ -270,7 +292,21 @@ impl Board {
     /// Whether something is to be found here that the goal would give away.
     fn searches(&self) -> bool {
         let search = self.goal.git().and_then(|r| r.search.as_ref());
-        search.is_some_and(|s| s.found.is_some())
+        self.tree.alarm || search.is_some_and(|s| s.found.is_some())
+    }
+
+    /// It is broken, and nobody says how.
+    pub fn alarm(&self) -> bool {
+        self.tree.alarm
+    }
+
+    /// What the things that are offered are measured by. A breakage must not give itself away.
+    fn aim(&self) -> &World {
+        if self.tree.alarm {
+            &self.begun
+        } else {
+            &self.goal
+        }
     }
 
     /// Whether anything was done at all.
@@ -285,8 +321,12 @@ impl Board {
 
     /// Whether the step is done.
     fn look(&mut self) {
-        self.done =
-            self.step < self.tree.steps.len() && self.world.reached(&self.begun, &self.goal);
+        let reached = if self.tree.alarm {
+            self.world.mended(&self.goal, &self.tree.proof)
+        } else {
+            self.world.reached(&self.begun, &self.goal)
+        };
+        self.done = self.step < self.tree.steps.len() && reached;
         self.won |= self.done && self.at_the_end();
     }
 
@@ -432,7 +472,11 @@ impl Board {
                 }
                 return Task::none();
             }
-            Event::Show => self.show(),
+            Event::Show => {
+                self.helped += usize::from(!self.won);
+                self.show();
+            }
+            Event::Share => return Task::none(),
             Event::Next => self.next(language),
         }
         // The next command is written at once, with the cursor behind what stands there.
@@ -2504,6 +2548,83 @@ mod tests {
             let board = Board::new(l.tree.as_ref()?, Language::English);
             Some((l.id, board.expect("a beginning")))
         })
+    }
+
+    /// Every breakage of the day is broken, can be mended, and does not tell how.
+    #[test]
+    fn every_breakage_can_be_mended() {
+        let mut wrong = Vec::new();
+        for tree in Tree::alarms() {
+            let id = tree.task.clone();
+            let mut board = Board::new(&tree, Language::English).expect("a beginning");
+            assert!(
+                tree.alarm && tree.why.is_some() && tree.steps.len() == 1,
+                "{id}"
+            );
+            assert!(
+                tree.hive || !tree.proof.is_empty(),
+                "{id}: nothing proves it"
+            );
+            board.look();
+            if board.done {
+                wrong.push(format!("{id}: nothing is broken"));
+            }
+            let way = &tree.steps[0].way;
+            for line in board.world.at_hand(board.aim()) {
+                if way.contains(&line) {
+                    wrong.push(format!("{id}: `{line}` lies at hand"));
+                }
+            }
+            for line in way {
+                if board.done {
+                    wrong.push(format!("{id}: mended before `{line}`"));
+                }
+                drop(board.update(Event::Do(line.clone()), Language::English));
+                while board.world.moves() {
+                    drop(board.update(Event::Tick, Language::English));
+                }
+            }
+            for line in &tree.proof {
+                let said = board.world.clone().run(line);
+                if !said.ok || said.lines.is_empty() {
+                    wrong.push(format!("{id}: `{line}` says {:?}", said.lines));
+                }
+            }
+            if !board.done {
+                let said: Vec<_> = board.story.iter().map(|(t, a)| (t, &a.lines)).collect();
+                wrong.push(format!("{id}: not mended: {said:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Another way than ours is as good.
+    #[test]
+    fn any_repair_counts() {
+        let ways: [(&str, &[&str]); 4] = [
+            (
+                "the-update-that-hangs",
+                &["kubectl set image deployment shop shop=shop:2.0"],
+            ),
+            (
+                "fell-out-of-memory",
+                &["kubectl set resources deployment shop --limits=memory=96Mi"],
+            ),
+            ("four-ordered-two-came", &["kubectl uncordon node-2"]),
+            ("one-of-two-is-missing", &["docker compose start cache"]),
+        ];
+        let all = Tree::alarms();
+        for (id, way) in ways {
+            let tree = all.iter().find(|t| t.task == id).expect(id);
+            let mut board = Board::new(tree, Language::English).expect(id);
+            for line in way {
+                drop(board.update(Event::Do((*line).into()), Language::English));
+                while board.world.moves() {
+                    drop(board.update(Event::Tick, Language::English));
+                }
+            }
+            assert!(board.done, "{id}: {:?}", board.story);
+        }
     }
 
     #[test]

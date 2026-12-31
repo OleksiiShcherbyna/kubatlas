@@ -573,6 +573,7 @@ fn home(
         "<main><section class=\"first\"><div><h1>{}</h1><p>{}</p><p><a class=\"go\" href=\"{REPOSITORY}/releases/latest\">{}</a><a href=\"#courses\">{}</a></p></div>\
          <img src=\"../map.png\" alt=\"{}\" width=\"2720\" height=\"1710\"></section>\
          <h2>{}</h2><p class=\"meta\">{}</p><div class=\"living\">{living}</div>\
+         <a class=\"daily\" href=\"../{PLAY}#{}/daily\">{SIREN}<span><b>{}</b>{}</span></a>\
          <h2 id=\"courses\">{}</h2><p class=\"meta\">{}: {questions}. {}: {practices}.</p><div class=\"courses\">{grid}</div>\
          <h2>{}</h2><ul class=\"more\">{points}</ul></main>",
         w.headline,
@@ -582,12 +583,18 @@ fn home(
         w.map_alt,
         w.living_title,
         w.living_lead,
+        l.code(),
+        w.daily[0],
+        w.daily[1],
         w.courses,
         w.questions,
         w.practices,
         w.only
     ))
 }
+
+/// The sign of the breakage of the day.
+const SIREN: &str = include_str!("../../../app/assets/icons/siren.svg");
 
 /// Writes the whole site into a folder.
 pub fn make(root: &Path, out: &Path) -> Outcome {

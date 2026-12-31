@@ -445,7 +445,9 @@ impl App {
         }
         let dots = (board.tree.steps.len() > 1).then_some(dots);
         let title = row![].push(title).push(dots).spacing(ROOM).align_y(Center);
-        let task = column![title, self.prose(&board.reading)].spacing(TIGHT);
+        let over = board.done && !board.why.is_empty();
+        let words = if over { &board.why } else { &board.reading };
+        let task = column![title, self.prose(words)].spacing(TIGHT);
         if slim {
             // In an exam and in a practice nothing is searched for that the goal would tell.
             let any = board.step < board.tree.steps.len() && !board.searches();
@@ -471,12 +473,19 @@ impl App {
         let place = self.lessons_here().position(|(i, _)| i == open.which);
         let (nth, all) = (place.unwrap_or_default() + 1, self.lessons_here().count());
         // On a phone the word would push the switch beside it out of the line.
-        let level = if slim {
+        let level = if board.alarm() {
+            w.alarm.to_owned()
+        } else if slim {
             format!("{nth} / {all}")
         } else {
             format!("{} {nth} / {all}", w.tree_level)
         };
         let look = |on| if on { Look::Picked } else { Look::Quiet };
+        // A breakage has no words to read before.
+        let book = (!board.alarm()).then(|| {
+            let book = round(c, look(board.words), Icon::Book, Some(send(Event::Words)));
+            explained(c, book, w.tree_words, Position::Bottom)
+        });
         row![
             explained(
                 c,
@@ -485,13 +494,8 @@ impl App {
                 Position::Bottom
             ),
             small(level, c.soft).width(Fill),
-            explained(
-                c,
-                round(c, look(board.words), Icon::Book, Some(send(Event::Words))),
-                w.tree_words,
-                Position::Bottom
-            ),
         ]
+        .push(book)
         .spacing(TIGHT)
         .align_y(Center)
         .into()
@@ -698,7 +702,7 @@ impl App {
                 natural,
                 most: LARGEST,
                 live: Some(&board.world),
-                goal: &board.goal,
+                goal: board.aim(),
                 picked: board.picked.clone(),
                 fresh: Vec::new(),
                 done: board.done,
@@ -811,7 +815,12 @@ impl App {
     /// The bird: what just happened, and what can be done now.
     fn voice_of<'a>(&'a self, stand: Stand<'a>, board: &'a Board, goal: bool) -> View<'a> {
         let c = self.colors();
-        let hands = scrollable(container(self.hands_of(stand, board, goal)).width(Fill))
+        let hands = if board.alarm() && board.done {
+            small(self.words().alarm_more, c.soft).into()
+        } else {
+            self.hands_of(stand, board, goal)
+        };
+        let hands = scrollable(container(hands).width(Fill))
             .direction(crate::view::narrow())
             .style(theme::scroll(c))
             .height(Fill);
@@ -911,9 +920,16 @@ impl App {
             };
             line_of(false, begin.to_owned())
         });
-        let next = board.done.then(|| {
+        let next = board.done.then(|| -> View<'a> {
             let (name, message) = match stand {
                 _ if !board.at_the_end() => (w.tree_next, send(Event::Next)),
+                // The oldest of them leads on to the lessons.
+                Stand::Lesson(open)
+                    if board.alarm()
+                        && self.lessons_here().last().map(|(i, _)| i) != Some(open.which) =>
+                {
+                    (w.alarm_next, Message::Lesson(Reading::Read))
+                }
                 Stand::Lesson(_) => (w.tree_level_next, Message::Lesson(Reading::Read)),
                 Stand::Task(work) => match self.next_trial(&work.task.id) {
                     Some(next) => (w.tree_level_next, Message::Open(next)),
@@ -924,6 +940,28 @@ impl App {
                 }
                 Stand::Exam(_) => (w.exam_finish, Message::Finish(true)),
             };
+            if board.alarm() {
+                let share = if board.copied {
+                    press_with(c, Look::Plain, Icon::Check, w.alarm_copied, None)
+                } else {
+                    let share = Some(send(Event::Share));
+                    press_with(c, Look::Primary, Icon::Copy, w.alarm_share, share)
+                };
+                let score = row![
+                    icon(Icon::Check, c.good, 20.0),
+                    strong(board.score.as_str(), BODY).width(Fill),
+                ];
+                let more = press_with(c, Look::Plain, Icon::Next, name, Some(message));
+                return column![
+                    score.spacing(NEAR).align_y(Center),
+                    row![share, more]
+                        .spacing(NEAR)
+                        .wrap()
+                        .vertical_spacing(NEAR)
+                ]
+                .spacing(NEAR)
+                .into();
+            }
             row![
                 icon(Icon::Check, c.good, 20.0),
                 strong(w.tree_done, BODY).width(Fill),
@@ -931,8 +969,11 @@ impl App {
             ]
             .spacing(NEAR)
             .align_y(Center)
+            .into()
         });
-        column![words].push(next).spacing(NEAR).into()
+        // The result of a breakage needs the room.
+        let words = (!(board.alarm() && board.done)).then_some(words);
+        column![].push(words).push(next).spacing(NEAR).into()
     }
 
     /// The command of the step, where its words name it. Outside a lesson nobody says it.
@@ -948,7 +989,7 @@ impl App {
         let due = self.due_of(stand, board);
         // The one that is due comes first and stands for those that do the same.
         let kind = |line: &str| line.split(' ').take(2).collect::<Vec<_>>().join(" ");
-        let more = board.world.at_hand(&board.goal).into_iter();
+        let more = board.world.at_hand(board.aim()).into_iter();
         let more = more.filter(|line| due.is_none_or(|due| kind(due) != kind(line)));
         for (nth, line) in due.map(str::to_owned).into_iter().chain(more).enumerate() {
             let words = board.world.about(&line, language);
@@ -981,7 +1022,7 @@ impl App {
         place: Size,
     ) -> View<'a> {
         let (c, language) = (self.colors(), self.language);
-        let offers = board.world.offers(what, &board.goal);
+        let offers = board.world.offers(what, board.aim());
         let least = 56.0 + OFFER * offers.len() as f32;
         let tall = least.min(place.height - 2.0 * NEAR);
         let mut list = column![].spacing(2);

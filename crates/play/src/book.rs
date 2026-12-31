@@ -9,6 +9,7 @@ use crate::app::{App, Message};
 use crate::board::{self, Board};
 use crate::code::{self, Kind};
 use crate::icon::{Icon, icon};
+use crate::page;
 use crate::sketch::sketch;
 use crate::smooth;
 use crate::theme::{self, BODY, CODE, GAP, LARGE, Look, NEAR, ROOM, SMALL, TITLE, WIDE};
@@ -50,6 +51,10 @@ impl Open {
     pub fn board(&self) -> Option<&Board> {
         self.board.as_ref()
     }
+
+    pub fn board_mut(&mut self) -> Option<&mut Board> {
+        self.board.as_mut()
+    }
 }
 
 impl App {
@@ -87,6 +92,7 @@ impl App {
         let parts = lesson.pieces().map(part).collect();
         // The tree stays as it is when only the language changes.
         let before = self.lesson.take().filter(|o| o.which == which);
+        let before_is_new = before.is_none();
         let board = match before.and_then(|o| o.board) {
             Some(mut board) => {
                 board.read(language);
@@ -101,6 +107,10 @@ impl App {
                 new
             }
         };
+        if before_is_new {
+            self.began = page::now();
+            self.took = None;
+        }
         self.lesson = Some(Open {
             which,
             parts,
@@ -116,6 +126,12 @@ impl App {
 
     pub fn update_book(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Board(board::Event::Share) => {
+                let copied = self.result().is_some_and(|r| page::copy(&r));
+                if let Some(board) = self.lesson.as_mut().and_then(Open::board_mut) {
+                    board.copied = copied;
+                }
+            }
             Event::Board(event) => {
                 let language = self.language;
                 let board = self.lesson.as_mut().and_then(|o| o.board.as_mut());

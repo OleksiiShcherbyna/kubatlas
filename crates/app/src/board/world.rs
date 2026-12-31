@@ -182,6 +182,22 @@ impl World {
         }
     }
 
+    /// Whether what was broken works again, whatever way it was mended.
+    pub fn mended(&self, goal: &Self, proof: &[String]) -> bool {
+        let whole = match (self, goal) {
+            (Self::Hive(cluster), Self::Hive(goal)) => !cluster.moves() && cluster.serves(goal),
+            _ => true,
+        };
+        let says = |of: &Self, line: &String| {
+            let said = of.clone().run(line);
+            (said.ok, said.lines)
+        };
+        whole
+            && proof
+                .iter()
+                .all(|line| says(self, line) == says(goal, line))
+    }
+
     pub fn offers(&self, what: &Who, goal: &Self) -> Vec<String> {
         match (self, what, goal) {
             (Self::Git(repo), Who::Git(what), Self::Git(goal)) => repo.offers(what, goal),

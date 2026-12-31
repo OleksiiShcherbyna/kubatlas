@@ -6,13 +6,14 @@ use kubatlas_content::{Language, Lesson, Task as Exercise};
 
 use crate::board::Stand;
 use crate::book::{Event as Reading, Open};
+use crate::daily;
 use crate::icon::Icon;
 use crate::kept::Kept;
 use crate::logo::Logo;
 use crate::page;
 use crate::say::{self, Words};
 use crate::theme::{self, Colors, GAP, LARGE, Look, NEAR, ROOM};
-use crate::view::{View, loud, pick, press, prose, round, segments};
+use crate::view::{View, loud, pick, press, press_with, prose, round, segments};
 
 const HOME: &str = "https://github.com/Pitchfork-us/kubatlas/releases/latest";
 /// How high the bar is.
@@ -80,6 +81,9 @@ pub struct App {
     pub lessons: Vec<Lesson>,
     pub lesson: Option<Open>,
     pub kept: Kept,
+    /// When the breakage was opened, and how many seconds it took.
+    pub began: f64,
+    pub took: Option<u32>,
 }
 
 impl App {
@@ -110,7 +114,19 @@ impl App {
         let mut lessons = Lesson::built_in();
         lessons.retain(|l| l.tree.is_some());
         lessons.sort_by_key(|l| COURSES.iter().position(|(id, _)| *id == l.exam));
-        let place = |id: &str| lessons.iter().position(|l| l.id == id);
+        lessons.extend(daily::lessons(page::today()));
+        // `daily` is that of today, and so is one that is long gone.
+        let place = |id: &str| {
+            let old = id.starts_with(daily::COURSE) && lessons.iter().all(|l| l.id != id);
+            let place = |l: &Lesson| {
+                if old {
+                    l.exam == daily::COURSE
+                } else {
+                    l.id == id
+                }
+            };
+            lessons.iter().position(place)
+        };
         let which = place(asked).or_else(|| place(&kept.last));
         let mut app = Self {
             language,
@@ -118,6 +134,8 @@ impl App {
             lessons,
             lesson: None,
             kept,
+            began: 0.0,
+            took: None,
         };
         app.show_lesson(which.unwrap_or_default());
         app
@@ -167,6 +185,9 @@ impl App {
             self.kept.last.clone_from(&lesson.id);
             if board.won {
                 self.kept.done.insert(lesson.id.clone());
+                if board.alarm() && self.took.is_none() {
+                    self.took = Some(((page::now() - self.began) / 1000.0).max(0.0) as u32);
+                }
             }
             let all = lesson.tree.as_ref().map_or(0, |t| t.steps.len());
             // Whoever did all of it begins from the beginning next time.
@@ -176,6 +197,10 @@ impl App {
                 step => self.kept.steps.insert(lesson.id.clone(), step),
             };
             page::keep(&self.kept.written());
+        }
+        let score = self.score();
+        if let Some(board) = self.lesson.as_mut().and_then(|o| o.board_mut()) {
+            board.score = score;
         }
         page::tell(&self.address(), &self.title_of_window());
     }
@@ -195,21 +220,38 @@ impl App {
             .into(),
             None => space().into(),
         };
-        let bar = responsive(|size| self.bar(size.width < 760.0));
+        let bar = responsive(|size| self.bar(size.width));
         column![container(bar).height(BAR), below].into()
     }
 
     /// On a phone the bar holds only what one cannot do without.
-    fn bar(&self, slim: bool) -> View<'_> {
+    fn bar(&self, wide: f32) -> View<'_> {
+        let slim = wide < 860.0;
+        let phone = wide < 560.0;
         let c = self.colors();
-        let sign = canvas(Logo { tile: false }).width(26).height(26);
+        let sign = (!phone).then(|| canvas(Logo { tile: false }).width(26).height(26));
         let name = (!slim).then(|| loud("Kubatlas", LARGE));
         let here = self.lesson.as_ref().and_then(|o| self.lessons.get(o.which));
         let here = here.and_then(|l| COURSES.iter().position(|(id, _)| *id == l.exam));
         let courses = COURSES.iter().enumerate();
-        let courses = courses.map(|(nth, (_, name))| (*name, Message::Course(nth)));
+        let courses = courses.map(|(nth, (id, name))| {
+            let name = if phone && *id == "cka" { "K8s" } else { name };
+            (name, Message::Course(nth))
+        });
         let tongue = Language::ALL.iter().position(|l| *l == self.language);
         let tongues = Language::ALL.map(|l| (short(l), Message::Speak(l)));
+        let today = self.today();
+        let open = self.lesson.as_ref().map(|o| o.which);
+        let on = open.is_some_and(|w| self.lessons[w].exam == daily::COURSE);
+        let look = if on { Look::Picked } else { Look::Plain };
+        // Pressed once more it must not begin anew.
+        let go = today.filter(|t| open != Some(*t));
+        let go = go.map(|t| Message::Lesson(Reading::Open(t)));
+        let daily: View<'_> = if phone {
+            round(c, look, Icon::Alarm, go)
+        } else {
+            press_with(c, look, Icon::Alarm, self.words().alarm, go)
+        };
         let turn = if self.dark { Icon::Sun } else { Icon::Moon };
         let turn = round(c, Look::Quiet, turn, Some(Message::Turned));
         let end = if slim {
@@ -219,10 +261,14 @@ impl App {
                 .cycle()
                 .skip(tongue.unwrap_or_default() + 1);
             let next = next.copied().next().unwrap_or(self.language);
-            row![
-                press(c, Look::Quiet, short(next), Some(Message::Speak(next))),
-                turn
-            ]
+            let turn = (wide >= 380.0).then_some(turn);
+            row![press(
+                c,
+                Look::Quiet,
+                short(next),
+                Some(Message::Speak(next))
+            )]
+            .push(turn)
         } else {
             let get = pick(self.language, GET);
             row![
@@ -232,9 +278,11 @@ impl App {
             ]
             .spacing(GAP)
         };
-        let line = row![sign]
+        let line = row![]
+            .push(sign)
             .push(name)
             .push(segments(c, here, courses))
+            .push(daily)
             .push(space().width(Fill))
             .push(end.align_y(Center))
             .spacing(if slim { NEAR } else { GAP })

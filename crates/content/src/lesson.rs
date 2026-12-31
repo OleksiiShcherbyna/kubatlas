@@ -52,6 +52,14 @@ pub struct Tree {
     /// It is a small Kubernetes.
     #[serde(default)]
     pub hive: bool,
+    /// It is a breakage of the day: only the complaint is told, and any repair counts.
+    #[serde(default)]
+    pub alarm: bool,
+    /// What it was, told when it is mended.
+    pub why: Option<Title>,
+    /// What has to answer as it does in the goal, if it is a breakage.
+    #[serde(default)]
+    pub proof: Vec<String>,
     /// What was done before the lesson begins.
     pub start: Vec<String>,
     #[serde(rename = "step")]
@@ -75,6 +83,14 @@ impl Title {
 }
 
 impl Tree {
+    /// The breakages of the day, in their order.
+    #[must_use]
+    pub fn alarms() -> Vec<Self> {
+        // Read by a test on every build.
+        crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/alarms")))
+            .unwrap_or_default()
+    }
+
     /// The tasks that are done on a tree instead of in a terminal.
     #[must_use]
     pub fn of_tasks() -> Vec<Self> {
@@ -164,6 +180,30 @@ impl Lesson {
         // Read by a test on every build.
         crate::library::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/lessons")))
             .unwrap_or_default()
+    }
+
+    /// The breakage of a day, as a lesson of the course `daily`.
+    #[must_use]
+    pub fn of_day(number: usize, mut tree: Tree) -> Self {
+        let title = tree.title.take();
+        let name = |language| {
+            let own = title.as_ref().map_or("", |t| t.words(language));
+            format!("№ {number}. {own}")
+        };
+        let [en, uk, ru] = [Language::English, Language::Ukrainian, Language::Russian].map(name);
+        Self {
+            id: format!("daily-{number}"),
+            exam: "daily".into(),
+            domain: String::new(),
+            serves: Vec::new(),
+            en,
+            uk,
+            ru,
+            docs: Vec::new(),
+            parts: Vec::new(),
+            tries: Vec::new(),
+            tree: Some(tree),
+        }
     }
 
     /// Everything that is said and done, the small things at the end included.

@@ -391,6 +391,23 @@ impl Cluster {
         Ok(())
     }
 
+    /// Whether every Deployment of the goal is there, as large and with all its pods ready.
+    #[must_use]
+    pub fn serves(&self, goal: &Self) -> bool {
+        let there = |want: &Deploy| {
+            let own = self
+                .pods
+                .iter()
+                .filter(|p| p.owner.as_ref() == Some(&want.name));
+            let own: Vec<_> = own.collect();
+            let deploy = self.deploys.iter().find(|d| d.name == want.name);
+            deploy.is_some_and(|d| d.replicas >= want.replicas)
+                && own.len() >= want.replicas
+                && own.iter().all(|p| p.ready)
+        };
+        goal.deploys.iter().all(there)
+    }
+
     /// Whether the same things stand in the same places, whatever the pods are called.
     #[must_use]
     pub fn like(&self, other: &Self) -> bool {

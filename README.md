@@ -239,6 +239,8 @@ The real programs, not only their objects: canary releases and mutual TLS with *
 
 **11 of the CKA lessons are played in an apiary.** A node is a hive, a pod is a cell of its comb, and its face says how it is: it sleeps while the image comes, works, doubts when its probe fails, falls when the program ends. A Deployment is a board with one small comb for each ready pod, coloured by version, so you see an update go through step by step and where it gets stuck. A Service is a signpost whose number says how many pods it has found, and a wrong port puts a red cross on the way. What finds no node waits on a cloud. Type `kubectl` as you do at work, or press and carry: drop a pod into the basket and watch who brings a new one. It needs no cluster and no internet.
 
+**The breakage of the day** is one more thing for the browser. Every day something else is broken, the same for everybody: a shop without guests, a full disk with nothing on it, a container that runs and stays silent. You read only the complaint, look around in the terminal and mend it your own way, because what is checked is whether it works again. At the end you see how many commands it took, and one press copies a result for your friends that does not give the answer away. [Today's breakage](https://pitchfork-us.github.io/kubatlas/play/#en/daily).
+
 ## Linux
 
 <p align="center">

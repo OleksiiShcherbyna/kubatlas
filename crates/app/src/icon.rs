@@ -49,6 +49,8 @@ pub enum Icon {
     Calendar,
     Video,
     Map,
+    #[allow(dead_code)] // Only the page in a browser has a breakage of the day.
+    Alarm,
 }
 
 impl Icon {
@@ -83,6 +85,7 @@ impl Icon {
             Self::Book => include_bytes!("../assets/icons/book-open.svg"),
             Self::List => include_bytes!("../assets/icons/list-checks.svg"),
             Self::Find => include_bytes!("../assets/icons/search.svg"),
+            Self::Alarm => include_bytes!("../assets/icons/siren.svg"),
             Self::Map => include_bytes!("../assets/icons/network.svg"),
             Self::Widen => include_bytes!("../assets/icons/maximize-2.svg"),
             Self::Calendar => include_bytes!("../assets/icons/calendar-days.svg"),
@@ -127,7 +130,7 @@ impl Icon {
         let (turn, shift, scale) = match self {
             Self::Settings | Self::Sun => (turned, (0.0, 0.0), 1.0),
             Self::Again => (-turned, (0.0, 0.0), 1.0),
-            Self::Exam | Self::Moon => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
+            Self::Exam | Self::Moon | Self::Alarm => (swing(3.0) * 0.06, (0.0, 0.0), 1.0),
             Self::Flag => (swing(2.0) * 0.05, (0.0, 0.0), 1.0),
             Self::Progress | Self::Lab => (0.0, (0.0, -away * 0.18), 1.0),
             Self::Back => (0.0, (-away * 0.25, 0.0), 1.0),
@@ -376,7 +379,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawn {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 22] = [
+    const ALL: [Icon; 23] = [
         Icon::Exam,
         Icon::Progress,
         Icon::Settings,
@@ -393,6 +396,7 @@ mod tests {
         Icon::Flag,
         Icon::Again,
         Icon::Lab,
+        Icon::Alarm,
         Icon::Start,
         Icon::Check,
         Icon::Power,

@@ -1,0 +1,455 @@
+# The breakages of the day. Written by notes/alarms/alarms.py.
+
+[[tree]]
+task = "nobody-behind-the-door"
+hive = true
+alarm = true
+title = { en = "The shop does not answer", uk = "Магазин не відповідає", ru = "Магазин не отвечает" }
+why = { en = "The Service looked for `app=store`, and the pods carry `app=shop`. Nobody was found, so nobody opened. The quick look next time: `kubectl get endpoints shop`. Empty means: compare the labels.", uk = "Service шукав `app=store`, а на подах написано `app=shop`. Нікого не знайшов, тож ніхто й не відчинив. Швидкий погляд наступного разу: `kubectl get endpoints shop`. Порожньо? Порівняйте мітки.", ru = "Service искал `app=store`, а на подах написано `app=shop`. Никого не нашёл, вот никто и не открыл. Быстрый взгляд в следующий раз: `kubectl get endpoints shop`. Пусто? Сравните метки." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+    "kubectl set selector service shop app=store",
+]
+proof = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "It is Monday morning. Guests see an error in place of the shop, though all three pods are well. Find out why nobody gets to them, and mend it. The pod `visitor` can try the door: `kubectl exec visitor -- curl -s http://shop`."
+uk = "Ранок понеділка. Замість магазину гості бачать помилку, хоча всі три поди здорові. З’ясуйте, чому до них ніхто не доходить, і полагодьте. Спробувати двері може под `visitor`: `kubectl exec visitor -- curl -s http://shop`."
+ru = "Утро понедельника. Вместо магазина гости видят ошибку, хотя все три пода здоровы. Выясните, почему до них никто не доходит, и почините. Попробовать дверь может под `visitor`: `kubectl exec visitor -- curl -s http://shop`."
+way = ["kubectl set selector service shop app=shop"]
+
+[[tree]]
+task = "eight-gigabytes-of-nothing"
+ice = true
+alarm = true
+title = { en = "The disk is full, and there is nothing on it", uk = "Диск повний, а на ньому нічого немає", ru = "Диск полон, а на нём ничего нет" }
+why = { en = "The name of the file was gone, the file was not: the program still held it open. Linux gives the space back when the last one lets go. Who holds deleted files is told by `sudo lsof`.", uk = "Ім’я файлу зникло, а сам файл ні: його досі тримала відкритим програма. Linux віддає місце, коли файл відпустить останній. Хто тримає видалене, покаже `sudo lsof`.", ru = "Имя файла исчезло, а сам файл нет: его всё ещё держала открытым программа. Linux отдаёт место, когда файл отпустит последний. Кто держит удалённое, покажет `sudo lsof`." }
+start = [
+    "@disk 10G",
+    "@file /var/log/app.log x",
+    "@big /var/log/app.log 8G",
+    "@process web anna 2",
+    "@process app anna 4 holds=/var/log/app.log",
+    "sudo rm /var/log/app.log",
+]
+proof = ["df -h"]
+
+[[tree.step]]
+en = "An alarm at night: the disk is almost full. A colleague has already deleted the largest log, 8 gigabytes, and it did not help at all. Give the space back. The rest has to go on working."
+uk = "Нічна тривога: диск майже повний. Колега вже видалив найбільший журнал, 8 гігабайтів, і це зовсім не допомогло. Поверніть місце. Решта має працювати далі."
+ru = "Ночная тревога: диск почти полон. Коллега уже удалил самый большой журнал, 8 гигабайт, и это совсем не помогло. Верните место. Остальное должно работать дальше."
+way = ["kill 422"]
+
+[[tree]]
+task = "running-and-silent"
+dock = true
+alarm = true
+title = { en = "The container runs, the site is silent", uk = "Контейнер працює, а сайт мовчить", ru = "Контейнер работает, а сайт молчит" }
+why = { en = "In `-p 8080:8080` the second number is the door inside, and nginx sits behind `80`. A published port cannot be changed on a running container, so it is made anew. The first number is yours, the second belongs to the program.", uk = "У `-p 8080:8080` друге число це двері всередині, а nginx сидить за `80`. Порт готового контейнера змінити не можна, тому його створюють заново. Перше число ваше, друге належить програмі.", ru = "В `-p 8080:8080` второе число это дверь внутри, а nginx сидит за `80`. Порт готового контейнера изменить нельзя, поэтому его создают заново. Первое число ваше, второе принадлежит программе." }
+start = [
+    "docker run -d --name web -p 8080:8080 nginx",
+]
+proof = ["curl localhost:8080"]
+
+[[tree.step]]
+en = "`docker ps` says that `web` is up. The browser says that nobody is there. The site has to answer on port `8080`: `curl localhost:8080`."
+uk = "`docker ps` каже, що `web` працює. Браузер каже, що там нікого немає. Сайт має відповідати на порту `8080`: `curl localhost:8080`."
+ru = "`docker ps` говорит, что `web` работает. Браузер говорит, что там никого нет. Сайт должен отвечать на порту `8080`: `curl localhost:8080`."
+way = ["docker rm -f web", "docker run -d --name web -p 8080:80 nginx"]
+
+[[tree]]
+task = "the-update-that-hangs"
+hive = true
+alarm = true
+title = { en = "The update has been running for an hour", uk = "Оновлення триває вже годину", ru = "Обновление идёт уже час" }
+why = { en = "The new pod fell over at the start, and the Deployment did not touch the old ones: that is what it is for. When it burns, go back first, `kubectl rollout undo`, and read the logs afterwards. Version `2.1` wants the setting `MENU`.", uk = "Новий под падав на старті, і Deployment не чіпав старих: саме для цього він і є. Коли горить, спершу назад, `kubectl rollout undo`, а журнали читайте потім. Версія `2.1` хоче налаштування `MENU`.", ru = "Новый под падал на старте, и Deployment не трогал старых: для этого он и нужен. Когда горит, сначала назад, `kubectl rollout undo`, а логи читайте потом. Версия `2.1` хочет настройку `MENU`." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+    "kubectl set image deployment shop shop=shop:2.1",
+]
+proof = []
+
+[[tree.step]]
+en = "Version `2.1` was sent off an hour ago and still has not arrived. The guests notice nothing so far, but the shop has to come to rest: every pod healthy, either with the old version or with the new one."
+uk = "Версію `2.1` відправили годину тому, а вона й досі не доїхала. Гості поки нічого не помічають, але магазин має заспокоїтися: усі поди здорові, зі старою версією або з новою."
+ru = "Версию `2.1` отправили час назад, а она всё ещё не доехала. Гости пока ничего не замечают, но магазин должен успокоиться: все поды здоровы, со старой версией или с новой."
+way = ["kubectl rollout undo deployment shop"]
+
+[[tree]]
+task = "the-door-is-taken"
+ice = true
+alarm = true
+title = { en = "The site did not come up", uk = "Сайт не піднявся", ru = "Сайт не поднялся" }
+why = { en = "Port `80` was held by a forgotten `oldweb`, and two cannot have one door. `journalctl -u web` tells that the port is taken, `sudo ss -ltnp` tells by whom.", uk = "Порт `80` тримав забутий `oldweb`, а двом одні двері не ділити. `journalctl -u web` каже, що порт зайнято, `sudo ss -ltnp` каже ким.", ru = "Порт `80` держал забытый `oldweb`, а двоим одну дверь не поделить. `journalctl -u web` говорит, что порт занят, `sudo ss -ltnp` говорит кем." }
+start = [
+    "@file /usr/bin/web program",
+    "@file /etc/systemd/system/web.service [Service]\\nExecStart=/usr/bin/web --port 80\\n[Install]\\nWantedBy=multi-user.target",
+    "sudo chmod 755 /usr/bin/web",
+    "@process oldweb root 1 port=80",
+    "@process db root 2 port=5432",
+    "sudo true",
+]
+proof = ["systemctl is-active web"]
+
+[[tree.step]]
+en = "The server was started anew at night, and since then there is no site. The service is called `web`. Bring it up. The database beside it must go on working."
+uk = "Уночі сервер перезапустили, і відтоді сайту немає. Служба зветься `web`. Підніміть її. База даних поруч має працювати далі."
+ru = "Ночью сервер перезапустили, и с тех пор сайта нет. Служба называется `web`. Поднимите её. База данных рядом должна работать дальше."
+way = ["sudo kill 411", "sudo systemctl start web"]
+
+[[tree]]
+task = "two-ordered-none-came"
+hive = true
+alarm = true
+title = { en = "The till never opened", uk = "Каса так і не відчинилася", ru = "Касса так и не открылась" }
+why = { en = "Each pod asked for `3` processors, and no node has more than two. Such a pod waits for ever, without any error in the logs. `Pending` always means: read the last lines of `kubectl describe pod`.", uk = "Кожен под просив `3` процесори, а більше ніж два не має жоден вузол. Такий под чекає вічно, і в журналах жодної помилки. `Pending` завжди означає: читайте останні рядки `kubectl describe pod`.", ru = "Каждый под просил `3` процессора, а больше двух нет ни у одного узла. Такой под ждёт вечно, и в логах ни одной ошибки. `Pending` всегда означает: читайте последние строки `kubectl describe pod`." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment till --image=shop:1.0 --replicas=2",
+    "kubectl set resources deployment till --requests=cpu=3",
+    "kubectl scale deployment till --replicas=0",
+    "kubectl scale deployment till --replicas=2",
+]
+proof = []
+
+[[tree.step]]
+en = "Two pods of `till` were ordered yesterday evening. This morning they still hang in the air and there is no till. Both have to work."
+uk = "Учора ввечері замовили два поди `till`. Сьогодні вранці вони досі висять у повітрі, і каси немає. Мають працювати обидва."
+ru = "Вчера вечером заказали два пода `till`. Сегодня утром они всё ещё висят в воздухе, и кассы нет. Работать должны оба."
+way = ["kubectl set resources deployment till --requests=cpu=300m"]
+
+[[tree]]
+task = "they-cannot-hear-each-other"
+dock = true
+alarm = true
+title = { en = "One container cannot find the other", uk = "Один контейнер не знаходить іншого", ru = "Один контейнер не находит другой" }
+why = { en = "They stood on different networks. Docker tells names only to those who share a network of its own, and the network `bridge` tells none at all. `docker network connect` joins a running container.", uk = "Вони стояли в різних мережах. Імена Docker підказує лише сусідам по власній мережі, а мережа `bridge` не підказує їх узагалі. `docker network connect` приєднує контейнер на ходу.", ru = "Они стояли в разных сетях. Имена Docker подсказывает только соседям по собственной сети, а сеть `bridge` не подсказывает их вообще. `docker network connect` присоединяет контейнер на ходу." }
+start = [
+    "docker pull nginx:alpine",
+    "docker network create shop",
+    "docker run -d --name site --network shop nginx:alpine",
+    "docker run -d --name guest busybox sleep 600",
+]
+proof = ["docker exec guest wget -qO- http://site"]
+
+[[tree.step]]
+en = "`guest` has to fetch the page of `site`, and gets only an error. Both run. Try it yourself: `docker exec guest wget -qO- http://site`."
+uk = "`guest` має забрати сторінку в `site`, а отримує лише помилку. Обидва працюють. Спробуйте самі: `docker exec guest wget -qO- http://site`."
+ru = "`guest` должен забрать страницу у `site`, а получает только ошибку. Оба работают. Попробуйте сами: `docker exec guest wget -qO- http://site`."
+way = ["docker network connect shop guest"]
+
+[[tree]]
+task = "fell-out-of-memory"
+hive = true
+alarm = true
+title = { en = "Somebody has been saving", uk = "Хтось заощадив", ru = "Кто-то сэкономил" }
+why = { en = "The limit was `32Mi`, and the program needs more. The kernel does not argue, it ends the program: `OOMKilled`, code `137`. The logs are silent about it, `kubectl describe pod` is not.", uk = "Межа була `32Mi`, а програмі треба більше. Ядро не сперечається, воно завершує програму: `OOMKilled`, код `137`. Журнали про це мовчать, а `kubectl describe pod` ні.", ru = "Предел был `32Mi`, а программе нужно больше. Ядро не спорит, оно завершает программу: `OOMKilled`, код `137`. Логи об этом молчат, а `kubectl describe pod` нет." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=2",
+    "kubectl set resources deployment shop --limits=memory=32Mi",
+]
+proof = []
+
+[[tree.step]]
+en = "Yesterday somebody made the shop cheaper. Since then new pods start and fall, start and fall. Bring `shop` to rest: both pods healthy."
+uk = "Учора хтось зробив магазин дешевшим. Відтоді нові поди стартують і падають, стартують і падають. Заспокойте `shop`: обидва поди здорові."
+ru = "Вчера кто-то сделал магазин дешевле. С тех пор новые поды стартуют и падают, стартуют и падают. Успокойте `shop`: оба пода здоровы."
+way = ["kubectl set resources deployment shop --limits=memory=128Mi"]
+
+[[tree]]
+task = "the-old-address"
+ice = true
+alarm = true
+title = { en = "Works for everybody, only not here", uk = "У всіх працює, тільки тут ні", ru = "У всех работает, только здесь нет" }
+why = { en = "A line in `/etc/hosts` comes before any DNS. Somebody wrote it for a test and forgot it. When only one machine sees something else, look there first.", uk = "Рядок у `/etc/hosts` важить більше за будь-який DNS. Хтось дописав його для перевірки й забув. Якщо щось інше бачить лише одна машина, спершу дивіться туди.", ru = "Строка в `/etc/hosts` важнее любого DNS. Кто-то дописал её для проверки и забыл. Если другое видит только одна машина, сначала смотрите туда." }
+start = [
+    "@file /etc/hosts 127.0.0.1 localhost\\n10.0.0.8 shop.example",
+    "@page 10.0.0.8 closed for good",
+    "@page 10.0.0.9 open, come in",
+    "@dns shop.example 10.0.0.9",
+]
+proof = ["curl http://shop.example"]
+
+[[tree.step]]
+en = "The shop moved to another server two years ago. Everybody sees the new page, and this one machine still gets the old one: `curl http://shop.example`. Lead it to the right place."
+uk = "Два роки тому магазин переїхав на інший сервер. Усі бачать нову сторінку, а ця одна машина досі отримує стару: `curl http://shop.example`. Відправте її куди слід."
+ru = "Два года назад магазин переехал на другой сервер. Все видят новую страницу, а эта одна машина всё ещё получает старую: `curl http://shop.example`. Направьте её куда нужно."
+way = ["sudo sed -i '/shop.example/d' /etc/hosts"]
+
+[[tree]]
+task = "four-ordered-two-came"
+hive = true
+alarm = true
+title = { en = "Half of the crew is missing", uk = "Половини команди бракує", ru = "Половины команды не хватает" }
+why = { en = "Both nodes were closed with `cordon`: someone had repaired them and not opened them again. What runs goes on, nothing new comes in. `kubectl get nodes` shows it as `SchedulingDisabled`.", uk = "Обидва вузли закрили через `cordon`: хтось їх лагодив і не відчинив назад. Те, що працює, працює, а нового не пускають. `kubectl get nodes` показує це як `SchedulingDisabled`.", ru = "Оба узла закрыли через `cordon`: кто-то их чинил и не открыл обратно. Что работает, работает, а нового не пускают. `kubectl get nodes` показывает это как `SchedulingDisabled`." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=2",
+    "kubectl cordon node-1",
+    "kubectl cordon node-2",
+    "kubectl scale deployment shop --replicas=4",
+]
+proof = []
+
+[[tree.step]]
+en = "Before the holidays the shop was enlarged from two pods to four. Two of them never arrived, though the nodes are almost empty. There have to be four."
+uk = "Перед святами магазин збільшили з двох подів до чотирьох. Два з них так і не приїхали, хоча вузли майже порожні. Має бути чотири."
+ru = "Перед праздниками магазин увеличили с двух подов до четырёх. Два из них так и не приехали, хотя узлы почти пустые. Должно быть четыре."
+way = ["kubectl uncordon node-1"]
+
+[[tree]]
+task = "up-but-frozen"
+dock = true
+alarm = true
+title = { en = "The site hangs and says nothing", uk = "Сайт завис і мовчить", ru = "Сайт завис и молчит" }
+why = { en = "The container was paused: it is there, holds its port and its memory, and does not move. `docker ps` says it in small letters, `(Paused)`. Read the column `STATUS` to its end.", uk = "Контейнер поставили на паузу: він є, тримає порт і пам’ять, але не рухається. `docker ps` пише це дрібно, `(Paused)`. Читайте колонку `STATUS` до кінця.", ru = "Контейнер поставили на паузу: он есть, держит порт и память, но не движется. `docker ps` пишет это мелко, `(Paused)`. Читайте колонку `STATUS` до конца." }
+start = [
+    "docker run -d --name web -p 8080:80 nginx",
+    "docker pause web",
+]
+proof = ["curl localhost:8080"]
+
+[[tree.step]]
+en = "No error, no answer, simply nothing. A minute ago all was well, and nobody has restarted anything. The site has to answer: `curl localhost:8080`."
+uk = "Ні помилки, ні відповіді, просто нічого. Хвилину тому все було добре, і ніхто нічого не перезапускав. Сайт має відповідати: `curl localhost:8080`."
+ru = "Ни ошибки, ни ответа, просто ничего. Минуту назад всё было хорошо, и никто ничего не перезапускал. Сайт должен отвечать: `curl localhost:8080`."
+way = ["docker unpause web"]
+
+[[tree]]
+task = "healthy-but-not-ready"
+hive = true
+alarm = true
+title = { en = "Everything runs, nothing works", uk = "Усе працює, але нічого не працює", ru = "Всё работает, но ничего не работает" }
+why = { en = "The probe asked for `/ready`, and the program knows no such page. As long as a pod is not ready, the Service sends nobody to it. `READY 0/1` beside `Running` is that sign.", uk = "Проба питала `/ready`, а такої сторінки програма не знає. Поки под не готовий, Service нікого до нього не шле. `READY 0/1` поруч із `Running` це той самий знак.", ru = "Проба спрашивала `/ready`, а такой страницы программа не знает. Пока под не готов, Service никого к нему не шлёт. `READY 0/1` рядом с `Running` это тот самый знак." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "@file shop.yaml apiVersion: apps/v1\\nkind: Deployment\\nmetadata:\\n  name: shop\\nspec:\\n  replicas: 2\\n  selector:\\n    matchLabels:\\n      app: shop\\n  template:\\n    metadata:\\n      labels:\\n        app: shop\\n    spec:\\n      containers:\\n      - name: shop\\n        image: shop:2.0\\n        readinessProbe:\\n          httpGet:\\n            path: /ready\\n            port: 8080",
+    "kubectl apply -f shop.yaml",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+]
+proof = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "Both pods are `Running`, not one restart. Still no guest gets in. The file they were made of lies here: `shop.yaml`. Open the shop."
+uk = "Обидва поди `Running`, жодного перезапуску. А гостей усе одно не пускають. Файл, з якого їх створили, лежить тут: `shop.yaml`. Відчиніть магазин."
+ru = "Оба пода `Running`, ни одного перезапуска. А гостей всё равно не пускают. Файл, из которого их создали, лежит здесь: `shop.yaml`. Откройте магазин."
+way = ["sed -i 's|/ready|/|' shop.yaml", "kubectl apply -f shop.yaml"]
+
+[[tree]]
+task = "may-not-be-started"
+ice = true
+alarm = true
+title = { en = "The till was updated and is gone", uk = "Касу оновили, і вона зникла", ru = "Кассу обновили, и она пропала" }
+why = { en = "The copied file had no right to be run, the `x`. systemd says `Permission denied` and code `203/EXEC`. So the way is: `journalctl -u till`, then `ls -l` on the file it names.", uk = "У скопійованого файлу не було права на запуск, літери `x`. systemd каже `Permission denied` і код `203/EXEC`. Тож шлях такий: `journalctl -u till`, а потім `ls -l` на файл, який там названо.", ru = "У скопированного файла не было права на запуск, буквы `x`. systemd говорит `Permission denied` и код `203/EXEC`. Поэтому путь такой: `journalctl -u till`, а потом `ls -l` на файл, который там назван." }
+start = [
+    "@rights",
+    "@file /usr/bin/till program",
+    "@file /etc/systemd/system/till.service [Service]\\nExecStart=/usr/bin/till\\n[Install]\\nWantedBy=multi-user.target",
+    "sudo true",
+]
+proof = ["systemctl is-active till"]
+
+[[tree.step]]
+en = "A colleague has put the new program of the till on the server by hand and gone home. The service `till` does not start. It has to run."
+uk = "Колега поклав на сервер нову програму каси вручну й пішов додому. Служба `till` не запускається. Вона має працювати."
+ru = "Коллега положил на сервер новую программу кассы вручную и ушёл домой. Служба `till` не запускается. Она должна работать."
+way = ["sudo chmod 755 /usr/bin/till", "sudo systemctl start till"]
+
+[[tree]]
+task = "one-letter"
+hive = true
+alarm = true
+title = { en = "A new service that never came", uk = "Нова служба, якої так і немає", ru = "Новая служба, которой так и нет" }
+why = { en = "`2.O` with the letter O in place of a zero. `ImagePullBackOff` almost always means: a mistyped name, a version that does not exist, or no right to fetch it. Compare letter by letter.", uk = "`2.O` з літерою О замість нуля. `ImagePullBackOff` майже завжди означає: одрук в імені, версія, якої немає, або бракує права її завантажити. Звіряйте по літері.", ru = "`2.O` с буквой О вместо нуля. `ImagePullBackOff` почти всегда означает: опечатка в имени, версия, которой нет, или нет права её скачать. Сверяйте по букве." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+    "kubectl create deployment till --image=shop:2.O",
+]
+proof = []
+
+[[tree.step]]
+en = "Today the till was to open beside the shop. The Deployment `till` is there, its pod is there, and nothing works. The version everybody agreed on is the second one."
+uk = "Сьогодні поруч із магазином мала відчинитися каса. Deployment `till` є, його под є, а нічого не працює. Домовлялися про другу версію."
+ru = "Сегодня рядом с магазином должна была открыться касса. Deployment `till` есть, его под есть, а ничего не работает. Договаривались о второй версии."
+way = ["kubectl set image deployment till shop=shop:2.0"]
+
+[[tree]]
+task = "starts-and-ends"
+dock = true
+alarm = true
+title = { en = "It starts, and it is gone at once", uk = "Стартує й одразу зникає", ru = "Стартует и сразу пропадает" }
+why = { en = "The file lay on your machine and not in the container: they do not see each other until you say `-v`. And a container lives exactly as long as its program. `docker ps -a` and `docker logs api` tell both.", uk = "Файл лежав на вашій машині, а не в контейнері: вони не бачать одне одного, поки ви не скажете `-v`. І контейнер живе рівно стільки, скільки його програма. Обидва факти покажуть `docker ps -a` і `docker logs api`.", ru = "Файл лежал на вашей машине, а не в контейнере: они не видят друг друга, пока вы не скажете `-v`. И контейнер живёт ровно столько, сколько его программа. Оба факта покажут `docker ps -a` и `docker logs api`." }
+start = [
+    "@file config.txt mode=quiet",
+    "docker network create back",
+    "docker run -d --name api --network back busybox cat /config.txt",
+]
+proof = ["docker exec api cat /config.txt"]
+
+[[tree.step]]
+en = "`api` was started and did not last a second. It needs the settings from `config.txt`, which lies here beside you. In the end `docker exec api cat /config.txt` has to show them. To keep it alive, let it `sleep 600`."
+uk = "`api` запустили, і він не протримався й секунди. Йому потрібні налаштування з `config.txt`, що лежить тут поруч. Наприкінці їх має показати `docker exec api cat /config.txt`. Щоб він жив, дайте йому `sleep 600`."
+ru = "`api` запустили, и он не продержался и секунды. Ему нужны настройки из `config.txt`, который лежит здесь рядом. В конце их должна показать `docker exec api cat /config.txt`. Чтобы он жил, дайте ему `sleep 600`."
+way = ["docker rm api", "docker run -d --name api --network back -v ./config.txt:/config.txt busybox sleep 600"]
+
+[[tree]]
+task = "the-wrong-floor"
+hive = true
+alarm = true
+title = { en = "The signpost is there, the door is not", uk = "Вказівник є, а дверей немає", ru = "Указатель есть, а двери нет" }
+why = { en = "The program listens on `8080`, and the Service knocked at `80`. `Connection refused` means: somebody lives there, but not behind this door. No endpoints would mean: nobody lives there.", uk = "Програма слухає `8080`, а Service стукав у `80`. `Connection refused` означає: тут живуть, але не за цими дверима. Порожні endpoints означали б: тут ніхто не живе.", ru = "Программа слушает `8080`, а Service стучал в `80`. `Connection refused` означает: здесь живут, но не за этой дверью. Пустые endpoints означали бы: здесь никто не живёт." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+]
+proof = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "The Service `shop` has found all three pods. The guests get `Connection refused` all the same. Open the way. `kubectl exec visitor -- curl -s http://shop` will tell you."
+uk = "Service `shop` знайшов усі три поди. А гості однаково отримують `Connection refused`. Відкрийте шлях. Перевірити можна так: `kubectl exec visitor -- curl -s http://shop`."
+ru = "Service `shop` нашёл все три пода. А гости всё равно получают `Connection refused`. Откройте путь. Проверить можно так: `kubectl exec visitor -- curl -s http://shop`."
+way = ["kubectl patch service shop -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'"]
+
+[[tree]]
+task = "the-shut-corridor"
+ice = true
+alarm = true
+title = { en = "The file may be read, and cannot be", uk = "Читати можна, а не виходить", ru = "Читать можно, а не получается" }
+why = { en = "The room was open, the corridor was not. To reach a file you need the `x` on every folder above it. `ls -ld /srv/shop` shows the folder itself, and not what lies in it.", uk = "Кімната була відчинена, а коридор ні. Щоб дійти до файлу, потрібне `x` на кожній теці над ним. `ls -ld /srv/shop` показує саму теку, а не те, що в ній.", ru = "Комната была открыта, а коридор нет. Чтобы дойти до файла, нужно `x` на каждой папке над ним. `ls -ld /srv/shop` показывает саму папку, а не то, что в ней." }
+start = [
+    "@rights",
+    "@file /srv/shop/menu.txt soup 9",
+    "sudo chmod 700 /srv/shop",
+]
+proof = ["cat /srv/shop/menu.txt"]
+
+[[tree.step]]
+en = "The menu `/srv/shop/menu.txt` belongs to everybody: the right to read is there. Still you, `anna`, get `Permission denied`. You have to be able to read it as yourself, without `sudo`."
+uk = "Меню `/srv/shop/menu.txt` відкрите для всіх: право читати є. А ви, `anna`, однаково отримуєте `Permission denied`. Ви маєте прочитати його від свого імені, без `sudo`."
+ru = "Меню `/srv/shop/menu.txt` открыто для всех: право читать есть. А вы, `anna`, всё равно получаете `Permission denied`. Вы должны прочитать его от своего имени, без `sudo`."
+way = ["sudo chmod o+x /srv/shop"]
+
+[[tree]]
+task = "settings-nobody-wrote"
+hive = true
+alarm = true
+title = { en = "Moved, and something was left behind", uk = "Переїхали й щось забули", ru = "Переехали и что-то забыли" }
+why = { en = "The file names a ConfigMap `shop-settings`, and in the new cluster nobody had made it. A pod waits for it with `CreateContainerConfigError` and goes on by itself as soon as it is there. When you move, take the settings too.", uk = "Файл називає ConfigMap `shop-settings`, а в новому кластері його ніхто не створив. Под чекає на нього з `CreateContainerConfigError` і рушає сам, щойно той з’явиться. Переїжджаєте? Беріть і налаштування.", ru = "Файл называет ConfigMap `shop-settings`, а в новом кластере его никто не создал. Под ждёт его с `CreateContainerConfigError` и трогается сам, как только тот появится. Переезжаете? Берите и настройки." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "@file shop.yaml apiVersion: apps/v1\\nkind: Deployment\\nmetadata:\\n  name: shop\\nspec:\\n  replicas: 1\\n  selector:\\n    matchLabels:\\n      app: shop\\n  template:\\n    metadata:\\n      labels:\\n        app: shop\\n    spec:\\n      containers:\\n      - name: shop\\n        image: shop:2.1\\n        envFrom:\\n        - configMapRef:\\n            name: shop-settings",
+    "kubectl apply -f shop.yaml",
+]
+proof = []
+
+[[tree.step]]
+en = "The shop moved to a new cluster with the same file, `shop.yaml`. In the old one it worked for a year. Here it does not start. On the menu today, `MENU`: `soup`."
+uk = "Магазин переїхав у новий кластер із тим самим файлом, `shop.yaml`. У старому він працював рік. Тут не стартує. У меню сьогодні, `MENU`: `soup`."
+ru = "Магазин переехал в новый кластер с тем же файлом, `shop.yaml`. В старом он работал год. Здесь не стартует. В меню сегодня, `MENU`: `soup`."
+way = ["kubectl create configmap shop-settings --from-literal=MENU=soup"]
+
+[[tree]]
+task = "one-of-two-is-missing"
+dock = true
+alarm = true
+title = { en = "The site is slow, and yesterday it was not", uk = "Сайт гальмує, а вчора не гальмував", ru = "Сайт тормозит, а вчера не тормозил" }
+why = { en = "`cache` had been stopped. `docker compose ps` shows only what runs, with `-a` also what does not. And `docker compose up -d` needs no thinking: it brings everything to what the file says.", uk = "`cache` був зупинений. `docker compose ps` показує лише те, що працює, а з `-a` і решту. А `docker compose up -d` не змушує думати: вона приводить усе до того, що записано у файлі.", ru = "`cache` был остановлен. `docker compose ps` показывает только то, что работает, а с `-a` и остальное. А `docker compose up -d` думать не заставляет: она приводит всё к тому, что записано в файле." }
+start = [
+    "@file compose.yaml services:\\n  web:\\n    image: nginx:alpine\\n    ports:\\n      - \"8080:80\"\\n  cache:\\n    image: redis:8",
+    "docker compose up -d",
+    "docker compose stop cache",
+]
+proof = ["docker compose exec web ping -c1 cache"]
+
+[[tree.step]]
+en = "Two services belong together here, they stand in `compose.yaml`. The site answers, but it does not find its `cache` any more: `docker compose exec web ping -c1 cache`. Put it in order."
+uk = "Тут разом живуть дві служби, вони записані в `compose.yaml`. Сайт відповідає, але більше не знаходить свого `cache`: `docker compose exec web ping -c1 cache`. Наведіть лад."
+ru = "Здесь вместе живут две службы, они записаны в `compose.yaml`. Сайт отвечает, но больше не находит свой `cache`: `docker compose exec web ping -c1 cache`. Наведите порядок."
+way = ["docker compose up -d"]
+
+[[tree]]
+task = "closed-for-the-night"
+hive = true
+alarm = true
+title = { en = "No errors, and no shop", uk = "Помилок немає, і магазину немає", ru = "Ошибок нет, и магазина нет" }
+why = { en = "The Deployment was scaled to `0`: closed for the night and forgotten. For Kubernetes that is not an error, nobody ordered more. So look at the orders too, `kubectl get deployments`, and not only at the pods.", uk = "Deployment зменшили до `0`: зачинили на ніч і забули. Для Kubernetes це не помилка, адже більше ніхто не замовляв. Тож дивіться й на замовлення, `kubectl get deployments`, а не лише на поди.", ru = "Deployment уменьшили до `0`: закрыли на ночь и забыли. Для Kubernetes это не ошибка, ведь больше никто не заказывал. Поэтому смотрите и на заказы, `kubectl get deployments`, а не только на поды." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80 --target-port=8080",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+    "kubectl scale deployment shop --replicas=0",
+]
+proof = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "No pod falls, no event complains, all is quiet. A little too quiet. The shop should have three pods and answer the guests."
+uk = "Жоден под не падає, жодна подія не скаржиться, усе тихо. Аж надто тихо. У магазину має бути три поди, і він має відповідати гостям."
+ru = "Ни один под не падает, ни одно событие не жалуется, всё тихо. Даже слишком тихо. У магазина должно быть три пода, и он должен отвечать гостям."
+way = ["kubectl scale deployment shop --replicas=3"]
+
+[[tree]]
+task = "the-key-in-the-open"
+ice = true
+alarm = true
+title = { en = "Yesterday the server let me in", uk = "Учора сервер мене впускав", ru = "Вчера сервер меня пускал" }
+why = { en = "While copying, the private key became readable for everybody, and ssh refuses such a key. It says so itself: `UNPROTECTED PRIVATE KEY FILE`. The right for a key is `600`: only you.", uk = "Під час копіювання приватний ключ стало видно всім, а таким ключем ssh не користується. Вона сама так і каже: `UNPROTECTED PRIVATE KEY FILE`. Право для ключа це `600`: лише ви.", ru = "При копировании приватный ключ стало видно всем, а таким ключом ssh не пользуется. Она сама так и говорит: `UNPROTECTED PRIVATE KEY FILE`. Право для ключа это `600`: только вы." }
+start = [
+    "@machine 10.0.0.5 shop",
+    "@on 10.0.0.5 @file orders.txt 12 orders",
+    "ssh-keygen -t ed25519 -N ''",
+    "ssh-copy-id anna@10.0.0.5",
+    "chmod 644 .ssh/id_ed25519",
+]
+proof = ["ssh anna@10.0.0.5 cat orders.txt"]
+
+[[tree.step]]
+en = "The same key, the same server, the same you. Since the files were copied to the new laptop, `ssh anna@10.0.0.5` turns you away. Get in again and read `orders.txt` there."
+uk = "Той самий ключ, той самий сервер, ті самі ви. Відколи файли скопіювали на новий ноутбук, `ssh anna@10.0.0.5` вас не впускає. Зайдіть знову й прочитайте там `orders.txt`."
+ru = "Тот же ключ, тот же сервер, те же вы. С тех пор как файлы скопировали на новый ноутбук, `ssh anna@10.0.0.5` вас не пускает. Зайдите снова и прочитайте там `orders.txt`."
+way = ["chmod 600 .ssh/id_ed25519"]
+
+[[tree]]
+task = "two-faults-at-once"
+hive = true
+alarm = true
+title = { en = "Mended, and still broken", uk = "Полагодили, а воно зламане", ru = "Починили, а оно сломано" }
+why = { en = "There were two faults: the wrong label and the wrong port. The second is only seen when the first is gone, and the message changes: first nobody was there, then `Connection refused`. A changed error is progress, so try again after each repair.", uk = "Помилок було дві: не та мітка й не той порт. Другу видно лише після того, як зникне перша, і повідомлення змінюється: спершу нікого не було, потім `Connection refused`. Інша помилка це вже поступ, тож перевіряйте після кожної правки.", ru = "Ошибок было две: не та метка и не тот порт. Вторую видно только после того, как исчезнет первая, и сообщение меняется: сначала никого не было, потом `Connection refused`. Другая ошибка это уже движение вперёд, поэтому проверяйте после каждой правки." }
+start = [
+    "@node node-1 2000",
+    "@node node-2 2000",
+    "kubectl create deployment shop --image=shop:1.0 --replicas=3",
+    "kubectl expose deployment shop --port=80",
+    "kubectl set selector service shop app=store",
+    "kubectl run visitor --image=curlimages/curl -- sleep infinity",
+]
+proof = ["kubectl exec visitor -- curl -s http://shop"]
+
+[[tree.step]]
+en = "A colleague has already mended something here and is sure that it works. The guests are not. Find everything that stands between them and the shop."
+uk = "Колега вже щось тут полагодив і певен, що все працює. Гості не певні. Знайдіть усе, що стоїть між ними й магазином."
+ru = "Коллега уже что-то здесь починил и уверен, что всё работает. Гости не уверены. Найдите всё, что стоит между ними и магазином."
+way = ["kubectl set selector service shop app=shop", "kubectl patch service shop -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8080}]}}'"]
