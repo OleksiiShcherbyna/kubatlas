@@ -1,0 +1,691 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cka`.
+
+[[lesson]]
+id = "kube-badge"
+domain = "cluster-architecture-installation-configuration"
+for = ["cka/cluster-architecture-installation-configuration/manage-role-based-access-control", "cks/cluster-hardening/use-role-based-access-controls-to-minimize-exposure", "ckad/application-environment-configuration-and-security/understand-authentication-authorization-and-admission-control"]
+en = 'Who may do what: RBAC'
+uk = 'Кому що можна: RBAC'
+ru = 'Кому что можно: RBAC'
+docs = [
+    { label = "Using RBAC Authorization", url = "https://kubernetes.io/docs/reference/access-authn-authz/rbac/" },
+    { label = "Authorization", url = "https://kubernetes.io/docs/reference/access-authn-authz/authorization/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@robot ServiceAccount -> *@clipboard RoleBinding / who -> @shield Role / what''', uk = '''
+@robot ServiceAccount -> *@clipboard RoleBinding / хто -> @shield Role / що''', ru = '''
+@robot ServiceAccount -> *@clipboard RoleBinding / кто -> @shield Role / что''' }
+en = '''
+Two papers, as in every firm. A **Role** says what may be done: "read pods, read logs". It names nobody. A **RoleBinding** says who gets it: "Anna and the robot of the release".
+
+Then two sizes. `Role` and `RoleBinding` count in one namespace. `ClusterRole` and `ClusterRoleBinding` count everywhere, and for things that belong to no namespace, such as nodes.
+
+Here too there is no "forbidden". What nobody allows is not allowed.'''
+uk = '''
+Два папери, як у кожній фірмі. **Role** каже, що можна робити: «читати поди, читати логи». Вона нікого не називає. **RoleBinding** каже, хто її отримує: «Анна і робот, що робить релізи».
+
+Далі два розміри. `Role` і `RoleBinding` діють в одному просторі імен. `ClusterRole` і `ClusterRoleBinding` діють усюди, а також для речей без простору імен, як-от вузли.
+
+«Заборонено» немає і тут. Чого ніхто не дозволив, того не можна.'''
+ru = '''
+Две бумаги, как в каждой фирме. **Role** говорит, что можно делать: «читать поды, читать логи». Она никого не называет. **RoleBinding** говорит, кто её получает: «Анна и робот, который делает релизы».
+
+Дальше два размера. `Role` и `RoleBinding` действуют в одном пространстве имён. `ClusterRole` и `ClusterRoleBinding` действуют везде, а также для вещей без пространства имён, например узлов.
+
+«Запрещено» нет и здесь. Чего никто не разрешил, того нельзя.'''
+
+[[lesson.part]]
+en = '''
+All three go without a file. A **ServiceAccount** is the badge of a program. In the binding it is written as `namespace:name`.'''
+uk = '''
+Усі три робляться без файлу. **ServiceAccount** це перепустка програми. У прив’язці її пишуть як `namespace:name`.'''
+ru = '''
+Все три делаются без файла. **ServiceAccount** это пропуск программы. В привязке его пишут как `namespace:name`.'''
+run = '''
+kubectl create namespace try-badge
+kubectl -n try-badge create serviceaccount robot
+kubectl -n try-badge create role reader --verb=get,list,watch --resource=pods,pods/log
+kubectl -n try-badge create rolebinding robot-reads --role=reader --serviceaccount=try-badge:robot'''
+prints = '''
+namespace/try-badge created
+serviceaccount/robot created
+role.rbac.authorization.k8s.io/reader created
+rolebinding.rbac.authorization.k8s.io/robot-reads created'''
+
+[[lesson.part]]
+en = '''
+Do not believe it, ask. `auth can-i` with `--as` puts you into somebody else's shoes. A ServiceAccount has a long name there. This is the quickest check at the exam: two seconds, and you know whether the points are yours.'''
+uk = '''
+Не вірте, питайте. `auth can-i` з `--as` ставить вас на чуже місце. ServiceAccount там має довге ім’я. Це найшвидша перевірка на іспиті: дві секунди, і ви знаєте, чи бали ваші.'''
+ru = '''
+Не верьте, спрашивайте. `auth can-i` с `--as` ставит вас на чужое место. У ServiceAccount там длинное имя. Это самая быстрая проверка на экзамене: две секунды, и вы знаете, ваши ли баллы.'''
+run = '''
+robot=system:serviceaccount:try-badge:robot
+kubectl -n try-badge auth can-i list pods --as=$robot
+kubectl -n try-badge auth can-i delete pods --as=$robot
+kubectl -n default auth can-i list pods --as=$robot'''
+prints = '''
+yes
+no
+no'''
+
+[[lesson.part]]
+en = '''
+Four things that often go wrong:
+
+- **Logs** are `pods/log`, a shell in the pod is `pods/exec`. Whoever may see pods may do neither yet.
+- The **apiGroup**: pods and services belong to `""`, Deployments to `apps`. `kubectl create role` puts it in by itself, in your own file you do it.
+- A `RoleBinding` may also name a **ClusterRole**. Then its rights count only in this namespace. So one writes `view` once and gives it out many times.
+- The `roleRef` of a binding cannot be changed. Delete it and make it anew.'''
+uk = '''
+Чотири речі, в яких часто помиляються:
+
+- **Логи** це `pods/log`, оболонка в поді це `pods/exec`. Хто може бачити поди, той ще не може ні того, ні того.
+- **apiGroup**: поди й сервіси належать до `""`, Deployment до `apps`. `kubectl create role` вписує це сам, у власному файлі мусите ви.
+- `RoleBinding` може назвати й **ClusterRole**. Тоді її права діють лише в цьому просторі імен. Так `view` пишуть один раз, а роздають багато.
+- `roleRef` у прив’язці змінити не можна. Видаліть її і створіть наново.'''
+ru = '''
+Четыре вещи, в которых часто ошибаются:
+
+- **Логи** это `pods/log`, оболочка в поде это `pods/exec`. Кто может видеть поды, тот ещё не может ни того, ни другого.
+- **apiGroup**: поды и сервисы относятся к `""`, Deployment к `apps`. `kubectl create role` вписывает это сам, в своём файле должны вы.
+- `RoleBinding` может назвать и **ClusterRole**. Тогда её права действуют только в этом пространстве имён. Так `view` пишут один раз, а раздают много.
+- `roleRef` в привязке поменять нельзя. Удалите её и создайте заново.'''
+run = '''
+kubectl -n try-badge create rolebinding robot-views --clusterrole=view --serviceaccount=try-badge:robot
+kubectl -n try-badge auth can-i list services --as=system:serviceaccount:try-badge:robot
+kubectl -n try-badge auth can-i get secrets --as=system:serviceaccount:try-badge:robot'''
+prints = '''
+rolebinding.rbac.authorization.k8s.io/robot-views created
+yes
+no'''
+
+[[lesson.part]]
+en = '''
+A person comes in otherwise than a program: with a certificate. The name in it (`CN`) is the user, the organisation (`O`) is the group. Kubernetes itself keeps no list of people. You sign a **CertificateSigningRequest** with `kubectl certificate approve`, and then you bind a role to the name.'''
+uk = '''
+Людина заходить інакше, ніж програма: із сертифікатом. Ім’я в ньому (`CN`) це користувач, організація (`O`) це група. Списку людей сам Kubernetes не тримає. Ви підписуєте **CertificateSigningRequest** через `kubectl certificate approve`, а потім прив’язуєте роль до імені.'''
+ru = '''
+Человек входит иначе, чем программа: с сертификатом. Имя в нём (`CN`) это пользователь, организация (`O`) это группа. Списка людей сам Kubernetes не ведёт. Вы подписываете **CertificateSigningRequest** через `kubectl certificate approve`, а потом привязываете роль к имени.'''
+
+[[lesson.try]]
+en = '''
+What may the robot do altogether? Show the list for the namespace, only the line about the logs.'''
+uk = '''
+Що робот узагалі може? Покажіть список для простору імен, лише рядок про логи.'''
+ru = '''
+Что робот вообще может? Покажите список для пространства имён, только строку о логах.'''
+run = '''
+kubectl -n try-badge auth can-i --list --as=system:serviceaccount:try-badge:robot | grep pods/log | head -n 1'''
+prints = '''
+pods/log…'''
+
+[[lesson.try]]
+en = '''
+The robot may also restart Deployments: which verb is that? Prove it, then tidy up.'''
+uk = '''
+Робот має ще й перезапускати Deployment: яке це дієслово? Доведіть, потім приберіть.'''
+ru = '''
+Робот должен ещё и перезапускать Deployment: какой это глагол? Докажите, потом уберите.'''
+run = '''
+kubectl -n try-badge create role restarter --verb=get,patch --resource=deployments
+kubectl -n try-badge create rolebinding robot-restarts --role=restarter --serviceaccount=try-badge:robot
+kubectl -n try-badge auth can-i patch deployments --as=system:serviceaccount:try-badge:robot
+kubectl delete namespace try-badge --wait=false'''
+prints = '''
+role.rbac.authorization.k8s.io/restarter created
+rolebinding.rbac.authorization.k8s.io/robot-restarts created
+yes
+namespace "try-badge" deleted…'''
+
+[[lesson]]
+id = "kube-organs"
+domain = "cluster-architecture-installation-configuration"
+for = ["cka/cluster-architecture-installation-configuration/understand-extension-interfaces", "cka/cluster-architecture-installation-configuration/prepare-underlying-infrastructure-for-installing-a-kubernetes-cluster", "cka/cluster-architecture-installation-configuration/create-and-manage-kubernetes-clusters-using-kubeadm"]
+en = 'From a bare server to a cluster: kubeadm'
+uk = 'Від голого сервера до кластера: kubeadm'
+ru = 'От голого сервера до кластера: kubeadm'
+docs = [
+    { label = "Installing kubeadm", url = "https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/" },
+    { label = "Creating a cluster with kubeadm", url = "https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/" },
+    { label = "Kubernetes Components", url = "https://kubernetes.io/docs/concepts/overview/components/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@book etcd / memory -> *@server kube-apiserver / the counter -> @clipboard scheduler | @robot controller
+@worker kubelet -> *@server kube-apiserver''', uk = '''
+@book etcd / пам’ять -> *@server kube-apiserver / рецепція -> @clipboard scheduler | @robot controller
+@worker kubelet -> *@server kube-apiserver''', ru = '''
+@book etcd / память -> *@server kube-apiserver / стойка -> @clipboard scheduler | @robot controller
+@worker kubelet -> *@server kube-apiserver''' }
+en = '''
+What a cluster consists of, in the order in which it wakes up:
+
+- **kubelet** and **containerd** on every node. They start containers.
+- On the control plane the kubelet starts four pods out of files: **etcd** (the memory), **kube-apiserver** (the only one who speaks to etcd), **kube-scheduler** (chooses the node), **kube-controller-manager** (counts and corrects).
+- **kube-proxy** on every node, for the Services, and **CoreDNS** for the names.
+
+Three sockets are left open on purpose, so that everybody can plug in his own: **CRI** for the runtime, **CNI** for the network, **CSI** for the storage.'''
+uk = '''
+З чого складається кластер, у тому порядку, в якому він прокидається:
+
+- **kubelet** і **containerd** на кожному вузлі. Вони запускають контейнери.
+- На керівному вузлі kubelet запускає з файлів чотири поди: **etcd** (пам’ять), **kube-apiserver** (єдиний, хто говорить з etcd), **kube-scheduler** (обирає вузол), **kube-controller-manager** (рахує й виправляє).
+- **kube-proxy** на кожному вузлі, для Service, і **CoreDNS** для імен.
+
+Три розетки навмисно залишили відкритими, щоб кожен увімкнув своє: **CRI** для середовища контейнерів, **CNI** для мережі, **CSI** для сховища.'''
+ru = '''
+Из чего состоит кластер, в том порядке, в котором он просыпается:
+
+- **kubelet** и **containerd** на каждом узле. Они запускают контейнеры.
+- На управляющем узле kubelet запускает из файлов четыре пода: **etcd** (память), **kube-apiserver** (единственный, кто говорит с etcd), **kube-scheduler** (выбирает узел), **kube-controller-manager** (считает и исправляет).
+- **kube-proxy** на каждом узле, для Service, и **CoreDNS** для имён.
+
+Три розетки нарочно оставили открытыми, чтобы каждый включил своё: **CRI** для среды контейнеров, **CNI** для сети, **CSI** для хранилища.'''
+
+[[lesson.part]]
+en = '''
+First the ground, on **every** server. Swap off, two kernel modules, forwarding on, a runtime, then the three packages. `apt-mark hold` keeps an ordinary update from exchanging the kubelet overnight.
+
+Our lab is a k3s: small, and all in one program. So here you read these commands, and they do not run in the lab. At the exam the documentation page "Installing kubeadm" is open to you.'''
+uk = '''
+Спершу ґрунт, на **кожному** сервері. Вимкнути swap, два модулі ядра, увімкнути пересилання, середовище контейнерів, потім три пакети. `apt-mark hold` не дає звичайному оновленню замінити kubelet уночі.
+
+Наша лабораторія це k3s: малий, усе в одній програмі. Тож ці команди тут читають, у лабораторії вони не виконуються. На іспиті сторінка документації «Installing kubeadm» для вас відкрита.'''
+ru = '''
+Сначала грунт, на **каждом** сервере. Выключить swap, два модуля ядра, включить пересылку, среда контейнеров, потом три пакета. `apt-mark hold` не даёт обычному обновлению заменить kubelet ночью.
+
+Наша лаборатория это k3s: маленький, всё в одной программе. Поэтому эти команды здесь читают, в лаборатории они не выполняются. На экзамене страница документации «Installing kubeadm» для вас открыта.'''
+file = "ground.sh"
+code = '''
+swapoff -a                                  # and take it out of /etc/fstab
+printf 'overlay\nbr_netfilter\n' > /etc/modules-load.d/k8s.conf
+modprobe overlay && modprobe br_netfilter
+printf 'net.ipv4.ip_forward = 1\nnet.bridge.bridge-nf-call-iptables = 1\n' > /etc/sysctl.d/k8s.conf
+sysctl --system
+apt-get install -y containerd kubelet kubeadm kubectl
+apt-mark hold kubelet kubeadm kubectl'''
+
+[[lesson.part]]
+en = '''
+Then the cluster, in four steps. After step 1 the node is `NotReady`: that is right, for the network is still missing. It comes with step 3.
+
+The line for `join` is printed by `init`. If it is lost or older than a day: `kubeadm token create --print-join-command`.'''
+uk = '''
+Потім кластер, чотири кроки. Після кроку 1 вузол у стані `NotReady`: так і має бути, адже ще немає мережі. Вона приходить із кроком 3.
+
+Рядок для `join` друкує `init`. Якщо він загубився або старший за добу: `kubeadm token create --print-join-command`.'''
+ru = '''
+Потом кластер, четыре шага. После шага 1 узел в состоянии `NotReady`: так и должно быть, ведь ещё нет сети. Она приходит с шагом 3.
+
+Строку для `join` печатает `init`. Если она потерялась или старше суток: `kubeadm token create --print-join-command`.'''
+file = "cluster.sh"
+code = '''
+# 1. on the control plane
+kubeadm init --pod-network-cidr=10.244.0.0/16
+# 2. the key to the cluster
+mkdir -p ~/.kube && cp /etc/kubernetes/admin.conf ~/.kube/config
+# 3. the network, for example Calico or Cilium
+kubectl apply -f calico.yaml
+# 4. on every worker, as init has printed it
+kubeadm join 10.0.0.10:6443 --token ... --discovery-token-ca-cert-hash sha256:...'''
+
+[[lesson.part]]
+en = '''
+**Highly available** means: no single server may take the cluster along. Three control planes, because etcd votes and needs a majority: of three one may fail, of five two. Of **two** none, therefore an even number helps nobody.
+
+In front stands a load balancer, and its address must be there from the first moment: `--control-plane-endpoint`. Whoever forgets it cannot add a second control plane later. `--upload-certs` lets the others fetch the certificates, and they join with `--control-plane`.'''
+uk = '''
+**Високодоступний** означає: жоден сервер сам не потягне за собою кластер. Три керівні вузли, бо etcd голосує і потребує більшості: із трьох може випасти один, із п’яти двоє. Із **двох** жоден, тому парне число нікому не допомагає.
+
+Попереду стоїть балансувальник, і його адреса має бути від першої миті: `--control-plane-endpoint`. Хто її забув, не додасть потім другий керівний вузол. `--upload-certs` дає іншим забрати сертифікати, а приєднуються вони з `--control-plane`.'''
+ru = '''
+**Высокая доступность** значит: ни один сервер сам не утянет за собой кластер. Три управляющих узла, потому что etcd голосует и ему нужно большинство: из трёх может выпасть один, из пяти двое. Из **двух** ни один, поэтому чётное число никому не помогает.
+
+Впереди стоит балансировщик, и его адрес должен быть с первого мгновения: `--control-plane-endpoint`. Кто его забыл, не добавит потом второй управляющий узел. `--upload-certs` даёт другим забрать сертификаты, а присоединяются они с `--control-plane`.'''
+file = "ha.sh"
+code = '''
+kubeadm init --control-plane-endpoint api.example.com:6443 --upload-certs
+kubeadm join api.example.com:6443 --token ... --discovery-token-ca-cert-hash sha256:... \
+  --control-plane --certificate-key ...'''
+
+[[lesson.part]]
+en = '''
+Which runtime does a node have, and which version? This you can ask in every cluster, ours too.'''
+uk = '''
+Яке середовище контейнерів на вузлі і якої версії? Це можна спитати в кожному кластері, і в нашому.'''
+ru = '''
+Какая среда контейнеров на узле и какой версии? Это можно спросить в каждом кластере, и в нашем.'''
+run = '''
+kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.containerRuntimeVersion}{"\n"}''''
+prints = '''
+containerd://…'''
+
+[[lesson.try]]
+en = '''
+Five control planes: how many may fail? Let the shell count the majority.'''
+uk = '''
+П’ять керівних вузлів: скільки може випасти? Хай оболонка порахує більшість.'''
+ru = '''
+Пять управляющих узлов: сколько может выпасть? Пусть оболочка посчитает большинство.'''
+run = '''
+n=5; echo $(( n - (n / 2 + 1) ))'''
+prints = '''
+2'''
+
+[[lesson.try]]
+en = '''
+Which network do the pods of a node get? The field is called `podCIDR`.'''
+uk = '''
+Яку мережу мають поди вузла? Поле зветься `podCIDR`.'''
+ru = '''
+Какая сеть у подов узла? Поле называется `podCIDR`.'''
+run = '''
+kubectl get nodes -o jsonpath='{.items[0].spec.podCIDR}{"\n"}''''
+prints = '''
+10.42.…/24'''
+
+[[lesson]]
+id = "kube-upgrade"
+domain = "cluster-architecture-installation-configuration"
+for = ["cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters", "cks/cluster-hardening/upgrade-kubernetes-to-avoid-vulnerabilities"]
+en = 'A new Kubernetes, node by node'
+uk = 'Новий Kubernetes, вузол за вузлом'
+ru = 'Новый Kubernetes, узел за узлом'
+docs = [
+    { label = "Upgrading kubeadm clusters", url = "https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/" },
+    { label = "Safely Drain a Node", url = "https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/" },
+    { label = "Version Skew Policy", url = "https://kubernetes.io/releases/version-skew-policy/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@nap drain / empty -> *@worker upgrade -> @good uncordon / open again''', uk = '''
+@nap drain / порожньо -> *@worker upgrade -> @good uncordon / знову відкрито''', ru = '''
+@nap drain / пусто -> *@worker upgrade -> @good uncordon / снова открыто''' }
+en = '''
+An upgrade is asked for in nearly every exam, and it always goes in the same order. Two rules:
+
+- **One minor version at a time**: from 1.36 to 1.37, never from 1.35 to 1.37.
+- **The head goes first**: the API server may be newer than the kubelets, never older.
+
+And for every node the same dance: empty it, upgrade it, let it in again.'''
+uk = '''
+Оновлення питають майже на кожному іспиті, і йде воно завжди в тому самому порядку. Два правила:
+
+- **По одній мінорній версії**: з 1.36 на 1.37, ніколи з 1.35 на 1.37.
+- **Голова йде першою**: API server може бути новіший за kubelet, старіший ніколи.
+
+А для кожного вузла той самий танець: звільнити, оновити, впустити знову.'''
+ru = '''
+Обновление спрашивают почти на каждом экзамене, и идёт оно всегда в одном и том же порядке. Два правила:
+
+- **По одной минорной версии**: с 1.36 на 1.37, никогда с 1.35 на 1.37.
+- **Голова идёт первой**: API server может быть новее, чем kubelet, старше никогда.
+
+А для каждого узла один и тот же танец: освободить, обновить, впустить снова.'''
+
+[[lesson.part]]
+en = '''
+The first control plane. `kubeadm` itself comes first, for it has to know the new version. `upgrade plan` says what is possible, `upgrade apply` does it. Only then follow kubelet and kubectl.
+
+The version of the package in the address of the repository changes too: `/etc/apt/sources.list.d/kubernetes.list` has `v1.36` in it. Whoever forgets this finds no new package.'''
+uk = '''
+Перший керівний вузол. Спершу сам `kubeadm`, бо він має знати нову версію. `upgrade plan` каже, що можливо, `upgrade apply` це робить. Лише потім kubelet і kubectl.
+
+Змінюється й версія в адресі сховища пакетів: у `/etc/apt/sources.list.d/kubernetes.list` стоїть `v1.36`. Хто це забуде, не знайде нового пакета.'''
+ru = '''
+Первый управляющий узел. Сначала сам `kubeadm`, потому что он должен знать новую версию. `upgrade plan` говорит, что возможно, `upgrade apply` это делает. Только потом kubelet и kubectl.
+
+Меняется и версия в адресе хранилища пакетов: в `/etc/apt/sources.list.d/kubernetes.list` стоит `v1.36`. Кто это забудет, не найдёт нового пакета.'''
+file = "control-plane.sh"
+code = '''
+apt-mark unhold kubeadm && apt-get update && apt-get install -y kubeadm='1.37.4-*' && apt-mark hold kubeadm
+kubeadm upgrade plan
+kubeadm upgrade apply v1.37.4
+
+kubectl drain cp-1 --ignore-daemonsets
+apt-mark unhold kubelet kubectl && apt-get install -y kubelet='1.37.4-*' kubectl='1.37.4-*' && apt-mark hold kubelet kubectl
+systemctl daemon-reload && systemctl restart kubelet
+kubectl uncordon cp-1'''
+
+[[lesson.part]]
+en = '''
+Every other node, and here lies the mistake that costs the points: it is **not** `upgrade apply` but `kubeadm upgrade node`. And `drain` runs where `kubectl` works, the rest on the node itself.'''
+uk = '''
+Кожен інший вузол, і саме тут помилка, що коштує балів: **не** `upgrade apply`, а `kubeadm upgrade node`. І ще: `drain` запускають там, де працює `kubectl`, решту на самому вузлі.'''
+ru = '''
+Каждый другой узел, и именно здесь ошибка, которая стоит баллов: **не** `upgrade apply`, а `kubeadm upgrade node`. И ещё: `drain` запускают там, где работает `kubectl`, остальное на самом узле.'''
+file = "worker.sh"
+code = '''
+kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data     # from the control plane
+ssh worker-1
+apt-mark unhold kubeadm && apt-get update && apt-get install -y kubeadm='1.37.4-*' && apt-mark hold kubeadm
+kubeadm upgrade node
+apt-mark unhold kubelet && apt-get install -y kubelet='1.37.4-*' && apt-mark hold kubelet
+systemctl daemon-reload && systemctl restart kubelet
+exit
+kubectl uncordon worker-1'''
+
+[[lesson.part]]
+en = '''
+`drain` asks politely, and it can be refused: a **PodDisruptionBudget** says how many pods of a program must always be there. If it allows nobody to go, the drain waits for ever. Look at the column ALLOWED DISRUPTIONS.'''
+uk = '''
+`drain` просить ввічливо, і йому можуть відмовити: **PodDisruptionBudget** каже, скільки подів програми має бути завжди. Якщо він не відпускає нікого, drain чекає вічно. Дивіться на стовпчик ALLOWED DISRUPTIONS.'''
+ru = '''
+`drain` просит вежливо, и ему могут отказать: **PodDisruptionBudget** говорит, сколько подов программы должно быть всегда. Если он не отпускает никого, drain ждёт вечно. Смотрите на столбец ALLOWED DISRUPTIONS.'''
+run = '''
+kubectl create namespace try-drain
+kubectl -n try-drain create deployment shop --image=busybox:1.37 --replicas=2 -- sleep infinity
+kubectl -n try-drain rollout status deployment shop
+kubectl -n try-drain create poddisruptionbudget shop --selector=app=shop --min-available=2
+sleep 3
+kubectl -n try-drain get pdb'''
+prints = '''
+namespace/try-drain created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out
+poddisruptionbudget.policy/shop created
+NAME MIN AVAILABLE MAX UNAVAILABLE ALLOWED DISRUPTIONS AGE
+shop 2 N/A 0 …'''
+
+[[lesson.try]]
+en = '''
+Let one of the two go. How many disruptions are allowed now?'''
+uk = '''
+Дозвольте піти одному з двох. Скільки тепер дозволено?'''
+ru = '''
+Разрешите уйти одному из двух. Сколько теперь разрешено?'''
+run = '''
+kubectl -n try-drain patch pdb shop -p '{"spec":{"minAvailable":1}}'
+sleep 3
+kubectl -n try-drain get pdb shop -o jsonpath='{.status.disruptionsAllowed}{"\n"}''''
+prints = '''
+poddisruptionbudget.policy/shop patched
+1'''
+
+[[lesson.try]]
+en = '''
+Which version does the kubelet of the node have, and which the API server? Then tidy up.'''
+uk = '''
+Яку версію має kubelet вузла, а яку API server? Потім приберіть.'''
+ru = '''
+Какая версия у kubelet узла, а какая у API server? Потом уберите.'''
+run = '''
+kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}{"\n"}'
+kubectl version | grep Server
+kubectl delete namespace try-drain --wait=false'''
+prints = '''
+v1.…
+Server Version: v1.…
+namespace "try-drain" deleted…'''
+
+[[lesson]]
+id = "kube-etcd"
+domain = "cluster-architecture-installation-configuration"
+for = ["cka/cluster-architecture-installation-configuration/manage-the-lifecycle-of-kubernetes-clusters", "cka/troubleshooting/troubleshoot-cluster-components"]
+en = 'The memory of the cluster: etcd, and the files the kubelet reads'
+uk = 'Пам’ять кластера: etcd і файли, які читає kubelet'
+ru = 'Память кластера: etcd и файлы, которые читает kubelet'
+docs = [
+    { label = "Operating etcd clusters", url = "https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/" },
+    { label = "Create static Pods", url = "https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/" },
+    { label = "Certificate Management with kubeadm", url = "https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet /etc/kubernetes/manifests -> *@worker kubelet -> @book etcd | @server kube-apiserver''', uk = '''
+@sheet /etc/kubernetes/manifests -> *@worker kubelet -> @book etcd | @server kube-apiserver''', ru = '''
+@sheet /etc/kubernetes/manifests -> *@worker kubelet -> @book etcd | @server kube-apiserver''' }
+en = '''
+Everything you have ever written with `kubectl` lies in **etcd**. If it is lost, the containers run on for a while, but nobody knows any more what was wanted. So: a **snapshot**, and one that somebody has really restored.
+
+In a cluster made with kubeadm etcd is a **static pod**. The kubelet reads the folder `/etc/kubernetes/manifests` and starts whatever lies there, without asking the API server. This is how the API server itself can start.'''
+uk = '''
+Усе, що ви коли-небудь записали через `kubectl`, лежить в **etcd**. Якщо він пропаде, контейнери ще трохи працюватимуть, але ніхто вже не знатиме, чого хотіли. Отже: **знімок**, і такий, який хтось справді відновлював.
+
+У кластері від kubeadm etcd це **статичний под**. kubelet читає теку `/etc/kubernetes/manifests` і запускає все, що там лежить, не питаючи API server. Саме так може запуститися і сам API server.'''
+ru = '''
+Всё, что вы когда-либо записали через `kubectl`, лежит в **etcd**. Если он пропадёт, контейнеры ещё немного поработают, но никто уже не будет знать, чего хотели. Значит: **снимок**, и такой, который кто-то правда восстанавливал.
+
+В кластере от kubeadm etcd это **статический под**. kubelet читает папку `/etc/kubernetes/manifests` и запускает всё, что там лежит, не спрашивая API server. Именно так может запуститься и сам API server.'''
+
+[[lesson.part]]
+en = '''
+Saving. Three certificates open the door to etcd. You need not know their paths: they stand in `/etc/kubernetes/manifests/etcd.yaml`. `grep file` on it, and copy.'''
+uk = '''
+Зберегти. Двері до etcd відчиняють три сертифікати. Знати їхні шляхи не треба: вони в `/etc/kubernetes/manifests/etcd.yaml`. Зробіть на ньому `grep file` і скопіюйте.'''
+ru = '''
+Сохранить. Дверь к etcd открывают три сертификата. Знать их пути не нужно: они в `/etc/kubernetes/manifests/etcd.yaml`. Сделайте на нём `grep file` и скопируйте.'''
+file = "save.sh"
+code = '''
+grep file /etc/kubernetes/manifests/etcd.yaml
+
+etcdctl snapshot save /backup/etcd.db \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key
+
+etcdutl snapshot status /backup/etcd.db -w table'''
+
+[[lesson.part]]
+en = '''
+Restoring is done with `etcdutl`, not with `etcdctl` any more. It always goes into a **new** folder. Then etcd has to be told: in its manifest you change the path of the `hostPath`. The kubelet notices the changed file and starts etcd anew. Give it a minute.'''
+uk = '''
+Відновлює вже `etcdutl`, а не `etcdctl`. Завжди в **нову** теку. Потім про це треба сказати etcd: у його маніфесті змінюють шлях `hostPath`. kubelet помітить змінений файл і перезапустить etcd. Дайте йому хвилину.'''
+ru = '''
+Восстанавливает уже `etcdutl`, а не `etcdctl`. Всегда в **новую** папку. Потом об этом надо сказать etcd: в его манифесте меняют путь `hostPath`. kubelet заметит изменённый файл и перезапустит etcd. Дайте ему минуту.'''
+file = "restore.sh"
+code = '''
+etcdutl snapshot restore /backup/etcd.db --data-dir=/var/lib/etcd-restored
+
+# /etc/kubernetes/manifests/etcd.yaml
+#   - name: etcd-data
+#     hostPath:
+#       path: /var/lib/etcd-restored
+vim /etc/kubernetes/manifests/etcd.yaml
+
+crictl ps | grep etcd
+kubectl get pods -A'''
+
+[[lesson.part]]
+en = '''
+If the API server does not come up, `kubectl` is of no use, for it asks the API server. Go to the node:
+
+- `crictl ps -a`: do the containers run? `crictl logs` with the number says why not.
+- `journalctl -u kubelet`: here stands a typing mistake in a manifest.
+- To take a part out for a while, move its file out of `manifests`, and later back.
+
+And the certificates end after a year: `kubeadm certs check-expiration`, `kubeadm certs renew all`. An upgrade renews them by the way.'''
+uk = '''
+Якщо API server не піднімається, `kubectl` не допоможе, бо він питає саме API server. Ідіть на вузол:
+
+- `crictl ps -a`: чи працюють контейнери? `crictl logs` з номером скаже, чому ні.
+- `journalctl -u kubelet`: тут видно описку в маніфесті.
+- Щоб на час прибрати якусь частину, винесіть її файл із `manifests`, а потім поверніть.
+
+А сертифікати діють рік: `kubeadm certs check-expiration`, `kubeadm certs renew all`. Оновлення кластера подовжує їх заодно.'''
+ru = '''
+Если API server не поднимается, `kubectl` не поможет, потому что он спрашивает именно API server. Идите на узел:
+
+- `crictl ps -a`: работают ли контейнеры? `crictl logs` с номером скажет, почему нет.
+- `journalctl -u kubelet`: здесь видна опечатка в манифесте.
+- Чтобы на время убрать какую-то часть, вынесите её файл из `manifests`, а потом верните.
+
+А сертификаты действуют год: `kubeadm certs check-expiration`, `kubeadm certs renew all`. Обновление кластера продлевает их заодно.'''
+
+[[lesson.part]]
+en = '''
+Is the head well? This answers in every cluster, ours included. Each part has its line, and a sick one shows itself with `[-]`.'''
+uk = '''
+Чи здорова голова? На це відповідає кожен кластер, і наш теж. Кожна частина має свій рядок, а хвора видає себе знаком `[-]`.'''
+ru = '''
+Здорова ли голова? На это отвечает каждый кластер, и наш тоже. У каждой части своя строка, а больная выдаёт себя знаком `[-]`.'''
+run = '''
+kubectl get --raw='/readyz?verbose' | tail -n 1'''
+prints = '''
+readyz check passed'''
+
+[[lesson.try]]
+en = '''
+When does a certificate end? Make one for 365 days and ask `openssl` whether it is still good in 30 days.'''
+uk = '''
+Коли закінчується сертифікат? Зробіть один на 365 днів і спитайте `openssl`, чи буде він дійсний за 30 днів.'''
+ru = '''
+Когда кончается сертификат? Сделайте один на 365 дней и спросите `openssl`, будет ли он годен через 30 дней.'''
+run = '''
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=try -keyout key.pem -out cert.pem 2>/dev/null
+openssl x509 -in cert.pem -noout -checkend $((30 * 86400))'''
+prints = '''
+Certificate will not expire'''
+
+[[lesson]]
+id = "kube-new-words"
+domain = "cluster-architecture-installation-configuration"
+for = ["cka/cluster-architecture-installation-configuration/understand-crds-install-and-configure-operators", "ckad/application-environment-configuration-and-security/discover-and-use-resources-that-extend-kubernetes"]
+en = 'New words for the cluster: CRD and operator'
+uk = 'Нові слова для кластера: CRD і оператор'
+ru = 'Новые слова для кластера: CRD и оператор'
+docs = [
+    { label = "Custom Resources", url = "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/" },
+    { label = "Operator pattern", url = "https://kubernetes.io/docs/concepts/extend-kubernetes/operator/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@recipe CRD / the word -> @order Backup / a wish -> *@robot Operator / does it''', uk = '''
+@recipe CRD / слово -> @order Backup / бажання -> *@robot Оператор / робить''', ru = '''
+@recipe CRD / слово -> @order Backup / желание -> *@robot Оператор / делает''' }
+en = '''
+Kubernetes knows pods and Services, but no database and no certificate. You can teach it new words: a **CustomResourceDefinition** (CRD) says what the new kind is called and which fields it has. From then on `kubectl get` knows it.
+
+But a word alone does nothing. The **operator** is a program that watches these objects and does the work: "somebody wants a database with three copies, so I build it". CRD is the form, operator is the clerk.'''
+uk = '''
+Kubernetes знає поди й сервіси, але не знає ні бази даних, ні сертифіката. Його можна навчити нових слів: **CustomResourceDefinition** (CRD) каже, як зветься новий вид і які в нього поля. Відтоді його знає і `kubectl get`.
+
+Але саме слово нічого не робить. **Оператор** це програма, що стежить за цими об’єктами й робить роботу: «хтось хоче базу з трьома копіями, отже я її будую». CRD це бланк, оператор це службовець.'''
+ru = '''
+Kubernetes знает поды и сервисы, но не знает ни базы данных, ни сертификата. Его можно научить новым словам: **CustomResourceDefinition** (CRD) говорит, как называется новый вид и какие у него поля. С этого момента его знает и `kubectl get`.
+
+Но само слово ничего не делает. **Оператор** это программа, которая следит за этими объектами и делает работу: «кто-то хочет базу с тремя копиями, значит я её строю». CRD это бланк, оператор это служащий.'''
+
+[[lesson.part]]
+en = '''
+A small one of our own. The name must be `plural.group`, else it is refused. The scheme says which fields there are and which values they may have.'''
+uk = '''
+Маленький власний. Ім’я має бути `plural.group`, інакше не приймуть. Схема каже, які є поля і яких значень вони можуть набувати.'''
+ru = '''
+Маленький свой. Имя должно быть `plural.group`, иначе не примут. Схема говорит, какие есть поля и какие значения они могут принимать.'''
+file = "crd.yaml"
+code = '''
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: snacks.try.example
+spec:
+  group: try.example
+  scope: Namespaced
+  names:
+    kind: Snack
+    plural: snacks
+    singular: snack
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [size]
+              properties:
+                size:
+                  type: integer
+                  minimum: 1
+                  maximum: 5'''
+run = '''
+kubectl apply -f crd.yaml
+kubectl wait --for=condition=Established crd/snacks.try.example --timeout=30s
+kubectl api-resources --api-group=try.example'''
+prints = '''
+customresourcedefinition.apiextensions.k8s.io/snacks.try.example created
+customresourcedefinition.apiextensions.k8s.io/snacks.try.example condition met
+NAME SHORTNAMES APIVERSION NAMESPACED KIND
+snacks … try.example/v1 true Snack'''
+
+[[lesson.part]]
+en = '''
+Now it can be ordered, and nonsense is turned away at the counter: a size of 9 does not fit the form.'''
+uk = '''
+Тепер його можна замовити, а нісенітницю відхиляють одразу: розмір 9 у бланк не вміщається.'''
+ru = '''
+Теперь его можно заказать, а бессмыслицу отклоняют сразу: размер 9 в бланк не помещается.'''
+file = "snack.yaml"
+code = '''
+apiVersion: try.example/v1
+kind: Snack
+metadata:
+  name: apple
+  namespace: try-words
+spec:
+  size: 2'''
+run = '''
+kubectl create namespace try-words
+sleep 2
+kubectl apply -f snack.yaml
+kubectl -n try-words get snacks
+sed 's/size: 2/size: 9/' snack.yaml | kubectl apply -f - 2>&1 | grep -o 'should be less than or equal to 5''''
+prints = '''
+namespace/try-words created
+snack.try.example/apple created
+NAME AGE
+apple …
+should be less than or equal to 5'''
+
+[[lesson.part]]
+en = '''
+At the exam you nearly always meet kinds that are already there. Three questions lead you through: which are there (`kubectl get crds`), what are the fields (`kubectl explain snack.spec`), which objects exist (`kubectl get snacks -A`). `explain` works with foreign kinds just as with pods.'''
+uk = '''
+На іспиті ви майже завжди зустрінете види, які вже є. Проведуть три запитання: які є (`kubectl get crds`), які поля (`kubectl explain snack.spec`), які об’єкти існують (`kubectl get snacks -A`). `explain` працює з чужими видами так само, як із подами.'''
+ru = '''
+На экзамене вы почти всегда встретите виды, которые уже есть. Проведут три вопроса: какие есть (`kubectl get crds`), какие поля (`kubectl explain snack.spec`), какие объекты существуют (`kubectl get snacks -A`). `explain` работает с чужими видами так же, как с подами.'''
+run = '''
+kubectl explain snack.spec.size | grep FIELD'''
+prints = '''
+FIELD: size <integer> -required-'''
+
+[[lesson.try]]
+en = '''
+Which kinds from others does this cluster know already? Look whether there are some of Traefik.'''
+uk = '''
+Які чужі види цей кластер уже знає? Перевірте, чи є серед CRD види Traefik.'''
+ru = '''
+Какие чужие виды этот кластер уже знает? Проверьте, есть ли среди CRD виды Traefik.'''
+run = '''
+kubectl get crds -o name | grep -q traefik.io && echo yes'''
+prints = '''
+yes'''
+
+[[lesson.try]]
+en = '''
+Delete the word itself. What happens to the apple?'''
+uk = '''
+Видаліть саме слово. Що станеться з яблуком?'''
+ru = '''
+Удалите само слово. Что станет с яблоком?'''
+run = '''
+kubectl delete crd snacks.try.example
+kubectl -n try-words get snacks 2>&1 | grep -o "doesn't have a resource type"
+kubectl delete namespace try-words --wait=false'''
+prints = '''
+customresourcedefinition.apiextensions.k8s.io "snacks.try.example" deleted…
+doesn't have a resource type
+namespace "try-words" deleted…'''

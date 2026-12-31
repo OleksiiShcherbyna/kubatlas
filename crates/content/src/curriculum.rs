@@ -121,9 +121,6 @@ pub struct Exam {
     /// A course of our own: nobody holds an exam in it, and the weights are ours.
     #[serde(default)]
     pub own: bool,
-    /// The exam whose lessons are read here too.
-    #[serde(default)]
-    pub lessons: Option<String>,
     /// The year and the month when the material was last checked: `2026-12`.
     pub checked: String,
     /// The version the exam runs, where it has one.

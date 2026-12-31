@@ -1,0 +1,325 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cka`.
+
+[[lesson]]
+id = "kube-order-a-disk"
+domain = "storage"
+for = ["cka/storage/manage-persistent-volumes-and-persistent-volume-claims", "cka/storage/implement-storage-classes-and-dynamic-volume-provisioning", "ckad/application-design-and-build/utilize-persistent-and-ephemeral-volumes"]
+en = 'Order a disk: PVC, PV, StorageClass'
+uk = 'Замовити диск: PVC, PV, StorageClass'
+ru = 'Заказать диск: PVC, PV, StorageClass'
+docs = [
+    { label = "Persistent Volumes", url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/" },
+    { label = "Storage Classes", url = "https://kubernetes.io/docs/concepts/storage/storage-classes/" },
+    { label = "Volumes", url = "https://kubernetes.io/docs/concepts/storage/volumes/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Pod -> *@order PVC / 1Gi please -> @warehouse StorageClass -> @disk PV''', uk = '''
+@pod Под -> *@order PVC / прошу 1Gi -> @warehouse StorageClass -> @disk PV''', ru = '''
+@pod Под -> *@order PVC / прошу 1Gi -> @warehouse StorageClass -> @disk PV''' }
+en = '''
+What a program writes into its container is gone when the container is. There are two ways out:
+
+- `emptyDir`: an empty folder that lives as long as the **pod**. For scratch paper, and so that two containers can share something.
+- a **PersistentVolumeClaim**: a disk that stays, even when the pod is long gone.
+
+Three words belong together. The **claim** (PVC) is your order: "one gibibyte, please". The **volume** (PV) is the disk. The **StorageClass** is the shop that delivers it by itself.'''
+uk = '''
+Те, що програма пише у свій контейнер, зникає разом із ним. Є два виходи:
+
+- `emptyDir`: порожня тека, що живе стільки, скільки **под**. Для чернеток і щоб два контейнери могли чимось ділитися.
+- **PersistentVolumeClaim**: диск, який лишається, навіть коли пода давно немає.
+
+Три слова тримаються разом. **Заявка** (PVC) це ваше замовлення: «один гібібайт, будь ласка». **Том** (PV) це диск. **StorageClass** це крамниця, що доставляє його сама.'''
+ru = '''
+То, что программа пишет в свой контейнер, пропадает вместе с ним. Есть два выхода:
+
+- `emptyDir`: пустая папка, которая живёт столько, сколько **под**. Для черновиков и чтобы два контейнера могли чем-то делиться.
+- **PersistentVolumeClaim**: диск, который остаётся, даже когда пода давно нет.
+
+Три слова держатся вместе. **Заявка** (PVC) это ваш заказ: «один гибибайт, пожалуйста». **Том** (PV) это диск. **StorageClass** это магазин, который доставляет его сам.'''
+
+[[lesson.part]]
+en = '''
+Which shops are there? The one with `(default)` is taken when an order names none. `WaitForFirstConsumer` means: delivered only when a pod asks for it, so that the disk comes to the right node.'''
+uk = '''
+Які є крамниці? Ту, що з `(default)`, беруть, коли замовлення не називає жодної. `WaitForFirstConsumer` означає: доставка лише тоді, коли по диск прийде под, щоб той опинився на правильному вузлі.'''
+ru = '''
+Какие есть магазины? Тот, что с `(default)`, берут, когда заказ не называет ни одного. `WaitForFirstConsumer` значит: доставка только тогда, когда за диском придёт под, чтобы тот оказался на правильном узле.'''
+run = '''
+kubectl get storageclass'''
+prints = '''
+NAME PROVISIONER RECLAIMPOLICY VOLUMEBINDINGMODE …
+…local-path (default) … Delete WaitForFirstConsumer …
+…'''
+
+[[lesson.part]]
+en = '''
+The order and the pod that takes it. That the claim is `Pending` before the pod comes is no fault here, it follows from `WaitForFirstConsumer`.'''
+uk = '''
+Замовлення і под, що його забирає. Те, що заявка в стані `Pending`, поки под не прийшов, тут не помилка, а наслідок `WaitForFirstConsumer`.'''
+ru = '''
+Заказ и под, который его забирает. То, что заявка в состоянии `Pending`, пока под не пришёл, здесь не ошибка, а следствие `WaitForFirstConsumer`.'''
+file = "diary.yaml"
+code = '''
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: diary
+  namespace: try-disk
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: writer
+  namespace: try-disk
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]
+      volumeMounts:
+        - name: paper
+          mountPath: /diary
+  volumes:
+    - name: paper
+      persistentVolumeClaim:
+        claimName: diary'''
+run = '''
+kubectl create namespace try-disk
+kubectl apply -f diary.yaml
+kubectl -n try-disk wait --for=condition=Ready pod/writer --timeout=120s
+kubectl -n try-disk get pvc diary -o jsonpath='{.status.phase}{"\n"}''''
+prints = '''
+namespace/try-disk created
+persistentvolumeclaim/diary created
+pod/writer created
+pod/writer condition met
+Bound'''
+
+[[lesson.part]]
+en = '''
+The proof: write something, delete the pod, make it anew. The words are still there.'''
+uk = '''
+Доказ: напишіть щось, видаліть под, створіть його наново. Слова на місці.'''
+ru = '''
+Доказательство: напишите что-нибудь, удалите под, создайте его заново. Слова на месте.'''
+run = '''
+kubectl -n try-disk exec writer -- sh -c 'echo "Dear diary" > /diary/day1'
+kubectl -n try-disk delete pod writer
+kubectl apply -f diary.yaml
+kubectl -n try-disk wait --for=condition=Ready pod/writer --timeout=120s
+kubectl -n try-disk exec writer -- cat /diary/day1'''
+prints = '''
+pod "writer" deleted…
+persistentvolumeclaim/diary unchanged
+pod/writer created
+pod/writer condition met
+Dear diary'''
+
+[[lesson.part]]
+en = '''
+The access modes say who may write:
+
+- `ReadWriteOnce` (RWO): pods of **one node**. The usual one.
+- `ReadWriteOncePod`: really only one pod.
+- `ReadWriteMany` (RWX): pods on many nodes. Only network storage can do it.
+- `ReadOnlyMany` (ROX): many read, nobody writes.
+
+A claim stays `Pending` for ever if no volume offers its mode, its size **and** its class.'''
+uk = '''
+Режими доступу кажуть, хто може писати:
+
+- `ReadWriteOnce` (RWO): поди **одного вузла**. Звичайний.
+- `ReadWriteOncePod`: справді лише один под.
+- `ReadWriteMany` (RWX): поди на багатьох вузлах. Це вміє лише мережеве сховище.
+- `ReadOnlyMany` (ROX): читають багато, не пише ніхто.
+
+Заявка лишається `Pending` назавжди, якщо жоден том не дає її режиму, розміру **і** класу.'''
+ru = '''
+Режимы доступа говорят, кто может писать:
+
+- `ReadWriteOnce` (RWO): поды **одного узла**. Обычный.
+- `ReadWriteOncePod`: действительно только один под.
+- `ReadWriteMany` (RWX): поды на многих узлах. Это умеет только сетевое хранилище.
+- `ReadOnlyMany` (ROX): читают многие, не пишет никто.
+
+Заявка остаётся `Pending` навсегда, если ни один том не даёт её режима, размера **и** класса.'''
+
+[[lesson.try]]
+en = '''
+Which volume was delivered, and which claim holds it?'''
+uk = '''
+Який том доставили і яка заявка його тримає?'''
+ru = '''
+Какой том доставили и какая заявка его держит?'''
+run = '''
+kubectl get pv -o jsonpath='{range .items[*]}{.spec.claimRef.namespace}/{.spec.claimRef.name}{"\n"}{end}' | grep try-disk'''
+prints = '''
+try-disk/diary'''
+
+[[lesson.try]]
+en = '''
+Tidy up. What happens to the disk stands in the column RECLAIMPOLICY.'''
+uk = '''
+Приберіть. Що станеться з диском, каже стовпчик RECLAIMPOLICY.'''
+ru = '''
+Уберите. Что станет с диском, говорит столбец RECLAIMPOLICY.'''
+run = '''
+kubectl delete namespace try-disk --wait=false'''
+prints = '''
+namespace "try-disk" deleted…'''
+
+[[lesson]]
+id = "kube-own-disk"
+domain = "storage"
+for = ["cka/storage/configure-volume-types-access-modes-and-reclaim-policies"]
+en = 'A disk of your own, and what stays of it'
+uk = 'Власний диск і що від нього лишиться'
+ru = 'Свой диск и что от него останется'
+docs = [
+    { label = "Reclaiming", url = "https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming" },
+    { label = "Dynamic Volume Provisioning", url = "https://kubernetes.io/docs/concepts/storage/dynamic-provisioning/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@order PVC / class manual, 50Mi -> *@good Match -> @disk PV / class manual, 100Mi''', uk = '''
+@order PVC / клас manual, 50Mi -> *@good Збіг -> @disk PV / клас manual, 100Mi''', ru = '''
+@order PVC / класс manual, 50Mi -> *@good Совпало -> @disk PV / класс manual, 100Mi''' }
+en = '''
+Sometimes no shop delivers: the data already lies somewhere, and the administrator makes the volume by hand. Then you have to see to it that claim and volume find each other.
+
+They match when the class is the same, the mode is offered, and the volume is **at least** as large as the order. Whoever wants to be sure names the volume with `volumeName`.'''
+uk = '''
+Буває, що жодна крамниця не доставляє: дані вже десь лежать, і том робить адміністратор руками. Тоді треба подбати, щоб заявка й том знайшли одне одного.
+
+Вони підходять, коли клас той самий, режим пропонують, а том **щонайменше** такий великий, як замовлення. Хто хоче напевно, той називає том через `volumeName`.'''
+ru = '''
+Бывает, что ни один магазин не доставляет: данные уже где-то лежат, и том делает администратор руками. Тогда надо позаботиться, чтобы заявка и том нашли друг друга.
+
+Они подходят, когда класс тот же, режим предлагают, а том **не меньше**, чем заказ. Кто хочет наверняка, тот называет том через `volumeName`.'''
+
+[[lesson.part]]
+en = '''
+Volume and claim with the invented class `try-manual`. A PV belongs to no namespace, a PVC does.'''
+uk = '''
+Том і заявка з вигаданим класом `try-manual`. PV не належить жодному простору імен, PVC належить.'''
+ru = '''
+Том и заявка с выдуманным классом `try-manual`. PV не принадлежит никакому пространству имён, PVC принадлежит.'''
+file = "attic.yaml"
+code = '''
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: try-attic
+spec:
+  storageClassName: try-manual
+  capacity:
+    storage: 100Mi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /tmp/try-attic
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: letters
+  namespace: try-attic
+spec:
+  storageClassName: try-manual
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Mi'''
+run = '''
+kubectl create namespace try-attic
+kubectl apply -f attic.yaml
+kubectl -n try-attic wait --for=jsonpath='{.status.phase}'=Bound pvc/letters --timeout=30s
+kubectl -n try-attic get pvc letters -o jsonpath='{.status.capacity.storage}{"\n"}''''
+prints = '''
+namespace/try-attic created
+persistentvolume/try-attic created
+persistentvolumeclaim/letters created
+persistentvolumeclaim/letters condition met
+100Mi'''
+
+[[lesson.part]]
+en = '''
+Ordered were 50, delivered are 100: a volume is given away as a whole.
+
+Now the claim goes. What happens to the disk is said by the **reclaim policy**:
+
+- `Delete`: volume and data go too. This is usual with disks that were delivered automatically.
+- `Retain`: the data stays, and the volume becomes `Released`. Nobody else gets it, for somebody else's letters still lie in it.'''
+uk = '''
+Замовляли 50, доставили 100: том віддають цілим.
+
+Тепер заявка зникає. Що буде з диском, каже **reclaim policy**:
+
+- `Delete`: том і дані теж зникають. Так зазвичай із дисками, які доставили автоматично.
+- `Retain`: дані лишаються, а том стає `Released`. Інший його не отримає, бо там ще лежать чужі листи.'''
+ru = '''
+Заказывали 50, доставили 100: том отдают целиком.
+
+Теперь заявка исчезает. Что будет с диском, говорит **reclaim policy**:
+
+- `Delete`: том и данные тоже исчезают. Так обычно с дисками, которые доставили автоматически.
+- `Retain`: данные остаются, а том становится `Released`. Другой его не получит, потому что там ещё лежат чужие письма.'''
+run = '''
+kubectl -n try-attic delete pvc letters
+sleep 3
+kubectl get pv try-attic -o jsonpath='{.status.phase}{"\n"}''''
+prints = '''
+persistentvolumeclaim "letters" deleted…
+Released'''
+
+[[lesson.part]]
+en = '''
+To give it to somebody again, you strike out who had it last: the field `claimRef`. Then it is `Available`. Look into the disk first and see whether anything in it is still needed.'''
+uk = '''
+Щоб віддати його знову, викресліть, хто мав його останнім: поле `claimRef`. Тоді він `Available`. Але спершу погляньте, чи немає на диску чогось потрібного.'''
+ru = '''
+Чтобы отдать его снова, вычеркните, у кого он был последним: поле `claimRef`. Тогда он `Available`. Но сначала посмотрите, нет ли на диске чего-то нужного.'''
+run = '''
+kubectl patch pv try-attic --type=json -p '[{"op":"remove","path":"/spec/claimRef"}]'
+sleep 2
+kubectl get pv try-attic -o jsonpath='{.status.phase}{"\n"}''''
+prints = '''
+persistentvolume/try-attic patched
+Available'''
+
+[[lesson.try]]
+en = '''
+A volume with important data has the policy `Delete`. Change it to `Retain` on the living object: here once more, to have done it.'''
+uk = '''
+У тому з важливими даними політика `Delete`. Змініть її на `Retain` на живому об’єкті: тут ще раз, щоб рука пам’ятала.'''
+ru = '''
+У тома с важными данными политика `Delete`. Поменяйте её на `Retain` на живом объекте: здесь ещё раз, чтобы рука запомнила.'''
+run = '''
+kubectl patch pv try-attic -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}''''
+prints = '''
+persistentvolume/try-attic patched…'''
+
+[[lesson.try]]
+en = '''
+Tidy up: namespace and volume, one after the other. Why does the namespace not take the volume along?'''
+uk = '''
+Приберіть: простір імен і том, одне за одним. Чому простір імен не забирає том із собою?'''
+ru = '''
+Уберите: пространство имён и том, одно за другим. Почему пространство имён не забирает том с собой?'''
+run = '''
+kubectl delete namespace try-attic --wait=false
+kubectl delete pv try-attic'''
+prints = '''
+namespace "try-attic" deleted…
+persistentvolume "try-attic" deleted…'''

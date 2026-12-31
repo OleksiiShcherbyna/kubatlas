@@ -59,7 +59,7 @@ impl App {
 
     /// Whether a course has lessons to read.
     fn taught(&self, exam: &str) -> bool {
-        self.lessons.iter().any(|l| l.exam == exam)
+        self.lessons.iter().any(|l| l.domain_in(exam).is_some())
     }
 
     fn welcome_look(&self) -> View<'_> {

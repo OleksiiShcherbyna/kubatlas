@@ -1,0 +1,1075 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cka`.
+
+[[lesson]]
+id = "kube-fast-hands"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks", "ckad/application-observability-and-maintenance/use-built-in-cli-tools-to-monitor-kubernetes-applications"]
+en = 'Fast hands: let kubectl write the file'
+uk = 'Швидкі руки: файл хай пише kubectl'
+ru = 'Быстрые руки: файл пусть пишет kubectl'
+docs = [
+    { label = "kubectl quick reference", url = "https://kubernetes.io/docs/reference/kubectl/quick-reference/" },
+    { label = "Managing objects with commands", url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/imperative-command/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@terminal kubectl create / --dry-run -> @sheet File / change two lines -> @good kubectl apply''', uk = '''
+*@terminal kubectl create / --dry-run -> @sheet Файл / змінити два рядки -> @good kubectl apply''', ru = '''
+*@terminal kubectl create / --dry-run -> @sheet Файл / поменять две строки -> @good kubectl apply''' }
+en = '''
+The exam lasts two hours and has about 17 tasks: seven minutes for each, reading included. Nobody can type a Deployment from memory in that time, and nobody has to.
+
+`kubectl create` can write the file instead of making the thing. You change two lines and hand it in. This one habit saves more time than anything else.'''
+uk = '''
+Іспит триває дві години, у ньому близько 17 завдань: по сім хвилин на кожне, разом із читанням. За цей час ніхто не введе Deployment із пам’яті, та й не треба.
+
+`kubectl create` може записати файл замість того, щоб створювати річ. Ви змінюєте два рядки й віддаєте його. Ця одна звичка заощаджує більше часу, ніж будь-що інше.'''
+ru = '''
+Экзамен длится два часа, в нём около 17 заданий: по семь минут на каждое, вместе с чтением. За это время никто не введёт Deployment по памяти, да и не нужно.
+
+`kubectl create` может записать файл вместо того, чтобы создавать вещь. Вы меняете две строки и отдаёте его. Эта одна привычка экономит больше времени, чем всё остальное.'''
+
+[[lesson.part]]
+en = '''
+`--dry-run=client` means: only pretend. `-o yaml` means: show it to me as a file. Together they give a correct skeleton, with every label in its place.'''
+uk = '''
+`--dry-run=client` означає: лише вдавай. `-o yaml` означає: покажи мені це файлом. Разом вони дають правильний кістяк, де кожна мітка на місці.'''
+ru = '''
+`--dry-run=client` значит: только притворись. `-o yaml` значит: покажи мне это файлом. Вместе они дают правильный скелет, где каждая метка на месте.'''
+run = '''
+kubectl create deployment web --image=nginx:1.29 --replicas=2 --dry-run=client -o yaml'''
+prints = '''
+apiVersion: apps/v1
+kind: Deployment
+…
+name: web
+spec:
+replicas: 2
+…
+- image: nginx:1.29
+name: nginx
+…'''
+
+[[lesson.part]]
+en = '''
+With `>` it goes into a file. Now add what no switch can do, and `apply` it. Here the number of replicas is changed with `sed`; at the exam you open `vim`.'''
+uk = '''
+Через `>` це йде у файл. Тепер допишіть те, чого не вміє жоден ключ, і зробіть `apply`. Тут кількість реплік змінює `sed`; на іспиті ви відкриєте `vim`.'''
+ru = '''
+Через `>` это уходит в файл. Теперь допишите то, чего не умеет ни один ключ, и сделайте `apply`. Здесь число реплик меняет `sed`; на экзамене вы откроете `vim`.'''
+run = '''
+kubectl create namespace try-fast
+kubectl -n try-fast create deployment web --image=busybox:1.37 --dry-run=client -o yaml -- sleep infinity > web.yaml
+sed -i 's/replicas: 1/replicas: 3/' web.yaml
+kubectl apply -f web.yaml
+kubectl -n try-fast get deployment web -o jsonpath='{.spec.replicas}{"\n"}''''
+prints = '''
+namespace/try-fast created
+deployment.apps/web created
+3'''
+
+[[lesson.part]]
+en = '''
+You forgot what a field is called? The documentation is allowed, but `kubectl explain` is faster: it sits in the terminal. Go down with dots. `--recursive` shows the whole tree below.'''
+uk = '''
+Забули, як зветься поле? Документація дозволена, але `kubectl explain` швидший: він просто в терміналі. Ідіть униз крапками. `--recursive` показує все дерево нижче.'''
+ru = '''
+Забыли, как называется поле? Документация разрешена, но `kubectl explain` быстрее: он прямо в терминале. Идите вниз точками. `--recursive` показывает всё дерево ниже.'''
+run = '''
+kubectl explain pod.spec.containers.livenessProbe.httpGet.path'''
+prints = '''
+…
+FIELD: path <string>
+…'''
+
+[[lesson.part]]
+en = '''
+Small things can be changed without a file: `set image`, `set env`, `set resources`, `scale`, `label`, `annotate`, `expose`. For the rest there is `kubectl edit`, which opens the living object in the editor.
+
+Three rules for the day itself:
+
+- Each task names its host and its namespace. **Read both first.** The right answer in the wrong place gives no points.
+- Four minutes without progress: mark the task and go on. The tasks do not build on each other.
+- After each task look once whether it really works. Points are given for what runs, not for what was typed.'''
+uk = '''
+Дрібниці можна змінити без файлу: `set image`, `set env`, `set resources`, `scale`, `label`, `annotate`, `expose`. Для решти є `kubectl edit`: він відкриває живий об’єкт у редакторі.
+
+Три правила на сам день:
+
+- Кожне завдання називає свій хост і простір імен. **Спершу прочитайте обидва.** Правильна відповідь не в тому місці балів не дає.
+- Чотири хвилини без руху: позначте завдання і йдіть далі. Завдання не залежать одне від одного.
+- Після кожного завдання один раз перевірте, чи воно справді працює. Бали дають за те, що працює, а не за те, що введено.'''
+ru = '''
+Мелочи можно поменять без файла: `set image`, `set env`, `set resources`, `scale`, `label`, `annotate`, `expose`. Для остального есть `kubectl edit`: он открывает живой объект в редакторе.
+
+Три правила на сам день:
+
+- Каждое задание называет свой хост и пространство имён. **Сначала прочитайте оба.** Правильный ответ не в том месте баллов не даёт.
+- Четыре минуты без движения: отметьте задание и идите дальше. Задания не зависят друг от друга.
+- После каждого задания один раз проверьте, что оно правда работает. Баллы дают за то, что работает, а не за то, что введено.'''
+
+[[lesson.try]]
+en = '''
+Write the file of a pod without making it: `kubectl run` with the image `busybox:1.37`. Show only its kind.'''
+uk = '''
+Запишіть файл пода, не створюючи його: `kubectl run` з образом `busybox:1.37`. Покажіть лише його вид.'''
+ru = '''
+Запишите файл пода, не создавая его: `kubectl run` с образом `busybox:1.37`. Покажите только его вид.'''
+run = '''
+kubectl run box --image=busybox:1.37 --dry-run=client -o yaml | grep ^kind'''
+prints = '''
+kind: Pod'''
+
+[[lesson.try]]
+en = '''
+Give the Deployment a variable `MODE=quiet` without opening a file, then tidy up.'''
+uk = '''
+Дайте Deployment змінну `MODE=quiet`, не відкриваючи файлу, а потім приберіть.'''
+ru = '''
+Дайте Deployment переменную `MODE=quiet`, не открывая файла, а потом уберите.'''
+run = '''
+kubectl -n try-fast set env deployment/web MODE=quiet
+kubectl delete namespace try-fast --wait=false'''
+prints = '''
+deployment.apps/web env updated
+namespace "try-fast" deleted…'''
+
+[[lesson]]
+id = "kube-update"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/understand-application-deployments-and-how-to-perform-rolling-update-and-rollbacks", "ckad/application-deployment/understand-deployments-and-how-to-perform-rolling-updates"]
+en = 'A new version, and the way back'
+uk = 'Нова версія і дорога назад'
+ru = 'Новая версия и дорога назад'
+docs = [
+    { label = "Deployments", url = "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/" },
+    { label = "Performing a Rolling Update", url = "https://kubernetes.io/docs/tutorials/kubernetes-basics/update/update-intro/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@order Deployment -> @pod v1 / goes last | *@pod-new v2 / comes first''', uk = '''
+@order Deployment -> @pod v1 / іде останнім | *@pod-new v2 / приходить першим''', ru = '''
+@order Deployment -> @pod v1 / уходит последним | *@pod-new v2 / приходит первым''' }
+en = '''
+The shop is open, and a new version is to come. A **rolling update** changes the pods one after another: a new one starts, says that it is ready, only then an old one goes. No visitor notices.
+
+Behind it a Deployment keeps a **ReplicaSet** for every version. The old ones stay at zero, and so there is a way back.'''
+uk = '''
+Магазин відкритий, а має вийти нова версія. **Поступове оновлення** міняє поди один за одним: новий запускається, каже, що готовий, і лише тоді йде старий. Відвідувачі нічого не помічають.
+
+За лаштунками Deployment тримає окремий **ReplicaSet** для кожної версії. Старі лишаються з нулем подів, тому є дорога назад.'''
+ru = '''
+Магазин открыт, а должна выйти новая версия. **Постепенное обновление** меняет поды один за другим: новый запускается, говорит, что готов, и только тогда уходит старый. Посетители ничего не замечают.
+
+За кулисами Deployment держит отдельный **ReplicaSet** для каждой версии. Старые остаются с нулём подов, поэтому есть дорога назад.'''
+
+[[lesson.part]]
+en = '''
+Two numbers decide about the pace. `maxUnavailable`: how many may be missing. `maxSurge`: how many there may be too many. With `0` and `1` there are never fewer than you ordered, it only takes a little longer.'''
+uk = '''
+Темп задають два числа. `maxUnavailable`: скільки може бракувати. `maxSurge`: скільки може бути зайвих. З `0` і `1` подів ніколи не менше, ніж замовлено, лише триває це трохи довше.'''
+ru = '''
+Темп задают два числа. `maxUnavailable`: сколько может не хватать. `maxSurge`: сколько может быть лишних. С `0` и `1` подов никогда не меньше, чем заказано, только длится это чуть дольше.'''
+file = "shop.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-update
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.36
+          command: [sleep, infinity]'''
+run = '''
+kubectl create namespace try-update
+kubectl apply -f shop.yaml
+kubectl -n try-update rollout status deployment shop'''
+prints = '''
+namespace/try-update created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out'''
+
+[[lesson.part]]
+en = '''
+The new version. `set image` names the **container** (`web`), not the Deployment. `rollout status` waits until it is through, so it tells you at once whether it worked.'''
+uk = '''
+Нова версія. `set image` називає **контейнер** (`web`), а не Deployment. `rollout status` чекає до кінця, тож одразу каже, чи вийшло.'''
+ru = '''
+Новая версия. `set image` называет **контейнер** (`web`), а не Deployment. `rollout status` ждёт до конца, поэтому сразу говорит, получилось ли.'''
+run = '''
+kubectl -n try-update set image deployment/shop web=busybox:1.37
+kubectl -n try-update rollout status deployment shop
+kubectl -n try-update rollout history deployment shop'''
+prints = '''
+deployment.apps/shop image updated
+…
+deployment "shop" successfully rolled out
+deployment.apps/shop
+REVISION CHANGE-CAUSE
+1 <none>
+2 <none>'''
+
+[[lesson.part]]
+en = '''
+It was a bad idea? `rollout undo` goes back to the version before. `--to-revision=1` goes to a certain one. It is an update like any other, so nobody notices this either.'''
+uk = '''
+Ідея була погана? `rollout undo` повертає попередню версію. `--to-revision=1` повертає певну. Це таке саме оновлення, тож і його ніхто не помітить.'''
+ru = '''
+Идея была плохая? `rollout undo` возвращает предыдущую версию. `--to-revision=1` возвращает определённую. Это такое же обновление, поэтому и его никто не заметит.'''
+run = '''
+kubectl -n try-update rollout undo deployment/shop
+kubectl -n try-update rollout status deployment shop
+kubectl -n try-update get deployment shop -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}''''
+prints = '''
+deployment.apps/shop rolled back
+…
+deployment "shop" successfully rolled out
+busybox:1.36'''
+
+[[lesson.part]]
+en = '''
+Some programs do not bear two versions side by side, for example when both write into the same database. Then the strategy is `Recreate`: all old ones go, then the new ones come. There is a gap, but no mixture.'''
+uk = '''
+Деякі програми не терплять двох версій поруч, наприклад коли обидві пишуть в одну базу. Тоді стратегія `Recreate`: усі старі йдуть, потім приходять нові. Є пауза, зате немає суміші.'''
+ru = '''
+Некоторые программы не терпят двух версий рядом, например когда обе пишут в одну базу. Тогда стратегия `Recreate`: все старые уходят, потом приходят новые. Есть пауза, зато нет смеси.'''
+
+[[lesson.try]]
+en = '''
+Several changes, but only one update: `pause`, change image and variable, `resume`.'''
+uk = '''
+Кілька змін, але одне оновлення: `pause`, змініть образ і змінну, `resume`.'''
+ru = '''
+Несколько изменений, но одно обновление: `pause`, поменяйте образ и переменную, `resume`.'''
+run = '''
+kubectl -n try-update rollout pause deployment/shop
+kubectl -n try-update set image deployment/shop web=busybox:1.37
+kubectl -n try-update set env deployment/shop MODE=new
+kubectl -n try-update rollout resume deployment/shop'''
+prints = '''
+deployment.apps/shop paused
+deployment.apps/shop image updated
+deployment.apps/shop env updated
+deployment.apps/shop resumed'''
+
+[[lesson.try]]
+en = '''
+All pods are to start anew, with the same version. Which command does it? Then tidy up.'''
+uk = '''
+Усі поди мають запуститися наново, з тією самою версією. Яка команда це робить? Потім приберіть.'''
+ru = '''
+Все поды должны запуститься заново, с той же версией. Какая команда это делает? Потом уберите.'''
+run = '''
+kubectl -n try-update rollout restart deployment/shop
+kubectl delete namespace try-update --wait=false'''
+prints = '''
+deployment.apps/shop restarted
+namespace "try-update" deleted…'''
+
+[[lesson]]
+id = "kube-config"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/use-configmaps-and-secrets-to-configure-applications", "ckad/application-environment-configuration-and-security/understand-configmaps", "ckad/application-environment-configuration-and-security/create-consume-secrets"]
+en = 'Settings beside the program: ConfigMap and Secret'
+uk = 'Налаштування поруч із програмою: ConfigMap і Secret'
+ru = 'Настройки рядом с программой: ConfigMap и Secret'
+docs = [
+    { label = "ConfigMaps", url = "https://kubernetes.io/docs/concepts/configuration/configmap/" },
+    { label = "Secrets", url = "https://kubernetes.io/docs/concepts/configuration/secret/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet ConfigMap / colour=green | @key Secret / password -> *@pod Pod / variables or files''', uk = '''
+@sheet ConfigMap / colour=green | @key Secret / пароль -> *@pod Под / змінні або файли''', ru = '''
+@sheet ConfigMap / colour=green | @key Secret / пароль -> *@pod Под / переменные или файлы''' }
+en = '''
+The same image has to run at the rehearsal and on the stage. So nothing that differs belongs into it: no address, no colour, no password. It lies beside it, in a **ConfigMap**. If it is secret, in a **Secret**.
+
+A pod can take them in two ways: as **variables** or as **files**.'''
+uk = '''
+Той самий образ має працювати і на репетиції, і на сцені. Тож усе, що різниться, в образ не кладуть: ні адреси, ні кольору, ні пароля. Воно лежить поруч, у **ConfigMap**. Якщо це таємне, то в **Secret**.
+
+Под може взяти їх двома способами: як **змінні** або як **файли**.'''
+ru = '''
+Один и тот же образ должен работать и на репетиции, и на сцене. Поэтому всё, что отличается, в образ не кладут: ни адреса, ни цвета, ни пароля. Оно лежит рядом, в **ConfigMap**. Если это тайна, то в **Secret**.
+
+Под может взять их двумя способами: как **переменные** или как **файлы**.'''
+
+[[lesson.part]]
+en = '''
+Both are made with one line. `--from-literal` takes a value, `--from-file` a whole file.'''
+uk = '''
+Обидва створюються одним рядком. `--from-literal` бере значення, `--from-file` цілий файл.'''
+ru = '''
+Оба создаются одной строкой. `--from-literal` берёт значение, `--from-file` целый файл.'''
+run = '''
+kubectl create namespace try-config
+kubectl -n try-config create configmap shop --from-literal=colour=green --from-literal=greeting=hello
+kubectl -n try-config create secret generic door --from-literal=password=sesame'''
+prints = '''
+namespace/try-config created
+configmap/shop created
+secret/door created'''
+
+[[lesson.part]]
+en = '''
+A pod with both ways. `envFrom` takes **all** entries as variables. `valueFrom` takes a single one, under a name you choose. A volume makes a file out of each entry.'''
+uk = '''
+Под з обома способами. `envFrom` бере **всі** записи як змінні. `valueFrom` бере один, під іменем, яке ви оберете. Том робить із кожного запису файл.'''
+ru = '''
+Под с обоими способами. `envFrom` берёт **все** записи как переменные. `valueFrom` берёт одну, под именем, которое вы выберете. Том делает из каждой записи файл.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web
+  namespace: try-config
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: web
+      image: busybox:1.37
+      command: [sleep, infinity]
+      envFrom:
+        - configMapRef:
+            name: shop
+      env:
+        - name: DOOR
+          valueFrom:
+            secretKeyRef:
+              name: door
+              key: password
+      volumeMounts:
+        - name: settings
+          mountPath: /etc/shop
+  volumes:
+    - name: settings
+      configMap:
+        name: shop'''
+run = '''
+kubectl apply -f pod.yaml
+kubectl -n try-config wait --for=condition=Ready pod/web --timeout=90s
+kubectl -n try-config exec web -- sh -c 'echo $colour $DOOR; cat /etc/shop/greeting; echo''''
+prints = '''
+pod/web created
+pod/web condition met
+green sesame
+hello'''
+
+[[lesson.part]]
+en = '''
+A Secret is not locked up. It is only written in `base64`, and anybody who may read it can turn it back. What protects it are the rights (RBAC) and the encryption of etcd.'''
+uk = '''
+Secret не замкнений. Він лише записаний у `base64`, і кожен, хто може його прочитати, поверне все назад. Захищають його права (RBAC) і шифрування etcd.'''
+ru = '''
+Secret не заперт. Он только записан в `base64`, и каждый, кто может его прочитать, вернёт всё обратно. Защищают его права (RBAC) и шифрование etcd.'''
+run = '''
+kubectl -n try-config get secret door -o jsonpath='{.data.password}' | base64 -d; echo'''
+prints = '''
+sesame'''
+
+[[lesson.part]]
+en = '''
+And the trap: you change the ConfigMap, and nothing happens. **Variables** are read once, at the start. **Files** follow by themselves within about a minute, but the program has to look at them again. The simplest is `rollout restart`.
+
+If a setting must never change, write `immutable: true`. Then a new version gets a new name, and nobody can break the running one by accident.'''
+uk = '''
+І пастка: ви змінюєте ConfigMap, а не стається нічого. **Змінні** читаються один раз, на старті. **Файли** оновлюються самі приблизно за хвилину, але програма має ще раз у них зазирнути. Найпростіше: `rollout restart`.
+
+Якщо налаштування не має змінюватися ніколи, напишіть `immutable: true`. Тоді нова версія дістає нове ім’я, і ніхто випадково не зламає ту, що працює.'''
+ru = '''
+И ловушка: вы меняете ConfigMap, а не происходит ничего. **Переменные** читаются один раз, на старте. **Файлы** обновляются сами примерно за минуту, но программа должна ещё раз в них заглянуть. Проще всего: `rollout restart`.
+
+Если настройка не должна меняться никогда, напишите `immutable: true`. Тогда новая версия получает новое имя, и никто случайно не сломает ту, что работает.'''
+
+[[lesson.try]]
+en = '''
+Which entries does the ConfigMap have? Show it with one command, only the data.'''
+uk = '''
+Які записи має ConfigMap? Покажіть однією командою, лише дані.'''
+ru = '''
+Какие записи есть в ConfigMap? Покажите одной командой, только данные.'''
+run = '''
+kubectl -n try-config get configmap shop -o jsonpath='{.data}{"\n"}''''
+prints = '''
+{"colour":"green","greeting":"hello"}'''
+
+[[lesson.try]]
+en = '''
+Change the greeting to `welcome` and prove that the variable in the pod is still the old one. Then tidy up.'''
+uk = '''
+Змініть привітання на `welcome` і доведіть, що змінна в поді ще стара. Потім приберіть.'''
+ru = '''
+Поменяйте приветствие на `welcome` и докажите, что переменная в поде ещё старая. Потом уберите.'''
+run = '''
+kubectl -n try-config patch configmap shop -p '{"data":{"greeting":"welcome"}}'
+kubectl -n try-config exec web -- printenv greeting
+kubectl delete namespace try-config --wait=false'''
+prints = '''
+configmap/shop patched
+hello
+namespace "try-config" deleted…'''
+
+[[lesson]]
+id = "kube-resources"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling", "ckad/application-environment-configuration-and-security/define-resource-requirements", "ckad/application-environment-configuration-and-security/understand-requests-limits-quotas"]
+en = 'How much may it eat? Requests, limits, quota'
+uk = 'Скільки йому можна їсти? Requests, limits, quota'
+ru = 'Сколько ему можно есть? Requests, limits, quota'
+docs = [
+    { label = "Resource Management for Pods and Containers", url = "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" },
+    { label = "Resource Quotas", url = "https://kubernetes.io/docs/concepts/policy/resource-quotas/" },
+    { label = "Limit Ranges", url = "https://kubernetes.io/docs/concepts/policy/limit-range/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@order request / reserved -> @clipboard Scheduler
+@fuse limit / the end -> @server Node''', uk = '''
+@order request / заброньовано -> @clipboard Планувальник
+@fuse limit / межа -> @server Вузол''', ru = '''
+@order request / забронировано -> @clipboard Планировщик
+@fuse limit / граница -> @server Узел''' }
+en = '''
+Two numbers, two readers:
+
+- **request**: read by the scheduler. "Keep this much free for me." The pod only comes to a node where there is so much left.
+- **limit**: read by the node. "Not more than this." Too much processor: it is slowed down. Too much memory: it is killed (`OOMKilled`).
+
+`100m` is a tenth of a processor, `64Mi` are 64 mebibytes.'''
+uk = '''
+Два числа, два читачі:
+
+- **request**: читає планувальник. «Тримайте для мене стільки вільним». Под потрапить лише на вузол, де стільки лишилося.
+- **limit**: читає вузол. «Не більше ніж стільки». Забагато процесора: його сповільнюють. Забагато пам’яті: його вбивають (`OOMKilled`).
+
+`100m` це десята частина процесора, `64Mi` це 64 мебібайти.'''
+ru = '''
+Два числа, два читателя:
+
+- **request**: читает планировщик. «Держите для меня столько свободным». Под попадёт только на узел, где столько осталось.
+- **limit**: читает узел. «Не больше, чем столько». Слишком много процессора: его замедляют. Слишком много памяти: его убивают (`OOMKilled`).
+
+`100m` это десятая часть процессора, `64Mi` это 64 мебибайта.'''
+
+[[lesson.part]]
+en = '''
+`set resources` writes both without a file. From the two numbers Kubernetes derives how early a pod has to go when memory runs out. `Burstable`: may take more than it asked for. `Guaranteed`: both numbers are equal, it goes last. `BestEffort`: nothing written, it goes first.'''
+uk = '''
+`set resources` записує обидва без файлу. Із цих чисел Kubernetes виводить, як рано под має піти, коли пам’ять кінчається. `Burstable`: може взяти більше, ніж просив. `Guaranteed`: числа однакові, іде останнім. `BestEffort`: нічого не написано, іде першим.'''
+ru = '''
+`set resources` записывает оба без файла. Из этих чисел Kubernetes выводит, как рано под должен уйти, когда память кончается. `Burstable`: может взять больше, чем просил. `Guaranteed`: числа одинаковы, уходит последним. `BestEffort`: ничего не написано, уходит первым.'''
+run = '''
+kubectl create namespace try-portion
+kubectl -n try-portion create deployment web --image=busybox:1.37 -- sleep infinity
+kubectl -n try-portion set resources deployment/web --requests=cpu=50m,memory=32Mi --limits=memory=64Mi
+kubectl -n try-portion rollout status deployment web
+kubectl -n try-portion get pods --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].status.qosClass}{"\n"}''''
+prints = '''
+namespace/try-portion created
+deployment.apps/web created
+deployment.apps/web resource requirements updated
+…
+deployment "web" successfully rolled out
+Burstable'''
+
+[[lesson.part]]
+en = '''
+So that one team does not eat everything, a namespace gets a **quota**. It counts requests, limits and things. `describe` shows how much of it is used.'''
+uk = '''
+Щоб одна команда не з’їла все, простору імен дають **квоту**. Вона рахує requests, limits і речі. `describe` показує, скільки з неї зайнято.'''
+ru = '''
+Чтобы одна команда не съела всё, пространству имён дают **квоту**. Она считает requests, limits и вещи. `describe` показывает, сколько из неё занято.'''
+run = '''
+kubectl -n try-portion create quota team --hard=requests.memory=128Mi,pods=3
+sleep 3
+kubectl -n try-portion describe quota team'''
+prints = '''
+resourcequota/team created
+Name: team
+Namespace: try-portion
+Resource Used Hard
+…
+pods … 3
+requests.memory … 128Mi'''
+
+[[lesson.part]]
+en = '''
+Now the surprise: as soon as a quota counts memory, a pod **without** a request may not come in at all. The message names the quota and what is missing.'''
+uk = '''
+А тепер несподіванка: щойно квота рахує пам’ять, под **без** request не впустять зовсім. Повідомлення називає квоту й те, чого бракує.'''
+ru = '''
+А теперь неожиданность: как только квота считает память, под **без** request не впустят совсем. Сообщение называет квоту и то, чего не хватает.'''
+run = '''
+kubectl -n try-portion run guest --image=busybox:1.37 -- sleep infinity'''
+prints = '''
+…forbidden: failed quota: team: must specify requests.memory…'''
+
+[[lesson.part]]
+en = '''
+Against that helps a **LimitRange**: it writes a default into each pod that brings none. Quota for the whole, LimitRange for the single one.'''
+uk = '''
+Від цього допомагає **LimitRange**: він вписує типове значення кожному поду, який нічого не приніс. Квота на все разом, LimitRange на одного.'''
+ru = '''
+От этого помогает **LimitRange**: он вписывает значение по умолчанию каждому поду, который ничего не принёс. Квота на всё вместе, LimitRange на одного.'''
+file = "defaults.yaml"
+code = '''
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: try-portion
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        memory: 16Mi
+      default:
+        memory: 32Mi'''
+run = '''
+kubectl apply -f defaults.yaml
+sleep 2
+kubectl -n try-portion run guest --image=busybox:1.37 -- sleep infinity
+kubectl -n try-portion get pod guest -o jsonpath='{.spec.containers[0].resources.requests.memory}{"\n"}''''
+prints = '''
+limitrange/defaults created
+pod/guest created
+16Mi'''
+
+[[lesson.try]]
+en = '''
+Ask for ten replicas of `web`. How many come, and who says why?'''
+uk = '''
+Попросіть десять реплік `web`. Скільки прийде і хто скаже чому?'''
+ru = '''
+Попросите десять реплик `web`. Сколько придёт и кто скажет почему?'''
+run = '''
+kubectl -n try-portion scale deployment web --replicas=10
+sleep 5
+kubectl -n try-portion get events --field-selector reason=FailedCreate | tail -n 1'''
+prints = '''
+deployment.apps/web scaled
+…exceeded quota: team…'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-portion --wait=false'''
+prints = '''
+namespace "try-portion" deleted…'''
+
+[[lesson]]
+id = "kube-place"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/configure-pod-admission-and-scheduling"]
+en = 'Which node, please? Labels, affinity, taints'
+uk = 'На який вузол? Мітки, affinity, taints'
+ru = 'На какой узел? Метки, affinity, taints'
+docs = [
+    { label = "Assigning Pods to Nodes", url = "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/" },
+    { label = "Taints and Tolerations", url = "https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# The pod chooses
+@pod nodeSelector -> *@server disk=fast
+# The node refuses
+@pod No toleration -x *@server Taint''', uk = '''
+# Обирає под
+@pod nodeSelector -> *@server disk=fast
+# Відмовляє вузол
+@pod Без toleration -x *@server Taint''', ru = '''
+# Выбирает под
+@pod nodeSelector -> *@server disk=fast
+# Отказывает узел
+@pod Без toleration -x *@server Taint''' }
+en = '''
+There are two directions, and they are easily confused:
+
+- The **pod** chooses the node: `nodeSelector` or `affinity`. "I want to go where there is a fast disk."
+- The **node** keeps pods away: a **taint**. "Nobody comes here except those who bear it", and that is a **toleration**.
+
+A toleration is only a permission. It does not lead there. Whoever wants to have a node for certain pods alone needs both.'''
+uk = '''
+Є два напрямки, і їх легко сплутати:
+
+- **Под** обирає вузол: `nodeSelector` або `affinity`. «Хочу туди, де швидкий диск».
+- **Вузол** не підпускає поди: **taint**. «Сюди не йде ніхто, крім тих, хто це терпить», а це **toleration**.
+
+Toleration лише дозволяє. Вона туди не веде. Хто хоче тримати вузол тільки для певних подів, тому потрібні обидва.'''
+ru = '''
+Есть два направления, и их легко спутать:
+
+- **Под** выбирает узел: `nodeSelector` или `affinity`. «Хочу туда, где быстрый диск».
+- **Узел** не подпускает поды: **taint**. «Сюда не идёт никто, кроме тех, кто это терпит», а это **toleration**.
+
+Toleration только разрешает. Она туда не ведёт. Кто хочет держать узел только для определённых подов, тому нужны оба.'''
+
+[[lesson.part]]
+en = '''
+A label on the node, the same label in the pod. As long as no node carries it, the pod waits.'''
+uk = '''
+Мітка на вузлі, та сама мітка в поді. Поки її не має жоден вузол, под чекає.'''
+ru = '''
+Метка на узле, та же метка в поде. Пока её нет ни у одного узла, под ждёт.'''
+file = "pod.yaml"
+code = '''
+apiVersion: v1
+kind: Pod
+metadata:
+  name: picky
+  namespace: try-place
+spec:
+  terminationGracePeriodSeconds: 1
+  nodeSelector:
+    try-disk: fast
+  containers:
+    - name: main
+      image: busybox:1.37
+      command: [sleep, infinity]'''
+run = '''
+kubectl create namespace try-place
+kubectl apply -f pod.yaml
+sleep 3
+kubectl -n try-place get pod picky
+node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+kubectl label node $node try-disk=fast
+kubectl -n try-place wait --for=condition=Ready pod/picky --timeout=90s'''
+prints = '''
+namespace/try-place created
+pod/picky created
+NAME …
+picky 0/1 Pending …
+node/… labeled
+pod/picky condition met'''
+
+[[lesson.part]]
+en = '''
+**Affinity** can say more: "one of these values", and "if possible". The long names tell it all: `required...` must be, `preferred...` would be nice. `IgnoredDuringExecution` means that a pod that already runs is left alone.
+
+The most frequent use is the opposite: `podAntiAffinity` with the `topologyKey` `kubernetes.io/hostname`. "Never two of us on one node", so that one broken server does not take all copies along.'''
+uk = '''
+**Affinity** вміє сказати більше: «одне з цих значень» і «якщо можна». Довгі назви кажуть усе: `required...` мусить бути, `preferred...` було б добре. `IgnoredDuringExecution` означає, що под, який уже працює, не чіпають.
+
+Найчастіше потрібне протилежне: `podAntiAffinity` з `topologyKey` `kubernetes.io/hostname`. «Ніколи не двоє на одному вузлі», щоб один зламаний сервер не забрав усі копії.'''
+ru = '''
+**Affinity** умеет сказать больше: «одно из этих значений» и «если можно». Длинные имена говорят всё: `required...` обязательно, `preferred...` было бы хорошо. `IgnoredDuringExecution` значит, что под, который уже работает, не трогают.
+
+Чаще всего нужно обратное: `podAntiAffinity` с `topologyKey` `kubernetes.io/hostname`. «Никогда не двое на одном узле», чтобы один сломанный сервер не унёс все копии.'''
+file = "affinity.yaml"
+code = '''
+spec:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app: shop
+          topologyKey: kubernetes.io/hostname'''
+
+[[lesson.part]]
+en = '''
+Taints are set with `kubectl taint`, with a minus at the end they go away. Three effects: `NoSchedule` (nobody new), `PreferNoSchedule` (rather not), `NoExecute` (those who are there have to leave as well).
+
+The control plane carries one from the beginning, and that is why your pods do not land there.'''
+uk = '''
+Taint ставлять через `kubectl taint`, а з мінусом наприкінці прибирають. Три дії: `NoSchedule` (нікого нового), `PreferNoSchedule` (краще не треба), `NoExecute` (ті, хто вже там, теж мають піти).
+
+Керівний вузол має taint від самого початку, тому ваші поди туди не потрапляють.'''
+ru = '''
+Taint ставят через `kubectl taint`, а с минусом в конце убирают. Три действия: `NoSchedule` (никого нового), `PreferNoSchedule` (лучше не надо), `NoExecute` (те, кто уже там, тоже должны уйти).
+
+На управляющем узле taint стоит с самого начала, поэтому ваши поды туда не попадают.'''
+run = '''
+node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+kubectl taint node $node try=guests:PreferNoSchedule
+kubectl get node $node -o jsonpath='{.spec.taints[*].key}{"\n"}'
+kubectl taint node $node try=guests:PreferNoSchedule-'''
+prints = '''
+node/… tainted
+…try…
+node/… untainted'''
+
+[[lesson.part]]
+en = '''
+And this is how the pod says that it bears the taint. Key, value and effect must be the same as on the node.'''
+uk = '''
+А так под каже, що терпить цей taint. Ключ, значення й дія мають збігатися з тими, що на вузлі.'''
+ru = '''
+А так под говорит, что терпит этот taint. Ключ, значение и действие должны совпадать с теми, что на узле.'''
+file = "toleration.yaml"
+code = '''
+spec:
+  tolerations:
+    - key: try
+      operator: Equal
+      value: guests
+      effect: PreferNoSchedule'''
+
+[[lesson.try]]
+en = '''
+A pod waits. Where does the reason stand? Ask for the events of `picky`.'''
+uk = '''
+Под чекає. Де написано чому? Спитайте події `picky`.'''
+ru = '''
+Под ждёт. Где написано почему? Спросите события `picky`.'''
+run = '''
+kubectl -n try-place get events --field-selector involvedObject.name=picky,reason=FailedScheduling | tail -n 1'''
+prints = '''
+…didn't match Pod's node affinity/selector…'''
+
+[[lesson.try]]
+en = '''
+Take the label off the node again and tidy up. The pod runs on: why?'''
+uk = '''
+Зніміть мітку з вузла й приберіть. Под працює далі: чому?'''
+ru = '''
+Снимите метку с узла и уберите. Под работает дальше: почему?'''
+run = '''
+kubectl label node --all try-disk-
+kubectl -n try-place get pod picky -o jsonpath='{.status.phase}{"\n"}'
+kubectl delete namespace try-place --wait=false'''
+prints = '''
+node/… unlabeled
+Running
+namespace "try-place" deleted…'''
+
+[[lesson]]
+id = "kube-other-work"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/understand-the-primitives-used-to-create-robust-self-healing-application-deployments", "ckad/application-design-and-build/choose-and-use-the-right-workload-resource"]
+en = 'Not everything is a Deployment'
+uk = 'Не все є Deployment'
+ru = 'Не всё является Deployment'
+docs = [
+    { label = "Workloads", url = "https://kubernetes.io/docs/concepts/workloads/controllers/" },
+    { label = "Jobs", url = "https://kubernetes.io/docs/concepts/workloads/controllers/job/" },
+    { label = "CronJob", url = "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@shop Deployment / for ever | @database StatefulSet / with a name | @server DaemonSet / on every node | *@good Job / once | @calendar CronJob / every night''', uk = '''
+@shop Deployment / завжди | @database StatefulSet / з іменем | @server DaemonSet / на кожному вузлі | *@good Job / один раз | @calendar CronJob / щоночі''', ru = '''
+@shop Deployment / всегда | @database StatefulSet / с именем | @server DaemonSet / на каждом узле | *@good Job / один раз | @calendar CronJob / каждую ночь''' }
+en = '''
+Which kind you need is decided by one question: what kind of work is it?
+
+- Runs for ever, all copies alike: **Deployment**.
+- Runs for ever, each copy has its own name and disk: **StatefulSet**, for databases.
+- One on **every** node: **DaemonSet**, for collectors of logs.
+- Is to be done once and end: **Job**.
+- The same every night: **CronJob**.'''
+uk = '''
+Який вид потрібен, вирішує одне запитання: що це за робота?
+
+- Працює завжди, усі копії однакові: **Deployment**.
+- Працює завжди, у кожної копії своє ім’я і диск: **StatefulSet**, для баз даних.
+- По одному на **кожному** вузлі: **DaemonSet**, для збирачів логів.
+- Зробити один раз і закінчити: **Job**.
+- Те саме щоночі: **CronJob**.'''
+ru = '''
+Какой вид нужен, решает один вопрос: что это за работа?
+
+- Работает всегда, все копии одинаковы: **Deployment**.
+- Работает всегда, у каждой копии своё имя и диск: **StatefulSet**, для баз данных.
+- По одному на **каждом** узле: **DaemonSet**, для сборщиков логов.
+- Сделать один раз и закончить: **Job**.
+- То же самое каждую ночь: **CronJob**.'''
+
+[[lesson.part]]
+en = '''
+A Job ends successfully when its program ends with 0. `wait` waits for it, `logs` shows what it did.'''
+uk = '''
+Job успішний, коли його програма завершується з 0. `wait` його дочекається, `logs` покаже, що він зробив.'''
+ru = '''
+Job успешен, когда его программа завершается с 0. `wait` его дождётся, `logs` покажет, что он сделал.'''
+run = '''
+kubectl create namespace try-work
+kubectl -n try-work create job tidy --image=busybox:1.37 -- echo swept
+kubectl -n try-work wait --for=condition=Complete job/tidy --timeout=90s
+kubectl -n try-work logs job/tidy'''
+prints = '''
+namespace/try-work created
+job.batch/tidy created
+job.batch/tidy condition met
+swept'''
+
+[[lesson.part]]
+en = '''
+Four numbers of a Job that are often asked for:
+
+- `completions`: how often it has to succeed in all.
+- `parallelism`: how many work at the same time.
+- `backoffLimit`: how many failures until it gives up.
+- `activeDeadlineSeconds`: how long the whole may take.
+
+A pod of a Job needs `restartPolicy: Never` or `OnFailure`. `Always` is refused.'''
+uk = '''
+Чотири числа Job, про які часто питають:
+
+- `completions`: скільки разів загалом має вдатися.
+- `parallelism`: скільки працюють одночасно.
+- `backoffLimit`: після скількох невдач здатися.
+- `activeDeadlineSeconds`: скільки все разом може тривати.
+
+Поду в Job потрібен `restartPolicy: Never` або `OnFailure`. `Always` не приймуть.'''
+ru = '''
+Четыре числа Job, о которых часто спрашивают:
+
+- `completions`: сколько раз всего должно получиться.
+- `parallelism`: сколько работают одновременно.
+- `backoffLimit`: после скольких неудач сдаться.
+- `activeDeadlineSeconds`: сколько всё вместе может длиться.
+
+Поду в Job нужен `restartPolicy: Never` или `OnFailure`. `Always` не примут.'''
+file = "count.yaml"
+code = '''
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: count
+  namespace: try-work
+spec:
+  completions: 4
+  parallelism: 2
+  backoffLimit: 3
+  activeDeadlineSeconds: 120
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: [echo, one more]'''
+run = '''
+kubectl apply -f count.yaml
+kubectl -n try-work wait --for=condition=Complete job/count --timeout=110s
+kubectl -n try-work get job count -o jsonpath='{.status.succeeded}{"\n"}''''
+prints = '''
+job.batch/count created
+job.batch/count condition met
+4'''
+
+[[lesson.part]]
+en = '''
+A CronJob makes a Job by the clock. The five places are minute, hour, day, month, weekday. You need not wait for the night to try it: `create job --from` starts one at once.'''
+uk = '''
+CronJob створює Job за годинником. П’ять місць це хвилина, година, день, місяць, день тижня. Щоб спробувати, ночі чекати не треба: `create job --from` запускає одразу.'''
+ru = '''
+CronJob создаёт Job по часам. Пять мест это минута, час, день, месяц, день недели. Чтобы попробовать, ночи ждать не нужно: `create job --from` запускает сразу.'''
+run = '''
+kubectl -n try-work create cronjob backup --image=busybox:1.37 --schedule='30 2 * * *' -- echo saved
+kubectl -n try-work create job backup-now --from=cronjob/backup
+kubectl -n try-work wait --for=condition=Complete job/backup-now --timeout=90s
+kubectl -n try-work logs job/backup-now'''
+prints = '''
+cronjob.batch/backup created
+job.batch/backup-now created
+job.batch/backup-now condition met
+saved'''
+
+[[lesson.part]]
+en = '''
+A DaemonSet has no `replicas`: the number of nodes decides. No `kubectl create` writes it. The trick: write a Deployment with `--dry-run`, change `kind`, and throw out `replicas` and `strategy`.'''
+uk = '''
+DaemonSet не має `replicas`: вирішує кількість вузлів. Жоден `kubectl create` його не пише. Хитрість: запишіть Deployment через `--dry-run`, змініть `kind` і викиньте `replicas` та `strategy`.'''
+ru = '''
+У DaemonSet нет `replicas`: решает число узлов. Ни один `kubectl create` его не пишет. Хитрость: запишите Deployment через `--dry-run`, поменяйте `kind` и выбросьте `replicas` и `strategy`.'''
+run = '''
+kubectl -n try-work create deployment lamp --image=busybox:1.37 --dry-run=client -o yaml -- sleep infinity |
+  sed -e 's/kind: Deployment/kind: DaemonSet/' -e '/replicas:/d' -e '/strategy:/d' -e '/^status:/d' > lamp.yaml
+kubectl apply -f lamp.yaml
+kubectl -n try-work rollout status daemonset lamp'''
+prints = '''
+daemonset.apps/lamp created
+…
+daemon set "lamp" successfully rolled out'''
+
+[[lesson.try]]
+en = '''
+Turn the nightly backup off without deleting it.'''
+uk = '''
+Вимкніть нічну копію, не видаляючи її.'''
+ru = '''
+Выключите ночную копию, не удаляя её.'''
+run = '''
+kubectl -n try-work patch cronjob backup -p '{"spec":{"suspend":true}}'
+kubectl -n try-work get cronjob backup -o jsonpath='{.spec.suspend}{"\n"}''''
+prints = '''
+cronjob.batch/backup patched
+true'''
+
+[[lesson.try]]
+en = '''
+How many pods did the Job `count` make? Find them by the label `job-name`, then tidy up.'''
+uk = '''
+Скільки подів створив Job `count`? Знайдіть їх за міткою `job-name`, потім приберіть.'''
+ru = '''
+Сколько подов создал Job `count`? Найдите их по метке `job-name`, потом уберите.'''
+run = '''
+kubectl -n try-work get pods -l job-name=count --no-headers | wc -l
+kubectl delete namespace try-work --wait=false'''
+prints = '''
+4
+namespace "try-work" deleted…'''
+
+[[lesson]]
+id = "kube-autoscale"
+domain = "workloads-scheduling"
+for = ["cka/workloads-scheduling/configure-workload-autoscaling"]
+en = 'More pods when it gets busy'
+uk = 'Більше подів, коли людно'
+ru = 'Больше подов, когда людно'
+docs = [
+    { label = "Horizontal Pod Autoscaling", url = "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod Pods / 90% busy -> *@clock HPA / wants 70% -> @order Deployment / one more''', uk = '''
+@pod Поди / зайняті на 90% -> *@clock HPA / хоче 70% -> @order Deployment / ще один''', ru = '''
+@pod Поды / заняты на 90% -> *@clock HPA / хочет 70% -> @order Deployment / ещё один''' }
+en = '''
+An **HorizontalPodAutoscaler** (HPA) looks every 15 seconds how busy the pods are and changes the number of replicas. It needs two things:
+
+- somebody who measures: the **metrics-server** (`kubectl top` works then too),
+- a **request** in the pods. "70 per cent" is always 70 per cent of the request. Without it the HPA shows `<unknown>` and does nothing. This is the most frequent mistake.'''
+uk = '''
+**HorizontalPodAutoscaler** (HPA) кожні 15 секунд дивиться, наскільки зайняті поди, і змінює кількість реплік. Йому потрібні дві речі:
+
+- хтось, хто міряє: **metrics-server** (тоді працює і `kubectl top`),
+- **request** у подах. «70 відсотків» це завжди 70 відсотків від request. Без нього HPA показує `<unknown>` і не робить нічого. Це найчастіша помилка.'''
+ru = '''
+**HorizontalPodAutoscaler** (HPA) каждые 15 секунд смотрит, насколько заняты поды, и меняет число реплик. Ему нужны две вещи:
+
+- кто-то, кто меряет: **metrics-server** (тогда работает и `kubectl top`),
+- **request** в подах. «70 процентов» это всегда 70 процентов от request. Без него HPA показывает `<unknown>` и не делает ничего. Это самая частая ошибка.'''
+
+[[lesson.part]]
+en = '''
+`autoscale` writes the HPA in one line. `--cpu` is the aim, `--min` and `--max` are the limits.'''
+uk = '''
+`autoscale` записує HPA одним рядком. `--cpu` це мета, `--min` і `--max` це межі.'''
+ru = '''
+`autoscale` записывает HPA одной строкой. `--cpu` это цель, `--min` и `--max` это границы.'''
+run = '''
+kubectl create namespace try-busy
+kubectl -n try-busy create deployment shop --image=busybox:1.37 -- sleep infinity
+kubectl -n try-busy set resources deployment/shop --requests=cpu=50m
+kubectl -n try-busy autoscale deployment shop --min=2 --max=5 --cpu=70%
+sleep 20
+kubectl -n try-busy get deployment shop -o jsonpath='{.spec.replicas}{"\n"}''''
+prints = '''
+namespace/try-busy created
+deployment.apps/shop created
+deployment.apps/shop resource requirements updated
+horizontalpodautoscaler.autoscaling/shop autoscaled
+2'''
+
+[[lesson.part]]
+en = '''
+Nobody is busy here, yet there are two: `minReplicas` holds from the beginning. The formula is simple: pods now, times how busy they are, divided by the aim, rounded up. With 4 pods at 90 per cent and an aim of 60: 4 × 90 / 60 = 6.
+
+More than the command can do stands in the file: how patiently it goes **down** again. Without that pods come and go with every wave.'''
+uk = '''
+Тут ніхто не зайнятий, а подів двоє: `minReplicas` діє від початку. Формула проста: поди зараз, помножити на зайнятість, поділити на мету, округлити вгору. 4 поди на 90 відсотках із метою 60: 4 × 90 / 60 = 6.
+
+Більше, ніж уміє команда, пишуть у файлі: як терпляче кількість іде **вниз**. Без цього поди з’являються і зникають із кожною хвилею.'''
+ru = '''
+Здесь никто не занят, а подов два: `minReplicas` действует с начала. Формула простая: поды сейчас, умножить на занятость, поделить на цель, округлить вверх. 4 пода на 90 процентах с целью 60: 4 × 90 / 60 = 6.
+
+Больше, чем умеет команда, пишут в файле: как терпеливо число идёт **вниз**. Без этого поды появляются и исчезают с каждой волной.'''
+file = "hpa.yaml"
+code = '''
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shop
+  namespace: try-busy
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: shop
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120'''
+run = '''
+kubectl apply -f hpa.yaml 2>/dev/null
+kubectl -n try-busy get hpa shop -o jsonpath='{.spec.behavior.scaleDown.stabilizationWindowSeconds}{"\n"}''''
+prints = '''
+horizontalpodautoscaler.autoscaling/shop configured
+120'''
+
+[[lesson.part]]
+en = '''
+Do not mix two masters: once an HPA steers a Deployment, leave `replicas` out of its file. Otherwise every `apply` sets the number back.'''
+uk = '''
+Не змішуйте двох господарів: щойно Deployment керує HPA, приберіть `replicas` з його файлу. Інакше кожен `apply` повертатиме старе число.'''
+ru = '''
+Не смешивайте двух хозяев: как только Deployment управляет HPA, уберите `replicas` из его файла. Иначе каждый `apply` будет возвращать старое число.'''
+
+[[lesson.try]]
+en = '''
+8 pods are 30 per cent busy, the aim is 60. How many will there be? Let the shell count.'''
+uk = '''
+8 подів зайняті на 30 відсотків, мета 60. Скільки їх буде? Хай порахує оболонка.'''
+ru = '''
+8 подов заняты на 30 процентов, цель 60. Сколько их будет? Пусть посчитает оболочка.'''
+run = '''
+echo $(( (8 * 30 + 59) / 60 ))'''
+prints = '''
+4'''
+
+[[lesson.try]]
+en = '''
+Let it be six at the most, then tidy up.'''
+uk = '''
+Хай буде щонайбільше шість, потім приберіть.'''
+ru = '''
+Пусть будет самое большее шесть, потом уберите.'''
+run = '''
+kubectl -n try-busy patch hpa shop -p '{"spec":{"maxReplicas":6}}'
+kubectl delete namespace try-busy --wait=false'''
+prints = '''
+horizontalpodautoscaler.autoscaling/shop patched
+namespace "try-busy" deleted…'''

@@ -1,0 +1,697 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cka`.
+
+[[lesson]]
+id = "kube-three-doors"
+domain = "services-networking"
+for = ["cka/services-networking/use-clusterip-nodeport-loadbalancer-service-types-and-endpoints", "ckad/services-and-networking/provide-and-troubleshoot-access-to-applications-via-services", "ckne/service-networking-and-dns/configuring-l4-services"]
+en = 'Three doors: ClusterIP, NodePort, LoadBalancer'
+uk = 'Троє дверей: ClusterIP, NodePort, LoadBalancer'
+ru = 'Три двери: ClusterIP, NodePort, LoadBalancer'
+docs = [
+    { label = "Service", url = "https://kubernetes.io/docs/concepts/services-networking/service/" },
+    { label = "EndpointSlices", url = "https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person Guest -> @door NodePort / 30080 -> *@signpost Service / 80 -> @pod Pod / 8080''', uk = '''
+@person Гість -> @door NodePort / 30080 -> *@signpost Service / 80 -> @pod Под / 8080''', ru = '''
+@person Гость -> @door NodePort / 30080 -> *@signpost Service / 80 -> @pod Под / 8080''' }
+en = '''
+Pods come and go, and each new one has another address. A **Service** is the address that stays. It finds its pods by a label and shares the requests among them.
+
+Its type says who may come in:
+
+- `ClusterIP`: only from inside the cluster. This is what you get if you say nothing.
+- `NodePort`: also from outside, on a port between 30000 and 32767 of **every** node.
+- `LoadBalancer`: in addition the cloud gives a public address.
+
+Each contains the one before it.'''
+uk = '''
+Поди приходять і йдуть, і в кожного нового інша адреса. **Service** це адреса, яка лишається. Він знаходить свої поди за міткою і ділить між ними запити.
+
+Його тип каже, кому можна зайти:
+
+- `ClusterIP`: лише зсередини кластера. Так буде, якщо нічого не сказати.
+- `NodePort`: ще й ззовні, на порту від 30000 до 32767 **кожного** вузла.
+- `LoadBalancer`: на додачу хмара дає публічну адресу.
+
+Кожен містить у собі попередній.'''
+ru = '''
+Поды приходят и уходят, и у каждого нового другой адрес. **Service** это адрес, который остаётся. Он находит свои поды по метке и делит между ними запросы.
+
+Его тип говорит, кому можно войти:
+
+- `ClusterIP`: только изнутри кластера. Так будет, если ничего не сказать.
+- `NodePort`: ещё и снаружи, на порту от 30000 до 32767 **каждого** узла.
+- `LoadBalancer`: вдобавок облако даёт публичный адрес.
+
+Каждый содержит в себе предыдущий.'''
+
+[[lesson.part]]
+en = '''
+Three ports, three questions. `port`: where the Service listens. `targetPort`: where the program in the pod listens. `nodePort`: the door on the node. `expose` takes the labels from the Deployment, so no typing mistake can get in.'''
+uk = '''
+Три порти, три запитання. `port`: де слухає Service. `targetPort`: де слухає програма в поді. `nodePort`: двері на вузлі. `expose` бере мітки з Deployment, тож описка туди не потрапить.'''
+ru = '''
+Три порта, три вопроса. `port`: где слушает Service. `targetPort`: где слушает программа в поде. `nodePort`: дверь на узле. `expose` берёт метки из Deployment, поэтому опечатка туда не попадёт.'''
+file = "shop.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: try-doors
+spec:
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo open > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 2'''
+run = '''
+kubectl create namespace try-doors
+kubectl apply -f shop.yaml
+kubectl -n try-doors rollout status deployment shop
+kubectl -n try-doors expose deployment shop --port=80 --target-port=8080
+kubectl -n try-doors run guest --image=busybox:1.37 --restart=Never --rm -i --quiet -- wget -qO- http://shop'''
+prints = '''
+namespace/try-doors created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out
+service/shop exposed
+open'''
+
+[[lesson.part]]
+en = '''
+Who stands behind the Service? The answer lies in the **EndpointSlice**: the addresses of the pods that are ready. If it is empty, no request arrives anywhere, however good the Service looks.'''
+uk = '''
+Хто стоїть за Service? Відповідь у **EndpointSlice**: адреси подів, які готові. Якщо він порожній, жоден запит нікуди не дійде, хоч би який гарний був Service.'''
+ru = '''
+Кто стоит за Service? Ответ в **EndpointSlice**: адреса подов, которые готовы. Если он пуст, ни один запрос никуда не дойдёт, как бы хорошо ни выглядел Service.'''
+run = '''
+kubectl -n try-doors get endpointslices -l kubernetes.io/service-name=shop'''
+prints = '''
+NAME ADDRESSTYPE PORTS ENDPOINTS AGE
+shop-… IPv4 8080 … …'''
+
+[[lesson.part]]
+en = '''
+Now a door to the street. `patch` changes the type, and the port you name must be free in the whole cluster. On the node itself it answers at once.'''
+uk = '''
+Тепер двері на вулицю. `patch` змінює тип, а названий порт має бути вільний у всьому кластері. На самому вузлі він відповідає одразу.'''
+ru = '''
+Теперь дверь на улицу. `patch` меняет тип, а названный порт должен быть свободен во всём кластере. На самом узле он отвечает сразу.'''
+run = '''
+kubectl -n try-doors patch service shop -p '{"spec":{"type":"NodePort","ports":[{"port":80,"targetPort":8080,"nodePort":30987}]}}'
+sleep 3
+curl -s http://$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[0].address}'):30987'''
+prints = '''
+service/shop patched
+open'''
+
+[[lesson.part]]
+en = '''
+A special one: `clusterIP: None`, the **headless** Service. It has no address of its own. The name leads straight to all the pods, and in a StatefulSet each one gets a name for itself: `db-0.db.shop.svc.cluster.local`. Databases need this, because there it matters whom you talk to.'''
+uk = '''
+Особливий випадок: `clusterIP: None`, **headless** Service. Власної адреси він не має. Ім’я веде просто до всіх подів, а в StatefulSet кожен дістає ще й власне: `db-0.db.shop.svc.cluster.local`. Це потрібно базам даних, бо там важливо, з ким саме ви говорите.'''
+ru = '''
+Особый случай: `clusterIP: None`, **headless** Service. Собственного адреса у него нет. Имя ведёт прямо ко всем подам, а в StatefulSet каждый получает ещё и своё: `db-0.db.shop.svc.cluster.local`. Это нужно базам данных, потому что там важно, с кем именно вы говорите.'''
+
+[[lesson.try]]
+en = '''
+Three replicas: how many addresses does the Service know now?'''
+uk = '''
+Три репліки: скільки адрес тепер знає Service?'''
+ru = '''
+Три реплики: сколько адресов теперь знает Service?'''
+run = '''
+kubectl -n try-doors scale deployment shop --replicas=3
+kubectl -n try-doors rollout status deployment shop
+sleep 2
+kubectl -n try-doors get endpointslices -l kubernetes.io/service-name=shop -o jsonpath='{.items[0].endpoints[*].addresses[0]}' | wc -w'''
+prints = '''
+deployment.apps/shop scaled
+…
+deployment "shop" successfully rolled out
+3'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-doors --wait=false'''
+prints = '''
+namespace "try-doors" deleted…'''
+
+[[lesson]]
+id = "kube-wall"
+domain = "services-networking"
+for = ["cka/services-networking/define-and-enforce-network-policies", "oncall/traffic/policies-in-the-way", "cka/services-networking/understand-connectivity-between-pods", "ckad/services-and-networking/demonstrate-basic-understanding-of-networkpolicies", "cks/cluster-setup/use-network-security-policies-to-restrict-cluster-level-access", "ckne/network-security-and-policy/securing-traffic-with-network-policies"]
+en = 'Who may talk to whom: NetworkPolicy'
+uk = 'Хто з ким може говорити: NetworkPolicy'
+ru = 'Кто с кем может говорить: NetworkPolicy'
+docs = [
+    { label = "Network Policies", url = "https://kubernetes.io/docs/concepts/services-networking/network-policies/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod api / role=api -> *@database db
+@pod visitor -x *@database db''', uk = '''
+@pod api / role=api -> *@database db
+@pod visitor -x *@database db''', ru = '''
+@pod api / role=api -> *@database db
+@pod visitor -x *@database db''' }
+en = '''
+At first every pod may talk to every other, across all namespaces. As soon as **one** policy chooses a pod, this turns round: now only what a policy allows may pass.
+
+There is no rule that forbids. There are only permissions, and they add up. That is why you begin with "nothing", and then open door after door.'''
+uk = '''
+Спершу кожен под може говорити з кожним, крізь усі простори імен. Щойно под обирає бодай **одна** політика, усе навпаки: проходить лише те, що якась політика дозволяє.
+
+Правила, яке забороняє, не існує. Є лише дозволи, і вони додаються. Тому починають із «нічого», а потім відчиняють двері за дверима.'''
+ru = '''
+Сначала каждый под может говорить с каждым, через все пространства имён. Как только под выбирает хотя бы **одна** политика, всё наоборот: проходит только то, что какая-то политика разрешает.
+
+Правила, которое запрещает, не существует. Есть только разрешения, и они складываются. Поэтому начинают с «ничего», а потом открывают дверь за дверью.'''
+
+[[lesson.part]]
+en = '''
+A database and two pods that knock. Without a policy both get an answer.'''
+uk = '''
+База і два поди, що стукають. Без політики відповідь отримують обидва.'''
+ru = '''
+База и два пода, которые стучатся. Без политики ответ получают оба.'''
+file = "db.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: try-wall
+spec:
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo data > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 2'''
+run = '''
+kubectl create namespace try-wall
+kubectl apply -f db.yaml
+kubectl -n try-wall expose deployment db --port=8080
+kubectl -n try-wall run api --image=busybox:1.37 --labels=role=api -- sleep infinity
+kubectl -n try-wall run visitor --image=busybox:1.37 -- sleep infinity
+kubectl -n try-wall wait --for=condition=Ready pod --all --timeout=120s >/dev/null
+sleep 2
+kubectl -n try-wall exec api -- wget -qO- -T 3 http://db:8080
+kubectl -n try-wall exec visitor -- wget -qO- -T 3 http://db:8080'''
+prints = '''
+namespace/try-wall created
+deployment.apps/db created
+service/db exposed
+pod/api created
+pod/visitor created
+data
+data'''
+
+[[lesson.part]]
+en = '''
+Read the policy like a sentence: `podSelector` is **whom** it protects, `ingress.from` is **who** may come, `ports` is **where**. The policy stands at the one who is visited, not at the visitor.'''
+uk = '''
+Читайте політику, як речення: `podSelector` це **кого** вона захищає, `ingress.from` це **хто** може прийти, `ports` це **куди**. Політика стоїть у того, до кого йдуть, а не в гостя.'''
+ru = '''
+Читайте политику как предложение: `podSelector` это **кого** она защищает, `ingress.from` это **кто** может прийти, `ports` это **куда**. Политика стоит у того, к кому идут, а не у гостя.'''
+file = "policy.yaml"
+code = '''
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: only-api
+  namespace: try-wall
+spec:
+  podSelector:
+    matchLabels:
+      app: db
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: api
+      ports:
+        - port: 8080'''
+run = '''
+kubectl apply -f policy.yaml
+sleep 5
+kubectl -n try-wall exec api -- wget -qO- -T 3 http://db:8080
+kubectl -n try-wall exec visitor -- wget -qO- -T 3 http://db:8080 >/dev/null 2>&1 || echo "visitor: no way in"'''
+prints = '''
+networkpolicy.networking.k8s.io/only-api created
+data
+visitor: no way in'''
+
+[[lesson.part]]
+en = '''
+The most expensive dash in Kubernetes. In the first list there are **two** entries: from that namespace **or** with that label. In the second there is **one**: from that namespace **and** with that label. One dash less, and the wall holds.'''
+uk = '''
+Найдорожча риска в Kubernetes. У першому списку **два** записи: з того простору імен **або** з тією міткою. У другому **один**: з того простору імен **і** з тією міткою. На одну риску менше, і стіна тримає.'''
+ru = '''
+Самая дорогая чёрточка в Kubernetes. В первом списке **две** записи: из того пространства имён **или** с той меткой. Во втором **одна**: из того пространства имён **и** с той меткой. На одну чёрточку меньше, и стена держит.'''
+file = "from.yaml"
+code = '''
+# OR: two entries
+- from:
+    - namespaceSelector: {matchLabels: {team: shop}}
+    - podSelector: {matchLabels: {role: api}}
+
+# AND: one entry with two conditions
+- from:
+    - namespaceSelector: {matchLabels: {team: shop}}
+      podSelector: {matchLabels: {role: api}}'''
+
+[[lesson.part]]
+en = '''
+And the second trap: whoever closes `Egress` also closes the way to the DNS. Then no name is found any more, and it looks as if the network were broken. So allow port 53, UDP **and** TCP.
+
+`podSelector: {}` means all pods of the namespace. This together with an empty list of permissions is the well-known "deny everything".'''
+uk = '''
+І друга пастка: хто закриває `Egress`, той закриває й дорогу до DNS. Тоді не знаходиться жодне ім’я, і здається, ніби зламалася мережа. Тож дозвольте порт 53, UDP **і** TCP.
+
+`podSelector: {}` означає всі поди простору імен. Разом із порожнім списком дозволів це відоме «заборонити все».'''
+ru = '''
+И вторая ловушка: кто закрывает `Egress`, тот закрывает и дорогу к DNS. Тогда не находится ни одно имя, и кажется, будто сломалась сеть. Поэтому разрешите порт 53, UDP **и** TCP.
+
+`podSelector: {}` значит все поды пространства имён. Вместе с пустым списком разрешений это известное «запретить всё».'''
+file = "close.yaml"
+code = '''
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: out-only-to-dns
+  namespace: try-wall
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}'''
+
+[[lesson.try]]
+en = '''
+Give `visitor` the label `role=api`. Does the door open without a new policy?'''
+uk = '''
+Дайте `visitor` мітку `role=api`. Чи відчиняться двері без нової політики?'''
+ru = '''
+Дайте `visitor` метку `role=api`. Откроется ли дверь без новой политики?'''
+run = '''
+kubectl -n try-wall label pod visitor role=api
+sleep 5
+kubectl -n try-wall exec visitor -- wget -qO- -T 3 http://db:8080'''
+prints = '''
+pod/visitor labeled
+data'''
+
+[[lesson.try]]
+en = '''
+Which pods does the policy protect? `describe` says it in words. Then tidy up.'''
+uk = '''
+Які поди захищає політика? `describe` каже це словами. Потім приберіть.'''
+ru = '''
+Какие поды защищает политика? `describe` говорит это словами. Потом уберите.'''
+run = '''
+kubectl -n try-wall describe networkpolicy only-api | grep PodSelector: | head -n 1
+kubectl delete namespace try-wall --wait=false'''
+prints = '''
+PodSelector: app=db
+namespace "try-wall" deleted…'''
+
+[[lesson]]
+id = "kube-front-desk"
+domain = "services-networking"
+for = ["cka/services-networking/know-how-to-use-ingress-controllers-and-ingress-resources", "ckad/services-and-networking/use-ingress-rules-to-expose-applications"]
+en = 'One entrance for all: Ingress'
+uk = 'Один вхід для всіх: Ingress'
+ru = 'Один вход для всех: Ingress'
+docs = [
+    { label = "Ingress", url = "https://kubernetes.io/docs/concepts/services-networking/ingress/" },
+    { label = "Ingress Controllers", url = "https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person cafe.local/menu -> *@signpost Ingress -> @shop menu | @shop cafe''', uk = '''
+@person cafe.local/menu -> *@signpost Ingress -> @shop menu | @shop cafe''', ru = '''
+@person cafe.local/menu -> *@signpost Ingress -> @shop menu | @shop cafe''' }
+en = '''
+Ten programs, ten NodePorts? Nobody remembers `:30987`. An **Ingress** is the front desk: one address, and by the name and the path it knows to which Service somebody wants.
+
+The Ingress itself is only the note with the rules. The work is done by a program that reads it, the **ingress controller**. Without one nothing happens, and there is no error either. In our lab it is Traefik.'''
+uk = '''
+Десять програм, десять NodePort? `:30987` ніхто не запам’ятає. **Ingress** це рецепція: одна адреса, а за іменем і шляхом вона знає, до якого Service хтось хоче.
+
+Сам Ingress це лише папірець із правилами. Роботу робить програма, яка його читає, **ingress controller**. Без нього не стається нічого, і помилки теж немає. У нашій лабораторії це Traefik.'''
+ru = '''
+Десять программ, десять NodePort? `:30987` никто не запомнит. **Ingress** это стойка на входе: один адрес, а по имени и пути она знает, к какому Service кто-то хочет.
+
+Сам Ingress это только листок с правилами. Работу делает программа, которая его читает, **ingress controller**. Без неё не происходит ничего, и ошибки тоже нет. В нашей лаборатории это Traefik.'''
+
+[[lesson.part]]
+en = '''
+One line is enough: `--rule="host/path=service:port"`. The star at the end of the path makes it `Prefix`, so that everything below counts as well. `--class` says which controller is meant; `kubectl get ingressclass` shows its name.'''
+uk = '''
+Досить одного рядка: `--rule="host/path=service:port"`. Зірочка наприкінці шляху робить його `Prefix`, тобто рахується й усе, що нижче. `--class` каже, який контролер мають на увазі; його ім’я показує `kubectl get ingressclass`.'''
+ru = '''
+Хватит одной строки: `--rule="host/path=service:port"`. Звёздочка в конце пути делает его `Prefix`, то есть считается и всё, что ниже. `--class` говорит, какой контроллер имеется в виду; его имя показывает `kubectl get ingressclass`.'''
+file = "cafe.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cafe
+  namespace: try-desk
+spec:
+  selector:
+    matchLabels:
+      app: cafe
+  template:
+    metadata:
+      labels:
+        app: cafe
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo welcome > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 2'''
+run = '''
+kubectl create namespace try-desk
+kubectl apply -f cafe.yaml
+kubectl -n try-desk rollout status deployment cafe
+kubectl -n try-desk expose deployment cafe --port=80 --target-port=8080
+kubectl -n try-desk create ingress front --class=traefik --rule="cafe.try/*=cafe:80"
+sleep 5
+curl -s -H 'Host: cafe.try' http://localhost/'''
+prints = '''
+namespace/try-desk created
+deployment.apps/cafe created
+…
+deployment "cafe" successfully rolled out
+service/cafe exposed
+ingress.networking.k8s.io/front created
+welcome'''
+
+[[lesson.part]]
+en = '''
+We told `curl` the name in the header `Host`, because no DNS knows `cafe.try`. With another name the desk shrugs: `404`. That is a good sign, by the way: the controller is alive, it only has no rule.
+
+- `404` from the controller: no rule fits. Look at host and path.
+- `503`: the rule fits, but behind the Service there is nobody.'''
+uk = '''
+Ім’я ми сказали `curl` у заголовку `Host`, бо жоден DNS не знає `cafe.try`. На інше ім’я рецепція знизує плечима: `404`. До речі, це добрий знак: контролер живий, просто не має правила.
+
+- `404` від контролера: не підходить жодне правило. Дивіться на хост і шлях.
+- `503`: правило підходить, але за Service немає нікого.'''
+ru = '''
+Имя мы сказали `curl` в заголовке `Host`, потому что ни один DNS не знает `cafe.try`. На другое имя стойка пожимает плечами: `404`. Кстати, это хороший знак: контроллер жив, просто у него нет правила.
+
+- `404` от контроллера: не подходит ни одно правило. Смотрите на хост и путь.
+- `503`: правило подходит, но за Service никого нет.'''
+run = '''
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: elsewhere.try' http://localhost/'''
+prints = '''
+404'''
+
+[[lesson.part]]
+en = '''
+For HTTPS the certificate lies in a Secret of the type `tls`, in the **same** namespace as the Ingress. In the Ingress stand the name of the Secret and the host for which it counts.'''
+uk = '''
+Для HTTPS сертифікат лежить у Secret типу `tls`, у **тому самому** просторі імен, що й Ingress. В Ingress пишуть ім’я Secret і хост, для якого він діє.'''
+ru = '''
+Для HTTPS сертификат лежит в Secret типа `tls`, в **том же** пространстве имён, что и Ingress. В Ingress пишут имя Secret и хост, для которого он действует.'''
+run = '''
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=cafe.try -keyout key.pem -out cert.pem 2>/dev/null
+kubectl -n try-desk create secret tls cafe-cert --cert=cert.pem --key=key.pem
+kubectl -n try-desk patch ingress front -p '{"spec":{"tls":[{"hosts":["cafe.try"],"secretName":"cafe-cert"}]}}'
+kubectl -n try-desk get ingress front -o jsonpath='{.spec.tls[0].secretName}{"\n"}''''
+prints = '''
+secret/cafe-cert created
+ingress.networking.k8s.io/front patched
+cafe-cert'''
+
+[[lesson.try]]
+en = '''
+Add a second path without a file: `/menu` as well leads to `cafe`. Write the Ingress anew with two rules.'''
+uk = '''
+Додайте другий шлях без файлу: `/menu` теж веде до `cafe`. Напишіть Ingress наново з двома правилами.'''
+ru = '''
+Добавьте второй путь без файла: `/menu` тоже ведёт к `cafe`. Напишите Ingress заново с двумя правилами.'''
+run = '''
+kubectl -n try-desk delete ingress front
+kubectl -n try-desk create ingress front --class=traefik --rule="cafe.try/*=cafe:80" --rule="cafe.try/menu*=cafe:80"
+kubectl -n try-desk get ingress front -o jsonpath='{.spec.rules[0].http.paths[*].path}{"\n"}''''
+prints = '''
+ingress.networking.k8s.io "front" deleted…
+ingress.networking.k8s.io/front created
+/ /menu'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-desk --wait=false'''
+prints = '''
+namespace "try-desk" deleted…'''
+
+[[lesson]]
+id = "kube-gateway"
+domain = "services-networking"
+for = ["cka/services-networking/use-the-gateway-api-to-manage-ingress-traffic", "ckne/service-networking-and-dns/managing-traffic-with-the-gateway-api"]
+en = 'The Gateway API: the new front desk'
+uk = 'Gateway API: нова рецепція'
+ru = 'Gateway API: новая стойка на входе'
+docs = [
+    { label = "Gateway API", url = "https://kubernetes.io/docs/concepts/services-networking/gateway/" },
+    { label = "Gateway API: guides", url = "https://gateway-api.sigs.k8s.io/guides/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@recipe GatewayClass / who works -> @door Gateway / port 80 -> *@signpost HTTPRoute / tea.try -> @shop Service''', uk = '''
+@recipe GatewayClass / хто працює -> @door Gateway / порт 80 -> *@signpost HTTPRoute / tea.try -> @shop Service''', ru = '''
+@recipe GatewayClass / кто работает -> @door Gateway / порт 80 -> *@signpost HTTPRoute / tea.try -> @shop Service''' }
+en = '''
+In an Ingress everything stands on one sheet: the entrance, the certificate, the rules of each team. The **Gateway API** tears it into three, because three different people look after them:
+
+- **GatewayClass**: which program does the work. Comes with the installation.
+- **Gateway**: where one can come in, the port and the certificate. Belongs to those who run the cluster.
+- **HTTPRoute**: which host and path lead to which Service. Belongs to the team of the program.
+
+Since 2025 it is part of the CKA curriculum.'''
+uk = '''
+В Ingress усе на одному аркуші: вхід, сертифікат, правила кожної команди. **Gateway API** ділить його натроє, бо дбають про це троє різних людей:
+
+- **GatewayClass**: яка програма робить роботу. Приходить з установкою.
+- **Gateway**: де можна зайти, порт і сертифікат. Належить тим, хто тримає кластер.
+- **HTTPRoute**: який хост і шлях ведуть до якого Service. Належить команді програми.
+
+Від 2025 року це частина програми CKA.'''
+ru = '''
+В Ingress всё на одном листе: вход, сертификат, правила каждой команды. **Gateway API** делит его на три части, потому что заботятся об этом трое разных людей:
+
+- **GatewayClass**: какая программа делает работу. Приходит с установкой.
+- **Gateway**: где можно войти, порт и сертификат. Принадлежит тем, кто держит кластер.
+- **HTTPRoute**: какой хост и путь ведут к какому Service. Принадлежит команде программы.
+
+С 2025 года это часть программы CKA.'''
+
+[[lesson.part]]
+en = '''
+Each names the one above it: the Gateway its class, the route its Gateway (`parentRefs`). `backendRefs` is the Service. No `kubectl create` writes these, so copy the example from the documentation; at the exam it is allowed.'''
+uk = '''
+Кожен називає того, хто над ним: Gateway свій клас, маршрут свій Gateway (`parentRefs`). `backendRefs` це Service. Жоден `kubectl create` їх не пише, тож скопіюйте приклад із документації; на іспиті це дозволено.'''
+ru = '''
+Каждый называет того, кто над ним: Gateway свой класс, маршрут свой Gateway (`parentRefs`). `backendRefs` это Service. Ни один `kubectl create` их не пишет, поэтому скопируйте пример из документации; на экзамене это разрешено.'''
+file = "tea.yaml"
+code = '''
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tea
+  namespace: try-gate
+spec:
+  selector:
+    matchLabels:
+      app: tea
+  template:
+    metadata:
+      labels:
+        app: tea
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: [sh, -c, "mkdir /www; echo tea time > /www/index.html; exec httpd -f -p 8080 -h /www"]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tea
+  namespace: try-gate
+spec:
+  selector:
+    app: tea
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: front
+  namespace: try-gate
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: tea
+  namespace: try-gate
+spec:
+  parentRefs:
+    - name: front
+  hostnames: [tea.try]
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: tea
+          port: 80'''
+run = '''
+kubectl create namespace try-gate
+kubectl apply -f tea.yaml
+kubectl -n try-gate rollout status deployment tea
+kubectl -n try-gate wait --for=condition=Programmed gateway/front --timeout=60s
+sleep 4
+curl -s -H 'Host: tea.try' http://localhost/'''
+prints = '''
+namespace/try-gate created
+deployment.apps/tea created
+service/tea created
+gateway.gateway.networking.k8s.io/front created
+httproute.gateway.networking.k8s.io/tea created
+…
+deployment "tea" successfully rolled out
+gateway.gateway.networking.k8s.io/front condition met
+tea time'''
+
+[[lesson.part]]
+en = '''
+Unlike the Ingress this one speaks to you. Under `status` stands whether the Gateway took the route: `Accepted`, and `ResolvedRefs` for the Service. If something is wrong, there is a reason beside it.'''
+uk = '''
+На відміну від Ingress цей із вами розмовляє. Під `status` написано, чи прийняв Gateway маршрут: `Accepted`, а щодо Service `ResolvedRefs`. Якщо щось не так, поруч стоїть причина.'''
+ru = '''
+В отличие от Ingress этот с вами разговаривает. Под `status` написано, принял ли Gateway маршрут: `Accepted`, а насчёт Service `ResolvedRefs`. Если что-то не так, рядом стоит причина.'''
+run = '''
+kubectl -n try-gate get httproute tea -o jsonpath='{range .status.parents[0].conditions[*]}{.type}={.status}{"\n"}{end}' | sort'''
+prints = '''
+Accepted=True
+ResolvedRefs=True'''
+
+[[lesson.part]]
+en = '''
+What an Ingress could only do with annotations of its controller is built in here: sharing the traffic by weight. Nine of ten to the old version, one to the new, and you have a **canary**.'''
+uk = '''
+Те, що Ingress умів лише через анотації свого контролера, тут вбудоване: ділити потік за вагою. Дев’ять із десяти до старої версії, один до нової, і це **canary**.'''
+ru = '''
+То, что Ingress умел только через аннотации своего контроллера, здесь встроено: делить поток по весу. Девять из десяти к старой версии, один к новой, и это **canary**.'''
+file = "canary.yaml"
+code = '''
+rules:
+  - backendRefs:
+      - name: tea
+        port: 80
+        weight: 9
+      - name: tea-next
+        port: 80
+        weight: 1'''
+
+[[lesson.try]]
+en = '''
+Point the route to a Service that does not exist. What does `ResolvedRefs` say?'''
+uk = '''
+Спрямуйте маршрут до Service, якого немає. Що каже `ResolvedRefs`?'''
+ru = '''
+Направьте маршрут к Service, которого нет. Что говорит `ResolvedRefs`?'''
+run = '''
+kubectl -n try-gate patch httproute tea --type=json -p '[{"op":"replace","path":"/spec/rules/0/backendRefs/0/name","value":"coffee"}]'
+sleep 4
+kubectl -n try-gate get httproute tea -o jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].reason}{"\n"}''''
+prints = '''
+httproute.gateway.networking.k8s.io/tea patched
+BackendNotFound'''
+
+[[lesson.try]]
+en = '''
+Tidy up.'''
+uk = '''
+Приберіть.'''
+ru = '''
+Уберите.'''
+run = '''
+kubectl delete namespace try-gate --wait=false'''
+prints = '''
+namespace "try-gate" deleted…'''

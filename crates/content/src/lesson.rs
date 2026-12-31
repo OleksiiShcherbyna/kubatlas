@@ -217,6 +217,20 @@ impl Lesson {
         said(language, [&self.en, &self.uk, &self.ru])
     }
 
+    /// The part of an exam it belongs to. A lesson of the CKA about rights also stands in the CKS,
+    /// where it serves a topic; its own course names the part by itself.
+    #[must_use]
+    pub fn domain_in(&self, exam: &str) -> Option<&str> {
+        if self.exam == exam {
+            return Some(&self.domain);
+        }
+        let mut topics = self.serves.iter().map(|s| s.split('/'));
+        topics.find_map(|mut topic| {
+            let here = topic.next() == Some(exam);
+            here.then(|| topic.next()).flatten()
+        })
+    }
+
     /// Whether it shows what this task asks for.
     #[must_use]
     pub fn prepares(&self, task: &Task) -> bool {
@@ -281,6 +295,8 @@ mod tests {
                 "https://docs.github.com/en/actions/",
                 "https://www.gnu.org/software/bash/manual/",
                 "https://opentofu.org/docs/",
+                "https://kubernetes.io/releases/",
+                "https://gateway-api.sigs.k8s.io/",
                 "https://prometheus.io/docs/",
                 "https://opentelemetry.io/docs/",
             ];
@@ -322,6 +338,12 @@ mod tests {
             for of in &lesson.serves {
                 let used = library.tasks.iter().any(|t| lesson.prepares(t));
                 assert!(used, "{id}: {of}");
+                // A misspelled exam would only hide the lesson there.
+                let mut names = of.split('/');
+                if let (Some(exam), Some(domain)) = (names.next(), names.next()) {
+                    let exam = curriculum.exam(exam).unwrap();
+                    assert!(exam.domains.iter().any(|d| d.id == domain), "{id}: {of}");
+                }
             }
         }
         // Whoever has to write Go has seen how before.

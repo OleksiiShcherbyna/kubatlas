@@ -57,8 +57,7 @@ impl App {
     /// The lessons of the course that is chosen.
     pub fn lessons_here(&self) -> impl Iterator<Item = (usize, &Lesson)> {
         let all = self.lessons.iter().enumerate();
-        let lent = self.current_exam().and_then(|e| e.lessons.as_ref());
-        all.filter(move |(_, l)| l.exam == *lent.unwrap_or(&self.exam))
+        all.filter(|(_, l)| l.domain_in(&self.exam).is_some())
     }
 
     /// The lessons that show what a task asks for.
@@ -279,12 +278,17 @@ impl App {
         let here = self.lesson.as_ref().map(|o| o.which);
         let domains = self.current_exam().map_or(&[][..], |e| &e.domains);
         // In the order in which they are read, which is not always that of the exam.
-        let first = |id: &str| self.lessons_here().position(|(_, l)| l.domain == id);
+        let first = |id: &str| {
+            self.lessons_here()
+                .position(|(_, l)| l.domain_in(&self.exam) == Some(id))
+        };
         let mut domains: Vec<_> = domains.iter().enumerate().collect();
         domains.retain(|(_, d)| first(&d.id).is_some());
         domains.sort_by_key(|(_, d)| first(&d.id));
         for (nth, domain) in domains {
-            let own = self.lessons_here().filter(|(_, l)| l.domain == domain.id);
+            let own = self
+                .lessons_here()
+                .filter(|(_, l)| l.domain_in(&self.exam) == Some(&*domain.id));
             let own: Vec<_> = own.collect();
             let done = own.iter().filter(|(_, l)| self.was_read(l)).count();
             // The chapter stands out by size, weight and its colour; its lessons are quieter.
@@ -368,7 +372,7 @@ impl App {
                 .on_press(Message::Open(task.id.clone()));
             own = own.push(line);
         }
-        if lesson.exam == self.exam && self.has_practice(lesson) {
+        if lesson.domain_in(&self.exam).is_some() && self.has_practice(lesson) {
             let own = column![strong(w.lesson_now, LARGE), rule(c), own.spacing(NEAR)];
             content = content.push(own.spacing(GAP));
         }
