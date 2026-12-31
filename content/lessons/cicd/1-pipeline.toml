@@ -1,0 +1,742 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cicd`.
+
+[[lesson]]
+id = "cicd-first"
+domain = "pipeline"
+for = ["cicd/pipeline/scripts"]
+en = 'What a pipeline is'
+uk = 'Що таке конвеєр'
+ru = 'Что такое конвейер'
+docs = [
+    { label = "Understanding GitHub Actions", url = "https://docs.github.com/en/actions/get-started/understand-github-actions" },
+    { label = "Exit status", url = "https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet Change -> *@recipe Tests -> *@parcel Build -> @pod Live''', uk = '''
+@sheet Зміна -> *@recipe Тести -> *@parcel Збірка -> @pod У роботі''', ru = '''
+@sheet Правка -> *@recipe Тесты -> *@parcel Сборка -> @pod В работе''' }
+en = '''
+You have changed one line. Before customers see it, somebody has to run the tests, build the program and put it on the server. By hand this goes well ten times. The eleventh time it is Friday evening, and somebody forgets the tests.
+
+A **pipeline** does these steps for you, always all of them and always in the same order. **CI** is the first half: every change is tested at once. **CD** is the second half: what has passed goes live.'''
+uk = '''
+Ви змінили один рядок. Перш ніж його побачать клієнти, хтось має запустити тести, зібрати програму й покласти її на сервер. Руками це вдається десять разів. На одинадцятий вечір п’ятниці, і хтось забуває про тести.
+
+**Конвеєр** робить ці кроки за вас, завжди всі й завжди в тому самому порядку. **CI** це перша половина: кожну зміну одразу перевіряють. **CD** це друга половина: те, що пройшло перевірку, потрапляє до клієнтів.'''
+ru = '''
+Вы изменили одну строку. Прежде чем её увидят клиенты, кто-то должен запустить тесты, собрать программу и положить её на сервер. Руками это удаётся десять раз. На одиннадцатый вечер пятницы, и кто-то забывает про тесты.
+
+**Конвейер** делает эти шаги за вас, всегда все и всегда в одном порядке. **CI** это первая половина: каждую правку сразу проверяют. **CD** это вторая половина: то, что прошло проверку, попадает к клиентам.'''
+
+[[lesson.part]]
+en = '''
+How does a pipeline know whether a step went well? It cannot read. It looks at one number that every program leaves behind when it ends, the **exit code**. `0` means "all is well", every other number means "something went wrong".
+
+You see the number of the last command with `echo $?`. Here we look for a word that is there, and then for one that is not.'''
+uk = '''
+Звідки конвеєр знає, чи вдався крок? Читати він не вміє. Він дивиться на одне число, яке кожна програма лишає після себе, на **код завершення**. `0` означає «все добре», будь-яке інше число означає «щось пішло не так».
+
+Число останньої команди показує `echo $?`. Тут ми шукаємо слово, яке є, а потім слово, якого немає.'''
+ru = '''
+Откуда конвейер знает, удался ли шаг? Читать он не умеет. Он смотрит на одно число, которое каждая программа оставляет после себя, на **код завершения**. `0` означает «всё хорошо», любое другое число означает «что-то пошло не так».
+
+Число последней команды показывает `echo $?`. Здесь мы ищем слово, которое есть, а потом слово, которого нет.'''
+run = '''
+echo "tea and coffee" > menu.txt
+grep tea menu.txt
+echo $?
+grep juice menu.txt
+echo $?'''
+prints = '''
+tea and coffee
+0
+1'''
+
+[[lesson.part]]
+en = '''
+So a test is nothing mysterious: any command that ends with `0` when things are right. Ours checks that every dish on the menu has a price.
+
+- `grep -v '[0-9]'` finds the lines **without** a digit.
+- `if` looks at the exit code too: if such a line was found, we complain and leave with `exit 1`.'''
+uk = '''
+Тож тест це нічого таємничого: будь-яка команда, що закінчується числом `0`, коли все правильно. Наш перевіряє, що в кожної страви в меню є ціна.
+
+- `grep -v '[0-9]'` знаходить рядки **без** цифри.
+- `if` теж дивиться на код завершення: якщо такий рядок знайшовся, ми скаржимося й виходимо з `exit 1`.'''
+ru = '''
+Так что тест это ничего таинственного: любая команда, которая заканчивается числом `0`, когда всё правильно. Наш проверяет, что у каждого блюда в меню есть цена.
+
+- `grep -v '[0-9]'` находит строки **без** цифры.
+- `if` тоже смотрит на код завершения: если такая строка нашлась, мы жалуемся и выходим с `exit 1`.'''
+file = "test.sh"
+code = '''
+#!/bin/bash
+if grep -v '[0-9]' menu.txt; then
+  echo "no price in the line above"
+  exit 1
+fi
+echo "every dish has a price"'''
+
+[[lesson.part]]
+en = '''
+Now try it on a good menu and on a bad one. A pipeline would go on after the first and stop after the second.'''
+uk = '''
+Тепер спробуймо на доброму меню й на поганому. Після першого конвеєр пішов би далі, після другого зупинився б.'''
+ru = '''
+Теперь попробуем на хорошем меню и на плохом. После первого конвейер пошёл бы дальше, после второго остановился бы.'''
+run = '''
+echo "tea 2" > menu.txt
+bash test.sh; echo "code $?"
+echo "coffee" >> menu.txt
+bash test.sh; echo "code $?"'''
+prints = '''
+every dish has a price
+code 0
+coffee
+no price in the line above
+code 1'''
+
+[[lesson.try]]
+en = 'Which number does `ls` leave behind for a file that does not exist? Only find out whether it is zero.'
+uk = 'Яке число лишає `ls` для файлу, якого немає? З’ясуйте лише, чи це нуль.'
+ru = 'Какое число оставляет `ls` для файла, которого нет? Выясните только, ноль ли это.'
+run = '''
+ls no-such-file 2> error.txt && echo zero || echo "not zero"'''
+prints = '''
+not zero'''
+
+[[lesson.try]]
+en = 'Mend the menu so that `test.sh` is content.'
+uk = 'Виправте меню так, щоб `test.sh` був задоволений.'
+ru = 'Исправьте меню так, чтобы `test.sh` был доволен.'
+run = '''
+printf "tea 2\ncoffee 3\n" > menu.txt
+bash test.sh'''
+prints = '''
+every dish has a price'''
+
+[[lesson]]
+id = "cicd-red"
+domain = "pipeline"
+for = ["cicd/pipeline/scripts"]
+en = 'Red has to stay red'
+uk = 'Червоне має лишатися червоним'
+ru = 'Красное должно оставаться красным'
+docs = [
+    { label = "The set builtin", url = "https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html" },
+    { label = "Pipelines", url = "https://www.gnu.org/software/bash/manual/html_node/Pipelines.html" },
+]
+
+[[lesson.part]]
+en = '''
+The most dangerous pipeline is not the one that fails. It is the one that is always green, even when something is broken. Everybody trusts it, and nobody looks.
+
+There are three ways to build such a one by accident. You will see all three here. The first: a script simply goes on after a fault.'''
+uk = '''
+Найнебезпечніший конвеєр не той, що падає. А той, що завжди зелений, навіть коли щось зламано. Йому всі вірять, і ніхто не дивиться.
+
+Випадково зробити такий можна трьома способами. Тут ви побачите всі три. Перший: після помилки скрипт просто йде далі.'''
+ru = '''
+Самый опасный конвейер не тот, который падает. А тот, который всегда зелёный, даже когда что-то сломано. Ему все верят, и никто не смотрит.
+
+Случайно сделать такой можно тремя способами. Здесь вы увидите все три. Первый: после ошибки скрипт просто идёт дальше.'''
+file = "pack.sh"
+code = '''
+#!/bin/bash
+cp letter.txt parcel/
+echo "the parcel is ready"'''
+
+[[lesson.part]]
+en = '''
+There is neither a letter nor a folder `parcel`. And still the script says that all is ready, and its number is `0`: it is the number of the last line, and `echo` always succeeds.'''
+uk = '''
+Немає ні листа, ні теки `parcel`. І все ж скрипт каже, що все готово, і число його `0`: це число останнього рядка, а `echo` вдається завжди.'''
+ru = '''
+Нет ни письма, ни папки `parcel`. И всё же скрипт говорит, что всё готово, и число его `0`: это число последней строки, а `echo` удаётся всегда.'''
+run = '''
+bash pack.sh 2> error.txt
+echo "code $?"'''
+prints = '''
+the parcel is ready
+code 0'''
+
+[[lesson.part]]
+en = '''
+One line at the top helps: `set -e`. It means "stop at the first fault". Now the script ends where it broke, and its number is not zero.'''
+uk = '''
+Допомагає один рядок угорі: `set -e`. Він означає «зупинися на першій помилці». Тепер скрипт закінчується там, де зламався, і його число не нуль.'''
+ru = '''
+Помогает одна строка наверху: `set -e`. Она означает «остановись на первой ошибке». Теперь скрипт заканчивается там, где сломался, и его число не ноль.'''
+file = "pack2.sh"
+code = '''
+#!/bin/bash
+set -e
+cp letter.txt parcel/
+echo "the parcel is ready"'''
+
+[[lesson.part]]
+en = '''
+The same call as before, the other script.'''
+uk = '''
+Той самий виклик, інший скрипт.'''
+ru = '''
+Тот же вызов, другой скрипт.'''
+run = '''
+bash pack2.sh 2> error.txt
+echo "code $?"'''
+prints = '''
+code 1'''
+
+[[lesson.part]]
+picture = { en = '''
+@recipe Command / fails -> @sheet tee / succeeds -> *@worker Pipeline / sees 0''', uk = '''
+@recipe Команда / падає -> @sheet tee / вдається -> *@worker Конвеєр / бачить 0''', ru = '''
+@recipe Команда / падает -> @sheet tee / удаётся -> *@worker Конвейер / видит 0''' }
+en = '''
+The second way is the pipe, the sign `|`. It hands the output of one command to the next. Often it is `tee`, which shows the text and writes it to a file as well.
+
+The number of such a chain is that of its **last** command. The first one, `false`, always fails. Nobody notices.'''
+uk = '''
+Другий спосіб це труба, знак `|`. Вона передає вивід однієї команди наступній. Часто це `tee`: вона показує текст і водночас записує його у файл.
+
+Число такого ланцюжка це число його **останньої** команди. Перша, `false`, завжди падає. Ніхто цього не помічає.'''
+ru = '''
+Второй способ это труба, знак `|`. Она передаёт вывод одной команды следующей. Часто это `tee`: она показывает текст и одновременно записывает его в файл.
+
+Число такой цепочки это число её **последней** команды. Первая, `false`, всегда падает. Никто этого не замечает.'''
+run = '''
+false | tee log.txt
+echo "without: $?"
+set -o pipefail
+false | tee log.txt
+echo "with: $?"'''
+prints = '''
+without: 0
+with: 1'''
+
+[[lesson.part]]
+en = '''
+`set -o pipefail` makes the fault in the middle count. The third way somebody has written on purpose: `|| true`. It says "if this fails, act as if it had not". Often it was put there in a hurry, and it stays for years.
+
+It has its place where a fault really does not matter, such as deleting something that may already be gone. Never behind tests, a build or a deployment.'''
+uk = '''
+`set -o pipefail` змушує рахувати й помилку посередині. Третій спосіб хтось написав навмисно: `|| true`. Це означає «якщо впаде, вдавай, що ні». Часто це дописують поспіхом, і воно лишається на роки.
+
+Місце йому там, де помилка справді не важить: наприклад, коли видаляють те, чого вже може й не бути. Ніколи після тестів, збірки чи викатки.'''
+ru = '''
+`set -o pipefail` заставляет считать и ошибку посередине. Третий способ кто-то написал нарочно: `|| true`. Это означает «если упадёт, делай вид, что нет». Часто это дописывают в спешке, и оно остаётся на годы.
+
+Место ему там, где ошибка правда не важна: например, когда удаляют то, чего уже может и не быть. Никогда после тестов, сборки или выкатки.'''
+run = '''
+false || true
+echo "hidden: $?"'''
+prints = '''
+hidden: 0'''
+
+[[lesson.part]]
+en = '''
+That is why many scripts begin with `set -euo pipefail`. The `u` in it is a gift on top: a misspelled variable is a fault too, and not simply empty. Think of `rm -r "$FOLDER/"` with an empty `FOLDER`.'''
+uk = '''
+Тому багато скриптів починаються з `set -euo pipefail`. Літера `u` в ньому це подарунок додатково: змінна з одруком теж помилка, а не просто порожнє місце. Уявіть `rm -r "$FOLDER/"` з порожньою `FOLDER`.'''
+ru = '''
+Поэтому многие скрипты начинаются с `set -euo pipefail`. Буква `u` в нём это подарок сверху: переменная с опечаткой тоже ошибка, а не просто пустое место. Представьте `rm -r "$FOLDER/"` с пустой `FOLDER`.'''
+run = '''
+bash -c 'set -u; echo "hello $NAEM"' 2> error.txt || echo "stopped: that name does not exist"'''
+prints = '''
+stopped: that name does not exist'''
+
+[[lesson.try]]
+en = 'A chain of three: `true`, then `false`, then `cat`. What is its number with `pipefail`?'
+uk = 'Ланцюжок із трьох: `true`, потім `false`, потім `cat`. Яке його число з `pipefail`?'
+ru = 'Цепочка из трёх: `true`, потом `false`, потом `cat`. Какое у неё число с `pipefail`?'
+run = '''
+set -o pipefail
+true | false | cat
+echo $?'''
+prints = '''
+1'''
+
+[[lesson.try]]
+en = 'Make the folder and the letter, so that `pack2.sh` comes to its end.'
+uk = 'Створіть теку й лист, щоб `pack2.sh` дійшов до кінця.'
+ru = 'Создайте папку и письмо, чтобы `pack2.sh` дошёл до конца.'
+run = '''
+mkdir parcel
+echo "Dear aunt" > letter.txt
+bash pack2.sh
+ls parcel'''
+prints = '''
+the parcel is ready
+letter.txt'''
+
+[[lesson]]
+id = "cicd-by-hand"
+domain = "pipeline"
+for = ["cicd/pipeline/scripts"]
+en = 'The smallest pipeline in the world'
+uk = 'Найменший конвеєр у світі'
+ru = 'Самый маленький конвейер в мире'
+docs = [
+    { label = "Git hooks", url = "https://git-scm.com/docs/githooks" },
+    { label = "git clone", url = "https://git-scm.com/docs/git-clone" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet push -> *@folder Clean folder -> *@recipe Tests -> @signpost Decision''', uk = '''
+@sheet push -> *@folder Чиста тека -> *@recipe Тести -> @signpost Рішення''', ru = '''
+@sheet push -> *@folder Чистая папка -> *@recipe Тесты -> @signpost Решение''' }
+en = '''
+GitHub Actions, GitLab CI and Jenkins look large. Underneath each does the same: **something happens** in the repository, a **clean folder** is made, a few **commands** run in it, and at the end stands a **decision**.
+
+We build one of these ourselves, with nothing but git. Git can call a script when somebody pushes. Such a script is called a **hook**.'''
+uk = '''
+GitHub Actions, GitLab CI і Jenkins здаються великими. Усередині кожен робить те саме: у репозиторії **щось сталося**, створюється **чиста тека**, у ній виконуються кілька **команд**, а наприкінці стоїть **рішення**.
+
+Збудуємо такий самі, маючи лише git. Git уміє викликати скрипт, коли хтось робить push. Такий скрипт зветься **hook**.'''
+ru = '''
+GitHub Actions, GitLab CI и Jenkins кажутся большими. Внутри каждый делает одно и то же: в репозитории **что-то произошло**, создаётся **чистая папка**, в ней выполняются несколько **команд**, а в конце стоит **решение**.
+
+Построим такой сами, имея только git. Git умеет вызывать скрипт, когда кто-то делает push. Такой скрипт называется **hook**.'''
+
+[[lesson.part]]
+en = '''
+First the "server": a repository without working files, that is what `--bare` means. GitHub keeps yours the same way. Then a copy to work in, with a poem and a test for it.'''
+uk = '''
+Спершу «сервер»: репозиторій без робочих файлів, саме це означає `--bare`. GitHub зберігає ваш так само. Потім копія для роботи, у ній вірш і тест до нього.'''
+ru = '''
+Сначала «сервер»: репозиторий без рабочих файлов, именно это означает `--bare`. GitHub хранит ваш так же. Потом копия для работы, в ней стихотворение и тест к нему.'''
+run = '''
+git init -q --bare -b main server.git
+git clone -q server.git work 2> note.txt
+cd work
+git config user.name Anna
+git config user.email anna@example.com
+echo "The snow is falling" > poem.txt
+echo 'test $(wc -l < poem.txt) -le 3' > test.sh
+git add .
+git commit -q -m "The first line"
+ls'''
+prints = '''
+poem.txt
+test.sh'''
+
+[[lesson.part]]
+en = '''
+The hook is called `post-receive` and lies in the folder `hooks` of the server. Line by line:
+
+- Git writes one line for each branch that was pushed: the old commit, the new one and the name. `read` takes it apart into three variables.
+- `mktemp -d` makes an empty folder. That is our clean room: what happens to lie about on your computer is not there.
+- `git archive` packs the files of exactly this commit, `tar` unpacks them in the clean room.
+- Then the test runs, and the `if` decides by its exit code.'''
+uk = '''
+Hook зветься `post-receive` і лежить у теці `hooks` на сервері. Рядок за рядком:
+
+- Git пише по рядку на кожну надіслану гілку: старий коміт, новий і ім’я. `read` розкладає його на три змінні.
+- `mktemp -d` створює порожню теку. Це наша чиста кімната: того, що випадково лежить на вашому комп’ютері, там немає.
+- `git archive` пакує файли саме цього коміту, `tar` розпаковує їх у чистій кімнаті.
+- Потім запускається тест, і `if` вирішує за його кодом завершення.'''
+ru = '''
+Hook называется `post-receive` и лежит в папке `hooks` на сервере. Строка за строкой:
+
+- Git пишет по строке на каждую присланную ветку: старый коммит, новый и имя. `read` раскладывает её на три переменные.
+- `mktemp -d` создаёт пустую папку. Это наша чистая комната: того, что случайно лежит на вашем компьютере, там нет.
+- `git archive` пакует файлы именно этого коммита, `tar` распаковывает их в чистой комнате.
+- Потом запускается тест, и `if` решает по его коду завершения.'''
+file = "server.git/hooks/post-receive"
+code = '''
+#!/bin/bash
+while read -r old new name; do
+  room=$(mktemp -d)
+  git archive "$new" | tar -x -C "$room"
+  if (cd "$room" && bash test.sh); then
+    echo "$name is green"
+  else
+    echo "$name is red"
+  fi
+done'''
+
+[[lesson.part]]
+en = '''
+A hook has to be executable, that is what `chmod +x` is for. Then the push. What the hook says comes back to you with `remote:` in front.'''
+uk = '''
+Hook має бути виконуваним, для цього `chmod +x`. Потім push. Те, що каже hook, повертається до вас із `remote:` попереду.'''
+ru = '''
+Hook должен быть исполняемым, для этого `chmod +x`. Потом push. То, что говорит hook, возвращается к вам с `remote:` впереди.'''
+run = '''
+chmod +x server.git/hooks/post-receive
+cd work
+git push origin main'''
+prints = '''
+remote: refs/heads/main is green
+To …
+ * [new branch]      main -> main'''
+
+[[lesson.part]]
+en = '''
+Now a branch that breaks the rule: the poem may have three lines at most. Look at the name in the answer. It is the **full** name of the branch, `refs/heads/long`. In GitHub Actions you will meet the same one again as `github.ref`.'''
+uk = '''
+Тепер гілка, що порушує правило: у вірші може бути щонайбільше три рядки. Погляньте на ім’я у відповіді. Це **повне** ім’я гілки, `refs/heads/long`. У GitHub Actions ви знову зустрінете його як `github.ref`.'''
+ru = '''
+Теперь ветка, которая нарушает правило: в стихотворении может быть не больше трёх строк. Посмотрите на имя в ответе. Это **полное** имя ветки, `refs/heads/long`. В GitHub Actions вы снова встретите его как `github.ref`.'''
+run = '''
+cd work
+git switch -q -c long
+printf "a\nb\nc\nd\n" >> poem.txt
+git commit -q -a -m "Far too long"
+git push origin long'''
+prints = '''
+remote: refs/heads/long is red
+To …
+ * [new branch]      long -> long'''
+
+[[lesson.part]]
+en = '''
+That is a whole CI. Everything the large ones add is comfort: a page to look at, many machines, a place for secrets. The usual mistake is the same everywhere too: "but it works on my computer". Then something lies there that is not in git, and the clean room does not have it.'''
+uk = '''
+Це вже ціле CI. Усе, що додають великі, це зручність: сторінка, щоб дивитися, багато машин, місце для секретів. І звична помилка всюди та сама: «але ж на моєму комп’ютері працює». Отже, там лежить щось, чого немає в git, і в чистій кімнаті цього теж немає.'''
+ru = '''
+Это уже целое CI. Всё, что добавляют большие, это удобство: страница, чтобы смотреть, много машин, место для секретов. И привычная ошибка везде та же: «но ведь на моём компьютере работает». Значит, там лежит что-то, чего нет в git, и в чистой комнате этого тоже нет.'''
+
+[[lesson.try]]
+en = 'Shorten the poem on the branch `long` to one line and push again. It has to become green.'
+uk = 'Скоротіть вірш на гілці `long` до одного рядка й знову зробіть push. Вона має стати зеленою.'
+ru = 'Сократите стихотворение на ветке `long` до одной строки и снова сделайте push. Она должна стать зелёной.'
+run = '''
+cd work
+echo "The snow is falling" > poem.txt
+git commit -q -a -m "Short again"
+git push origin long'''
+prints = '''
+remote: refs/heads/long is green
+To …
+   …  long -> long'''
+
+[[lesson.try]]
+en = 'Remove `test.sh` on a new branch `lazy` and push. What does a pipeline say when there is no test?'
+uk = 'Видаліть `test.sh` на новій гілці `lazy` і зробіть push. Що каже конвеєр, коли тесту немає?'
+ru = 'Удалите `test.sh` на новой ветке `lazy` и сделайте push. Что говорит конвейер, когда теста нет?'
+run = '''
+cd work
+git switch -q -c lazy
+git rm -q test.sh
+git commit -q -m "No test, no trouble"
+git push origin lazy'''
+prints = '''
+remote: bash: test.sh: No such file or directory
+remote: refs/heads/lazy is red
+To …
+ * [new branch]      lazy -> lazy'''
+
+[[lesson]]
+id = "cicd-workflow"
+domain = "pipeline"
+for = ["cicd/pipeline/workflows"]
+en = 'Reading a workflow'
+uk = 'Читаємо workflow'
+ru = 'Читаем workflow'
+docs = [
+    { label = "Workflow syntax", url = "https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax" },
+    { label = "Events that trigger workflows", url = "https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# Workflow
+@book on / when -> *@recipe jobs / what -> @computer runs-on / where''', uk = '''
+# Workflow
+@book on / коли -> *@recipe jobs / що -> @computer runs-on / де''', ru = '''
+# Workflow
+@book on / когда -> *@recipe jobs / что -> @computer runs-on / где''' }
+en = '''
+In GitHub Actions a pipeline is a file. It lies in the repository itself, in the folder `.github/workflows`, and is called a **workflow**. Because it lies in git, one sees who changed it and when, exactly as with the program.
+
+It is built like a cookbook. The workflow is the book, a **job** is a recipe, a **step** is a line in it. Each job gets a kitchen of its own: a fresh machine that is thrown away afterwards.'''
+uk = '''
+У GitHub Actions конвеєр це файл. Він лежить у самому репозиторії, у теці `.github/workflows`, і зветься **workflow**. Оскільки він у git, видно, хто й коли його змінив, точно як із програмою.
+
+Побудований він як куховарська книга. Workflow це книга, **job** це рецепт, **step** це рядок у ньому. Кожен job отримує власну кухню: свіжу машину, яку потім викидають.'''
+ru = '''
+В GitHub Actions конвейер это файл. Он лежит в самом репозитории, в папке `.github/workflows`, и называется **workflow**. Раз он в git, видно, кто и когда его изменил, точно как с программой.
+
+Устроен он как поваренная книга. Workflow это книга, **job** это рецепт, **step** это строка в нём. Каждый job получает собственную кухню: свежую машину, которую потом выбрасывают.'''
+
+[[lesson.part]]
+en = '''
+Here is a small one, for a library. Read it from top to bottom:
+
+- `name` is what stands in the list on the page.
+- `on` says **when**: here at a push to the branch `main`.
+- `jobs` holds the jobs. Ours is called `check`, a name you choose yourself.
+- `runs-on` says on which machine.
+- `uses` takes a ready step made by somebody else, `run` is a command as in the terminal.'''
+uk = '''
+Ось маленький, для бібліотеки. Читайте згори вниз:
+
+- `name` це те, що стоїть у списку на сторінці.
+- `on` каже, **коли**: тут під час push у гілку `main`.
+- `jobs` містить завдання. Наше зветься `check`, це ім’я ви обираєте самі.
+- `runs-on` каже, на якій машині.
+- `uses` бере готовий крок, зроблений кимось іншим, а `run` це команда, як у терміналі.'''
+ru = '''
+Вот маленький, для библиотеки. Читайте сверху вниз:
+
+- `name` это то, что стоит в списке на странице.
+- `on` говорит, **когда**: здесь при push в ветку `main`.
+- `jobs` содержит задания. Наше называется `check`, это имя вы выбираете сами.
+- `runs-on` говорит, на какой машине.
+- `uses` берёт готовый шаг, сделанный кем-то другим, а `run` это команда, как в терминале.'''
+file = ".github/workflows/library.yml"
+code = '''
+name: library
+on:
+  push:
+    branches: [main]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./count-books.sh'''
+
+[[lesson.part]]
+en = '''
+The first step surprises nearly everybody: `actions/checkout`. The fresh machine is **empty**, your files are not there yet. This step fetches them. Whoever forgets it reads `No such file or directory` and looks for the fault in the wrong place.
+
+Exactly that happens here, in an empty folder:'''
+uk = '''
+Перший крок дивує майже всіх: `actions/checkout`. Свіжа машина **порожня**, ваших файлів там ще немає. Цей крок їх приносить. Хто його забуде, прочитає `No such file or directory` і шукатиме помилку не там.
+
+Саме це відбувається тут, у порожній теці:'''
+ru = '''
+Первый шаг удивляет почти всех: `actions/checkout`. Свежая машина **пустая**, ваших файлов там ещё нет. Этот шаг их приносит. Кто его забудет, прочитает `No such file or directory` и будет искать ошибку не там.
+
+Именно это происходит здесь, в пустой папке:'''
+run = '''
+mkdir fresh-machine
+cd fresh-machine
+bash count-books.sh
+echo "code $?"'''
+prints = '''
+bash: count-books.sh: No such file or directory
+code 127'''
+
+[[lesson.part]]
+en = '''
+`on` can listen to more than one thing:
+
+- `push`: somebody has sent commits.
+- `pull_request`: somebody proposes a change. The tests run **before** it gets into `main`, and that is the best moment.
+- `schedule`: by the clock, for example every night.
+- `workflow_dispatch`: a button on the page.'''
+uk = '''
+`on` може слухати не лише одне:
+
+- `push`: хтось надіслав коміти.
+- `pull_request`: хтось пропонує зміну. Тести йдуть **до** того, як вона потрапить у `main`, і це найкраща мить.
+- `schedule`: за годинником, наприклад щоночі.
+- `workflow_dispatch`: кнопка на сторінці.'''
+ru = '''
+`on` может слушать не только одно:
+
+- `push`: кто-то прислал коммиты.
+- `pull_request`: кто-то предлагает правку. Тесты идут **до** того, как она попадёт в `main`, и это лучший момент.
+- `schedule`: по часам, например каждую ночь.
+- `workflow_dispatch`: кнопка на странице.'''
+file = ".github/workflows/night.yml"
+code = '''
+name: night watch
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./look-for-dead-links.sh'''
+
+[[lesson.part]]
+en = '''
+If a workflow does not start, it does not complain either: the list simply stays empty. Then ask three questions, in this order:
+
+1. Does the file really lie in `.github/workflows`, and does it end with `.yml` or `.yaml`?
+2. Is the branch under `on` spelled exactly like the real one?
+3. Is the indentation right? In YAML spaces count, tabs are not allowed.'''
+uk = '''
+Якщо workflow не запускається, він і не скаржиться: список просто порожній. Тоді поставте три запитання, саме в такому порядку:
+
+1. Чи справді файл лежить у `.github/workflows` і закінчується на `.yml` або `.yaml`?
+2. Чи гілка під `on` написана точно так, як справжня?
+3. Чи правильні відступи? У YAML пробіли мають значення, а табуляція заборонена.'''
+ru = '''
+Если workflow не запускается, он и не жалуется: список просто пустой. Тогда задайте три вопроса, именно в таком порядке:
+
+1. Правда ли файл лежит в `.github/workflows` и заканчивается на `.yml` или `.yaml`?
+2. Ветка под `on` написана точно так же, как настоящая?
+3. Правильные ли отступы? В YAML пробелы важны, а табуляция запрещена.'''
+run = '''
+ls .github/workflows'''
+prints = '''
+library.yml
+night.yml'''
+
+[[lesson.try]]
+en = 'Which of the two files has a button on the page? Let `grep` tell you.'
+uk = 'Який із двох файлів має кнопку на сторінці? Нехай скаже `grep`.'
+ru = 'У какого из двух файлов есть кнопка на странице? Пусть скажет `grep`.'
+run = '''
+grep -l workflow_dispatch .github/workflows/*'''
+prints = '''
+.github/workflows/night.yml'''
+
+[[lesson.try]]
+en = 'Are there tabs in the files? There must be none.'
+uk = 'Чи є у файлах табуляція? Її не повинно бути.'
+ru = 'Есть ли в файлах табуляция? Её быть не должно.'
+run = '''
+grep "$(printf "\t")" .github/workflows/* || echo "no tabs"'''
+prints = '''
+no tabs'''
+
+[[lesson]]
+id = "cicd-jobs"
+domain = "pipeline"
+for = ["cicd/pipeline/workflows"]
+en = 'One after the other, and what is passed on'
+uk = 'Одне за одним, і що передається далі'
+ru = 'Одно за другим, и что передаётся дальше'
+docs = [
+    { label = "Using jobs in a workflow", url = "https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs" },
+    { label = "Workflow artifacts", url = "https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# Without needs
+@recipe spelling | @book print
+# With needs
+*@recipe spelling -> *@book print''', uk = '''
+# Без needs
+@recipe spelling | @book print
+# З needs
+*@recipe spelling -> *@book print''', ru = '''
+# Без needs
+@recipe spelling | @book print
+# С needs
+*@recipe spelling -> *@book print''' }
+en = '''
+Two jobs in a file look as if the second waited for the first. It does not: **all jobs start at the same time**. For tests this is good, it saves time. For "test, then print the book" it is bad.
+
+The word `needs` puts them in order. If the first one fails, the second does not even begin and stays grey in the list.'''
+uk = '''
+Два завдання у файлі виглядають так, ніби друге чекає на перше. Ні: **усі завдання стартують одночасно**. Для тестів це добре, економить час. Для «спершу перевір, потім друкуй книгу» погано.
+
+Порядок задає слово `needs`. Якщо перше впаде, друге навіть не почнеться й лишиться в списку сірим.'''
+ru = '''
+Два задания в файле выглядят так, будто второе ждёт первое. Нет: **все задания стартуют одновременно**. Для тестов это хорошо, экономит время. Для «сначала проверь, потом печатай книгу» плохо.
+
+Порядок задаёт слово `needs`. Если первое упадёт, второе даже не начнётся и останется в списке серым.'''
+
+[[lesson.part]]
+en = '''
+The second trap: each job has a machine of its own. What the first one builds is **gone** for the second. It has to be handed over like a parcel at the post office:
+
+- `upload-artifact` hands in the file under a name.
+- `download-artifact` fetches it in the other job by the same name.'''
+uk = '''
+Друга пастка: у кожного завдання своя машина. Те, що зібрало перше, для другого **зникло**. Це треба передати, як посилку на пошті:
+
+- `upload-artifact` здає файл під певним ім’ям.
+- `download-artifact` забирає його в іншому завданні за тим самим ім’ям.'''
+ru = '''
+Вторая ловушка: у каждого задания своя машина. То, что собрало первое, для второго **исчезло**. Это надо передать, как посылку на почте:
+
+- `upload-artifact` сдаёт файл под каким-то именем.
+- `download-artifact` забирает его в другом задании по тому же имени.'''
+file = "book.yml"
+code = '''
+name: book
+on: [push]
+jobs:
+  typeset:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./typeset.sh book.pdf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: finished-book
+          path: book.pdf
+  print:
+    needs: typeset
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: finished-book
+      - run: ls -l book.pdf'''
+
+[[lesson.part]]
+en = '''
+You can play this with two folders in place of two machines. In the second one the book is missing, until somebody brings the parcel.'''
+uk = '''
+Це можна розіграти з двома теками замість двох машин. У другій книги немає, доки хтось не принесе посилку.'''
+ru = '''
+Это можно разыграть с двумя папками вместо двух машин. Во второй книги нет, пока кто-то не принесёт посылку.'''
+run = '''
+mkdir typeset print post-office
+echo "Chapter one" > typeset/book.pdf
+cat print/book.pdf 2> error.txt || echo "no book here"
+cp typeset/book.pdf post-office/
+cp post-office/book.pdf print/
+cat print/book.pdf'''
+prints = '''
+no book here
+Chapter one'''
+
+[[lesson.part]]
+en = '''
+One thing is worth remembering for later: build **once** and hand on exactly this one file. If the second job builds again, it may come out differently, and then the tests have tested something else than what the customers get.
+
+`if` is the third word. It lets a job or a step run only under a condition, for example only for a tag. `needs` asks "after what", `if` asks "at all?".'''
+uk = '''
+Одну річ варто запам’ятати надалі: збирайте **один раз** і передавайте саме цей файл. Якщо друге завдання збиратиме знову, може вийти інакше, і тоді тести перевірили не те, що отримають клієнти.
+
+Третє слово це `if`. Воно дозволяє завданню чи кроку йти лише за певної умови, наприклад тільки для тегу. `needs` питає «після чого», `if` питає «чи взагалі?».'''
+ru = '''
+Одну вещь стоит запомнить на будущее: собирайте **один раз** и передавайте именно этот файл. Если второе задание соберёт заново, может выйти иначе, и тогда тесты проверили не то, что получат клиенты.
+
+Третье слово это `if`. Оно позволяет заданию или шагу идти только при условии, например только для тега. `needs` спрашивает «после чего», `if` спрашивает «вообще ли?».'''
+file = "party.yml"
+code = '''
+name: party
+on: [push]
+jobs:
+  fireworks:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "a new edition is out"'''
+
+[[lesson.try]]
+en = 'In `book.yml`, after which job does `print` wait? Find the line.'
+uk = 'На яке завдання чекає `print` у файлі `book.yml`? Знайдіть рядок.'
+ru = 'Какое задание ждёт `print` в файле `book.yml`? Найдите строку.'
+run = '''
+grep needs book.yml'''
+prints = '''
+    needs: typeset'''
+
+[[lesson.try]]
+en = 'Under which name does the parcel lie at the post office? It must stand in `book.yml` twice.'
+uk = 'Під яким ім’ям посилка лежить на пошті? У `book.yml` воно має стояти двічі.'
+ru = 'Под каким именем посылка лежит на почте? В `book.yml` оно должно стоять дважды.'
+run = '''
+grep "name: finished" book.yml'''
+prints = '''
+          name: finished-book
+          name: finished-book'''

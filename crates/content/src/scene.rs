@@ -50,6 +50,8 @@ pub enum World {
     Islands,
     /// PostgreSQL: the savanna.
     Savanna,
+    /// CI/CD: a railway from station to station.
+    Rail,
 }
 
 impl World {
@@ -63,6 +65,7 @@ impl World {
             "go" => Self::Burrow,
             "helm" => Self::Islands,
             "postgres" => Self::Savanna,
+            "cicd" => Self::Rail,
             _ => Self::Meadow,
         }
     }
@@ -78,6 +81,7 @@ impl World {
             Self::Meadow => include_str!("../art/hero/bee.svg"),
             Self::Islands => include_str!("../art/hero/sail.svg"),
             Self::Savanna => include_str!("../art/hero/elephant.svg"),
+            Self::Rail => include_str!("../art/hero/train.svg"),
         }
     }
 
@@ -160,6 +164,15 @@ impl World {
                 Tone("#e6c78f", "#7d6a4b"),
                 Tone("#c29d61", "#574a34"),
                 Tone("#cda56a", "#8d774f"),
+            ),
+            Self::Rail => t(
+                Tone("#e8f0f4", "#272b34"),
+                Tone("#cbd9df", "#36404b"),
+                Tone("#d6e2cd", "#36433c"),
+                Tone("#b1c6a5", "#4b5d50"),
+                Tone("#efe6d8", "#77706a"),
+                Tone("#c98b76", "#7d5a50"),
+                Tone("#8b7565", "#6d6059"),
             ),
         }
     }
@@ -995,6 +1008,32 @@ fn ground(
                 t.ground,
             );
         }
+        World::Rail => {
+            pen.hills(wide, horizon, 34.0, t.far);
+            pen.fill(&all(horizon, end), t.ground);
+            // Poles with wires along the line.
+            let wire = Tone("#a8b6bd", "#4d5964");
+            let step = 118.0;
+            let mut x = 40.0 + 50.0 * pen.chance();
+            while x < wide {
+                let hides = |[l, t, w, h]: &[f32; 4]| {
+                    x + 12.0 > *l && x - 12.0 < l + w && horizon > *t && horizon - 46.0 < t + h
+                };
+                if !taken.iter().any(hides) {
+                    let top = horizon - 42.0;
+                    pen.line(
+                        &format!(
+                            "M{x:.0} {horizon:.0}V{top:.0}M{:.0} {:.0}h18",
+                            x - 9.0,
+                            top + 6.0
+                        ),
+                        wire,
+                        2.4,
+                    );
+                }
+                x += step;
+            }
+        }
         World::Islands => {
             pen.oval(sun.0, horizon, 44.0, 44.0, Tone("#f7c9a0", "#a8705e"));
             pen.hills(wide, horizon, 22.0, t.far);
@@ -1037,13 +1076,13 @@ fn props(pen: &mut Pen, world: World, t: Tones, [from, end, wide]: [f32; 3], tak
             World::Ice | World::Harbor | World::Islands => {
                 pen.line(&format!("M{x:.0} {y:.0}q6-5 12 0t12 0"), t.deep, 1.8);
             }
-            World::Garden | World::Meadow | World::Savanna => {
+            World::Garden | World::Meadow | World::Savanna | World::Rail => {
                 pen.line(
                     &format!("M{x:.0} {y:.0}l-4-8M{x:.0} {y:.0}v-10M{x:.0} {y:.0}l4-8"),
                     t.deep,
                     2.0,
                 );
-                if world != World::Savanna && nth % 3 == 0 {
+                if matches!(world, World::Garden | World::Meadow) && nth % 3 == 0 {
                     let petals = [
                         Tone("#ecb4cf", "#c98bab"),
                         Tone("#f3a989", "#c9826a"),
@@ -1149,6 +1188,44 @@ fn base(pen: &mut Pen, world: World, stand: &Stand) {
                 t.edge,
                 0.8,
             );
+        }
+        World::Rail => {
+            // A platform: bricks below, a yellow line along its edge, a lamp at its end.
+            pen.fill(&format!("M{l:.1} {y:.1}H{r:.1}v15H{l:.1}z"), t.edge);
+            let mut bricks = format!("M{l:.1} {:.1}H{r:.1}", y + 9.5);
+            for i in 0..=(half / 9.0) as usize {
+                let at = l + 6.0 + 18.0 * i as f32;
+                if at + 9.0 < r {
+                    let _ = write!(
+                        bricks,
+                        "M{at:.1} {:.1}v5M{:.1} {:.1}v5",
+                        y + 4.5,
+                        at + 9.0,
+                        y + 10.0
+                    );
+                }
+            }
+            pen.line(&bricks, t.base, 0.9);
+            let slab = format!(
+                "M{:.1} {:.1}H{:.1}L{r:.1} {:.1}H{l:.1}z",
+                l + 8.0,
+                y - h,
+                r - 8.0,
+                y + 4.0
+            );
+            pen.fill(&slab, t.base);
+            pen.line(
+                &format!("M{:.1} {:.1}H{:.1}", l + 4.0, y + 0.5, r - 4.0),
+                Tone("#e8bd55", "#cfa850"),
+                2.2,
+            );
+            let p = l + 8.0;
+            pen.line(
+                &format!("M{p:.1} {:.1}v-30", y - 4.0),
+                Tone("#6c7883", "#98a3ad"),
+                2.4,
+            );
+            pen.oval(p, y - 37.0, 5.0, 5.5, SUN);
         }
         World::Garden => {
             pen.oval(x, y + 5.0, half, h, t.edge);
@@ -1300,6 +1377,21 @@ fn road(pen: &mut Pen, world: World, [x1, y1, x2, y2]: [f32; 4], broken: bool) {
                         tone,
                         wide,
                     );
+                }
+            }
+        }
+        World::Rail => {
+            for &(a, b) in parts {
+                let count = ((long * (b - a) / 9.0) as usize).max(1);
+                let mut sleepers = String::new();
+                for i in 0..=count {
+                    let s = a + (b - a) * i as f32 / count as f32;
+                    let ((x1, y1), (x2, y2)) = (at(s, -1.0), at(s, 15.0));
+                    let _ = write!(sleepers, "M{x1:.1} {y1:.1}L{x2:.1} {y2:.1}");
+                }
+                pen.line(&sleepers, t.road, 3.6);
+                for side in [2.0, 12.0] {
+                    pen.line(&line(a, b, side, 0.0), Tone("#76838d", "#a3adb6"), 2.2);
                 }
             }
         }

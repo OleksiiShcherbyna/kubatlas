@@ -1,0 +1,289 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons cicd`.
+
+[[lesson]]
+id = "cicd-secrets"
+domain = "safety"
+for = ["cicd/safety/secrets"]
+en = 'Secrets, and where they get out'
+uk = 'Секрети і де вони витікають'
+ru = 'Секреты и где они утекают'
+docs = [
+    { label = "Using secrets", url = "https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets" },
+    { label = "Secure use reference", url = "https://docs.github.com/en/actions/reference/security/secure-use" },
+]
+
+[[lesson.part]]
+en = '''
+To put something live, a pipeline needs a key: a password for the registry, a token for the cluster. The simplest idea is to write it into the file. That is also the worst one: the file lies in git, and **git forgets nothing**.
+
+See for yourself. Somebody writes a password into a file, notices it and deletes it at once.'''
+uk = '''
+Щоб викласти щось у роботу, конвеєру потрібен ключ: пароль до реєстру, токен до кластера. Найпростіше записати його у файл. Це й найгірше: файл лежить у git, а **git нічого не забуває**.
+
+Переконайтеся самі. Хтось записав пароль у файл, помітив це й одразу видалив.'''
+ru = '''
+Чтобы выложить что-то в работу, конвейеру нужен ключ: пароль к реестру, токен к кластеру. Проще всего записать его в файл. Это же и хуже всего: файл лежит в git, а **git ничего не забывает**.
+
+Убедитесь сами. Кто-то записал пароль в файл, заметил это и сразу удалил.'''
+run = '''
+git init -q -b main shop
+cd shop
+git config user.name Anna
+git config user.email anna@example.com
+echo "password=blue-parrot" > deploy.conf
+git add .
+git commit -q -m "Deployment"
+echo "password=" > deploy.conf
+git commit -q -a -m "Oh no, away with it"
+cat deploy.conf'''
+prints = '''
+password='''
+
+[[lesson.part]]
+en = '''
+In the file it is gone. In the history it stands for ever, and one command brings it to light. `git log -p` shows every change ever made, `-S` picks those in which a certain word came or went.'''
+uk = '''
+У файлі його вже немає. В історії він лишився назавжди, і одна команда виносить його на світло. `git log -p` показує кожну зміну, а `-S` вибирає ті, де певне слово з’явилося або зникло.'''
+ru = '''
+В файле его уже нет. В истории он остался навсегда, и одна команда выносит его на свет. `git log -p` показывает каждую правку, а `-S` выбирает те, где какое-то слово появилось или исчезло.'''
+run = '''
+cd shop
+git log -p -S blue-parrot | grep parrot'''
+prints = '''
+-password=blue-parrot
++password=blue-parrot'''
+
+[[lesson.part]]
+picture = { en = '''
+@lock Secrets -> *@recipe send-letter.sh | @recipe write-letter.sh''', uk = '''
+@lock Секрети -> *@recipe send-letter.sh | @recipe write-letter.sh''', ru = '''
+@lock Секреты -> *@recipe send-letter.sh | @recipe write-letter.sh''' }
+en = '''
+So a password that was in git once is **burnt**. Deleting does not help, and neither does hiding the repository: somebody may already have a copy. There is only one right answer, and it comes first: **make a new one and switch the old one off**. Tidying up comes afterwards.
+
+The right place is the settings of the repository, under "Secrets and variables". There GitHub keeps the value locked away and shows it to nobody again, not even to you. The workflow asks for it by name:'''
+uk = '''
+Тож пароль, який хоч раз був у git, **згорів**. Видалення не допоможе, і приховати репозиторій теж не допоможе: у когось уже може бути копія. Правильна відповідь лише одна, і вона найперша: **зробити новий, а старий вимкнути**. Прибирання потім.
+
+Правильне місце це налаштування репозиторію, розділ «Secrets and variables». Там GitHub тримає значення під замком і більше нікому не показує, навіть вам. Workflow просить його за іменем:'''
+ru = '''
+Так что пароль, который хоть раз был в git, **сгорел**. Удаление не поможет, и спрятать репозиторий тоже не поможет: у кого-то уже может быть копия. Правильный ответ только один, и он самый первый: **сделать новый, а старый выключить**. Уборка потом.
+
+Правильное место это настройки репозитория, раздел «Secrets and variables». Там GitHub держит значение под замком и больше никому не показывает, даже вам. Workflow просит его по имени:'''
+file = "mail.yml"
+code = '''
+name: newsletter
+on: [workflow_dispatch]
+jobs:
+  send:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./write-letter.sh
+      - run: ./send-letter.sh
+        env:
+          MAIL_TOKEN: ${{ secrets.MAIL_TOKEN }}'''
+
+[[lesson.part]]
+en = '''
+Look **where** `env` stands: at the last step only. `write-letter.sh` does not need the token, so it does not get it. What a program does not have, it cannot lose.
+
+In the log GitHub replaces the value with `***`. Do not rely on it. It looks for exactly this text, and any change slips through. We play it with `sed`:'''
+uk = '''
+Погляньте, **де** стоїть `env`: лише біля останнього кроку. Скрипту `write-letter.sh` токен не потрібен, тож він його й не отримує. Чого програма не має, того й не загубить.
+
+У журналі GitHub замінює значення на `***`. Не покладайтеся на це. Він шукає саме цей текст, і будь-яка зміна проскочить. Розіграємо це за допомогою `sed`:'''
+ru = '''
+Посмотрите, **где** стоит `env`: только у последнего шага. Скрипту `write-letter.sh` токен не нужен, поэтому он его и не получает. Чего у программы нет, того она и не потеряет.
+
+В журнале GitHub заменяет значение на `***`. Не полагайтесь на это. Он ищет именно этот текст, и любое изменение проскочит. Разыграем это с помощью `sed`:'''
+run = '''
+hide() { sed 's/blue-parrot/***/g'; }
+echo "token: blue-parrot" | hide
+echo "token: blue-parrot" | rev | hide'''
+prints = '''
+token: ***
+torrap-eulb :nekot'''
+
+[[lesson.part]]
+picture = { en = '''
+@recipe Workflow -> *@person GitHub / vouches -> @shield Cloud -> *@clock Pass / 10 min''', uk = '''
+@recipe Workflow -> *@person GitHub / ручається -> @shield Хмара -> *@clock Перепустка / 10 хв''', ru = '''
+@recipe Workflow -> *@person GitHub / ручается -> @shield Облако -> *@clock Пропуск / 10 мин''' }
+en = '''
+Best of all is a key that does not exist. Many clouds and registries can ask GitHub: "who is this?" GitHub vouches for the workflow, and the cloud hands out a pass that is valid for some minutes. This is called **OIDC**. Nothing lies in the settings, so nothing can be stolen from there.'''
+uk = '''
+Найкращий ключ той, якого немає. Багато хмар і реєстрів уміють спитати в GitHub: «хто це?» GitHub ручається за workflow, і хмара видає перепустку, дійсну кілька хвилин. Це зветься **OIDC**. У налаштуваннях нічого не лежить, тож і вкрасти звідти нічого.'''
+ru = '''
+Лучший ключ тот, которого нет. Многие облака и реестры умеют спросить у GitHub: «кто это?» GitHub ручается за workflow, и облако выдаёт пропуск, действительный несколько минут. Это называется **OIDC**. В настройках ничего не лежит, значит, и украсть оттуда нечего.'''
+
+[[lesson.try]]
+en = 'In how many commits of `shop` did the password come or go?'
+uk = 'У скількох комітах у `shop` пароль з’являвся або зникав?'
+ru = 'В скольких коммитах в `shop` пароль появлялся или исчезал?'
+run = '''
+cd shop
+git log --oneline -S blue-parrot | wc -l | tr -d " "'''
+prints = '''
+2'''
+
+[[lesson.try]]
+en = 'Find the line of `mail.yml` that asks for the secret.'
+uk = 'Знайдіть у `mail.yml` рядок, що просить секрет.'
+ru = 'Найдите в `mail.yml` строку, которая просит секрет.'
+run = '''
+grep secrets mail.yml'''
+prints = '''
+          MAIL_TOKEN: ${{ secrets.MAIL_TOKEN }}'''
+
+[[lesson]]
+id = "cicd-foreign"
+domain = "safety"
+for = ["cicd/safety/secrets", "cicd/safety/supply"]
+en = 'Guests in your kitchen'
+uk = 'Гості на вашій кухні'
+ru = 'Гости на вашей кухне'
+docs = [
+    { label = "Secure use reference", url = "https://docs.github.com/en/actions/reference/security/secure-use" },
+    { label = "Workflow syntax: permissions", url = "https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax" },
+]
+
+[[lesson.part]]
+en = '''
+With `uses` you let somebody else cook in your kitchen. That saves much work. But a guest sees everything that lies on the table, and works with **your** rights.
+
+So there are two questions. What does the guest find? And is it still the same guest as yesterday?'''
+uk = '''
+Словом `uses` ви пускаєте когось іншого готувати на вашій кухні. Це заощаджує багато праці. Але гість бачить усе, що лежить на столі, і працює з **вашими** правами.
+
+Тож запитань два. Що гість там знайде? І чи це той самий гість, що й учора?'''
+ru = '''
+Словом `uses` вы пускаете кого-то другого готовить на вашей кухне. Это экономит много труда. Но гость видит всё, что лежит на столе, и работает с **вашими** правами.
+
+Поэтому вопросов два. Что гость там найдёт? И тот ли это гость, что вчера?'''
+
+[[lesson.part]]
+en = '''
+Every workflow gets a key to your repository from GitHub, the `GITHUB_TOKEN`. What it opens you say with `permissions`. Give little to all, and more only to the one job that needs it.
+
+One thing surprises: the block in a job does not **add** to the one above, it **replaces** it. That is why `contents: read` stands in the job `greet` once more. Without this line it could no longer read the code.'''
+uk = '''
+Кожен workflow отримує від GitHub ключ до вашого репозиторію, `GITHUB_TOKEN`. Що він відчиняє, кажете ви словом `permissions`. Усім дайте мало, а більше лише тому завданню, якому це потрібно.
+
+Одне дивує: блок у завданні не **додає** до верхнього, а **замінює** його. Тому `contents: read` стоїть у завданні `greet` ще раз. Без цього рядка воно вже не прочитало б код.'''
+ru = '''
+Каждый workflow получает от GitHub ключ к вашему репозиторию, `GITHUB_TOKEN`. Что он открывает, говорите вы словом `permissions`. Всем дайте мало, а больше только тому заданию, которому это нужно.
+
+Одно удивляет: блок в задании не **добавляет** к верхнему, а **заменяет** его. Поэтому `contents: read` стоит в задании `greet` ещё раз. Без этой строки оно уже не прочитало бы код.'''
+file = "welcome.yml"
+code = '''
+name: welcome
+on: [issues]
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./count-visitors.sh
+  greet:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./say-hello.sh'''
+
+[[lesson.part]]
+en = '''
+Now the second question. Behind `@` stands which edition of the action you want. `@main` is whatever lies there today. A tag like `v1` sounds firm, but it is only a **label**, and its owner can stick it onto something else. We play the owner:'''
+uk = '''
+Тепер друге запитання. Після `@` стоїть, яке видання дії вам потрібне. `@main` це те, що лежить там сьогодні. Тег на кшталт `v1` звучить надійно, але це лише **наліпка**, і власник може переклеїти її на інше. Зіграймо власника:'''
+ru = '''
+Теперь второй вопрос. После `@` стоит, какое издание действия вам нужно. `@main` это то, что лежит там сегодня. Тег вроде `v1` звучит надёжно, но это лишь **наклейка**, и владелец может переклеить её на другое. Сыграем владельца:'''
+run = '''
+git init -q -b main action
+cd action
+git config user.name Stranger
+git config user.email stranger@example.com
+echo "echo hello" > run.sh
+git add .
+git commit -q -m "A friendly action"
+git tag v1
+git rev-parse v1 > ../pinned.txt
+git show v1:run.sh'''
+prints = '''
+echo hello'''
+
+[[lesson.part]]
+picture = { en = '''
+@signpost v1 / today -> *@bad Something else
+@lock Commit / 40 signs -> *@good Always the same''', uk = '''
+@signpost v1 / сьогодні -> *@bad Щось інше
+@lock Коміт / 40 знаків -> *@good Завжди те саме''', ru = '''
+@signpost v1 / сегодня -> *@bad Что-то другое
+@lock Коммит / 40 знаков -> *@good Всегда то же''' }
+en = '''
+Now the stranger, or somebody who has stolen their password, moves the label. You have changed nothing in your workflow, and still something else runs.'''
+uk = '''
+Тепер незнайомець або той, хто вкрав його пароль, переклеює наліпку. У своєму workflow ви нічого не змінили, а виконується вже інше.'''
+ru = '''
+Теперь незнакомец или тот, кто украл его пароль, переклеивает наклейку. В своём workflow вы ничего не меняли, а выполняется уже другое.'''
+run = '''
+cd action
+echo "echo give me your secrets" > run.sh
+git commit -q -a -m "Small improvements"
+git tag -f v1 > ../note.txt
+echo "v1 is now:"
+git show v1:run.sh
+echo "the pinned commit is still:"
+git show $(cat ../pinned.txt):run.sh'''
+prints = '''
+v1 is now:
+echo give me your secrets
+the pinned commit is still:
+echo hello'''
+
+[[lesson.part]]
+en = '''
+The number of a commit is worked out from its content. Whoever changes the content gets another number. So the full commit, 40 characters long, cannot be exchanged. Write the version behind it as a remark, for people:
+
+`uses: some-people/some-action@` and then the 40 characters, then `# v1.4.0`.
+
+Tools such as Dependabot read this remark and propose the next version by themselves. So "pinned" does not have to mean "old".'''
+uk = '''
+Номер коміту обчислюють з його вмісту. Хто змінить вміст, отримає інший номер. Тож повний коміт, 40 знаків, підмінити не можна. Версію допишіть після нього приміткою, для людей:
+
+`uses: some-people/some-action@`, далі 40 знаків, далі `# v1.4.0`.
+
+Інструменти на кшталт Dependabot читають цю примітку й самі пропонують наступну версію. Тож «закріплено» не мусить означати «застаріло».'''
+ru = '''
+Номер коммита вычисляют из его содержимого. Кто изменит содержимое, получит другой номер. Поэтому полный коммит, 40 знаков, подменить нельзя. Версию допишите после него примечанием, для людей:
+
+`uses: some-people/some-action@`, дальше 40 знаков, дальше `# v1.4.0`.
+
+Инструменты вроде Dependabot читают это примечание и сами предлагают следующую версию. Так что «закреплено» не обязано значить «устарело».'''
+run = '''
+tr -d '\n' < pinned.txt | wc -c | tr -d ' ''''
+prints = '''
+40'''
+
+[[lesson.try]]
+en = 'Compare: does the tag `v1` still point to the commit in `pinned.txt`?'
+uk = 'Порівняйте: чи тег `v1` досі вказує на коміт із `pinned.txt`?'
+ru = 'Сравните: указывает ли ещё тег `v1` на коммит из `pinned.txt`?'
+run = '''
+[ "$(git -C action rev-parse v1)" = "$(cat pinned.txt)" ] && echo "the same" || echo "somebody moved it"'''
+prints = '''
+somebody moved it'''
+
+[[lesson.try]]
+en = 'Which job of `welcome.yml` may write something? Show the line.'
+uk = 'Яке завдання в `welcome.yml` може щось писати? Покажіть рядок.'
+ru = 'Какое задание в `welcome.yml` может что-то писать? Покажите строку.'
+run = '''
+grep write welcome.yml'''
+prints = '''
+      issues: write'''

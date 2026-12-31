@@ -113,6 +113,18 @@ fn a_picture() {
     let tongue = Language::ALL.into_iter().find(|l| l.code() == tongue);
     let mut app = App::with(tongue.unwrap_or(Language::English), &var("LESSON"));
     app.dark = !var("DARK").is_empty();
+    // Lines typed before the picture is taken; `tick` lets the cluster live for one beat.
+    for line in var("DO")
+        .split(';')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        let what = match line {
+            "tick" => crate::board::Event::Tick,
+            _ => crate::board::Event::Do(line.to_owned()),
+        };
+        let _ = app.update(Message::Lesson(Event::Board(what)));
+    }
     let side = |name, or| var(name).parse().unwrap_or(or);
     let size = Size::new(side("WIDE", 1387.0), side("TALL", 820.0));
     let mut ui = shown(&app, size);

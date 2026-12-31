@@ -238,6 +238,8 @@ mod tests {
                 "https://helm.sh/docs/",
                 "https://kubectl.docs.kubernetes.io/",
                 "https://www.postgresql.org/docs/",
+                "https://docs.github.com/en/actions/",
+                "https://www.gnu.org/software/bash/manual/",
             ];
             let known = |d: &Doc| official.iter().any(|o| d.url.starts_with(o));
             assert!(

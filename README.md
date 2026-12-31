@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b><a href="https://pitchfork-us.github.io/kubatlas/en/index.html">Try it in the browser</a></b>: the questions, the lessons and the living boards of Git, Linux and Docker, without installing anything
+  <b><a href="https://pitchfork-us.github.io/kubatlas/en/index.html">Try it in the browser</a></b>: the questions, the lessons and the living boards of Git, Linux, Docker and Kubernetes, without installing anything
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>187 lessons</b> with <b>339 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>195 lessons</b> with <b>355 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -231,6 +231,14 @@ The real programs, not only their objects: canary releases and mutual TLS with *
 </tr>
 </table>
 
+## A cluster of hives
+
+<p align="center">
+  <img src="docs/pages/hives.png" width="940" alt="The small Kubernetes as an apiary in the middle of an update: two hives are the nodes, pods sit in the comb with faces, the old version leaves and the new one is ready, a signpost is the Service, the goal at the right, the terminal below">
+</p>
+
+**11 of the CKA lessons are played in an apiary.** A node is a hive, a pod is a cell of its comb, and its face says how it is: it sleeps while the image comes, works, doubts when its probe fails, falls when the program ends. A Deployment is a board with one small comb for each ready pod, coloured by version, so you see an update go through step by step and where it gets stuck. A Service is a signpost whose number says how many pods it has found, and a wrong port puts a red cross on the way. What finds no node waits on a cloud. Type `kubectl` as you do at work, or press and carry: drop a pod into the basket and watch who brings a new one. It needs no cluster and no internet.
+
 ## Linux
 
 <p align="center">
@@ -273,7 +281,7 @@ From the first `go mod init` to a service you could run at work: basics, types a
   <img src="docs/pages/cicd.png" width="940" alt="The course CI/CD: parcels on a conveyor belt, one for each task, and a lamp above each topic">
 </p>
 
-How a change gets from the desk to the guests, and back when it was a bad one. 11 practical tasks: a workflow that never starts, a test that fails and shines green all the same, every branch that goes live, a key that opens far too much. Then a real **Argo CD** in your machine with its git beside it: bring the first program out of git, find out who changes things by hand, delete what has gone from git without losing the guest book, mend an application that says `Unknown`, go back to yesterday, move a version from the rehearsal to the stage. And 16 questions.
+How a change gets from the desk to the guests, and back when it was a bad one. 7 short lessons need nothing but bash and git: what a pipeline is, why red has to stay red, a whole pipeline built by hand, reading a workflow, secrets, foreign actions. Then 11 practical tasks: a workflow that never starts, a test that fails and shines green all the same, every branch that goes live, a key that opens far too much. After them a real **Argo CD** in your machine with its git beside it: bring the first program out of git, find out who changes things by hand, delete what has gone from git without losing the guest book, mend an application that says `Unknown`, go back to yesterday, move a version from the rehearsal to the stage. And 16 questions.
 
 ## Terraform
 
@@ -342,7 +350,7 @@ What it means to run models when the cards are dear and there are too few of the
 | Practical tasks | 75 | 68 | 54 | 32 | | | 34 | 15 | 30 | 11 | 8 | 7 | 30 | 8 | 8 | 6 | 24 | 12 | 12 |
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 18 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 13 |  |  |  |  |  | 38 | 43 | 54 |  |  |  | 15 | 11 | 13 |  | 13 |  |  |
+| Lessons with code | 14 |  |  |  |  |  | 38 | 43 | 54 | 7 |  |  | 15 | 11 | 13 |  | 13 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
@@ -418,12 +426,12 @@ kubatlas remove --yes                # delete the cluster
 | `lab` | the server and the cluster on it |
 | `grader` | checks a solution, all checks in one round trip |
 | `exam` | draws a practice exam by the official weights, keeps the time, adds up the score |
-| `tree`, `ice`, `dock` | the small Git, the small Linux and the small Docker of the living lessons |
+| `tree`, `ice`, `dock`, `hive` | the small Git, Linux, Docker and Kubernetes of the living lessons |
 | `store` | progress and history |
 | `update` | finds a new version, checks it and puts it in place |
 | `get` | the installer behind the one line above |
 | `cli` | all of it from the command line |
-| `play` | the living lessons of Git, Linux and Docker as a page: the same board as in the program |
+| `play` | the living lessons of Git, Linux, Docker and Kubernetes as a page: the same board as in the program |
 | `xtask` | makes the icons, the files of a release and the pages to try it in a browser |
 
 The terminal is that of [Tessarum](https://github.com/Pitchfork-us/tessarum).

@@ -128,7 +128,7 @@ impl Shape {
     /// A bee carries a pod, and it flies in a bow.
     pub fn bow(&self, far: f32) -> f32 {
         match self {
-            Self::Cell { .. } => (far * 0.3).min(60.0),
+            Self::Cell { .. } => (far * 0.1).min(12.0),
             Self::Page { .. } | Self::Jar { .. } => (far * 0.25).min(40.0),
             _ => 0.0,
         }
