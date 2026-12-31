@@ -51,6 +51,22 @@ mod place {
         }
     }
 
+    const NOTE: &str = "kubatlas";
+
+    /// What was kept at the last visit. A browser may be set to keep nothing.
+    pub fn kept() -> String {
+        let store = window().and_then(|w| w.local_storage().ok()?);
+        let note = store.and_then(|s| s.get_item(NOTE).ok()?);
+        note.unwrap_or_default()
+    }
+
+    pub fn keep(note: &str) {
+        if let Some(store) = window().and_then(|w| w.local_storage().ok()?) {
+            // Without it the lesson goes on, it only begins anew next time.
+            let _ = store.set_item(NOTE, note);
+        }
+    }
+
     pub fn open(link: &str) {
         if let Some(window) = window() {
             let _ = window.open_with_url_and_target(link, "_blank");
@@ -71,6 +87,12 @@ mod place {
     pub fn dark() -> bool {
         false
     }
+
+    pub fn kept() -> String {
+        String::new()
+    }
+
+    pub fn keep(_: &str) {}
 
     pub fn tell(_: &str, _: &str) {}
 

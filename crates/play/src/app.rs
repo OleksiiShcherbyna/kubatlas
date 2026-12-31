@@ -7,6 +7,7 @@ use kubatlas_content::{Language, Lesson, Task as Exercise};
 use crate::board::Stand;
 use crate::book::{Event as Reading, Open};
 use crate::icon::Icon;
+use crate::kept::Kept;
 use crate::logo::Logo;
 use crate::page;
 use crate::say::{self, Words};
@@ -73,6 +74,7 @@ pub struct App {
     pub dark: bool,
     pub lessons: Vec<Lesson>,
     pub lesson: Option<Open>,
+    pub kept: Kept,
 }
 
 impl App {
@@ -83,23 +85,34 @@ impl App {
         let own = Language::ALL
             .into_iter()
             .find(|l| tongue.starts_with(l.code()));
-        let mut app = Self::with(language.or(own).unwrap_or(Language::English), lesson);
-        app.dark = page::dark();
+        let kept = Kept::read(&page::kept());
+        // What the address says comes first: somebody sent it.
+        let language = language.or(kept.language).or(own);
+        let mut app = Self::again(language.unwrap_or(Language::English), lesson, kept);
+        app.dark = app.kept.dark.unwrap_or_else(page::dark);
         app.tell();
         (app, Task::none())
     }
 
-    /// Opens the lesson of this name, or the first one.
+    /// The first visit.
+    #[cfg(test)]
     pub fn with(language: Language, asked: &str) -> Self {
+        Self::again(language, asked, Kept::default())
+    }
+
+    /// Opens the lesson of this name, or the one that was open last, or the first.
+    pub fn again(language: Language, asked: &str, kept: Kept) -> Self {
         let mut lessons = Lesson::built_in();
         lessons.retain(|l| l.tree.is_some());
         lessons.sort_by_key(|l| COURSES.iter().position(|(id, _)| *id == l.exam));
-        let which = lessons.iter().position(|l| l.id == asked);
+        let place = |id: &str| lessons.iter().position(|l| l.id == id);
+        let which = place(asked).or_else(|| place(&kept.last));
         let mut app = Self {
             language,
             dark: false,
             lessons,
             lesson: None,
+            kept,
         };
         app.show_lesson(which.unwrap_or_default());
         app
@@ -121,10 +134,15 @@ impl App {
             }
             Message::Speak(language) => {
                 self.language = language;
+                self.kept.language = Some(language);
                 self.read_lesson();
                 self.tell();
             }
-            Message::Turned => self.dark = !self.dark,
+            Message::Turned => {
+                self.dark = !self.dark;
+                self.kept.dark = Some(self.dark);
+                self.tell();
+            }
             Message::Link(link) => page::open(&link),
             Message::Home => page::open(HOME),
             Message::Go(_)
@@ -136,8 +154,24 @@ impl App {
         Task::none()
     }
 
-    /// Tells the page around it which lesson is open.
-    pub fn tell(&self) {
+    /// Tells the page around it which lesson is open, and what is to be kept.
+    pub fn tell(&mut self) {
+        let here = self.lesson.as_ref();
+        let here = here.and_then(|o| Some((self.lessons.get(o.which)?, o.board()?)));
+        if let Some((lesson, board)) = here {
+            self.kept.last.clone_from(&lesson.id);
+            if board.won {
+                self.kept.done.insert(lesson.id.clone());
+            }
+            let all = lesson.tree.as_ref().map_or(0, |t| t.steps.len());
+            // Whoever did all of it begins from the beginning next time.
+            match board.step() {
+                0 => self.kept.steps.remove(&lesson.id),
+                step if step >= all => self.kept.steps.remove(&lesson.id),
+                step => self.kept.steps.insert(lesson.id.clone(), step),
+            };
+            page::keep(&self.kept.written());
+        }
         page::tell(&self.address(), &self.title_of_window());
     }
 

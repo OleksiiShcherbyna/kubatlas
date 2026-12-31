@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use sha2::{Digest, Sha256};
 use wasm_bindgen_cli_support::Bindgen;
 
 use crate::Outcome;
@@ -31,10 +32,17 @@ pub fn make(root: &Path, out: &Path) -> Outcome {
         .remove_name_section(true)
         .remove_producers_section(true)
         .generate(out)?;
-    std::fs::write(out.join("index.html"), include_str!("play.html"))?;
+    // A browser keeps files for a while. The program and what loads it fit only each other, so the
+    // page asks for both by the number of this very build.
+    let program = std::fs::read(out.join("play_bg.wasm"))?;
+    let version: String = Sha256::digest(&program)[..6]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let page = include_str!("play.html").replace("VERSION", &version);
+    std::fs::write(out.join("index.html"), page)?;
     // The page of the questions brings it as well; alone, this folder still has its sign.
     std::fs::copy(root.join("assets/icon-256.png"), out.join("../icon.png"))?;
-    let size = std::fs::metadata(out.join("play_bg.wasm"))?.len();
-    println!("{}: {} KB", out.display(), size / 1024);
+    println!("{}: {} KB", out.display(), program.len() / 1024);
     Ok(())
 }

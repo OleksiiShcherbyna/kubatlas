@@ -178,6 +178,22 @@ impl Board {
         Some(board)
     }
 
+    /// The step where one is: as many as there are means that all are done.
+    #[allow(dead_code)] // Only the page in a browser goes on in the middle of a lesson.
+    pub fn step(&self) -> usize {
+        self.step + usize::from(self.done)
+    }
+
+    /// Goes on at this step, as if those before it had just been done.
+    #[allow(dead_code)]
+    pub fn go_on(&mut self, step: usize, language: Language) {
+        while self.step < step.min(self.tree.steps.len()) {
+            self.world = self.goal.clone();
+            self.step += 1;
+            self.begin(language);
+        }
+    }
+
     /// Goes to the step that is chosen.
     fn begin(&mut self, language: Language) {
         self.done = false;

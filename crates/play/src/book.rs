@@ -8,7 +8,7 @@ use kubatlas_content::picture::Row;
 use crate::app::{App, Message};
 use crate::board::{self, Board};
 use crate::code::{self, Kind};
-use crate::icon::Icon;
+use crate::icon::{Icon, icon};
 use crate::sketch::sketch;
 use crate::smooth;
 use crate::theme::{self, BODY, CODE, GAP, LARGE, Look, NEAR, ROOM, SMALL, TITLE, WIDE};
@@ -92,7 +92,14 @@ impl App {
                 board.read(language);
                 Some(board)
             }
-            None => lesson.tree.as_ref().and_then(|t| Board::new(t, language)),
+            None => {
+                let new = lesson.tree.as_ref();
+                let mut new = new.and_then(|t| Board::new(t, language));
+                if let (Some(board), Some(step)) = (&mut new, self.kept.steps.get(&lesson.id)) {
+                    board.go_on(*step, language);
+                }
+                new
+            }
         };
         self.lesson = Some(Open {
             which,
@@ -112,9 +119,18 @@ impl App {
             Event::Board(event) => {
                 let language = self.language;
                 let board = self.lesson.as_mut().and_then(|o| o.board.as_mut());
-                return board.map_or_else(Task::none, |b| b.update(event, language));
+                let task = board.map_or_else(Task::none, |b| b.update(event, language));
+                self.tell();
+                return task;
             }
             Event::Open(which) => {
+                // Chosen in the list once more it begins from the beginning.
+                if self.lesson.as_ref().is_some_and(|o| o.which == which) {
+                    self.lesson = None;
+                    if let Some(lesson) = self.lessons.get(which) {
+                        self.kept.steps.remove(&lesson.id);
+                    }
+                }
                 self.show_lesson(which);
                 self.tell();
             }
@@ -142,7 +158,15 @@ impl App {
             let line = row![
                 small((nth + 1).to_string(), c.soft).width(24),
                 text(lesson.title(self.language)).size(SMALL).width(Fill)
-            ];
+            ]
+            .push(
+                self.kept
+                    .done
+                    .contains(&lesson.id)
+                    .then(|| icon(Icon::Check, c.good, 15.0)),
+            )
+            .spacing(NEAR)
+            .align_y(Center);
             names = names.push(
                 smooth::press(c, look, line)
                     .padding([6.0, GAP])
@@ -150,7 +174,12 @@ impl App {
                     .on_press(Message::Lesson(Event::Open(i))),
             );
         }
-        let head = container(strong(w.lessons, LARGE)).padding(padding::horizontal(GAP));
+        let done = self
+            .lessons_here()
+            .filter(|(_, l)| self.kept.done.contains(&l.id));
+        let count = format!("{} / {}", done.count(), self.lessons_here().count());
+        let head = row![strong(w.lessons, LARGE).width(Fill), small(count, c.soft)];
+        let head = container(head.align_y(Center)).padding(padding::horizontal(GAP));
         let more =
             container(small(pick(self.language, MORE), c.soft)).padding(padding::horizontal(GAP));
         column![head, more, scrolling(c, names)]

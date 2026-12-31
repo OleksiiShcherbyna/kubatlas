@@ -10,6 +10,7 @@ mod app;
 #[path = "../../app/src/board/mod.rs"]
 mod board;
 mod book;
+mod kept;
 mod page;
 #[cfg(test)]
 mod tests;
