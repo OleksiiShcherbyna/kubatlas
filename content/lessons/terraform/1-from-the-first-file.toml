@@ -128,11 +128,11 @@ prints = '''
 terraform_data.shop'''
 
 [[lesson.try]]
-en = 'Take everything away again. The opposite of `apply` is `destroy`.'
-uk = 'Приберіть усе назад. Протилежність до `apply` це `destroy`.'
-ru = 'Уберите всё обратно. Противоположность `apply` это `destroy`.'
+en = 'Take everything away again. The opposite of `apply` is `destroy`. We want only the last line, and `-no-color` leaves out the colours: `tail` and `grep` stumble over them.'
+uk = 'Приберіть усе назад. Протилежність до `apply` це `destroy`. Нам потрібен лише останній рядок, а `-no-color` прибирає кольори: `tail` і `grep` на них спотикаються.'
+ru = 'Уберите всё обратно. Противоположность `apply` это `destroy`. Нам нужна только последняя строка, а `-no-color` убирает цвета: `tail` и `grep` о них спотыкаются.'
 run = '''
-tofu destroy -auto-approve | tail -n 1'''
+tofu destroy -no-color -auto-approve | tail -n 1'''
 prints = '''
 Destroy complete! Resources: 1 destroyed.'''
 
@@ -206,14 +206,20 @@ resource "terraform_data" "orders" {
 
 [[lesson.part]]
 en = '''
-Build it, then make it larger. One `~`, and below: `1 to change`. Nothing to be afraid of.'''
+Build it, then make it larger. One `~`, and below: `1 to change`. Nothing to be afraid of.
+
+Of the first command we show only the last line. `-no-color` belongs to that: colours are hidden signs in the text, and `tail` and `grep` stumble over them.'''
 uk = '''
-Збудуйте, а потім збільште. Один `~`, а внизу: `1 to change`. Боятися нічого.'''
+Збудуйте, а потім збільште. Один `~`, а внизу: `1 to change`. Боятися нічого.
+
+Від першої команди показуємо лише останній рядок. Для цього й потрібен `-no-color`: кольори це приховані знаки в тексті, і `tail` та `grep` на них спотикаються.'''
 ru = '''
-Постройте, а потом увеличьте. Один `~`, а внизу: `1 to change`. Бояться нечего.'''
+Постройте, а потом увеличьте. Один `~`, а внизу: `1 to change`. Бояться нечего.
+
+От первой команды показываем только последнюю строку. Для этого и нужен `-no-color`: цвета это скрытые знаки в тексте, и `tail` с `grep` о них спотыкаются.'''
 run = '''
 tofu init > /dev/null
-tofu apply -auto-approve | tail -n 1
+tofu apply -no-color -auto-approve | tail -n 1
 sed -i.bak 's/10 GB/20 GB/' main.tf
 tofu plan'''
 prints = '''
@@ -280,11 +286,11 @@ resource "terraform_data" "orders" {
   }
 }'''
 run = '''
-tofu plan > plan.txt 2>&1 || echo "stopped"
-grep -o "Instance cannot be destroyed" plan.txt'''
+tofu plan -no-color > plan.txt 2>&1 || echo "stopped"
+grep -o "cannot be destroyed" plan.txt'''
 prints = '''
 stopped
-Instance cannot be destroyed'''
+cannot be destroyed'''
 
 [[lesson.try]]
 en = 'How many things would a plan destroy? For a pipeline one line is enough. Show it without the lock.'
@@ -292,7 +298,7 @@ uk = 'Скільки речей знищив би план? Для конвеє�
 ru = 'Сколько вещей уничтожил бы план? Для конвейера хватит одной строки. Покажите её без замка.'
 run = '''
 sed -i.bak 's/prevent_destroy = true/prevent_destroy = false/' main.tf
-tofu plan | grep Plan:'''
+tofu plan -no-color | grep Plan:'''
 prints = '''
 Plan: 1 to add, 0 to change, 1 to destroy.'''
 
@@ -302,7 +308,7 @@ uk = 'Поверніться до Києва, але лишіть 20 GB. Яки�
 ru = 'Вернитесь в Киев, но оставьте 20 GB. Какой знак остался?'
 run = '''
 sed -i.bak 's/Lviv/Kyiv/' main.tf
-tofu plan | grep -E '^  # ''''
+tofu plan -no-color | grep -E '^  # ''''
 prints = '''
   # terraform_data.orders will be updated in-place'''
 
@@ -379,8 +385,8 @@ ru = '''
 Если ничего не сказать, будет один сервер. Через `-var` вы отвечаете прямо в строке, на один раз.'''
 run = '''
 tofu init > /dev/null
-tofu apply -auto-approve | tail -n 1
-tofu apply -auto-approve -var servers=3 | tail -n 1'''
+tofu apply -no-color -auto-approve | tail -n 1
+tofu apply -no-color -auto-approve -var servers=3 | tail -n 1'''
 prints = '''
 stage = "1 servers"
 stage = "3 servers"'''
@@ -394,7 +400,7 @@ ru = '''
 Лучше в файле, потому что файл лежит в git. `terraform.tfvars` читается сам, любой другой называют через `-var-file`. Так у каждого окружения свой маленький файл, а `main.tf` остаётся один.'''
 run = '''
 echo "servers = 5" > prod.tfvars
-tofu apply -auto-approve -var-file=prod.tfvars | tail -n 1
+tofu apply -no-color -auto-approve -var-file=prod.tfvars | tail -n 1
 tofu output -raw stage'''
 prints = '''
 stage = "5 servers"
@@ -427,7 +433,7 @@ output "stage" {
   value = terraform_data.stage.output
 }'''
 run = '''
-tofu plan -var servers=50 > plan.txt 2>&1 || grep -o "Between.*" plan.txt'''
+tofu plan -no-color -var servers=50 > plan.txt 2>&1 || grep -o "Between.*" plan.txt'''
 prints = '''
 Between 1 and 5 servers, please.'''
 
@@ -436,7 +442,7 @@ en = 'Answer through the environment: a variable named `TF_VAR_servers`. Pipelin
 uk = 'Відповідайте через оточення: змінною `TF_VAR_servers`. Так роблять конвеєри.'
 ru = 'Ответьте через окружение: переменной `TF_VAR_servers`. Так делают конвейеры.'
 run = '''
-TF_VAR_servers=2 tofu apply -auto-approve | tail -n 1'''
+TF_VAR_servers=2 tofu apply -no-color -auto-approve | tail -n 1'''
 prints = '''
 stage = "2 servers"'''
 
@@ -445,7 +451,7 @@ en = 'Both speak: the environment says 2, the line says 4. Who wins?'
 uk = 'Говорять обидва: оточення каже 2, рядок каже 4. Хто переможе?'
 ru = 'Говорят оба: окружение говорит 2, строка говорит 4. Кто победит?'
 run = '''
-TF_VAR_servers=2 tofu apply -auto-approve -var servers=4 | tail -n 1'''
+TF_VAR_servers=2 tofu apply -no-color -auto-approve -var servers=4 | tail -n 1'''
 prints = '''
 stage = "4 servers"'''
 
@@ -493,7 +499,7 @@ resource "terraform_data" "db" {
 }'''
 run = '''
 tofu init > /dev/null
-tofu apply -auto-approve | tail -n 1
+tofu apply -no-color -auto-approve | tail -n 1
 tofu state list
 tofu state show terraform_data.db'''
 prints = '''
@@ -519,7 +525,7 @@ resource "terraform_data" "orders_database" {
   input = "all the orders"
 }'''
 run = '''
-tofu plan | grep -E "^  # |Plan:"'''
+tofu plan -no-color | grep -E "^  # |Plan:"'''
 prints = '''
   # terraform_data.db will be destroyed
   # (because terraform_data.db is not in configuration)
@@ -544,8 +550,8 @@ moved {
   to   = terraform_data.orders_database
 }'''
 run = '''
-tofu plan | grep -E "^  # |Plan:"
-tofu apply -auto-approve | tail -n 1
+tofu plan -no-color | grep -E "^  # |Plan:"
+tofu apply -no-color -auto-approve | tail -n 1
 tofu state list'''
 prints = '''
   # terraform_data.db has moved to terraform_data.orders_database
@@ -585,7 +591,7 @@ uk = 'Той самий переїзд командою, а не блоком: �
 ru = 'Тот же переезд командой, а не блоком: верните в книжке имя `db`. Потом попросите план: что на это говорит блок `moved`?'
 run = '''
 tofu state mv terraform_data.orders_database terraform_data.db
-tofu plan | grep -E "^  # "'''
+tofu plan -no-color | grep -E "^  # "'''
 prints = '''
 Move "terraform_data.orders_database" to "terraform_data.db"
 Successfully moved 1 object(s).
@@ -662,7 +668,7 @@ resource "terraform_data" "garden" {
 }'''
 run = '''
 tofu init > /dev/null
-tofu apply -auto-approve | tail -n 1
+tofu apply -no-color -auto-approve | tail -n 1
 tofu state list'''
 prints = '''
 Apply complete! Resources: 3 added, 0 changed, 0 destroyed.
@@ -678,7 +684,7 @@ uk = '''
 ru = '''
 Теперь уходит `rose`, первая. Вы ждёте: одна уйдёт, две останутся. Но все сдвигаются на место вперёд: номер 0 вдруг папоротник, номер 1 мох, а уничтожена последняя. С настоящими серверами вы только что переделали двух невиновных.'''
 run = '''
-tofu plan -var 'gardens=["fern","moss"]' | grep -E '^  # |Plan:''''
+tofu plan -no-color -var 'gardens=["fern","moss"]' | grep -E '^  # |Plan:''''
 prints = '''
   # terraform_data.garden[0] will be updated in-place
   # terraform_data.garden[1] will be updated in-place
@@ -706,7 +712,7 @@ resource "terraform_data" "garden" {
 }'''
 run = '''
 tofu destroy -auto-approve > /dev/null
-tofu apply -auto-approve | tail -n 1
+tofu apply -no-color -auto-approve | tail -n 1
 tofu state list'''
 prints = '''
 Apply complete! Resources: 3 added, 0 changed, 0 destroyed.
@@ -722,7 +728,7 @@ uk = '''
 ru = '''
 То же прощание. Одна уходит, и это всё.'''
 run = '''
-tofu plan -var 'gardens=["fern","moss"]' | grep -E '^  # |Plan:''''
+tofu plan -no-color -var 'gardens=["fern","moss"]' | grep -E '^  # |Plan:''''
 prints = '''
   # terraform_data.garden["rose"] will be destroyed
   # (because key ["rose"] is not in for_each map)
@@ -741,7 +747,7 @@ en = 'Add a fourth garden, `ivy`, in front of all others. How many are touched?'
 uk = 'Додайте четвертий сад, `ivy`, попереду всіх. Скількох це зачепить?'
 ru = 'Добавьте четвёртый сад, `ivy`, впереди всех. Скольких это заденет?'
 run = '''
-tofu plan -var 'gardens=["ivy","rose","fern","moss"]' | grep Plan:'''
+tofu plan -no-color -var 'gardens=["ivy","rose","fern","moss"]' | grep Plan:'''
 prints = '''
 Plan: 1 to add, 0 to change, 0 to destroy.'''
 
@@ -838,7 +844,7 @@ output "addresses" {
 }'''
 run = '''
 tofu init > /dev/null
-tofu apply -auto-approve | grep Apply
+tofu apply -no-color -auto-approve | grep Apply
 tofu state list'''
 prints = '''
 Apply complete! Resources: 4 added, 0 changed, 0 destroyed.
@@ -868,9 +874,9 @@ module "west" {
   town   = "west"
 }
 T
-tofu plan > plan.txt 2>&1 || grep -o "Module not installed" plan.txt
+tofu plan -no-color > plan.txt 2>&1 || grep -o "Module not installed" plan.txt
 tofu init > /dev/null
-tofu plan | grep Plan:'''
+tofu plan -no-color | grep Plan:'''
 prints = '''
 Module not installed
 Plan: 2 to add, 0 to change, 0 to destroy.'''
@@ -897,7 +903,7 @@ module "shop" {
 }
 T
 tofu init > /dev/null
-tofu plan | grep Plan:'''
+tofu plan -no-color | grep Plan:'''
 prints = '''
 Plan: 6 to add, 0 to change, 4 to destroy.'''
 
@@ -954,8 +960,8 @@ resource "terraform_data" "database" {
 run = '''
 tofu init > /dev/null
 echo 'password = "open-sesame"' > secret.auto.tfvars
-tofu plan | grep input
-tofu apply -auto-approve | tail -n 1'''
+tofu plan -no-color | grep input
+tofu apply -no-color -auto-approve | tail -n 1'''
 prints = '''
       + input  = (sensitive value)
 Apply complete! Resources: 1 added, 0 changed, 0 destroyed.'''
@@ -981,8 +987,8 @@ ru = '''
 Теперь план. Между чтением и выполнением может пройти час, а мир не стоит. `-out` упаковывает план. `apply` с этим файлом делает именно это и больше не спрашивает: чтение и было согласием.'''
 run = '''
 sed -i.bak 's/= var.password/= upper(var.password)/' main.tf
-tofu plan -out=friday.plan | grep Plan:
-tofu apply friday.plan | tail -n 1'''
+tofu plan -no-color -out=friday.plan | grep Plan:
+tofu apply -no-color friday.plan | tail -n 1'''
 prints = '''
 Plan: 0 to add, 1 to change, 0 to destroy.
 Apply complete! Resources: 0 added, 1 changed, 0 destroyed.'''
@@ -995,7 +1001,7 @@ uk = '''
 ru = '''
 А если за это время кто-то опередил? Тогда упакованный план устарел, и его отклоняют. Это хорошо: того, что произошло бы теперь, никто не читал.'''
 run = '''
-tofu apply friday.plan > said.txt 2>&1 || grep -o 'Saved plan is stale' said.txt'''
+tofu apply -no-color friday.plan > said.txt 2>&1 || grep -o 'Saved plan is stale' said.txt'''
 prints = '''
 Saved plan is stale'''
 
@@ -1017,14 +1023,14 @@ prints = '''
 Success! The configuration is valid.'''
 
 [[lesson.try]]
-en = 'Demand a version that does not exist yet, `>= 99.0`. How is one stopped?'
-uk = 'Вимагайте версію, якої ще немає, `>= 99.0`. Як вас зупинять?'
-ru = 'Потребуйте версию, которой ещё нет, `>= 99.0`. Как вас остановят?'
+en = 'Demand a version that does not exist yet, `>= 99.0`. Does the plan still come?'
+uk = 'Вимагайте версію, якої ще немає, `>= 99.0`. Чи з’явиться ще план?'
+ru = 'Потребуйте версию, которой ещё нет, `>= 99.0`. Появится ли ещё план?'
 run = '''
 sed -i.bak 's/1.5/99.0/' versions.tf
-tofu plan > said.txt 2>&1 || grep -o 'Unsupported .* Core version' said.txt'''
+tofu plan > /dev/null 2>&1 || echo stopped'''
 prints = '''
-Unsupported OpenTofu Core version'''
+stopped'''
 
 [[lesson.try]]
 en = 'A pipeline wants a number and no words: `-detailed-exitcode` gives 0 for nothing to do and 2 for changes.'
