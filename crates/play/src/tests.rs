@@ -181,7 +181,13 @@ fn a_film() {
         }
         let theme = app.theme();
         let board = app.lesson.as_ref().and_then(|o| o.board()).unwrap();
-        let mut ui = UserInterface::build(app.stage(board, size), size, cache, &mut renderer);
+        // With WORDS the page to read is filmed, not the board.
+        let seen = if var("WORDS").is_empty() {
+            app.stage(board, size)
+        } else {
+            app.lesson_page(app.lesson.as_ref().unwrap())
+        };
+        let mut ui = UserInterface::build(seen, size, cache, &mut renderer);
         let now = start + Duration::from_secs_f32(time);
         let tick = iced::Event::Window(iced::window::Event::RedrawRequested(now));
         let _ = ui.update(

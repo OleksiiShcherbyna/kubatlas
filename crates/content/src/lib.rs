@@ -12,6 +12,7 @@ mod library;
 pub mod own;
 mod params;
 pub mod picture;
+pub mod scene;
 mod task;
 
 pub use curriculum::{

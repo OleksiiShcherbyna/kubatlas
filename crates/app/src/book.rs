@@ -482,7 +482,12 @@ impl App {
             let mut block = column![self.prose(&part.reading)].spacing(GAP);
             if !part.picture.is_empty() {
                 let key = (open.which * 100 + at) as u64;
-                block = block.push(crate::sketch::sketch(c, key, part.picture.clone()));
+                block = block.push(crate::sketch::sketch(
+                    c,
+                    key,
+                    &lesson.id,
+                    part.picture.clone(),
+                ));
             }
             if let Some(nth) = at.checked_sub(lesson.parts.len()) {
                 if nth == 0 {

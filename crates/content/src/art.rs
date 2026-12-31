@@ -32,6 +32,7 @@ pub const ALL: &[(&str, &[u8])] = &[
     ("good", include_bytes!("../art/good.svg")),
     ("heart", include_bytes!("../art/heart.svg")),
     ("house", include_bytes!("../art/house.svg")),
+    ("house-2", include_bytes!("../art/house-2.svg")),
     ("key", include_bytes!("../art/key.svg")),
     ("letter", include_bytes!("../art/letter.svg")),
     ("lock", include_bytes!("../art/lock.svg")),

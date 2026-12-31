@@ -190,14 +190,15 @@ impl App {
     /// The words of the lesson, with the examples.
     pub fn lesson_page<'a>(&'a self, open: &'a Open) -> View<'a> {
         let (c, w) = (self.colors(), self.words());
-        let title = self.lessons.get(open.which);
-        let title = title.map(|l| loud(l.title(self.language), TITLE));
+        let lesson = self.lessons.get(open.which);
+        let id = lesson.map_or("", |l| l.id.as_str());
+        let title = lesson.map(|l| loud(l.title(self.language), TITLE));
         let mut content = column![].push(title).spacing(WIDE);
         for (nth, part) in open.parts.iter().enumerate() {
             let mut one = column![prose(c, &part.reading)].spacing(GAP);
             if !part.picture.is_empty() {
                 let key = (open.which * 100 + nth) as u64;
-                one = one.push(sketch(c, key, part.picture.clone()));
+                one = one.push(sketch(c, key, id, part.picture.clone()));
             }
             if !part.code.is_empty() {
                 let mut lines = column(part.code.iter().map(|l| code_line(c, l)));

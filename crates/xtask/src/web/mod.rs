@@ -9,7 +9,7 @@ mod words;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use kubatlas_content::picture::{Join, Row};
+use kubatlas_content::scene::{Kind as SceneKind, Look, NAME, NOTE, Scene, World};
 use kubatlas_content::{
     Curriculum, Exam, Kind, Language, Lesson, Library, Part, Picture, Seed, Task,
 };
@@ -331,7 +331,7 @@ fn practice(course: &Course, task: &Task, l: Language, w: &Words) -> Outcome<Str
     Ok(out)
 }
 
-fn piece(part: &Part, l: Language, w: &Words, hidden: bool) -> Outcome<String> {
+fn piece(part: &Part, seed: &str, l: Language, w: &Words, hidden: bool) -> Outcome<String> {
     let mut code = String::new();
     if !part.code.trim().is_empty() {
         write!(
@@ -354,42 +354,33 @@ fn piece(part: &Part, l: Language, w: &Words, hidden: bool) -> Outcome<String> {
     if hidden && !code.is_empty() {
         code = format!("<details><summary>{}</summary>{code}</details>", w.answer);
     }
-    let picture = part.picture.as_ref().map(|p| drawn(p, l));
+    let picture = part.picture.as_ref().map(|p| drawn(p, l, seed));
     Ok(marked(part.words(l)) + &picture.unwrap_or_default() + &code)
 }
 
-/// A picture of a lesson: boxes and ways, as in the program.
-fn drawn(picture: &Picture, l: Language) -> String {
+/// A picture of a lesson: a scene in the world of the course, as in the program. A phone gets one
+/// that is laid out for it.
+fn drawn(picture: &Picture, l: Language, seed: &str) -> String {
+    // Without the font at hand the words are measured roughly, rather too wide.
+    let rough = |words: &str, kind: SceneKind| {
+        let size = if kind == SceneKind::Note { NOTE } else { NAME };
+        words.chars().count() as f32 * size * 0.54
+    };
+    let (rows, world) = (picture.rows(l), World::of(seed));
     let mut out = String::from("<div class=\"sketch\">");
-    for row in picture.rows(l) {
-        let boxes = match row {
-            Row::Heading(words) => {
-                out += &format!("<p>{}</p>", safe(&words));
-                continue;
-            }
-            Row::Boxes(boxes) => boxes,
-        };
-        let ways = boxes.iter().any(|b| b.join != Join::Beside);
-        out += if ways { "<div class=\"way\">" } else { "<div>" };
-        for b in boxes {
-            out += match b.join {
-                Join::Beside => "",
-                Join::Way => "<i>→</i>",
-                Join::Broken => "<i class=\"cut\">✕</i>",
-            };
-            let mark = if b.marked { " class=\"on\"" } else { "" };
-            let art = b.art.as_ref().map_or_else(String::new, |a| {
-                format!("<img src=\"../../art/{a}.svg\" alt=\"\" width=\"96\" height=\"72\">")
-            });
-            out += &format!(
-                "<span{mark}>{art}<b>{}</b>{}</span>",
-                safe(&b.name),
-                safe(&b.note)
-            );
-        }
-        out += "</div>";
+    for (class, room) in [("wide", 760.0), ("slim", 340.0)] {
+        let scene = Scene::of(
+            &rows,
+            world,
+            &format!("{seed}{class}"),
+            room,
+            Look::Both,
+            rough,
+        );
+        let page = scene.page(world, "../../art/");
+        out += &page.replacen("class=\"scene\"", &format!("class=\"scene {class}\""), 1);
     }
-    out + "</div>"
+    out + "</div>\n"
 }
 
 fn lesson(
@@ -411,13 +402,13 @@ fn lesson(
         let to = format!("../../{PLAY}#{}/{}", l.code(), this.id);
         write!(out, "<p><a class=\"go\" href=\"{to}\">{}</a></p>", w.living)?;
     }
-    for part in &this.parts {
-        out += &piece(part, l, w, false)?;
+    for (nth, part) in this.parts.iter().enumerate() {
+        out += &piece(part, &format!("{}-{nth}", this.id), l, w, false)?;
     }
     if !this.tries.is_empty() {
         write!(out, "<h2>{}</h2>", w.yourself)?;
-        for part in &this.tries {
-            out += &piece(part, l, w, true)?;
+        for (nth, part) in this.tries.iter().enumerate() {
+            out += &piece(part, &format!("{}-try{nth}", this.id), l, w, true)?;
         }
     }
     out += &docs(&this.docs, w)?;
