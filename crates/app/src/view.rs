@@ -579,7 +579,7 @@ impl App {
         line.into()
     }
 
-    fn needs_cluster(&self) -> bool {
+    pub fn needs_cluster(&self) -> bool {
         self.subject().is_some_and(|s| s.lab == Place::Cluster)
     }
 

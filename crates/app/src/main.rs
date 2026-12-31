@@ -9,6 +9,7 @@ mod board;
 mod book;
 mod code;
 mod course;
+mod daily;
 mod date;
 mod drill;
 mod fonts;

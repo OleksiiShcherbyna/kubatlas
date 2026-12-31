@@ -170,6 +170,8 @@ pub struct Settings {
     pub days: BTreeMap<String, u64>,
     /// The first pages were seen.
     pub welcomed: bool,
+    /// Goes the whole way from Linux to the exam, and the first page shows where one is on it.
+    pub path: bool,
     /// What becomes of the cluster when the window is closed.
     pub closing: Closing,
     /// The live map stands above the terminal.
@@ -195,6 +197,7 @@ impl Default for Settings {
             quiet: false,
             days: BTreeMap::new(),
             welcomed: false,
+            path: false,
             closing: Closing::Ask,
             map: true,
             harder: false,

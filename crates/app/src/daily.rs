@@ -1,11 +1,12 @@
 //! The breakage of the day: the same one for everybody on the same date, and what is told to others
 //! when it is mended.
 
+use std::collections::BTreeSet;
+
 use kubatlas_content::lesson::Tree;
 use kubatlas_content::{Language, Lesson};
 
-use crate::app::App;
-use crate::page;
+use crate::board::Board;
 use crate::view::pick;
 
 /// The day before the first one, in days since 1970: 30 December 2026.
@@ -46,73 +47,62 @@ fn counted(language: Language, n: usize) -> String {
     format!("{n} {word}")
 }
 
-impl App {
-    /// The breakage that is open, by its number.
-    fn day(&self) -> Option<usize> {
-        let here = self.lessons.get(self.lesson.as_ref()?.which)?;
-        here.id.strip_prefix("daily-")?.parse().ok()
-    }
+/// The number of a breakage, or nothing for any other lesson.
+pub fn number_of(lesson: &Lesson) -> Option<usize> {
+    lesson.id.strip_prefix("daily-")?.parse().ok()
+}
 
-    /// Where that of today stands among the lessons.
-    pub fn today(&self) -> Option<usize> {
-        self.lessons.iter().position(|l| l.exam == COURSE)
+/// So many days in a row until today, or until yesterday while today is still broken.
+fn streak(lessons: &[Lesson], done: &BTreeSet<String>) -> usize {
+    let days = lessons.iter().filter(|l| l.exam == COURSE);
+    let mut days = days.map(|l| done.contains(&l.id)).peekable();
+    if days.peek() == Some(&false) {
+        days.next();
     }
+    days.take_while(|done| *done).count()
+}
 
-    /// So many days in a row until today, or until yesterday while today is still broken.
-    fn streak(&self) -> usize {
-        let days = self.lessons.iter().filter(|l| l.exam == COURSE);
-        let mut days = days.map(|l| self.kept.done.contains(&l.id)).peekable();
-        if days.peek() == Some(&false) {
-            days.next();
-        }
-        days.take_while(|done| *done).count()
+/// What stands beside the check mark when it is mended.
+pub fn score(
+    language: Language,
+    board: &Board,
+    took: Option<u32>,
+    lessons: &[Lesson],
+    done: &BTreeSet<String>,
+) -> String {
+    let mut score = counted(language, board.marks.len());
+    if let Some(took) = took {
+        score += &format!(" · {}:{:02}", took / 60, took % 60);
     }
+    if board.helped > 0 {
+        let hint = pick(language, ["with a hint", "з підказкою", "с подсказкой"]);
+        score += &format!(" · {hint}");
+    }
+    let streak = streak(lessons, done);
+    if streak > 1 {
+        let row = pick(language, ["streak", "серія", "серия"]);
+        score += &format!(" · {row} {streak}");
+    }
+    score
+}
 
-    /// What stands beside the check mark when it is mended.
-    pub fn score(&self) -> String {
-        let Some(board) = self.lesson.as_ref().and_then(|o| o.board()) else {
-            return String::new();
-        };
-        let language = self.language;
-        let mut score = counted(language, board.marks.len());
-        if let Some(took) = self.took {
-            score += &format!(" · {}:{:02}", took / 60, took % 60);
-        }
-        if board.helped > 0 {
-            let hint = pick(language, ["with a hint", "з підказкою", "с подсказкой"]);
-            score += &format!(" · {hint}");
-        }
-        let streak = self.streak();
-        if streak > 1 {
-            let row = pick(language, ["streak", "серія", "серия"]);
-            score += &format!(" · {row} {streak}");
-        }
-        score
+/// The result for others. It tells nothing about what was broken.
+pub fn result(language: Language, day: usize, board: &Board, link: &str) -> String {
+    let name = pick(
+        language,
+        ["breakage of the day", "аварія дня", "авария дня"],
+    );
+    let mut marks = String::new();
+    // A long search must not become a wall.
+    for changed in board.marks.iter().take(20) {
+        marks.push(if *changed { '🔧' } else { '🔍' });
     }
-
-    /// The result for others. It tells nothing about what was broken.
-    pub fn result(&self) -> Option<String> {
-        let day = self.day()?;
-        let board = self.lesson.as_ref()?.board()?;
-        let name = pick(
-            self.language,
-            ["breakage of the day", "аварія дня", "авария дня"],
-        );
-        let mut marks = String::new();
-        // A long search must not become a wall.
-        for changed in board.marks.iter().take(20) {
-            marks.push(if *changed { '🔧' } else { '🔍' });
-        }
-        if board.marks.len() > 20 {
-            marks.push('…');
-        }
-        marks.push('✅');
-        let link = page::link(&page::written(self.language, &format!("daily-{day}")));
-        Some(format!(
-            "Kubatlas, {name} № {day}\n{marks}\n{}\n{link}",
-            self.score()
-        ))
+    if board.marks.len() > 20 {
+        marks.push('…');
     }
+    marks.push('✅');
+    let score = &board.score;
+    format!("Kubatlas, {name} № {day}\n{marks}\n{score}\n{link}")
 }
 
 #[cfg(test)]

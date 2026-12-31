@@ -604,6 +604,10 @@ pub enum Filter {
 /// What happens.
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The breakage of the day.
+    Alarm,
+    /// The whole way from Linux to the exam, or one course.
+    Path(bool),
     Go(Page),
     Filter(Filter),
     /// The first of what is to be done once more.
@@ -1043,7 +1047,12 @@ impl App {
             drill_book: kubatlas_content::Drill::built_in(),
             drill_topics: kubatlas_content::drill::topics(),
             drill_answers: false,
-            lessons: kubatlas_content::Lesson::built_in(),
+            lessons: {
+                let today = crate::date::today(seconds()) as usize;
+                let mut all = kubatlas_content::Lesson::built_in();
+                all.extend(crate::daily::lessons(today));
+                all
+            },
             trials: kubatlas_content::lesson::Tree::of_tasks()
                 .into_iter()
                 .map(|t| (t.task.clone(), t))
@@ -1481,6 +1490,8 @@ impl App {
                     self.open_book();
                 }
             }
+            Message::Alarm => return self.open_alarm(),
+            Message::Path(whole) => self.set_path(whole),
             Message::Exam(id) => {
                 self.courses = false;
                 let place = |id: &str| self.curriculum.exams.iter().position(|e| e.id == id);

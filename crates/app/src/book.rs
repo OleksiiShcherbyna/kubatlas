@@ -10,6 +10,7 @@ use kubatlas_content::{Kind, Lesson, Task as Exercise};
 use crate::app::{App, LIST, Message, Page, Stage, Tab, Work, to_the_top};
 use crate::board::{self, Board};
 use crate::code::{self, Kind as Ink};
+use crate::daily;
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, meter};
 use crate::theme::{self, BODY, GAP, LARGE, Look, NEAR, ROOM, SMALL, TIGHT, TITLE, WIDE};
@@ -17,6 +18,9 @@ use crate::view::{
     MARGIN, View, code_line, explained, link, loud, press, press_with, round, rule, scrolling,
     small, strong, text,
 };
+
+/// The same lessons in a browser, for those who get a result sent.
+const PLAY: &str = "https://pitchfork-us.github.io/kubatlas/play/";
 
 type Lines = Vec<Vec<(Ink, String)>>;
 
@@ -30,6 +34,9 @@ pub struct Open {
     shown: BTreeSet<usize>,
     /// The living tree, if the lesson has one.
     board: Option<Board>,
+    /// When it was opened, and how many seconds it took to mend. Only the breakage of the day asks.
+    began: u64,
+    took: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -54,10 +61,74 @@ pub enum Event {
 }
 
 impl App {
-    /// The lessons of the course that is chosen.
+    /// The lessons of the course that is chosen, or the last breakages while one of them is open.
     pub fn lessons_here(&self) -> impl Iterator<Item = (usize, &Lesson)> {
+        let course = if self.on_alarm() {
+            daily::COURSE
+        } else {
+            &self.exam
+        };
+        self.lessons_of(course)
+    }
+
+    fn lessons_of(&self, course: &str) -> impl Iterator<Item = (usize, &Lesson)> {
         let all = self.lessons.iter().enumerate();
-        all.filter(|(_, l)| l.domain_in(&self.exam).is_some())
+        all.filter(move |(_, l)| l.domain_in(course).is_some())
+    }
+
+    /// Whether the open lesson is a breakage of the day.
+    fn on_alarm(&self) -> bool {
+        let here = self.lesson.as_ref().and_then(|o| self.lessons.get(o.which));
+        here.is_some_and(|l| l.exam == daily::COURSE)
+    }
+
+    /// Opens the breakage of today. Whoever leaves the window open over night gets the new one.
+    pub fn open_alarm(&mut self) -> Task<Message> {
+        let today = daily::lessons(crate::date::today(crate::app::seconds()) as usize);
+        let first = self.lessons.iter().find(|l| l.exam == daily::COURSE);
+        if first.map(|l| &l.id) != today.first().map(|l| &l.id) {
+            self.lessons.retain(|l| l.exam != daily::COURSE);
+            self.lessons.extend(today);
+        }
+        let place = self.lessons.iter().position(|l| l.exam == daily::COURSE);
+        place.map_or_else(Task::none, |i| self.update_book(Event::Open(i)))
+    }
+
+    /// Whether that of today is mended.
+    pub fn alarm_done(&self) -> bool {
+        let today = daily::lessons(crate::date::today(self.now) as usize);
+        today.first().is_some_and(|l| self.was_read(l))
+    }
+
+    /// What is written down when a breakage is mended.
+    fn mended(&mut self) {
+        if !self.on_alarm() {
+            return;
+        }
+        let now = crate::app::seconds();
+        let Some(open) = &mut self.lesson else { return };
+        let Some(board) = open.board.as_mut().filter(|b| b.won) else {
+            return;
+        };
+        if open.took.is_none() {
+            open.took = Some(now.saturating_sub(open.began) as u32);
+            if let Some(lesson) = self.lessons.get(open.which) {
+                self.progress.read.insert(lesson.id.clone());
+                self.progress.seen_on(crate::date::here(now));
+            }
+        }
+        let (took, done) = (open.took, &self.progress.read);
+        board.score = daily::score(self.language, board, took, &self.lessons, done);
+        self.save();
+    }
+
+    /// The result for others, with the address of the same breakage in a browser.
+    fn alarm_result(&self) -> Option<String> {
+        let open = self.lesson.as_ref()?;
+        let day = daily::number_of(self.lessons.get(open.which)?)?;
+        let language = self.language;
+        let link = format!("{PLAY}#{}/daily-{day}", language.code());
+        Some(daily::result(language, day, open.board.as_ref()?, &link))
     }
 
     /// The lessons that show what a task asks for.
@@ -73,11 +144,11 @@ impl App {
     /// The page is opened: with the first lesson that was not read yet, or with the one before.
     pub fn open_book(&mut self) {
         let here = self.lesson.as_ref().map(|o| o.which);
-        if self.lessons_here().any(|(i, _)| Some(i) == here) {
+        if self.lessons_of(&self.exam).any(|(i, _)| Some(i) == here) {
             return;
         }
-        let new = self.lessons_here().find(|(_, l)| !self.was_read(l));
-        let first = new.or_else(|| self.lessons_here().next());
+        let new = self.lessons_of(&self.exam).find(|(_, l)| !self.was_read(l));
+        let first = new.or_else(|| self.lessons_of(&self.exam).next());
         if let Some(first) = first.map(|(i, _)| i) {
             self.show_lesson(first);
         }
@@ -118,6 +189,9 @@ impl App {
         };
         let parts = lesson.pieces().enumerate().map(part).collect();
         let before = self.lesson.take().filter(|o| o.which == which);
+        let (began, took) = before
+            .as_ref()
+            .map_or((crate::app::seconds(), None), |o| (o.began, o.took));
         let (shown, board) = before.map(|o| (o.shown, o.board)).unwrap_or_default();
         // The tree stays as it is when only the language changes.
         let board = match board {
@@ -135,7 +209,10 @@ impl App {
             parts,
             shown,
             board,
+            began,
+            took,
         });
+        self.mended();
     }
 
     /// The same lesson in the language of the window.
@@ -156,6 +233,15 @@ impl App {
                 // The page stays where it is.
                 return Task::none();
             }
+            Event::Board(board::Event::Share) => {
+                let Some(result) = self.alarm_result() else {
+                    return Task::none();
+                };
+                if let Some(board) = self.lesson.as_mut().and_then(|o| o.board.as_mut()) {
+                    board.copied = true;
+                }
+                return iced::clipboard::write(result);
+            }
             Event::Board(event) => {
                 let language = self.language;
                 let shown = matches!(event, board::Event::Show);
@@ -175,7 +261,9 @@ impl App {
                     return done;
                 }
                 let board = self.lesson.as_mut().and_then(|o| o.board.as_mut());
-                return board.map_or_else(Task::none, |b| b.update(event, language));
+                let done = board.map_or_else(Task::none, |b| b.update(event, language));
+                self.mended();
+                return done;
             }
             Event::Open(which) => {
                 self.show_lesson(which);
@@ -189,7 +277,10 @@ impl App {
                     return self.update(Message::Tab(Tab::Lesson));
                 }
                 if self.page != Page::Book {
-                    return self.update(Message::Go(Page::Book));
+                    // The page opens a lesson of the course by itself; this one was asked for.
+                    let there = self.update(Message::Go(Page::Book));
+                    self.show_lesson(which);
+                    return there;
                 }
             }
             Event::Read => {
@@ -266,7 +357,7 @@ impl App {
         let read = read.count();
         let head = column![
             row![
-                strong(w.lessons, LARGE).width(Fill),
+                strong(if self.on_alarm() { w.alarm } else { w.lessons }, LARGE).width(Fill),
                 small(format!("{read} / {all}"), c.soft)
             ]
             .align_y(Center),
@@ -275,7 +366,12 @@ impl App {
         .spacing(NEAR)
         .padding(padding::horizontal(GAP));
         let mut list = column![].spacing(20);
-        let here = self.lesson.as_ref().map(|o| o.which);
+        if self.on_alarm() {
+            let all = self.lessons_here().collect();
+            return column![head, scrolling(c, self.lesson_names(all))]
+                .spacing(ROOM)
+                .into();
+        }
         let domains = self.current_exam().map_or(&[][..], |e| &e.domains);
         // In the order in which they are read, which is not always that of the exam.
         let first = |id: &str| {
@@ -300,32 +396,40 @@ impl App {
                 .padding([NEAR, GAP])
                 .width(Fill)
                 .style(theme::field(ground, theme::RADIUS));
-            let mut names = column![chapter].spacing(1);
-            for (i, lesson) in own {
-                let chosen = here == Some(i);
-                let mark: View<'_> = if self.was_read(lesson) {
-                    icon(Icon::Check, c.good, 15.0)
-                } else {
-                    space().width(15).into()
-                };
-                let title = text(lesson.title(self.language)).size(SMALL);
-                let title = if chosen {
-                    title.font(theme::STRONG)
-                } else {
-                    title
-                };
-                let look = if chosen { Look::Here } else { Look::Quiet };
-                let line = row![title.width(Fill), mark].spacing(NEAR).align_y(Center);
-                names = names.push(
-                    smooth::press(c, look, line)
-                        .padding(padding::vertical(6.0).left(WIDE).right(GAP))
-                        .width(Fill)
-                        .on_press(Message::Lesson(Event::Open(i))),
-                );
-            }
+            let names = column![chapter, self.lesson_names(own)].spacing(1);
             list = list.push(names);
         }
         column![head, scrolling(c, list)].spacing(ROOM).into()
+    }
+
+    /// The names of these lessons, each with a tick when it was read.
+    fn lesson_names<'a>(&'a self, own: Vec<(usize, &'a Lesson)>) -> View<'a> {
+        let c = self.colors();
+        let here = self.lesson.as_ref().map(|o| o.which);
+        let mut names = column![].spacing(1);
+        for (i, lesson) in own {
+            let chosen = here == Some(i);
+            let mark: View<'_> = if self.was_read(lesson) {
+                icon(Icon::Check, c.good, 15.0)
+            } else {
+                space().width(15).into()
+            };
+            let title = text(lesson.title(self.language)).size(SMALL);
+            let title = if chosen {
+                title.font(theme::STRONG)
+            } else {
+                title
+            };
+            let look = if chosen { Look::Here } else { Look::Quiet };
+            let line = row![title.width(Fill), mark].spacing(NEAR).align_y(Center);
+            names = names.push(
+                smooth::press(c, look, line)
+                    .padding(padding::vertical(6.0).left(WIDE).right(GAP))
+                    .width(Fill)
+                    .on_press(Message::Lesson(Event::Open(i))),
+            );
+        }
+        names.into()
     }
 
     pub fn lesson_page<'a>(&'a self, open: &'a Open) -> View<'a> {
@@ -611,7 +715,37 @@ mod tests {
         drop(app.update(Message::Lesson(Event::Read)));
         assert!(app.lesson.is_some());
         // In a course without lessons there is no way to them.
-        drop(app.update(Message::Exam("ckne".into())));
+        drop(app.update(Message::Exam("review".into())));
         assert!(!found(&app, "Lessons"));
+    }
+
+    #[test]
+    fn the_breakage_of_the_day_is_mended_and_told_to_others() {
+        let mut app = fresh();
+        drop(app.update(Message::Go(Page::Practice)));
+        assert!(found(&app, "Breakage of the day"));
+        assert!(!app.alarm_done());
+        drop(app.update(Message::Alarm));
+        assert!(app.on_alarm() && app.page == Page::Book);
+        assert!(app.alarm_result().is_some());
+        // The next command is asked for until it is mended.
+        for _ in 0..60 {
+            let open = app.lesson.as_ref().unwrap();
+            if open.board.as_ref().unwrap().won {
+                break;
+            }
+            drop(app.update(Message::Lesson(Event::Board(board::Event::Show))));
+        }
+        assert!(app.alarm_done());
+        let told = app.alarm_result().unwrap();
+        assert!(
+            told.contains("Kubatlas, breakage of the day") && told.contains("/play/#en/daily-")
+        );
+        drop(app.update(Message::Lesson(Event::Board(board::Event::Share))));
+        assert!(app.lesson.as_ref().unwrap().board.as_ref().unwrap().copied);
+        // The page of the lessons belongs to the course again.
+        drop(app.update(Message::Go(Page::Practice)));
+        drop(app.update(Message::Go(Page::Book)));
+        assert!(!app.on_alarm());
     }
 }

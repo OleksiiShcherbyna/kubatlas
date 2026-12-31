@@ -198,11 +198,24 @@ impl App {
             };
             page::keep(&self.kept.written());
         }
-        let score = self.score();
+        let (language, took) = (self.language, self.took);
         if let Some(board) = self.lesson.as_mut().and_then(|o| o.board_mut()) {
-            board.score = score;
+            board.score = daily::score(language, board, took, &self.lessons, &self.kept.done);
         }
         page::tell(&self.address(), &self.title_of_window());
+    }
+
+    /// The result of the breakage that is open, for others.
+    pub fn result(&self) -> Option<String> {
+        let open = self.lesson.as_ref()?;
+        let day = daily::number_of(self.lessons.get(open.which)?)?;
+        let link = page::link(&page::written(self.language, &format!("daily-{day}")));
+        Some(daily::result(self.language, day, open.board()?, &link))
+    }
+
+    /// Where that of today stands among the lessons.
+    pub fn today(&self) -> Option<usize> {
+        self.lessons.iter().position(|l| l.exam == daily::COURSE)
     }
 
     /// The address of the lesson that is open.

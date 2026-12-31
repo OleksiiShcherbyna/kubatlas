@@ -4,7 +4,7 @@ use iced::widget::{column, container, row, scrollable, space, stack, text_input,
 use iced::{Center, Fill, Size, padding};
 use kubatlas_content::{Domain, Exam, ExamKind, Kind, Level, Seed, Task as Exercise};
 
-use crate::app::{App, Filter, LIST, MARKED, Message};
+use crate::app::{App, Filter, LIST, MARKED, Message, Page};
 use crate::date;
 use crate::icon::{Icon, icon};
 use crate::smooth::{self, Mark, choice, meter};
@@ -43,6 +43,7 @@ impl App {
         let cards = self.standing_cards(exam, tight).filter(|_| !low);
         let cards = cards.map(|c| container(c).padding(padding::right(GAP)));
         let right = column![]
+            .push(self.path_line().filter(|_| !low))
             .push((!(slim && low)).then_some(map))
             .push(cards)
             .push(self.list(exam, tight, low))
@@ -74,15 +75,26 @@ impl App {
         if let Some(task) = next {
             // Who has not begun has nothing to continue.
             let first = !self.progress.tasks.contains_key(&task.id) && solved == 0;
-            let name = if first { w.exam_start } else { w.go_on };
+            // A course teaches before it asks.
+            let (read, lessons) = self.lessons_read(&exam.id);
+            let teach = first && read == 0 && lessons > 0;
+            let name = match first {
+                _ if teach => w.start_lessons,
+                true => w.exam_start,
+                false => w.go_on,
+            };
             let words = strong(name, theme::BODY);
             let words = if wide {
                 words.width(Fill).align_x(Center)
             } else {
                 words
             };
-            let mut go =
-                smooth::press(c, Look::Primary, words).on_press(Message::Open(task.id.clone()));
+            let to = if teach {
+                Message::Go(Page::Book)
+            } else {
+                Message::Open(task.id.clone())
+            };
+            let mut go = smooth::press(c, Look::Primary, words).on_press(to);
             if wide {
                 go = go.width(Fill);
             }
@@ -142,9 +154,11 @@ impl App {
             .push(container(meter(share, c.line, c.text, 4.0)).padding(padding::top(TIGHT)))
             .spacing(NEAR);
         let (next, buttons) = self.onward(exam, true);
-        let buttons = column![buttons]
-            .push(self.fresh_line(exam).filter(|_| !low))
-            .spacing(NEAR);
+        let days = column![]
+            .push(self.fresh_line(exam))
+            .push(self.alarm_line())
+            .spacing(2);
+        let buttons = column![buttons].push((!low).then_some(days)).spacing(NEAR);
         let top = column![head].push(next).push(buttons).spacing(20);
         let top = container(top).padding(padding::all(WIDE).bottom(ROOM));
         column![top, container(rule(c)).padding([0.0, WIDE]),]
@@ -224,6 +238,27 @@ impl App {
         Some(line.into())
     }
 
+    /// The breakage of the day, in all courses about Kubernetes.
+    fn alarm_line(&self) -> Option<View<'_>> {
+        if !self.needs_cluster() {
+            return None;
+        }
+        let (c, w) = (self.colors(), self.words());
+        let state: Option<View<'_>> = self.alarm_done().then(|| icon(Icon::Right, c.good, 18.0));
+        let line = row![
+            icon(Icon::Alarm, c.warn, 18.0),
+            text(w.alarm).size(theme::LABEL).width(Fill),
+        ]
+        .push(state)
+        .spacing(10)
+        .align_y(Center);
+        let line = smooth::press(c, Look::Quiet, line)
+            .padding([8, 10])
+            .width(Fill)
+            .on_press(Message::Alarm);
+        Some(line.into())
+    }
+
     /// The same in one line, for a narrow window.
     fn brief<'a>(&'a self, exam: &'a Exam) -> View<'a> {
         let (all, solved) = self.standing(&exam.id);
@@ -235,8 +270,18 @@ impl App {
         row![
             title,
             container(next.unwrap_or_else(|| space().into())).width(Fill),
-            buttons
         ]
+        .push(self.needs_cluster().then(|| {
+            let go = round(
+                self.colors(),
+                Look::Plain,
+                Icon::Alarm,
+                Some(Message::Alarm),
+            );
+            let name = self.words().alarm;
+            explained(self.colors(), go, name, tooltip::Position::Bottom)
+        }))
+        .push(buttons)
         .spacing(WIDE)
         .align_y(Center)
         .padding(padding::right(GAP))

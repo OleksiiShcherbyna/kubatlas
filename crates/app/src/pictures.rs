@@ -1479,7 +1479,8 @@ fn states() -> Vec<(&'static str, LabState, Vec<Message>)> {
         ("wide", on, wide),
         ("calendar", on, vec![Message::Calendar(true)]),
         ("welcome", on, vec![Message::Welcome(Some(0))]),
-        ("welcome exam", on, vec![Message::Welcome(Some(1))]),
+        ("welcome from", on, vec![Message::Welcome(Some(1))]),
+        ("welcome exam", on, vec![Message::Welcome(Some(2))]),
         ("drill", on, go(Page::Drill)),
         (
             "lessons",
@@ -1724,6 +1725,7 @@ fn every_button_can_be_pressed() {
         "calendar: Calendar",
         "welcome: Welcome",
         "welcome: Language",
+        "welcome from: Path",
         "welcome exam: ExamFor",
         "welcome exam: Calendar",
         "drill: Drill",

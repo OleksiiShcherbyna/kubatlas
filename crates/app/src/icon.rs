@@ -49,7 +49,6 @@ pub enum Icon {
     Calendar,
     Video,
     Map,
-    #[allow(dead_code)] // Only the page in a browser has a breakage of the day.
     Alarm,
 }
 

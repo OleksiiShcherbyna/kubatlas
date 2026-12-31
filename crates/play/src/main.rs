@@ -11,7 +11,6 @@ mod app;
 #[path = "../../app/src/board/mod.rs"]
 mod board;
 mod book;
-mod daily;
 mod kept;
 mod page;
 #[cfg(test)]
@@ -27,6 +26,7 @@ macro_rules! shared {
 }
 shared! {
     code: "../../app/src/code.rs";
+    daily: "../../app/src/daily.rs";
     fonts: "../../app/src/fonts.rs";
     icon: "../../app/src/icon.rs";
     layers: "../../app/src/layers.rs";

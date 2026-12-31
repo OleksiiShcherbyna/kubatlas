@@ -547,9 +547,11 @@ ru = '''
 
 Другая: программа слушает `127.0.0.1` вместо `0.0.0.0`. В самом поде всё в порядке, снаружи «refused».'''
 run = '''
-kubectl -n try-listen exec a -- cat /sys/class/net/eth0/mtu'''
+pod=$(kubectl -n try-listen exec a -- cat /sys/class/net/eth0/mtu)
+node=$(cat /sys/class/net/$(ip route show default | awk '{ print $5; exit }')/mtu)
+echo "the envelope takes $((node - pod)) bytes"'''
 prints = '''
-1450'''
+the envelope takes 50 bytes'''
 
 [[lesson.try]]
 en = '''
