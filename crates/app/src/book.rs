@@ -335,7 +335,7 @@ impl App {
             "go" => w.lessons_why,
             "git" => w.lessons_git,
             "linux" => w.lessons_linux,
-            "helm" | "postgres" | "cicd" => w.lessons_tools,
+            "helm" | "postgres" | "cicd" | "terraform" | "observability" => w.lessons_tools,
             _ => w.lessons_kube,
         };
         let why = first.then(|| text(about).size(BODY).color(c.soft));

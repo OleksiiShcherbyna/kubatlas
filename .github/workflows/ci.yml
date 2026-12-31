@@ -161,10 +161,11 @@ jobs:
         run: |
           sudo docker ps -aq | xargs -r sudo docker rm -f
           sudo --preserve-env=GITHUB_ACTIONS target/debug/kubatlas-cli lessons docker
-      - if: contains(fromJSON('["git-", "linux-", "helm-", "postgres-", "cicd-"]'), matrix.tasks)
+      - if: contains(fromJSON('["git-", "linux-", "helm-", "postgres-", "cicd-", "terraform-", "observe-"]'), matrix.tasks)
         run: |
           subject=${{ matrix.tasks }}
-          target/debug/kubatlas-cli lessons "${subject%-}"
+          subject=${subject%-}
+          target/debug/kubatlas-cli lessons "${subject/#observe/observability}"
       - if: matrix.tasks == 'go-'
         run: sudo --preserve-env=GITHUB_ACTIONS env PATH="/usr/local/go/bin:$PATH" target/debug/kubatlas-cli lessons go
 

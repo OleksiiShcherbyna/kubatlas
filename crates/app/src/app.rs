@@ -445,6 +445,11 @@ pub enum Care {
     Done(Vec<(kubatlas_lab::Part, kubatlas_lab::Condition)>),
 }
 
+/// Whether an example types a command of OpenTofu, which comes to the lab only when it is wanted.
+fn asks_for_tofu(code: &str) -> bool {
+    code.lines().any(|l| l.trim_start().starts_with("tofu "))
+}
+
 /// What the lab calls the thing a task needs.
 pub fn extra(need: &Need) -> Extra {
     match need {
@@ -486,6 +491,8 @@ pub struct App {
     pub busy: bool,
     /// What tasks need besides the cluster is being fetched, or is there.
     pub stock: Stock,
+    /// Whether OpenTofu is in the lab for certain.
+    pub tofu: bool,
     pub now: u64,
     pub frame: Instant,
     pub updates: Update,
@@ -723,6 +730,8 @@ pub enum Message {
     /// Fetches what some tasks need, before they need it.
     Stock,
     Stocked(Result<(), String>),
+    /// OpenTofu is there for the example of a lesson that is to be typed.
+    TofuThere(String, Result<(), String>),
     /// Find out what is wrong with the lab, and mend it.
     Care,
     Cared(Result<Vec<(kubatlas_lab::Part, kubatlas_lab::Condition)>, String>),
@@ -991,6 +1000,7 @@ impl App {
             notice: None,
             busy: false,
             stock: Stock::Unknown,
+            tofu: false,
             now: seconds(),
             frame: now,
             updates: Update::Unknown,
@@ -1833,9 +1843,31 @@ impl App {
                 return iced::clipboard::write(code);
             }
             Message::Type(code) => {
+                if !self.tofu && self.lab_state == LabState::Running && asks_for_tofu(&code) {
+                    let w = self.words();
+                    if self.busy {
+                        self.notice = Some(w.tofu_busy.to_owned());
+                        return Task::none();
+                    }
+                    self.busy = true;
+                    self.notice = Some(w.tofu_coming.to_owned());
+                    let lab = Arc::clone(&self.lab);
+                    return on_thread(move |tell| {
+                        let done = lab.fetch(&[Extra::Tofu]).map_err(|e| w.trouble(&e));
+                        say(tell, Message::TofuThere(code, done));
+                    });
+                }
                 if let Some(terminal) = &mut self.terminal {
                     let paste = shell::Message::Paste(Some(code));
                     return terminal.update(paste).map(Message::Terminal);
+                }
+            }
+            Message::TofuThere(code, done) => {
+                self.busy = false;
+                self.tofu = done.is_ok();
+                self.notice = done.err();
+                if self.tofu {
+                    return self.update(Message::Type(code));
                 }
             }
             Message::LabFound(_)
@@ -2019,6 +2051,7 @@ impl App {
                 self.forget_the_cluster();
                 self.lab_state = LabState::Going;
                 self.stock = Stock::Unknown;
+                self.tofu = false;
                 let lab = Arc::clone(&self.lab);
                 let w = self.words();
                 return on_thread(move |tell| {
@@ -3693,6 +3726,24 @@ mod tests {
         send(&mut app, Message::Start);
         assert_ne!(setup(&app), first);
         assert_eq!(app.work.as_ref().unwrap().stage, Stage::Preparing);
+    }
+
+    #[test]
+    fn a_lesson_brings_opentofu_when_it_is_missing() {
+        let mut app = app();
+        let code = "cd ~/lesson\ntofu plan".to_owned();
+        app.lab_state = LabState::Running;
+        send(&mut app, Message::Type("ls".into()));
+        assert!(!app.busy, "nothing to fetch for this");
+        send(&mut app, Message::Type(code.clone()));
+        assert!(app.busy && app.notice.is_some());
+        let lost = Err("no internet".to_owned());
+        send(&mut app, Message::TofuThere(code.clone(), lost));
+        assert!(!app.busy && !app.tofu && app.notice.is_some());
+        send(&mut app, Message::TofuThere(code.clone(), Ok(())));
+        assert!(app.tofu && app.notice.is_none());
+        send(&mut app, Message::Type(code));
+        assert!(!app.busy, "it is there now");
     }
 
     #[test]

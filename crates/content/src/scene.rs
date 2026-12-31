@@ -52,6 +52,10 @@ pub enum World {
     Savanna,
     /// CI/CD: a railway from station to station.
     Rail,
+    /// Terraform: a building site.
+    Site,
+    /// Observability: hills under the stars, with an observatory.
+    Stars,
 }
 
 impl World {
@@ -66,6 +70,8 @@ impl World {
             "helm" => Self::Islands,
             "postgres" => Self::Savanna,
             "cicd" => Self::Rail,
+            "terraform" => Self::Site,
+            "observe" => Self::Stars,
             _ => Self::Meadow,
         }
     }
@@ -82,13 +88,15 @@ impl World {
             Self::Islands => include_str!("../art/hero/sail.svg"),
             Self::Savanna => include_str!("../art/hero/elephant.svg"),
             Self::Rail => include_str!("../art/hero/train.svg"),
+            Self::Site => include_str!("../art/hero/truck.svg"),
+            Self::Stars => include_str!("../art/hero/owl.svg"),
         }
     }
 
     /// Whether it flies over the things or goes in front of them.
     #[must_use]
     pub fn flies(self) -> bool {
-        matches!(self, Self::Garden | Self::Meadow)
+        matches!(self, Self::Garden | Self::Meadow | Self::Stars)
     }
 
     fn tones(self) -> Tones {
@@ -173,6 +181,24 @@ impl World {
                 Tone("#efe6d8", "#77706a"),
                 Tone("#c98b76", "#7d5a50"),
                 Tone("#8b7565", "#6d6059"),
+            ),
+            Self::Site => t(
+                Tone("#edf2f4", "#282b32"),
+                Tone("#dfd8cc", "#3a3a3f"),
+                Tone("#ecdcc0", "#3f3830"),
+                Tone("#d2b88f", "#5b4e3f"),
+                Tone("#dfe3e4", "#717880"),
+                Tone("#aab3b8", "#4c535b"),
+                Tone("#c7a97c", "#7d6a52"),
+            ),
+            Self::Stars => t(
+                Tone("#e6e4f3", "#23253a"),
+                Tone("#cfcce6", "#323551"),
+                Tone("#d3dfe2", "#2d3a48"),
+                Tone("#afc3cb", "#465a6b"),
+                Tone("#f1eee9", "#6b6f88"),
+                Tone("#a9a5c6", "#474a66"),
+                Tone("#9d97c4", "#a9a4d4"),
             ),
         }
     }
@@ -934,7 +960,13 @@ fn ground(
         if !taken.iter().any(|at| at[3] < 60.0 && hides(at)) {
             pen.oval(sun.0, sun.1, 15.0, 15.0, SUN);
         }
-        for _ in 0..(wide / 260.0) as usize + 1 {
+        // Where the stars are out there are no clouds.
+        let clouds = if world == World::Stars {
+            0
+        } else {
+            (wide / 260.0) as usize + 1
+        };
+        for _ in 0..clouds {
             let (x, y) = (wide * pen.chance(), top + 16.0 + 26.0 * pen.chance());
             let hides = |[l, t, w, h]: &[f32; 4]| {
                 x + 26.0 > *l && x - 26.0 < l + w && y + 12.0 > *t && y - 12.0 < t + h
@@ -1034,6 +1066,106 @@ fn ground(
                 x += step;
             }
         }
+        World::Site => {
+            pen.hills(wide, horizon, 24.0, t.far);
+            pen.fill(&all(horizon, end), t.ground);
+            // Cranes, and houses that are not finished yet.
+            let steel = Tone("#d9a441", "#a88443");
+            for nth in 0..(wide / 300.0) as usize + 1 {
+                let x = wide * (0.06 + 0.84 * pen.chance());
+                let hides = |[l, t, w, h]: &[f32; 4]| {
+                    x + 62.0 > *l && x - 34.0 < l + w && horizon > *t && horizon - 78.0 < t + h
+                };
+                if taken.iter().any(hides) {
+                    continue;
+                }
+                let top = horizon - 62.0;
+                if nth % 2 == 0 {
+                    pen.line(
+                        &format!(
+                            "M{x:.0} {horizon:.0}V{:.0}M{:.0} {top:.0}h82M{x:.0} {:.0}l46 10M{x:.0} {:.0}l-20 10M{:.0} {top:.0}v22",
+                            top - 10.0,
+                            x - 24.0,
+                            top - 10.0,
+                            top - 10.0,
+                            x + 44.0
+                        ),
+                        steel,
+                        2.6,
+                    );
+                    pen.fill(
+                        &format!("M{:.0} {top:.0}h12v10h-12z", x - 26.0),
+                        Tone("#9aa5ac", "#666f78"),
+                    );
+                    pen.fill(
+                        &format!("M{:.0} {:.0}h18v7h-18z", x + 35.0, top + 22.0),
+                        t.edge,
+                    );
+                } else {
+                    pen.line(
+                        &format!(
+                            "M{:.0} {horizon:.0}v-44h48v44M{:.0} {:.0}h48M{:.0} {:.0}h48M{x:.0} {horizon:.0}v-44",
+                            x - 24.0,
+                            x - 24.0,
+                            horizon - 15.0,
+                            x - 24.0,
+                            horizon - 30.0
+                        ),
+                        Tone("#bcb3a4", "#5b5a5e"),
+                        2.6,
+                    );
+                }
+            }
+        }
+        World::Stars => {
+            // Stars in the sky, also by day: it is evening here.
+            let star = Tone("#b9a9dd", "#e9e3c8");
+            for nth in 0..(wide / 26.0) as usize {
+                let x = wide * pen.chance();
+                let y = top + 8.0 + (horizon - top - 40.0).max(1.0) * pen.chance();
+                let hides = |[l, t, w, h]: &[f32; 4]| {
+                    x + 5.0 > *l && x - 5.0 < l + w && y + 5.0 > *t && y - 5.0 < t + h
+                };
+                if taken.iter().any(hides) {
+                    continue;
+                }
+                if nth % 5 == 0 {
+                    pen.fill(&spark(x, y, 4.6), star);
+                } else {
+                    pen.oval(x, y, 1.3, 1.3, star);
+                }
+            }
+            pen.hills(wide, horizon, 40.0, t.far);
+            pen.fill(&all(horizon, end), t.ground);
+            // An observatory: a dome with an open slit and the telescope in it.
+            for _ in 0..(wide / 420.0) as usize + 1 {
+                let x = wide * (0.06 + 0.84 * pen.chance());
+                let hides = |[l, t, w, h]: &[f32; 4]| {
+                    x + 34.0 > *l && x - 26.0 < l + w && horizon > *t && horizon - 58.0 < t + h
+                };
+                if taken.iter().any(hides) {
+                    continue;
+                }
+                let y = horizon - 22.0;
+                pen.line(
+                    &format!("M{:.0} {:.0}l20-17", x + 6.0, y - 14.0),
+                    Tone("#8d88ad", "#8f8cb4"),
+                    6.0,
+                );
+                pen.fill(
+                    &format!("M{:.0} {horizon:.0}V{y:.0}h40v22z", x - 20.0),
+                    Tone("#f4f1ec", "#6d7190"),
+                );
+                pen.fill(
+                    &format!("M{:.0} {y:.0}a22 22 0 0 1 44 0z", x - 22.0),
+                    Tone("#b7b2d8", "#565a7c"),
+                );
+                pen.fill(
+                    &format!("M{:.0} {horizon:.0}v-12h8v12z", x - 4.0),
+                    Tone("#8d88ad", "#e8d59a"),
+                );
+            }
+        }
         World::Islands => {
             pen.oval(sun.0, horizon, 44.0, 44.0, Tone("#f7c9a0", "#a8705e"));
             pen.hills(wide, horizon, 22.0, t.far);
@@ -1076,7 +1208,7 @@ fn props(pen: &mut Pen, world: World, t: Tones, [from, end, wide]: [f32; 3], tak
             World::Ice | World::Harbor | World::Islands => {
                 pen.line(&format!("M{x:.0} {y:.0}q6-5 12 0t12 0"), t.deep, 1.8);
             }
-            World::Garden | World::Meadow | World::Savanna | World::Rail => {
+            World::Garden | World::Meadow | World::Savanna | World::Rail | World::Stars => {
                 pen.line(
                     &format!("M{x:.0} {y:.0}l-4-8M{x:.0} {y:.0}v-10M{x:.0} {y:.0}l4-8"),
                     t.deep,
@@ -1095,7 +1227,7 @@ fn props(pen: &mut Pen, world: World, t: Tones, [from, end, wide]: [f32; 3], tak
                     pen.oval(x, y - 13.0, 2.2, 2.2, SUN);
                 }
             }
-            World::Burrow => {
+            World::Burrow | World::Site => {
                 let (a, b) = (pen.chance(), pen.chance());
                 pen.oval(x, y, 3.0 + 5.0 * a, 2.0 + 3.0 * b, t.deep);
             }
@@ -1297,6 +1429,61 @@ fn base(pen: &mut Pen, world: World, stand: &Stand) {
             pen.fill(&room(5.0), t.edge);
             pen.fill(&room(0.0), glow);
         }
+        World::Site => {
+            // A slab of concrete with irons that wait for the next floor.
+            let iron = Tone("#a9745a", "#b98a70");
+            let mut irons = String::new();
+            for i in 0..3 {
+                let at = 7.0 * i as f32 + 7.0;
+                let _ = write!(irons, "M{:.1} {:.1}v-13", l + at, y - 2.0);
+                let _ = write!(irons, "M{:.1} {:.1}v-13", r - at, y - 2.0);
+            }
+            pen.line(&irons, iron, 1.8);
+            pen.fill(&format!("M{l:.1} {y:.1}H{r:.1}v14H{l:.1}z"), t.edge);
+            let slab = format!(
+                "M{:.1} {:.1}H{:.1}L{r:.1} {:.1}H{l:.1}z",
+                l + 9.0,
+                y - h + 2.0,
+                r - 9.0,
+                y + 3.0
+            );
+            pen.fill(&slab, t.base);
+            // Yellow and black along the edge.
+            pen.line(
+                &format!("M{:.1} {:.1}H{:.1}", l + 3.0, y + 8.5, r - 3.0),
+                Tone("#efc65c", "#cfa850"),
+                5.0,
+            );
+            let mut bars = String::new();
+            let mut at = l + 7.0;
+            while at < r - 6.0 {
+                let _ = write!(bars, "M{at:.1} {:.1}l4-5", y + 11.0);
+                at += 12.0;
+            }
+            pen.line(&bars, Tone("#5b6068", "#33363c"), 2.6);
+        }
+        World::Stars => {
+            // A flat rock on the hill.
+            pen.fill(
+                &format!(
+                    "M{l:.1} {y:.1}l9 14h{:.1}l9-14z",
+                    (half * 2.0 - 18.0).max(1.0)
+                ),
+                t.edge,
+            );
+            pen.oval(x, y, half, h * 0.8, t.base);
+            pen.line(
+                &format!(
+                    "M{:.1} {:.1}l5 7M{:.1} {:.1}l-4 7",
+                    l + 26.0,
+                    y + 11.0,
+                    r - 30.0,
+                    y + 11.0
+                ),
+                t.base,
+                1.2,
+            );
+        }
         World::Savanna => {
             pen.oval(x, y + 5.0, half, h, t.edge);
             pen.oval(x, y, half, h, t.base);
@@ -1313,6 +1500,27 @@ fn base(pen: &mut Pen, world: World, stand: &Stand) {
             );
         }
     }
+}
+
+/// A star with four points.
+fn spark(x: f32, y: f32, r: f32) -> String {
+    let c = r * 0.18;
+    format!(
+        "M{x:.1} {:.1}Q{:.1} {:.1} {:.1} {y:.1}Q{:.1} {:.1} {x:.1} {:.1}Q{:.1} {:.1} {:.1} {y:.1}Q{:.1} {:.1} {x:.1} {:.1}z",
+        y - r,
+        x + c,
+        y - c,
+        x + r,
+        x + c,
+        y + c,
+        y + r,
+        x - c,
+        y + c,
+        x - r,
+        x - c,
+        y - c,
+        y - r
+    )
 }
 
 /// The way from one place to the next, whole or broken.
@@ -1392,6 +1600,28 @@ fn road(pen: &mut Pen, world: World, [x1, y1, x2, y2]: [f32; 4], broken: bool) {
                 pen.line(&sleepers, t.road, 3.6);
                 for side in [2.0, 12.0] {
                     pen.line(&line(a, b, side, 0.0), Tone("#76838d", "#a3adb6"), 2.2);
+                }
+            }
+        }
+        World::Site => {
+            for &(a, b) in parts {
+                pen.line(&line(a, b, 2.0, 3.0), t.road, 15.0);
+                // What the wheels leave behind.
+                for side in [-2.0, 6.0] {
+                    pen.dashed(&line(a, b, side, 3.0), t.deep, 2.4, "5 4");
+                }
+            }
+        }
+        World::Stars => {
+            // A constellation: stars, and the lines one draws between them.
+            for &(a, b) in parts {
+                pen.dashed(&line(a, b, 0.0, 0.0), t.road, 1.8, "2 5");
+                let count = ((long * (b - a) / 26.0) as usize).max(1);
+                for i in 0..=count {
+                    let s = a + (b - a) * i as f32 / count as f32;
+                    let (x, y) = at(s, 0.0);
+                    let size = if i % 2 == 0 { 6.5 } else { 4.2 };
+                    pen.fill(&spark(x, y, size), Tone("#e0a93f", "#f2dd93"));
                 }
             }
         }

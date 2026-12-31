@@ -1,0 +1,965 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons observability`.
+
+[[lesson]]
+id = "observe-three-witnesses"
+domain = "logs"
+for = ["observability/logs/choose"]
+en = 'Three witnesses of one night'
+uk = 'Три свідки однієї ночі'
+ru = 'Три свидетеля одной ночи'
+docs = [
+    { label = "What is observability?", url = "https://opentelemetry.io/docs/concepts/observability-primer/" },
+    { label = "Signals", url = "https://opentelemetry.io/docs/concepts/signals/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@clock Metrics / since when -> *@signpost Trace / where -> *@book Log / why''', uk = '''
+*@clock Метрики / відколи -> *@signpost Трейс / де -> *@book Лог / чому''', ru = '''
+*@clock Метрики / с каких пор -> *@signpost Трейс / где -> *@book Лог / почему''' }
+en = '''
+At night the shop was slow. In the morning you have three witnesses, and each has seen something else:
+
+- **Metrics** are numbers over time: how many orders a minute, how many errors. They cost little and tell **that** something was wrong and **since when**.
+- **Traces** follow a single order through all the services. They tell **where** the time went.
+- **Logs** are what the programs have written. They tell **why**.
+
+Whoever begins with the logs reads until noon. The good order is: numbers, trace, log.'''
+uk = '''
+Уночі магазин гальмував. Уранці у вас три свідки, і кожен бачив своє:
+
+- **Метрики** це числа в часі: скільки замовлень за хвилину, скільки помилок. Коштують мало й кажуть, **що** негаразд і **відколи**.
+- **Трейси** йдуть за одним замовленням крізь усі сервіси. Вони кажуть, **де** подівся час.
+- **Логи** це те, що програми написали. Вони кажуть, **чому**.
+
+Хто починає з логів, читає до обіду. Добрий порядок: числа, трейс, лог.'''
+ru = '''
+Ночью магазин тормозил. Утром у вас три свидетеля, и каждый видел своё:
+
+- **Метрики** это числа во времени: сколько заказов в минуту, сколько ошибок. Стоят мало и говорят, **что** не так и **с каких пор**.
+- **Трейсы** идут за одним заказом через все сервисы. Они говорят, **где** ушло время.
+- **Логи** это то, что программы написали. Они говорят, **почему**.
+
+Кто начинает с логов, читает до обеда. Хороший порядок: числа, трейс, лог.'''
+
+[[lesson.part]]
+en = '''
+Here is that night in small. The first witness: orders and errors for every ten minutes. We ask for the lines in which something failed.'''
+uk = '''
+Ось та ніч у маленькому вигляді. Перший свідок: замовлення й помилки за кожні десять хвилин. Запитаймо рядки, де щось не вдалося.'''
+ru = '''
+Вот та ночь в маленьком виде. Первый свидетель: заказы и ошибки за каждые десять минут. Спросим строки, где что-то не удалось.'''
+file = "metrics.txt"
+code = '''
+time  orders errors
+02:00 120    0
+02:10 118    0
+02:20 121    19
+02:30 119    22
+02:40 40     0'''
+run = '''
+awk 'NR > 1 && $3 > 0' metrics.txt'''
+prints = '''
+02:20 121    19
+02:30 119    22'''
+
+[[lesson.part]]
+en = '''
+Since 02:20. Now one order from this time, number `a7`. How long was it with whom, in milliseconds?'''
+uk = '''
+Від 02:20. Тепер одне замовлення з цього часу, номер `a7`. Скільки часу воно в кого пробуло, у мілісекундах?'''
+ru = '''
+С 02:20. Теперь один заказ из этого времени, номер `a7`. Сколько времени он у кого пробыл, в миллисекундах?'''
+file = "trace-a7.txt"
+code = '''
+shop    40
+basket  25
+payment 5000
+letters 30'''
+run = '''
+sort -k2 -n -r trace-a7.txt | head -n 1'''
+prints = '''
+payment 5000'''
+
+[[lesson.part]]
+en = '''
+Payment, and exactly five seconds: that smells of somebody who waited and gave up. Only now the log, and only this service, this order.'''
+uk = '''
+Оплата, і рівно п’ять секунд: схоже, хтось чекав і здався. Лише тепер лог, і лише цей сервіс, це замовлення.'''
+ru = '''
+Оплата, и ровно пять секунд: похоже, кто-то ждал и сдался. Только теперь лог, и только этот сервис, этот заказ.'''
+file = "payment.log"
+code = '''
+02:19:58 a5 paid
+02:20:04 the bank has a new address, still using the old one
+02:20:31 a7 bank does not answer, gave up after 5s
+02:20:40 a8 bank does not answer, gave up after 5s'''
+run = '''
+grep a7 payment.log'''
+prints = '''
+02:20:31 a7 bank does not answer, gave up after 5s'''
+
+[[lesson.part]]
+en = '''
+Three questions, three short answers. What ties them together is the **time** and the **number of the order**. Without this number, the same in all three, each witness tells a story of its own.'''
+uk = '''
+Три питання, три короткі відповіді. Поєднують їх **час** і **номер замовлення**. Без цього номера, однакового всюди, кожен свідок розповідає власну історію.'''
+ru = '''
+Три вопроса, три коротких ответа. Связывают их **время** и **номер заказа**. Без этого номера, одинакового везде, каждый свидетель рассказывает собственную историю.'''
+
+[[lesson.try]]
+en = 'Why does the bank not answer? Look a little above the order `a7`.'
+uk = 'Чому банк не відповідає? Погляньте трохи вище від замовлення `a7`.'
+ru = 'Почему банк не отвечает? Посмотрите чуть выше заказа `a7`.'
+run = '''
+grep -B 1 a7 payment.log | head -n 1'''
+prints = '''
+02:20:04 the bank has a new address, still using the old one'''
+
+[[lesson.try]]
+en = 'At 02:40 there are no errors. Is all well again? Compare the orders with 02:00.'
+uk = 'О 02:40 помилок немає. Усе знову добре? Порівняйте замовлення з 02:00.'
+ru = 'В 02:40 ошибок нет. Всё снова хорошо? Сравните заказы с 02:00.'
+run = '''
+awk '$1 == "02:00" || $1 == "02:40" { print $1, $2 }' metrics.txt'''
+prints = '''
+02:00 120
+02:40 40'''
+
+[[lesson]]
+id = "observe-counters"
+domain = "numbers"
+for = ["observability/numbers/kinds"]
+en = 'A number that only climbs'
+uk = 'Число, яке лише росте'
+ru = 'Число, которое только растёт'
+docs = [
+    { label = "Metric types", url = "https://prometheus.io/docs/concepts/metric_types/" },
+    { label = "The function rate", url = "https://prometheus.io/docs/prometheus/latest/querying/functions/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@car Counter / 84312 km -> *@clock rate / how fast now''', uk = '''
+@car Counter / 84312 км -> *@clock rate / як швидко зараз''', ru = '''
+@car Counter / 84312 км -> *@clock rate / как быстро сейчас''' }
+en = '''
+Prometheus comes by every few seconds and reads the numbers of your program. Two kinds you need at once:
+
+- A **gauge** goes up and down like a thermometer: free memory, people in the queue.
+- A **counter** only climbs, like the kilometres in a car: orders since the start.
+
+From a counter you never want the number itself. "The car has driven 84 312 kilometres" says nothing about how fast it is going now.'''
+uk = '''
+Prometheus заходить що кілька секунд і читає числа вашої програми. Два види потрібні одразу:
+
+- **Gauge** ходить угору й униз, як термометр: вільна пам’ять, люди в черзі.
+- **Counter** лише росте, як кілометри в машині: замовлення від запуску.
+
+Саме число лічильника вам не потрібне ніколи. «Машина проїхала 84 312 кілометрів» нічого не каже про те, як швидко вона їде зараз.'''
+ru = '''
+Prometheus заходит каждые несколько секунд и читает числа вашей программы. Два вида нужны сразу:
+
+- **Gauge** ходит вверх и вниз, как термометр: свободная память, люди в очереди.
+- **Counter** только растёт, как километры в машине: заказы с момента запуска.
+
+Само число счётчика вам не нужно никогда. «Машина проехала 84 312 километров» ничего не говорит о том, как быстро она едет сейчас.'''
+
+[[lesson.part]]
+en = '''
+Here the counter of the orders was read once a minute. The speed is the difference divided by the time. In Prometheus this is done by `rate(orders_total[1m])`, here by three words of `awk`.'''
+uk = '''
+Тут лічильник замовлень читали раз на хвилину. Швидкість це різниця, поділена на час. У Prometheus це робить `rate(orders_total[1m])`, а тут кілька слів `awk`.'''
+ru = '''
+Здесь счётчик заказов читали раз в минуту. Скорость это разница, делённая на время. В Prometheus это делает `rate(orders_total[1m])`, а здесь несколько слов `awk`.'''
+file = "orders.txt"
+code = '''
+0   1200
+60  1320
+120 1500
+180 60
+240 240'''
+run = '''
+awk 'NR > 1 { print $1 "s", ($2 - old) / 60 } { old = $2 }' orders.txt'''
+prints = '''
+60s 2
+120s 3
+180s -24
+240s 3'''
+
+[[lesson.part]]
+en = '''
+At 180 it says minus 24 orders a second. Nobody gives orders back. The program was started anew, and its counter began at zero.
+
+`rate` knows this: when a counter falls, it can only have been a restart, so what stands there now has come since then. We teach our line the same.'''
+uk = '''
+На 180 стоїть мінус 24 замовлення за секунду. Замовлень ніхто не повертає. Програму перезапустили, і її лічильник почав з нуля.
+
+`rate` це знає: якщо лічильник упав, це міг бути лише перезапуск, тож усе, що там стоїть, набігло відтоді. Навчимо цього й наш рядок.'''
+ru = '''
+На 180 стоит минус 24 заказа в секунду. Заказов никто не возвращает. Программу перезапустили, и её счётчик начал с нуля.
+
+`rate` это знает: если счётчик упал, это мог быть только перезапуск, значит всё, что там стоит, набежало с тех пор. Научим этому и нашу строку.'''
+run = '''
+awk 'NR > 1 { d = $2 - old; if (d < 0) d = $2; print $1 "s", d / 60 } { old = $2 }' orders.txt'''
+prints = '''
+60s 2
+120s 3
+180s 1
+240s 3'''
+
+[[lesson.part]]
+en = '''
+From this comes an old rule: **first `rate`, then `sum`**. If you add up the counters of three pods and one of them starts anew, the sum falls a little, and `rate` takes that for a restart of everything. It then invents thousands of orders.
+
+Each counter has to be looked at alone, and only the speeds are added.'''
+uk = '''
+Звідси старе правило: **спершу `rate`, потім `sum`**. Якщо скласти лічильники трьох подів, а один з них перезапуститься, сума трохи впаде, і `rate` вирішить, що перезапустилося все. І вигадає тисячі замовлень.
+
+Кожен лічильник треба розглянути окремо, а складати лише швидкості.'''
+ru = '''
+Отсюда старое правило: **сначала `rate`, потом `sum`**. Если сложить счётчики трёх подов, а один из них перезапустится, сумма немного упадёт, и `rate` решит, что перезапустилось всё. И выдумает тысячи заказов.
+
+Каждый счётчик надо рассмотреть отдельно, а складывать только скорости.'''
+file = "two-pods.txt"
+code = '''
+0  5000 3000
+60 5060 30'''
+run = '''
+awk 'NR > 1 { a = $2 - x; b = $3 - y; if (b < 0) b = $3; print "rate, then sum:", (a + b) / 60
+  s = $2 + $3; print "sum, then rate:", s / 60 } { x = $2; y = $3 }' two-pods.txt'''
+prints = '''
+rate, then sum: 1.5
+sum, then rate: 84.8333'''
+
+[[lesson.try]]
+en = 'How many orders came in all four minutes, the restart included?'
+uk = 'Скільки замовлень надійшло за всі чотири хвилини, разом із перезапуском?'
+ru = 'Сколько заказов пришло за все четыре минуты, вместе с перезапуском?'
+run = '''
+awk 'NR > 1 { d = $2 - old; if (d < 0) d = $2; all += d } { old = $2 } END { print all }' orders.txt'''
+prints = '''
+540'''
+
+[[lesson.try]]
+en = 'Counter or gauge? Find out for `queue.txt` whether the number ever falls without beginning at zero.'
+uk = 'Counter чи gauge? З’ясуйте для `queue.txt`, чи число коли-небудь падає, не починаючи з нуля.'
+ru = 'Counter или gauge? Выясните для `queue.txt`, падает ли число хоть раз, не начиная с нуля.'
+run = '''
+printf '4\n9\n7\n12\n' > queue.txt
+awk 'NR > 1 && $1 < old && $1 > 0 { print "gauge: from", old, "to", $1 } { old = $1 }' queue.txt'''
+prints = '''
+gauge: from 9 to 7'''
+
+[[lesson]]
+id = "observe-share-of-errors"
+domain = "numbers"
+for = ["observability/numbers/ask"]
+en = 'The most errors are not the worst'
+uk = 'Найбільше помилок не означає найгірше'
+ru = 'Больше всего ошибок не значит хуже всего'
+docs = [
+    { label = "Querying basics", url = "https://prometheus.io/docs/prometheus/latest/querying/basics/" },
+    { label = "Operators", url = "https://prometheus.io/docs/prometheus/latest/querying/operators/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@warehouse search / 300 of 100000 | *@shop payment / 40 of 50''', uk = '''
+@warehouse search / 300 зі 100000 | *@shop payment / 40 з 50''', ru = '''
+@warehouse search / 300 из 100000 | *@shop payment / 40 из 50''' }
+en = '''
+Three services, and one of them has three hundred errors. Clear, that is the patient? Not at all. Whoever serves a hundred thousand guests will have three hundred unhappy ones. And whoever serves fifty and turns away forty is broken, though forty is a small number.
+
+A number of errors alone says nothing. It needs the other number below the line: of how many?'''
+uk = '''
+Три сервіси, і в одного триста помилок. Ясно, він і хворий? Аж ніяк. Хто обслуговує сто тисяч гостей, матиме триста незадоволених. А хто обслуговує п’ятдесят і відмовляє сорока, той зламаний, хоча сорок це мале число.
+
+Сама кількість помилок не каже нічого. Їй потрібне друге число, під рискою: зі скількох?'''
+ru = '''
+Три сервиса, и у одного триста ошибок. Ясно, он и болен? Вовсе нет. Кто обслуживает сто тысяч гостей, у того будет триста недовольных. А кто обслуживает пятьдесят и отказывает сорока, тот сломан, хотя сорок это маленькое число.
+
+Само количество ошибок не говорит ничего. Ему нужно второе число, под чертой: из скольких?'''
+
+[[lesson.part]]
+en = '''
+In Prometheus each number has **labels**: which service, which answer. The same name with other labels is another series. A question chooses by the labels, in curly brackets.
+
+This is what Prometheus reads from a program, line by line. You may look at it with `curl` yourself, in every program under `/metrics`.'''
+uk = '''
+У Prometheus кожне число має **мітки**: який сервіс, яка відповідь. Та сама назва з іншими мітками це інший ряд. Запит обирає за мітками, у фігурних дужках.
+
+Саме це Prometheus читає з програми, рядок за рядком. Можете подивитися самі через `curl`: у кожної програми за адресою `/metrics`.'''
+ru = '''
+В Prometheus у каждого числа есть **метки**: какой сервис, какой ответ. То же имя с другими метками это другой ряд. Запрос выбирает по меткам, в фигурных скобках.
+
+Именно это Prometheus читает у программы, строка за строкой. Можете посмотреть сами через `curl`: у каждой программы по адресу `/metrics`.'''
+file = "metrics.txt"
+code = '''
+http_requests_total{service="search",code="200"} 99700
+http_requests_total{service="search",code="500"} 300
+http_requests_total{service="basket",code="200"} 1990
+http_requests_total{service="basket",code="500"} 10
+http_requests_total{service="payment",code="200"} 10
+http_requests_total{service="payment",code="500"} 40'''
+run = '''
+grep 'code="500"' metrics.txt | sort -k2 -n -r'''
+prints = '''
+http_requests_total{service="search",code="500"} 300
+http_requests_total{service="payment",code="500"} 40
+http_requests_total{service="basket",code="500"} 10'''
+
+[[lesson.part]]
+en = '''
+By the bare number `search` is on top. Now the share. The question to Prometheus would be:
+
+`sum by (service) (rate(http_requests_total{code="500"}[5m])) / sum by (service) (rate(http_requests_total[5m]))`
+
+Read it from inside: speed, add up for each service, errors divided by all. We do the same with the file.'''
+uk = '''
+За голим числом угорі `search`. Тепер частка. Запит до Prometheus був би таким:
+
+`sum by (service) (rate(http_requests_total{code="500"}[5m])) / sum by (service) (rate(http_requests_total[5m]))`
+
+Читайте зсередини: швидкість, скласти для кожного сервісу, помилки поділити на все. Зробимо те саме з файлом.'''
+ru = '''
+По голому числу наверху `search`. Теперь доля. Запрос к Prometheus был бы таким:
+
+`sum by (service) (rate(http_requests_total{code="500"}[5m])) / sum by (service) (rate(http_requests_total[5m]))`
+
+Читайте изнутри: скорость, сложить для каждого сервиса, ошибки поделить на всё. Сделаем то же с файлом.'''
+run = '''
+awk -F'"' '{ split($5, n, " "); all[$2] += n[2]; if ($4 == 500) bad[$2] += n[2] }
+  END { for (s in all) printf "%5.1f%% %s\n", 100 * bad[s] / all[s], s }' metrics.txt | sort -r'''
+prints = '''
+ 80.0% payment
+  0.5% basket
+  0.3% search'''
+
+[[lesson.part]]
+en = '''
+`payment` turns away four of five. In the first list it was not on top.
+
+And a trap with labels: never put in something that has endless values, such as the number of a customer. Every new value is a series of its own, and Prometheus dies of a million series. The number of the customer belongs in the log.'''
+uk = '''
+`payment` відмовляє чотирьом із п’яти. У першому списку він не був першим.
+
+І пастка з мітками: ніколи не кладіть туди те, що має безліч значень, наприклад номер клієнта. Кожне нове значення це окремий ряд, а від мільйона рядів Prometheus помирає. Номеру клієнта місце в лозі.'''
+ru = '''
+`payment` отказывает четверым из пяти. В первом списке он не был первым.
+
+И ловушка с метками: никогда не кладите туда то, у чего бесконечно много значений, например номер клиента. Каждое новое значение это отдельный ряд, а от миллиона рядов Prometheus умирает. Номеру клиента место в логе.'''
+
+[[lesson.try]]
+en = 'How large is the share of errors for all services together? See how nicely it hides the patient.'
+uk = 'Яка частка помилок в усіх сервісів разом? Погляньте, як гарно вона ховає хворого.'
+ru = 'Какова доля ошибок у всех сервисов вместе? Посмотрите, как красиво она прячет больного.'
+run = '''
+awk -F'"' '{ split($5, n, " "); all += n[2]; if ($4 == 500) bad += n[2] } END { printf "%.2f%%\n", 100 * bad / all }' metrics.txt'''
+prints = '''
+0.34%'''
+
+[[lesson.try]]
+en = 'How many series does the file have, and how many would there be with 10000 customers as a label?'
+uk = 'Скільки рядів у файлі, і скільки було б із 10000 клієнтів як міткою?'
+ru = 'Сколько рядов в файле, и сколько было бы с 10000 клиентов в виде метки?'
+run = '''
+n=$(wc -l < metrics.txt)
+echo $((n)) $((n * 10000))'''
+prints = '''
+6 60000'''
+
+[[lesson]]
+id = "observe-the-slow-five"
+domain = "numbers"
+for = ["observability/numbers/ask"]
+en = 'The average is a flatterer'
+uk = 'Середнє вміє лестити'
+ru = 'Среднее умеет льстить'
+docs = [
+    { label = "Histograms and summaries", url = "https://prometheus.io/docs/practices/histograms/" },
+    { label = "histogram_quantile", url = "https://prometheus.io/docs/prometheus/latest/querying/functions/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person 100 ms | @person 100 ms | @person 120 ms | *@wait 3000 ms''', uk = '''
+@person 100 мс | @person 100 мс | @person 120 мс | *@wait 3000 мс''', ru = '''
+@person 100 мс | @person 100 мс | @person 120 мс | *@wait 3000 мс''' }
+en = '''
+"On average the page takes a quarter of a second." Sounds fine. But nobody lives on average: nineteen guests wait a tenth of a second, and one waits three. This one writes the angry letter.
+
+So one asks otherwise: how long do the slowest five of a hundred wait at least? This is the **95th percentile**, in short p95. Line up all the waiting times and take the one at 95 per cent of the way.'''
+uk = '''
+«У середньому сторінка відкривається за чверть секунди». Звучить добре. Але в середньому ніхто не живе: дев’ятнадцять гостей чекають десяту частку секунди, а один чекає три. Він і напише сердитого листа.
+
+Тому питають інакше: скільки щонайменше чекають найповільніші п’ятеро зі ста? Це **95-й перцентиль**, коротко p95. Вишикуйте всі часи очікування й візьміть той, що на 95 відсотках шляху.'''
+ru = '''
+«В среднем страница открывается за четверть секунды». Звучит хорошо. Но в среднем никто не живёт: девятнадцать гостей ждут десятую долю секунды, а один ждёт три. Он и напишет сердитое письмо.
+
+Поэтому спрашивают иначе: сколько как минимум ждут самые медленные пятеро из ста? Это **95-й перцентиль**, коротко p95. Выстройте все времена ожидания и возьмите то, что на 95 процентах пути.'''
+
+[[lesson.part]]
+en = '''
+Twenty visits, in milliseconds. First the average, then the middle one, then p95: number 19 of 20 in the row.'''
+uk = '''
+Двадцять відвідин, у мілісекундах. Спершу середнє, потім той, хто посередині, потім p95: дев’ятнадцятий із двадцяти.'''
+ru = '''
+Двадцать посещений, в миллисекундах. Сначала среднее, потом тот, кто посередине, потом p95: девятнадцатый из двадцати.'''
+file = "times.txt"
+code = '''
+90
+100
+95
+110
+2900
+105
+98
+102
+97
+120
+101
+99
+3100
+103
+96
+94
+108
+93
+112
+100'''
+run = '''
+awk '{ s += $1 } END { print "average", s / NR }' times.txt
+sort -n times.txt | sed -n 10p
+sort -n times.txt | sed -n 19p'''
+prints = '''
+average 391.15
+100
+2900'''
+
+[[lesson.part]]
+en = '''
+The average fits nobody: not one guest waited 391 milliseconds. The middle says "all is well", and p95 says "two of twenty suffer".
+
+Now a difficulty: Prometheus does not keep single times, that would be too many. A program counts into drawers: up to 100, up to 250, up to 1000 and so on. This is a **histogram**. Each drawer also contains all the smaller ones, that is why it is called `le`, "less or equal".'''
+uk = '''
+Середнє не підходить нікому: жоден гість не чекав 391 мілісекунд. Той, що посередині, каже «все добре», а p95 каже «двоє з двадцяти страждають».
+
+Тепер складність: окремих часів Prometheus не зберігає, їх було б забагато. Програма рахує в шухляди: до 100, до 250, до 1000 і так далі. Це **гістограма**. Кожна шухляда містить і всі менші, тому й зветься `le`, «менше або дорівнює».'''
+ru = '''
+Среднее не подходит никому: ни один гость не ждал 391 миллисекунд. Тот, что посередине, говорит «всё хорошо», а p95 говорит «двое из двадцати страдают».
+
+Теперь сложность: отдельных времён Prometheus не хранит, их было бы слишком много. Программа считает в ящики: до 100, до 250, до 1000 и так далее. Это **гистограмма**. Каждый ящик содержит и все меньшие, поэтому и называется `le`, «меньше или равно».'''
+run = '''
+for le in 100 250 1000 2500 5000; do
+  echo "le=$le $(awk -v le=$le '$1 <= le' times.txt | wc -l | tr -d ' ')"
+done'''
+prints = '''
+le=100 10
+le=250 18
+le=1000 18
+le=2500 18
+le=5000 20'''
+
+[[lesson.part]]
+en = '''
+Where does number 19 lie? In the drawer up to 5000, for up to 2500 there are only 18. More exactly Prometheus does not know it either: `histogram_quantile(0.95, ...)` guesses a place **inside** the drawer.
+
+From this follows the practical part: a drawer should end exactly where your promise lies. If you promise "under 300 milliseconds", you need a drawer `le="0.3"`, or you will never know whether you kept it.'''
+uk = '''
+Де лежить дев’ятнадцятий? У шухляді до 5000, бо до 2500 їх лише 18. Точніше не знає й Prometheus: `histogram_quantile(0.95, ...)` вгадує місце **всередині** шухляди.
+
+Звідси практичне: шухляда має закінчуватися саме там, де ваша обіцянка. Обіцяєте «до 300 мілісекунд»? Потрібна шухляда `le="0.3"`, інакше ви ніколи не дізнаєтеся, чи дотримали слова.'''
+ru = '''
+Где лежит девятнадцатый? В ящике до 5000, потому что до 2500 их только 18. Точнее не знает и Prometheus: `histogram_quantile(0.95, ...)` угадывает место **внутри** ящика.
+
+Отсюда практическое: ящик должен кончаться ровно там, где ваше обещание. Обещаете «до 300 миллисекунд»? Нужен ящик `le="0.3"`, иначе вы никогда не узнаете, сдержали ли слово.'''
+
+[[lesson.try]]
+en = 'What share of the guests waited less than 250 milliseconds? Such a sentence everybody understands.'
+uk = 'Яка частка гостей чекала менше ніж 250 мілісекунд? Таке речення зрозуміле кожному.'
+ru = 'Какая доля гостей ждала меньше 250 миллисекунд? Такая фраза понятна каждому.'
+run = '''
+awk '$1 < 250 { n++ } END { print 100 * n / NR "%" }' times.txt'''
+prints = '''
+90%'''
+
+[[lesson.try]]
+en = 'Two servers have p95 of 100 and of 300. Is it 200 for both together? Count: the first had 90 visits of 100, the second 10 of 300.'
+uk = 'У двох серверів p95 це 100 і 300. Разом буде 200? Порахуйте: у першого 90 відвідин по 100, у другого 10 по 300.'
+ru = 'У двух серверов p95 это 100 и 300. Вместе будет 200? Посчитайте: у первого 90 посещений по 100, у второго 10 по 300.'
+run = '''
+(for i in $(seq 90); do echo 100; done; for i in $(seq 10); do echo 300; done) | sort -n | sed -n 95p'''
+prints = '''
+300'''
+
+[[lesson]]
+id = "observe-logs-to-ask"
+domain = "logs"
+for = ["observability/logs/structured"]
+en = 'Logs that can be asked'
+uk = 'Логи, які можна питати'
+ru = 'Логи, которые можно спрашивать'
+docs = [
+    { label = "Logs", url = "https://opentelemetry.io/docs/concepts/signals/logs/" },
+    { label = "Logging architecture", url = "https://kubernetes.io/docs/concepts/cluster-administration/logging/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@letter A sentence / for eyes | *@clipboard Fields / for questions''', uk = '''
+@letter Речення / для очей | *@clipboard Поля / для запитань''', ru = '''
+@letter Фраза / для глаз | *@clipboard Поля / для вопросов''' }
+en = '''
+A log for people: `Anna could not pay, the bank was too slow (5s)`. Lovely to read. Now find all who waited longer than three seconds. In a million lines, in which every colleague writes a little differently.
+
+A log for machines writes the same as fields, one line of JSON for each event. This is a **structured log**. One can ask it like a table.'''
+uk = '''
+Лог для людей: `Анна не змогла заплатити, банк був надто повільний (5s)`. Читати приємно. А тепер знайдіть усіх, хто чекав довше трьох секунд. У мільйоні рядків, де кожен колега пише трохи інакше.
+
+Лог для машин пише те саме полями, один рядок JSON на подію. Це **структурований лог**. Його можна питати, як таблицю.'''
+ru = '''
+Лог для людей: `Анна не смогла заплатить, банк был слишком медленный (5s)`. Читать приятно. А теперь найдите всех, кто ждал дольше трёх секунд. В миллионе строк, где каждый коллега пишет немного по-своему.
+
+Лог для машин пишет то же самое полями, одна строка JSON на событие. Это **структурированный лог**. Его можно спрашивать, как таблицу.'''
+
+[[lesson.part]]
+en = '''
+`jq` reads JSON. `select` keeps the lines for which the question is true, the dot stands for the line itself. `-c` prints each on one line.'''
+uk = '''
+`jq` читає JSON. `select` лишає рядки, для яких запитання правдиве, крапка означає сам рядок. `-c` друкує кожен в один рядок.'''
+ru = '''
+`jq` читает JSON. `select` оставляет строки, для которых вопрос верен, точка означает саму строку. `-c` печатает каждую в одну строку.'''
+file = "shop.jsonl"
+code = '''
+{"time":"02:20:31","level":"error","service":"payment","order":"a7","msg":"bank does not answer","ms":5000}
+{"time":"02:20:32","level":"info","service":"shop","order":"a9","msg":"order accepted","ms":40}
+{"time":"02:20:40","level":"error","service":"payment","order":"a8","msg":"bank does not answer","ms":5000}
+{"time":"02:20:41","level":"warn","service":"letters","order":"a7","msg":"letter sent late","ms":900}
+{"time":"02:20:44","level":"info","service":"payment","order":"a9","msg":"paid","ms":310}'''
+run = '''
+jq -c 'select(.ms > 3000) | [.order, .service, .ms]' shop.jsonl'''
+prints = '''
+["a7","payment",5000]
+["a8","payment",5000]'''
+
+[[lesson.part]]
+en = '''
+Everything about one order, through all services, in the order of the time. This works only because each line carries the same field `order`. If it is missing in one service, the story breaks off there.'''
+uk = '''
+Усе про одне замовлення, крізь усі сервіси, за часом. Це працює лише тому, що кожен рядок несе те саме поле `order`. Якщо в якомусь сервісі його немає, історія там уривається.'''
+ru = '''
+Всё об одном заказе, через все сервисы, по времени. Это работает только потому, что каждая строка несёт одно и то же поле `order`. Если в каком-то сервисе его нет, история там обрывается.'''
+run = '''
+jq -r 'select(.order == "a7") | "\(.time) \(.service): \(.msg)"' shop.jsonl'''
+prints = '''
+02:20:31 payment: bank does not answer
+02:20:41 letters: letter sent late'''
+
+[[lesson.part]]
+en = '''
+What occurs how often? `-s` reads all the lines as one list, `group_by` puts equal ones together. So you see at a glance that hundreds of lines are really one message.'''
+uk = '''
+Що й як часто трапляється? `-s` читає всі рядки як один список, `group_by` складає однакові разом. Так одразу видно, що сотні рядків насправді одне повідомлення.'''
+ru = '''
+Что и как часто встречается? `-s` читает все строки как один список, `group_by` складывает одинаковые вместе. Так сразу видно, что сотни строк на самом деле одно сообщение.'''
+run = '''
+jq -rs 'group_by(.msg) | sort_by(-length) | .[] | "\(length) \(.[0].msg)"' shop.jsonl | head -n 1'''
+prints = '''
+2 bank does not answer'''
+
+[[lesson.part]]
+en = '''
+Three rules that save you trouble:
+
+- The message stays **always the same**, what changes goes into a field. `bank does not answer` can be counted, `bank does not answer for a7` cannot.
+- **No secrets.** Passwords, card numbers and tokens have no business in a log: it is read by many and kept for long.
+- The program writes simply to its output. Where the lines go is not its business, Kubernetes and a collector see to that.'''
+uk = '''
+Три правила, які збережуть вам нерви:
+
+- Повідомлення **завжди однакове**, а змінне йде в поле. `bank does not answer` можна порахувати, `bank does not answer for a7` не можна.
+- **Жодних секретів.** Паролям, номерам карток і токенам у лозі не місце: його читає багато людей і зберігають довго.
+- Програма пише просто у свій вивід. Куди йдуть рядки, не її справа, про це подбають Kubernetes і збирач.'''
+ru = '''
+Три правила, которые сберегут вам нервы:
+
+- Сообщение **всегда одинаковое**, а меняющееся идёт в поле. `bank does not answer` можно посчитать, `bank does not answer for a7` нельзя.
+- **Никаких секретов.** Паролям, номерам карт и токенам в логе не место: его читают многие и хранят долго.
+- Программа пишет просто в свой вывод. Куда идут строки, не её дело, об этом позаботятся Kubernetes и сборщик.'''
+
+[[lesson.try]]
+en = 'How many lines of each level are there?'
+uk = 'Скільки рядків кожного рівня?'
+ru = 'Сколько строк каждого уровня?'
+run = '''
+jq -r .level shop.jsonl | sort | uniq -c | awk '{ print $2, $1 }''''
+prints = '''
+error 2
+info 2
+warn 1'''
+
+[[lesson.try]]
+en = 'A line with a secret got in. Write a clean file in which the field `card` is gone.'
+uk = 'Потрапив рядок із секретом. Запишіть чистий файл, де поля `card` немає.'
+ru = 'Попала строка с секретом. Запишите чистый файл, где поля `card` нет.'
+run = '''
+echo '{"level":"info","order":"b1","card":"4111-1111"}' > dirty.jsonl
+jq -c 'del(.card)' dirty.jsonl > clean.jsonl
+cat clean.jsonl'''
+prints = '''
+{"level":"info","order":"b1"}'''
+
+[[lesson]]
+id = "observe-reading-a-trace"
+domain = "traces"
+for = ["observability/traces/reading"]
+en = 'Who held it up?'
+uk = 'Хто затримав?'
+ru = 'Кто задержал?'
+docs = [
+    { label = "Traces", url = "https://opentelemetry.io/docs/concepts/signals/traces/" },
+    { label = "Context propagation", url = "https://opentelemetry.io/docs/concepts/context-propagation/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@shop shop -> *@container payment -> @database bank''', uk = '''
+@shop shop -> *@container payment -> @database bank''', ru = '''
+@shop shop -> *@container payment -> @database bank''' }
+en = '''
+One order passes through five services. A **trace** is its travel diary. Each piece of work in it is a **span**: who, from when, how long. And one more thing: on whose behalf, the **parent**. So the spans form a tree.
+
+All spans of one journey carry the same number, the trace id. It travels in the header `traceparent` from service to service. Whoever does not pass it on tears the thread.'''
+uk = '''
+Одне замовлення проходить крізь п’ять сервісів. **Трейс** це його подорожній щоденник. Кожна робота в ньому це **span**: хто, відколи, як довго. І ще одне: на чиє доручення, це **parent**. Так span складаються в дерево.
+
+Усі span однієї подорожі мають той самий номер, trace id. Він їде в заголовку `traceparent` від сервісу до сервісу. Хто не передасть його далі, той обриває нитку.'''
+ru = '''
+Один заказ проходит через пять сервисов. **Трейс** это его путевой дневник. Каждая работа в нём это **span**: кто, с какого момента, как долго. И ещё одно: по чьему поручению, это **parent**. Так span складываются в дерево.
+
+Все span одного путешествия несут один и тот же номер, trace id. Он едет в заголовке `traceparent` от сервиса к сервису. Кто не передаст его дальше, тот обрывает нить.'''
+
+[[lesson.part]]
+en = '''
+Here is one as a file: `start` and `ms` are in milliseconds. Which span lasted longest?'''
+uk = '''
+Ось один як файл: `start` і `ms` у мілісекундах. Який span тривав найдовше?'''
+ru = '''
+Вот один в виде файла: `start` и `ms` в миллисекундах. Какой span длился дольше всех?'''
+file = "trace.jsonl"
+code = '''
+{"id":"1","parent":"","name":"shop: order","start":0,"ms":900}
+{"id":"2","parent":"1","name":"basket: read","start":10,"ms":40}
+{"id":"3","parent":"1","name":"payment: pay","start":60,"ms":800}
+{"id":"4","parent":"3","name":"payment: ask the bank","start":70,"ms":90}
+{"id":"5","parent":"3","name":"database: read customer","start":170,"ms":220}
+{"id":"6","parent":"3","name":"database: read customer","start":400,"ms":220}
+{"id":"7","parent":"3","name":"database: read customer","start":630,"ms":220}'''
+run = '''
+jq -rs 'sort_by(-.ms) | .[] | "\(.ms) \(.name)"' trace.jsonl | head -n 3'''
+prints = '''
+900 shop: order
+800 payment: pay
+220 database: read customer'''
+
+[[lesson.part]]
+en = '''
+The first is of no use: the whole journey always lasts longest, for it **contains** all others. The same goes for `payment`. What we want to know is its **own** time: how long it worked and did not wait for others. So: its time minus that of its children.'''
+uk = '''
+Перший нічого не дає: уся подорож завжди найдовша, бо **містить** усі інші. Так само й `payment`. Нас цікавить **власний** час: скільки він працював сам, а не чекав на інших. Отже: його час мінус час дітей.'''
+ru = '''
+Первый ничего не даёт: всё путешествие всегда самое длинное, потому что **содержит** все остальные. Так же и `payment`. Нас интересует **собственное** время: сколько он работал сам, а не ждал других. Значит: его время минус время детей.'''
+run = '''
+jq -rs '. as $all | map(. as $s | {name, own: (.ms - ([$all[] | select(.parent == $s.id) | .ms] | add // 0))})
+  | group_by(.name) | map({name: .[0].name, times: length, own: (map(.own) | add)})
+  | sort_by(-.own) | .[] | "\(.own) ms in \(.times): \(.name)"' trace.jsonl'''
+prints = '''
+660 ms in 3: database: read customer
+90 ms in 1: payment: ask the bank
+60 ms in 1: shop: order
+50 ms in 1: payment: pay
+40 ms in 1: basket: read'''
+
+[[lesson.part]]
+en = '''
+There is the culprit: 660 of 900 milliseconds go to the database, and in **three** visits with the same question. None of them is really slow. In a list of slow queries you would never have found them.
+
+This pattern is the most common one: many small equal calls one after the other. The remedy is one call, or remembering the answer.'''
+uk = '''
+Ось і винуватець: 660 з 900 мілісекунд іде в базу, і то **трьома** заходами з тим самим запитанням. Жоден з них не є справді повільним. У списку повільних запитів ви б їх ніколи не знайшли.
+
+Цей візерунок трапляється найчастіше: багато малих однакових викликів один за одним. Ліки: один виклик або запам’ятати відповідь.'''
+ru = '''
+Вот и виновник: 660 из 900 миллисекунд уходят в базу, и притом **тремя** заходами с одним и тем же вопросом. Ни один из них не медленный по-настоящему. В списке медленных запросов вы бы их никогда не нашли.
+
+Этот узор встречается чаще всего: много маленьких одинаковых вызовов друг за другом. Лекарство: один вызов или запомнить ответ.'''
+
+[[lesson.try]]
+en = '''Is somebody's parent missing? Then a service has torn the thread. Add the span and look for orphans.'''
+uk = 'Чи бракує комусь батька? Тоді якийсь сервіс обірвав нитку. Додайте span і шукайте сиріт.'
+ru = 'Нет ли у кого-то потерянного родителя? Тогда какой-то сервис оборвал нить. Добавьте span и ищите сирот.'
+run = '''
+echo '{"id":"9","parent":"8","name":"letters: send","start":870,"ms":20}' >> trace.jsonl
+jq -rs '(map(.id)) as $ids | .[] | select(.parent != "" and (.parent | IN($ids[]) | not)) | .name' trace.jsonl'''
+prints = '''
+letters: send'''
+
+[[lesson.try]]
+en = 'How long would the order take if the customer were read only once?'
+uk = 'Скільки тривало б замовлення, якби клієнта читали лише раз?'
+ru = 'Сколько длился бы заказ, если бы клиента читали только один раз?'
+run = '''
+jq -rs '([.[] | select(.name == "database: read customer") | .ms]) as $db | .[0].ms - ($db | add) + $db[0]' trace.jsonl'''
+prints = '''
+460'''
+
+[[lesson]]
+id = "observe-whom-to-wake"
+domain = "bells"
+for = ["observability/bells/rules"]
+en = 'What you may wake somebody for'
+uk = 'Заради чого можна будити'
+ru = 'Ради чего можно будить'
+docs = [
+    { label = "Alerting rules", url = "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/" },
+    { label = "Alerting practices", url = "https://prometheus.io/docs/practices/alerting/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# Wakes
+@person Guest / no order -> *@fuse Alarm
+# Waits until morning
+@chip Processor / 90% -> @letter Letter''', uk = '''
+# Будить
+@person Гість / без замовлення -> *@fuse Тривога
+# Чекає до ранку
+@chip Процесор / 90% -> @letter Лист''', ru = '''
+# Будит
+@person Гость / без заказа -> *@fuse Тревога
+# Ждёт до утра
+@chip Процессор / 90% -> @letter Письмо''' }
+en = '''
+An alarm at three in the morning is a sentence: "Get up, **now**, only you can help." If this is not true, it is no alarm but noise. After the tenth false one the telephone is put under the pillow, and the eleventh is real.
+
+So one wakes for what the **guests** feel: the shop does not answer, orders fail. Not for causes: a processor at 90 per cent may be a good evening.'''
+uk = '''
+Тривога о третій ночі це речення: «Вставай **зараз**, допомогти можеш лише ти». Якщо це неправда, то це не тривога, а шум. Після десятої хибної телефон кладуть під подушку, а одинадцята справжня.
+
+Тому будять заради того, що відчувають **гості**: магазин не відповідає, замовлення не проходять. А не заради причин: процесор на 90 відсотках може означати добрий вечір.'''
+ru = '''
+Тревога в три часа ночи это фраза: «Вставай **сейчас**, помочь можешь только ты». Если это неправда, то это не тревога, а шум. После десятой ложной телефон кладут под подушку, а одиннадцатая настоящая.
+
+Поэтому будят ради того, что чувствуют **гости**: магазин не отвечает, заказы не проходят. А не ради причин: процессор на 90 процентах может означать хороший вечер.'''
+
+[[lesson.part]]
+en = '''
+A rule for Prometheus. `expr` is the question, `for` is the patience: only when it is true for five minutes on end does it ring. The `summary` is read by somebody half asleep: say what is wrong and what to do.'''
+uk = '''
+Правило для Prometheus. `expr` це запитання, `for` це терпіння: дзвонить лише тоді, коли воно правдиве п’ять хвилин поспіль. `summary` читатиме хтось напівсонний: скажіть, що не так і що робити.'''
+ru = '''
+Правило для Prometheus. `expr` это вопрос, `for` это терпение: звонит только тогда, когда он верен пять минут подряд. `summary` будет читать кто-то полусонный: скажите, что не так и что делать.'''
+file = "rules.yml"
+code = '''
+groups:
+  - name: shop
+    rules:
+      - alert: OrdersFail
+        expr: |
+          sum(rate(orders_total{result="failed"}[5m]))
+            / sum(rate(orders_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "One order in twenty fails. Look at the payment service first."'''
+run = '''
+grep -E 'alert:|for:|severity:' rules.yml'''
+prints = '''
+      - alert: OrdersFail
+        for: 5m
+          severity: page'''
+
+[[lesson.part]]
+en = '''
+What does the patience do? Here is the share of errors, minute by minute. Without `for` it would ring at every line above five.'''
+uk = '''
+Що дає терпіння? Ось частка помилок, хвилина за хвилиною. Без `for` дзвонило б на кожному рядку вище п’яти.'''
+ru = '''
+Что даёт терпение? Вот доля ошибок, минута за минутой. Без `for` звонило бы на каждой строке выше пяти.'''
+file = "minutes.txt"
+code = '''
+1 0
+2 9
+3 0
+4 1
+5 7
+6 8
+7 12
+8 11
+9 9
+10 8
+11 0'''
+run = '''
+awk '$2 > 5' minutes.txt | wc -l | tr -d ' '
+awk '{ n = $2 > 5 ? n + 1 : 0 } n == 6 { print "rings at minute", $1 }' minutes.txt'''
+prints = '''
+7
+rings at minute 10'''
+
+[[lesson.part]]
+en = '''
+Seven minutes above the line, one call. The hiccup in minute 2 woke nobody.
+
+But the most treacherous case is another one: the shop is so dead that it no longer sends any numbers. No numbers, no errors, no alarm. The question gives an **empty** answer, and empty never rings. Against this there is a second rule with `absent(...)`: ring when there is nothing.'''
+uk = '''
+Сім хвилин над межею, один дзвінок. Гикавка на 2-й хвилині нікого не збудила.
+
+Але найпідступніший випадок інший: магазин настільки мертвий, що вже не шле жодних чисел. Немає чисел, немає помилок, немає тривоги. Відповідь на запитання **порожня**, а порожнє ніколи не дзвонить. Проти цього є друге правило з `absent(...)`: дзвонити, коли нічого немає.'''
+ru = '''
+Семь минут над чертой, один звонок. Икота на 2-й минуте никого не разбудила.
+
+Но самый коварный случай другой: магазин настолько мёртв, что уже не шлёт никаких чисел. Нет чисел, нет ошибок, нет тревоги. Ответ на вопрос **пустой**, а пустое никогда не звонит. Против этого есть второе правило с `absent(...)`: звонить, когда ничего нет.'''
+run = '''
+awk '{ print > "alive.txt" }' minutes.txt
+: > dead.txt
+for f in alive.txt dead.txt; do
+  [ -s $f ] && echo "$f: numbers" || echo "$f: silence, ring!"
+done'''
+prints = '''
+alive.txt: numbers
+dead.txt: silence, ring!'''
+
+[[lesson.try]]
+en = 'With a patience of only two minutes: how often does it ring, and when?'
+uk = 'З терпінням лише у дві хвилини: коли дзвонить?'
+ru = 'С терпением всего в две минуты: когда звонит?'
+run = '''
+awk '{ n = $2 > 5 ? n + 1 : 0 } n == 3 { print "rings at minute", $1 }' minutes.txt'''
+prints = '''
+rings at minute 7'''
+
+[[lesson.try]]
+en = 'And if the limit were ten per cent instead of five, with no patience at all?'
+uk = 'А якби межа була десять відсотків замість п’яти, зовсім без терпіння?'
+ru = 'А если бы граница была десять процентов вместо пяти, совсем без терпения?'
+run = '''
+awk '$2 > 10 { print $1 }' minutes.txt | head -n 1'''
+prints = '''
+7'''
+
+[[lesson]]
+id = "observe-the-budget"
+domain = "bells"
+for = ["observability/bells/budget"]
+en = 'Forty-three minutes a month'
+uk = 'Сорок три хвилини на місяць'
+ru = 'Сорок три минуты в месяц'
+docs = [
+    { label = "Alerting on burn rate", url = "https://prometheus.io/docs/practices/alerting/" },
+    { label = "Recording rules", url = "https://prometheus.io/docs/practices/rules/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@bucket Budget / 43 min -> @parcel New version / 5 min -> @bucket-empty Empty / no more tries''', uk = '''
+*@bucket Бюджет / 43 хв -> @parcel Нова версія / 5 хв -> @bucket-empty Порожньо / без спроб''', ru = '''
+*@bucket Бюджет / 43 мин -> @parcel Новая версия / 5 мин -> @bucket-empty Пусто / без проб''' }
+en = '''
+A shop that never fails does not exist, and nobody could pay for it. So one agrees beforehand on what is good enough: "99.9 per cent of the orders succeed, counted over 30 days." This is the **SLO**, the aim.
+
+What is left over, 0.1 per cent, is no shame but a **budget**. One may spend it: for new versions, for repairs, for trying something. If it is used up, new things wait and the shop is made firmer.'''
+uk = '''
+Магазину, який ніколи не падає, не існує, і ніхто не зміг би за нього заплатити. Тож заздалегідь домовляються, що вважати достатнім: «99.9 відсотка замовлень вдаються, рахуючи за 30 днів». Це **SLO**, мета.
+
+Решта, 0.1 відсотка, це не ганьба, а **бюджет**. Його можна витрачати: на нові версії, на ремонт, на спроби. Якщо він скінчився, нове чекає, а магазин роблять міцнішим.'''
+ru = '''
+Магазина, который никогда не падает, не существует, и никто не смог бы за него заплатить. Поэтому заранее договариваются, что считать достаточным: «99.9 процента заказов удаются, считая за 30 дней». Это **SLO**, цель.
+
+Остаток, 0.1 процента, это не позор, а **бюджет**. Его можно тратить: на новые версии, на ремонт, на пробы. Если он кончился, новое ждёт, а магазин делают крепче.'''
+
+[[lesson.part]]
+en = '''
+How much is it in minutes? 30 days, times 24, times 60, and of that the part that may fail. Every further nine costs ten times as much effort, and leaves a tenth of the time.'''
+uk = '''
+Скільки це у хвилинах? 30 днів, помножити на 24, помножити на 60, і від цього частка, яка може не вдатися. Кожна наступна дев’ятка коштує вдесятеро більше зусиль і лишає десяту частину часу.'''
+ru = '''
+Сколько это в минутах? 30 дней, умножить на 24, умножить на 60, и от этого доля, которая может не удаться. Каждая следующая девятка стоит в десять раз больше усилий и оставляет десятую часть времени.'''
+run = '''
+for aim in 99 99.9 99.99; do
+  awk -v a=$aim 'BEGIN { printf "%s%%: %.1f minutes\n", a, 30 * 24 * 60 * (100 - a) / 100 }'
+done'''
+prints = '''
+99%: 432.0 minutes
+99.9%: 43.2 minutes
+99.99%: 4.3 minutes'''
+
+[[lesson.part]]
+en = '''
+Who promises 99.99 has four minutes in a month. In that time nobody gets up, reads the alarm and understands it. Such a promise can only be kept by machines, so think about whether you need it.
+
+Better than minutes one counts orders, for a failure at night hurts fewer people. A month in four weeks: how much of the budget is gone?'''
+uk = '''
+Хто обіцяє 99.99, має чотири хвилини на місяць. За цей час ніхто не встигне встати, прочитати тривогу й зрозуміти її. Таку обіцянку можуть дотримати лише машини, тож подумайте, чи вона вам потрібна.
+
+Краще рахувати не хвилини, а замовлення: нічний збій зачіпає менше людей. Місяць у чотирьох тижнях: скільки бюджету вже немає?'''
+ru = '''
+Кто обещает 99.99, у того четыре минуты в месяц. За это время никто не успеет встать, прочитать тревогу и понять её. Такое обещание могут сдержать только машины, поэтому подумайте, нужно ли оно вам.
+
+Лучше считать не минуты, а заказы: ночной сбой задевает меньше людей. Месяц в четырёх неделях: сколько бюджета уже нет?'''
+file = "weeks.txt"
+code = '''
+1 250000 40
+2 250000 35
+3 250000 610
+4 250000 65'''
+run = '''
+awk '{ all += $2; bad += $3; printf "week %s: %.0f%% of the budget gone\n", $1, 100 * bad / 1000 }
+  END { printf "succeeded: %.3f%%\n", 100 * (all - bad) / all }' weeks.txt'''
+prints = '''
+week 1: 4% of the budget gone
+week 2: 8% of the budget gone
+week 3: 68% of the budget gone
+week 4: 75% of the budget gone
+succeeded: 99.925%'''
+
+[[lesson.part]]
+en = '''
+The aim was kept, and everybody sees at once that week three was the expensive one.
+
+This makes better alarms, too. Not "there are errors", but "at **this speed** the budget is gone in two days". The speed is called **burn rate**: 1 means it lasts exactly for the month. 14.4 means: in two days all is gone, so wake somebody. 3 means: a ticket for the morning is enough.'''
+uk = '''
+Мети дотримали, і всім одразу видно, що дорогим був третій тиждень.
+
+Так виходять і кращі тривоги. Не «є помилки», а «з **такою швидкістю** бюджет скінчиться за два дні». Швидкість зветься **burn rate**: 1 означає, що вистачить рівно на місяць. 14.4 означає: за два дні не лишиться нічого, тож будіть когось. 3 означає: досить завдання на ранок.'''
+ru = '''
+Цель сдержали, и всем сразу видно, что дорогой была третья неделя.
+
+Так получаются и тревоги получше. Не «есть ошибки», а «с **такой скоростью** бюджет кончится за два дня». Скорость называется **burn rate**: 1 означает, что хватит ровно на месяц. 14.4 означает: за два дня не останется ничего, поэтому будите кого-то. 3 означает: хватит задачи на утро.'''
+run = '''
+for errors in 0.1 0.3 1.44; do
+  awk -v e=$errors 'BEGIN { b = e / 0.1; printf "%s%% errors: burn rate %.1f, gone in %.0f days\n", e, b, 30 / b }'
+done'''
+prints = '''
+0.1% errors: burn rate 1.0, gone in 30 days
+0.3% errors: burn rate 3.0, gone in 10 days
+1.44% errors: burn rate 14.4, gone in 2 days'''
+
+[[lesson.try]]
+en = 'How many orders may still fail this month?'
+uk = 'Скільки замовлень цього місяця ще можуть не вдатися?'
+ru = 'Сколько заказов в этом месяце ещё могут не удаться?'
+run = '''
+awk '{ all += $2; bad += $3 } END { print all / 1000 - bad }' weeks.txt'''
+prints = '''
+250'''
+
+[[lesson.try]]
+en = 'An aim of 99.5 per cent: how many hours are that in a month?'
+uk = 'Мета 99.5 відсотка: скільки це годин на місяць?'
+ru = 'Цель 99.5 процента: сколько это часов в месяц?'
+run = '''
+awk 'BEGIN { printf "%.1f\n", 30 * 24 * 0.005 }''''
+prints = '''
+3.6'''

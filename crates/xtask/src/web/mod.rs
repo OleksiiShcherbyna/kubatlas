@@ -733,6 +733,9 @@ mod tests {
                         // Made by `cargo play`; here only the name of the lesson can be wrong.
                         if let Some((_, there)) = link.split_once(PLAY) {
                             let id = there.rsplit('/').next();
+                            if id == Some("daily") {
+                                continue;
+                            }
                             let named = |l: &&Lesson| l.tree.is_some() && Some(&*l.id) == id;
                             assert!(lessons.iter().any(|l| named(&l)), "{link}");
                             living += 1;

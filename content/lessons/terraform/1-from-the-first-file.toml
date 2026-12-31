@@ -1,0 +1,1038 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons terraform`.
+
+[[lesson]]
+id = "terraform-first-file"
+domain = "first"
+for = ["terraform/first/resources"]
+en = 'A file instead of a hundred clicks'
+uk = 'Файл замість сотні клацань'
+ru = 'Файл вместо сотни щелчков'
+docs = [
+    { label = "Resources", url = "https://opentofu.org/docs/language/resources/" },
+    { label = "The core workflow", url = "https://opentofu.org/docs/intro/core-workflow/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet File / what you want -> *@clipboard Plan / what will change -> @server World / what there is''', uk = '''
+@sheet Файл / що хочете -> *@clipboard План / що зміниться -> @server Світ / що є''', ru = '''
+@sheet Файл / что хотите -> *@clipboard План / что изменится -> @server Мир / что есть''' }
+en = '''
+A server, a network, a database: all of it can be clicked together on the page of a cloud. The second time you will forget a tick. The third time a colleague does it, and in half a year nobody knows why it is as it is.
+
+With **Terraform** you write down in a file what you want to have. The program compares it with what there is and does the rest. The file lies in git, so you see who changed what and why.
+
+The command here is `tofu`, that is OpenTofu, the free twin of Terraform. With Terraform you type `terraform`, the rest is the same. In Kubatlas press the arrow beside the example: the command comes to the lab by itself.'''
+uk = '''
+Сервер, мережа, база даних: усе це можна наклацати на сторінці хмари. Удруге ви забудете одну галочку. Утретє це робитиме колега, а за пів року ніхто не знатиме, чому все саме так.
+
+У **Terraform** ви записуєте у файл, що хочете мати. Програма порівнює це з тим, що є, і робить решту. Файл лежить у git, тож видно, хто що змінив і навіщо.
+
+Команда тут `tofu`, це OpenTofu, вільний близнюк Terraform. У Terraform ви вводите `terraform`, решта однакова. У Kubatlas натисніть стрілку біля прикладу: команда з’явиться в лабораторії сама.'''
+ru = '''
+Сервер, сеть, база данных: всё это можно нащёлкать на странице облака. Во второй раз вы забудете одну галочку. В третий это будет делать коллега, а через полгода никто не вспомнит, почему всё именно так.
+
+В **Terraform** вы записываете в файл, что хотите иметь. Программа сравнивает это с тем, что есть, и делает остальное. Файл лежит в git, поэтому видно, кто что изменил и зачем.
+
+Команда здесь `tofu`, это OpenTofu, свободный близнец Terraform. В Terraform вы вводите `terraform`, остальное одинаково. В Kubatlas нажмите стрелку рядом с примером: команда появится в лаборатории сама.'''
+
+[[lesson.part]]
+en = '''
+One **resource** is one thing you want to have. First its kind, then a name you choose yourself, then its settings in curly brackets.
+
+`terraform_data` is a kind for practising: it only remembers what it is told and costs nothing. A real one would be called `aws_instance` or `kubernetes_deployment` and is written in the same way.'''
+uk = '''
+Один **ресурс** це одна річ, яку ви хочете мати. Спершу її вид, потім ім’я, яке ви обираєте самі, потім налаштування у фігурних дужках.
+
+`terraform_data` це вид для вправ: він лише пам’ятає те, що йому сказали, і нічого не коштує. Справжній звався б `aws_instance` чи `kubernetes_deployment`, а пишеться він так само.'''
+ru = '''
+Один **ресурс** это одна вещь, которую вы хотите иметь. Сначала её вид, потом имя, которое вы выбираете сами, потом настройки в фигурных скобках.
+
+`terraform_data` это вид для упражнений: он только помнит то, что ему сказали, и ничего не стоит. Настоящий назывался бы `aws_instance` или `kubernetes_deployment`, а пишется он так же.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "shop" {
+  input = "tea and cake"
+}'''
+
+[[lesson.part]]
+en = '''
+In a new folder `init` comes first. It fetches the parts for the kinds you use. Then `plan`: what would happen? Nothing is changed by it, so you may type it as often as you like.
+
+The `+` means: this will be created. `known after apply` means: nobody knows the number before the thing is there.'''
+uk = '''
+У новій теці спершу йде `init`. Вона завантажує частини для видів, якими ви користуєтеся. Потім `plan`: що сталося б? Вона нічого не змінює, тож вводьте її скільки завгодно.
+
+`+` означає: це буде створено. `known after apply` означає: номера ніхто не знає, поки речі ще немає.'''
+ru = '''
+В новой папке сначала идёт `init`. Она скачивает части для видов, которыми вы пользуетесь. Потом `plan`: что произошло бы? Она ничего не меняет, поэтому вводите её сколько угодно.
+
+`+` означает: это будет создано. `known after apply` означает: номера никто не знает, пока вещи ещё нет.'''
+run = '''
+tofu init
+tofu plan'''
+prints = '''
+…
+OpenTofu has been successfully initialized!
+…
+
+  # terraform_data.shop will be created
+  + resource "terraform_data" "shop" {
+      + id     = (known after apply)
+      + input  = "tea and cake"
+      + output = (known after apply)
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+…'''
+
+[[lesson.part]]
+en = '''
+`apply` shows the plan once more, asks, and does it. In a lesson we answer in advance with `-auto-approve`. At work: read first, then type `yes`.'''
+uk = '''
+`apply` ще раз показує план, питає й виконує. В уроці ми відповідаємо наперед через `-auto-approve`. На роботі: спершу прочитати, потім ввести `yes`.'''
+ru = '''
+`apply` ещё раз показывает план, спрашивает и выполняет. В уроке мы отвечаем заранее через `-auto-approve`. На работе: сначала прочитать, потом ввести `yes`.'''
+run = '''
+tofu apply -auto-approve'''
+prints = '''
+…
+Plan: 1 to add, 0 to change, 0 to destroy.
+terraform_data.shop: Creating...
+terraform_data.shop: Creation complete after … [id=…]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.'''
+
+[[lesson.part]]
+en = '''
+And now the most important moment. Ask for the plan again. The file says "one shop", there is one shop, so there is nothing to do. You describe the **goal** and not the steps, that is why you can type it ten times and still have one shop.'''
+uk = '''
+А тепер найважливіша мить. Попросіть план ще раз. У файлі «один магазин», магазин один є, отже робити нічого. Ви описуєте **мету**, а не кроки, тому можна ввести це десять разів і все одно мати один магазин.'''
+ru = '''
+А теперь самый важный момент. Попросите план ещё раз. В файле «один магазин», магазин один есть, значит делать нечего. Вы описываете **цель**, а не шаги, поэтому можно ввести это десять раз и всё равно иметь один магазин.'''
+run = '''
+tofu plan'''
+prints = '''
+terraform_data.shop: Refreshing state... [id=…]
+
+No changes. …
+…'''
+
+[[lesson.try]]
+en = 'What does it know about the shop now? `tofu state list` names everything it looks after.'
+uk = 'Що вона тепер знає про магазин? `tofu state list` називає все, за чим вона стежить.'
+ru = 'Что она теперь знает о магазине? `tofu state list` называет всё, за чем она следит.'
+run = '''
+tofu state list'''
+prints = '''
+terraform_data.shop'''
+
+[[lesson.try]]
+en = 'Take everything away again. The opposite of `apply` is `destroy`.'
+uk = 'Приберіть усе назад. Протилежність до `apply` це `destroy`.'
+ru = 'Уберите всё обратно. Противоположность `apply` это `destroy`.'
+run = '''
+tofu destroy -auto-approve | tail -n 1'''
+prints = '''
+Destroy complete! Resources: 1 destroyed.'''
+
+[[lesson]]
+id = "terraform-reading-a-plan"
+domain = "first"
+for = ["terraform/first/resources"]
+en = 'Four signs that decide the evening'
+uk = 'Чотири знаки, від яких залежить вечір'
+ru = 'Четыре знака, от которых зависит вечер'
+docs = [
+    { label = "tofu plan", url = "https://opentofu.org/docs/cli/commands/plan/" },
+    { label = "The lifecycle block", url = "https://opentofu.org/docs/language/meta-arguments/lifecycle/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# In place
+@database Database -> *@database The same / one setting new
+# Anew
+@database Database -x *@bucket-empty Another / empty''', uk = '''
+# На місці
+@database База -> *@database Та сама / нове налаштування
+# Наново
+@database База -x *@bucket-empty Інша / порожня''', ru = '''
+# На месте
+@database База -> *@database Та же / новая настройка
+# Заново
+@database База -x *@bucket-empty Другая / пустая''' }
+en = '''
+A plan can have three hundred lines. You need four signs of it:
+
+- `+` something new,
+- `~` it changes in place and goes on living,
+- `-` it goes away,
+- `-/+` it goes away **and comes anew**. With a server this means a pause. With a database it means: empty.
+
+Whoever overlooks the last one has a long evening.'''
+uk = '''
+План може мати триста рядків. Вам потрібні чотири знаки:
+
+- `+` щось нове,
+- `~` змінюється на місці й живе далі,
+- `-` зникає,
+- `-/+` зникає **й з’являється наново**. Для сервера це пауза. Для бази даних це означає: порожньо.
+
+Хто прогавить останній, матиме довгий вечір.'''
+ru = '''
+В плане может быть триста строк. Вам нужны четыре знака:
+
+- `+` что-то новое,
+- `~` меняется на месте и живёт дальше,
+- `-` исчезает,
+- `-/+` исчезает **и появляется заново**. Для сервера это пауза. Для базы данных это значит: пусто.
+
+Кто пропустит последний, получит длинный вечер.'''
+
+[[lesson.part]]
+en = '''
+Our database has a size, that may change at any time. And it has a city: it cannot move, it can only be built anew somewhere else. In the practising kind `triggers_replace` plays this part.'''
+uk = '''
+У нашої бази є розмір, його можна змінювати будь-коли. І є місто: переїхати вона не може, її можна лише збудувати наново деінде. У виді для вправ цю роль грає `triggers_replace`.'''
+ru = '''
+У нашей базы есть размер, его можно менять когда угодно. И есть город: переехать она не может, её можно только построить заново в другом месте. В виде для упражнений эту роль играет `triggers_replace`.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "orders" {
+  input            = "10 GB"
+  triggers_replace = "Kyiv"
+}'''
+
+[[lesson.part]]
+en = '''
+Build it, then make it larger. One `~`, and below: `1 to change`. Nothing to be afraid of.'''
+uk = '''
+Збудуйте, а потім збільште. Один `~`, а внизу: `1 to change`. Боятися нічого.'''
+ru = '''
+Постройте, а потом увеличьте. Один `~`, а внизу: `1 to change`. Бояться нечего.'''
+run = '''
+tofu init > /dev/null
+tofu apply -auto-approve | tail -n 1
+sed -i.bak 's/10 GB/20 GB/' main.tf
+tofu plan'''
+prints = '''
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+terraform_data.orders: Refreshing state... [id=…]
+…
+
+  # terraform_data.orders will be updated in-place
+  ~ resource "terraform_data" "orders" {
+        id               = "…"
+      ~ input            = "10 GB" -> "20 GB"
+      ~ output           = "10 GB" -> (known after apply)
+        # (1 unchanged attribute hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+…'''
+
+[[lesson.part]]
+en = '''
+Now the other line. One word in the file, just as small. But the plan says `must be replaced`, and beside the guilty line stands `forces replacement`. Read that one before you type `yes`.'''
+uk = '''
+Тепер інший рядок. Одне слово у файлі, така сама дрібниця. Але план каже `must be replaced`, а біля винного рядка стоїть `forces replacement`. Прочитайте його, перш ніж вводити `yes`.'''
+ru = '''
+Теперь другая строка. Одно слово в файле, такая же мелочь. Но план говорит `must be replaced`, а у виновной строки стоит `forces replacement`. Прочитайте её, прежде чем вводить `yes`.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "orders" {
+  input            = "20 GB"
+  triggers_replace = "Lviv"
+}'''
+run = '''
+tofu plan'''
+prints = '''
+terraform_data.orders: Refreshing state... [id=…]
+…
+
+  # terraform_data.orders must be replaced
+-/+ resource "terraform_data" "orders" {
+      ~ id               = "…" -> (known after apply)
+      ~ input            = "10 GB" -> "20 GB"
+      ~ output           = "10 GB" -> (known after apply)
+      ~ triggers_replace = "Kyiv" -> "Lviv"
+    }
+
+Plan: 1 to add, 0 to change, 1 to destroy.
+…'''
+
+[[lesson.part]]
+en = '''
+For things that must never vanish there is a lock. Write `prevent_destroy` into the resource, and every plan that would take it away ends with an error. The word stands in the file, so whoever removes it has to do that in front of everybody.'''
+uk = '''
+Для речей, які ніколи не мають зникнути, є замок. Допишіть у ресурс `prevent_destroy`, і кожен план, що мав би його прибрати, закінчиться помилкою. Слово стоїть у файлі, тож прибирати його доведеться в усіх на очах.'''
+ru = '''
+Для вещей, которые никогда не должны исчезнуть, есть замок. Допишите в ресурс `prevent_destroy`, и каждый план, который его убрал бы, закончится ошибкой. Слово стоит в файле, поэтому убирать его придётся у всех на глазах.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "orders" {
+  input            = "20 GB"
+  triggers_replace = "Lviv"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}'''
+run = '''
+tofu plan > plan.txt 2>&1 || echo "stopped"
+grep -o "Instance cannot be destroyed" plan.txt'''
+prints = '''
+stopped
+Instance cannot be destroyed'''
+
+[[lesson.try]]
+en = 'How many things would a plan destroy? For a pipeline one line is enough. Show it without the lock.'
+uk = 'Скільки речей знищив би план? Для конвеєра досить одного рядка. Покажіть його без замка.'
+ru = 'Сколько вещей уничтожил бы план? Для конвейера хватит одной строки. Покажите её без замка.'
+run = '''
+sed -i.bak 's/prevent_destroy = true/prevent_destroy = false/' main.tf
+tofu plan | grep Plan:'''
+prints = '''
+Plan: 1 to add, 0 to change, 1 to destroy.'''
+
+[[lesson.try]]
+en = 'Go back to Kyiv and keep the 20 GB. Which sign is left?'
+uk = 'Поверніться до Києва, але лишіть 20 GB. Який знак лишився?'
+ru = 'Вернитесь в Киев, но оставьте 20 GB. Какой знак остался?'
+run = '''
+sed -i.bak 's/Lviv/Kyiv/' main.tf
+tofu plan | grep -E '^  # ''''
+prints = '''
+  # terraform_data.orders will be updated in-place'''
+
+[[lesson]]
+id = "terraform-variables"
+domain = "first"
+for = ["terraform/first/variables"]
+en = 'One file, many answers'
+uk = 'Один файл, багато відповідей'
+ru = 'Один файл, много ответов'
+docs = [
+    { label = "Input variables", url = "https://opentofu.org/docs/language/values/variables/" },
+    { label = "Output values", url = "https://opentofu.org/docs/language/values/outputs/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pencil Variables / what differs -> *@sheet main.tf / one for all -> @letter Output / what you need to know''', uk = '''
+@pencil Змінні / що різниться -> *@sheet main.tf / один на всіх -> @letter Output / що треба знати''', ru = '''
+@pencil Переменные / что отличается -> *@sheet main.tf / один на всех -> @letter Output / что нужно знать''' }
+en = '''
+For the rehearsal one server is enough, for the real stage you need three. Copying the file would be the wrong way: in a month the two differ in ten places, and nobody knows which are on purpose.
+
+What differs becomes a question to whoever starts it: a **variable**. What you want to know in the end becomes an **output**.'''
+uk = '''
+Для репетиції досить одного сервера, для справжньої сцени треба три. Копіювати файл не варто: за місяць копії різнитимуться в десяти місцях, і ніхто не знатиме, де навмисно.
+
+Те, що різниться, стає запитанням до того, хто запускає: **змінною**. Те, що ви хочете дізнатися наприкінці, стає **виводом**, output.'''
+ru = '''
+Для репетиции хватит одного сервера, для настоящей сцены нужно три. Копировать файл не стоит: через месяц копии будут отличаться в десяти местах, и никто не вспомнит, где нарочно.
+
+То, что отличается, становится вопросом к тому, кто запускает: **переменной**. То, что вы хотите узнать в конце, становится **выводом**, output.'''
+
+[[lesson.part]]
+en = '''
+Line by line:
+
+- `type` says what is allowed. With `number` nobody can write "many".
+- `default` is the answer when nobody says anything. Choose the harmless one.
+- `var.servers` is where the answer is used. In a text it stands in `${ }`.'''
+uk = '''
+Рядок за рядком:
+
+- `type` каже, що дозволено. З `number` ніхто не напише «багато».
+- `default` це відповідь, якщо всі мовчать. Обирайте безпечну.
+- `var.servers` там, де відповідь використовують. У тексті вона стоїть у `${ }`.'''
+ru = '''
+Строка за строкой:
+
+- `type` говорит, что разрешено. С `number` никто не напишет «много».
+- `default` это ответ, если все молчат. Выбирайте безопасный.
+- `var.servers` там, где ответ используют. В тексте он стоит в `${ }`.'''
+file = "main.tf"
+code = '''
+variable "servers" {
+  type    = number
+  default = 1
+}
+
+resource "terraform_data" "stage" {
+  input = "${var.servers} servers"
+}
+
+output "stage" {
+  value = terraform_data.stage.output
+}'''
+
+[[lesson.part]]
+en = '''
+Without a word it is one server. With `-var` you answer on the line, for this one time.'''
+uk = '''
+Якщо нічого не сказати, буде один сервер. Через `-var` ви відповідаєте просто в рядку, на один раз.'''
+ru = '''
+Если ничего не сказать, будет один сервер. Через `-var` вы отвечаете прямо в строке, на один раз.'''
+run = '''
+tofu init > /dev/null
+tofu apply -auto-approve | tail -n 1
+tofu apply -auto-approve -var servers=3 | tail -n 1'''
+prints = '''
+stage = "1 servers"
+stage = "3 servers"'''
+
+[[lesson.part]]
+en = '''
+Better in a file, because a file lies in git. `terraform.tfvars` is read by itself, any other one is named with `-var-file`. So each stage gets a small file of its own, and `main.tf` stays one.'''
+uk = '''
+Краще у файлі, бо файл лежить у git. `terraform.tfvars` читається сам, будь-який інший називають через `-var-file`. Так кожне середовище має власний маленький файл, а `main.tf` лишається один.'''
+ru = '''
+Лучше в файле, потому что файл лежит в git. `terraform.tfvars` читается сам, любой другой называют через `-var-file`. Так у каждого окружения свой маленький файл, а `main.tf` остаётся один.'''
+run = '''
+echo "servers = 5" > prod.tfvars
+tofu apply -auto-approve -var-file=prod.tfvars | tail -n 1
+tofu output -raw stage'''
+prints = '''
+stage = "5 servers"
+5 servers'''
+
+[[lesson.part]]
+en = '''
+And if somebody types a zero too many? A variable may have a rule. `condition` must be true, or else `error_message` is shown and nothing happens at all, not even a plan.'''
+uk = '''
+А якщо хтось допише зайвий нуль? Змінна може мати правило. `condition` має бути правдою, інакше показують `error_message`, і не стається взагалі нічого, навіть плану.'''
+ru = '''
+А если кто-то допишет лишний ноль? У переменной может быть правило. `condition` должно быть правдой, иначе показывают `error_message`, и не происходит вообще ничего, даже плана.'''
+file = "main.tf"
+code = '''
+variable "servers" {
+  type    = number
+  default = 1
+
+  validation {
+    condition     = var.servers >= 1 && var.servers <= 5
+    error_message = "Between 1 and 5 servers, please."
+  }
+}
+
+resource "terraform_data" "stage" {
+  input = "${var.servers} servers"
+}
+
+output "stage" {
+  value = terraform_data.stage.output
+}'''
+run = '''
+tofu plan -var servers=50 > plan.txt 2>&1 || grep -o "Between.*" plan.txt'''
+prints = '''
+Between 1 and 5 servers, please.'''
+
+[[lesson.try]]
+en = 'Answer through the environment: a variable named `TF_VAR_servers`. Pipelines do it that way.'
+uk = 'Відповідайте через оточення: змінною `TF_VAR_servers`. Так роблять конвеєри.'
+ru = 'Ответьте через окружение: переменной `TF_VAR_servers`. Так делают конвейеры.'
+run = '''
+TF_VAR_servers=2 tofu apply -auto-approve | tail -n 1'''
+prints = '''
+stage = "2 servers"'''
+
+[[lesson.try]]
+en = 'Both speak: the environment says 2, the line says 4. Who wins?'
+uk = 'Говорять обидва: оточення каже 2, рядок каже 4. Хто переможе?'
+ru = 'Говорят оба: окружение говорит 2, строка говорит 4. Кто победит?'
+run = '''
+TF_VAR_servers=2 tofu apply -auto-approve -var servers=4 | tail -n 1'''
+prints = '''
+stage = "4 servers"'''
+
+[[lesson]]
+id = "terraform-the-notebook"
+domain = "state"
+for = ["terraform/state/moves", "terraform/state/drift"]
+en = 'The notebook: what the state is'
+uk = 'Записник: що таке стан'
+ru = 'Записная книжка: что такое состояние'
+docs = [
+    { label = "State", url = "https://opentofu.org/docs/language/state/" },
+    { label = "Refactoring with moved", url = "https://opentofu.org/docs/language/modules/develop/refactoring/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet File / wish -> *@book State / memory -> @server World / reality''', uk = '''
+@sheet Файл / бажання -> *@book Стан / пам’ять -> @server Світ / дійсність''', ru = '''
+@sheet Файл / желание -> *@book Состояние / память -> @server Мир / действительность''' }
+en = '''
+How does it know that the server number `i-0f3a` belongs to the line `web` in your file? It writes it down. This notebook is the **state**, here the file `terraform.tfstate`.
+
+Three things have to agree: the file (what you want), the notebook (what it remembers) and the world (what there is). Nearly every trouble with Terraform means that two of the three have parted.'''
+uk = '''
+Звідки вона знає, що сервер з номером `i-0f3a` належить до рядка `web` у вашому файлі? Вона це записує. Цей записник і є **стан**, state, тут файл `terraform.tfstate`.
+
+Узгоджені мають бути троє: файл (що ви хочете), записник (що вона пам’ятає) і світ (що є). Майже кожна біда з Terraform означає, що двоє з трьох розійшлися.'''
+ru = '''
+Откуда она знает, что сервер с номером `i-0f3a` относится к строке `web` в вашем файле? Она это записывает. Эта записная книжка и есть **состояние**, state, здесь файл `terraform.tfstate`.
+
+Согласны должны быть трое: файл (что вы хотите), книжка (что она помнит) и мир (что есть). Почти каждая беда с Terraform означает, что двое из трёх разошлись.'''
+
+[[lesson.part]]
+en = '''
+Build a database and look into the notebook. `state list` names the entries, `state show` opens one. Under `id` stands the real number.'''
+uk = '''
+Збудуйте базу й зазирніть у записник. `state list` називає записи, `state show` відкриває один. Під `id` стоїть справжній номер.'''
+ru = '''
+Постройте базу и загляните в книжку. `state list` называет записи, `state show` открывает одну. Под `id` стоит настоящий номер.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "db" {
+  input = "all the orders"
+}'''
+run = '''
+tofu init > /dev/null
+tofu apply -auto-approve | tail -n 1
+tofu state list
+tofu state show terraform_data.db'''
+prints = '''
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+terraform_data.db
+# terraform_data.db:
+resource "terraform_data" "db" {
+    id     = "…"
+    input  = "all the orders"
+    output = "all the orders"
+}'''
+
+[[lesson.part]]
+en = '''
+Now the trap everybody steps into once. `db` is an ugly name, you write `orders_database` instead. It is the same database, only the word is another. But the notebook knows no `orders_database`. So: `1 to add, 1 to destroy`. The orders would be gone.'''
+uk = '''
+А тепер пастка, у яку раз потрапляє кожен. `db` некрасиве ім’я, ви пишете замість нього `orders_database`. База та сама, інше лише слово. Але записник не знає ніякої `orders_database`. Тому: `1 to add, 1 to destroy`. Замовлень більше не було б.'''
+ru = '''
+А теперь ловушка, в которую раз попадает каждый. `db` некрасивое имя, вы пишете вместо него `orders_database`. База та же, другое только слово. Но книжка не знает никакой `orders_database`. Поэтому: `1 to add, 1 to destroy`. Заказов больше не было бы.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "orders_database" {
+  input = "all the orders"
+}'''
+run = '''
+tofu plan | grep -E "^  # |Plan:"'''
+prints = '''
+  # terraform_data.db will be destroyed
+  # (because terraform_data.db is not in configuration)
+  # terraform_data.orders_database will be created
+Plan: 1 to add, 0 to change, 1 to destroy.'''
+
+[[lesson.part]]
+en = '''
+Tell it that this is a move. The block `moved` says: what was called `db` is now called so. The plan becomes empty of losses, only the entry in the notebook gets another name. The block travels through git, so it also works for the colleagues.'''
+uk = '''
+Скажіть їй, що це переїзд. Блок `moved` каже: те, що звалося `db`, тепер зветься так. Утрати з плану зникають, лише запис у записнику дістає інше ім’я. Блок їде через git, тож спрацює й у колег.'''
+ru = '''
+Скажите ей, что это переезд. Блок `moved` говорит: то, что называлось `db`, теперь называется так. Потери из плана исчезают, только запись в книжке получает другое имя. Блок едет через git, поэтому сработает и у коллег.'''
+file = "main.tf"
+code = '''
+resource "terraform_data" "orders_database" {
+  input = "all the orders"
+}
+
+moved {
+  from = terraform_data.db
+  to   = terraform_data.orders_database
+}'''
+run = '''
+tofu plan | grep -E "^  # |Plan:"
+tofu apply -auto-approve | tail -n 1
+tofu state list'''
+prints = '''
+  # terraform_data.db has moved to terraform_data.orders_database
+Plan: 0 to add, 0 to change, 0 to destroy.
+Apply complete! Resources: 0 added, 0 changed, 0 destroyed.
+terraform_data.orders_database'''
+
+[[lesson.part]]
+en = '''
+Three rules for the notebook:
+
+- **Never write in it by hand.** There are commands for that.
+- **Never put it into git.** Passwords stand in it, in plain letters.
+- In a team it lies in one shared place (a bucket, for example) with a **lock**, so that two people do not write at the same time.'''
+uk = '''
+Три правила для записника:
+
+- **Ніколи не пишіть у ньому руками.** Для цього є команди.
+- **Ніколи не кладіть його в git.** Там стоять паролі, звичайними літерами.
+- У команді він лежить в одному спільному місці (наприклад, у бакеті) із **замком**, щоб двоє не писали водночас.'''
+ru = '''
+Три правила для книжки:
+
+- **Никогда не пишите в ней руками.** Для этого есть команды.
+- **Никогда не кладите её в git.** Там стоят пароли, обычными буквами.
+- В команде она лежит в одном общем месте (например, в бакете) с **замком**, чтобы двое не писали одновременно.'''
+run = '''
+printf "*.tfstate*\n.terraform/\n" > .gitignore
+cat .gitignore'''
+prints = '''
+*.tfstate*
+.terraform/'''
+
+[[lesson.try]]
+en = 'The same move by command instead of by block: call it back to `db` in the notebook. Then ask for the plan: what does the block `moved` do about it?'
+uk = 'Той самий переїзд командою, а не блоком: поверніть у записнику ім’я `db`. Потім попросіть план: що на це каже блок `moved`?'
+ru = 'Тот же переезд командой, а не блоком: верните в книжке имя `db`. Потом попросите план: что на это говорит блок `moved`?'
+run = '''
+tofu state mv terraform_data.orders_database terraform_data.db
+tofu plan | grep -E "^  # "'''
+prints = '''
+Move "terraform_data.orders_database" to "terraform_data.db"
+Successfully moved 1 object(s).
+  # terraform_data.db has moved to terraform_data.orders_database'''
+
+[[lesson.try]]
+en = 'Let go of the database without destroying it: the notebook forgets it, the world keeps it.'
+uk = 'Відпустіть базу, не знищуючи її: записник забуде, світ лишить.'
+ru = 'Отпустите базу, не уничтожая её: книжка забудет, мир оставит.'
+run = '''
+tofu state rm terraform_data.db
+tofu state list | wc -l | tr -d " "'''
+prints = '''
+Removed terraform_data.db
+Successfully removed 1 resource instance(s).
+0'''
+
+[[lesson]]
+id = "terraform-numbers-or-names"
+domain = "build"
+for = ["terraform/build/loops"]
+en = 'Numbers or names'
+uk = 'Номери чи імена'
+ru = 'Номера или имена'
+docs = [
+    { label = "for_each", url = "https://opentofu.org/docs/language/meta-arguments/for_each/" },
+    { label = "count", url = "https://opentofu.org/docs/language/meta-arguments/count/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# count
+@seat 0 / rose | @seat 1 / fern | @seat 2 / moss
+# for_each
+*@signpost rose | *@signpost fern | *@signpost moss''', uk = '''
+# count
+@seat 0 / rose | @seat 1 / fern | @seat 2 / moss
+# for_each
+*@signpost rose | *@signpost fern | *@signpost moss''', ru = '''
+# count
+@seat 0 / rose | @seat 1 / fern | @seat 2 / moss
+# for_each
+*@signpost rose | *@signpost fern | *@signpost moss''' }
+en = '''
+You need three gardens that are alike. Writing the block three times is boring, so there are two ways to repeat it: `count` gives the things **numbers**, `for_each` gives them **names**.
+
+It looks like a question of taste. Until the first one leaves.'''
+uk = '''
+Вам потрібні три схожі сади. Писати блок тричі нудно, тому повторити його можна двома способами: `count` дає речам **номери**, `for_each` дає їм **імена**.
+
+Здається, що це справа смаку. Поки не піде перший.'''
+ru = '''
+Вам нужны три похожих сада. Писать блок трижды скучно, поэтому повторить его можно двумя способами: `count` даёт вещам **номера**, `for_each` даёт им **имена**.
+
+Кажется, что это дело вкуса. Пока не уйдёт первый.'''
+
+[[lesson.part]]
+en = '''
+First with numbers. `count.index` is the number of the thing, it begins with zero. In the notebook they are called `[0]`, `[1]`, `[2]`.'''
+uk = '''
+Спершу з номерами. `count.index` це номер речі, він починається з нуля. У записнику вони звуться `[0]`, `[1]`, `[2]`.'''
+ru = '''
+Сначала с номерами. `count.index` это номер вещи, он начинается с нуля. В книжке они называются `[0]`, `[1]`, `[2]`.'''
+file = "main.tf"
+code = '''
+variable "gardens" {
+  type    = list(string)
+  default = ["rose", "fern", "moss"]
+}
+
+resource "terraform_data" "garden" {
+  count = length(var.gardens)
+  input = var.gardens[count.index]
+}'''
+run = '''
+tofu init > /dev/null
+tofu apply -auto-approve | tail -n 1
+tofu state list'''
+prints = '''
+Apply complete! Resources: 3 added, 0 changed, 0 destroyed.
+terraform_data.garden[0]
+terraform_data.garden[1]
+terraform_data.garden[2]'''
+
+[[lesson.part]]
+en = '''
+Now `rose` leaves, the first one. You expect: one goes, two stay. But everybody moves up a place: number 0 is suddenly the fern, number 1 the moss, and the last one is destroyed. With real servers you have just rebuilt two innocent ones.'''
+uk = '''
+Тепер іде `rose`, перша. Ви чекаєте: одна піде, дві лишаться. Але всі посуваються на місце вперед: номер 0 раптом папороть, номер 1 мох, а знищено останню. Зі справжніми серверами ви щойно переробили двох невинних.'''
+ru = '''
+Теперь уходит `rose`, первая. Вы ждёте: одна уйдёт, две останутся. Но все сдвигаются на место вперёд: номер 0 вдруг папоротник, номер 1 мох, а уничтожена последняя. С настоящими серверами вы только что переделали двух невиновных.'''
+run = '''
+tofu plan -var 'gardens=["fern","moss"]' | grep -E '^  # |Plan:''''
+prints = '''
+  # terraform_data.garden[0] will be updated in-place
+  # terraform_data.garden[1] will be updated in-place
+  # terraform_data.garden[2] will be destroyed
+  # (because index [2] is out of range for count)
+Plan: 0 to add, 2 to change, 1 to destroy.'''
+
+[[lesson.part]]
+en = '''
+With names nobody moves. `for_each` wants a set, that is why `toset` stands around the list. `each.key` is the name.'''
+uk = '''
+З іменами ніхто не посувається. `for_each` хоче множину, тому навколо списку стоїть `toset`. `each.key` це ім’я.'''
+ru = '''
+С именами никто не сдвигается. `for_each` хочет множество, поэтому вокруг списка стоит `toset`. `each.key` это имя.'''
+file = "main.tf"
+code = '''
+variable "gardens" {
+  type    = list(string)
+  default = ["rose", "fern", "moss"]
+}
+
+resource "terraform_data" "garden" {
+  for_each = toset(var.gardens)
+  input    = each.key
+}'''
+run = '''
+tofu destroy -auto-approve > /dev/null
+tofu apply -auto-approve | tail -n 1
+tofu state list'''
+prints = '''
+Apply complete! Resources: 3 added, 0 changed, 0 destroyed.
+terraform_data.garden["fern"]
+terraform_data.garden["moss"]
+terraform_data.garden["rose"]'''
+
+[[lesson.part]]
+en = '''
+The same farewell. One goes, and that is all.'''
+uk = '''
+Те саме прощання. Одна йде, і це все.'''
+ru = '''
+То же прощание. Одна уходит, и это всё.'''
+run = '''
+tofu plan -var 'gardens=["fern","moss"]' | grep -E '^  # |Plan:''''
+prints = '''
+  # terraform_data.garden["rose"] will be destroyed
+  # (because key ["rose"] is not in for_each map)
+Plan: 0 to add, 0 to change, 1 to destroy.'''
+
+[[lesson.part]]
+en = '''
+The rule of thumb: `for_each` for things that have a name of their own. `count` only for "is there one or not", with `0` and `1`.'''
+uk = '''
+Просте правило: `for_each` для речей, що мають власне ім’я. `count` лише для «є чи немає», тобто `0` і `1`.'''
+ru = '''
+Простое правило: `for_each` для вещей, у которых есть собственное имя. `count` только для «есть или нет», то есть `0` и `1`.'''
+
+[[lesson.try]]
+en = 'Add a fourth garden, `ivy`, in front of all others. How many are touched?'
+uk = 'Додайте четвертий сад, `ivy`, попереду всіх. Скількох це зачепить?'
+ru = 'Добавьте четвёртый сад, `ivy`, впереди всех. Скольких это заденет?'
+run = '''
+tofu plan -var 'gardens=["ivy","rose","fern","moss"]' | grep Plan:'''
+prints = '''
+Plan: 1 to add, 0 to change, 0 to destroy.'''
+
+[[lesson.try]]
+en = 'Look at a single one by its name. The quotes around the whole keep the shell quiet.'
+uk = 'Погляньте на один за іменем. Лапки навколо всього заспокоюють оболонку.'
+ru = 'Посмотрите на один по имени. Кавычки вокруг всего успокаивают оболочку.'
+run = '''
+tofu state show 'terraform_data.garden["moss"]''''
+prints = '''
+# terraform_data.garden["moss"]:
+resource "terraform_data" "garden" {
+    id     = "…"
+    input  = "moss"
+    output = "moss"
+}'''
+
+[[lesson]]
+id = "terraform-modules"
+domain = "build"
+for = ["terraform/build/modules"]
+en = 'A form to fill in'
+uk = 'Бланк, який заповнюють'
+ru = 'Бланк, который заполняют'
+docs = [
+    { label = "Modules", url = "https://opentofu.org/docs/language/modules/" },
+    { label = "Module blocks", url = "https://opentofu.org/docs/language/modules/syntax/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+*@clipboard shop / the form -> @shop north | @shop south''', uk = '''
+*@clipboard shop / бланк -> @shop north | @shop south''', ru = '''
+*@clipboard shop / бланк -> @shop north | @shop south''' }
+en = '''
+The shop has a server, a database and a name in the DNS. The second shop has the same three things. And the third. Instead of copying three blocks each time you put them into a folder of their own: that is a **module**.
+
+Think of a printed form. It is drawn once, with empty fields. Whoever needs a shop fills in the fields.'''
+uk = '''
+У магазину є сервер, база й ім’я в DNS. У другого магазину ті самі три речі. І в третього. Замість того щоб щоразу копіювати три блоки, ви кладете їх у власну теку: це і є **модуль**.
+
+Уявіть друкований бланк. Його малюють один раз, із порожніми полями. Кому потрібен магазин, той заповнює поля.'''
+ru = '''
+У магазина есть сервер, база и имя в DNS. У второго магазина те же три вещи. И у третьего. Вместо того чтобы каждый раз копировать три блока, вы кладёте их в собственную папку: это и есть **модуль**.
+
+Представьте печатный бланк. Его рисуют один раз, с пустыми полями. Кому нужен магазин, тот заполняет поля.'''
+
+[[lesson.part]]
+en = '''
+The form is a folder with an ordinary file. The fields are variables, the answer is an output. Nothing in it is new.'''
+uk = '''
+Бланк це тека зі звичайним файлом. Поля це змінні, відповідь це output. Нового тут нічого немає.'''
+ru = '''
+Бланк это папка с обычным файлом. Поля это переменные, ответ это output. Нового здесь ничего нет.'''
+file = "shop/main.tf"
+code = '''
+variable "town" {
+  type = string
+}
+
+resource "terraform_data" "server" {
+  input = "server in ${var.town}"
+}
+
+resource "terraform_data" "database" {
+  input = "database in ${var.town}"
+}
+
+output "address" {
+  value = "${var.town}.shop.example"
+}'''
+
+[[lesson.part]]
+en = '''
+Outside you fill it in twice. `source` says where the form lies, everything else are the fields. What comes out is called `module.north.address`.'''
+uk = '''
+Зовні ви заповнюєте його двічі. `source` каже, де лежить бланк, решта це поля. Те, що виходить, зветься `module.north.address`.'''
+ru = '''
+Снаружи вы заполняете его дважды. `source` говорит, где лежит бланк, остальное это поля. То, что получается, называется `module.north.address`.'''
+file = "main.tf"
+code = '''
+module "north" {
+  source = "./shop"
+  town   = "north"
+}
+
+module "south" {
+  source = "./shop"
+  town   = "south"
+}
+
+output "addresses" {
+  value = "${module.north.address} ${module.south.address}"
+}'''
+run = '''
+tofu init > /dev/null
+tofu apply -auto-approve | grep Apply
+tofu state list'''
+prints = '''
+Apply complete! Resources: 4 added, 0 changed, 0 destroyed.
+module.north.terraform_data.database
+module.north.terraform_data.server
+module.south.terraform_data.database
+module.south.terraform_data.server'''
+
+[[lesson.part]]
+en = '''
+Two blocks, four things. After every new `module` you need `init` once more: it has to fetch the form first. If you forget it, the message is `Module not installed`.
+
+And a warning from life: a form with fifty fields is not a form any more. If each shop is different, write it down simply.'''
+uk = '''
+Два блоки, чотири речі. Після кожного нового `module` потрібен ще один `init`: бланк треба спершу взяти. Якщо забути, повідомлення буде `Module not installed`.
+
+І застереження з життя: бланк на п’ятдесят полів це вже не бланк. Якщо кожен магазин інший, запишіть його просто.'''
+ru = '''
+Два блока, четыре вещи. После каждого нового `module` нужен ещё один `init`: бланк надо сначала взять. Если забыть, сообщение будет `Module not installed`.
+
+И предостережение из жизни: бланк на пятьдесят полей это уже не бланк. Если каждый магазин другой, запишите его просто.'''
+run = '''
+cat >> main.tf <<'T'
+
+module "west" {
+  source = "./shop"
+  town   = "west"
+}
+T
+tofu plan > plan.txt 2>&1 || grep -o "Module not installed" plan.txt
+tofu init > /dev/null
+tofu plan | grep Plan:'''
+prints = '''
+Module not installed
+Plan: 2 to add, 0 to change, 0 to destroy.'''
+
+[[lesson.try]]
+en = 'Which shops are there, and at which address?'
+uk = 'Які магазини є і за якою адресою?'
+ru = 'Какие магазины есть и по какому адресу?'
+run = '''
+tofu output -raw addresses'''
+prints = '''
+north.shop.example south.shop.example'''
+
+[[lesson.try]]
+en = 'Now all three from one block: `for_each` works with a module too. Write `main.tf` anew and count the entries of the plan. Why are there so many?'
+uk = 'Тепер усі три з одного блоку: `for_each` працює і з модулем. Напишіть `main.tf` наново й подивіться на план. Чому змін так багато?'
+ru = 'Теперь все три из одного блока: `for_each` работает и с модулем. Напишите `main.tf` заново и посмотрите на план. Почему изменений так много?'
+run = '''
+cat > main.tf <<'T'
+module "shop" {
+  source   = "./shop"
+  for_each = toset(["north", "south", "west"])
+  town     = each.key
+}
+T
+tofu init > /dev/null
+tofu plan | grep Plan:'''
+prints = '''
+Plan: 6 to add, 0 to change, 4 to destroy.'''
+
+[[lesson]]
+id = "terraform-secrets-and-yes"
+domain = "team"
+for = ["terraform/team/secrets", "terraform/team/versions"]
+en = 'Secrets, and the plan somebody has read'
+uk = 'Секрети й план, який хтось прочитав'
+ru = 'Секреты и план, который кто-то прочитал'
+docs = [
+    { label = "Sensitive variables", url = "https://opentofu.org/docs/language/values/variables/" },
+    { label = "Automating", url = "https://opentofu.org/docs/intro/core-workflow/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@clipboard plan -out / wrapped up -> *@person Colleague / reads -> @good apply / exactly this''', uk = '''
+@clipboard plan -out / запаковано -> *@person Колега / читає -> @good apply / саме це''', ru = '''
+@clipboard plan -out / упаковано -> *@person Коллега / читает -> @good apply / именно это''' }
+en = '''
+Alone you type `plan`, read and type `yes`. In a team somebody else reads. Two questions arise that nobody had before:
+
+- Is what is done really the plan that was read?
+- Who gets to see the password on the way?'''
+uk = '''
+Наодинці ви вводите `plan`, читаєте й кажете `yes`. У команді читає хтось інший. Постають два питання, яких доти не було:
+
+- Чи справді виконають саме той план, який прочитали?
+- Хто дорогою побачить пароль?'''
+ru = '''
+В одиночку вы вводите `plan`, читаете и говорите `yes`. В команде читает кто-то другой. Возникают два вопроса, которых раньше не было:
+
+- Правда ли выполнят именно тот план, который прочитали?
+- Кто по дороге увидит пароль?'''
+
+[[lesson.part]]
+en = '''
+First the password. `sensitive` hides it on the screen, so it does not end up in the log of a pipeline. The value itself lies in `secret.auto.tfvars`, a file that is read by itself and never goes into git. In the plan stands `(sensitive value)`.'''
+uk = '''
+Спершу пароль. `sensitive` ховає його з екрана, тож він не потрапить у журнал конвеєра. Саме значення лежить у `secret.auto.tfvars`: цей файл читається сам і ніколи не йде в git. У плані стоїть `(sensitive value)`.'''
+ru = '''
+Сначала пароль. `sensitive` прячет его с экрана, поэтому он не попадёт в лог конвейера. Само значение лежит в `secret.auto.tfvars`: этот файл читается сам и никогда не идёт в git. В плане стоит `(sensitive value)`.'''
+file = "main.tf"
+code = '''
+variable "password" {
+  type      = string
+  sensitive = true
+}
+
+resource "terraform_data" "database" {
+  input = var.password
+}'''
+run = '''
+tofu init > /dev/null
+echo 'password = "open-sesame"' > secret.auto.tfvars
+tofu plan | grep input
+tofu apply -auto-approve | tail -n 1'''
+prints = '''
+      + input  = (sensitive value)
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.'''
+
+[[lesson.part]]
+en = '''
+Hidden is not locked away. In the notebook it stands in plain letters, for everybody who may read the file. So: the state never into git, into a store with rights and encryption, and best of all let a program get the password itself from a safe such as Vault.'''
+uk = '''
+Приховано не означає замкнено. У записнику він стоїть звичайними літерами, для кожного, хто може прочитати файл. Тож: стан ніколи не в git, а в сховище з правами й шифруванням, а найкраще хай програма сама бере пароль із сейфа на кшталт Vault.'''
+ru = '''
+Спрятано не значит заперто. В книжке он стоит обычными буквами, для каждого, кто может прочитать файл. Поэтому: состояние никогда не в git, а в хранилище с правами и шифрованием, а лучше всего пусть программа сама берёт пароль из сейфа вроде Vault.'''
+run = '''
+grep -c open-sesame terraform.tfstate > /dev/null && echo "there it is, readable"'''
+prints = '''
+there it is, readable'''
+
+[[lesson.part]]
+en = '''
+Now the plan. Between reading and doing an hour may pass, and the world goes on. `-out` wraps the plan up. `apply` with this file does exactly that and asks nothing more: the reading was the yes.'''
+uk = '''
+Тепер план. Між читанням і виконанням може минути година, а світ не стоїть. `-out` запаковує план. `apply` із цим файлом робить саме це й більше не питає: читання і було згодою.'''
+ru = '''
+Теперь план. Между чтением и выполнением может пройти час, а мир не стоит. `-out` упаковывает план. `apply` с этим файлом делает именно это и больше не спрашивает: чтение и было согласием.'''
+run = '''
+sed -i.bak 's/= var.password/= upper(var.password)/' main.tf
+tofu plan -out=friday.plan | grep Plan:
+tofu apply friday.plan | tail -n 1'''
+prints = '''
+Plan: 0 to add, 1 to change, 0 to destroy.
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.'''
+
+[[lesson.part]]
+en = '''
+And if somebody was quicker in the meantime? Then the wrapped plan has become old, and it is refused. That is good: nobody has read what would happen now.'''
+uk = '''
+А якщо тим часом хтось випередив? Тоді запакований план застарів, і його відхиляють. Це добре: того, що сталося б тепер, ніхто не читав.'''
+ru = '''
+А если за это время кто-то опередил? Тогда упакованный план устарел, и его отклоняют. Это хорошо: того, что произошло бы теперь, никто не читал.'''
+run = '''
+tofu apply friday.plan > said.txt 2>&1 || grep -o 'Saved plan is stale' said.txt'''
+prints = '''
+Saved plan is stale'''
+
+[[lesson.part]]
+en = '''
+The last thing for a team: the same version for everybody. The block says which one you agreed on. The file `.terraform.lock.hcl`, which `init` writes as soon as you use a cloud, belongs in git: in it stand the exact versions of the parts.'''
+uk = '''
+Останнє для команди: однакова версія в усіх. Блок каже, про яку ви домовилися. Файл `.terraform.lock.hcl`, який `init` пише, щойно ви користуєтеся хмарою, належить у git: у ньому стоять точні версії частин.'''
+ru = '''
+Последнее для команды: одинаковая версия у всех. Блок говорит, о какой вы договорились. Файл `.terraform.lock.hcl`, который `init` пишет, как только вы пользуетесь облаком, должен лежать в git: в нём стоят точные версии частей.'''
+file = "versions.tf"
+code = '''
+terraform {
+  required_version = ">= 1.5"
+}'''
+run = '''
+tofu validate'''
+prints = '''
+Success! The configuration is valid.'''
+
+[[lesson.try]]
+en = 'Demand a version that does not exist yet, `>= 99.0`. How is one stopped?'
+uk = 'Вимагайте версію, якої ще немає, `>= 99.0`. Як вас зупинять?'
+ru = 'Потребуйте версию, которой ещё нет, `>= 99.0`. Как вас остановят?'
+run = '''
+sed -i.bak 's/1.5/99.0/' versions.tf
+tofu plan > said.txt 2>&1 || grep -o 'Unsupported .* Core version' said.txt'''
+prints = '''
+Unsupported OpenTofu Core version'''
+
+[[lesson.try]]
+en = 'A pipeline wants a number and no words: `-detailed-exitcode` gives 0 for nothing to do and 2 for changes.'
+uk = 'Конвеєр хоче число, а не слова: `-detailed-exitcode` дає 0, коли робити нічого, і 2, коли є зміни.'
+ru = 'Конвейер хочет число, а не слова: `-detailed-exitcode` даёт 0, когда делать нечего, и 2, когда есть изменения.'
+run = '''
+sed -i.bak 's/99.0/1.5/' versions.tf
+tofu apply -auto-approve > /dev/null
+tofu plan -detailed-exitcode > /dev/null; echo "code $?"'''
+prints = '''
+code 0'''

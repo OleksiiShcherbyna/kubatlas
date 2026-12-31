@@ -316,9 +316,21 @@ fn lessons(exam: &str) -> Outcome {
     Ok(bad.is_empty())
 }
 
+/// Without the colours that some programs put even into a file.
+fn plain(said: &str) -> String {
+    let mut parts = said.split("\u{1b}[");
+    let mut kept = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| c.is_ascii_alphabetic());
+        kept.push_str(end.map_or("", |e| &part[e + 1..]));
+    }
+    kept
+}
+
 /// What was printed, without the seconds it took, without the IDs of Docker and without the number
 /// a second program in a container happens to get.
 fn timeless(said: &str) -> String {
+    let said = plain(said);
     let said: String = said
         .lines()
         .map(|line| {

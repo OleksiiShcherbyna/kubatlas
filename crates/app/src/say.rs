@@ -372,6 +372,8 @@ words! {
     ahead_off: "The cluster has to be on for this.", "Для цього кластер має працювати.", "Для этого кластер должен работать.";
     ahead_get: "Fetch", "Завантажити", "Скачать";
     ahead_coming: "Fetching", "Завантажується", "Скачивается";
+    tofu_coming: "OpenTofu is on its way to the lab. The example runs as soon as it is there.", "OpenTofu вже їде до лабораторії. Приклад запуститься, щойно вона буде на місці.", "OpenTofu уже едет в лабораторию. Пример запустится, как только она будет на месте.";
+    tofu_busy: "The lab is busy right now. Try the example once more in a moment.", "Лабораторія зараз зайнята. Спробуйте приклад ще раз за мить.", "Лаборатория сейчас занята. Попробуйте пример ещё раз через минуту.";
     ahead_there: "All there", "Усе є", "Всё есть";
     closing_why: "A cluster that goes on needs memory, but the next task is ready at once.", "Кластер, що працює, займає пам’ять, зате наступне завдання готове одразу.", "Работающий кластер занимает память, зато следующее задание готово сразу.";
     close_ask: "Ask", "Питати", "Спрашивать";

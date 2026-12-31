@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>195 lessons</b> with <b>355 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>210 lessons</b> with <b>385 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -291,7 +291,7 @@ How a change gets from the desk to the guests, and back when it was a bad one. 7
   <img src="docs/pages/terraform.png" width="940" alt="The course Terraform: plans on a drawing board, one room for each task, a ruler above them">
 </p>
 
-Infrastructure in files, with the free **OpenTofu**, which speaks the same language. No cloud and no bill: the 8 practical tasks build files and objects of your own cluster. Read the plan before you say yes, give a program fifty copies instead of five and notice it in time, rename something without tearing it down, take over what somebody made by hand, settle who steers when two want to, take the first one out of a list without moving all the others, turn a copy into a module, and make it work on other computers too. And 13 questions about plans, state and secrets.
+Infrastructure in files, with the free **OpenTofu**, which speaks the same language. 7 short lessons run without any cloud: the first file, reading a plan, variables, what the state remembers, numbers or names, modules, secrets. No bill afterwards either: the 8 practical tasks build files and objects of your own cluster. Read the plan before you say yes, give a program fifty copies instead of five and notice it in time, rename something without tearing it down, take over what somebody made by hand, settle who steers when two want to, take the first one out of a list without moving all the others, turn a copy into a module, and make it work on other computers too. And 13 questions about plans, state and secrets.
 
 ## Observability
 
@@ -299,7 +299,7 @@ Infrastructure in files, with the free **OpenTofu**, which speaks the same langu
   <img src="docs/pages/observability.png" width="940" alt="The course Observability: dials on panels, one for each task, and the line of a pen above them">
 </p>
 
-What a system says about itself, and how to ask it. 7 practical tasks with a real **Prometheus** and a real **OpenTelemetry Collector**: which service is worst, when the one with the most errors is not; how long the slowest five of a hundred wait; an alert for the program that says nothing any more; a collector that is green and passes nothing on; a card number that must not get out; a slow request, followed through five services; one order in three logs. And 12 questions about numbers, alerts, traces and logs.
+What a system says about itself, and how to ask it. 8 lessons need only small files and the command line, so that you see what stands behind the words: a counter and its speed, the share of errors, why the average flatters, logs with fields, reading a trace, whom an alarm may wake, a budget for failures. Then 7 practical tasks with a real **Prometheus** and a real **OpenTelemetry Collector**: which service is worst, when the one with the most errors is not; how long the slowest five of a hundred wait; an alert for the program that says nothing any more; a collector that is green and passes nothing on; a card number that must not get out; a slow request, followed through five services; one order in three logs. And 12 questions about numbers, alerts, traces and logs.
 
 ## Git
 
@@ -352,7 +352,7 @@ What it means to run models when the cards are dear and there are too few of the
 | Practical tasks | 75 | 68 | 54 | 32 | | | 34 | 15 | 30 | 11 | 8 | 7 | 30 | 8 | 8 | 6 | 24 | 12 | 12 |
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 18 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 14 |  |  |  |  |  | 38 | 43 | 54 | 7 |  |  | 15 | 11 | 13 |  | 13 |  |  |
+| Lessons with code | 14 |  |  |  |  |  | 38 | 43 | 54 | 7 | 7 | 8 | 15 | 11 | 13 |  | 13 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
