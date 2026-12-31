@@ -772,7 +772,18 @@ fn pictures(code: &str, language: Language, dark: bool) {
         let exam = std::mem::replace(&mut app.exam, "go".into());
         page(&mut app, &name("welcome-go"));
         app.exam = exam;
+        app.progress.settings.path = true;
+        page(&mut app, &name("welcome-path"));
         app.welcome = None;
+        let exam = std::mem::replace(&mut app.exam, "kcna".into());
+        app.page = Page::Practice;
+        page(&mut app, &name("path"));
+        sizes(&mut app, &name("path"));
+        app.progress.settings.path = false;
+        app.exam = exam;
+        drop(app.open_alarm());
+        page(&mut app, &name("alarm"));
+        app.lesson = None;
         app.page = Page::Drill;
         for id in ["scale", "pods-everywhere", "rollout-undo", "taint"] {
             app.progress.drills.insert(id.into(), 1);

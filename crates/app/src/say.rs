@@ -139,6 +139,7 @@ words! {
     from_exam: "I know what I need", "Я знаю, що мені потрібно", "Я знаю, что мне нужно";
     from_exam_why: "One exam or one course: CKA, CKAD, CKS and the others.", "Один іспит або один курс: CKA, CKAD, CKS та інші.", "Один экзамен или один курс: CKA, CKAD, CKS и другие.";
     path: "Your way", "Ваш шлях", "Ваш путь";
+    path_away: "Hide the way", "Прибрати шлях", "Убрать путь";
     path_linux: "Linux", "Linux", "Linux";
     path_linux_why: "Files, processes, the network. Everything else lives in it, and the exam is a terminal too.", "Файли, процеси, мережа. Усе інше живе в ньому, та й іспит це термінал.", "Файлы, процессы, сеть. Всё остальное живёт в нём, да и экзамен это терминал.";
     path_docker: "Containers", "Контейнери", "Контейнеры";

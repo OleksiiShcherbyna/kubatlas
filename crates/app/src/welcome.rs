@@ -1,7 +1,7 @@
 //! The first start: a few short pages. Whoever is new to all of it gets a way through the courses.
 
-use iced::widget::{column, container, row, scrollable, space};
-use iced::{Center, Fill, Length, Size};
+use iced::widget::{column, container, row, scrollable, space, tooltip};
+use iced::{Center, Fill, Length, Size, padding};
 use kubatlas_content::{ExamKind, Language};
 
 use crate::app::{App, LabState, Message};
@@ -9,8 +9,8 @@ use crate::icon::{Icon, icon};
 use crate::smooth;
 use crate::theme::{BODY, GAP, LARGE, Look, NEAR, ROOM, TIGHT, WIDE};
 use crate::view::{
-    MARGIN, View, disc, dot, grip, loud, name_of, narrow, press, press_with, segments, small,
-    strong, text,
+    MARGIN, View, disc, dot, explained, grip, loud, name_of, narrow, press, press_with, round,
+    segments, small, strong, text,
 };
 
 impl App {
@@ -41,7 +41,7 @@ impl App {
         self.progress.settings.path = whole;
         if whole && let Some(first) = self.on_path() {
             Self::PATH[first].clone_into(&mut self.exam);
-        } else if !whole && self.exam == Self::PATH[0] {
+        } else if !whole && self.welcome.is_some() && self.exam == Self::PATH[0] {
             "cka".clone_into(&mut self.exam);
         }
         self.save();
@@ -102,8 +102,18 @@ impl App {
                     .on_press(Message::ExamFor((*id).to_owned())),
             );
         }
-        let line = row![small(w.path, c.soft), line.wrap().vertical_spacing(2)];
-        Some(line.spacing(GAP).align_y(Center).into())
+        let away = round(c, Look::Quiet, Icon::Close, Some(Message::Path(false)));
+        let line = row![
+            small(w.path, c.soft),
+            container(line.wrap().vertical_spacing(2)).width(Fill),
+            explained(c, away, w.path_away, tooltip::Position::Bottom)
+        ];
+        let line = line.spacing(GAP).align_y(Center);
+        Some(
+            container(line)
+                .padding(padding::top(ROOM).right(GAP))
+                .into(),
+        )
     }
 
     pub fn welcome(&self, at: usize, size: Size) -> View<'_> {

@@ -72,8 +72,7 @@ impl App {
     }
 
     fn lessons_of(&self, course: &str) -> impl Iterator<Item = (usize, &Lesson)> {
-        let all = self.lessons.iter().enumerate();
-        all.filter(move |(_, l)| l.domain_in(course).is_some())
+        Lesson::of_exam(&self.lessons, course).into_iter()
     }
 
     /// Whether the open lesson is a breakage of the day.
@@ -323,12 +322,12 @@ impl App {
     /// The lesson after this one: of the task that is open, or of the course.
     fn lesson_after(&self, here: usize) -> Option<usize> {
         let work = self.work.as_ref().filter(|_| self.page == Page::Task);
-        let mut all: Vec<usize> = match work {
+        let all: Vec<usize> = match work {
             Some(work) => self.lessons_for(&work.task).map(|(i, _)| i).collect(),
             None => self.lessons_here().map(|(i, _)| i).collect(),
         };
-        all.retain(|i| *i > here);
-        all.first().copied()
+        let next = all.iter().position(|i| *i == here)? + 1;
+        all.get(next).copied()
     }
 
     pub fn book_page(&self, size: Size) -> View<'_> {

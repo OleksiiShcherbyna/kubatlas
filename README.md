@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>210 lessons</b> with <b>385 exercises</b> · <b>practice exams</b> against the clock<br>
+  <b>294 practical tasks</b> on a live machine · <b>30</b> on a living Git tree · <b>40</b> in a small Linux of ice · <b>499 questions</b> · <b>256 lessons</b> with <b>461 exercises</b> · <b>practice exams</b> against the clock<br>
   English, Ukrainian and Russian · light and dark · macOS, Windows and Linux
 </p>
 
@@ -167,6 +167,14 @@ The terminal opens on `base`, as at the real exam, where `kubectl` is not at han
 
 The questions are worded as dryly as there: what is wrong, in which namespace, what is to be done. The little stories and the explanations belong to the practice.
 
+## First learn it, then be examined
+
+**Every Kubernetes exam has its lessons now.** For the CKA they go through the whole curriculum: workloads, network, storage, RBAC, `kubeadm`, upgrades, etcd, CRDs, and then how to find a fault. CKAD, CKS and CKNE add what only they ask, and KCNA and KCSA explain the ideas and show them on the cluster. A lesson that serves several exams stands in each of them, and you read it once. What needs several real machines (`kubeadm`, BGP, a mesh) is there to read, and the lesson says so.
+
+**You begin from nothing?** Say so at the first start. Then a line above the tasks leads you from Linux through Docker and the KCNA to the CKA and shows how far you are.
+
+**The breakage of the day** waits on the first page of every Kubernetes exam: one broken cluster for everybody, new each morning. Mend it, and copy the result for a friend; it does not tell what it was.
+
 ## When you are stuck
 
 **How to find a fault** is a course of its own in the CKA: 13 lessons that break something small, read the message and mend it. `Pending`, `ImagePullBackOff`, `CrashLoopBackOff`, `OOMKilled`, a Service that does not answer, a name that is not found, a volume that does not come, `Forbidden`. After it you know where to look first, and why.
@@ -226,7 +234,7 @@ The real programs, not only their objects: canary releases and mutual TLS with *
 <td width="50%"><img src="docs/pages/beside.png" alt="The lesson beside the task that needs it"></td>
 </tr>
 <tr>
-<td valign="top"><b>Lessons from the first line on</b><br>54 for Go, 43 for Docker, 38 for Linux, 15 for Git, 13 each for Kubernetes and PostgreSQL and 11 for Helm, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
+<td valign="top"><b>Lessons from the first line on</b><br>54 for Go, 43 for Docker, 38 for Linux, 15 for Git, 60 for the Kubernetes exams, 13 for PostgreSQL and 11 for Helm, in plain words. Hard things are explained simply, each on a small example, and at the end you try it yourself; the answer waits behind a button. Every example shows what it prints, and every build runs them all to see that this is true. At the end of each lesson stand links to the official documentation.</td>
 <td valign="top"><b>The syntax beside the task</b><br>Each practical task of these courses has the lessons it needs in a tab of its own, on another example. One press puts the example into the terminal.</td>
 </tr>
 </table>
@@ -352,7 +360,7 @@ What it means to run models when the cards are dear and there are too few of the
 | Practical tasks | 75 | 68 | 54 | 32 | | | 34 | 15 | 30 | 11 | 8 | 7 | 30 | 8 | 8 | 6 | 24 | 12 | 12 |
 | Questions | 27 | 9 | 16 | | 148 | 143 | 17 | 43 | 24 | 16 | 13 | 12 | | 12 | 18 | 11 | | 18 | 24 |
 | Practice exam | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test | final test |
-| Lessons with code | 14 |  |  |  |  |  | 38 | 43 | 54 | 7 | 7 | 8 | 15 | 11 | 13 |  | 13 |  |  |
+| Lessons with code | 34 | 24 | 13 | 12 | 18 | 13 | 38 | 43 | 54 | 7 | 7 | 8 | 15 | 11 | 13 |  | 14 |  |  |
 | Commands to train | 53 | 53 | 53 | 53 | 53 | 53 | 36 | 26 | 24 |  |  |  | 31 | 20 |  |  |  |  |  |
 | Videos picked by hand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 

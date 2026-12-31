@@ -217,6 +217,24 @@ impl Lesson {
         said(language, [&self.en, &self.uk, &self.ru])
     }
 
+    /// The lessons of an exam with their places among all, chapter by chapter, as they are read.
+    /// Those written for it come before those it shares with another.
+    #[must_use]
+    pub fn of_exam<'a>(all: &'a [Self], exam: &str) -> Vec<(usize, &'a Self)> {
+        let here = all.iter().enumerate();
+        let mut here: Vec<_> = here.filter(|(_, l)| l.domain_in(exam).is_some()).collect();
+        here.sort_by_key(|(_, l)| l.exam != exam);
+        let mut chapters: Vec<Option<&str>> = Vec::new();
+        for (_, lesson) in &here {
+            let chapter = lesson.domain_in(exam);
+            if !chapters.contains(&chapter) {
+                chapters.push(chapter);
+            }
+        }
+        here.sort_by_key(|(_, l)| chapters.iter().position(|c| *c == l.domain_in(exam)));
+        here
+    }
+
     /// The part of an exam it belongs to. A lesson of the CKA about rights also stands in the CKS,
     /// where it serves a topic; its own course names the part by itself.
     #[must_use]

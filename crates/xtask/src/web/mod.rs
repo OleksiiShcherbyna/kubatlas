@@ -653,8 +653,8 @@ pub fn make(root: &Path, out: &Path) -> Outcome {
         write("index.html", w.headline, w.lead, &body)?;
         for c in &courses {
             let id = &c.exam.id;
-            let here = |l: &&Lesson| l.domain_in(id).is_some();
-            let mine: Vec<&Lesson> = lessons.iter().filter(here).collect();
+            let mine = Lesson::of_exam(&lessons, id).into_iter();
+            let mine: Vec<&Lesson> = mine.map(|(_, l)| l).collect();
             let place = |name: &str| format!("{id}/{name}.html");
             let label = c.exam.label(l);
             write(&place("index"), label, w.lead, &course(c, &mine, l, w)?)?;
