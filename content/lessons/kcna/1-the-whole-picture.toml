@@ -1,0 +1,480 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons kcna`.
+
+[[lesson]]
+id = "kube-what-for"
+domain = "kubernetes-fundamentals"
+for = ["kcna/kubernetes-fundamentals/containerization", "kcna/kubernetes-fundamentals/kubernetes-core-concepts"]
+en = 'From a server to a container: what is Kubernetes for?'
+uk = 'Від сервера до контейнера: навіщо Kubernetes?'
+ru = 'От сервера к контейнеру: зачем Kubernetes?'
+docs = [
+    { label = "Overview", url = "https://kubernetes.io/docs/concepts/overview/" },
+    { label = "Container Runtimes", url = "https://kubernetes.io/docs/setup/production-environment/container-runtimes/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+# Virtual machine
+@pod Program -> @computer own system -> @server Server
+# Container
+@pod Program -> *@container only its files -> @server Server / one kernel''', uk = '''
+# Віртуальна машина
+@pod Програма -> @computer власна система -> @server Сервер
+# Контейнер
+@pod Програма -> *@container лише її файли -> @server Сервер / одне ядро''', ru = '''
+# Виртуальная машина
+@pod Программа -> @computer своя система -> @server Сервер
+# Контейнер
+@pod Программа -> *@container только её файлы -> @server Сервер / одно ядро''' }
+en = '''
+Once each program had a server of its own, and most of them were bored. Then came **virtual machines**: several computers in one, each with its own system. A **container** is lighter still: it brings only the program and its files, and shares the kernel with the others. That is why it starts in a second.
+
+One container you start by hand. But two hundred, on twenty machines, of which one fails tonight? This is what an **orchestrator** is for: it places, watches, replaces and grows them.'''
+uk = '''
+Колись кожна програма мала власний сервер, і більшість із них нудьгувала. Потім прийшли **віртуальні машини**: кілька комп’ютерів в одному, кожен зі своєю системою. **Контейнер** ще легший: він приносить лише програму та її файли, а ядро ділить з іншими. Тому стартує за секунду.
+
+Один контейнер ви запустите руками. А двісті, на двадцяти машинах, з яких одна вночі зламається? Для цього й потрібен **оркестратор**: він розміщує їх, пильнує, замінює і додає нові.'''
+ru = '''
+Когда-то у каждой программы был свой сервер, и большинство из них скучало. Потом пришли **виртуальные машины**: несколько компьютеров в одном, у каждого своя система. **Контейнер** ещё легче: он приносит только программу и её файлы, а ядро делит с другими. Поэтому стартует за секунду.
+
+Один контейнер вы запустите руками. А двести, на двадцати машинах, из которых одна ночью сломается? Для этого и нужен **оркестратор**: он размещает их, следит, заменяет и добавляет новые.'''
+
+[[lesson.part]]
+en = '''
+Three words that the exam likes to mix:
+
+- **Image**: the recipe with all the ingredients, unchangeable. **Container**: the dish, running just now.
+- **OCI**: the agreement on what an image looks like and how it is started. Thanks to it an image made with Docker runs under containerd or CRI-O.
+- **CRI**: the language in which Kubernetes speaks to the runtime.
+
+Kubernetes needs no Docker. On the node there is mostly `containerd`.'''
+uk = '''
+Три слова, які іспит любить плутати:
+
+- **Образ**: рецепт з усіма інгредієнтами, незмінний. **Контейнер**: страва, яка зараз на плиті.
+- **OCI**: домовленість, який вигляд має образ і як його запускають. Завдяки їй образ, зроблений у Docker, працює під containerd або CRI-O.
+- **CRI**: мова, якою Kubernetes говорить із середовищем контейнерів.
+
+Docker для Kubernetes не потрібен. На вузлі здебільшого `containerd`.'''
+ru = '''
+Три слова, которые экзамен любит путать:
+
+- **Образ**: рецепт со всеми ингредиентами, неизменный. **Контейнер**: блюдо, которое сейчас на плите.
+- **OCI**: договорённость, как выглядит образ и как его запускают. Благодаря ей образ, сделанный в Docker, работает под containerd или CRI-O.
+- **CRI**: язык, на котором Kubernetes говорит со средой контейнеров.
+
+Docker для Kubernetes не нужен. На узле чаще всего `containerd`.'''
+run = '''
+kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.containerRuntimeVersion}{"\n"}' | cut -d: -f1'''
+prints = '''
+containerd'''
+
+[[lesson.part]]
+en = '''
+And the most important idea: you do not say what is to be **done**, but how it is to **be**. "Three copies of the shop." Kubernetes compares wish and reality, again and again, and repairs the difference. This is called **declarative**, and the endless comparing is the **reconciliation loop**.'''
+uk = '''
+І найважливіша думка: ви кажете не що **зробити**, а як має **бути**. «Три копії крамниці». Kubernetes знову й знову порівнює бажання з дійсністю і виправляє різницю. Це зветься **декларативно**, а нескінченне порівнювання це **цикл узгодження**.'''
+ru = '''
+И самая важная мысль: вы говорите не что **сделать**, а как должно **быть**. «Три копии магазина». Kubernetes снова и снова сравнивает желание с действительностью и исправляет разницу. Это называется **декларативно**, а бесконечное сравнение это **цикл согласования**.'''
+run = '''
+kubectl create namespace try-wish
+kubectl -n try-wish create deployment shop --image=busybox:1.37 --replicas=3 -- sleep infinity
+kubectl -n try-wish rollout status deployment shop
+kubectl -n try-wish get deployment shop -o jsonpath='wished {.spec.replicas}, there are {.status.readyReplicas}{"\n"}''''
+prints = '''
+namespace/try-wish created
+deployment.apps/shop created
+…
+deployment "shop" successfully rolled out
+wished 3, there are 3'''
+
+[[lesson.try]]
+en = '''
+Delete all the pods at once and count again after a while. Who made the new ones?'''
+uk = '''
+Видаліть усі поди разом і порахуйте трохи згодом. Хто зробив нові?'''
+ru = '''
+Удалите все поды сразу и посчитайте чуть позже. Кто сделал новые?'''
+run = '''
+kubectl -n try-wish delete pods --all --grace-period=1 >/dev/null
+kubectl -n try-wish rollout status deployment shop >/dev/null
+kubectl -n try-wish get pods --no-headers | grep -c Running
+kubectl delete namespace try-wish --wait=false'''
+prints = '''
+3
+namespace "try-wish" deleted…'''
+
+[[lesson]]
+id = "kube-who-is-who"
+domain = "kubernetes-fundamentals"
+for = ["kcna/kubernetes-fundamentals/kubernetes-core-concepts", "kcna/kubernetes-fundamentals/administration", "kcna/kubernetes-fundamentals/scheduling"]
+en = 'Who is who in the cluster'
+uk = 'Хто є хто в кластері'
+ru = 'Кто есть кто в кластере'
+docs = [
+    { label = "Kubernetes Components", url = "https://kubernetes.io/docs/concepts/overview/components/" },
+    { label = "Objects In Kubernetes", url = "https://kubernetes.io/docs/concepts/overview/working-with-objects/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person kubectl -> *@server kube-apiserver -> @book etcd
+@clipboard scheduler -> *@server kube-apiserver -> @worker kubelet -> @pod Pod''', uk = '''
+@person kubectl -> *@server kube-apiserver -> @book etcd
+@clipboard scheduler -> *@server kube-apiserver -> @worker kubelet -> @pod Под''', ru = '''
+@person kubectl -> *@server kube-apiserver -> @book etcd
+@clipboard scheduler -> *@server kube-apiserver -> @worker kubelet -> @pod Под''' }
+en = '''
+Think of a restaurant.
+
+- **kube-apiserver**: the counter. Everybody speaks only with it, even the cooks.
+- **etcd**: the order book. What is not in it was never ordered.
+- **kube-scheduler**: decides at which table there is room. It only decides, it carries nothing.
+- **kube-controller-manager**: goes round and checks: "three were ordered, I see two".
+- **kubelet**: the waiter at every table, that is, on every node. It really starts the containers.
+- **kube-proxy**: shows the way to the Services.'''
+uk = '''
+Уявіть ресторан.
+
+- **kube-apiserver**: стійка. Усі говорять лише з нею, навіть кухарі.
+- **etcd**: книга замовлень. Чого в ній немає, того ніхто не замовляв.
+- **kube-scheduler**: вирішує, за яким столом є місце. Лише вирішує, нічого не носить.
+- **kube-controller-manager**: ходить і звіряє: «замовляли три, бачу два».
+- **kubelet**: офіціант біля кожного столу, тобто на кожному вузлі. Він справді запускає контейнери.
+- **kube-proxy**: показує дорогу до сервісів.'''
+ru = '''
+Представьте ресторан.
+
+- **kube-apiserver**: стойка. Все говорят только с ней, даже повара.
+- **etcd**: книга заказов. Чего в ней нет, того никто не заказывал.
+- **kube-scheduler**: решает, за каким столом есть место. Только решает, ничего не носит.
+- **kube-controller-manager**: ходит и сверяет: «заказывали три, вижу два».
+- **kubelet**: официант у каждого стола, то есть на каждом узле. Он действительно запускает контейнеры.
+- **kube-proxy**: показывает дорогу к сервисам.'''
+
+[[lesson.part]]
+en = '''
+And now follow one order. The events tell who did what: the scheduler chose, the kubelet fetched and started.'''
+uk = '''
+А тепер простежте одне замовлення. Події розповідають, хто що зробив: планувальник обрав, kubelet забрав і запустив.'''
+ru = '''
+А теперь проследите один заказ. События рассказывают, кто что сделал: планировщик выбрал, kubelet забрал и запустил.'''
+run = '''
+kubectl create namespace try-order
+kubectl -n try-order run soup --image=busybox:1.37 -- sleep infinity
+kubectl -n try-order wait --for=condition=Ready pod/soup --timeout=60s
+kubectl -n try-order events --for pod/soup -o json | jq -r '.items[].reason' | grep -xE 'Scheduled|Created|Started' | sort -u'''
+prints = '''
+namespace/try-order created
+pod/soup created
+pod/soup condition met
+Created
+Scheduled
+Started'''
+
+[[lesson.part]]
+en = '''
+Which kind for which work? The exam asks it in ten wordings:
+
+- a web site: **Deployment** (exchangeable copies)
+- a database: **StatefulSet** (fixed names, a disk for each)
+- one on every node, for logs: **DaemonSet**
+- once and done: **Job**; every night: **CronJob**
+- settings: **ConfigMap**; passwords: **Secret**
+- separate teams: **Namespace**'''
+uk = '''
+Який вид для якої роботи? Іспит питає це десятьма способами:
+
+- вебсайт: **Deployment** (однакові копії)
+- база даних: **StatefulSet** (сталі імена, кожному свій диск)
+- по одному на кожному вузлі, для логів: **DaemonSet**
+- раз і готово: **Job**; щоночі: **CronJob**
+- налаштування: **ConfigMap**; паролі: **Secret**
+- окремі команди: **Namespace**'''
+ru = '''
+Какой вид для какой работы? Экзамен спрашивает это десятью способами:
+
+- веб-сайт: **Deployment** (одинаковые копии)
+- база данных: **StatefulSet** (постоянные имена, каждому свой диск)
+- по одному на каждом узле, для логов: **DaemonSet**
+- один раз и готово: **Job**; каждую ночь: **CronJob**
+- настройки: **ConfigMap**; пароли: **Secret**
+- разные команды: **Namespace**'''
+
+[[lesson.part]]
+en = '''
+How the scheduler thinks: first it **filters** (who has enough processor and memory free, whose taints do I tolerate?), then it **scores** the rest and takes the best. It counts what was **asked for** (`requests`), not what is really used. If nobody is left, the pod stays `Pending`.'''
+uk = '''
+Як думає планувальник: спершу **відсіює** (у кого досить вільного процесора й пам’яті, чиї taints я терплю?), потім **оцінює** решту й бере найкращого. Він рахує те, що **попросили** (`requests`), а не те, що справді вживають. Якщо не лишився ніхто, под стоїть у `Pending`.'''
+ru = '''
+Как думает планировщик: сначала **отсеивает** (у кого хватает свободного процессора и памяти, чьи taints я терплю?), потом **оценивает** остальных и берёт лучшего. Он считает то, что **попросили** (`requests`), а не то, что действительно тратят. Если не остался никто, под стоит в `Pending`.'''
+
+[[lesson.try]]
+en = '''
+Which node did the scheduler choose? It has written it into the pod.'''
+uk = '''
+Який вузол обрав планувальник? Він записав це в под.'''
+ru = '''
+Какой узел выбрал планировщик? Он записал это в под.'''
+run = '''
+[ "$(kubectl -n try-order get pod soup -o jsonpath='{.spec.nodeName}')" = "$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')" ] && echo "on this node"
+kubectl delete namespace try-order --wait=false'''
+prints = '''
+on this node
+namespace "try-order" deleted…'''
+
+[[lesson]]
+id = "kube-many-hands"
+domain = "container-orchestration"
+for = ["kcna/container-orchestration/networking", "kcna/container-orchestration/security", "kcna/container-orchestration/storage", "kcna/container-orchestration/troubleshooting"]
+en = 'Network, storage, security: who does what'
+uk = 'Мережа, сховище, безпека: хто що робить'
+ru = 'Сеть, хранилище, безопасность: кто что делает'
+docs = [
+    { label = "Service", url = "https://kubernetes.io/docs/concepts/services-networking/service/" },
+    { label = "Storage", url = "https://kubernetes.io/docs/concepts/storage/" },
+    { label = "Cloud Native Security", url = "https://kubernetes.io/docs/concepts/security/cloud-native-security/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@globe Cilium -> *@socket CNI | *@socket CSI | *@socket CRI -> @server Kubernetes''', uk = '''
+@globe Cilium -> *@socket CNI | *@socket CSI | *@socket CRI -> @server Kubernetes''', ru = '''
+@globe Cilium -> *@socket CNI | *@socket CSI | *@socket CRI -> @server Kubernetes''' }
+en = '''
+Kubernetes builds neither networks nor disks. It has **sockets** for them, and other projects plug in:
+
+- **CNI**, the network: Cilium, Calico, Flannel.
+- **CSI**, the storage: each cloud, Ceph through Rook, Longhorn.
+- **CRI**, the runtime: containerd, CRI-O.
+
+Whoever knows the three letters has three questions of the exam already.'''
+uk = '''
+Kubernetes не будує ні мереж, ні дисків. Він має для них **розетки**, а вмикаються інші проєкти:
+
+- **CNI**, мережа: Cilium, Calico, Flannel.
+- **CSI**, сховище: кожна хмара, Ceph через Rook, Longhorn.
+- **CRI**, середовище контейнерів: containerd, CRI-O.
+
+Хто знає ці скорочення, той уже має три запитання іспиту.'''
+ru = '''
+Kubernetes не строит ни сетей, ни дисков. У него есть для них **розетки**, а включаются другие проекты:
+
+- **CNI**, сеть: Cilium, Calico, Flannel.
+- **CSI**, хранилище: каждое облако, Ceph через Rook, Longhorn.
+- **CRI**, среда контейнеров: containerd, CRI-O.
+
+Кто знает эти сокращения, у того уже есть три вопроса экзамена.'''
+
+[[lesson.part]]
+en = '''
+**Network** in four sentences. Every pod has its own address. A `Service` is the address that stays. An `Ingress` or a `Gateway` leads visitors from outside by host and path. A `NetworkPolicy` forbids, and it works only if the CNI plugin supports it.
+
+A **service mesh** (Istio, Linkerd) puts a helper beside each program, or one on every node. It encrypts, repeats, measures, without the program noticing.'''
+uk = '''
+**Мережа** в чотирьох реченнях. Кожен под має власну адресу. `Service` це адреса, яка лишається. `Ingress` або `Gateway` веде відвідувачів ззовні за хостом і шляхом. `NetworkPolicy` обмежує, і працює вона, лише якщо її підтримує плагін CNI.
+
+**Service mesh** (Istio, Linkerd) ставить помічника біля кожної програми або по одному на вузол. Він шифрує, повторює, міряє, а програма цього не помічає.'''
+ru = '''
+**Сеть** в четырёх предложениях. У каждого пода свой адрес. `Service` это адрес, который остаётся. `Ingress` или `Gateway` ведёт посетителей снаружи по хосту и пути. `NetworkPolicy` ограничивает, и работает она, только если её поддерживает плагин CNI.
+
+**Service mesh** (Istio, Linkerd) ставит помощника рядом с каждой программой или по одному на узел. Он шифрует, повторяет, измеряет, а программа этого не замечает.'''
+
+[[lesson.part]]
+en = '''
+**Security**: the four Cs, from outside to inside: Cloud, Cluster, Container, Code. Each layer relies on the one outside it. At the API the order is: who are you (authentication), may you (authorization, mostly RBAC), is it in order (admission).
+
+**Storage**: a claim (PVC) asks, a StorageClass delivers a volume (PV).
+
+**Something is broken?** `describe` for what Kubernetes says, `logs` for what the program says.'''
+uk = '''
+**Безпека**: чотири C, від зовнішнього до внутрішнього: Cloud, Cluster, Container, Code. Кожен шар спирається на той, що зовні. В API порядок такий: хто ти (автентифікація), чи можна тобі (авторизація, здебільшого RBAC), чи все гаразд (admission).
+
+**Сховище**: заявка (PVC) просить, StorageClass доставляє том (PV).
+
+**Щось зламалося?** `describe` покаже, що каже Kubernetes, `logs` що каже програма.'''
+ru = '''
+**Безопасность**: четыре C, от внешнего к внутреннему: Cloud, Cluster, Container, Code. Каждый слой опирается на тот, что снаружи. В API порядок такой: кто ты (аутентификация), можно ли тебе (авторизация, чаще всего RBAC), всё ли в порядке (admission).
+
+**Хранилище**: заявка (PVC) просит, StorageClass доставляет том (PV).
+
+**Что-то сломалось?** `describe` покажет, что говорит Kubernetes, `logs` что говорит программа.'''
+run = '''
+kubectl auth can-i create deployments
+kubectl auth can-i create deployments --as=system:serviceaccount:default:default'''
+prints = '''
+yes
+no'''
+
+[[lesson.try]]
+en = '''
+Which address does the API server itself have as a Service? It stands in `default`.'''
+uk = '''
+Яке ім’я має Service самого API server? Він стоїть у `default`.'''
+ru = '''
+Какое имя у Service самого API server? Он стоит в `default`.'''
+run = '''
+kubectl -n default get service kubernetes -o jsonpath='{.metadata.name}:{.spec.ports[0].port}{"\n"}''''
+prints = '''
+kubernetes:443'''
+
+[[lesson]]
+id = "kube-delivery"
+domain = "cloud-native-application-delivery"
+for = ["kcna/cloud-native-application-delivery/application-delivery", "kcna/cloud-native-application-delivery/debugging"]
+en = 'How a change gets to the people: CI, CD, GitOps'
+uk = 'Як зміна доходить до людей: CI, CD, GitOps'
+ru = 'Как изменение доходит до людей: CI, CD, GitOps'
+docs = [
+    { label = "Managing Workloads", url = "https://kubernetes.io/docs/concepts/workloads/management/" },
+    { label = "Kustomize", url = "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person Change -> @book git -> @robot CI / test, image -> *@magnifier Argo CD / pulls -> @server Cluster''', uk = '''
+@person Зміна -> @book git -> @robot CI / тест, образ -> *@magnifier Argo CD / тягне -> @server Кластер''', ru = '''
+@person Изменение -> @book git -> @robot CI / тест, образ -> *@magnifier Argo CD / тянет -> @server Кластер''' }
+en = '''
+- **CI**, continuous integration: every change is built and tested by itself, many times a day.
+- **CD**, continuous delivery: what has passed is ready to go out at any time. If it even goes out without a button, it is called continuous **deployment**.
+- **GitOps**: the wish stands in git, and a program **in the cluster** (Argo CD, Flux) fetches it and keeps it so. Nobody types `kubectl apply` any more. Whoever changes something by hand is corrected.
+
+The catch in the question is mostly: *push* or *pull*? GitOps pulls.'''
+uk = '''
+- **CI**, безперервна інтеграція: кожну зміну збирають і перевіряють автоматично, багато разів на день.
+- **CD**, безперервна доставка: те, що пройшло, готове вийти будь-коли. Якщо воно виходить навіть без кнопки, це вже безперервне **розгортання**.
+- **GitOps**: бажання лежить у git, а програма **в кластері** (Argo CD, Flux) забирає його і тримає так. `kubectl apply` більше ніхто не набирає. Хто змінить щось руками, того виправлять.
+
+Пастка у запитанні зазвичай така: *push* чи *pull*? GitOps тягне сам.'''
+ru = '''
+- **CI**, непрерывная интеграция: каждое изменение собирают и проверяют автоматически, много раз в день.
+- **CD**, непрерывная доставка: то, что прошло, готово выйти в любой момент. Если оно выходит даже без кнопки, это уже непрерывное **развёртывание**.
+- **GitOps**: желание лежит в git, а программа **в кластере** (Argo CD, Flux) забирает его и держит так. `kubectl apply` больше никто не набирает. Кто изменит что-то руками, того поправят.
+
+Ловушка в вопросе обычно такая: *push* или *pull*? GitOps тянет сам.'''
+
+[[lesson.part]]
+en = '''
+How to pack an application? **Helm**: a chart with gaps, which are filled with `values`; each install is a release that can be rolled back. **Kustomize**: ordinary YAML and on top small changes for each environment, no gaps. It is built into `kubectl`.'''
+uk = '''
+Як запакувати застосунок? **Helm**: чарт із пропусками, які заповнює `values`; кожна установка це реліз, який можна відкотити. **Kustomize**: звичайний YAML, а поверх нього дрібні зміни для кожного середовища, без пропусків. Він вбудований у `kubectl`.'''
+ru = '''
+Как упаковать приложение? **Helm**: чарт с пропусками, которые заполняет `values`; каждая установка это релиз, который можно откатить. **Kustomize**: обычный YAML, а поверх него мелкие изменения для каждой среды, без пропусков. Он встроен в `kubectl`.'''
+file = "kustomization.yaml"
+code = '''
+namePrefix: test-
+configMapGenerator:
+  - name: greeting
+    literals: [text=hello]
+generatorOptions:
+  disableNameSuffixHash: true'''
+run = '''
+kubectl kustomize . | grep -E 'name:|text:''''
+prints = '''
+text: hello
+name: test-greeting'''
+
+[[lesson.part]]
+en = '''
+And the ways to exchange a version: **rolling** (step by step, the standard), **recreate** (all away, then new), **blue-green** (both complete, one switch), **canary** (a few see it first). For the finer ones there are Argo Rollouts and Flagger.'''
+uk = '''
+І способи поміняти версію: **rolling** (крок за кроком, стандартний), **recreate** (усі геть, потім нові), **blue-green** (обидві повністю, один перемикач), **canary** (спершу бачить дехто). Для тонших є Argo Rollouts і Flagger.'''
+ru = '''
+И способы поменять версию: **rolling** (шаг за шагом, стандартный), **recreate** (все прочь, потом новые), **blue-green** (обе целиком, один переключатель), **canary** (сначала видят немногие). Для более тонких есть Argo Rollouts и Flagger.'''
+
+[[lesson.try]]
+en = '''
+What would change in the cluster? `kubectl diff` compares the file with the reality before you apply it. With an object that is not there yet it ends with 1.'''
+uk = '''
+Що змінилося б у кластері? `kubectl diff` порівнює файл із дійсністю ще до застосування. Для об’єкта, якого ще немає, він закінчується з 1.'''
+ru = '''
+Что изменилось бы в кластере? `kubectl diff` сравнивает файл с действительностью ещё до применения. Для объекта, которого ещё нет, он заканчивается с 1.'''
+run = '''
+kubectl diff -k . > /dev/null; echo $?'''
+prints = '''
+1'''
+
+[[lesson]]
+id = "kube-landscape"
+domain = "cloud-native-architecture"
+for = ["kcna/cloud-native-architecture/cloud-native-ecosystem-and-principles", "kcna/cloud-native-architecture/cloud-native-community-and-collaboration", "kcna/cloud-native-architecture/observability"]
+en = 'Cloud native: the ideas, the CNCF, the people'
+uk = 'Cloud native: ідеї, CNCF, люди'
+ru = 'Cloud native: идеи, CNCF, люди'
+docs = [
+    { label = "CNCF projects", url = "https://www.cncf.io/projects/" },
+    { label = "Autoscaling Workloads", url = "https://kubernetes.io/docs/concepts/workloads/autoscaling/" },
+    { label = "Observability", url = "https://kubernetes.io/docs/concepts/cluster-administration/observability/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@pod HPA / more pods | @warehouse VPA / larger pods | *@server Cluster Autoscaler / nodes''', uk = '''
+@pod HPA / більше подів | @warehouse VPA / більші поди | *@server Cluster Autoscaler / вузли''', ru = '''
+@pod HPA / больше подов | @warehouse VPA / поды больше | *@server Cluster Autoscaler / узлы''' }
+en = '''
+"Cloud native" does not mean "in the cloud". It is a way of building: small parts that are loosely joined, packed in containers, described in files, exchanged often and without fear. It works in your own cellar too.
+
+**Autoscaling** has three directions, and the exam loves them:
+
+- **HPA**: more pods. **VPA**: larger pods. **Cluster Autoscaler** or **Karpenter**: more nodes.
+- **KEDA**: pods by events, such as a queue, even down to zero.'''
+uk = '''
+«Cloud native» не означає «у хмарі». Це спосіб будувати: малі частини, слабко пов’язані, запаковані в контейнери, описані у файлах, які міняють часто й без страху. Це працює і у вашому власному підвалі.
+
+**Автомасштабування** має три напрямки, й іспит їх любить:
+
+- **HPA**: більше подів. **VPA**: більші поди. **Cluster Autoscaler** або **Karpenter**: більше вузлів.
+- **KEDA**: поди за подіями, наприклад за чергою, навіть до нуля.'''
+ru = '''
+«Cloud native» не значит «в облаке». Это способ строить: маленькие части, слабо связанные, упакованные в контейнеры, описанные в файлах, которые меняют часто и без страха. Это работает и в вашем собственном подвале.
+
+У **автомасштабирования** три направления, и экзамен их любит:
+
+- **HPA**: больше подов. **VPA**: поды больше. **Cluster Autoscaler** или **Karpenter**: больше узлов.
+- **KEDA**: поды по событиям, например по очереди, даже до нуля.'''
+
+[[lesson.part]]
+en = '''
+The **CNCF** looks after the projects so that they belong to no single firm. A project grows in three steps: **Sandbox** (an experiment), **Incubating** (is used in earnest), **Graduated** (grown up: Kubernetes, Prometheus, Helm, Argo, Cilium, etcd, containerd and more).
+
+Decisions about technology are made by the **TOC**. In Kubernetes itself people work in **SIGs**, special interest groups, and larger changes begin with a **KEP**, a written proposal. Every one of these meetings is open.'''
+uk = '''
+**CNCF** опікується проєктами, щоб вони не належали одній фірмі. Проєкт росте трьома сходинками: **Sandbox** (дослід), **Incubating** (вживають усерйоз), **Graduated** (дорослий: Kubernetes, Prometheus, Helm, Argo, Cilium, etcd, containerd та інші).
+
+Про технології вирішує **TOC**. У самому Kubernetes люди працюють у **SIG**, групах за інтересами, а більші зміни починаються з **KEP**, письмової пропозиції. Усі ці зустрічі відкриті.'''
+ru = '''
+**CNCF** заботится о проектах, чтобы они не принадлежали одной фирме. Проект растёт тремя ступенями: **Sandbox** (опыт), **Incubating** (используют всерьёз), **Graduated** (взрослый: Kubernetes, Prometheus, Helm, Argo, Cilium, etcd, containerd и другие).
+
+О технологиях решает **TOC**. В самом Kubernetes люди работают в **SIG**, группах по интересам, а крупные изменения начинаются с **KEP**, письменного предложения. Все эти встречи открыты.'''
+
+[[lesson.part]]
+en = '''
+**Observability** rests on three signals: **metrics** (numbers over time, Prometheus fetches them), **logs** (what happened, Fluent Bit collects), **traces** (the way of one request). **OpenTelemetry** is the common language of all three.
+
+Three letters that sound alike: the **SLI** is measured, the **SLO** is your aim, the **SLA** is the contract with the customer. And **FinOps** asks what all this costs: `requests` that are too large are paid air.'''
+uk = '''
+**Спостережуваність** тримається на трьох сигналах: **метрики** (числа в часі, їх забирає Prometheus), **логи** (що сталося, збирає Fluent Bit), **трейси** (шлях одного запиту). **OpenTelemetry** це спільна мова всіх трьох.
+
+Три схожі скорочення: **SLI** вимірюють, **SLO** це ваша мета, **SLA** це договір із клієнтом. А **FinOps** питає, скільки все це коштує: завеликі `requests` це оплачене повітря.'''
+ru = '''
+**Наблюдаемость** держится на трёх сигналах: **метрики** (числа во времени, их забирает Prometheus), **логи** (что случилось, собирает Fluent Bit), **трейсы** (путь одного запроса). **OpenTelemetry** это общий язык всех трёх.
+
+Три похожих сокращения: **SLI** измеряют, **SLO** это ваша цель, **SLA** это договор с клиентом. А **FinOps** спрашивает, сколько всё это стоит: слишком большие `requests` это оплаченный воздух.'''
+run = '''
+kubectl get --raw /metrics | grep -m 1 -o '^# TYPE apiserver_[a-z_]* [a-z]*' > /dev/null && echo 'Kubernetes itself speaks the language of Prometheus''''
+prints = '''
+Kubernetes itself speaks the language of Prometheus'''
+
+[[lesson.try]]
+en = '''
+99.9 per cent of 30 days: how many minutes may it be down? Compute it.'''
+uk = '''
+99,9 відсотка від 30 днів: скільки хвилин може не працювати? Порахуйте.'''
+ru = '''
+99,9 процента от 30 дней: сколько минут может не работать? Посчитайте.'''
+run = '''
+awk 'BEGIN { printf "%.1f\n", 30 * 24 * 60 * 0.001 }''''
+prints = '''
+43.2'''

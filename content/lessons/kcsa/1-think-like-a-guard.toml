@@ -1,0 +1,536 @@
+# Written by notes/lessons. Every part with `prints` is run by `kubatlas-cli lessons kcsa`.
+
+[[lesson]]
+id = "kube-four-c"
+domain = "overview-of-cloud-native-security"
+for = ["kcsa/overview-of-cloud-native-security/the-4cs-of-cloud-native-security", "kcsa/overview-of-cloud-native-security/cloud-provider-and-infrastructure-security", "kcsa/overview-of-cloud-native-security/controls-and-frameworks", "kcsa/overview-of-cloud-native-security/workload-and-application-code-security", "cks/system-hardening/using-least-privilege-identity-and-access-management"]
+en = 'Four walls: Cloud, Cluster, Container, Code'
+uk = 'Чотири стіни: Cloud, Cluster, Container, Code'
+ru = 'Четыре стены: Cloud, Cluster, Container, Code'
+docs = [
+    { label = "Cloud Native Security", url = "https://kubernetes.io/docs/concepts/security/cloud-native-security/" },
+    { label = "Security Checklist", url = "https://kubernetes.io/docs/concepts/security/security-checklist/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@globe Cloud -> @server Cluster -> @container Container -> *@key Code''', uk = '''
+@globe Cloud -> @server Cluster -> @container Container -> *@key Code''', ru = '''
+@globe Cloud -> @server Cluster -> @container Container -> *@key Code''' }
+en = '''
+Security in layers, from outside to inside: **Cloud** (or your data centre), **Cluster**, **Container**, **Code**. The inner one relies on the outer: the best code is of no use if somebody walks off with the disk of etcd. And the other way round: a good firewall does not help against a hole in the program.
+
+That is **defence in depth**: each wall is built as if the one before it had already fallen.'''
+uk = '''
+Безпека шарами, від зовнішнього до внутрішнього: **Cloud** (або ваш датацентр), **Cluster**, **Container**, **Code**. Внутрішній спирається на зовнішній: найкращий код не допоможе, якщо хтось винесе диск etcd. І навпаки: добрий фаєрвол не рятує від діри в програмі.
+
+Це **ешелонований захист**: кожну стіну будують так, ніби попередня вже впала.'''
+ru = '''
+Безопасность слоями, от внешнего к внутреннему: **Cloud** (или ваш датацентр), **Cluster**, **Container**, **Code**. Внутренний опирается на внешний: лучший код не поможет, если кто-то вынесет диск etcd. И наоборот: хороший файрвол не спасает от дыры в программе.
+
+Это **эшелонированная защита**: каждую стену строят так, будто предыдущая уже упала.'''
+
+[[lesson.part]]
+en = '''
+Who is responsible? With a rented cluster the work is shared (**shared responsibility**):
+
+- the cloud: the building, the machines, mostly also the control plane.
+- **you**: who may do what, your images, your settings, your data. Always.
+
+Two principles run through everything. **Least privilege**: as few rights as the work needs. **Zero trust**: nobody is trusted because he is already inside.'''
+uk = '''
+Хто відповідає? Коли кластер орендований, роботу ділять (**спільна відповідальність**):
+
+- хмара: будівля, машини, здебільшого й керівні вузли.
+- **ви**: кому що можна, ваші образи, ваші налаштування, ваші дані. Завжди.
+
+Усе пронизують два принципи. **Найменші привілеї**: прав лише стільки, скільки треба для роботи. **Нульова довіра**: нікому не вірять лише тому, що він уже всередині.'''
+ru = '''
+Кто отвечает? Когда кластер арендован, работу делят (**разделённая ответственность**):
+
+- облако: здание, машины, чаще всего и управляющие узлы.
+- **вы**: кому что можно, ваши образы, ваши настройки, ваши данные. Всегда.
+
+Всё пронизывают два принципа. **Наименьшие привилегии**: прав ровно столько, сколько нужно для работы. **Нулевое доверие**: никому не верят только потому, что он уже внутри.'''
+
+[[lesson.part]]
+en = '''
+Kinds of measures, for the wording of the questions: **preventive** (a lock: RBAC, NetworkPolicy), **detective** (a camera: audit log, Falco), **corrective** (a fire brigade: update, restore the backup).'''
+uk = '''
+Види заходів, для формулювань на іспиті: **запобіжні** (замок: RBAC, NetworkPolicy), **виявні** (камера: журнал аудиту, Falco), **виправні** (пожежники: оновити, відновити копію).'''
+ru = '''
+Виды мер, для формулировок на экзамене: **предотвращающие** (замок: RBAC, NetworkPolicy), **обнаруживающие** (камера: журнал аудита, Falco), **исправляющие** (пожарные: обновить, восстановить копию).'''
+
+[[lesson.try]]
+en = '''
+Does the default account respect least privilege? Ask how much it may do: nothing with nodes, one hopes.'''
+uk = '''
+Чи має стандартний акаунт найменші привілеї? Спитайте, чи можна йому щось із вузлами.'''
+ru = '''
+Есть ли у стандартного аккаунта наименьшие привилегии? Спросите, можно ли ему что-то с узлами.'''
+run = '''
+kubectl auth can-i delete nodes --as=system:serviceaccount:default:default 2>/dev/null'''
+prints = '''
+no'''
+
+[[lesson]]
+id = "kube-weak-spots"
+domain = "kubernetes-cluster-component-security"
+for = ["kcsa/kubernetes-cluster-component-security/api-server", "kcsa/kubernetes-cluster-component-security/controller-manager", "kcsa/kubernetes-cluster-component-security/scheduler", "kcsa/kubernetes-cluster-component-security/kubelet", "kcsa/kubernetes-cluster-component-security/container-runtime", "kcsa/kubernetes-cluster-component-security/kubeproxy", "kcsa/kubernetes-cluster-component-security/pod", "kcsa/kubernetes-cluster-component-security/etcd", "kcsa/kubernetes-cluster-component-security/container-networking", "kcsa/kubernetes-cluster-component-security/client-security", "kcsa/kubernetes-cluster-component-security/storage"]
+en = 'Every part of the cluster and its weak spot'
+uk = 'Кожна частина кластера і її слабке місце'
+ru = 'Каждая часть кластера и её слабое место'
+docs = [
+    { label = "Securing a Cluster", url = "https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/" },
+    { label = "Ports and Protocols", url = "https://kubernetes.io/docs/reference/networking/ports-and-protocols/" },
+    { label = "PKI certificates", url = "https://kubernetes.io/docs/setup/best-practices/certificates/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@door 6443 / API server -> *@server Everything
+@door 2379 / etcd -> *@server Everything
+@door 10250 / kubelet -> *@pod Pods of the node''', uk = '''
+@door 6443 / API server -> *@server Усе
+@door 2379 / etcd -> *@server Усе
+@door 10250 / kubelet -> *@pod Поди вузла''', ru = '''
+@door 6443 / API server -> *@server Всё
+@door 2379 / etcd -> *@server Всё
+@door 10250 / kubelet -> *@pod Поды узла''' }
+en = '''
+Go round like a guard, and at each door ask: who may in here, and what does he get then?
+
+- **API server, 6443**: everything. No anonymous access, `Node,RBAC`, admission, audit.
+- **etcd, 2379**: everything as well, and past all rules. Only the API server may speak to it, with certificates of their own, and encrypted on the disk.
+- **kubelet, 10250**: a shell in every pod of the node. `anonymous: false`, `mode: Webhook`.
+- **scheduler, controller-manager**: listen only on `127.0.0.1`. The controller-manager holds the key that signs the badges.'''
+uk = '''
+Обходьте, як вартовий, і біля кожних дверей питайте: хто сюди може зайти і що він тоді дістане?
+
+- **API server, 6443**: усе. Без анонімного доступу, `Node,RBAC`, admission, аудит.
+- **etcd, 2379**: теж усе, і повз усі правила. Говорити з ним може лише API server, з окремими сертифікатами, а на диску все зашифровано.
+- **kubelet, 10250**: оболонка в кожному поді вузла. `anonymous: false`, `mode: Webhook`.
+- **scheduler, controller-manager**: слухають лише `127.0.0.1`. У controller-manager лежить ключ, яким підписують перепустки.'''
+ru = '''
+Обходите, как сторож, и у каждой двери спрашивайте: кто может сюда войти и что он тогда получит?
+
+- **API server, 6443**: всё. Без анонимного доступа, `Node,RBAC`, admission, аудит.
+- **etcd, 2379**: тоже всё, и мимо всех правил. Говорить с ним может только API server, с отдельными сертификатами, а на диске всё зашифровано.
+- **kubelet, 10250**: оболочка в каждом поде узла. `anonymous: false`, `mode: Webhook`.
+- **scheduler, controller-manager**: слушают только `127.0.0.1`. У controller-manager лежит ключ, которым подписывают пропуска.'''
+
+[[lesson.part]]
+en = '''
+Knock at two of them without a badge. `401` means: I do not know you. `403` would mean: I know you, but you may not.'''
+uk = '''
+Постукайте у двоє без перепустки. `401` означає: я вас не знаю. `403` означало б: знаю, але вам не можна.'''
+ru = '''
+Постучите в две из них без пропуска. `401` значит: я вас не знаю. `403` значило бы: знаю, но вам нельзя.'''
+run = '''
+curl -sk -o /dev/null -w 'API server %{http_code}\n' https://localhost:6443/api/v1/secrets
+curl -sk -o /dev/null -w 'kubelet %{http_code}\n' https://localhost:10250/pods'''
+prints = '''
+API server 401
+kubelet 401'''
+
+[[lesson.part]]
+en = '''
+And the rest:
+
+- **The runtime**: whoever gets at its socket `/run/containerd/containerd.sock` is root on the node. Never mount it into a pod.
+- **The pod**: `privileged`, `hostNetwork`, `hostPath` tear down the walls.
+- **kubeconfig**: a key ring. Whoever has your file is you. No revoking a certificate, only waiting until it ends.
+- **The network**: open between all pods until a policy closes it.
+- **Storage**: `hostPath` leads into the file system of the node.'''
+uk = '''
+І решта:
+
+- **Середовище контейнерів**: хто дістався до сокета `/run/containerd/containerd.sock`, той root на вузлі. Ніколи не підключайте його в под.
+- **Под**: `privileged`, `hostNetwork`, `hostPath` зносять стіни.
+- **kubeconfig**: в’язка ключів. У кого ваш файл, той і є ви. Сертифікат не відкликати, лишається чекати, поки закінчиться.
+- **Мережа**: відкрита між усіма подами, поки її не закриє політика.
+- **Сховище**: `hostPath` веде у файлову систему вузла.'''
+ru = '''
+И остальное:
+
+- **Среда контейнеров**: кто добрался до сокета `/run/containerd/containerd.sock`, тот root на узле. Никогда не подключайте его в под.
+- **Под**: `privileged`, `hostNetwork`, `hostPath` сносят стены.
+- **kubeconfig**: связка ключей. У кого ваш файл, тот и есть вы. Сертификат не отозвать, остаётся ждать, пока кончится.
+- **Сеть**: открыта между всеми подами, пока её не закроет политика.
+- **Хранилище**: `hostPath` ведёт в файловую систему узла.'''
+
+[[lesson.try]]
+en = '''
+Are there privileged containers among the pods of `default`? Count them.'''
+uk = '''
+Чи є серед подів у `default` привілейовані контейнери? Порахуйте.'''
+ru = '''
+Есть ли среди подов в `default` привилегированные контейнеры? Посчитайте.'''
+run = '''
+kubectl -n default get pods -o json | jq '[.items[].spec.containers[] | select(.securityContext.privileged == true)] | length''''
+prints = '''
+0'''
+
+[[lesson]]
+id = "kube-break-in"
+domain = "kubernetes-threat-model"
+for = ["kcsa/kubernetes-threat-model/kubernetes-trust-boundaries-and-data-flow", "kcsa/kubernetes-threat-model/persistence", "kcsa/kubernetes-threat-model/denial-of-service", "kcsa/kubernetes-threat-model/malicious-code-execution-and-compromised-applications-in-containers", "kcsa/kubernetes-threat-model/attacker-on-the-network", "kcsa/kubernetes-threat-model/access-to-sensitive-data", "kcsa/kubernetes-threat-model/privilege-escalation", "cks/monitoring-logging-and-runtime-security/investigate-and-identify-phases-of-attack-and-bad-actors-within-the-environment"]
+en = 'How a break-in goes, step by step'
+uk = 'Як відбувається злам, крок за кроком'
+ru = 'Как происходит взлом, шаг за шагом'
+docs = [
+    { label = "Pod Security Standards", url = "https://kubernetes.io/docs/concepts/security/pod-security-standards/" },
+    { label = "RBAC Good Practices", url = "https://kubernetes.io/docs/concepts/security/rbac-good-practices/" },
+    { label = "MITRE ATT&CK: Containers", url = "https://attack.mitre.org/matrices/enterprise/containers/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@globe In -> @magnifier Look round -> *@key More rights -> @pipe Further -> @archive Data''', uk = '''
+@globe Усередину -> @magnifier Роздивитися -> *@key Більше прав -> @pipe Далі -> @archive Дані''', ru = '''
+@globe Внутрь -> @magnifier Осмотреться -> *@key Больше прав -> @pipe Дальше -> @archive Данные''' }
+en = '''
+Whoever knows the way of the thief knows where to put the locks. It almost always goes like this:
+
+1. **In**: a hole in the web program, a stolen kubeconfig, a poisoned image.
+2. **Look round**: what is here, what may I do?
+3. **More rights**: a key lying in the pod, a `privileged` container.
+4. **Further**: to other pods, for the network is open.
+5. **Stay**: a hidden CronJob, a new account.
+6. **The aim**: data, computing time for coins, or simply to break things.
+
+A **trust boundary** is every place where one side should not simply believe the other: internet and Gateway, pod and node, namespace and namespace.'''
+uk = '''
+Хто знає дорогу злодія, той знає, де ставити замки. Майже завжди вона така:
+
+1. **Усередину**: діра у вебпрограмі, вкрадений kubeconfig, отруєний образ.
+2. **Роздивитися**: що тут є, що мені можна?
+3. **Більше прав**: ключ, що лежить у поді, контейнер із `privileged`.
+4. **Далі**: до інших подів, бо мережа відкрита.
+5. **Лишитися**: прихований CronJob, новий акаунт.
+6. **Мета**: дані, чужий процесор для монет або просто зламати.
+
+**Межа довіри** це кожне місце, де одна сторона не має просто вірити іншій: інтернет і Gateway, под і вузол, простір імен і простір імен.'''
+ru = '''
+Кто знает дорогу вора, тот знает, где ставить замки. Почти всегда она такая:
+
+1. **Внутрь**: дыра в веб-программе, украденный kubeconfig, отравленный образ.
+2. **Осмотреться**: что здесь есть, что мне можно?
+3. **Больше прав**: ключ, который лежит в поде, контейнер с `privileged`.
+4. **Дальше**: к другим подам, потому что сеть открыта.
+5. **Остаться**: спрятанный CronJob, новый аккаунт.
+6. **Цель**: данные, чужой процессор для монет или просто сломать.
+
+**Граница доверия** это каждое место, где одна сторона не должна просто верить другой: интернет и Gateway, под и узел, пространство имён и пространство имён.'''
+
+[[lesson.part]]
+en = '''
+At each step stands a lock you already know:
+
+- in: scan images, update, admission rules
+- look round: `automountServiceAccountToken: false`
+- more rights: Pod Security `restricted`, no `privileged`
+- further: a NetworkPolicy that begins with "nothing"
+- stay: audit log, GitOps shows what nobody ordered
+- data: encryption, few who may read Secrets'''
+uk = '''
+На кожному кроці стоїть замок, який ви вже знаєте:
+
+- усередину: перевіряти образи, оновлювати, правила на вході
+- роздивитися: `automountServiceAccountToken: false`
+- більше прав: Pod Security `restricted`, без `privileged`
+- далі: NetworkPolicy, що починається з «нічого»
+- лишитися: журнал аудиту, а GitOps покаже те, чого ніхто не замовляв
+- дані: шифрування, мало хто читає Secret'''
+ru = '''
+На каждом шаге стоит замок, который вы уже знаете:
+
+- внутрь: проверять образы, обновлять, правила на входе
+- осмотреться: `automountServiceAccountToken: false`
+- больше прав: Pod Security `restricted`, без `privileged`
+- дальше: NetworkPolicy, которая начинается с «ничего»
+- остаться: журнал аудита, а GitOps покажет то, чего никто не заказывал
+- данные: шифрование, мало кто читает Secret'''
+
+[[lesson.part]]
+en = '''
+**Rights that are secretly more.** Some verbs look harmless and are the master key:
+
+- `create pods`: he can start a pod with **any** account of the namespace.
+- `get secrets`, `list secrets`: `list` shows the contents too.
+- `escalate`, `bind`, `impersonate`: gives himself rights, or becomes somebody else.
+- a star `*` anywhere.'''
+uk = '''
+**Права, що потай більші.** Деякі дієслова мають невинний вигляд, а це головний ключ:
+
+- `create pods`: можна запустити под із **будь-яким** акаунтом простору імен.
+- `get secrets`, `list secrets`: `list` теж показує вміст.
+- `escalate`, `bind`, `impersonate`: дає собі права або стає кимось іншим.
+- зірочка `*` будь-де.'''
+ru = '''
+**Права, которые тайком больше.** Некоторые глаголы выглядят невинно, а это главный ключ:
+
+- `create pods`: можно запустить под с **любым** аккаунтом пространства имён.
+- `get secrets`, `list secrets`: `list` тоже показывает содержимое.
+- `escalate`, `bind`, `impersonate`: даёт себе права или становится кем-то другим.
+- звёздочка `*` где угодно.'''
+
+[[lesson.part]]
+en = '''
+**Denial of service** from inside: one program eats everything, and the neighbours starve. Against this a `ResourceQuota` for the namespace. Try it: four are ordered, two are allowed.'''
+uk = '''
+**Відмова в обслуговуванні** зсередини: одна програма з’їдає все, а сусіди голодують. Проти цього є `ResourceQuota` для простору імен. Спробуйте: дозволено два, третій не пройде.'''
+ru = '''
+**Отказ в обслуживании** изнутри: одна программа съедает всё, а соседи голодают. Против этого есть `ResourceQuota` для пространства имён. Попробуйте: разрешено два, третий не пройдёт.'''
+run = '''
+kubectl create namespace try-greedy
+kubectl -n try-greedy create quota little --hard=pods=2
+sleep 2
+for i in 1 2 3; do kubectl -n try-greedy run p$i --image=busybox:1.37 -- sleep infinity 2>&1 | grep -oE 'created|exceeded quota'; done'''
+prints = '''
+namespace/try-greedy created
+resourcequota/little created
+created
+created
+exceeded quota'''
+
+[[lesson.try]]
+en = '''
+Look for what somebody might have left behind: CronJobs in all namespaces that nobody ordered. In this namespace there are none.'''
+uk = '''
+Пошукайте, що хтось міг залишити: CronJob, яких ніхто не замовляв. У цьому просторі імен їх немає.'''
+ru = '''
+Поищите, что кто-то мог оставить: CronJob, которых никто не заказывал. В этом пространстве имён их нет.'''
+run = '''
+kubectl -n try-greedy get cronjobs -o name | wc -l | tr -d ' '
+kubectl delete namespace try-greedy --wait=false'''
+prints = '''
+0
+namespace "try-greedy" deleted…'''
+
+[[lesson]]
+id = "kube-house-rules"
+domain = "kubernetes-security-fundamentals"
+for = ["kcsa/kubernetes-security-fundamentals/pod-security-standards", "kcsa/kubernetes-security-fundamentals/pod-security-admissions", "kcsa/kubernetes-security-fundamentals/authentication", "kcsa/kubernetes-security-fundamentals/secrets", "kcsa/kubernetes-security-fundamentals/isolation-and-segmentation", "kcsa/kubernetes-security-fundamentals/audit-logging", "kcsa/kubernetes-security-fundamentals/network-policy"]
+en = 'The house rules: who are you, may you, is it in order'
+uk = 'Правила дому: хто ти, чи можна, чи все гаразд'
+ru = 'Правила дома: кто ты, можно ли, всё ли в порядке'
+docs = [
+    { label = "Controlling Access", url = "https://kubernetes.io/docs/concepts/security/controlling-access/" },
+    { label = "Authenticating", url = "https://kubernetes.io/docs/reference/access-authn-authz/authentication/" },
+    { label = "Pod Security Admission", url = "https://kubernetes.io/docs/concepts/security/pod-security-admission/" },
+    { label = "Multi-tenancy", url = "https://kubernetes.io/docs/concepts/security/multi-tenancy/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@person OIDC | @robot ServiceAccount -> *@seat Who are you? -> @shield RBAC -> @clipboard Admission''', uk = '''
+@person OIDC | @robot ServiceAccount -> *@seat Хто ти? -> @shield RBAC -> @clipboard Admission''', ru = '''
+@person OIDC | @robot ServiceAccount -> *@seat Кто ты? -> @shield RBAC -> @clipboard Admission''' }
+en = '''
+**Who are you?** Kubernetes keeps no list of people. It believes a badge that somebody else has issued:
+
+- a client **certificate**: `CN` is the name, `O` is the group. Cannot be called back, so for people only in an emergency.
+- **OIDC**: you sign in at your firm (Keycloak, Google), the token says who you are. The best way for people.
+- a **ServiceAccount token**: for programs. Today short-lived, and bound to the pod.'''
+uk = '''
+**Хто ти?** Kubernetes не тримає списку людей. Він вірить перепустці, яку видав хтось інший:
+
+- **сертифікат** клієнта: `CN` це ім’я, `O` це група. Відкликати не можна, тож для людей лише на крайній випадок.
+- **OIDC**: ви входите у своїй фірмі (Keycloak, Google), а токен каже, хто ви. Найкращий спосіб для людей.
+- **токен ServiceAccount**: для програм. Сьогодні він живе недовго і прив’язаний до пода.'''
+ru = '''
+**Кто ты?** Kubernetes не ведёт списка людей. Он верит пропуску, который выдал кто-то другой:
+
+- **сертификат** клиента: `CN` это имя, `O` это группа. Отозвать нельзя, поэтому для людей только на крайний случай.
+- **OIDC**: вы входите у себя в фирме (Keycloak, Google), а токен говорит, кто вы. Лучший способ для людей.
+- **токен ServiceAccount**: для программ. Сегодня он живёт недолго и привязан к поду.'''
+
+[[lesson.part]]
+en = '''
+Whom does the cluster see in you? `auth whoami` says it.'''
+uk = '''
+Кого кластер бачить у вас? Це каже `auth whoami`.'''
+ru = '''
+Кого кластер видит в вас? Это говорит `auth whoami`.'''
+run = '''
+kubectl auth whoami -o jsonpath='{.status.userInfo.groups}{"\n"}' | grep -o 'system:authenticated''''
+prints = '''
+system:authenticated'''
+
+[[lesson.part]]
+en = '''
+**Is it in order?** Three levels of the Pod Security Standards: `privileged` (everything goes), `baseline` (nothing obviously dangerous), `restricted` (as it should be). And three ways of using them by a label on the namespace: `enforce` refuses, `audit` writes down, `warn` says it to you.
+
+What does `baseline` refuse? Here a pod with `hostNetwork`.'''
+uk = '''
+**Чи все гаразд?** Три рівні Pod Security Standards: `privileged` (можна все), `baseline` (нічого явно небезпечного), `restricted` (як має бути). І три способи застосувати їх міткою на просторі імен: `enforce` відмовляє, `audit` записує, `warn` каже вам.
+
+Що відхиляє `baseline`? Ось под із `hostNetwork`.'''
+ru = '''
+**Всё ли в порядке?** Три уровня Pod Security Standards: `privileged` (можно всё), `baseline` (ничего явно опасного), `restricted` (как должно быть). И три способа применить их меткой на пространстве имён: `enforce` отказывает, `audit` записывает, `warn` говорит вам.
+
+Что отклоняет `baseline`? Вот под с `hostNetwork`.'''
+run = '''
+kubectl create namespace try-rules2
+kubectl label namespace try-rules2 pod-security.kubernetes.io/enforce=baseline
+kubectl -n try-rules2 run spy --image=busybox:1.37 --overrides='{"spec":{"hostNetwork":true}}' -- sleep 1 2>&1 | grep -o 'violates PodSecurity "baseline:latest": host namespaces''''
+prints = '''
+namespace/try-rules2 created
+namespace/try-rules2 labeled
+violates PodSecurity "baseline:latest": host namespaces'''
+
+[[lesson.part]]
+en = '''
+**Several teams in one cluster.** A namespace alone is no wall, only a name tag. A wall it becomes with four things: RBAC, a NetworkPolicy, a ResourceQuota, Pod Security. Whoever does not trust the others at all takes a sandbox (gVisor), nodes of his own, or a cluster of his own.'''
+uk = '''
+**Кілька команд в одному кластері.** Сам простір імен це не стіна, а лише табличка. Стіною він стає з чотирма речами: RBAC, NetworkPolicy, ResourceQuota, Pod Security. Хто зовсім не довіряє іншим, бере пісочницю (gVisor), власні вузли або власний кластер.'''
+ru = '''
+**Несколько команд в одном кластере.** Само пространство имён это не стена, а только табличка. Стеной оно становится с четырьмя вещами: RBAC, NetworkPolicy, ResourceQuota, Pod Security. Кто совсем не доверяет другим, берёт песочницу (gVisor), собственные узлы или собственный кластер.'''
+
+[[lesson.try]]
+en = '''
+Does an ordinary pod pass at `baseline`? And at `restricted`? Try it without creating anything.'''
+uk = '''
+Чи пройде звичайний под із `baseline`? А з `restricted`? Спробуйте, нічого не створюючи.'''
+ru = '''
+Пройдёт ли обычный под с `baseline`? А с `restricted`? Попробуйте, ничего не создавая.'''
+run = '''
+kubectl -n try-rules2 run plain --image=busybox:1.37 --dry-run=server -- sleep 1
+kubectl label namespace try-rules2 pod-security.kubernetes.io/enforce=restricted --overwrite
+kubectl -n try-rules2 run plain --image=busybox:1.37 --dry-run=server -- sleep 1 2>&1 | grep -o 'violates PodSecurity "restricted:latest"'
+kubectl delete namespace try-rules2 --wait=false'''
+prints = '''
+pod/plain created (server dry run)
+namespace/try-rules2 labeled
+violates PodSecurity "restricted:latest"
+namespace "try-rules2" deleted…'''
+
+[[lesson]]
+id = "kube-paper-and-chain"
+domain = "compliance-and-security-frameworks"
+for = ["kcsa/compliance-and-security-frameworks/compliance-frameworks", "kcsa/compliance-and-security-frameworks/threat-modeling-frameworks", "kcsa/compliance-and-security-frameworks/supply-chain-compliance", "kcsa/compliance-and-security-frameworks/automation-and-tooling", "kcsa/platform-security/supply-chain-security", "kcsa/platform-security/observability", "kcsa/platform-security/connectivity", "kcsa/overview-of-cloud-native-security/artifact-repository-and-image-security"]
+en = 'The papers and the chain: STRIDE, SLSA, CIS, SBOM'
+uk = 'Папери і ланцюг: STRIDE, SLSA, CIS, SBOM'
+ru = 'Бумаги и цепочка: STRIDE, SLSA, CIS, SBOM'
+docs = [
+    { label = "SLSA", url = "https://slsa.dev/" },
+    { label = "MITRE ATT&CK: Containers", url = "https://attack.mitre.org/matrices/enterprise/containers/" },
+    { label = "Verify Signed Artifacts", url = "https://kubernetes.io/docs/tasks/administer-cluster/verify-signed-artifacts/" },
+]
+
+[[lesson.part]]
+picture = { en = '''
+@sheet Rules / CIS, NIST | @magnifier Threats / STRIDE -> *@clipboard Checks in CI -> @good Proof''', uk = '''
+@sheet Правила / CIS, NIST | @magnifier Загрози / STRIDE -> *@clipboard Перевірки в CI -> @good Доказ''', ru = '''
+@sheet Правила / CIS, NIST | @magnifier Угрозы / STRIDE -> *@clipboard Проверки в CI -> @good Доказательство''' }
+en = '''
+Many abbreviations, but only four questions behind them.
+
+**What must we keep to?** GDPR: the data of people in Europe. PCI DSS: cards for paying. HIPAA: health in the USA. SOC 2 and ISO 27001: proof for customers. **CIS Benchmark**: how a Kubernetes should be set up; `kube-bench` checks it. **NIST**: 800-190 for containers, and the Cybersecurity Framework.'''
+uk = '''
+Скорочень багато, а запитань за ними лише чотири.
+
+**Чого маємо дотримуватися?** GDPR: дані людей у Європі. PCI DSS: платіжні картки. HIPAA: здоров’я у США. SOC 2 та ISO 27001: доказ для клієнтів. **CIS Benchmark**: як має бути налаштований Kubernetes; перевіряє `kube-bench`. **NIST**: 800-190 для контейнерів і Cybersecurity Framework.'''
+ru = '''
+Сокращений много, а вопросов за ними только четыре.
+
+**Чего мы должны придерживаться?** GDPR: данные людей в Европе. PCI DSS: платёжные карты. HIPAA: здоровье в США. SOC 2 и ISO 27001: доказательство для клиентов. **CIS Benchmark**: как должен быть настроен Kubernetes; проверяет `kube-bench`. **NIST**: 800-190 для контейнеров и Cybersecurity Framework.'''
+
+[[lesson.part]]
+en = '''
+**What can happen to us?** Threat modelling. **STRIDE** is a list of six words:
+
+- **S**poofing: pretends to be somebody. Against it: authentication.
+- **T**ampering: changes something. Signatures.
+- **R**epudiation: "that was not me". Audit log.
+- **I**nformation disclosure: reads along. Encryption.
+- **D**enial of service: paralyses. Limits.
+- **E**levation of privilege: gives himself rights. RBAC.
+
+**MITRE ATT&CK** is another thing: a collection of what attackers have really done.'''
+uk = '''
+**Що з нами може статися?** Моделювання загроз. **STRIDE** це список із шести слів:
+
+- **S**poofing: видає себе за когось. Проти: автентифікація.
+- **T**ampering: щось змінює. Підписи.
+- **R**epudiation: «це не я». Журнал аудиту.
+- **I**nformation disclosure: читає чуже. Шифрування.
+- **D**enial of service: паралізує. Обмеження.
+- **E**levation of privilege: дає собі права. RBAC.
+
+**MITRE ATT&CK** це інше: збірка того, що нападники справді робили.'''
+ru = '''
+**Что с нами может случиться?** Моделирование угроз. **STRIDE** это список из шести слов:
+
+- **S**poofing: выдаёт себя за кого-то. Против: аутентификация.
+- **T**ampering: что-то меняет. Подписи.
+- **R**epudiation: «это не я». Журнал аудита.
+- **I**nformation disclosure: читает чужое. Шифрование.
+- **D**enial of service: парализует. Ограничения.
+- **E**levation of privilege: даёт себе права. RBAC.
+
+**MITRE ATT&CK** это другое: собрание того, что нападавшие действительно делали.'''
+
+[[lesson.part]]
+en = '''
+**Where does our software come from?** The supply chain.
+
+- **SBOM**: the list of ingredients of an image (SPDX or CycloneDX).
+- **Signature**: `cosign` proves who built it.
+- **SLSA**: levels of how trustworthy the building itself was, with a paper on the origin (provenance).
+
+**Who checks it every day?** Machines: Trivy in the pipeline, admission rules in the cluster (Kyverno, OPA Gatekeeper), Falco while it runs.'''
+uk = '''
+**Звідки наше ПЗ?** Ланцюг постачання.
+
+- **SBOM**: список інгредієнтів образу (SPDX або CycloneDX).
+- **Підпис**: `cosign` доводить, хто його зібрав.
+- **SLSA**: рівні того, наскільки надійною була сама збірка, з папером про походження (provenance).
+
+**Хто перевіряє це щодня?** Машини: Trivy у конвеєрі, правила допуску в кластері (Kyverno, OPA Gatekeeper), Falco під час роботи.'''
+ru = '''
+**Откуда наше ПО?** Цепочка поставок.
+
+- **SBOM**: список ингредиентов образа (SPDX или CycloneDX).
+- **Подпись**: `cosign` доказывает, кто его собрал.
+- **SLSA**: уровни того, насколько надёжной была сама сборка, с бумагой о происхождении (provenance).
+
+**Кто проверяет это каждый день?** Машины: Trivy в конвейере, правила допуска в кластере (Kyverno, OPA Gatekeeper), Falco во время работы.'''
+file = "chain.sh"
+code = '''
+trivy image --format cyclonedx --output sbom.json registry.example/shop:1.4
+cosign sign registry.example/shop@sha256:...
+cosign verify --key cosign.pub registry.example/shop@sha256:...'''
+
+[[lesson.part]]
+en = '''
+How a signature works you can see with `openssl`. With the private key one signs, with the public one everybody checks. One changed letter, and it no longer fits.'''
+uk = '''
+Як працює підпис, видно на `openssl`. Приватним ключем підписують, публічним перевіряє кожен. Одна змінена літера, і вже не сходиться.'''
+ru = '''
+Как работает подпись, видно на `openssl`. Приватным ключом подписывают, публичным проверяет каждый. Одна изменённая буква, и уже не сходится.'''
+run = '''
+echo 'image shop:1.4' > image
+openssl ecparam -name prime256v1 -genkey -noout -out private.pem
+openssl ec -in private.pem -pubout -out public.pem 2>/dev/null
+openssl dgst -sha256 -sign private.pem -out image.sig image
+openssl dgst -sha256 -verify public.pem -signature image.sig image
+echo 'image shop:1.5' > image
+openssl dgst -sha256 -verify public.pem -signature image.sig image 2>/dev/null'''
+prints = '''
+Verified OK
+Verification failure'''
+
+[[lesson.try]]
+en = '''
+An SBOM is only JSON. Which parts of it are called `openssl`, and in which version?'''
+uk = '''
+SBOM це просто JSON. Яка в ньому версія `openssl`?'''
+ru = '''
+SBOM это просто JSON. Какая в нём версия `openssl`?'''
+run = '''
+echo '{"components":[{"name":"busybox","version":"1.37"},{"name":"openssl","version":"3.5.4"}]}' > sbom.json
+jq -r '.components[] | select(.name == "openssl") | .version' sbom.json'''
+prints = '''
+3.5.4'''
