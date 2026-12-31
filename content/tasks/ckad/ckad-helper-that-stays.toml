@@ -1,0 +1,46 @@
+id = "ckad-helper-that-stays"
+title = "The helper that stays"
+topics = ["ckad/application-design-and-build/understand-multi-container-pod-design-patterns"]
+level = "medium"
+minutes = 1
+question = "A Job has a helper container that sends the logs away. The work is done, but the Job never completes, because the helper runs on. What is the right remedy?"
+explanation = "A real sidecar stands among the `initContainers` and has `restartPolicy: Always`. It starts before the program, runs beside it and does not count when Kubernetes asks whether the pod is finished. When the work ends, it is stopped."
+
+[[choice]]
+text = "Give the helper a liveness probe that fails"
+
+[[choice]]
+text = "Put it under `initContainers` with `restartPolicy: Always`"
+correct = true
+
+[[choice]]
+text = "Set `restartPolicy: OnFailure` for the pod"
+
+[[choice]]
+text = "Give the Job a `ttlSecondsAfterFinished`"
+
+[[doc]]
+label = "Sidecar Containers"
+url = "https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/"
+
+[translation.ru]
+title = "Помощник, который остаётся"
+question = "В Job есть вспомогательный контейнер, который отсылает логи. Работа сделана, но Job не завершается, потому что помощник работает дальше. Как правильно это исправить?"
+explanation = "Настоящий sidecar стоит среди `initContainers` и имеет `restartPolicy: Always`. Он стартует до программы, работает рядом и не считается, когда Kubernetes спрашивает, завершился ли под. Когда работа закончена, его останавливают."
+choices = [
+  "Дать помощнику liveness-пробу, которая не удаётся",
+  "Поставить его в `initContainers` с `restartPolicy: Always`",
+  "Задать поду `restartPolicy: OnFailure`",
+  "Дать Job `ttlSecondsAfterFinished`",
+]
+
+[translation.uk]
+title = "Помічник, який лишається"
+question = "У Job є допоміжний контейнер, що відсилає логи. Роботу зроблено, але Job не завершується, бо помічник працює далі. Як правильно це виправити?"
+explanation = "Справжній sidecar стоїть серед `initContainers` і має `restartPolicy: Always`. Він стартує до програми, працює поруч і не рахується, коли Kubernetes питає, чи под завершився. Коли робота закінчена, його зупиняють."
+choices = [
+  "Дати помічникові liveness-пробу, що не вдається",
+  "Поставити його в `initContainers` з `restartPolicy: Always`",
+  "Задати поду `restartPolicy: OnFailure`",
+  "Дати Job `ttlSecondsAfterFinished`",
+]

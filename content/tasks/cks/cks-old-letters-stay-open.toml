@@ -1,0 +1,46 @@
+id = "cks-old-letters-stay-open"
+title = "The old letters stay open"
+topics = ["cks/minimize-microservice-vulnerabilities/manage-kubernetes-secrets", "kcsa/kubernetes-security-fundamentals/secrets"]
+level = "medium"
+minutes = 1
+question = "You have switched on encryption at rest and restarted the API server. Somebody still reads an old Secret in plain text on the disk of etcd. Why?"
+explanation = "The API server encrypts when it **writes**. What was there before stays as it was. `kubectl get secrets -A -o json | kubectl replace -f -` writes them all anew. `identity` at the end is right: it only serves for reading the old ones."
+
+[[choice]]
+text = "The kubelet writes Secrets past the API server"
+
+[[choice]]
+text = "The provider `identity` stands at the end of the list"
+
+[[choice]]
+text = "It was written before and has not been written again since"
+correct = true
+
+[[choice]]
+text = "etcd encrypts only after a snapshot"
+
+[[doc]]
+label = "Encrypting Confidential Data at Rest"
+url = "https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/"
+
+[translation.ru]
+title = "Старые письма остаются открытыми"
+question = "Вы включили шифрование на диске и перезапустили API server. А старый Secret на диске etcd всё ещё читается открытым текстом. Почему?"
+explanation = "API server шифрует тогда, когда **пишет**. То, что было раньше, остаётся, как было. `kubectl get secrets -A -o json | kubectl replace -f -` перезаписывает всё. `identity` в конце стоит правильно: он только даёт читать старые."
+choices = [
+  "kubelet пишет Secret мимо API server",
+  "Провайдер `identity` стоит в конце списка",
+  "Его записали раньше и с тех пор не перезаписывали",
+  "etcd шифрует только после снимка",
+]
+
+[translation.uk]
+title = "Старі листи лишаються відкритими"
+question = "Ви ввімкнули шифрування на диску й перезапустили API server. А старий Secret на диску etcd досі читається відкритим текстом. Чому?"
+explanation = "API server шифрує тоді, коли **пише**. Те, що було раніше, лишається, як було. `kubectl get secrets -A -o json | kubectl replace -f -` перезаписує все. `identity` наприкінці стоїть правильно: він лише дає читати старі."
+choices = [
+  "kubelet пише Secret повз API server",
+  "Провайдер `identity` стоїть наприкінці списку",
+  "Його записали раніше і відтоді не перезаписували",
+  "etcd шифрує лише після знімка",
+]

@@ -319,6 +319,7 @@ mod tests {
                 "https://www.cncf.io/projects/",
                 "https://attack.mitre.org/",
                 "https://slsa.dev/",
+                "https://kueue.sigs.k8s.io/docs/",
                 "https://metallb.io/",
                 "https://docs.cilium.io/en/stable/",
                 "https://gateway-api-inference-extension.sigs.k8s.io/",

@@ -1,0 +1,46 @@
+id = "cks-socket-in-the-pod"
+title = "The master key on a hook"
+topics = ["cks/minimize-microservice-vulnerabilities/understand-and-implement-isolation-techniques", "kcsa/kubernetes-cluster-component-security/container-runtime"]
+level = "easy"
+minutes = 1
+question = "A pod mounts `/run/containerd/containerd.sock` with a `hostPath` \"to look at the images\". What can somebody do who breaks into it?"
+explanation = "The socket is the remote control of the runtime, and it does not ask who is pressing. One starts a container with the whole disk of the node in it. `privileged` is not needed for that. The Pod Security level `baseline` already forbids `hostPath`."
+
+[[choice]]
+text = "Only read which images lie on the node"
+
+[[choice]]
+text = "Only stop the containers of the same pod"
+
+[[choice]]
+text = "Start any container and so become root on the node"
+correct = true
+
+[[choice]]
+text = "Nothing, as long as the pod is not `privileged`"
+
+[[doc]]
+label = "Pod Security Standards"
+url = "https://kubernetes.io/docs/concepts/security/pod-security-standards/"
+
+[translation.ru]
+title = "Главный ключ на крючке"
+question = "Под подключает `/run/containerd/containerd.sock` через `hostPath`, «чтобы смотреть на образы». Что может тот, кто его взломает?"
+explanation = "Сокет это пульт от среды контейнеров, и он не спрашивает, кто нажимает. Запускают контейнер, в котором весь диск узла. `privileged` для этого не нужен. Уровень Pod Security `baseline` уже запрещает `hostPath`."
+choices = [
+  "Только читать, какие образы лежат на узле",
+  "Только останавливать контейнеры того же пода",
+  "Запустить любой контейнер и стать root на узле",
+  "Ничего, пока под не `privileged`",
+]
+
+[translation.uk]
+title = "Головний ключ на гачку"
+question = "Под підключає `/run/containerd/containerd.sock` через `hostPath`, «щоб дивитися на образи». Що може той, хто його зламає?"
+explanation = "Сокет це пульт від середовища контейнерів, і він не питає, хто натискає. Запускають контейнер, у якому весь диск вузла. `privileged` для цього не треба. Рівень Pod Security `baseline` уже забороняє `hostPath`."
+choices = [
+  "Лише читати, які образи лежать на вузлі",
+  "Лише зупиняти контейнери того самого пода",
+  "Запустити будь-який контейнер і стати root на вузлі",
+  "Нічого, поки под не `privileged`",
+]
