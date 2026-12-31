@@ -32,7 +32,9 @@ ExecStart=/bin/bash /opt/course/{{dir}}/write.sh
 WantedBy=multi-user.target
 U
 systemctl daemon-reload; systemctl start {{dir}}
-sleep 1; head -c 38M /dev/zero >> /opt/course/{{dir}}/disk/today.log
+# The service has to hold the file open before it grows and loses its name.
+for i in $(seq 100); do [ -s /opt/course/{{dir}}/disk/today.log ] && break; sleep 0.2; done
+head -c 38M /dev/zero >> /opt/course/{{dir}}/disk/today.log
 rm /opt/course/{{dir}}/disk/today.log
 chmod -R a+rwX /opt/course/{{dir}}
 '''
