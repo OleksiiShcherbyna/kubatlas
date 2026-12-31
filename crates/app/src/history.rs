@@ -69,6 +69,7 @@ impl App {
             section(c, w.history, self.past_exams()),
             section(c, w.tasks_solved, exams),
             section(c, w.topics, self.topic_table()),
+            section(c, w.carry, self.share_line()),
         ];
         page(c, 960.0, content.spacing(MARGIN))
     }

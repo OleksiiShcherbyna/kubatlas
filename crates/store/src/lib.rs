@@ -1,6 +1,10 @@
 //! Progress and history, in one file that can be read and copied.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod shared;
+
+pub use shared::Shared;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -182,6 +186,10 @@ pub struct Settings {
     pub harder: bool,
     /// The cluster is a container of Docker instead of a virtual machine.
     pub docker: bool,
+    /// The folder through which several computers keep the same progress. Empty: none.
+    pub folder: String,
+    /// What this computer is called there.
+    pub here: String,
 }
 
 impl Default for Settings {
@@ -202,6 +210,8 @@ impl Default for Settings {
             map: true,
             harder: false,
             docker: false,
+            folder: String::new(),
+            here: String::new(),
         }
     }
 }

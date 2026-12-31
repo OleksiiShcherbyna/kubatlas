@@ -503,6 +503,8 @@ pub struct App {
     pub leave: Leave,
     /// What became of the file with the progress.
     pub carried: Option<&'static str>,
+    /// Why the folder of several computers cannot be used just now.
+    pub apart: Option<String>,
     /// The task in the list that the keys are at.
     pub marked: Option<String>,
     /// Questions and tasks that came up at random since the program was opened.
@@ -631,6 +633,13 @@ pub enum Message {
     /// Progress goes to a file, or comes from one.
     CarryOut,
     CarryIn,
+    /// A folder for several computers is to be picked, was picked, or is given up.
+    Share,
+    Shared(Option<std::path::PathBuf>),
+    Unshare,
+    /// What the others have done is fetched, and what was done here laid down.
+    Meet,
+    Met(Result<Box<Progress>, String>),
     /// A task of one's own: chosen, read, taken in or not, deleted; and one to begin with.
     OwnOpen,
     OwnRead(Result<Option<Box<Exercise>>, String>),
@@ -977,7 +986,8 @@ impl App {
             std::thread::sleep(Duration::from_secs(3));
             say(tell, Message::Stands);
         });
-        (app, Task::batch([look_for_lab(), look, stands]))
+        let meet = app.meet();
+        (app, Task::batch([look_for_lab(), look, stands, meet]))
     }
 
     /// How large everything is.
@@ -1014,6 +1024,7 @@ impl App {
             sure: None,
             leave: Leave::No,
             carried: None,
+            apart: None,
             marked: None,
             asked: BTreeSet::new(),
             lab_since: now,
@@ -1282,6 +1293,9 @@ impl App {
         if self.mapped() {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Look));
         }
+        if self.shared().is_some() {
+            all.push(iced::time::every(Duration::from_secs(60)).map(|_| Message::Meet));
+        }
         if self.film.is_some() {
             all.push(iced::time::every(Duration::from_secs(20)).map(|_| Message::FilmKeep));
         }
@@ -1353,6 +1367,24 @@ impl App {
         to_the_mark()
     }
 
+    fn shared(&self) -> Option<kubatlas_store::Shared> {
+        let settings = &self.progress.settings;
+        let there = !settings.folder.is_empty();
+        there.then(|| kubatlas_store::Shared::new(&settings.folder, &settings.here))
+    }
+
+    /// Beside the window: a folder of a cloud may take its time.
+    fn meet(&self) -> Task<Message> {
+        let Some(shared) = self.shared() else {
+            return Task::none();
+        };
+        let mine = self.progress.clone();
+        on_thread(move |tell| {
+            let met = shared.meet(&mine).map(Box::new).map_err(|e| e.to_string());
+            say(tell, Message::Met(met));
+        })
+    }
+
     fn carry(&mut self, message: Message) -> Task<Message> {
         let w = self.words();
         self.carried = None;
@@ -1390,6 +1422,42 @@ impl App {
                     Message::CarriedIn,
                 );
             }
+            Message::Share if !cfg!(test) => {
+                let folder = rfd::AsyncFileDialog::new().pick_folder();
+                return Task::perform(
+                    async move { folder.await.map(|f| f.path().to_owned()) },
+                    Message::Shared,
+                );
+            }
+            Message::Shared(Some(folder)) => {
+                let settings = &mut self.progress.settings;
+                settings.folder = folder.display().to_string();
+                if settings.here.is_empty() {
+                    let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+                    settings.here = format!("{:x}", now.as_nanos());
+                }
+                self.save();
+                return self.meet();
+            }
+            Message::Unshare => {
+                self.progress.settings.folder.clear();
+                self.apart = None;
+                self.save();
+            }
+            Message::Meet => return self.meet(),
+            // It may have been given up in the meantime.
+            Message::Met(_) if self.shared().is_none() => {}
+            Message::Met(Ok(whole)) => {
+                self.apart = None;
+                let before = self.progress.clone();
+                self.progress.join(*whole);
+                if self.progress != before {
+                    self.progress.tidy_days(crate::date::today);
+                    self.stamp(seconds());
+                    self.save();
+                }
+            }
+            Message::Met(Err(e)) => self.apart = Some(e),
             Message::OwnOpen if !cfg!(test) => {
                 let file = rfd::AsyncFileDialog::new()
                     .add_filter("TOML", &["toml"])
@@ -1643,6 +1711,10 @@ impl App {
             Message::Shortcut(key) => return self.shortcut(key),
             Message::Step(by) => return self.step(by),
             Message::Close => {
+                // The last minute belongs to it too. What goes wrong now is made good next time.
+                if let Some(shared) = self.shared().filter(|_| self.leave == Leave::No) {
+                    let _ = shared.meet(&self.progress);
+                }
                 // Pressed once more it is meant.
                 if self.leave != Leave::No {
                     self.end_film();
@@ -1669,6 +1741,11 @@ impl App {
             }
             Message::CarryOut
             | Message::CarryIn
+            | Message::Share
+            | Message::Shared(_)
+            | Message::Unshare
+            | Message::Meet
+            | Message::Met(_)
             | Message::OwnOpen
             | Message::OwnRead(_)
             | Message::OwnTake(_)
@@ -3231,6 +3308,27 @@ mod tests {
         // Nobody picked a file.
         send(&mut app, Message::CarriedOut(Ok(false)));
         assert!(app.carried.is_none());
+    }
+
+    #[test]
+    fn a_folder_keeps_two_computers_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app();
+        send(&mut app, Message::Shared(None));
+        assert!(app.shared().is_none());
+        send(&mut app, Message::Shared(Some(dir.path().to_owned())));
+        assert!(app.shared().is_some() && !app.progress.settings.here.is_empty());
+        let mut other = Progress::default();
+        other.checked("cka-quiet-storefront", 100, 5);
+        send(&mut app, Message::Met(Ok(Box::new(other.clone()))));
+        assert!(app.progress.solved("cka-quiet-storefront"));
+        send(&mut app, Message::Met(Err("gone".into())));
+        assert!(app.apart.is_some());
+        // Given up while somebody was still on the way.
+        send(&mut app, Message::Unshare);
+        other.checked("cka-lantern", 100, 6);
+        send(&mut app, Message::Met(Ok(Box::new(other))));
+        assert!(app.apart.is_none() && !app.progress.solved("cka-lantern"));
     }
 
     #[test]

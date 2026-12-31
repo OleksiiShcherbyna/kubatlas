@@ -755,6 +755,9 @@ fn pictures(code: &str, language: Language, dark: bool) {
         app.lab_state = LabState::Running;
         app.settings_tab = 2;
         page(&mut app, &name("settings-program"));
+        app.progress.settings.folder = "/Users/olena/Dropbox/Kubatlas".into();
+        page(&mut app, &name("settings-shared"));
+        app.progress.settings.folder.clear();
 
         app.page = Page::Practice;
         app.exam = "cka".into();

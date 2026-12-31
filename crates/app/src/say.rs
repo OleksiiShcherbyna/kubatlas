@@ -407,6 +407,12 @@ words! {
     leave_now: "Close at once", "Закрити одразу", "Закрыть сразу";
     leave_failed: "The cluster could not be turned off. The window stays open.", "Не вдалося вимкнути кластер. Вікно лишилося відкритим.", "Не удалось выключить кластер. Окно осталось открытым.";
     carry: "Another computer", "Інший комп’ютер", "Другой компьютер";
+    share: "Keep the same progress on all computers", "Однаковий прогрес на всіх комп’ютерах", "Один прогресс на всех компьютерах";
+    share_why: "Pick the same folder on each, in iCloud, Dropbox, OneDrive or on a shared disk. The rest goes by itself.", "Оберіть на кожному ту саму теку в iCloud, Dropbox, OneDrive чи на спільному диску. Далі все саме.", "Выберите на каждом одну и ту же папку в iCloud, Dropbox, OneDrive или на общем диске. Дальше всё само.";
+    share_pick: "Pick a folder…", "Обрати теку…", "Выбрать папку…";
+    share_on: "The progress is kept the same through this folder", "Прогрес узгоджується через цю теку", "Прогресс сверяется через эту папку";
+    share_apart: "The folder cannot be reached. It is tried again every minute.", "Тека недоступна. Спроба щохвилини.", "Папка недоступна. Попытка каждую минуту.";
+    share_stop: "Stop", "Припинити", "Прекратить";
     carry_out: "Save my progress to a file", "Зберегти прогрес у файл", "Сохранить прогресс в файл";
     carry_out_why: "Solved tasks, exams and ranks, to take along or to keep.", "Розв’язані завдання, іспити та звання: перенести або просто зберегти.", "Решённые задания, экзамены и звания: перенести или просто сохранить.";
     carry_in: "Add progress from a file", "Додати прогрес із файлу", "Добавить прогресс из файла";

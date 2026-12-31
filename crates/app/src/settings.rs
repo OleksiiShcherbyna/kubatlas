@@ -211,6 +211,23 @@ impl App {
         all
     }
 
+    /// Several computers that keep the same progress by themselves.
+    pub fn share_line(&self) -> View<'_> {
+        let (c, w) = (self.colors(), self.words());
+        let folder = &self.progress.settings.folder;
+        if folder.is_empty() {
+            let pick = press(c, Look::Plain, w.share_pick, Some(Message::Share));
+            return self.line(w.share, w.share_why, pick);
+        }
+        let state = if self.apart.is_some() {
+            w.share_apart
+        } else {
+            w.share_on
+        };
+        let stop = press(c, Look::Plain, w.share_stop, Some(Message::Unshare));
+        self.line(state, folder, stop)
+    }
+
     /// To another computer, and from it.
     fn carry_settings(&self) -> Vec<View<'_>> {
         let (c, w) = (self.colors(), self.words());
@@ -224,6 +241,7 @@ impl App {
         let any = !self.progress.is_empty();
         let out = any.then_some(Message::CarryOut);
         vec![
+            self.share_line(),
             self.line(
                 w.carry_out,
                 said(w.carry_saved, w.carry_out_why),
